@@ -50,12 +50,21 @@ envFrom:
 
 The shared erasure kit (`pkg/erasure`, `docs/architecture/PERSONAL_DATA.md` sections 4.5, 4.11 and
 4.13) reads two secrets and, in customer-management and the replay command, the credentials of the
-erasure journal bucket. **With `APP_ENV=production` (or `prod`) a service that consumes
+erasure journal bucket. **The kit fails closed. A service that consumes
 `evt.customer.deleted` refuses to start when `ERASURE_REF_KEY` is unset (`erasure.LoadConsumerKeys`);
 customer-management and the replay command, which also write and read the journal, refuse to start
-when `ERASURE_LEDGER_KEY` is unset too (`erasure.LoadKeys`)**; outside production a missing key falls back to a public development key and the
-service logs that the keys are insecure. A key that is set but not hex, or shorter than 32 bytes, is
-refused everywhere.
+when `ERASURE_LEDGER_KEY` is unset too (`erasure.LoadKeys`), unless `APP_ENV` is one of `dev`,
+`development`, `test` or `local` (case-insensitive, trimmed).** With `APP_ENV` unset or any other value
+(`production`, `prod`, `staging`, a typo) real keys are required. Only under an allowlisted `APP_ENV`
+does a missing key fall back to a public development key, and the loader then logs a warning with
+`log/slog` that names the variables (`erasure: using the public development key(s)`; never the key).
+A deployment that forgets `APP_ENV` therefore does not start instead of running on public keys:
+set `APP_ENV` explicitly, in a chart's values for every environment, and set it to an allowlisted
+value only where the dev keys are wanted (a local compose run: `APP_ENV=local`; `docker-compose.yml`
+passes `${APP_ENV:-}`, which is empty and so needs the variable set or the real keys given). Staging
+and shared environments use real keys. `ERASURE_REF_KEY` must differ from `ERASURE_LEDGER_KEY` and from
+every key in `ERASURE_LEDGER_KEYS_PREVIOUS`: `LoadKeys` refuses equal keys. A key that is set but not hex,
+or shorter than 32 bytes, is refused everywhere.
 
 | Variable | Who needs it | Meaning |
 |---|---|---|
@@ -70,7 +79,7 @@ backups, one object per entry.
 | Variable | Meaning |
 |---|---|
 | `ERASURE_JOURNAL_ENDPOINT`, `ERASURE_JOURNAL_BUCKET`, `ERASURE_JOURNAL_REGION` | S3 API host:port, bucket, optional region |
-| `ERASURE_JOURNAL_ACCESS_KEY`, `ERASURE_JOURNAL_SECRET_KEY` | **Two different credentials.** customer-management: append only (create objects under `requests/` and `voids/`, no read, overwrite or delete). The replay command: read only (list and read, write nothing), short-lived, issued per restore and revoked afterwards. |
+| `ERASURE_JOURNAL_ACCESS_KEY`, `ERASURE_JOURNAL_SECRET_KEY` | **Two different credentials.** customer-management: append only (create objects under `requests/` and `voids/`, no read, overwrite or delete). The replay command: read only (list **object versions** and read, write nothing: `s3:ListBucketVersions` and `s3:GetObject`), short-lived, issued per restore and revoked afterwards. The replay lists versions and **fails on a delete marker** under `requests/` or `voids/` (object lock does not stop `DeleteObject` from adding one, and a marker hides an entry): investigate who deleted it and remove the marker as the bucket's administrator, then run the replay again. |
 | `ERASURE_JOURNAL_INSECURE` | `true` for plain HTTP; never in production |
 | `ERASURE_JOURNAL_RETENTION_DAYS` | optional per-object compliance lock set by the writer; leave unset and use the bucket's default retention (at least the backup retention plus 30 days and never under 90) so the append-only credential needs no retention permission |
 

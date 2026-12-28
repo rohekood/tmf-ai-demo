@@ -231,37 +231,98 @@ func TestAuditRedactAfterTheDataChangeCoversTheTriggerRows(t *testing.T) {
 
 func outboxFixture(t *testing.T, name string) *sql.DB {
 	t.Helper()
+	return outboxFixtureWith(t, name, `status VARCHAR(50) NOT NULL DEFAULT 'PENDING'`)
+}
+
+// outboxFixtureWith creates customer-management's outbox shape (migrations 000009 and 000010) with
+// statusDDL as the definition of the status column (and any constraint after it).
+func outboxFixtureWith(t *testing.T, name, statusDDL string) *sql.DB {
+	t.Helper()
 	db := freshDB(t, name)
-	// customer-management's outbox shape (migrations 000009 and 000010).
 	mustExec(t, db, `CREATE TABLE outbox_events (
 		id UUID PRIMARY KEY DEFAULT gen_random_uuid(), payload JSONB NOT NULL,
-		status VARCHAR(50) NOT NULL DEFAULT 'PENDING', created_at TIMESTAMPTZ DEFAULT NOW(),
+		`+statusDDL+`, created_at TIMESTAMPTZ DEFAULT NOW(),
 		processed_at TIMESTAMPTZ, routing_key VARCHAR(255) NOT NULL, headers JSONB)`)
 	return db
 }
 
-func TestOutboxStatusMigrationAddsTheTerminalStatus(t *testing.T) {
-	db := outboxFixture(t, "obstatus")
-	up, down, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{Statuses: []string{"PENDING", "PUBLISHED", "FAILED", "DEAD"}})
-	require.NoError(t, err)
-	mustExec(t, db, `INSERT INTO outbox_events (payload, routing_key) VALUES ('{}', 'k')`)
-	mustExec(t, db, up)
-	mustExec(t, db, up) // re-runnable
-
-	mustExec(t, db, `INSERT INTO outbox_events (payload, routing_key, status) VALUES ('{}', 'k', 'DEAD')`)
-	_, err = db.Exec(`INSERT INTO outbox_events (payload, routing_key, status) VALUES ('{}', 'k', 'BOGUS')`)
-	assert.ErrorContains(t, err, "outbox_events_status_check")
-
-	mustExec(t, db, down)
-	mustExec(t, db, `INSERT INTO outbox_events (payload, routing_key, status) VALUES ('{}', 'k', 'BOGUS')`)
+func insertStatus(db *sql.DB, status string) error {
+	_, err := db.Exec(`INSERT INTO outbox_events (payload, routing_key, status) VALUES ('{}', 'k', $1)`, status)
+	return err
 }
 
-func TestOutboxStatusMigrationFailsLoudlyWhenARowHasAnUnlistedStatus(t *testing.T) {
+var (
+	previousOutboxStatuses = []string{"PENDING", "PUBLISHED", "FAILED"}
+	allOutboxStatuses      = []string{"PENDING", "PUBLISHED", "FAILED", "DEAD"}
+)
+
+func TestOutboxStatusMigrationAddsTheTerminalStatusAndRestoresThePreviousOne(t *testing.T) {
+	db := outboxFixtureWith(t, "obstatus", `status VARCHAR(50) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PUBLISHED', 'FAILED'))`)
+	m, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{Statuses: allOutboxStatuses, PreviousStatuses: previousOutboxStatuses})
+	require.NoError(t, err)
+	require.NoError(t, insertStatus(db, "FAILED"))
+	assert.ErrorContains(t, insertStatus(db, "DEAD"), "outbox_events_status_check", "the old constraint rejects DEAD")
+
+	mustExec(t, db, m.Up)
+	mustExec(t, db, m.Up) // re-runnable
+	mustExec(t, db, m.Validate)
+	mustExec(t, db, m.Validate)
+	mustExec(t, db, m.ValidateDown)
+	require.NoError(t, insertStatus(db, "DEAD"))
+	assert.ErrorContains(t, insertStatus(db, "BOGUS"), "outbox_events_status_check")
+	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM pg_constraint WHERE conrelid = 'outbox_events'::regclass AND contype = 'c' AND convalidated`))
+
+	// Down cannot restore the list while a DEAD row exists: it fails loudly, the table is unchanged.
+	_, err = db.Exec(m.Down)
+	assert.ErrorContains(t, err, "violated by some row")
+	require.NoError(t, insertStatus(db, "PUBLISHED"), "the failed down changed nothing")
+	mustExec(t, db, `DELETE FROM outbox_events WHERE status = 'DEAD'`)
+
+	mustExec(t, db, m.Down)
+	assert.ErrorContains(t, insertStatus(db, "DEAD"), "outbox_events_status_check", "the previous list is back")
+	assert.ErrorContains(t, insertStatus(db, "BOGUS"), "outbox_events_status_check", "the previous constraint, not none")
+	require.NoError(t, insertStatus(db, "PENDING"))
+	mustExec(t, db, m.Down) // re-runnable
+}
+
+func TestOutboxStatusMigrationHandlesANonDefaultConstraintName(t *testing.T) {
+	ddl := `status VARCHAR(50) NOT NULL DEFAULT 'PENDING', CONSTRAINT chk_outbox_state CHECK (status IN ('PENDING', 'PUBLISHED', 'FAILED'))`
+
+	// Without the name the old constraint survives and still rejects DEAD: the name is required.
+	db := outboxFixtureWith(t, "obstatusname1", ddl)
+	m, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{Statuses: allOutboxStatuses, PreviousStatuses: previousOutboxStatuses})
+	require.NoError(t, err)
+	mustExec(t, db, m.Up)
+	assert.ErrorContains(t, insertStatus(db, "DEAD"), "chk_outbox_state")
+
+	db = outboxFixtureWith(t, "obstatusname2", ddl)
+	m, err = erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{
+		Statuses: allOutboxStatuses, PreviousStatuses: previousOutboxStatuses, ExistingConstraint: "chk_outbox_state",
+	})
+	require.NoError(t, err)
+	mustExec(t, db, m.Up)
+	mustExec(t, db, m.Validate)
+	require.NoError(t, insertStatus(db, "DEAD"))
+	assert.ErrorContains(t, insertStatus(db, "BOGUS"), "outbox_events_status_check")
+	mustExec(t, db, `DELETE FROM outbox_events WHERE status = 'DEAD'`)
+
+	mustExec(t, db, m.Down)
+	assert.ErrorContains(t, insertStatus(db, "DEAD"), "chk_outbox_state", "the service's own constraint name is back")
+	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM pg_constraint WHERE conrelid = 'outbox_events'::regclass AND contype = 'c'`))
+}
+
+func TestOutboxStatusMigrationValidatesInASeparateStepAndFailsLoudly(t *testing.T) {
 	db := outboxFixture(t, "obstatus2")
 	mustExec(t, db, `INSERT INTO outbox_events (payload, routing_key, status) VALUES ('{}', 'k', 'PROCESSING')`)
-	up, _, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{Statuses: []string{"PENDING", "DEAD"}})
+	m, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{Statuses: []string{"PENDING", "DEAD"}, PreviousStatuses: []string{"PENDING"}})
 	require.NoError(t, err)
-	_, err = db.Exec(up)
+
+	// Up scans nothing: it succeeds although an old row violates the list, and new rows are checked at once.
+	mustExec(t, db, m.Up)
+	assert.ErrorContains(t, insertStatus(db, "BOGUS"), "outbox_events_status_check")
+	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM pg_constraint WHERE conrelid = 'outbox_events'::regclass AND contype = 'c' AND NOT convalidated`))
+
+	_, err = db.Exec(m.Validate)
 	assert.ErrorContains(t, err, "violated by some row")
 }
 
@@ -274,9 +335,10 @@ func scrubConfig() erasure.OutboxScrubConfig {
 
 func TestOutboxScrubStatement(t *testing.T) {
 	db := outboxFixture(t, "obscrub")
-	statusUp, _, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{Statuses: []string{"PENDING", "PUBLISHED", "FAILED", "DEAD"}})
+	status, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{Statuses: allOutboxStatuses, PreviousStatuses: previousOutboxStatuses})
 	require.NoError(t, err)
-	mustExec(t, db, statusUp)
+	mustExec(t, db, status.Up)
+	mustExec(t, db, status.Validate)
 
 	seed := func(status, key, payload, age string) {
 		mustExec(t, db, `INSERT INTO outbox_events (payload, routing_key, status, created_at) VALUES ($1::jsonb, $2, $3, now() - $4::interval)`, payload, key, status, age)

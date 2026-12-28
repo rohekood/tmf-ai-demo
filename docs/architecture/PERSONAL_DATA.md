@@ -375,7 +375,7 @@ credit-check keeps the earliest date), so a late update **recreates** the row an
    `hex(HMAC-SHA-256(customerId, ERASURE_REF_KEY))`, not the id: customer ids are chosen by the caller
    on create (`handlers.go:181-183` derives one only when none is given), so they may embed
    something identifying and the ledger must not become a list of them. The key is a deployment
-   secret (`ERASURE_REF_KEY`, documented in `docs/PRODUCTION_SECRETS.md`; the kit's `erasure.LoadConsumerKeys` refuses to start in production without it). The tombstone is written
+   secret (`ERASURE_REF_KEY`, documented in `docs/PRODUCTION_SECRETS.md`; the kit's `erasure.LoadConsumerKeys` refuses to start without it unless `APP_ENV` is `dev`, `development`, `test` or `local`, and logs a warning when it falls back to the public dev key; unset or unknown `APP_ENV` fails closed). The tombstone is written
    only by an erase that ran; a journal entry (4.11) is not a tombstone and is never a reason for a
    consumer to reject an event, so an intent that is still pending or was voided blocks nothing.
 2. **Consumers of `evt.customer.created|updated|stateChange` check the ledger first** (pricing,
@@ -587,8 +587,16 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
      * **Two credentials.** The runtime credential of the services can **append** (create objects
        under `requests/` and `voids/`) and cannot read, overwrite or delete, so a compromised service
        cannot read or alter the journal. The **replay command** uses a separate **read-only
-       credential** that can list and read the bucket and write nothing; it is issued to the operator
+       credential** that can list (object versions) and read the bucket and write nothing; it is issued to the operator
        for a restore and revoked afterwards (recommendation: short-lived, issued per restore).
+     * **Delete markers.** Object lock does not stop `DeleteObject` from adding a delete marker on a
+       versioned bucket: the locked version stays but a plain listing no longer shows the entry, and
+       a restore would then not re-erase that customer. The replay therefore lists **object
+       versions** and **fails** (and logs each marker at error level) on a delete marker under
+       `requests/` or `voids/` (`s3journal.ErrDeleteMarker`); without markers the current version of
+       a key is its latest non-marker version. An operator investigates and removes the marker as
+       the bucket's administrator before the replay is run again. Tested against SeaweedFS, which
+       implements `ListObjectVersions` and delete markers.
      * **`ERASURE_LEDGER_KEY` custody.** A key outside the database and outside the bucket, in the
        deployment's secret store, readable by Customer Management (to encrypt ids) and by the replay
        command (to decrypt), with an offline escrow copy held separately from the backups. Rotation
@@ -648,20 +656,28 @@ auditUp, auditDown, err := erasure.AuditRedactMigration(erasure.AuditRedactConfi
         {Name: "tax_exemptions", IDKeys: []string{"customer_id"}},          // a table dropped since: matched by name
     },
 })
-statusUp, statusDown, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{
-    Statuses: []string{"PENDING", "PUBLISHED", "FAILED", "DEAD"}, // only where DEAD is missing
+status, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{ // only where DEAD is missing
+    Statuses:           []string{"PENDING", "PUBLISHED", "FAILED", "DEAD"},
+    PreviousStatuses:   []string{"PENDING", "PUBLISHED", "FAILED"}, // what the down migration restores
+    ExistingConstraint: "outbox_events_status_check",               // the service's real name (default <table>_<column>_check)
 })
 ```
 
 The rendered text is written into the service's `migrations/` as ordinary numbered files (generated
 once, reviewed, committed). The relay of a service that adds `DEAD` keeps selecting only `PENDING`
-and `FAILED`.
+and `FAILED`. The status migration is **two migrations**: `status.Up` drops the service's existing
+status CHECK (by `ExistingConstraint`: the service task looks the name up in `pg_constraint`, because
+a differently named constraint would otherwise survive and still reject `DEAD`) and adds the new one
+`NOT VALID`, which scans nothing; `status.Validate` is a second migration file that validates the old
+rows in a transaction of its own, so the table lock of the add is not held through the scan. Roll back
+with `status.ValidateDown` then `status.Down`, which restores `ExistingConstraint` with
+`PreviousStatuses` (and fails while a `DEAD` row exists: move those rows first).
 
-**2. Start-up**: load the keys, refusing production without them, then build the consumer.
+**2. Start-up**: load the keys, failing closed without them, then build the consumer.
 
 ```go
 keys, err := erasure.LoadConsumerKeys(os.Getenv) // ERASURE_REF_KEY (docs/PRODUCTION_SECRETS.md)
-if err != nil { return err }                     // APP_ENV=production without it: the service does not start
+if err != nil { return err }                     // no key and APP_ENV not dev|development|test|local (unset too): does not start
 // customer-management and the replay command load erasure.LoadKeys instead: ERASURE_REF_KEY and ERASURE_LEDGER_KEY
 c, err := rabbitmq.NewConsumer(url, "customer.events", "q.quote.customer.erasure")
 err = c.Subscribe("evt.customer.deleted", erasure.Handler(svc.Erase))
@@ -720,6 +736,8 @@ The replay command (separate read-only credential, `s3journal.New(readOnlyCfg)`)
 ```go
 set, err := erasure.NewReader(keys, store, alert).Replay(ctx)
 // set.Requests: erase each (decrypted CustomerID), set.Voided: skip, set.Rejected: already alerted
+// A delete marker under requests/ or voids/ (an admin DeleteObject hides an entry even under object
+// lock) makes Replay fail with s3journal.ErrDeleteMarker: it never proceeds on a journal with a hidden entry.
 ```
 
 **What the kit tests.** The SQL templates run against real Postgres (a `SECURITY DEFINER` function

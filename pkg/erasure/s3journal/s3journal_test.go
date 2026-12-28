@@ -232,3 +232,70 @@ func TestJournalRoundTripThroughTheBucket(t *testing.T) {
 	require.Len(t, alerts, 1)
 	assert.Equal(t, erasure.RequestKey(e1.CustomerRef, "planted"), alerts[0].Key)
 }
+
+// Object lock does not stop DeleteObject on a versioned bucket from adding a delete marker. The
+// listing must see it (SeaweedFS implements ListObjectVersions and delete markers) and fail the
+// replay instead of silently losing the entry.
+func TestListFailsOnADeleteMarkerAndReplayDoesNotProceed(t *testing.T) {
+	ctx := context.Background()
+	newBucket(t, "markers")
+	s := store(t, "markers", func(c *s3journal.Config) { c.Retention = 48 * time.Hour })
+	keys, err := erasure.LoadKeys(func(k string) string {
+		return map[string]string{erasure.EnvRefKey: strings.Repeat("ab", 32), erasure.EnvLedgerKey: strings.Repeat("cd", 32)}[k]
+	})
+	require.NoError(t, err)
+	w := erasure.NewWriter(keys, s)
+	e1, err := w.AppendRequest(ctx, "req-1", "customer-1")
+	require.NoError(t, err)
+	_, err = w.AppendRequest(ctx, "req-2", "customer-2")
+	require.NoError(t, err)
+
+	listed, err := s.List(ctx, erasure.RequestPrefix)
+	require.NoError(t, err)
+	assert.Len(t, listed, 2, "no marker yet")
+
+	// An administrator deletes one entry: the locked version stays, a marker hides it.
+	admin, err := minio.New(endpoint, &minio.Options{Creds: credentials.NewStaticV4(accessKey, secretKey, "")})
+	require.NoError(t, err)
+	hidden := erasure.RequestKey(e1.CustomerRef, "req-1")
+	require.NoError(t, admin.RemoveObject(ctx, "markers", hidden, minio.RemoveObjectOptions{}))
+
+	var versions []minio.ObjectInfo
+	for o := range admin.ListObjects(ctx, "markers", minio.ListObjectsOptions{Prefix: hidden, WithVersions: true}) {
+		require.NoError(t, o.Err)
+		versions = append(versions, o)
+	}
+	require.Len(t, versions, 2, "the locked version and the marker")
+
+	_, err = s.List(ctx, erasure.RequestPrefix)
+	require.ErrorIs(t, err, s3journal.ErrDeleteMarker)
+	assert.ErrorContains(t, err, hidden)
+	_, err = s.Get(ctx, hidden)
+	assert.Error(t, err, "Get never answers with an older version when the latest is a marker")
+
+	set, err := erasure.NewReader(keys, s, nil).Replay(ctx)
+	require.ErrorIs(t, err, s3journal.ErrDeleteMarker)
+	assert.Nil(t, set, "replay does not proceed on a journal with a hidden entry")
+
+	// A marker under requests/ does not fail the listing of an unrelated prefix.
+	_, err = s.List(ctx, erasure.VoidPrefix)
+	assert.NoError(t, err)
+}
+
+func TestListReturnsEachKeyOnceWhenItHasSeveralVersions(t *testing.T) {
+	ctx := context.Background()
+	newBucket(t, "versions")
+	s := store(t, "versions", nil)
+	admin, err := minio.New(endpoint, &minio.Options{Creds: credentials.NewStaticV4(accessKey, secretKey, "")})
+	require.NoError(t, err)
+	for _, body := range []string{"one", "two"} { // an admin overwrite: a second version
+		_, err = admin.PutObject(ctx, "versions", "requests/a/1", strings.NewReader(body), int64(len(body)), minio.PutObjectOptions{})
+		require.NoError(t, err)
+	}
+	listed, err := s.List(ctx, erasure.RequestPrefix)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"requests/a/1"}, listed)
+	got, err := s.Get(ctx, "requests/a/1")
+	require.NoError(t, err)
+	assert.Equal(t, "two", string(got), "Get reads the latest version")
+}

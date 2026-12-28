@@ -3,7 +3,7 @@
 // evt.customer.deleted builds its erase from the same parts, so the mechanics are uniform:
 //
 //   - ids.go: the tombstone id (erased-<uuid v4>) and the customer id validation (4.4, 4.3);
-//   - keys.go: ERASURE_REF_KEY and ERASURE_LEDGER_KEY, loaded once, refused in production when
+//   - keys.go: ERASURE_REF_KEY and ERASURE_LEDGER_KEY, loaded once, refused unless APP_ENV is dev, development, test or local when
 //     missing; the customer_ref HMAC (4.5);
 //   - handler.go: the consumer wrapper that maps a malformed body to rabbitmq.Permanent and any
 //     other failure to a retry (4.3);

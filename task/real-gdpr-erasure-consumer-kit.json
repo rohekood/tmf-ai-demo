@@ -120,6 +120,12 @@
       "recorded_by": "task-worker",
       "decision": "docs_test.go in pkg/erasure checks every erasure.X and s3journal.X identifier cited in PERSONAL_DATA.md, customer-erasure.json and PRODUCTION_SECRETS.md against the exported API and the repository paths the kit docs cite.",
       "rationale": "User asked that citations be verified by a script; a test keeps it true after a rename instead of a one-off run."
+    },
+    {
+      "timestamp": "2026-12-28T13:38:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: delete markers fail the replay (s3journal.ErrDeleteMarker, logged at error level) rather than being skipped; List lists versions and dedupes keys; Get stays on the current version. LoadKeys rejects ERASURE_REF_KEY equal to the current or any previous ledger key. Dev keys only under APP_ENV dev|development|test|local (trimmed, case-insensitive), with a slog warning naming the variables; IsProduction was replaced by IsDevEnvironment. OutboxStatusMigration now returns OutboxStatusSQL{Up, Validate, ValidateDown, Down} with PreviousStatuses (required) and ExistingConstraint (default <table>_<column>_check) in the config; Up adds the constraint NOT VALID, Validate is its own migration, Down restores the previous constraint under its old name.",
+      "rationale": "Alert-and-skip on a marker would let a restore proceed with a hidden entry, which is the failure the review named; failing forces an operator to look. An allowlist fails closed where a denylist (production, prod) failed open on unset or unknown values. A parameter for the constraint name was chosen over a documented requirement because a wrong name is otherwise silent (DEAD still rejected); the pgtest proves both cases. SeaweedFS 4.59 implements ListObjectVersions and delete markers, so the marker test runs against the real server, not a fake. Compose and the Helm charts need no change: no service consumes the kit yet, so a followup entry records that service tasks must set APP_ENV. MinIO/AWS verification, the InTx contract and the gitops mirror stay follow-ups as instructed."
     }
   ],
   "git": {
@@ -156,5 +162,5 @@
     ],
     "notes": "Checks, race coverage (100% pkg/erasure and s3journal), standalone modules, topology tests, merge-tree all clean; crypto, SECURITY DEFINER and guard semantics verified; mutations killed. MinIO image not pullable, SeaweedFS accepted. Seven non-blocking findings tracked in real-gdpr-erasure-consumer-kit-followups. OVERRIDE by pr-decision: items 2,3,4,5 of the followups file (delete markers hide journal entries from replay, equal keys, fail-open dev keys with a false logging claim, outbox migration down/constraint name/lock) block; items 1,6,7 stay follow-ups."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

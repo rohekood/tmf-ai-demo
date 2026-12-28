@@ -147,7 +147,16 @@ func AuditRedactMigration(cfg AuditRedactConfig) (up, down string, err error) {
 type OutboxStatusConfig struct {
 	Table        string   // default outbox_events
 	StatusColumn string   // default status
-	Statuses     []string // every status the table may hold, including TerminalOutboxStatus
+	Statuses     []string // every status the table may hold after the migration, including TerminalOutboxStatus
+	// PreviousStatuses is the status list of the constraint the service has today, without
+	// TerminalOutboxStatus. The down migration restores it. Required.
+	PreviousStatuses []string
+	// ExistingConstraint is the name of the CHECK constraint the service has today on the status
+	// column; the up migration drops it, since it would reject DEAD, and the down migration
+	// recreates it. Default <table>_<column>_check, which is what Postgres names an inline column
+	// CHECK. A service whose constraint has another name must set it: look it up with
+	// \d <table> or pg_constraint before writing the migration.
+	ExistingConstraint string
 }
 
 func (c OutboxStatusConfig) defaults() OutboxStatusConfig {
@@ -157,28 +166,56 @@ func (c OutboxStatusConfig) defaults() OutboxStatusConfig {
 	if c.StatusColumn == "" {
 		c.StatusColumn = "status"
 	}
+	if c.ExistingConstraint == "" {
+		c.ExistingConstraint = c.Table + "_" + c.StatusColumn + "_check"
+	}
 	return c
 }
 
-// OutboxStatusMigration renders the migration that lets a service whose relay has only PENDING,
+// OutboxStatusSQL is the set of migrations OutboxStatusMigration renders. They are two migrations,
+// not one, so the scan of VALIDATE runs in a transaction of its own: apply Up, then Validate. Roll
+// back with ValidateDown, then Down.
+type OutboxStatusSQL struct {
+	Up           string // drops the existing constraint, adds <table>_<column>_check NOT VALID
+	Validate     string // validates it against the existing rows
+	ValidateDown string // nothing to undo
+	Down         string // drops the new constraint, restores the previous one
+}
+
+// OutboxStatusMigration renders the migrations that let a service whose relay has only PENDING,
 // PUBLISHED and FAILED hold the terminal status DEAD (a CHECK constraint listing every status). The
-// relay must not select it.
-func OutboxStatusMigration(cfg OutboxStatusConfig) (up, down string, err error) {
+// relay must not select it. See OutboxStatusConfig for the previous list and constraint name.
+func OutboxStatusMigration(cfg OutboxStatusConfig) (OutboxStatusSQL, error) {
 	cfg = cfg.defaults()
-	if err := errors.Join(checkIdent("outbox table", cfg.Table), checkIdent("status column", cfg.StatusColumn)); err != nil {
-		return "", "", err
+	if err := errors.Join(
+		checkIdent("outbox table", cfg.Table), checkIdent("status column", cfg.StatusColumn),
+		checkIdent("existing constraint", cfg.ExistingConstraint),
+	); err != nil {
+		return OutboxStatusSQL{}, err
 	}
-	if err := checkStatuses(cfg.Statuses); err != nil {
-		return "", "", err
+	if err := errors.Join(checkStatuses(cfg.Statuses), checkStatuses(cfg.PreviousStatuses)); err != nil {
+		return OutboxStatusSQL{}, err
 	}
 	if !slices.Contains(cfg.Statuses, TerminalOutboxStatus) {
-		return "", "", fmt.Errorf("erasure sql: outbox statuses must include %s", TerminalOutboxStatus)
+		return OutboxStatusSQL{}, fmt.Errorf("erasure sql: outbox statuses must include %s", TerminalOutboxStatus)
+	}
+	if len(cfg.PreviousStatuses) == 0 {
+		return OutboxStatusSQL{}, errors.New("erasure sql: the previous outbox statuses are required, the down migration restores them")
+	}
+	if slices.Contains(cfg.PreviousStatuses, TerminalOutboxStatus) {
+		return OutboxStatusSQL{}, fmt.Errorf("erasure sql: the previous outbox statuses already include %s: the service needs no migration", TerminalOutboxStatus)
 	}
 	data := map[string]string{
 		"Table": cfg.Table, "StatusColumn": cfg.StatusColumn, "Terminal": TerminalOutboxStatus,
-		"StatusList": quoteList(cfg.Statuses),
+		"StatusList": quoteList(cfg.Statuses), "PreviousList": quoteList(cfg.PreviousStatuses),
+		"Existing": cfg.ExistingConstraint, "Constraint": cfg.Table + "_" + cfg.StatusColumn + "_check",
 	}
-	return render("outbox_status.up.sql.tmpl", data), render("outbox_status.down.sql.tmpl", data), nil
+	return OutboxStatusSQL{
+		Up:           render("outbox_status.up.sql.tmpl", data),
+		Validate:     render("outbox_status.validate.up.sql.tmpl", data),
+		ValidateDown: readSQL("sql/outbox_status.validate.down.sql"),
+		Down:         render("outbox_status.down.sql.tmpl", data),
+	}, nil
 }
 
 // OutboxScrubConfig configures OutboxScrubStatement.

@@ -1,6 +1,7 @@
 package erasure_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -29,20 +30,25 @@ func TestAuditRedactMigrationValidatesItsConfig(t *testing.T) {
 
 func TestOutboxStatusMigrationValidatesItsConfig(t *testing.T) {
 	ok := []string{"PENDING", "DEAD"}
+	prev := []string{"PENDING"}
 	for name, cfg := range map[string]erasure.OutboxStatusConfig{
-		"table":     {Table: "a b", Statuses: ok},
-		"column":    {StatusColumn: "a;b", Statuses: ok},
-		"status":    {Statuses: []string{"DEAD", "pending"}},
-		"no DEAD":   {Statuses: []string{"PENDING"}},
-		"no status": {},
+		"table":           {Table: "a b", Statuses: ok, PreviousStatuses: prev},
+		"column":          {StatusColumn: "a;b", Statuses: ok, PreviousStatuses: prev},
+		"constraint":      {ExistingConstraint: "a;b", Statuses: ok, PreviousStatuses: prev},
+		"status":          {Statuses: []string{"DEAD", "pending"}, PreviousStatuses: prev},
+		"previous status": {Statuses: ok, PreviousStatuses: []string{"pending"}},
+		"no DEAD":         {Statuses: []string{"PENDING"}, PreviousStatuses: prev},
+		"no status":       {PreviousStatuses: prev},
+		"no previous":     {Statuses: ok},
+		"previous DEAD":   {Statuses: ok, PreviousStatuses: ok},
 	} {
-		_, _, err := erasure.OutboxStatusMigration(cfg)
+		_, err := erasure.OutboxStatusMigration(cfg)
 		assert.Error(t, err, name)
 	}
-	up, down, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{Table: "events", StatusColumn: "state", Statuses: ok})
+	m, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{Table: "events", StatusColumn: "state", Statuses: ok, PreviousStatuses: prev})
 	require.NoError(t, err)
-	assert.Contains(t, up, "ALTER TABLE events ADD CONSTRAINT events_state_check")
-	assert.Contains(t, down, "DROP CONSTRAINT IF EXISTS events_state_check")
+	assert.Contains(t, m.Up, "ALTER TABLE events ADD CONSTRAINT events_state_check")
+	assert.Contains(t, m.Down, "DROP CONSTRAINT IF EXISTS events_state_check")
 }
 
 func scrubConfig() erasure.OutboxScrubConfig {
@@ -112,11 +118,29 @@ func TestAuditRedactMigrationRendersTheWhitelistAndTheGrant(t *testing.T) {
 }
 
 func TestOutboxStatusMigrationRendersTheConstraint(t *testing.T) {
-	up, down, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{Statuses: []string{"PENDING", "PUBLISHED", "FAILED", "DEAD"}})
+	m, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{
+		Statuses: []string{"PENDING", "PUBLISHED", "FAILED", "DEAD"}, PreviousStatuses: []string{"PENDING", "PUBLISHED", "FAILED"},
+	})
 	require.NoError(t, err)
-	assert.Contains(t, up, "CHECK (status IN ('PENDING', 'PUBLISHED', 'FAILED', 'DEAD')) NOT VALID;")
-	assert.Contains(t, up, "VALIDATE CONSTRAINT outbox_events_status_check;")
-	assert.Contains(t, down, "ALTER TABLE outbox_events DROP CONSTRAINT IF EXISTS outbox_events_status_check;")
+	assert.Contains(t, m.Up, "CHECK (status IN ('PENDING', 'PUBLISHED', 'FAILED', 'DEAD')) NOT VALID;")
+	assert.NotContains(t, m.Up, "VALIDATE", "the scan is a migration of its own")
+	assert.Equal(t, 1, strings.Count(m.Up, "DROP CONSTRAINT IF EXISTS"), "default name: dropped once")
+	assert.Contains(t, m.Validate, "ALTER TABLE outbox_events VALIDATE CONSTRAINT outbox_events_status_check;")
+	assert.NotContains(t, m.Validate, "ADD CONSTRAINT")
+	assert.Contains(t, m.Down, "DROP CONSTRAINT IF EXISTS outbox_events_status_check;")
+	assert.Contains(t, m.Down, "CHECK (status IN ('PENDING', 'PUBLISHED', 'FAILED'));")
+	assert.NotContains(t, m.Down, "'DEAD'", "the down migration restores the previous list")
+	assert.NotEmpty(t, m.ValidateDown)
+}
+
+func TestOutboxStatusMigrationDropsAndRestoresANonDefaultConstraintName(t *testing.T) {
+	m, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{
+		Statuses: []string{"PENDING", "DEAD"}, PreviousStatuses: []string{"PENDING"}, ExistingConstraint: "chk_outbox_state",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, m.Up, "DROP CONSTRAINT IF EXISTS chk_outbox_state;")
+	assert.Contains(t, m.Up, "DROP CONSTRAINT IF EXISTS outbox_events_status_check;", "a rerun drops the new one too")
+	assert.Contains(t, m.Down, "ADD CONSTRAINT chk_outbox_state")
 }
 
 func TestOutboxScrubStatementRendersTheDefaults(t *testing.T) {

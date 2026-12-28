@@ -2,7 +2,8 @@
 // versioned, write-once (object lock) S3-compatible bucket next to the off-host backups, one object
 // per entry. One Store satisfies both ports of pkg/erasure. The services build it with the
 // append-only credential (they only call PutIfAbsent); the replay command builds it with a separate
-// read-only credential (it only calls List and Get). The bucket, its versioning, its object lock
+// read-only credential (it only calls List and Get: it needs s3:ListBucketVersions, and a delete
+// marker under requests/ or voids/ fails the replay, see List). The bucket, its versioning, its object lock
 // and the two policies are provisioned by the operator, not by this package.
 package s3journal
 
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -122,19 +124,42 @@ func (s *Store) PutIfAbsent(ctx context.Context, key string, body []byte) error 
 	return nil
 }
 
-// List returns the keys under prefix.
+// ErrDeleteMarker is wrapped by the error List returns when the bucket holds a delete marker under
+// the prefix. Object lock does not stop DeleteObject from adding a marker on a versioned bucket, and
+// a marker hides the entry from a plain listing: a replay that ignored it would not re-erase that
+// customer. The replay therefore fails (and the marker is logged at error level) until an operator
+// has looked at it, rather than proceeding on a journal that may be incomplete.
+var ErrDeleteMarker = errors.New("erasure journal: delete marker found")
+
+// List returns the keys under prefix, each once. It lists object versions, not just current
+// objects: a delete marker (a hidden entry) under the prefix makes it fail with ErrDeleteMarker,
+// naming the keys. Otherwise the current version of a key is its latest non-marker version, which is
+// what Get reads.
 func (s *Store) List(ctx context.Context, prefix string) ([]string, error) {
-	var keys []string
-	for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+	var keys, markers []string
+	seen := map[string]bool{}
+	for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true, WithVersions: true}) {
 		if obj.Err != nil {
 			return nil, obj.Err
 		}
-		keys = append(keys, obj.Key)
+		if obj.IsDeleteMarker {
+			markers = append(markers, obj.Key)
+			slog.Error("erasure journal: delete marker found, an entry may be hidden", "key", obj.Key, "version", obj.VersionID)
+			continue
+		}
+		if !seen[obj.Key] {
+			seen[obj.Key] = true
+			keys = append(keys, obj.Key)
+		}
+	}
+	if len(markers) > 0 {
+		return nil, fmt.Errorf("%w under %q: %s", ErrDeleteMarker, prefix, strings.Join(markers, ", "))
 	}
 	return keys, nil
 }
 
-// Get returns the content of the current version of key.
+// Get returns the content of the current version of key (its latest non-marker version: a key whose
+// latest version is a delete marker is an error, never an older version).
 func (s *Store) Get(ctx context.Context, key string) ([]byte, error) {
 	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
