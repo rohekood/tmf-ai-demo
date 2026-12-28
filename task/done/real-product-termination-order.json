@@ -99,5 +99,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 after b5697eb8. The blocking pro-rata-credit finding is fixed everywhere: billing-invoicing ARCHITECTURE s.9, order-management ARCHITECTURE, docs/interfaces/billing-invoicing.json, termination.go comment and the follow-up tasks all state the owner's pro-rata credit (not built, tracked in real-product-termination-refund-policy); grep finds no remaining no-refund policy statement (only the unrelated gap-025 cancel and payment-gateway port notes, and the accurate 'stays charged until the credit lands' interim text). Decision recording the owner answer present. No task existing on main was edited (4 follow-up files added). Own compose smoke (project rev805, unique images, dev-auth, throwaway curl client, down -v and images removed): purchase reaches fulfilment completed; delete order 201 terminates product, both services (terminated) and resources (retired), customer B untouched; foreign and unknown product both 404 identical body; second delete 409; add over API 400; no token 401; cancel of termination order 403/409. billing-invoicing tests pass, board validator clean, merge-tree against origin/main clean. Non-blocking findings stay in real-product-termination-order-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T10:47:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran -race coverage on order-management, billing-invoicing, service-ordering (all 100%); tests/e2e and every cmd/server package (topology tests) pass; two compiling mutations (cancel guard for termination orders, Covers boundary) killed by domain tests; board validator clean; merge-tree vs origin/main clean; no pre-existing task edited. Cancel of a termination order: 403 only when the token lacks order:cancel (scope checked first, documented in docs/interfaces/order-management.json); with scope it is 409 (domain RequestCancel), docs match. Failed deactivation and completed-at-acceptance state are documented and tracked in follow-ups; non-blocking."
   }
 }
