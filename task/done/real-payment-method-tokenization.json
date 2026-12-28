@@ -1,7 +1,7 @@
 {
   "title": "Payment method tokenization end to end (provider token UI to account-payment)",
   "description": "Priority: P1. Checkout sends a constant fake token; a real gateway needs the customer's provider-issued token carried through every hop. Evidence: services/pocv/internal/usecase/saga_lifecycle.go:456-458,503 (mockPaymentMethodToken), services/self-service/ui/src/features/ordering/CheckoutPage.tsx:79,132 (tok_visa_demo and the Demo payment note). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/pocv, services/self-service, services/account-payment",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-27T23:13:25Z",
@@ -97,5 +96,43 @@
     "pr_number": 800,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/800",
     "pushed_at": "2026-12-27T23:30:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-28T00:11:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/800",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Outbox retention wording (payment-gateway.md s.9, design 04, decision 1): the docs say the payment command's outbox row keeps the token 'until the outbox is pruned', but pocv has no outbox pruner (pkg/outbox.Pruner is used by order-decomposition, order-management, resource-allocation and appointment",
+        "file": "task/real-payment-method-tokenization-followups.json",
+        "line": 0
+      },
+      {
+        "summary": "gap-025-quote-ui-decision (customer-facing quote screens, still open) must not ship a quote acceptance for a paid quote without a payment capture or a method on file: a quote handover carries no token, so accepting a paid quote ends FAILED (PaymentMethodMissing) with nothing shown to the customer. W",
+        "file": "task/real-payment-method-tokenization-followups.json",
+        "line": 0
+      },
+      {
+        "summary": "BFF payment_method.go isFreeCart: the mutation 'Total == 0' -> 'Total <= 0' survives (a negative total is read as free and forwards no token; pocv still refuses it as PAYMENT_NOT_ATTEMPTED, so no charge). Add a BFF test that a negative total is not free and asks for a token.",
+        "file": "task/real-payment-method-tokenization-followups.json",
+        "line": 0
+      },
+      {
+        "summary": "BFF debug console masking (debug_consumer.go maskPaymentTokens) matches the exact key \"paymentMethodToken\" only; pocv decodes keys case-insensitively, so another publisher's \"PaymentMethodToken\" would show whole in /ws/debug. Match the key case-insensitively (the regex flag (?i)) and test it.",
+        "file": "task/real-payment-method-tokenization-followups.json",
+        "line": 0
+      },
+      {
+        "summary": "Migration test 000011 (migrate_test.go) checks that the audit function text mentions payment_method_token; the behavioural audit check lives in the repository characterisation test. Fine as is; optionally assert in migrate_test that an UPDATE of a saga row leaves no payment_method_token key in audit",
+        "file": "task/real-payment-method-tokenization-followups.json",
+        "line": 0
+      },
+      {
+        "summary": "Board hygiene: this PR ticked an item in task/real-payment-gateway-contract-followups.json (the s.4/s.2.1 rewording). The work was done here and verified, so the tick is accepted, but a worker should record such a tick in its own task's decisions rather than silently edit another task's checklist.",
+        "file": "task/real-payment-method-tokenization-followups.json",
+        "line": 0
+      }
+    ],
+    "notes": "Accepted. Go -race 100% (pkg, account-payment, pocv, BFF), tests/e2e, UI vitest 100%, eslint, build, golangci-lint, vet, gofmt, modules-standalone, helm lint, check-helm-charts, shellcheck, board validator all pass; merge-tree against origin/main is clean. 17 own compiling mutations on validation, masking, token clearing, production refusal, free-cart and card-number refusal: all killed except one (negative total read as free, harmless, follow-up). Compose smoke (isolated project, dev-auth, Playwright): mock capture checkout COMPLETED, declined card shows the decline page, 422 PAYMENT_METHOD_REQUIRED / INVALID for missing, card number, dashed card number, numeric and malformed tokens, /api/payment/config 401 without auth; no full token in any service log, saga column NULL, no audit row holds it; the pocv outbox still holds it (documented, follow-up: pocv has no pruner). Quote regression: real for a paid quote handover (no token) but handled (recorded decision, design 04 s.4.2, e2e test, follow-up); no customer quote UI exists yet and a fixed fake token is what the owner decision forbids. PayPal removal only drops a fake radio and is recorded as a decision. Docs: 37 file:line citations checked, all in range and the cited symbols match."
   }
 }
