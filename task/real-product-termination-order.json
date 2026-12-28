@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T02:18:31Z",
@@ -81,5 +81,11 @@
       "decision": "The self-service BFF and UI 'end product' screen is out of scope and filed as real-product-termination-self-service; the gitops topology mirror (tmf-gitops) was not touched because gitops work is on hold.",
       "rationale": "PR #800 is changing the BFF and UI, so touching services/self-service here would conflict; the owner paused tmf-gitops work. The backend and API stand alone: the flow is exercised end to end through the API in the compose smoke."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-termination-order",
+    "pr_number": 805,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/805",
+    "pushed_at": "2026-12-28T02:20:13Z"
+  }
 }
