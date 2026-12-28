@@ -1,0 +1,66 @@
+{
+  "title": "Backup/restore runbook, RPO/RTO and expand/contract migration rules",
+  "description": "Priority: P2. Production needs recovery targets and safe migrations. The gitops part is on hold. Evidence: docs/. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "docs",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "RPO/RTO stated; backup and restore runbook tested once",
+      "done": true
+    },
+    {
+      "step": "Expand/contract migration rules documented and linked from POSTGRES_STANDARDS.md",
+      "done": true
+    },
+    {
+      "step": "Gitops part listed as on hold",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-28T00:26:36Z",
+      "recorded_by": "task-worker",
+      "decision": "RPO/RTO are stated as recommendations: tier 1 (customer/order/money records) RPO 15 min, RTO 4 h; tier 2 (rebuildable/reference) RPO 24 h, RTO 8 h. With logical dumps only, the achievable RPO is the backup interval (recommended every 6 h); 15 min needs WAL archiving/PITR, which is on hold with gitops.",
+      "rationale": "The owner has set no targets, and the docs name none. Rejected: stating a single figure as policy (would pretend a decision the owner has not made), and claiming 15 min with pg_dump (false). The runbook labels them recommendations for the owner to confirm."
+    },
+    {
+      "timestamp": "2026-12-28T00:26:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Backup tool is scripts/pg-backup.sh (pg_dump -Fc per tmf_*_db plus pg_dumpall --globals-only, SHA256SUMS, manifest), run through the libpq env or a PG_EXEC prefix; restore refuses populated databases unless RESTORE_REPLACE=1.",
+      "rationale": "Postgres runs outside the cluster in the GitOps deployment, so no operator-specific mechanism applies; a logical dump works against the compose container and any external server. Rejected: pg_dumpall of everything (no per-database restore), and volume snapshots (not portable, not consistent without stopping Postgres)."
+    },
+    {
+      "timestamp": "2026-12-28T00:26:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration rules live in a new docs/architecture/MIGRATIONS.md linked from POSTGRES_STANDARDS.md s.1; the in-place edit of an applied migration is allowed only for removing seed/fixture DML under five conditions (precedent #796 and #798).",
+      "rationale": "golang-migrate semantics were verified with a throwaway program on Postgres 15 (lower version skipped silently, in-place edits not detected, failed file leaves dirty and is rolled back, database newer than code fails to start). Rejected: forbidding all edits (contradicts the merged precedents) and allowing edits of any comment/DDL (databases would diverge)."
+    },
+    {
+      "timestamp": "2026-12-28T00:36:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: MIGRATIONS.md now states the down-file, LOSSY and in-place-edit rules as applying to new work, lists the real exceptions, and describes #796 (000001 and a comment reword in 000005) and #798 (000001 only) accurately as predating condition 5. verify refuses any .dump not in SHA256SUMS; RESTORE_GLOBALS stops on a psql failure or any error other than an existing role.",
+      "rationale": "Rejected backfilling down files or rewriting the old appointment down comments: that would edit applied migrations for a docs task. Rejected tolerating all globals errors: it printed 'globals replayed' after a failed psql. Verified by grep of the repo, by the stub tests, and by a throwaway postgres container."
+    }
+  ],
+  "git": {
+    "branch": "task/real-backup-restore-migration-policy",
+    "pr_number": 803,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/803",
+    "pushed_at": "2026-12-28T00:27:15Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-28T00:37:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/803",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1. MIGRATIONS.md facts checked against the repo: the seven down-less versions (customer-management 000002/3/4/6, party-management 000003/4/5) are exactly the full set; appointment 000004/000005 down comments match the description; #796 (f9d2b830) edited appointment 000001 and 000005 up files and #798 (41a2f233) edited resource-allocation 000001 up only (plus new 000005), neither PR body says edited in place, as the doc now states. Scripts run on a throwaway postgres:15 container (removed): unlisted dump refused by verify and restore, nothing changed; globals replay tolerates existing roles, stops on a non-'exists' error and on an unreachable host before restoring any database. shellcheck clean, pg-backup.test.sh passes, merge-tree with origin/main clean, only this task's JSON files changed under task/. Open non-blocking items stay in real-backup-restore-migration-policy-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T00:38:57Z",
+    "verdict": "merge",
+    "notes": "Re-ran pg-backup.test.sh (pass) and shellcheck (clean); mutation removing the populated-DB refusal failed 3 tests, reverted. Real run on a throwaway postgres:15 container (removed): backup, verify, drop DB, restore with RESTORE_GLOBALS, data back (3 rows), rerun refused. Diff scope docs/scripts/task files only; RPO/RTO labelled recommendations, dumps-only and WAL/PITR on hold stated honestly; spot-checked party db name, rabbitmq definitions, migration log line, advisory lock claim, follow-ups task. Board validator clean, merge-tree clean."
+  }
+}
