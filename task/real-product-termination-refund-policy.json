@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T12:35:51Z",
@@ -99,5 +99,11 @@
       "question": "When a customer has no further bill to take the pro-rata credit (they ended their last product), should the negative balance of the final bill be refunded automatically through Account Payment's payment gateway to the original payment method (the recommendation of real-product-termination-order), or left as a credit balance, or handled by an operator?",
       "context": "The credit note, the final bill with a negative balance and creditBalance in evt.bill.issued are built and need no answer. Automatic refund is not built: it needs partial refunds in account-payment, an order-to-payment link and a billing to account-payment event (task real-product-termination-credit-payout), and it moves money to the customer's card. If the owner confirms the recommendation, that task implements it; the credit note part is unaffected either way."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-termination-refund-policy",
+    "pr_number": 809,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/809",
+    "pushed_at": "2026-12-28T12:36:20Z"
+  }
 }
