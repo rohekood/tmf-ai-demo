@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from real-backup-restore-migration-policy review",
+  "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy (PR #803, https://github.com/rohekood/tmf-ai-demo/pull/803).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs",
+  "depends_on": [
+    "real-backup-restore-migration-policy"
+  ],
+  "checklist": [
+    {
+      "step": "pg-backup.sh restore: a *.dump in the directory that is not listed in SHA256SUMS passes verify and is restored unchecked (reproduced with an extra tmf_zzz_db.dump). Fail restore when a dump has no checksum line.",
+      "done": false
+    },
+    {
+      "step": "pg-backup.sh restore: the RESTORE_GLOBALS psql call ends in '|| true' and 'globals replayed' prints even when psql could not connect (reproduced during Postgres startup). Tolerate only 'role already exists', or print a warning with the psql status.",
+      "done": false
+    },
+    {
+      "step": "BACKUP_RESTORE.md s.5: document recovery from a restore that stopped midway (earlier databases stay restored, the failing one is left empty, later ones skipped; a rerun refuses the populated earlier ones unless RESTORE_REPLACE=1). Add a test case.",
+      "done": false
+    },
+    {
+      "step": "pg-backup.sh populated check counts only pg_tables; a database holding only views, sequences or functions counts as empty and would be restored over without the populated refusal. Count relations (pg_class) or functions as well, or document the limit.",
+      "done": false
+    },
+    {
+      "step": "MIGRATIONS.md s.1: the advisory-lock row says 'not re-tested here'. It is now verified in golang-migrate v4.20.1 source (database/postgres Lock uses pg_advisory_lock, taken by Up) and every service uses the postgres driver; record that, or re-test with two concurrent Up calls.",
+      "done": false
+    },
+    {
+      "step": "Not run in review: ui-lint (no node_modules in the task worktree, no UI change). Nothing to fix, re-run on CI.",
+      "done": false
+    }
+  ]
+}
