@@ -45,7 +45,7 @@ func TestPublishBillIssued_WritesOneOutboxRowOnTheTransactionWithUserAndCorrelat
 	assert.Equal(t, repository.StatusPending, rows[0].Status)
 	assert.JSONEq(t, `{"X-User-ID":"alice","X-Correlation-ID":"corr-1"}`, string(rows[0].Headers))
 	assert.JSONEq(t, `{"billId":"`+b.ID+`","billingAccountId":"cust-1","customerId":"cust-1","period":"2026-12",
-		"currency":"EUR","gross":"12.00","amountDue":"2.95","billDate":"2026-12-25T09:00:00Z"}`, string(rows[0].Payload))
+		"currency":"EUR","gross":"12.00","amountDue":"2.95","creditBalance":"0.00","billDate":"2026-12-25T09:00:00Z"}`, string(rows[0].Payload))
 }
 
 func TestPublishBillIssued_WithoutUserOrCorrelationStoresNoHeaders(t *testing.T) {
@@ -151,4 +151,32 @@ func TestBillIssuedPayloadMatchesTheInterfaceDocument(t *testing.T) {
 	assert.ElementsMatch(t, documented, published)
 	assert.Contains(t, doc.Description, "services/billing-invoicing")
 	assert.Contains(t, doc.Description, "services/customer-engagement")
+}
+
+// The consumers read the amounts as non-negative decimals: a bill whose credits outweigh its
+// charges announces 0.00 and what it owes the customer as the credit balance.
+func TestPublishBillIssued_ANegativeBillAnnouncesACreditBalance(t *testing.T) {
+	for name, c := range map[string]struct {
+		gross, prepaid                 int64
+		wantGross, wantDue, wantCredit string
+	}{
+		"credit only":               {-7740, 0, "0.00", "0.00", "77.40"},
+		"credits above the charges": {4258, 11998, "42.58", "0.00", "77.40"},
+		"an ordinary bill":          {1200, 905, "12.00", "2.95", "0.00"},
+	} {
+		db := newDB(t)
+		b := bill()
+		b.Gross, b.Prepaid = c.gross, c.prepaid
+		b.Net, b.Tax = c.gross, 0
+		require.NoError(t, repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+			return publisher.NewOutboxPublisher().PublishBillIssued(ctx, b)
+		}), name)
+		var row repository.OutboxEventModel
+		require.NoError(t, db.First(&row).Error)
+		var payload map[string]string
+		require.NoError(t, json.Unmarshal(row.Payload, &payload))
+		assert.Equal(t, c.wantGross, payload["gross"], name)
+		assert.Equal(t, c.wantDue, payload["amountDue"], name)
+		assert.Equal(t, c.wantCredit, payload["creditBalance"], name)
+	}
 }

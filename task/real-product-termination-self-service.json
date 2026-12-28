@@ -14,7 +14,7 @@
       "done": false
     },
     {
-      "step": "UI: an end-product action on the customer products page with a confirmation that states the commercial rule (a pro-rata credit for the unused days of the started period will appear on the next bill, once real-product-termination-refund-policy has landed; docs/ARCHITECTURE s.1.7 of order-management) and the outcome (terminated, or why not); tests to 100%",
+      "step": "UI: an end-product action on the customer products page with a confirmation that states the commercial rule (a pro-rata credit for the unused days of the started period will appear on the next bill (billing-invoicing ARCHITECTURE s.9, order-management ARCHITECTURE s.1.7); paying a credit balance out to the card is not built (real-product-termination-credit-payout), so do not promise a refund) and the outcome (terminated, or why not); tests to 100%",
       "done": false
     },
     {

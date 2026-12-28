@@ -1,7 +1,7 @@
 {
   "title": "Pro-rata credit for the unused days when a product is ended part-way through a period",
   "description": "Priority: P2. The owner decided on 2026-12-28: pro-rata credit. When a customer ends a product part-way through a paid period, the unused days of the started period are credited on the next bill. real-product-termination-order did not build it: it stops billing for charges rated at or after the termination date and leaves the started period charged as paid at checkout (its earlier 'policy A: no refund' decision is superseded by this owner answer). This task builds the credit: a credit note document in billing-invoicing for the unused days of the started period, with VAT reversed at the original rate (consistent with the VAT-from-catalog decision, the rate of the charge being credited, not today's catalog rate); the credit applied to the customer's next bill. Open point to settle (recommendation: apply the credit to the next bill when there is one and, when there is none because the customer has no more charges, issue a final bill showing a negative balance and refund it through the payment gateway port of account-payment, to the original payment method; raise it as a question on this task if the owner prefers otherwise).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/account-payment, services/rating",
   "depends_on": [
@@ -10,23 +10,94 @@
   "checklist": [
     {
       "step": "Credit note document in billing-invoicing for the unused days of the started period (pro-rata of the charge by days used over days in the period), VAT reversed at the original rate of the credited charge (consistent with the VAT-from-catalog decision), linked to the original invoice line, with migration, domain, repository and API tests to 100%",
-      "done": false
+      "done": true
     },
     {
       "step": "The credit applied to the customer's next bill as a negative line; the case with no next bill decided and recorded (recommendation: final bill with a negative balance refunded through the payment gateway port in account-payment to the original payment method, with the events between the services; or a question for the owner), with tests",
-      "done": false
+      "done": true
     },
     {
       "step": "Trigger: the termination event (evt.order.management.termination.requested) creates the credit for each ended item, once per item (a redelivery changes nothing), for which termination reasons recorded in the decisions",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs: billing-invoicing ARCHITECTURE s.9 and s.3, order-management ARCHITECTURE s.1.7 and docs/interfaces updated from 'not built yet' to the built behaviour; real-product-termination-self-service UI text updated",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks and scripts/coverage-gate.sh go pass",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-28T12:35:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Credited period, day count and timezone: the recurring charge's period is one calendar month from the UTC date it was rated ([start, end), the last day of a shorter month when the day does not exist). Day count is actual days of that period (28-31). The customer used the days from the start through the day of the termination in full; the unused whole days after it are credited. All boundaries are UTC calendar dates.",
+      "rationale": "Rating has no billing periods or cycles and every recurring price is monthly (pricing: 'per month'), so the first period starts when the order completed. A started day counts as used so nothing is credited for part of a day. Rejected: counting hours (the credit would change with the minute of the click), a flat 30-day month (does not add up to the price over a 31- or 28-day period), the bill's calendar month (the customer paid for the month from the day of purchase), local time zones (a server-dependent credit)."
+    },
+    {
+      "timestamp": "2026-12-28T12:35:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Rounding: whole minor units (cents), half up, exact integer math. net = round(chargeNet x unused/days), tax = round(net x rate of the charge) capped at the charge's tax, gross = net + tax. Amounts that round to nothing make no credit note.",
+      "rationale": "Half-up matches Rating's VAT rounding. Computing the VAT from the credited net keeps the credit note a valid invoice amount (gross = net + tax at the rate). Rejected: pro-rating the gross and splitting it afterwards (net and VAT would not follow the rate to the cent), floating point."
+    },
+    {
+      "timestamp": "2026-12-28T12:35:51Z",
+      "recorded_by": "task-worker",
+      "decision": "VAT is reversed at the rate stored on the credited charge (copied onto the credit note and its bill line, grouped by rate in the bill's taxItem), never the catalog's current rate; a 0% charge credits no VAT.",
+      "rationale": "Consistent with the VAT-from-catalog decision: the rate Rating took from the catalog when the product was sold is what the invoice carried, and a credit must reverse that. Rejected: asking the catalog again (could differ today) and inventing a rate."
+    },
+    {
+      "timestamp": "2026-12-28T12:35:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotency per termination: one credit note per credited charge (unique charge_id, insert ON CONFLICT DO NOTHING under the account advisory lock), terminated_items.credit_settled_at marks a decided termination, and a credit line is unique on credit_note_id with the update to applied conditional on issued.",
+      "rationale": "Event redelivery, a second replica, a bill run racing the event and a second termination of the same item all credit once; proven by repository, use case and broker-level tests and by mutations (conditional insert, settled check, issued condition removed) that the tests kill. Rejected: relying on the broker not redelivering, and a per-event dedupe table (the charge is the natural key)."
+    },
+    {
+      "timestamp": "2026-12-28T12:35:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Trigger: the termination event records the ended items and, in the same transaction, settles their credit from the charges read from Rating; RunBill also settles every unsettled termination before it applies credits. If Rating cannot be read the termination is still recorded and the credit waits for the next run; a termination whose charge Rating has not booked yet stays unsettled.",
+      "rationale": "Failing the event on a Rating outage would retry three times and then dead-letter it, losing the billing hold of #805. Rating books the charge from evt.order.management.completed, which can lag a very quick termination. The bill-run reconcile makes the credit eventually exist. Rejected: failing the event when Rating is down, and a separate scheduler."
+    },
+    {
+      "timestamp": "2026-12-28T12:35:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Termination reasons: every termination credits. The event has no reason field and Order Management accepts only a customer (or an operator for the customer) ending a product after the sale.",
+      "rationale": "There is nothing to distinguish; a termination that must not credit (non-payment) needs a reason in the event first, which nothing produces today. Rejected: inventing a reason field in this task."
+    },
+    {
+      "timestamp": "2026-12-28T12:35:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Application: issued credit notes made before the end of the run's period become negative 'credit' lines (bill_lines.credit_note_id, no charge_id) on the bill of their currency; a currency with only credits gets a bill of its own (the final bill with a negative balance). Bills may now have negative totals, and prepaid may exceed gross, so those checks moved to the lines (bill_lines_shape). A period whose bills already exist is not touched: the credit waits for the next period's run.",
+      "rationale": "Consistent with 'a charge is on exactly one bill' and the existing idempotency per (account, period). Rejected: a second bill in an already billed period (breaks the unique key and idempotency), carrying a partly used credit to later bills (not needed: a credit is applied whole and the excess is a credit balance)."
+    },
+    {
+      "timestamp": "2026-12-28T12:35:51Z",
+      "recorded_by": "task-worker",
+      "decision": "evt.bill.issued keeps its amounts non-negative: gross and amountDue are published as 0.00 when negative and the new field creditBalance carries what the bill owes the customer. No topology change (no new queue, exchange or binding).",
+      "rationale": "Customer Engagement dead-letters an event whose amounts are not non-negative decimals; changing that consumer and its tests is out of this task. Rejected: publishing negative amounts (the notice would be dead-lettered), a second event for credit bills (a new exchange/queue and topology for a notice nobody reads yet)."
+    },
+    {
+      "timestamp": "2026-12-28T12:35:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Payout of a credit balance (the no-next-bill refund through account-payment's gateway port to the original payment method) is NOT built here. The negative-balance final bill and creditBalance exist; the refund is tracked in real-product-termination-credit-payout and raised as a question.",
+      "rationale": "It needs three pieces that do not exist: partial refunds with a refunded sum per payment (#806 refunds in full only), a link from the charge's order to the checkout payment (payments are keyed by the saga id, which Rating and Billing do not hold), and a billing to account-payment event with topology. It moves money to a card and the recommendation is not an owner decision. Rejected: guessing the payment by customer and amount, and refunding in full."
+    },
+    {
+      "timestamp": "2026-12-28T12:35:51Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart or umbrella bump.",
+      "rationale": "billing-invoicing has no Helm chart yet (gap-025-invoicing-chart is open) and the change adds no configuration, so tmf-platform stays at 0.14.0."
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-28T12:35:51Z",
+      "raised_by": "task-worker",
+      "question": "When a customer has no further bill to take the pro-rata credit (they ended their last product), should the negative balance of the final bill be refunded automatically through Account Payment's payment gateway to the original payment method (the recommendation of real-product-termination-order), or left as a credit balance, or handled by an operator?",
+      "context": "The credit note, the final bill with a negative balance and creditBalance in evt.bill.issued are built and need no answer. Automatic refund is not built: it needs partial refunds in account-payment, an order-to-payment link and a billing to account-payment event (task real-product-termination-credit-payout), and it moves money to the customer's card. If the owner confirms the recommendation, that task implements it; the credit note part is unaffected either way."
     }
   ]
 }

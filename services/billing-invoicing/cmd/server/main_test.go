@@ -483,7 +483,7 @@ func TestRun_EndToEnd(t *testing.T) {
 	assert.Equal(t, "ex.domain.billing", ev.Exchange)
 	assert.Equal(t, "evt.bill.issued", ev.Key)
 	assert.JSONEq(t, `{"billId":"`+billID+`","billingAccountId":"c1","customerId":"c1","period":"`+run1["period"].(string)+`",
-		"currency":"EUR","gross":"349.78","amountDue":"217.80","billDate":"`+bill["billDate"].(string)+`"}`, ev.Body)
+		"currency":"EUR","gross":"349.78","amountDue":"217.80","creditBalance":"0.00","billDate":"`+bill["billDate"].(string)+`"}`, ev.Body)
 
 	// The same period again: the existing bill, nothing new.
 	code, run2 := a.run("c1", "")
@@ -702,8 +702,13 @@ func TestRun_HoldsBackTheChargesOfAProductTheBrokerSaysEnded(t *testing.T) {
 	require.Len(t, held, 1)
 	assert.Equal(t, "productTerminated", held[0].(map[string]any)["reason"])
 	bill := out["customerBill"].([]any)[0].(map[string]any)
-	assert.Len(t, bill["appliedCustomerBillingRate"], 3, "the used period and the other items are billed")
+	lines := bill["appliedCustomerBillingRate"].([]any)
+	assert.Len(t, lines, 4, "the used period and the other items are billed, and the unused days of the ended item are credited")
+	assert.Equal(t, "credit", lines[3].(map[string]any)["type"], "the credit follows the charges")
 	assert.Equal(t, int64(1), recorded(), "the redelivery changed nothing")
+	var notes int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM credit_notes WHERE billing_account_id = 'c1'`).Scan(&notes).Error)
+	assert.Equal(t, int64(1), notes, "the redelivery credited nothing twice")
 }
 
 // TestRun_ResumesConsumingAfterBrokerConnectionLoss: when the broker drops the connection the
@@ -776,4 +781,168 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not stop after the context was cancelled")
 	}
+}
+
+// creditScenario is a product sold on 2026-12-10 08:00 UTC (net 10.00, VAT 2.00 at 20%, the period
+// 2026-12-10 to 2027-01-10 of 31 days) and ended on 2026-12-20 12:00 UTC: the day of the end is
+// used, so 20 days are unused: net 10.00 x 20/31 = 6.45, VAT 1.29 at the rate of the charge.
+func creditScenario(account string) (map[string]any, string) {
+	charge := ratedCharge("recurring", time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC), 10.00, 2.00, 0.2, "po-1", "i1")
+	event := fmt.Sprintf(`{"sagaId":"s","orderId":"term-1","customerId":%q,"terminationDate":"2026-12-20T12:00:00Z",
+		"items":[{"id":"1","action":"delete","originalOrderId":"po-1","originalItemId":"i1"}]}`, account)
+	return charge, event
+}
+
+func publishTermination(t *testing.T, body string) {
+	t.Helper()
+	conn, err := amqp.Dial(brokerURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil))
+	require.NoError(t, ch.PublishWithContext(context.Background(), "ex.domain.order", rabbitmq.EvtOrderManagementTerminationRequested, false, false,
+		amqp.Publishing{ContentType: "application/json", Body: []byte(body)}))
+}
+
+func (a api) creditNotes(account string) []map[string]any {
+	a.t.Helper()
+	code, _, raw := a.do(http.MethodGet, "/tmf-api/customerBillManagement/v4/creditNote?billingAccount.id="+account, "")
+	require.Equal(a.t, http.StatusOK, code, string(raw))
+	var list []map[string]any
+	require.NoError(a.t, json.Unmarshal(raw, &list))
+	return list
+}
+
+func money(unit string, v float64) map[string]any { return map[string]any{"unit": unit, "value": v} }
+
+// TestRun_ACreditIsMadeFromTheTerminationEventAndAppliedToTheNextBill drives the whole path with the
+// real broker, database and HTTP API: the termination event makes one credit note for the unused
+// days (a redelivery makes no second one), the bill run carries it as a negative line with the VAT
+// reversed at the charge's rate, the bill announces the credit balance, and the credit is not
+// applied twice.
+func TestRun_ACreditIsMadeFromTheTerminationEventAndAppliedToTheNextBill(t *testing.T) {
+	charge, event := creditScenario("c1")
+	rs := httptest.NewServer(&fakeRating{charges: map[string][]map[string]any{"c1": {charge}}})
+	defer rs.Close()
+	a := startService(t, rs.URL)
+
+	publishTermination(t, event)
+	publishTermination(t, event)
+	require.Eventually(t, func() bool { return len(a.creditNotes("c1")) == 1 }, 30*time.Second, 100*time.Millisecond, "the event makes the credit note")
+	time.Sleep(time.Second) // the redelivery has been handled by now
+	notes := a.creditNotes("c1")
+	require.Len(t, notes, 1, "a redelivery credits nothing again")
+	n := notes[0]
+	assert.Equal(t, "CreditNote", n["@type"])
+	assert.Equal(t, "issued", n["state"])
+	assert.Equal(t, money("EUR", 6.45), n["taxExcludedAmount"])
+	assert.Equal(t, money("EUR", 7.74), n["taxIncludedAmount"])
+	assert.Equal(t, []any{map[string]any{"taxRate": 0.2, "taxAmount": money("EUR", 1.29)}}, n["appliedTax"], "the VAT of the charge, reversed")
+	assert.Equal(t, map[string]any{"id": charge["id"], "@referredType": "AppliedCustomerBillingRate"}, n["originalCharge"])
+	assert.NotContains(t, n, "originalBill", "the charge is not on a bill yet")
+	proRata := n["proRata"].(map[string]any)
+	assert.Equal(t, 31.0, proRata["daysInPeriod"])
+	assert.Equal(t, 20.0, proRata["unusedDays"])
+	assert.Equal(t, map[string]any{"startDateTime": "2026-12-10T00:00:00Z", "endDateTime": "2027-01-10T00:00:00Z"}, n["creditedPeriod"])
+
+	code, run := a.run("c1", "")
+	require.Equal(t, http.StatusCreated, code, run)
+	bill := run["customerBill"].([]any)[0].(map[string]any)
+	lines := bill["appliedCustomerBillingRate"].([]any)
+	require.Len(t, lines, 2)
+	credit := lines[1].(map[string]any)
+	assert.Equal(t, "credit", credit["type"])
+	assert.Equal(t, n["id"], credit["id"])
+	assert.Equal(t, money("EUR", -6.45), credit["taxExcludedAmount"])
+	assert.Equal(t, money("EUR", -7.74), credit["taxIncludedAmount"])
+	assert.Equal(t, money("EUR", 4.26), bill["taxIncludedAmount"], "12.00 less the credit of 7.74")
+	assert.Equal(t, money("EUR", 12.00), bill["paidAtCheckoutAmount"])
+	assert.Equal(t, money("EUR", -7.74), bill["amountDue"], "paid at checkout and not used: the bill owes the customer")
+	assert.Equal(t, []any{map[string]any{"taxCategory": "VAT", "taxRate": 0.2, "taxAmount": money("EUR", 0.71),
+		"taxableAmount": money("EUR", 3.55)}}, bill["taxItem"], "the VAT summary of the bill is net of the reversal")
+
+	billID := bill["id"].(string)
+	require.Eventually(t, func() bool { return len(billEvents(billID)) == 1 }, 30*time.Second, 20*time.Millisecond)
+	assert.JSONEq(t, `{"billId":"`+billID+`","billingAccountId":"c1","customerId":"c1","period":"`+run["period"].(string)+`",
+		"currency":"EUR","gross":"4.26","amountDue":"0.00","creditBalance":"7.74","billDate":"`+bill["billDate"].(string)+`"}`, billEvents(billID)[0].Body)
+
+	applied := a.creditNotes("c1")[0]
+	assert.Equal(t, "applied", applied["state"])
+	assert.Equal(t, map[string]any{"id": billID, "href": bill["href"], "@referredType": "CustomerBill"}, applied["appliedBill"])
+	assert.Equal(t, applied["appliedBill"], applied["originalBill"], "the charge went on the same bill")
+
+	code, again := a.run("c1", "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "alreadyBilled", again["state"])
+	assert.Len(t, a.creditNotes("c1"), 1)
+}
+
+// TestRun_AnAccountWithOnlyACreditGetsAFinalBillWithANegativeBalance: the charge was billed
+// elsewhere (Rating says isBilled), so the credit is all that is left to bill.
+func TestRun_AnAccountWithOnlyACreditGetsAFinalBillWithANegativeBalance(t *testing.T) {
+	charge, event := creditScenario("c2")
+	charge["isBilled"] = true
+	rs := httptest.NewServer(&fakeRating{charges: map[string][]map[string]any{"c2": {charge}}})
+	defer rs.Close()
+	a := startService(t, rs.URL)
+	publishTermination(t, event)
+	require.Eventually(t, func() bool { return len(a.creditNotes("c2")) == 1 }, 30*time.Second, 100*time.Millisecond)
+
+	code, run := a.run("c2", "")
+
+	require.Equal(t, http.StatusCreated, code, run)
+	bill := run["customerBill"].([]any)[0].(map[string]any)
+	assert.Len(t, bill["appliedCustomerBillingRate"], 1)
+	assert.Equal(t, money("EUR", -7.74), bill["taxIncludedAmount"])
+	assert.Equal(t, money("EUR", -7.74), bill["amountDue"])
+	billID := bill["id"].(string)
+	require.Eventually(t, func() bool { return len(billEvents(billID)) == 1 }, 30*time.Second, 20*time.Millisecond)
+	var payload map[string]string
+	require.NoError(t, json.Unmarshal([]byte(billEvents(billID)[0].Body), &payload))
+	assert.Equal(t, "0.00", payload["gross"], "the consumers read non-negative amounts")
+	assert.Equal(t, "0.00", payload["amountDue"])
+	assert.Equal(t, "7.74", payload["creditBalance"])
+}
+
+// TestRun_ARatingOutageDoesNotLoseTheTerminationOrItsCredit: with Rating down the event is still
+// handled (billing stops for the item) and the next bill run settles the credit.
+func TestRun_ARatingOutageDoesNotLoseTheTerminationOrItsCredit(t *testing.T) {
+	charge, event := creditScenario("c3")
+	rating := &fakeRating{charges: map[string][]map[string]any{"c3": {charge}}, down: true}
+	rs := httptest.NewServer(rating)
+	defer rs.Close()
+	dbURL := newDatabase(t, "inv_credit_down")
+	a := startServiceOn(t, rs.URL, dbURL)
+	publishTermination(t, event)
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	require.Eventually(t, func() bool {
+		var n int64
+		_ = db.Raw(`SELECT count(*) FROM terminated_items WHERE billing_account_id = 'c3'`).Scan(&n).Error
+		return n == 1
+	}, 30*time.Second, 100*time.Millisecond, "the termination is recorded although Rating is down")
+	assert.Empty(t, a.creditNotes("c3"))
+
+	rating.mu.Lock()
+	rating.down = false
+	rating.mu.Unlock()
+	code, run := a.run("c3", "")
+
+	require.Equal(t, http.StatusCreated, code, run)
+	assert.Len(t, a.creditNotes("c3"), 1, "the bill run settled the credit")
+	assert.Len(t, run["customerBill"].([]any)[0].(map[string]any)["appliedCustomerBillingRate"], 2)
+}
+
+func TestRun_CreditNotesAreReadByAccountAndId(t *testing.T) {
+	a := startService(t, httptest.NewServer(&fakeRating{}).URL)
+
+	code, _, _ := a.do(http.MethodGet, "/tmf-api/customerBillManagement/v4/creditNote", "")
+	assert.Equal(t, http.StatusBadRequest, code, "an account is required")
+	code, _, _ = a.do(http.MethodGet, "/tmf-api/customerBillManagement/v4/creditNote/"+uuid.NewString(), "")
+	assert.Equal(t, http.StatusNotFound, code)
+	assert.Empty(t, a.creditNotes("nobody"))
 }

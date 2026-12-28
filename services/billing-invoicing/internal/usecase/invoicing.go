@@ -72,6 +72,14 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 			return err
 		}
 		bills, held := domain.Select(accountID, period, charges, billed, ended, now, uuid.NewString)
+		if err := s.settleCredits(ctx, accountID, charges, ended, now); err != nil {
+			return err
+		}
+		credits, err := s.repo.UnappliedCredits(ctx, accountID, period.End)
+		if err != nil {
+			return err
+		}
+		bills = domain.ApplyCredits(bills, credits, accountID, period, now, uuid.NewString)
 		result = domain.BillRunResult{Period: period.Label, State: domain.RunNothingToBill, Held: held}
 		switch {
 		case len(existing) > 0:
@@ -118,22 +126,71 @@ func (s *Service) ListBills(ctx context.Context, accountID string, offset, limit
 
 // ProductsTerminated records the end of the products the termination order names, under the
 // account's lock so it takes turns with a bill run: a run that read the charges before the event
-// finishes first, one after it holds the terminated product's later charges back.
+// finishes first, one after it holds the terminated product's later charges back. In the same
+// transaction it settles the credit of the unused days of each ended item from the charges Rating
+// has (read first: Rating being down must not lose the termination, so the credit then waits for
+// the next bill run, which settles every unsettled termination).
 func (s *Service) ProductsTerminated(ctx context.Context, evt domain.TerminationEvent) error {
 	account, ended, err := evt.Terminations()
 	if err != nil {
 		return err
 	}
+	charges, chargesErr := s.src.Charges(ctx, account)
+	now := s.now()
 	err = s.tm.Run(ctx, func(ctx context.Context) error {
 		if err := s.repo.LockAccount(ctx, account); err != nil {
 			return err
 		}
-		return s.repo.RecordTerminations(ctx, account, ended, evt.OrderID)
+		if err := s.repo.RecordTerminations(ctx, account, ended, evt.OrderID); err != nil {
+			return err
+		}
+		if chargesErr != nil {
+			return nil
+		}
+		all, err := s.repo.Terminations(ctx, account)
+		if err != nil {
+			return err
+		}
+		return s.settleCredits(ctx, account, charges, all, now)
 	})
 	if err != nil {
 		return err
 	}
+	if chargesErr != nil {
+		slog.WarnContext(ctx, "rating could not be read: the credit of the ended products is settled by the next bill run",
+			"billingAccountId", account, "terminationOrderId", evt.OrderID, "error", chargesErr)
+	}
 	slog.InfoContext(ctx, "products terminated: their later charges are not billed", "billingAccountId", account,
 		"terminationOrderId", evt.OrderID, "items", len(ended))
 	return nil
+}
+
+// settleCredits credits the ended products not yet settled from the charges (under the account's
+// lock, in the caller's transaction): a credit note per credited charge, and the termination marked
+// settled, so a redelivery or a second bill run credits nothing twice. A termination with no
+// recurring charge of its item in Rating yet stays unsettled.
+func (s *Service) settleCredits(ctx context.Context, accountID string, charges []domain.RatedCharge, ended []domain.Termination, now time.Time) error {
+	notes, settled := domain.SettleCredits(accountID, charges, ended, now, uuid.NewString)
+	if len(settled) == 0 {
+		return nil
+	}
+	if err := s.repo.SaveCredits(ctx, accountID, notes, settled, now); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "credit of the unused days settled", "billingAccountId", accountID, "terminations", len(settled), "creditNotes", len(notes))
+	return nil
+}
+
+func (s *Service) GetCreditNote(ctx context.Context, id string) (domain.CreditNote, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.CreditNote{}, domain.ErrNotFound
+	}
+	return s.repo.GetCreditNote(ctx, id)
+}
+
+func (s *Service) ListCreditNotes(ctx context.Context, accountID string, offset, limit int) ([]domain.CreditNote, int64, error) {
+	if !domain.ValidAccountID(accountID) {
+		return nil, 0, domain.ErrInvalidRequest
+	}
+	return s.repo.ListCreditNotes(ctx, accountID, offset, limit)
 }

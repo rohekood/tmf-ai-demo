@@ -3,6 +3,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"tmf/services/billing-invoicing/internal/core/domain"
 )
@@ -26,8 +27,20 @@ type Repository interface {
 	// RecordTerminations stores that the products of the billing account ended (idempotent per
 	// order item: the first end date stands).
 	RecordTerminations(ctx context.Context, billingAccountID string, ended []domain.Termination, terminationOrderID string) error
-	// Terminations returns the ended products of the billing account.
+	// Terminations returns the ended products of the billing account, with whether their credit
+	// is settled.
 	Terminations(ctx context.Context, billingAccountID string) ([]domain.Termination, error)
+	// SaveCredits stores the credit notes (one per credited charge: a charge that has one is not
+	// credited again) and marks the terminations as settled, in the transaction of the context.
+	SaveCredits(ctx context.Context, billingAccountID string, notes []domain.CreditNote, settled []domain.Termination, now time.Time) error
+	// UnappliedCredits returns the issued credit notes of the billing account made before
+	// the instant, oldest first.
+	UnappliedCredits(ctx context.Context, billingAccountID string, before time.Time) ([]domain.CreditNote, error)
+	GetCreditNote(ctx context.Context, id string) (domain.CreditNote, error)
+	// ListCreditNotes returns the billing account's credit notes, newest first, and their total.
+	ListCreditNotes(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.CreditNote, int64, error)
+	// CreateBills stores the bills and their lines and marks the credit notes their credit lines
+	// apply as applied; a credit note that is not issued any more is an error (the run rolls back).
 	CreateBills(ctx context.Context, bills []domain.Bill) error
 	GetBill(ctx context.Context, id string) (domain.Bill, error)
 	// ListBills returns the billing account's bills, newest first, and their total.
@@ -56,7 +69,11 @@ type Invoicing interface {
 	GetBill(ctx context.Context, id string) (domain.Bill, error)
 	ListBills(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.Bill, int64, error)
 	// ProductsTerminated handles evt.order.management.termination.requested: it records that the
-	// products ended, so no charge rated from their end on is billed. Idempotent;
-	// domain.ErrInvalidEvent marks an event that can never succeed.
+	// products ended, so no charge rated from their end on is billed, and credits the unused days of
+	// the period each started (a credit note per ended item, applied on the next bill). Idempotent;
+	// domain.ErrInvalidEvent marks an event that can never succeed. When Rating cannot be read the
+	// termination is still recorded and the credit is settled by the next bill run.
 	ProductsTerminated(ctx context.Context, evt domain.TerminationEvent) error
+	GetCreditNote(ctx context.Context, id string) (domain.CreditNote, error)
+	ListCreditNotes(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.CreditNote, int64, error)
 }

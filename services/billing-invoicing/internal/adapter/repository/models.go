@@ -27,10 +27,12 @@ func (BillModel) TableName() string { return "bills" }
 
 // LineModel is the bill_lines row.
 type LineModel struct {
-	ID           string `gorm:"primaryKey;type:uuid"`
-	BillID       string `gorm:"type:uuid"`
-	Position     int
-	ChargeID     string `gorm:"type:uuid"`
+	ID       string `gorm:"primaryKey;type:uuid"`
+	BillID   string `gorm:"type:uuid"`
+	Position int
+	// ChargeID and CreditNoteID are NULL for a credit line and a charge line respectively.
+	ChargeID     *string `gorm:"type:uuid"`
+	CreditNoteID *string `gorm:"type:uuid"`
 	Type         string
 	Description  string
 	OrderID      string
@@ -56,11 +58,19 @@ func billModel(b domain.Bill) BillModel {
 	}
 }
 
+// nullable is nil for an empty id: the column is NULL, not an invalid uuid.
+func nullable(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return &id
+}
+
 func lineModels(b domain.Bill, newID func() string) []LineModel {
 	out := make([]LineModel, len(b.Lines))
 	for i, l := range b.Lines {
 		out[i] = LineModel{
-			ID: newID(), BillID: b.ID, Position: i, ChargeID: l.ChargeID, Type: l.Type, Description: l.Description,
+			ID: newID(), BillID: b.ID, Position: i, ChargeID: nullable(l.ChargeID), CreditNoteID: nullable(l.CreditNoteID), Type: l.Type, Description: l.Description,
 			OrderID: l.OrderID, ItemID: l.ItemID, OfferingID: l.OfferingID, Quantity: l.Quantity, NetMinor: l.Net,
 			TaxRate: l.TaxRate, TaxMinor: l.Tax, GrossMinor: l.Gross, PrepaidMinor: l.Prepaid, RatedAt: l.RatedAt,
 		}
@@ -69,11 +79,18 @@ func lineModels(b domain.Bill, newID func() string) []LineModel {
 }
 
 func (m LineModel) toDomain() domain.Line {
-	return domain.Line{
-		ChargeID: m.ChargeID, Type: m.Type, Description: m.Description, OrderID: m.OrderID, ItemID: m.ItemID,
+	l := domain.Line{
+		Type: m.Type, Description: m.Description, OrderID: m.OrderID, ItemID: m.ItemID,
 		OfferingID: m.OfferingID, Quantity: m.Quantity, Net: m.NetMinor, TaxRate: m.TaxRate, Tax: m.TaxMinor,
 		Gross: m.GrossMinor, Prepaid: m.PrepaidMinor, RatedAt: m.RatedAt.UTC(),
 	}
+	if m.ChargeID != nil {
+		l.ChargeID = *m.ChargeID
+	}
+	if m.CreditNoteID != nil {
+		l.CreditNoteID = *m.CreditNoteID
+	}
+	return l
 }
 
 func (m BillModel) toDomain(lines []domain.Line) domain.Bill {
@@ -91,7 +108,66 @@ type TerminatedItemModel struct {
 	ItemKey            string `gorm:"primaryKey"`
 	TerminatedAt       time.Time
 	TerminationOrderID string
+	CreditSettledAt    *time.Time
 }
 
 // TableName is the table of the model.
 func (TerminatedItemModel) TableName() string { return "terminated_items" }
+
+// CreditNoteModel is the credit_notes row. OriginalBillID is not a column: it is read with the row,
+// the bill whose line carries the credited charge (empty while that charge is on no bill).
+type CreditNoteModel struct {
+	ID                 string `gorm:"primaryKey;type:uuid"`
+	BillingAccountID   string
+	ChargeID           string `gorm:"type:uuid"`
+	OrderID            string
+	ItemID             string
+	OfferingID         string
+	TerminationOrderID string
+	Description        string
+	Currency           string
+	TerminatedAt       time.Time
+	PeriodStart        time.Time
+	PeriodEnd          time.Time
+	DaysInPeriod       int
+	UnusedDays         int
+	TaxRate            string
+	NetMinor           int64
+	TaxMinor           int64
+	GrossMinor         int64
+	ChargeGrossMinor   int64
+	State              string
+	AppliedBillID      *string `gorm:"type:uuid"`
+	IssuedAt           time.Time
+	OriginalBillID     *string `gorm:"->;-:migration"`
+}
+
+// TableName is the table of the model.
+func (CreditNoteModel) TableName() string { return "credit_notes" }
+
+func creditNoteModel(c domain.CreditNote) CreditNoteModel {
+	return CreditNoteModel{
+		ID: c.ID, BillingAccountID: c.BillingAccountID, ChargeID: c.ChargeID, OrderID: c.OrderID, ItemID: c.ItemID,
+		OfferingID: c.OfferingID, TerminationOrderID: c.TerminationOrderID, Description: c.Description, Currency: c.Currency,
+		TerminatedAt: c.TerminatedAt, PeriodStart: c.PeriodStart, PeriodEnd: c.PeriodEnd, DaysInPeriod: c.DaysInPeriod,
+		UnusedDays: c.UnusedDays, TaxRate: c.TaxRate, NetMinor: c.Net, TaxMinor: c.Tax, GrossMinor: c.Gross,
+		ChargeGrossMinor: c.ChargeGross, State: c.State, IssuedAt: c.IssuedAt,
+	}
+}
+
+func (m CreditNoteModel) toDomain() domain.CreditNote {
+	c := domain.CreditNote{
+		ID: m.ID, BillingAccountID: m.BillingAccountID, ChargeID: m.ChargeID, OrderID: m.OrderID, ItemID: m.ItemID,
+		OfferingID: m.OfferingID, TerminationOrderID: m.TerminationOrderID, Description: m.Description, Currency: m.Currency,
+		TerminatedAt: m.TerminatedAt.UTC(), PeriodStart: m.PeriodStart.UTC(), PeriodEnd: m.PeriodEnd.UTC(),
+		DaysInPeriod: m.DaysInPeriod, UnusedDays: m.UnusedDays, TaxRate: m.TaxRate, Net: m.NetMinor, Tax: m.TaxMinor,
+		Gross: m.GrossMinor, ChargeGross: m.ChargeGrossMinor, State: m.State, IssuedAt: m.IssuedAt.UTC(),
+	}
+	if m.AppliedBillID != nil {
+		c.AppliedBillID = *m.AppliedBillID
+	}
+	if m.OriginalBillID != nil {
+		c.OriginalBillID = *m.OriginalBillID
+	}
+	return c
+}

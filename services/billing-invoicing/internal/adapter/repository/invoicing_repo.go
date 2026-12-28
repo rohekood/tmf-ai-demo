@@ -4,6 +4,8 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -80,9 +82,86 @@ func (r *Repo) Terminations(ctx context.Context, billingAccountID string) ([]dom
 	}
 	out := make([]domain.Termination, len(rows))
 	for i, m := range rows {
-		out[i] = domain.Termination{OrderID: m.OrderID, ItemKey: m.ItemKey, At: m.TerminatedAt.UTC()}
+		out[i] = domain.Termination{
+			OrderID: m.OrderID, ItemKey: m.ItemKey, At: m.TerminatedAt.UTC(), TerminationOrderID: m.TerminationOrderID,
+			CreditSettled: m.CreditSettledAt != nil,
+		}
 	}
 	return out, nil
+}
+
+// SaveCredits stores the credit notes and marks the terminations settled. A note for a charge that
+// already has one is not stored again (the unique charge id), and a termination keeps the time it
+// was first settled.
+func (r *Repo) SaveCredits(ctx context.Context, billingAccountID string, notes []domain.CreditNote, settled []domain.Termination, now time.Time) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	if len(notes) > 0 {
+		rows := make([]CreditNoteModel, len(notes))
+		for i, n := range notes {
+			rows[i] = creditNoteModel(n)
+		}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error; err != nil {
+			return err
+		}
+	}
+	for _, t := range settled {
+		if err := tx.Model(&TerminatedItemModel{}).
+			Where("billing_account_id = ? AND order_id = ? AND item_key = ? AND credit_settled_at IS NULL", billingAccountID, t.OrderID, t.ItemKey).
+			Update("credit_settled_at", now.UTC()).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// creditNoteColumns selects a credit note with the bill that invoiced its charge.
+const creditNoteColumns = "credit_notes.*, (SELECT l.bill_id FROM bill_lines l WHERE l.charge_id = credit_notes.charge_id) AS original_bill_id"
+
+// UnappliedCredits returns the issued credit notes made before the instant, oldest first.
+func (r *Repo) UnappliedCredits(ctx context.Context, billingAccountID string, before time.Time) ([]domain.CreditNote, error) {
+	var rows []CreditNoteModel
+	if err := GetTx(ctx, r.db).Model(&CreditNoteModel{}).Select(creditNoteColumns).Where("billing_account_id = ? AND state = ? AND issued_at < ?", billingAccountID, domain.CreditIssued, before).
+		Order("issued_at, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return creditNotesOf(rows), nil
+}
+
+// GetCreditNote returns one credit note or domain.ErrNotFound.
+func (r *Repo) GetCreditNote(ctx context.Context, id string) (domain.CreditNote, error) {
+	var m CreditNoteModel
+	if err := GetTx(ctx, r.db).Model(&CreditNoteModel{}).Select(creditNoteColumns).First(&m, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.CreditNote{}, domain.ErrNotFound
+		}
+		return domain.CreditNote{}, err
+	}
+	return m.toDomain(), nil
+}
+
+// ListCreditNotes returns a page of the billing account's credit notes, newest first, and their total.
+func (r *Repo) ListCreditNotes(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.CreditNote, int64, error) {
+	var total int64
+	if err := GetTx(ctx, r.db).Model(&CreditNoteModel{}).Where("billing_account_id = ?", billingAccountID).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []CreditNoteModel
+	if err := GetTx(ctx, r.db).Model(&CreditNoteModel{}).Select(creditNoteColumns).Where("billing_account_id = ?", billingAccountID).Order("issued_at DESC, id").
+		Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	return creditNotesOf(rows), total, nil
+}
+
+func creditNotesOf(rows []CreditNoteModel) []domain.CreditNote {
+	out := make([]domain.CreditNote, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out
 }
 
 // CreateBills inserts the bills and their lines. The unique keys refuse a second bill of the same
@@ -99,6 +178,19 @@ func (r *Repo) CreateBills(ctx context.Context, bills []domain.Bill) error {
 		}
 		if err := tx.Create(lineModels(b, uuid.NewString)).Error; err != nil {
 			return err
+		}
+		for _, l := range b.Lines {
+			if l.CreditNoteID == "" {
+				continue
+			}
+			res := tx.Model(&CreditNoteModel{}).Where("id = ? AND state = ?", l.CreditNoteID, domain.CreditIssued).
+				Updates(map[string]any{"state": domain.CreditApplied, "applied_bill_id": b.ID})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected != 1 {
+				return fmt.Errorf("credit note %s is not issued: it cannot be applied to bill %s", l.CreditNoteID, b.ID)
+			}
 		}
 	}
 	return nil

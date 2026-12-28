@@ -39,6 +39,29 @@ type fakeRepo struct {
 	ended                   []domain.Termination
 	recorded                []domain.Termination
 	recordedFor, recordedBy string
+	// the credit notes: what SaveCredits was given, what UnappliedCredits, GetCreditNote and
+	// ListCreditNotes return.
+	savedNotes   []domain.CreditNote
+	savedSettled []domain.Termination
+	unapplied    []domain.CreditNote
+	creditGet    domain.CreditNote
+	creditList   []domain.CreditNote
+	savedCalls   int
+}
+
+func (f *fakeRepo) SaveCredits(_ context.Context, _ string, notes []domain.CreditNote, settled []domain.Termination, _ time.Time) error {
+	f.savedCalls++
+	f.savedNotes, f.savedSettled = notes, settled
+	return f.step("save")
+}
+func (f *fakeRepo) UnappliedCredits(context.Context, string, time.Time) ([]domain.CreditNote, error) {
+	return f.unapplied, f.step("unapplied")
+}
+func (f *fakeRepo) GetCreditNote(context.Context, string) (domain.CreditNote, error) {
+	return f.creditGet, f.step("credit-get")
+}
+func (f *fakeRepo) ListCreditNotes(context.Context, string, int, int) ([]domain.CreditNote, int64, error) {
+	return f.creditList, 3, f.step("credit-list")
 }
 
 func (f *fakeRepo) RecordTerminations(_ context.Context, account string, ended []domain.Termination, by string) error {
@@ -211,7 +234,7 @@ func TestRunBill_Failures(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrChargesUnavailable)
 	assert.Empty(t, repo.locked, "nothing is locked or written when rating cannot be read")
 
-	for _, step := range []string{"lock", "period", "billed", "terminations", "create"} {
+	for _, step := range []string{"lock", "period", "billed", "terminations", "unapplied", "create"} {
 		repo := &fakeRepo{fail: step}
 		res, err := newService(&fakeSource{charges: ok}, repo).RunBill(ctx, "c1", "")
 		assert.EqualError(t, err, step+" failed", step)
@@ -281,8 +304,144 @@ func TestProductsTerminated_Failures(t *testing.T) {
 	err := newService(&fakeSource{}, &fakeRepo{}).ProductsTerminated(context.Background(), domain.TerminationEvent{OrderID: "term-1"})
 	assert.ErrorIs(t, err, domain.ErrInvalidEvent)
 
-	for _, step := range []string{"lock", "record"} {
-		err := newService(&fakeSource{}, &fakeRepo{fail: step}).ProductsTerminated(context.Background(), terminationEvent())
+	for _, step := range []string{"lock", "record", "terminations", "save"} {
+		repo := &fakeRepo{fail: step, ended: []domain.Termination{{OrderID: "po-1", ItemKey: "i1", At: now}}}
+		err := newService(&fakeSource{charges: []domain.RatedCharge{soldCharge()}}, repo).ProductsTerminated(context.Background(), terminationEvent())
 		assert.EqualError(t, err, step+" failed", step)
 	}
+}
+
+// soldCharge is the first-period recurring charge of po-1/i1, rated 2026-12-10T08:00Z (31 days to
+// 2027-01-10) with net 10.00, VAT 2.00 at 20%.
+func soldCharge() domain.RatedCharge {
+	c := charge()
+	c.OrderID, c.ItemID = "po-1", "i1"
+	return c
+}
+
+func pending(at time.Time) []domain.Termination {
+	return []domain.Termination{{OrderID: "po-1", ItemKey: "i1", At: at, TerminationOrderID: "term-1"}}
+}
+
+func TestProductsTerminated_CreditsTheUnusedDaysInTheTransactionOfTheTermination(t *testing.T) {
+	c := soldCharge()
+	// ended 2026-12-20 12:00: 20 of 31 days are unused: net 10.00 x 20/31 = 6.45, VAT 1.29.
+	repo := &fakeRepo{ended: pending(time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))}
+	src := &fakeSource{charges: []domain.RatedCharge{c}}
+
+	require.NoError(t, newService(src, repo).ProductsTerminated(context.Background(), terminationEvent()))
+
+	assert.Equal(t, "c1", src.asked, "the charges of the account are read from rating")
+	require.Len(t, repo.savedNotes, 1)
+	n := repo.savedNotes[0]
+	assert.Equal(t, c.ID, n.ChargeID)
+	assert.Equal(t, int64(645), n.Net)
+	assert.Equal(t, int64(129), n.Tax)
+	assert.Equal(t, 20, n.UnusedDays)
+	assert.Equal(t, repo.ended, repo.savedSettled)
+	assert.Equal(t, now, n.IssuedAt, "issued when the event is handled")
+}
+
+func TestProductsTerminated_ARedeliveryCreditsNothingAgain(t *testing.T) {
+	settled := pending(time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))
+	settled[0].CreditSettled = true
+	repo := &fakeRepo{ended: settled}
+
+	require.NoError(t, newService(&fakeSource{charges: []domain.RatedCharge{soldCharge()}}, repo).ProductsTerminated(context.Background(), terminationEvent()))
+
+	assert.Zero(t, repo.savedCalls, "the credit of this termination was settled by the first delivery")
+}
+
+func TestProductsTerminated_WithoutTheChargeYetTheCreditWaitsForTheNextRun(t *testing.T) {
+	repo := &fakeRepo{ended: pending(now)}
+
+	require.NoError(t, newService(&fakeSource{}, repo).ProductsTerminated(context.Background(), terminationEvent()))
+
+	assert.Zero(t, repo.savedCalls)
+	assert.Equal(t, "c1", repo.recordedFor, "the termination itself is recorded")
+}
+
+func TestProductsTerminated_RatingBeingDownDoesNotLoseTheTermination(t *testing.T) {
+	repo := &fakeRepo{ended: pending(now)}
+
+	err := newService(&fakeSource{err: domain.ErrChargesUnavailable}, repo).ProductsTerminated(context.Background(), terminationEvent())
+
+	require.NoError(t, err, "the event is acknowledged: a retry loop that ends in the dead-letter queue would lose the hold")
+	assert.Equal(t, "c1", repo.recordedFor)
+	assert.Zero(t, repo.savedCalls, "the credit is settled by the next bill run")
+}
+
+func TestRunBill_SettlesTheCreditsAndAppliesThemToTheBill(t *testing.T) {
+	c := soldCharge()
+	repo := &fakeRepo{ended: pending(time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))}
+	pub := &fakePub{}
+
+	res, err := newServiceWith(&fakeSource{charges: []domain.RatedCharge{c}}, repo, pub).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	require.Len(t, repo.savedNotes, 1, "a termination Rating booked late is settled by the run")
+	require.Len(t, res.Bills, 1)
+	assert.Equal(t, repo.created, res.Bills)
+}
+
+func TestRunBill_AppliesAnIssuedCreditToTheBill(t *testing.T) {
+	credit := domain.CreditNote{
+		ID: "cn-1", Currency: "EUR", Net: 645, Tax: 129, Gross: 774, TaxRate: "0.2000", IssuedAt: now.Add(-time.Hour), State: domain.CreditIssued,
+	}
+	repo := &fakeRepo{unapplied: []domain.CreditNote{credit}}
+	pub := &fakePub{}
+
+	res, err := newServiceWith(&fakeSource{}, repo, pub).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.RunCreated, res.State, "a credit alone makes the last bill, with a negative balance")
+	require.Len(t, res.Bills, 1)
+	b := res.Bills[0]
+	require.Len(t, b.Lines, 1)
+	assert.Equal(t, "cn-1", b.Lines[0].CreditNoteID)
+	assert.Equal(t, int64(-774), b.AmountDue())
+	assert.Equal(t, repo.created, res.Bills)
+	assert.Equal(t, res.Bills, pub.bills, "the bill is announced")
+}
+
+func TestRunBill_TheCreditsWaitWhenThePeriodIsAlreadyBilled(t *testing.T) {
+	credit := domain.CreditNote{ID: "cn-1", Currency: "EUR", Net: 645, Tax: 129, Gross: 774, TaxRate: "0.2000", IssuedAt: now, State: domain.CreditIssued}
+	repo := &fakeRepo{existing: []domain.Bill{{ID: "b1"}}, unapplied: []domain.CreditNote{credit}}
+
+	res, err := newService(&fakeSource{}, repo).RunBill(context.Background(), "c1", "2026-12")
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.RunAlreadyBilled, res.State)
+	assert.Empty(t, repo.created, "the next bill, of the next period, carries it")
+}
+
+func TestRunBill_AFailedCreditSettlementFailsTheRun(t *testing.T) {
+	repo := &fakeRepo{fail: "save", ended: pending(time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC))}
+
+	_, err := newService(&fakeSource{charges: []domain.RatedCharge{soldCharge()}}, repo).RunBill(context.Background(), "c1", "")
+
+	assert.EqualError(t, err, "save failed")
+}
+
+func TestGetCreditNote(t *testing.T) {
+	repo := &fakeRepo{creditGet: domain.CreditNote{ID: "cn-1"}}
+	s := newService(&fakeSource{}, repo)
+
+	_, err := s.GetCreditNote(context.Background(), "not-a-uuid")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	c, err := s.GetCreditNote(context.Background(), uuid.NewString())
+	require.NoError(t, err)
+	assert.Equal(t, "cn-1", c.ID)
+}
+
+func TestListCreditNotes(t *testing.T) {
+	repo := &fakeRepo{creditList: []domain.CreditNote{{ID: "cn-1"}}}
+	s := newService(&fakeSource{}, repo)
+
+	_, _, err := s.ListCreditNotes(context.Background(), "", 0, 10)
+	assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+	notes, total, err := s.ListCreditNotes(context.Background(), "c1", 0, 10)
+	require.NoError(t, err)
+	assert.Len(t, notes, 1)
+	assert.Equal(t, int64(3), total)
 }

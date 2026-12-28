@@ -60,9 +60,9 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -5))
+	require.NoError(t, repository.Steps(url, -6))
 	var n int64
-	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines', 'terminated_items')`).Scan(&n).Error)
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines', 'terminated_items', 'credit_notes')`).Scan(&n).Error)
 	assert.Zero(t, n)
 	require.NoError(t, repository.Migrate(url))
 }
@@ -95,7 +95,7 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	var tables []string
 	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN ('schema_migrations', 'outbox_events')`).Scan(&tables).Error)
-	require.ElementsMatch(t, []string{"bills", "bill_lines", "terminated_items"}, tables)
+	require.ElementsMatch(t, []string{"bills", "bill_lines", "terminated_items", "credit_notes"}, tables)
 	for _, table := range tables {
 		var n int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.triggers
@@ -209,9 +209,12 @@ func TestTablesRefuseWrongAmounts(t *testing.T) {
 	overPrepaid := bill("c1", "2026-12", "EUR", uuid.NewString())
 	overPrepaid.Lines[0].Prepaid = overPrepaid.Lines[0].Gross + 1
 	assert.Error(t, create(t, db, overPrepaid), "a line cannot be paid for more than its gross")
-	overPrepaidBill := bill("c1", "2026-12", "EUR", uuid.NewString())
-	overPrepaidBill.Prepaid = overPrepaidBill.Gross + 1
-	assert.Error(t, create(t, db, overPrepaidBill), "a bill cannot be prepaid for more than its gross")
+	negativePrepaid := bill("c1", "2026-12", "EUR", uuid.NewString())
+	negativePrepaid.Prepaid = -1
+	assert.Error(t, create(t, db, negativePrepaid))
+	negativeCharge := bill("c1", "2026-12", "EUR", uuid.NewString())
+	negativeCharge.Lines[0].Net, negativeCharge.Lines[0].Tax, negativeCharge.Lines[0].Gross, negativeCharge.Lines[0].Prepaid = -100, 0, -100, 0
+	assert.Error(t, create(t, db, negativeCharge), "only a credit line is negative")
 	badPeriod := bill("c1", "december", "EUR", uuid.NewString())
 	assert.Error(t, create(t, db, badPeriod))
 }
@@ -270,6 +273,7 @@ func TestWritesRefuseAContextWithoutATransaction(t *testing.T) {
 	assert.ErrorIs(t, repo.CreateBills(context.Background(), []domain.Bill{bill("c1", "2026-12", "EUR", uuid.NewString())}), repository.ErrNoTransaction)
 	assert.ErrorIs(t, repo.LockAccount(context.Background(), "c1"), repository.ErrNoTransaction)
 	assert.ErrorIs(t, repo.RecordTerminations(context.Background(), "c1", nil, "t"), repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.SaveCredits(context.Background(), "c1", nil, nil, t0), repository.ErrNoTransaction)
 }
 
 // failOn makes every statement of the kind on the table fail with the returned error.
@@ -286,6 +290,8 @@ func failOn(db *gorm.DB, kind, table string) error {
 		_ = db.Callback().Query().Before("gorm:query").Register(name, fail)
 	case "create":
 		_ = db.Callback().Create().Before("gorm:create").Register(name, fail)
+	case "update":
+		_ = db.Callback().Update().Before("gorm:update").Register(name, fail)
 	}
 	return boom
 }
@@ -313,6 +319,58 @@ func TestDatabaseFailuresAreReturned(t *testing.T) {
 		db := newDB(t)
 		boom := failOn(db, "query", "terminated_items")
 		_, err := repository.NewRepo(db).Terminations(ctx, "c1")
+		assert.ErrorIs(t, err, boom)
+	})
+
+	t.Run("credit notes", func(t *testing.T) {
+		db := newDB(t)
+		repo := repository.NewRepo(db)
+		boom := failOn(db, "create", "credit_notes")
+		err := run(t, db, func(ctx context.Context) error {
+			return repo.SaveCredits(ctx, "c1", []domain.CreditNote{credit("c1", uuid.NewString())}, nil, t0)
+		})
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("mark settled", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "update", "terminated_items")
+		err := run(t, db, func(ctx context.Context) error {
+			return repository.NewRepo(db).SaveCredits(ctx, "c1", nil, []domain.Termination{{OrderID: "o1", ItemKey: "i1"}}, t0)
+		})
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("apply a credit", func(t *testing.T) {
+		db := newDB(t)
+		n := credit("c1", uuid.NewString())
+		require.NoError(t, run(t, db, func(ctx context.Context) error {
+			return repository.NewRepo(db).SaveCredits(ctx, "c1", []domain.CreditNote{n}, nil, t0)
+		}))
+		boom := failOn(db, "update", "credit_notes")
+		assert.ErrorIs(t, create(t, db, billWithCredit("c1", n)), boom)
+	})
+	t.Run("read credit notes", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "query", "credit_notes")
+		repo := repository.NewRepo(db)
+		_, err := repo.UnappliedCredits(ctx, "c1", t0)
+		assert.ErrorIs(t, err, boom)
+		_, err = repo.GetCreditNote(ctx, uuid.NewString())
+		assert.ErrorIs(t, err, boom, "a failure that is not a missing row is not a 404")
+		_, _, err = repo.ListCreditNotes(ctx, "c1", 0, 10)
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("the credit notes page after the count", func(t *testing.T) {
+		db := newDB(t)
+		repo := repository.NewRepo(db)
+		calls := 0
+		boom := errors.New("page failed")
+		require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail-second", func(tx *gorm.DB) {
+			calls++
+			if calls == 2 {
+				_ = tx.AddError(boom)
+			}
+		}))
+		_, _, err := repo.ListCreditNotes(ctx, "c1", 0, 10)
 		assert.ErrorIs(t, err, boom)
 	})
 
@@ -387,9 +445,245 @@ func TestTerminationsAreRecordedOncePerItemAndReadByAccount(t *testing.T) {
 	got, err := repo.Terminations(ctx, "c1")
 
 	require.NoError(t, err)
-	assert.Equal(t, []domain.Termination{{OrderID: "o1", ItemKey: "2", At: t0.Add(time.Hour)}, first}, got,
+	assert.Equal(t, []domain.Termination{
+		{OrderID: "o1", ItemKey: "2", At: t0.Add(time.Hour), TerminationOrderID: "term-1"},
+		{OrderID: "o1", ItemKey: "i1", At: t0, TerminationOrderID: "term-1"},
+	}, got,
 		"the first end date of an item stands; another account's items are not listed")
 	none, err := repo.Terminations(ctx, "c3")
 	require.NoError(t, err)
 	assert.Empty(t, none)
+}
+
+// credit is an issued credit note of 6450 net + 1290 VAT for the charge (20 of 31 days of the
+// 11998 charge of bill()).
+func credit(account, chargeID string) domain.CreditNote {
+	return domain.CreditNote{
+		ID: uuid.NewString(), BillingAccountID: account, ChargeID: chargeID, OrderID: "o1", ItemID: "i1", OfferingID: "off-1",
+		TerminationOrderID: "term-1", Description: "Credit for 20 of 31 unused days", Currency: "EUR", TerminatedAt: t0.Add(240 * time.Hour),
+		PeriodStart: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC),
+		DaysInPeriod: 31, UnusedDays: 20, TaxRate: "0.2000", Net: 6450, Tax: 1290, Gross: 7740, ChargeGross: 11998,
+		State: domain.CreditIssued, IssuedAt: t0.Add(250 * time.Hour),
+	}
+}
+
+// billWithCredit is a bill of only the credit note's negative line.
+func billWithCredit(account string, c domain.CreditNote) domain.Bill {
+	return domain.Bill{
+		ID: uuid.NewString(), BillingAccountID: account, Period: "2027-01",
+		PeriodStart: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC),
+		Currency: "EUR", Net: -c.Net, Tax: -c.Tax, Gross: -c.Gross, State: domain.StateNew, BillDate: t0.Add(900 * time.Hour),
+		Lines: []domain.Line{{
+			CreditNoteID: c.ID, Type: domain.TypeCredit, Description: c.Description, OrderID: "o1", ItemID: "i1", OfferingID: "off-1",
+			Quantity: 1, Net: -c.Net, TaxRate: c.TaxRate, Tax: -c.Tax, Gross: -c.Gross, RatedAt: c.IssuedAt,
+		}},
+	}
+}
+
+func saveCredits(t *testing.T, db *gorm.DB, account string, notes []domain.CreditNote, settled ...domain.Termination) error {
+	t.Helper()
+	return run(t, db, func(ctx context.Context) error {
+		return repository.NewRepo(db).SaveCredits(ctx, account, notes, settled, t0.Add(time.Hour))
+	})
+}
+
+func TestCreditNotes_AreStoredOncePerChargeAndReadWithTheirBills(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	ch := uuid.NewString()
+	billed := bill("c1", "2026-12", "EUR", ch)
+	require.NoError(t, create(t, db, billed))
+	n := credit("c1", ch)
+	later := credit("c1", uuid.NewString()) // its charge is on no bill yet
+	later.IssuedAt = n.IssuedAt.Add(time.Hour)
+	other := credit("c2", uuid.NewString())
+
+	require.NoError(t, saveCredits(t, db, "c1", []domain.CreditNote{n, later}))
+	require.NoError(t, saveCredits(t, db, "c2", []domain.CreditNote{other}))
+	again := credit("c1", ch) // the same charge: a second credit note is not stored
+	require.NoError(t, saveCredits(t, db, "c1", []domain.CreditNote{again}))
+
+	got, err := repo.GetCreditNote(ctx, n.ID)
+	require.NoError(t, err)
+	n.OriginalBillID = billed.ID
+	assert.Equal(t, n, got, "linked to the bill that invoiced the credited charge")
+	gotLater, err := repo.GetCreditNote(ctx, later.ID)
+	require.NoError(t, err)
+	assert.Empty(t, gotLater.OriginalBillID, "its charge is on no bill yet")
+	_, err = repo.GetCreditNote(ctx, again.ID)
+	assert.ErrorIs(t, err, domain.ErrNotFound, "one credit note per charge")
+	_, err = repo.GetCreditNote(ctx, uuid.NewString())
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	list, total, err := repo.ListCreditNotes(ctx, "c1", 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), total)
+	require.Len(t, list, 2)
+	assert.Equal(t, later.ID, list[0].ID, "newest first")
+	page, _, err := repo.ListCreditNotes(ctx, "c1", 1, 1)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.Equal(t, n.ID, page[0].ID)
+
+	open, err := repo.UnappliedCredits(ctx, "c1", later.IssuedAt)
+	require.NoError(t, err)
+	require.Len(t, open, 1, "only the credits made before the end of the period")
+	assert.Equal(t, n.ID, open[0].ID)
+}
+
+func TestCreditNotes_AreAppliedByTheBillThatCarriesTheirLine(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	n := credit("c1", uuid.NewString())
+	require.NoError(t, saveCredits(t, db, "c1", []domain.CreditNote{n}))
+	b := billWithCredit("c1", n)
+
+	require.NoError(t, create(t, db, b))
+
+	got, err := repo.GetBill(ctx, b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, b, got, "the credit line is stored negative and read back as it was")
+	applied, err := repo.GetCreditNote(ctx, n.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.CreditApplied, applied.State)
+	assert.Equal(t, b.ID, applied.AppliedBillID)
+	open, err := repo.UnappliedCredits(ctx, "c1", t0.Add(24*365*time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, open, "an applied credit is not offered again")
+
+	assert.Error(t, create(t, db, billWithCredit("c1", n)), "a credit note is applied once: the second bill is refused and rolled back whole")
+	var bills int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM bills").Scan(&bills).Error)
+	assert.Equal(t, int64(1), bills)
+
+	// Even with the first line gone, a credit that is not issued any more is not applied again.
+	require.NoError(t, db.Exec("DELETE FROM bill_lines WHERE credit_note_id = ?", n.ID).Error)
+	next := billWithCredit("c1", n)
+	next.Period = "2027-02"
+	assert.ErrorContains(t, create(t, db, next), "is not issued")
+}
+
+func TestCreditNotes_ABillCannotApplyACreditThatDoesNotExist(t *testing.T) {
+	db := newDB(t)
+	n := credit("c1", uuid.NewString())
+	assert.Error(t, create(t, db, billWithCredit("c1", n)), "the foreign key refuses the line")
+}
+
+func TestBillTotalsMayBeNegativeAndPrepaidMayExceedGrossWhenCreditsOutweighTheCharges(t *testing.T) {
+	db := newDB(t)
+	n := credit("c1", uuid.NewString())
+	require.NoError(t, saveCredits(t, db, "c1", []domain.CreditNote{n}))
+	b := bill("c1", "2027-01", "EUR", uuid.NewString())
+	cl := billWithCredit("c1", n).Lines[0]
+	b.Lines = append(b.Lines, cl)
+	b.Net, b.Tax, b.Gross = b.Net+cl.Net, b.Tax+cl.Tax, b.Gross+cl.Gross // 4258, prepaid 11998
+
+	require.NoError(t, create(t, db, b))
+
+	got, err := repository.NewRepo(db).GetBill(context.Background(), b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(-7740), got.AmountDue())
+}
+
+func TestCreditTablesRefuseWhatTheDomainNeverMakes(t *testing.T) {
+	db := newDB(t)
+	bad := map[string]func(c *domain.CreditNote){
+		"gross is not net plus tax":            func(c *domain.CreditNote) { c.Gross++ },
+		"no unused day":                        func(c *domain.CreditNote) { c.UnusedDays = 0 },
+		"more unused days than the period has": func(c *domain.CreditNote) { c.UnusedDays = 32 },
+		"a rate above 1":                       func(c *domain.CreditNote) { c.TaxRate = "1.5000" },
+		"credit above the charge":              func(c *domain.CreditNote) { c.ChargeGross = c.Gross - 1 },
+		"an unknown state":                     func(c *domain.CreditNote) { c.State = "void" },
+		"applied without a bill":               func(c *domain.CreditNote) { c.State = domain.CreditApplied },
+	}
+	for name, mutate := range bad {
+		c := credit("c1", uuid.NewString())
+		mutate(&c)
+		assert.Error(t, saveCredits(t, db, "c1", []domain.CreditNote{c}), name)
+	}
+	n := credit("c1", uuid.NewString())
+	require.NoError(t, saveCredits(t, db, "c1", []domain.CreditNote{n}))
+	line := billWithCredit("c1", n)
+	line.Lines[0].Prepaid = 1
+	assert.Error(t, create(t, db, line), "a credit line is not prepaid")
+	positive := billWithCredit("c1", n)
+	positive.Lines[0].Net, positive.Lines[0].Tax, positive.Lines[0].Gross = 6450, 1290, 7740
+	positive.Net, positive.Tax, positive.Gross = 6450, 1290, 7740
+	assert.Error(t, create(t, db, positive), "a credit line is negative")
+	chargeWithNote := bill("c1", "2027-01", "EUR", uuid.NewString())
+	id := n.ID
+	chargeWithNote.Lines[0].CreditNoteID = id
+	assert.Error(t, create(t, db, chargeWithNote), "a charge line applies no credit note")
+}
+
+func TestSaveCredits_MarksTheTerminationsSettledOnceAndAReadSeesIt(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		return repo.RecordTerminations(ctx, "c1", []domain.Termination{{OrderID: "o1", ItemKey: "i1", At: t0}, {OrderID: "o1", ItemKey: "2", At: t0}}, "term-1")
+	}))
+
+	require.NoError(t, saveCredits(t, db, "c1", nil, domain.Termination{OrderID: "o1", ItemKey: "i1"}))
+	var first time.Time
+	require.NoError(t, db.Raw(`SELECT credit_settled_at FROM terminated_items WHERE item_key = 'i1'`).Scan(&first).Error)
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		return repo.SaveCredits(ctx, "c1", nil, []domain.Termination{{OrderID: "o1", ItemKey: "i1"}}, t0.Add(100*time.Hour))
+	}))
+	var second time.Time
+	require.NoError(t, db.Raw(`SELECT credit_settled_at FROM terminated_items WHERE item_key = 'i1'`).Scan(&second).Error)
+	assert.Equal(t, first, second, "a termination keeps the time it was first settled")
+
+	got, err := repo.Terminations(ctx, "c1")
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.False(t, got[0].CreditSettled, "item 2 is not settled")
+	assert.Equal(t, "2", got[0].ItemKey)
+	assert.True(t, got[1].CreditSettled)
+}
+
+// A termination recorded before migration 000006 has no settled time: the next run credits what is
+// still unused.
+func TestMigration6_LeavesEarlierTerminationsUnsettled(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Steps(url, 5))
+	db := openDB(t, url)
+	require.NoError(t, db.Exec(`INSERT INTO terminated_items (billing_account_id, order_id, item_key, terminated_at, termination_order_id) VALUES ('c1', 'o1', 'i1', now(), 't1')`).Error)
+	require.NoError(t, repository.Migrate(url))
+
+	got, err := repository.NewRepo(db).Terminations(context.Background(), "c1")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.False(t, got[0].CreditSettled)
+}
+
+func TestMigration6_DownRestoresTheNonNegativeSchemaAndTotalsTheRemainingLines(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	db := openDB(t, url)
+	n := credit("c1", uuid.NewString())
+	require.NoError(t, saveCredits(t, db, "c1", []domain.CreditNote{n}))
+	mixed := bill("c1", "2027-01", "EUR", uuid.NewString())
+	cl := billWithCredit("c1", n).Lines[0]
+	mixed.Lines = append(mixed.Lines, cl)
+	mixed.Net, mixed.Tax, mixed.Gross = mixed.Net+cl.Net, mixed.Tax+cl.Tax, mixed.Gross+cl.Gross
+	n2 := credit("c1", uuid.NewString())
+	require.NoError(t, saveCredits(t, db, "c1", []domain.CreditNote{n2}))
+	only := billWithCredit("c1", n2)
+	only.Period = "2027-02"
+	require.NoError(t, create(t, db, mixed, only))
+
+	require.NoError(t, repository.Steps(url, -1))
+
+	var bills []string
+	require.NoError(t, db.Raw(`SELECT id FROM bills`).Scan(&bills).Error)
+	require.Len(t, bills, 1, "a bill left with no line is gone")
+	var gross, prepaid int64
+	require.NoError(t, db.Raw(`SELECT gross_minor FROM bills`).Scan(&gross).Error)
+	require.NoError(t, db.Raw(`SELECT prepaid_minor FROM bills`).Scan(&prepaid).Error)
+	assert.Equal(t, int64(11998), gross, "the charge lines that remain, totalled again")
+	assert.Equal(t, int64(11998), prepaid)
+	require.NoError(t, repository.Migrate(url), "and up again")
 }

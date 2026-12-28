@@ -40,6 +40,8 @@ type fakeSvc struct {
 	run      domain.BillRunResult
 	get      domain.Bill
 	list     []domain.Bill
+	credit   domain.CreditNote
+	credits  []domain.CreditNote
 	err      error
 	gotEvent domain.TerminationEvent
 	gotAcct  string
@@ -60,6 +62,24 @@ func (f *fakeSvc) GetBill(context.Context, string) (domain.Bill, error) { return
 func (f *fakeSvc) ListBills(_ context.Context, acct string, off, lim int) ([]domain.Bill, int64, error) {
 	f.gotAcct, f.gotOff, f.gotLim = acct, off, lim
 	return f.list, 42, f.err
+}
+
+func (f *fakeSvc) GetCreditNote(context.Context, string) (domain.CreditNote, error) {
+	return f.credit, f.err
+}
+func (f *fakeSvc) ListCreditNotes(_ context.Context, acct string, off, lim int) ([]domain.CreditNote, int64, error) {
+	f.gotAcct, f.gotOff, f.gotLim = acct, off, lim
+	return f.credits, 5, f.err
+}
+
+func creditNote() domain.CreditNote {
+	return domain.CreditNote{
+		ID: "cn-1", BillingAccountID: "c1", ChargeID: "ch1", OrderID: "o1", ItemID: "i1", OfferingID: "off-1", TerminationOrderID: "term-1",
+		Description: "Credit for 20 of 31 unused days", Currency: "EUR", TerminatedAt: at.Add(240 * time.Hour),
+		PeriodStart: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC),
+		DaysInPeriod: 31, UnusedDays: 20, TaxRate: "0.2000", Net: 6450, Tax: 1290, Gross: 7740, ChargeGross: 11998,
+		State: domain.CreditIssued, IssuedAt: at.Add(250 * time.Hour),
+	}
 }
 
 func serve(svc *fakeSvc) http.Handler {
@@ -230,4 +250,75 @@ func TestWriteJSON_ALostClientIsLoggedNotPanicked(t *testing.T) {
 	h := serve(&fakeSvc{get: bill()})
 	req := httptest.NewRequest(http.MethodGet, handler.BillPath+"/b1", nil)
 	assert.NotPanics(t, func() { h.ServeHTTP(failingWriter{httptest.NewRecorder()}, req) })
+}
+
+func TestAnEmptyOrNegativeAmountIsADecimalWithSign(t *testing.T) {
+	b := bill()
+	b.Lines = []domain.Line{{CreditNoteID: "cn-1", Type: domain.TypeCredit, Description: "credit", OrderID: "o1", ItemID: "i1", Quantity: 1,
+		Net: -6450, TaxRate: "0.2000", Tax: -1290, Gross: -7740, RatedAt: at}}
+	b.Net, b.Tax, b.Gross, b.Prepaid = -6450, -1290, -7740, 0
+	svc := &fakeSvc{get: b}
+
+	rec := do(serve(svc), http.MethodGet, handler.BillPath+"/b1", "")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	got := decode[map[string]any](t, rec)
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": -77.4}, got["amountDue"], "a negative balance is shown, with its sign")
+	line := got["appliedCustomerBillingRate"].([]any)[0].(map[string]any)
+	assert.Equal(t, "cn-1", line["id"], "the id of a credit line is the credit note's")
+	assert.Equal(t, "credit", line["type"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": -64.5}, line["taxExcludedAmount"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 0.0}, line["paidAtCheckoutAmount"])
+	assert.Equal(t, []any{map[string]any{"taxRate": 0.2, "taxAmount": map[string]any{"unit": "EUR", "value": -12.9}}}, line["appliedTax"])
+	assert.Equal(t, []any{map[string]any{"taxCategory": "VAT", "taxRate": 0.2, "taxAmount": map[string]any{"unit": "EUR", "value": -12.9},
+		"taxableAmount": map[string]any{"unit": "EUR", "value": -64.5}}}, got["taxItem"], "the VAT summary is reversed")
+}
+
+func TestGetCreditNote_ShowsTheCreditAndHowItWasWorkedOut(t *testing.T) {
+	c := creditNote()
+	c.OriginalBillID, c.AppliedBillID, c.State = "b0", "b1", domain.CreditApplied
+	rec := do(serve(&fakeSvc{credit: c}), http.MethodGet, handler.CreditNotePath+"/cn-1", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	got := decode[map[string]any](t, rec)
+	assert.Equal(t, "CreditNote", got["@type"])
+	assert.Equal(t, "/tmf-api/customerBillManagement/v4/creditNote/cn-1", got["href"])
+	assert.Equal(t, "applied", got["state"])
+	assert.Equal(t, map[string]any{"id": "ch1", "@referredType": "AppliedCustomerBillingRate"}, got["originalCharge"])
+	assert.Equal(t, map[string]any{"id": "b0", "href": "/tmf-api/customerBillManagement/v4/customerBill/b0", "@referredType": "CustomerBill"}, got["originalBill"])
+	assert.Equal(t, map[string]any{"id": "b1", "href": "/tmf-api/customerBillManagement/v4/customerBill/b1", "@referredType": "CustomerBill"}, got["appliedBill"])
+	assert.Equal(t, map[string]any{"startDateTime": "2026-12-10T00:00:00Z", "endDateTime": "2027-01-10T00:00:00Z"}, got["creditedPeriod"])
+	assert.Equal(t, map[string]any{"daysInPeriod": 31.0, "unusedDays": 20.0, "terminatedAt": "2026-12-20T08:00:00Z",
+		"chargeTaxIncludedAmount": map[string]any{"unit": "EUR", "value": 119.98}}, got["proRata"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 64.5}, got["taxExcludedAmount"], "the credited amounts are positive")
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 77.4}, got["taxIncludedAmount"])
+	assert.Equal(t, []any{map[string]any{"taxRate": 0.2, "taxAmount": map[string]any{"unit": "EUR", "value": 12.9}}}, got["appliedTax"],
+		"VAT at the rate of the credited charge")
+}
+
+func TestGetCreditNote_AnIssuedOneOfAnUnbilledChargeHasNoBills(t *testing.T) {
+	rec := do(serve(&fakeSvc{credit: creditNote()}), http.MethodGet, handler.CreditNotePath+"/cn-1", "")
+
+	got := decode[map[string]any](t, rec)
+	assert.NotContains(t, got, "originalBill")
+	assert.NotContains(t, got, "appliedBill")
+}
+
+func TestListCreditNotes(t *testing.T) {
+	svc := &fakeSvc{credits: []domain.CreditNote{creditNote()}}
+
+	rec := do(serve(svc), http.MethodGet, handler.CreditNotePath+"?billingAccount.id=c1&offset=2&limit=5", "")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "5", rec.Header().Get("X-Total-Count"))
+	assert.Equal(t, "c1", svc.gotAcct)
+	assert.Equal(t, 2, svc.gotOff)
+	assert.Equal(t, 5, svc.gotLim)
+	assert.Len(t, decode[[]map[string]any](t, rec), 1)
+	assert.Equal(t, http.StatusBadRequest, do(serve(svc), http.MethodGet, handler.CreditNotePath+"?limit=0", "").Code)
+}
+
+func TestCreditNoteFailuresAreMapped(t *testing.T) {
+	assert.Equal(t, http.StatusNotFound, do(serve(&fakeSvc{err: domain.ErrNotFound}), http.MethodGet, handler.CreditNotePath+"/x", "").Code)
+	assert.Equal(t, http.StatusBadRequest, do(serve(&fakeSvc{err: domain.ErrInvalidRequest}), http.MethodGet, handler.CreditNotePath, "").Code)
 }

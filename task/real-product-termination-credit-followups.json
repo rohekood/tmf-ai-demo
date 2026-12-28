@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from real-product-termination-refund-policy",
+  "description": "Known limits and non-blocking items of the pro-rata credit (real-product-termination-refund-policy).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/rating",
+  "depends_on": [
+    "real-product-termination-refund-policy"
+  ],
+  "checklist": [
+    {
+      "step": "A recurring charge Rating books at or after the termination date (a termination accepted before Rating processed the order completion) is held, never invoiced, and so never credited, although checkout collected it: decide how it is credited (a credit note with no original bill line, or invoicing it and crediting it) and test it",
+      "done": false
+    },
+    {
+      "step": "Recurring cycles (gap-025-rating-usage): when Rating books charges of later periods the credited period of a charge must come from the cycle, not from 'a calendar month from the rating date' (domain.ChargePeriod), and PrepaidAtCheckout must tell later periods apart",
+      "done": false
+    },
+    {
+      "step": "Terminations recorded before migration 000006 are unsettled and will be credited by the next bill run for what is still unused; confirm with the owner this is wanted for products ended before the credit existed",
+      "done": false
+    },
+    {
+      "step": "Bills are on-demand only: a credit issued after a period's bill waits for a run of a later period, which cannot be run before that month begins; the periodic run (gap-025-invoicing-periodic-run) is what makes 'the next bill' happen by itself",
+      "done": false
+    },
+    {
+      "step": "No auth on the creditNote read API (gap-025-invoicing-api-auth) and no customer-facing credit note document (PDF); the customer is not told a credit note was issued, only a bill",
+      "done": false
+    }
+  ]
+}

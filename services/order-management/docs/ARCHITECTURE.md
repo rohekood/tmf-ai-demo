@@ -320,12 +320,15 @@ resources are released, or `failed` (with the reason, the resources kept) when a
 **A termination order cannot be cancelled** (`RequestCancel` answers `ErrNotCancellable`, `409`): it is already completed, and undoing
 a termination is a new purchase.
 
-**Proration and refund (owner decision 2026-12-28: pro-rata credit, not built yet).** The owner decided that when a product is ended
-part-way through a paid period, the unused days are credited pro-rata on the next bill. That credit is **not built yet** and is tracked
-in `real-product-termination-refund-policy`. Until it lands, the recurring charge of the first period, prepaid at the checkout and
-invoiced as paid at checkout, is not credited or refunded, and the period already started stays charged. Billing stops: no charge rated
-at or after the termination date for the product is billed (billing-invoicing s.9). Rejected: voiding the unbilled prepaid charge (money
-was collected at checkout, so it would leave collected money without a VAT invoice).
+**Proration and refund (owner decision 2026-12-28: pro-rata credit on the next bill).** When a product is ended part-way through a paid
+period, the unused days of the period it started are credited pro-rata on the next bill. This service decides nothing about it: Billing
+and Invoicing consumes the termination event and makes a credit note per ended item for the unused whole UTC days of the charge's
+calendar-month period (the day of the termination counts as used), VAT reversed at the rate of the credited charge, applied to the next
+bill as a negative line (billing-invoicing s.9). The recurring charge of the first period was prepaid at the checkout and stays invoiced as
+paid at checkout, so the credit is what the customer gets back. Billing stops: no charge rated at or after the termination date for the
+product is billed. **Not built yet:** paying out the credit when there is no further bill to take it (a refund to the original payment
+method, `real-product-termination-credit-payout`; awaiting the owner). Rejected: voiding the unbilled prepaid charge (money was
+collected at checkout, so it would leave collected money without a VAT invoice).
 
 **Known limitations.** An offering with no decomposition rule yields no service order, and a service order whose original never left
 `acknowledged` (no resource items) never reports a final fulfilment, so a product bought that way cannot be terminated through this API

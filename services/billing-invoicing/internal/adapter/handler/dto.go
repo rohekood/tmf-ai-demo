@@ -44,7 +44,8 @@ type lineTax struct {
 }
 
 // lineDTO is a line of a bill: the TMF678 AppliedCustomerBillingRate Rating recorded, billed. Its id
-// is the id of the charge in Rating. type is recurring or oneTime (the install fee, a separate line).
+// is the id of the charge in Rating. type is recurring or oneTime (the install fee, a separate line),
+// or credit: a negative line that applies a credit note, whose id is then the credit note's.
 type lineDTO struct {
 	ID                string    `json:"id"`
 	Type              string    `json:"type"`
@@ -101,23 +102,20 @@ type billRunDTO struct {
 	AtType         string    `json:"@type"`
 }
 
-// decimal formats an amount in cents as a decimal with two fraction digits.
+// decimal formats an amount in cents as a decimal with two fraction digits (negative for a credit).
 func decimal(minor int64, currency string) money {
-	return money{Unit: currency, Value: json.Number(strconv.FormatInt(minor/100, 10) + "." + pad2(minor%100))}
-}
-
-func pad2(n int64) string {
-	if n < 10 {
-		return "0" + strconv.FormatInt(n, 10)
-	}
-	return strconv.FormatInt(n, 10)
+	return money{Unit: currency, Value: json.Number(domain.FormatMinor(minor))}
 }
 
 func fromBill(b domain.Bill) billDTO {
 	lines := make([]lineDTO, len(b.Lines))
 	for i, l := range b.Lines {
+		id := l.ChargeID
+		if l.CreditNoteID != "" {
+			id = l.CreditNoteID
+		}
 		lines[i] = lineDTO{
-			ID: l.ChargeID, Type: l.Type, Date: l.RatedAt.Format(time.RFC3339), IsBilled: true, Description: l.Description,
+			ID: id, Type: l.Type, Date: l.RatedAt.Format(time.RFC3339), IsBilled: true, Description: l.Description,
 			TaxExcludedAmount:    decimal(l.Net, b.Currency),
 			TaxIncludedAmount:    decimal(l.Gross, b.Currency),
 			PaidAtCheckoutAmount: decimal(l.Prepaid, b.Currency),
@@ -167,4 +165,62 @@ func fromRun(accountID string, r domain.BillRunResult) billRunDTO {
 		BillingAccount: ref{ID: accountID, ReferredType: "BillingAccount"}, Period: r.Period, State: r.State,
 		CustomerBill: bills, HeldCharge: held, AtType: "BillRun",
 	}
+}
+
+// creditNoteDTO is a credit note (not part of TMF678, which has none): the credit of the unused
+// days of the period a customer started when the product ended part-way through it. Its amounts are
+// the credited amounts, positive; the bill line that applies it is negative.
+type creditNoteDTO struct {
+	ID                string           `json:"id"`
+	Href              string           `json:"href"`
+	IssueDate         string           `json:"issueDate"`
+	State             string           `json:"state"`
+	Description       string           `json:"description"`
+	BillingAccount    ref              `json:"billingAccount"`
+	OriginalCharge    ref              `json:"originalCharge"`
+	OriginalBill      *ref             `json:"originalBill,omitempty"`
+	AppliedBill       *ref             `json:"appliedBill,omitempty"`
+	CreditedPeriod    period           `json:"creditedPeriod"`
+	ProRata           proRata          `json:"proRata"`
+	TaxExcludedAmount money            `json:"taxExcludedAmount"`
+	TaxIncludedAmount money            `json:"taxIncludedAmount"`
+	AppliedTax        []lineTax        `json:"appliedTax"`
+	Characteristic    []characteristic `json:"characteristic"`
+	AtType            string           `json:"@type"`
+}
+
+// proRata shows how the credit was worked out: whole UTC days, the day of the termination used.
+type proRata struct {
+	DaysInPeriod int    `json:"daysInPeriod"`
+	UnusedDays   int    `json:"unusedDays"`
+	TerminatedAt string `json:"terminatedAt"`
+	// ChargeTaxIncludedAmount is the gross of the credited charge.
+	ChargeTaxIncludedAmount money `json:"chargeTaxIncludedAmount"`
+}
+
+func fromCreditNote(c domain.CreditNote) creditNoteDTO {
+	d := creditNoteDTO{
+		ID: c.ID, Href: CreditNotePath + "/" + c.ID, IssueDate: c.IssuedAt.Format(time.RFC3339), State: c.State, Description: c.Description,
+		BillingAccount: ref{ID: c.BillingAccountID, ReferredType: "BillingAccount"},
+		OriginalCharge: ref{ID: c.ChargeID, ReferredType: "AppliedCustomerBillingRate"},
+		CreditedPeriod: period{StartDateTime: c.PeriodStart.Format(time.RFC3339), EndDateTime: c.PeriodEnd.Format(time.RFC3339)},
+		ProRata: proRata{
+			DaysInPeriod: c.DaysInPeriod, UnusedDays: c.UnusedDays, TerminatedAt: c.TerminatedAt.Format(time.RFC3339),
+			ChargeTaxIncludedAmount: decimal(c.ChargeGross, c.Currency),
+		},
+		TaxExcludedAmount: decimal(c.Net, c.Currency), TaxIncludedAmount: decimal(c.Gross, c.Currency),
+		AppliedTax: []lineTax{{TaxRate: json.Number(c.TaxRate), TaxAmount: decimal(c.Tax, c.Currency)}},
+		Characteristic: []characteristic{
+			{Name: "orderId", Value: c.OrderID}, {Name: "itemId", Value: c.ItemID}, {Name: "offeringId", Value: c.OfferingID},
+			{Name: "terminationOrderId", Value: c.TerminationOrderID},
+		},
+		AtType: "CreditNote",
+	}
+	if c.OriginalBillID != "" {
+		d.OriginalBill = &ref{ID: c.OriginalBillID, Href: BillPath + "/" + c.OriginalBillID, ReferredType: "CustomerBill"}
+	}
+	if c.AppliedBillID != "" {
+		d.AppliedBill = &ref{ID: c.AppliedBillID, Href: BillPath + "/" + c.AppliedBillID, ReferredType: "CustomerBill"}
+	}
+	return d
 }
