@@ -235,3 +235,34 @@ func TestCreditHistoryTenureMonths(t *testing.T) {
 		})
 	}
 }
+
+// An application the exemption store found an exemption for is approved without scoring, like a
+// stand-in one; Scored says no lookup is needed, but only after the request and its currency
+// were accepted.
+func TestApplicationExemptIsApprovedWithoutScoring(t *testing.T) {
+	policy := domain.NewPolicy(nil, gbp)
+	app := clean()
+	app.DefaultsLast24Months, app.ArrearsAmount, app.Exempt = 5, 900, true
+	got, err := policy.Assess(app)
+	require.NoError(t, err)
+	assert.Equal(t, domain.Approved, got.Decision)
+	assert.Equal(t, 0, got.Score)
+	assert.Equal(t, []domain.Reason{domain.ReasonExempt}, got.Reasons)
+
+	scored, err := policy.Scored(app)
+	require.NoError(t, err)
+	assert.False(t, scored)
+	app.Exempt = false
+	scored, err = policy.Scored(app)
+	require.NoError(t, err)
+	assert.True(t, scored)
+
+	app.Exempt, app.Currency = true, "USD"
+	_, err = policy.Assess(app)
+	require.ErrorIs(t, err, domain.ErrUnsupportedCurrency)
+	_, err = policy.Scored(app)
+	require.ErrorIs(t, err, domain.ErrUnsupportedCurrency)
+	app.CustomerID = ""
+	_, err = policy.Scored(app)
+	require.ErrorIs(t, err, domain.ErrInvalidApplication)
+}

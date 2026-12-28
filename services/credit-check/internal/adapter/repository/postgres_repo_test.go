@@ -115,13 +115,17 @@ func TestSchema_AuditsWrites(t *testing.T) {
 func TestMigrations_RoundTrip(t *testing.T) {
 	db, m := freshDB(t, "migration_roundtrip")
 	require.NoError(t, m.Up())
-	require.NoError(t, m.Steps(-2))
+	require.NoError(t, m.Steps(-3))
 	var exists bool
-	require.NoError(t, db.Raw(`SELECT to_regclass('credit_history') IS NOT NULL`).Scan(&exists).Error)
-	assert.False(t, exists)
+	for _, table := range []string{"credit_history", "credit_exemptions"} {
+		require.NoError(t, db.Raw(`SELECT to_regclass(?) IS NOT NULL`, table).Scan(&exists).Error)
+		assert.False(t, exists, table)
+	}
 	require.NoError(t, m.Up())
-	require.NoError(t, db.Raw(`SELECT to_regclass('credit_history') IS NOT NULL`).Scan(&exists).Error)
-	assert.True(t, exists)
+	for _, table := range []string{"credit_history", "credit_exemptions"} {
+		require.NoError(t, db.Raw(`SELECT to_regclass(?) IS NOT NULL`, table).Scan(&exists).Error)
+		assert.True(t, exists, table)
+	}
 }
 
 func sinceOf(t *testing.T, db *gorm.DB, id string) (since time.Time, defaults int, arrears float64) {

@@ -1,26 +1,85 @@
 {
   "title": "Credit exemptions as data via admin API; decide CREDIT_PRECHECK_ENABLED default",
   "description": "Priority: P3. Exemptions come from env today. Evidence: services/credit-check/internal/core/domain/credit.go (Policy). Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [],
   "checklist": [
     {
       "step": "Exemptions stored as data and managed through an admin API with audit",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide the CREDIT_PRECHECK_ENABLED default (owner decision recorded as a question if needed)",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-28T11:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Exemptions are rows of a new table credit_exemptions (migration 000003): id uuid, customer_id, currency (ISO code or 'ALL'), reason, granted_by, valid_from (inclusive), valid_until (exclusive, optional), revoked_at/revoked_by, timestamps; audit trigger; a revoked row is kept. The rules (window, currency, revoked) live in domain.Exemption.Covers; the store only returns the customer's non-revoked rows (ActiveFor), read on every scored request.",
+      "rationale": "Rules in the domain keep them testable without a database and mutation-checked (window boundaries, currency match, revoked ignored). Rejected: a SQL WHERE doing the window and currency match (rules split between SQL and Go, harder to pin), and caching the rows (a revocation must show in the next decision; a customer with arrears must not be approved on a stale grant). 'ALL' is a sentinel of 3 letters that is not an ISO 4217 code, so the column stays NOT NULL with a simple check; rejected NULL-means-all (every query needs OR IS NULL)."
+    },
+    {
+      "timestamp": "2026-12-28T11:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Admin API scope: a single scope credit-exemption:manage:any, no plain variant, no separate read scope. Routes under /credit-check-api/v1/exemptions (GET list, POST grant, POST {id}/revoke) on the service's existing HTTP port, behind apiauth.Middleware. grantedBy and the audit user (app.current_user) are the token's sub, never a body field. Documented in API_AUTH.md.",
+      "rationale": "No other service has an admin scope yet (scopes are <resource>:<verb>[:any], order:read:any, product:read:any); API_AUTH.md says the audit user is the token's sub and ':any' means an operator across customers. An exemption is a decision about credit, so it is operator-only: a customer-level variant would make no sense. One scope instead of read/write pair: the task asked for 'an admin scope', and splitting is cheap later. The role that carries it does not exist yet (gap-010-jwt-roles-scopes-authorization), recorded as a known limitation in API_AUTH.md. Revoke is POST .../revoke rather than DELETE because the row is kept. A revoke of an already revoked exemption is 200 and keeps the first revoker (idempotent, audit shows one update)."
+    },
+    {
+      "timestamp": "2026-12-28T11:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "AUTH_ISSUER_URL and AUTH_AUDIENCE are now required by credit-check (apiauth.FromEnv), the same fail-closed start as order-management and product-inventory; the chart gets env.authIssuerUrl/authAudience, compose passes them, and a Service template gated by service.enabled (default false) is added so operators can reach the admin API in the cluster.",
+      "rationale": "A service must not start with an unauthenticated admin API. credit-check is disabled in the umbrella and not deployed yet (tmf-gitops on hold), so a new required setting breaks no live deployment. Rejected: an optional issuer that disables the API when unset (a silent fail-open on misconfiguration) and a separate admin binary/port (a second process for four routes). Compose publishes 127.0.0.1:${CREDIT_CHECK_PORT:-8104} like the other services' REST APIs."
+    },
+    {
+      "timestamp": "2026-12-28T11:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "The env list CREDIT_EXEMPT_CUSTOMER_IDS is kept only as a test/staging stand-in: with APP_ENV production/prod a non-empty list stops the start, with no allow flag. It still applies to every currency that has limits. Nothing was migrated because no seed, compose default or chart value ships any exempt id.",
+      "rationale": "Follows the bureau stand-in pattern (APP_ENV production refusal), but without the CREDIT_BUREAU_ALLOW_STANDIN-style override: that override exists because the bureau stand-in is the only adapter for now, whereas the exemption stand-in has a production replacement (the admin API) from this PR on. An env list has no window, reason or audit trail, which is why it must not run in production. Rejected: importing the env ids into the table at startup (would write unaudited grants with no reason or grantor on every restart, and revoking one would be undone by the next restart) and removing the env list (test and staging setups and existing tests use it, and a smoke needs no API call to exempt a VIP)."
+    },
+    {
+      "timestamp": "2026-12-28T11:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "An exemption never overrides a refusal and a failed read is an error: the request is validated and its currency checked before the exemption store is read (owner decision: exempt customers in a currency without limits are still refused); an exemption store that cannot be read fails the check (the caller fails closed, as for the history store). The exemption store is only read for customers who would be scored (not for the stand-in list), and the history and the bureau are not asked for an exempt customer.",
+      "rationale": "Matches the owner decisions in force and the existing history/bureau behaviour. Rejected: treating a store failure as 'not exempt' (a VIP would be scored and possibly declined by an outage) or as 'exempt' (a fail-open approval)."
+    },
+    {
+      "timestamp": "2026-12-28T11:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "PERSONAL_DATA.md: credit_exemptions is listed under 3.4 as class D5 (its free-text reason is D1; granted_by/revoked_by are the operator's subject, not the customer's) with the erase action 'delete every row of the customer, revoked and expired included', in the D5 class row and the 4.6 table; the audit trigger row is extended. Not implemented here (real-gdpr-erasure-credit-check). Exemptions are not part of the kept-for-debt-recovery rule of credit_history.",
+      "rationale": "An exemption is the operator's grant, not a debt record: there is no legal duty to keep it and an erased customer must not stay exempt. Rejected: keeping it with a kept credit_history row (it would keep free text naming the person for no purpose). Citations in the credit-check section were verified by a script (file exists and the cited line holds the CREATE TABLE / CREATE TRIGGER, or the ARCHITECTURE.md line the owner decision is on, moved from 13 to 14 by this PR)."
+    },
+    {
+      "timestamp": "2026-12-28T11:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "CREDIT_PRECHECK_ENABLED default left false (code, bff chart, ARCHITECTURE s.5 documents why) and a questions entry with a recommendation was added for the owner.",
+      "rationale": "On, the checkout refuses declined customers (422) and holds referred ones, so the default decides which customers can buy: a commercial rule, not an engineering one. The task says to ask in that case. Changing the default silently would also make an upgrade start refusing customers. Docker compose keeps true (credit-check runs there)."
+    },
+    {
+      "timestamp": "2026-12-28T11:10:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart versions: credit-check 0.3.0 to 0.4.0 and tmf-platform 0.13.0 to 0.14.0 (main is at 0.13.0); Chart.lock regenerated on a temp copy (only the credit-check version, digest and timestamp changed). credit-check's go.mod gets go-jose and go-jwt-middleware as indirect requirements (go mod tidy, required by check-modules-standalone).",
+      "rationale": "The chart gained values, a template and required env; the umbrella pins the dependency in its lock. Verification limits: the full scripts/coverage-gate.sh go over all workspace modules was not run (only credit-check changed; its module is 100 percent under -race), and the smoke ran the credit-check, postgres, rabbitmq and token-issuer services of compose only, not the BFF or UI (nothing user-visible changed there)."
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-28T11:10:18Z",
+      "raised_by": "task-worker",
+      "question": "What should the production default of CREDIT_PRECHECK_ENABLED (BFF checkout credit pre-check) be? It is false today in code and in the bff chart, and true in docker-compose.yml. With it on, declined customers are refused at checkout (422) and referred ones are held for a person; with it off nobody is credit-checked.",
+      "context": "Credit Check is not deployed in the cluster yet (tmf-gitops on hold), so turning it on today would also make checkout fail closed (504) for everybody. The choice changes who can buy, so it is the owner's. Recommendation: keep it false until (1) credit-check is deployed with its database and topology, (2) a real credit bureau adapter replaces the stand-in (the stand-in scores only the platform's own history, which for a new customer is empty), (3) exemptions are loaded through the admin API for customers that must never be blocked, and (4) the referral review process is staffed; then set bff.env.creditPrecheckEnabled=true per environment (no code change needed). Alternative: default true in production once (1) and (3) hold, accepting the stand-in's limits. Documented in services/credit-check/docs/ARCHITECTURE.md s.5."
     }
   ]
 }

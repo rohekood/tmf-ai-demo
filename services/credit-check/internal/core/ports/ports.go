@@ -52,3 +52,44 @@ type CustomerEventUseCase interface {
 	// or a zero date fails with domain.ErrInvalidCustomerEvent.
 	RecordCustomerSince(ctx context.Context, customerID string, since time.Time) error
 }
+
+// ExemptionStore is Credit Check's own store of credit exemptions (the credit_exemptions table):
+// customers approved without scoring, managed through the admin API. Writes name the acting
+// operator (the token's subject), which the store records as the audit user.
+type ExemptionStore interface {
+	// ActiveFor returns the customer's exemptions that are not revoked (the caller decides which
+	// are in their window and currency: domain.Exemption.Covers). An error means the store could
+	// not be read.
+	ActiveFor(ctx context.Context, customerID string) ([]domain.Exemption, error)
+	// List returns exemptions newest first, revoked and expired ones included, for one customer
+	// when customerID is not blank, at most limit.
+	List(ctx context.Context, customerID string, limit int) ([]domain.Exemption, error)
+	// Create stores a validated exemption and returns it with its id.
+	Create(ctx context.Context, actor string, e domain.Exemption) (domain.Exemption, error)
+	// Revoke withdraws the exemption, recording actor and the time. Revoking one already revoked
+	// changes nothing and returns it. An unknown id is domain.ErrExemptionNotFound.
+	Revoke(ctx context.Context, actor, id string, at time.Time) (domain.Exemption, error)
+}
+
+// ExemptionAdminUseCase is what the admin API does with exemptions.
+type ExemptionAdminUseCase interface {
+	// Grant validates and stores an exemption granted by actor. An invalid one fails with
+	// domain.ErrInvalidExemption.
+	Grant(ctx context.Context, actor string, g ExemptionGrant) (domain.Exemption, error)
+	// Revoke withdraws an exemption (domain.ErrExemptionNotFound for an unknown id).
+	Revoke(ctx context.Context, actor, id string) (domain.Exemption, error)
+	// List returns the exemptions, newest first, for one customer when customerID is not blank.
+	List(ctx context.Context, customerID string) ([]domain.Exemption, error)
+	// Now is the clock the statuses are read against.
+	Now() time.Time
+}
+
+// ExemptionGrant is the request to exempt a customer.
+type ExemptionGrant struct {
+	CustomerID string
+	// Currency is an ISO 4217 code; blank or "ALL" is every currency.
+	Currency   string
+	Reason     string
+	ValidFrom  time.Time
+	ValidUntil *time.Time
+}

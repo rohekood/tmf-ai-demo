@@ -7,7 +7,7 @@ dependencies:
   version: 0.6.0
 - name: credit-check
   repository: file://../credit-check
-  version: 0.3.0
+  version: 0.4.0
 - name: customer-management
   repository: file://../customer-management
   version: 0.4.0
@@ -44,5 +44,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.4.0
-digest: sha256:97979e794d23bc7e8331a3f2a25f58f92feb179fd3340610448b0409ee59e0aa
-generated: "2026-12-27T23:18:13.054305843Z"
+digest: sha256:80d07bf006f4ff5daf6c27ec9816413f59ce9fd29ea1335e135aa2f3c2e404c5
+generated: "2026-12-28T10:54:55.518820869Z"
