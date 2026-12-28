@@ -262,7 +262,9 @@ customer can simply retry. The cost is that checkout needs Credit Check to be de
 **Rollout switch: `CREDIT_PRECHECK_ENABLED` (BFF), on by default.** Owner decision 2026-12-28
 (`real-credit-exemption-and-precheck-config`, "On by default"; the recommendation to keep it off until
 ready was declined): the pre-check is on in code (unset means `true`), in the `bff` chart
-(`env.creditPrecheckEnabled: true`) and in `docker-compose.yml`. On, an `approved` checkout goes on, a
+(`env.creditPrecheckEnabled: true`) and in `docker-compose.yml`. The `tmf-platform` umbrella pairs it with
+credit-check: it sets `bff.env.creditPrecheckEnabled: false` next to `credit-check.enabled: false`, so a default
+umbrella install never has a pre-check without a Credit Check (see the umbrella note below). On, an `approved` checkout goes on, a
 `referred` one is held for a person and a `declined` one is refused (`422`), so customers with a poor
 history are refused or held at checkout. `false` is an explicit per-environment override: the checkout is
 then as before the pre-check (no cart, customer or credit RPC, `customerId` optional). An unparsable
@@ -274,7 +276,9 @@ customer can retry. There is no fail-open path.
 
 **Production prerequisites, because the default is on.** In an environment that keeps the default,
 checkout does not work (every checkout is a `504`) until all of these hold:
-1. the `credit-check` chart is enabled (it is `enabled: false` in the `tmf-platform` umbrella) with its
+1. the `credit-check` chart is enabled (it is `enabled: false` in the `tmf-platform` umbrella, where the
+   pre-check is paired off: set `credit-check.enabled=true` **and** `bff.env.creditPrecheckEnabled=true`
+   together) with its
    database, the `CREDIT_CHECK_DB_URL` secret key, the `ex.domain.sales` exchange and the `q.credit.rpc`
    bindings (tmf-gitops: `raise-gitops-credit-check-deployment-items`,
    `raise-gitops-credit-check-history-database`);
@@ -285,7 +289,10 @@ checkout does not work (every checkout is a `504`) until all of these hold:
    history (empty for a new customer);
 3. exemptions (section 2c) are loaded for customers that must never be blocked, and the referral review
    is staffed.
-Until then an environment must set `bff.env.creditPrecheckEnabled=false` explicitly. Because every main
+Until then an environment on the standalone `bff` chart must set `env.creditPrecheckEnabled=false`
+explicitly; the umbrella already does. Turning the pre-check off with credit-check on is a valid explicit
+opt-out. `scripts/check-helm-charts.sh` renders the umbrella with defaults and with credit-check on and
+fails when the BFF has the pre-check on while no credit-check workload is rendered. Because every main
 release auto-deploys the BFF image (Flux semver policy), upgrading a cluster that does not meet 1 and 2
 turns its checkout off: do not release this to a cluster before they hold, or pin the override first.
 Local compose is unaffected: it runs credit-check with the stand-in bureau and seeded history, so a
@@ -334,7 +341,7 @@ resumes or rejects it (`docs/design/04_order_capture_saga.md` s.7). Credit Check
 * Logging: structured JSON (`log/slog`). Each decision is logged (`credit check assessed`: customer, cart and order ids,
   decision, score, reasons, rule set); the history rows themselves are audited in the database.
 * Chart: `releases/charts/credit-check`, disabled by default in the `tmf-platform` umbrella; the BFF
-  switch that makes checkout depend on it is `bff.env.creditPrecheckEnabled` (default true, section 5). Cluster
+  switch that makes checkout depend on it is `bff.env.creditPrecheckEnabled` (default true in the bff chart, false in the umbrella until credit-check is enabled with it, section 5). Cluster
   deployment items (the `ex.domain.sales` exchange and `q.credit.rpc` bindings, and now the
   database and the `CREDIT_CHECK_DB_URL` secret key) belong to tmf-gitops
   (`raise-gitops-credit-check-deployment-items`, `raise-gitops-credit-check-history-database`).

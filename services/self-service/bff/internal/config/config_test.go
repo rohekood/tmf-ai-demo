@@ -164,7 +164,7 @@ func TestHelmChartsNeverEnableLocalIssuer(t *testing.T) {
 			// credit-check's admin API takes its (real) issuer from AUTH_ISSUER_URL, the name that
 			// service's apiauth uses; the BFF's local-issuer switch is AUTH_ISSUER_MODE, still banned
 			// everywhere, as are the dev issuer's name and package.
-			if banned == "AUTH_ISSUER_URL" && strings.Contains(filepath.ToSlash(path), "/credit-check/") {
+			if banned == "AUTH_ISSUER_URL" && isCreditCheckIssuerFile(path) {
 				continue
 			}
 			if strings.Contains(string(data), banned) {
@@ -179,6 +179,36 @@ func TestHelmChartsNeverEnableLocalIssuer(t *testing.T) {
 	if scanned == 0 {
 		t.Fatal("no chart files scanned")
 	}
+}
+
+// isCreditCheckIssuerFile reports whether path is one of the two credit-check chart files that
+// may name AUTH_ISSUER_URL: its values.yaml (documentation) and templates/deployment.yaml (the
+// env var itself). Nothing else under that chart, or any other chart, is exempt.
+func isCreditCheckIssuerFile(path string) bool {
+	p := filepath.ToSlash(path)
+	return strings.HasSuffix(p, "/charts/credit-check/values.yaml") ||
+		strings.HasSuffix(p, "/charts/credit-check/templates/deployment.yaml")
+}
+
+// The credit-check chart's default issuer must stay empty or https, so a dev issuer URL can
+// never be committed as its default.
+func TestCreditCheckChartDefaultIssuerIsEmptyOrHTTPS(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "releases", "charts", "credit-check", "values.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "authIssuerUrl:") {
+			continue
+		}
+		v := strings.Trim(strings.TrimSpace(strings.SplitN(strings.TrimPrefix(trimmed, "authIssuerUrl:"), "#", 2)[0]), `"'`)
+		if v != "" && !strings.HasPrefix(v, "https://") {
+			t.Errorf("credit-check chart default authIssuerUrl = %q, must be empty or https", v)
+		}
+		return
+	}
+	t.Fatal("authIssuerUrl default not found in the credit-check chart values.yaml")
 }
 
 func TestLoad_WSAllowedOrigins(t *testing.T) {

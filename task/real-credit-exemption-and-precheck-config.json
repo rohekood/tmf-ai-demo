@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T11:10:18Z",
@@ -78,6 +78,12 @@
       "recorded_by": "task-worker",
       "decision": "CREDIT_PRECHECK_ENABLED now defaults to true: BFF config (unset or empty means on; an explicit false/0 turns it off; an unparsable value is still refused at startup), bff chart env.creditPrecheckEnabled true (the template no longer re-defaults to false), compose already true. The handler's zero value stays off (main.go always sets it from config). Fail behaviour confirmed and documented as fail closed (504/502, nothing published) when Credit Check is unreachable, slow or answers an error. bff chart 0.6.0 to 0.7.0, tmf-platform stays 0.14.0 (main is still 0.13.0), Chart.lock regenerated on a temp copy. ARCHITECTURE s.5 of credit-check, ANALYSIS_ORDERING and a new docs/KUBERNETES.md section 5 state that production needs credit-check enabled (it is off in the umbrella), its topology, and a real bureau adapter or CREDIT_BUREAU_ALLOW_STANDIN=true before checkout works, else bff.env.creditPrecheckEnabled=false explicitly.",
       "rationale": "Owner answered 'On by default' on 2026-12-28 and declined the recommendation to keep it off. Rejected: enabling credit-check in the umbrella (it needs a database and topology owned by tmf-gitops, on hold), making the BFF fall back to open when credit-check is down (a missing answer must not let an unscored order through; the existing, tested behaviour is fail closed), and flipping the handler's zero value (many tests and the off override rely on it). Known consequence flagged for the owner: a cluster that upgrades to this BFF chart without credit-check deployed gets a 504 on every checkout. Also fixed TestHelmChartsNeverEnableLocalIssuer, which failed on the credit-check chart's AUTH_ISSUER_URL from the earlier commit of this PR: the ban on AUTH_ISSUER_URL is skipped only for the credit-check chart (a real issuer for its admin API); AUTH_ISSUER_MODE, devissuer and token-issuer stay banned in every chart. Smoke: isolated compose project with rabbitmq, postgres and the real credit-check image; RPC cmd.credit.check.assess for a clean customer returned approved (550) and for a seeded customer with 2 defaults declined (PRIOR_DEFAULTS), the BFF turns those into proceed and 422; the full BFF stack was not run (shared host, other agents' containers), its paths are covered by the transport tests at 100 percent."
+    },
+    {
+      "timestamp": "2026-12-28T12:25:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella consistency (rework round 1): the bff chart keeps creditPrecheckEnabled=true and the BFF config keeps the on-by-default; the tmf-platform umbrella pairs the two switches in its values.yaml: bff.env.creditPrecheckEnabled=false next to credit-check.enabled=false, documented as 'change together'. Enabling is two clearly paired settings (credit-check.enabled=true and bff.env.creditPrecheckEnabled=true); turning the pre-check off with credit-check on stays a valid explicit override. scripts/check-helm-charts.sh gained a guard that renders the umbrella with defaults and with credit-check on, fails when the BFF has CREDIT_PRECHECK_ENABLED=true with no credit-check Deployment, and proves the guard fires on the inconsistent combination. tmf-platform 0.15.0 to 0.16.0 (main 0.14.0), bff stays 0.7.0 (main 0.6.0), Chart.lock unchanged by regeneration. Also narrowed the AUTH_ISSUER_URL exemption in TestHelmChartsNeverEnableLocalIssuer to credit-check values.yaml and templates/deployment.yaml and added a test that the chart's default authIssuerUrl is empty or https.",
+      "rationale": "Rejected: a single global switch driving both, because Helm's subchart condition cannot be derived from a value (a multi-path condition makes the first found path win and would silently ignore credit-check.enabled set by existing gitops values), and a bff template that ANDs a global flag would change the standalone bff chart's meaning; rejected enabling credit-check in the umbrella (needs tmf-gitops-owned database and topology, on hold). The paired defaults are simple, keep the owner's on-by-default for the bff chart and BFF, and the render guard makes drift a CI failure."
     }
   ],
   "questions": [
@@ -94,7 +100,7 @@
     "branch": "task/real-credit-exemption-and-precheck-config",
     "pr_number": 807,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/807",
-    "pushed_at": "2026-12-28T11:11:02Z"
+    "pushed_at": "2026-12-28T12:25:20Z"
   },
   "review": {
     "reviewed_at": "2026-12-28T12:19:40Z",
