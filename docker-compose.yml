@@ -603,7 +603,8 @@ services:
     # completion takes the unspent points back (once per order). LOYALTY_POINTS_EXPIRY_DAYS (default
     # 0: never) lets unspent points expire; LOYALTY_POINT_VALUE (default 0.01 per point) and
     # LOYALTY_REDEEM_MAX_SHARE (default 0.5 of an order) set what points are worth as a checkout
-    # discount. Redeliveries and duplicates change nothing.
+    # discount. Redeliveries and duplicates change nothing. Billing's evt.bill.issued (ex.domain.billing
+    # -> q.customer.engagement.bills) sends one "new bill" notification per bill the same way.
     #   GET http://localhost:${CUSTOMER_ENGAGEMENT_PORT:-8094}/tmf-api/communicationManagement/v4/communicationMessage?receiver.id=<customer id>
     #   GET http://localhost:${CUSTOMER_ENGAGEMENT_PORT:-8094}/tmf-api/loyaltyManagement/v4/loyaltyAccount?relatedParty.id=<customer id>
     #   GET http://localhost:${CUSTOMER_ENGAGEMENT_PORT:-8094}/tmf-api/loyaltyManagement/v4/loyaltyTransaction?relatedParty.id=<customer id>
@@ -663,7 +664,8 @@ services:
     # own) with the VAT rate of the charge's catalog tax category and a taxItem per rate. A charge
     # whose VAT rate is unknown is held back and reported, never billed at a guessed rate.
     # Idempotent per (billing account, period): a re-run returns the existing bills and bills
-    # nothing; a charge is on exactly one bill. No broker, no events.
+    # nothing; a charge is on exactly one bill. Each new bill's evt.bill.issued goes out through the
+    # transactional outbox to ex.domain.billing (customer-engagement tells the customer, once per bill).
     #   POST http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/billRun
     #        {"billingAccount":{"id":"<customer id>"},"period":"2026-12"}   (period optional: this month)
     #   GET  http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/customerBill?billingAccount.id=<customer id>
@@ -682,8 +684,11 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_billing_invoicing_db?sslmode=disable
       - RATING_URL=http://rating:8080
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
     depends_on:
       postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       rating:
         condition: service_started

@@ -5,7 +5,7 @@ Billing and Invoicing turns the **charges Rating recorded on a billing account i
 bill** (TMF678 `CustomerBill`; `docs/ANALYSIS.md` s.2.2, `docs/ANALYSIS_BROADBAND.md` s.1.1
 Invoicing; owner answer D to Q1 on `gap-025-order-to-cash-scope`). This is the **first slice**: an
 on-demand bill run per billing account and the read API of the bills. **Dunning is out of scope**
-(docs), and so are payment allocation (beyond marking the first recurring period as paid at checkout, section 4a), bill documents (PDF) and bill delivery.
+(docs), and so are payment allocation (beyond marking the first recurring period as paid at checkout, section 4a), bill documents (PDF) and bill delivery. Telling the customer a bill exists is not done here: the service publishes `evt.bill.issued` and Customer Engagement sends the notification (section 8).
 
 ```
 POST billRun {billingAccount.id, period?} --> GET rating /appliedCustomerBillingRate?billingAccount.id=
@@ -14,9 +14,10 @@ GET customerBill?billingAccount.id= | customerBill/{id}
 ```
 
 Hexagonal like `services/rating` (`internal/core`, `internal/usecase`, `internal/adapter`),
-PostgreSQL via GORM and golang-migrate. The service **uses no message broker**: it consumes and
-publishes nothing, so `scripts/rabbitmq/definitions.json` is unchanged and the service's probes
-report the database only (`/healthz` liveness, `/readyz` and `/health` readiness).
+PostgreSQL via GORM and golang-migrate. The service **consumes nothing** and publishes one event,
+`evt.bill.issued`, through the transactional outbox (section 8). The probes report the database
+only (`/healthz` liveness, `/readyz` and `/health` readiness): a broker outage delays the event, it
+never stops a bill run.
 
 ## 1. Where the charges come from (decision)
 Rating publishes no event (its charge-created event is `gap-025-rating-charge-created-event`) and
@@ -153,10 +154,47 @@ decimal number with two fraction digits, never a float.
 `CHECK`s on gross = net + tax and on the rate range, both tables audited by the
 audit trigger (migration 000002, the acting user from `pkg/audituser`, as in the other Postgres
 services). Every write goes through `TransactionManager.Run` (`WriteTx`; a test scans for a write on
-the bare connection).
+the bare connection). `outbox_events` (migration 000004) is the transactional outbox; it is the one
+table without the audit trigger, on purpose (transient relay bookkeeping, the bill it reports is
+audited on its own table).
+
+## 8. Events published: `evt.bill.issued` (decision)
+Customers were not told about new bills. The service now publishes one event per bill it makes;
+Customer Engagement turns it into a notification (its `ARCHITECTURE.md` section 2).
+
+* **Name and exchange.** `evt.bill.issued` (`rabbitmq.EvtBillIssued`), on the new topic exchange
+  `ex.domain.billing`, declared in `scripts/rabbitmq/definitions.json` with the consumer's queue
+  `q.customer.engagement.bills` (and its dead-letter chain). The name follows `evt.<entity>.<verb>`
+  as `evt.quote.accepted` does. Contract: `docs/interfaces/billing-invoicing.json`.
+* **Transactional outbox.** `RunBill` records the event with the bills in the same transaction
+  (`ports.EventPublisher`, adapter `internal/adapter/publisher`, written on the transaction of the
+  context like every other write), so a bill is never made unannounced and a rolled-back run
+  announces nothing. A relay (`internal/adapter/worker`, the pattern of `services/appointment`:
+  `FOR UPDATE SKIP LOCKED` batches, retry with backoff, `DEAD` after 8 failures reported at error
+  level) publishes the rows at-least-once, and `pkg/outbox`'s pruner deletes the `PUBLISHED` rows
+  older than `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h). Only `X-User-ID` and
+  `X-Correlation-ID` are stored with a row, never a credential.
+* **When.** Once per bill, in the run that makes it (`state: created`). A re-run of a billed period
+  (`alreadyBilled`) and a run with nothing to bill record nothing: the bill is the unit, so the
+  consumer's idempotency key is `billId`.
+* **Payload.** `billId`, `billingAccountId`, `customerId` (the same value, section 2), `period`,
+  `currency`, `gross` and `amountDue` as decimal strings with two fraction digits (never floats),
+  `billDate`. No personal data and **no due date**: the service has no payment terms, so none is
+  invented (a due date needs them first).
+* **Failure.** A broker outage leaves the rows `PENDING`/`FAILED` and the relay catches up; the
+  bill run does not wait for the broker. A failure to write the outbox row fails the run (nothing is
+  stored, the caller retries; a re-run bills the same charges).
+* Rejected: publishing from the HTTP handler after the commit (a crash between the commit and the
+  publish would lose the event for ever), and one event per bill run (a notification is per bill,
+  and a run can make several, one per currency).
+* **Known limit.** The bills made before this change (and any made while the relay is `DEAD`) are
+  not announced; there is no backfill, as no customer asked to be told late about an old bill.
 
 ## 7. Operation
-Environment: `DB_URL`, `RATING_URL` (both required; `RATING_URL` an http(s) URL), `HTTP_PORT`
-(default 8080), the `DB_*` pool settings of `pkg/dbpool`. Compose: service `billing-invoicing`, port
+Environment: `DB_URL`, `RATING_URL` (an http(s) URL) and `RABBITMQ_URL` (all required), `HTTP_PORT`
+(default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
+`pkg/dbpool`. Compose: service `billing-invoicing`, port
 8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).
-Helm chart: `gap-025-invoicing-chart` (the service needs a database and `RATING_URL`, no broker items).
+Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL` and `RABBITMQ_URL`; the
+broker topology of section 8, an exchange, a queue with its dead-letter chain and a binding, must be
+provisioned in tmf-gitops too, as the queue is declared passively in production).

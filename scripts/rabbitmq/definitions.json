@@ -265,6 +265,15 @@
       "arguments": {}
     },
     {
+      "name": "ex.domain.billing",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "ex.domain.assurance",
       "vhost": "/",
       "type": "topic",
@@ -482,6 +491,15 @@
     },
     {
       "name": "q.customer.engagement.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.customer.engagement.bills.dlx",
       "vhost": "/",
       "type": "fanout",
       "durable": true,
@@ -1218,6 +1236,22 @@
     },
     {
       "name": "q.customer.engagement.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.customer.engagement.bills",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.customer.engagement.bills.dlx"
+      }
+    },
+    {
+      "name": "q.customer.engagement.bills.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2367,6 +2401,22 @@
       "destination": "q.customer.engagement",
       "destination_type": "queue",
       "routing_key": "evt.order.management.reviewed",
+      "arguments": {}
+    },
+    {
+      "source": "q.customer.engagement.bills.dlx",
+      "vhost": "/",
+      "destination": "q.customer.engagement.bills.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.billing",
+      "vhost": "/",
+      "destination": "q.customer.engagement.bills",
+      "destination_type": "queue",
+      "routing_key": "evt.bill.issued",
       "arguments": {}
     },
     {

@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-bill-issued-notification review",
+  "description": "Non-blocking findings from the review of PR #802 (https://github.com/rohekood/tmf-ai-demo/pull/802) of task real-bill-issued-notification.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/customer-engagement",
+  "depends_on": [
+    "real-bill-issued-notification"
+  ],
+  "checklist": [
+    {
+      "step": "gap-025-customer-engagement-chart: add the bill queue topology to its gitops items (ex.domain.billing, q.customer.engagement.bills, .dlx, .dlq and the bindings, as in scripts/rabbitmq/definitions.json) so scripts/check-rabbitmq-gitops-sync.sh stays clean once the folder exists",
+      "done": false
+    },
+    {
+      "step": "Add a test (or a CI step) that every exchange a service publishes to in code (for example eventsExchange in billing-invoicing cmd/server/main.go) exists in scripts/rabbitmq/definitions.json: billing has no topology test of its own, only the consumer side is checked",
+      "done": false
+    },
+    {
+      "step": "Tidy the wording of the BillIssued comment in services/customer-engagement/internal/core/ports/ports.go (a redelivery sends nothing more, but a crash after the send may repeat it): state the crash exception first, and wrap the long line 124 of services/customer-engagement/docs/ARCHITECTURE.md. Keep every line citation in docs/interfaces/external/notification-channel.md valid",
+      "done": false
+    }
+  ]
+}
