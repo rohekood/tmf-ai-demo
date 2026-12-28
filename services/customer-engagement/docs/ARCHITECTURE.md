@@ -121,13 +121,14 @@ for the order queue. Handler: `HandleBillIssued`, use case `BillIssued`.
   (`rabbitmq.Permanent`) for an operator, because retrying cannot fix it. Unlike an order event, one
   **without a customer is not dropped**: a bill always has one, so its absence is a defect to see
   in the dead-letter queue, not a case to skip.
-* **Exactly once per bill.** `communication_messages` now holds messages about an order or about a
+* **Exactly-once record per bill (at-least-once send).** `communication_messages` now holds messages about an order or about a
   bill (`order_id` is nullable, `bill_id` is new, a `CHECK` makes it exactly one of them, migration
   000006) and has `UNIQUE (bill_id, type)` next to `UNIQUE (order_id, type)`. The insert is
   `ON CONFLICT DO NOTHING` and the stored row is read back: a message already `completed` or
   `failed` is not sent again, so a redelivery (the relay is at-least-once), an operator's replay of a
   dead letter and a second replica send nothing more. Same store-send-mark sequence, the same
-  three-attempt ceiling and the same crash window as the order messages (section 3).
+  three-attempt ceiling and the same crash window as the order messages (section 3): the record
+  is exactly-once, the send is at-least-once and the provider deduplicates by `Message.ID`.
   Tests: `TestBillIssued_SendsOneNotificationPerBillWhateverTheDeliveries`,
   `TestCreateMessage_ConcurrentDuplicatesOfABillInsertOne`, `TestRun_EndToEnd_BillIssuedNotifiesOncePerBill`
   (real broker and database: five deliveries, one message, one send).

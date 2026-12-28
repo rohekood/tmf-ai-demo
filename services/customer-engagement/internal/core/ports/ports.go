@@ -87,8 +87,8 @@ type Engagement interface {
 	// (evt.order.management.reviewed), once per order; an approval sends nothing.
 	OrderReviewed(ctx context.Context, e domain.OrderEvent) error
 
-	// BillIssued sends the new-bill notification (evt.bill.issued), once per bill: a redelivery
-	// sends nothing more.
+	// BillIssued sends the new-bill notification (evt.bill.issued): one record per bill, a redelivery
+	// sends nothing more, a crash after the send may repeat it (the provider dedups by Message.ID).
 	BillIssued(ctx context.Context, e domain.BillEvent) error
 
 	GetMessage(ctx context.Context, id string) (domain.Message, error)
