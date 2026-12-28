@@ -2,7 +2,7 @@
   "title": "Real release pipeline: release on plain-titled merges and publish the self-service images",
   "description": "Priority: P1. Owner approved 2026-12-28. Every service CI releases with semantic-release's default Angular analyzer, which only releases on feat:/fix:/breaking commits. The harness squash-merges with plain-English PR titles (for example 'Payment method tokenization end to end (#800)'), so every run since the titles lost their prefixes logs 'No releasable commits found. Skipping Docker build.' (self-service run 52299738535; qualification run 52291166140 finds no release in 660 commits). ghcr.io/rohekood/self-service has never been published (self-service-v0.24.0 was pushed by hand, no build), so the self-service and bff charts, whose image.repository now defaults to it, cannot pull in Kubernetes. Owner decision 2026-12-26: this is a real production system, not a demo, so the release path must work. Fix: one shared commit-analyzer config (.github/semantic-release/base.json) that releases a patch on any commit and keeps minor for feat: and major for breaking, used by self-service-ci.yml and _service-ci-template.yml; plus a force_release workflow_dispatch input on self-service (the template already forces a patch on dispatch). Not done here: a PR-title lint (needs the harness agents to title PRs conventionally, which lives in .claude/, a human-merge path; recommended as an owner follow-up). Touches .github/workflows/, a human-merge path.",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
   "milestone": "M5",
   "area": ".github/workflows, docs",
   "depends_on": [],
@@ -56,5 +56,11 @@
       "decision": "The hand-pushed self-service-v0.24.0 tag is left as it is; the first automatic release is self-service-v0.24.1.",
       "rationale": "The tag is an ancestor of main, so semantic-release treats it as the last release and bumps the patch. Moving or deleting it would rewrite a tag consumers may already reference. Dry run on a clone of main confirms 0.24.1."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-release-pipeline-self-service-images",
+    "pr_number": 810,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/810",
+    "pushed_at": "2026-12-28T13:03:06Z"
+  }
 }
