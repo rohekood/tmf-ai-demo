@@ -77,7 +77,7 @@
     "branch": "task/real-outbox-pruning-remaining",
     "pr_number": 801,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/801",
-    "pushed_at": "2026-12-27T23:35:10Z"
+    "pushed_at": "2026-12-28T00:22:13Z"
   },
   "review": {
     "reviewed_at": "2026-12-27T23:57:14Z",
@@ -92,5 +92,5 @@
     ],
     "notes": "100% coverage under -race in all seven modules; checks, e2e, standalone modules, helm lint/check-helm-charts and Chart.lock rebuild pass; merge-tree clean; mutations caught; shopping-cart compose run pruned PUBLISHED rows only. Non-blocking findings (PUBLISHED partial index, unbatched delete, tmf-platform renumbering vs #800) are in real-outbox-pruning-remaining-followups. OVERRIDDEN by pr-decision: reopened for the missing PUBLISHED partial index (see comments)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
