@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3 re-review of df11daa4. Flux names verified read-only against tmf-gitops origin/main: GitRepository tmf-gitops (flux-system), ImageUpdateAutomation tmf-gitops-update (flux-system), HelmRelease tmf-platform (tmf) with chart source GitRepository tmf-ai-demo (flux-system). tmf-gitops has no Flux Kustomization and no flux-system dir; the README applies manifests with kubectl, so the doc's `flux get kustomizations -A` check and kubectl apply fallback are correct. flux 2.10.2 --help confirms every command and --with-source. Step 5 now resumes the HelmRelease first with a safety warning; board validator clean; merge-tree against origin/main clean. Two non-blocking follow-ups filed (rollback fallback wording, optional kustomization line)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T13:18:39Z",
+    "verdict": "merge",
+    "notes": "Round 3 independent check. Read RELEASING.md section 4 end to end (steps 1-6 and closing paragraph): step 5 reviews merged changes, resumes the HelmRelease, then reconciles with a kubectl apply fallback; step 6 resumes/reconciles the HelmRelease so the revert deploys. Flux names verified read-only against tmf-gitops origin/main: ImageUpdateAutomation tmf-gitops-update and GitRepository tmf-gitops (flux-system), HelmRelease tmf-platform (tmf), ImageRepository per service in flux-system, no Flux Kustomization. base.json release rules (breaking major, feat minor, catch-all patch) and the jq tagFormat generation checked, jq runs. Board validator clean (775 files), merge-tree against origin/main clean, only two new task files added, no existing task edited. Two non-blocking follow-ups are filed in the followups task. Ready for the owner to merge by hand (touches .github/workflows)."
   }
 }
