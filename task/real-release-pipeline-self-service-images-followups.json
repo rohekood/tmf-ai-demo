@@ -4,13 +4,41 @@
   "status": "open",
   "milestone": "M5",
   "area": ".github/workflows, docs",
-  "depends_on": ["real-release-pipeline-self-service-images"],
+  "depends_on": [
+    "real-release-pipeline-self-service-images"
+  ],
   "checklist": [
-    {"step": "tmf-gitops: point the bff and demo-ui ImageRepository/ImagePolicy at ghcr.io/rohekood/self-service with patterns ^self-service-v(.*)-bff$ and ^self-service-v(.*)-ui$ (gitops work is paused; raise it with the owner once the first self-service image exists)", "done": false},
-    {"step": "Template force-release step and self-service force step push a tag without a GitHub release object; consider also creating the release (gh release create) so the force path matches the semantic-release path", "done": false},
-    {"step": "pkg/-only changes do not release the six monorepo services (semantic-release-monorepo filters by service dir), although the workflow path filter triggers on pkg/**; decide whether pkg/ should be in the monorepo plugin's scope or dropped from the trigger", "done": false},
-    {"step": "Add CI workflows (and so images) for services without one (account-payment, credit-check, order-management, product-inventory, recommendation, ...), reusing _service-ci-template.yml", "done": false},
-    {"step": "Install actionlint and shellcheck in the devcontainer so reviewers can run them (neither was available during review of #810)", "done": false},
-    {"step": "Owner follow-up from the PR: PR-title lint requiring a conventional prefix, so the minor/patch split becomes meaningful (lives in .claude/, human-merge path)", "done": false}
+    {
+      "step": "tmf-gitops: point the bff and demo-ui ImageRepository/ImagePolicy at ghcr.io/rohekood/self-service with patterns ^self-service-v(.*)-bff$ and ^self-service-v(.*)-ui$ (gitops work is paused; raise it with the owner once the first self-service image exists)",
+      "done": false
+    },
+    {
+      "step": "Template force-release step and self-service force step push a tag without a GitHub release object; consider also creating the release (gh release create) so the force path matches the semantic-release path",
+      "done": false
+    },
+    {
+      "step": "pkg/-only changes do not release the six monorepo services (semantic-release-monorepo filters by service dir), although the workflow path filter triggers on pkg/**; decide whether pkg/ should be in the monorepo plugin's scope or dropped from the trigger",
+      "done": false
+    },
+    {
+      "step": "Add CI workflows (and so images) for services without one (account-payment, credit-check, order-management, product-inventory, recommendation, ...), reusing _service-ci-template.yml",
+      "done": false
+    },
+    {
+      "step": "Install actionlint and shellcheck in the devcontainer so reviewers can run them (neither was available during review of #810)",
+      "done": false
+    },
+    {
+      "step": "Owner follow-up from the PR: PR-title lint requiring a conventional prefix, so the minor/patch split becomes meaningful (lives in .claude/, human-merge path)",
+      "done": false
+    },
+    {
+      "step": "docs/RELEASING.md rollout step 5 uses kubectl deploy/<service>; with Helm release tmf-platform the chart fullname helper yields deploy/tmf-platform-<service> (verify with kubectl -n tmf get deploy) so rollout status and logs commands currently fail NotFound",
+      "done": false
+    },
+    {
+      "step": "docs/RELEASING.md rollout: note that the tmf-platform HelmRelease takes its chart from the tmf-ai-demo GitRepository (main, 5m), so chart or values changes merged during the staged rollout deploy regardless of the image suspend; consider suspending the HelmRelease too or pinning the chart",
+      "done": false
+    }
   ]
 }

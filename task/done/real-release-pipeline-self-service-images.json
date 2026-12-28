@@ -1,8 +1,7 @@
 {
   "title": "Real release pipeline: release on plain-titled merges and publish the self-service images",
   "description": "Priority: P1. Owner approved 2026-12-28. Every service CI releases with semantic-release's default Angular analyzer, which only releases on feat:/fix:/breaking commits. The harness squash-merges with plain-English PR titles (for example 'Payment method tokenization end to end (#800)'), so every run since the titles lost their prefixes logs 'No releasable commits found. Skipping Docker build.' (self-service run 52299738535; qualification run 52291166140 finds no release in 660 commits). ghcr.io/rohekood/self-service has never been published (self-service-v0.24.0 was pushed by hand, no build), so the self-service and bff charts, whose image.repository now defaults to it, cannot pull in Kubernetes. Owner decision 2026-12-26: this is a real production system, not a demo, so the release path must work. Fix: one shared commit-analyzer config (.github/semantic-release/base.json) that releases a patch on any commit and keeps minor for feat: and major for breaking, used by self-service-ci.yml and _service-ci-template.yml; plus a force_release workflow_dispatch input on self-service (the template already forces a patch on dispatch). Not done here: a PR-title lint (needs the harness agents to title PRs conventionally, which lives in .claude/, a human-merge path; recommended as an owner follow-up). Touches .github/workflows/, a human-merge path.",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "milestone": "M5",
   "area": ".github/workflows, docs",
   "depends_on": [],
@@ -78,21 +77,10 @@
     "pushed_at": "2026-12-28T13:03:06Z"
   },
   "review": {
-    "reviewed_at": "2026-12-28T13:05:09Z",
+    "reviewed_at": "2026-12-28T13:09:41Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/810",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking: neither the PR body nor docs/RELEASING.md warns that merging makes the six gitops-tracked services (customer-management 0.6.0, party-management 0.7.0, pocv 0.5.3, product-catalog-management 0.6.0, qualification 0.7.0, shopping-cart 0.5.2) cut a patch release on their next change containing 59-98 unreleased commits each. tmf-gitops ImagePolicies (semver >=0.0.0-0) plus ImageUpdateAutomation (1m, pushes to main) roll every new tag into the dev cluster automatically. Those jumps carry 6-21 new up-only DB migrations each (pocv 21, shopping-cart 10, party-management 8, catalog 8, qualification 8, customer-management 6), and the cluster runs RABBITMQ_PASSIVE_DECLARE=true, so new or changed queues, DLX/DLQ and bindings must exist before the pod starts or it crash-loops (liveness restarts). pocv also now has credit/order/payment saga topology. Add a Rollout/blast-radius section to RELEASING.md and the PR body: list the services and their commit counts, the migration and topology prerequisites, and a staged procedure (suspend the Flux ImagePolicies/ImageUpdateAutomation or pin tags in tmf-gitops before the first release, provision RabbitMQ topology, take DB backups, then un-suspend one service at a time).",
-        "file": "docs/RELEASING.md",
-        "line": 1
-      },
-      {
-        "summary": "Blocking: docs/RELEASING.md and the PR do not state that the gitops ImagePolicies for bff and demo-ui track ghcr.io/rohekood/demo-ui with pattern ^demo-ui-v(.*)-(bff|ui)$, so the new self-service-v0.24.1 images will NOT be picked up by Flux (tags and repository differ). Say so, and track the gitops change (repository/pattern rename to self-service) as an explicit step, so the owner does not assume merging deploys self-service.",
-        "file": "docs/RELEASING.md",
-        "line": 8
-      }
-    ],
-    "notes": "Verified by me: base.json dry run in a scratch clone on a branch named main (semantic-release 24.2.9 --dry-run --no-ci, github plugin removed, no tags pushed) gives next release 0.24.1 for self-service; the catch-all {release: patch} rule matches non-conventional titles (empty rule matches every commit). jq output is valid in both workflows (literal ${version} preserved). Workflow permissions unchanged (contents: write, packages: write); force_release is a boolean used only in an if: expression, no shell injection; template inputs are workflow_call from fixed callers. Merge-tree against origin/main is clean. actionlint and shellcheck are not installed here, so I could not re-run actionlint; YAML parses. None of the six gitops-tracked services use pkg/apiauth, so AUTH_ISSUER_URL is not required for them (it is required by credit-check and order-management, which have no CI/image and are not in gitops). New env vars in those six (OUTBOX_RETENTION, SAGA_*, CART_*) have defaults, so no new required secrets were found. Blocking items are documentation/staging only; the code is correct."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Both blocking findings resolved by the Rollout section in docs/RELEASING.md and the PR body. Verified: per-service commit counts 59/70/98/59/70/66 and up-only migration counts 3/4/10/4/4/5 (and .sql totals 6/8/21/8/8/10) recomputed with the doc's loop against origin/main, all match (the worker was right that the earlier 6/8/21/8/8/10 counted up+down files). Flux names verified read-only on tmf-gitops origin/main: ImageUpdateAutomation tmf-gitops-update (flux-system, 1m, pushes main), ImageRepositories/ImagePolicies per service, bff and demo-ui repos on ghcr.io/rohekood/demo-ui with ^demo-ui-v(.*)-(bff|ui)$, RABBITMQ_PASSIVE_DECLARE set, PR #12 commit 32903a2, task restore-ui-after-self-service-rename-followups exists; flux CLI syntax (suspend/resume image update|repository, get image update, reconcile image repository) checked against the installed flux help. Fresh run of scripts/check-rabbitmq-gitops-sync.sh against an export of tmf-gitops origin/main reproduces the topology table exactly (party-management none, no pocv saga credit/order/payment queues visible, hence the manual-compare note). Referenced docs/scripts exist. No existing task on main edited (only the two new task files added); merge-tree against origin/main is clean. Procedure is safe enough: suspend before merge, one service at a time, backup, rollback. Non-blocking issues tracked in the follow-ups task: deployment names (deploy/<service> should be deploy/tmf-platform-<service> given release name tmf-platform and the chart fullname helper) and the chart itself is sourced from tmf-ai-demo main by the HelmRelease, so chart changes merged meanwhile deploy regardless of the image suspend. Owner merges (touches .github/workflows)."
   }
 }
