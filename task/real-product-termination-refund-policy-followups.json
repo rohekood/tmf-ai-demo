@@ -37,7 +37,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "questions": [
     {
       "timestamp": "2026-12-28T13:34:38Z",
@@ -71,5 +71,11 @@
       "decision": "No UI change and no UI check run for the last item.",
       "rationale": "No UI file changed in this task; the item only recorded that the earlier review could not run ui-lint and ui-build."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-termination-refund-policy-followups",
+    "pr_number": 812,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/812",
+    "pushed_at": "2026-12-28T13:37:03Z"
+  }
 }
