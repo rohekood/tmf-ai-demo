@@ -375,12 +375,12 @@ signature from the issuer's JWKS, issuer, audience, expiry) and fails closed.
   `AUTH0_AUDIENCE` and, with `--profile dev-auth`, `AUTH_ISSUER_URL=http://token-issuer:9000/`.
 * **Callers.** The BFF is the only caller. It cannot forward the customer's token (Auth0's access token has no customer id: the BFF
   resolves email -> party -> customer itself), so it uses a service credential, the OAuth2 client-credentials grant
-  (`ORDER_MANAGEMENT_CLIENT_ID` / `_SECRET`, scope `order:read:any`, `pkg/apiauth.ClientCredentials`, cached until shortly before expiry),
+  (`ORDER_MANAGEMENT_CLIENT_ID` / `_SECRET`, scope `order:read:any`, plus a token of `order:cancel:any` for the customer's cancel, `pkg/apiauth.ClientCredentials`, cached until shortly before expiry),
   and keeps doing the customer scoping on `/api/me/orders/{id}` (and the appointment routes' ownership check). The smoke script
   `scripts/smoke-pocv-saga-payment.sh` takes `ORDER_MANAGEMENT_TOKEN`.
-* **Blast radius of the BFF credential.** `order:read:any` reads every order, so a compromise of the BFF (or of its client secret)
+* **Blast radius of the BFF credential.** `order:read:any` and `order:cancel:any` read and cancel every order, so a compromise of the BFF (or of its client secret)
   exposes every customer's orders, not just the signed-in one: the BFF's customer scoping is the only per-customer barrier. Run the BFF
-  with a dedicated M2M application that holds only this scope (not shared with other clients), rotate its secret on a schedule and on
+  with a dedicated M2M application that holds only these scopes (not shared with other clients), rotate its secret on a schedule and on
   any suspected exposure, and add a network policy so that only the BFF can reach order-management. See `docs/architecture/API_AUTH.md`.
 * **Decisions.** (1) Shared package `pkg/apiauth` rather than per-service copies or the BFF's `internal/auth` (not importable): it reuses
   the same validator library (`go-jwt-middleware/validator`) and JWKS discovery as the BFF. (2) Scope names `order:read[:any]` and
@@ -395,8 +395,9 @@ signature from the issuer's JWKS, issuer, audience, expiry) and fails closed.
   Follow-up: `real-auth0-customer-id-claim`.
 * The scopes are not yet granted by a role model: `gap-010-jwt-roles-scopes-authorization` defines the platform's roles and scopes and
   should map operators/agents to `order:read:any` / `order:cancel:any`.
-* A customer cannot list its own orders over this API (operator-only); the BFF does not offer order cancel yet (`real-bff-order-cancel`
-  will use `order:cancel:any` with its own ownership check).
+* A customer cannot list its own orders over this API (operator-only); the BFF offers the customer a cancel of its own order
+  (`POST /api/me/orders/{id}/cancel`, `real-bff-order-cancel`): it checks ownership itself and calls cancelProductOrder with a client-credentials
+  token of scope `order:cancel:any`, so that scope is granted to the BFF's application as well (blast radius: it can cancel any order).
 * No Helm chart or gitops values exist yet (`gap-002-order-management-chart`): it must set `AUTH_ISSUER_URL` (https) and `AUTH_AUDIENCE`, and
   the BFF chart `ORDER_MANAGEMENT_URL`, `ORDER_MANAGEMENT_CLIENT_ID` and the secret `ORDER_MANAGEMENT_CLIENT_SECRET`.
 * The JWKS is cached for five minutes: a rotated signing key is accepted after at most that long.

@@ -792,7 +792,7 @@ Response 404: the saga id is unknown (POCV replies {"error":"saga not found"}).
 |:----------|:------------|
 | `CheckoutPage` | Summary of cart items, total price, customer info. "Place Order" CTA. |
 | `OrderStepTracker` | Visual step progress: Inventory → Payment → Order Created. Shows current step from saga status. |
-| `OrderConfirmationPage` | Order ID and the summary (items, monthly total, one-time fee) read from the TMF622 productOrder through `GET /api/me/orders/{id}` (not from the cart, which expires after 24h and is not closed by the order); a short note when the order cannot be read. The BFF relays the order only to its own customer (relatedParty role `customer` == the caller's customer) and answers 404 for anyone else's, an unknown id or a caller with no customer; the route exists when `ORDER_MANAGEMENT_URL` is set (compose sets it). |
+| `OrderConfirmationPage` | Order ID and the summary (items, monthly total, one-time fee) read from the TMF622 productOrder through `GET /api/me/orders/{id}` (not from the cart, which expires after 24h and is not closed by the order); a short note when the order cannot be read. The BFF relays the order only to its own customer (relatedParty role `customer` == the caller's customer) and answers 404 for anyone else's, an unknown id or a caller with no customer; the route exists when `ORDER_MANAGEMENT_URL` is set (compose sets it). A cancelled order (state `cancelled`) is titled "Order cancelled" with a notice, and offers neither the cancel nor the installation step. See "Cancelling an order" below. |
 | `SessionExpiryWarning` | Dialog warning if qualification session expired before checkout. |
 | `PaymentDeclinedPanel` | Friendly error with "Update Payment" action (mock: no actual payment form yet). |
 
@@ -1253,6 +1253,32 @@ The Debug Console must show all ordering-related messages so the async flow is v
 
 *Document version 1.0 — Created 2026-04-19*
 *Services covered: Qualification (TMF679), Shopping Cart (TMF663), POCV (TMF C002), Product Catalog (TMF620), Customer Management (TMF629)*
+
+## Cancelling an order (`real-bff-order-cancel`)
+**BFF route: `POST /api/me/orders/{id}/cancel`** (no body), registered with `GET /api/me/orders/{id}` when `ORDER_MANAGEMENT_URL` is set;
+it needs a valid JWT (not in the public allowlist). `{id}` must be a UUID (400 otherwise).
+
+| Step | Detail |
+|:-----|:-------|
+| Caller | The customer is resolved from the verified email claim (party, then customer), never from the request. No customer answers 404. |
+| Ownership | The BFF reads the order as itself (`order:read:any`) and continues only when its `customer` relatedParty is the caller's customer. A foreign, unowned or unknown order answers one and the same 404 `Order not found`, and is never cancelled. |
+| Cancel | TMF622 `POST .../cancelProductOrder` `{productOrder: {id}, cancellationReason: "Cancelled by the customer"}` as the BFF, with its own client-credentials token of scope `order:cancel:any` (a token of its own, so the read token never carries the cancel scope). Same `ORDER_MANAGEMENT_CLIENT_ID`/`_SECRET`; on Auth0 the application must be allowed `order:cancel:any` on the Order Management API. |
+
+| Order Management answers | BFF answers | Body |
+|:--|:--|:--|
+| `201` | `200` | `{id, state: "cancelled"}` |
+| `404` (gone between the read and the cancel) | `404` | `{error: "Order not found", correlationId}` |
+| `409` (fulfilled or installed, held for credit review, already in another terminal state, or a termination order) | `409` | `{error: "This order can no longer be cancelled. ...", correlationId}`: a fixed text; Order Management's own reason names internal states, so it is logged (Info, with the correlation id) and not relayed |
+| anything else, a failed token, a timeout, an unreachable service | `502` | `{error: "Failed to cancel the order. Reference: <id>", correlationId}` (details logged only) |
+
+**UI.** `OrderConfirmationPage` shows `CancelOrderSection` once the order is read and while it is not cancelled: a "Cancel order" button
+that opens the shared confirmation dialog (`useConfirm`, the `Modal`: focus moves into it, starts on the safe "Keep order" button, is trapped,
+Escape and "Keep order" leave the order alone, focus returns to the button). The dialog says that the order is cancelled and cannot be restarted
+(a new order is placed instead), that any payment taken will be returned to your payment method, and that an order already being fulfilled or
+installed can no longer be cancelled. The text deliberately names **no refund timeline or amount**: the payment refund
+(`real-payment-refund-on-cancel`) is built separately, and the wording stays true whatever it does. On success the order is refetched, the page turns
+into "Order cancelled" (a status notice) and focus moves to its heading. A refusal (409 and the rest) shows the server's reason in an alert,
+focuses it, and leaves the order as it is.
 
 ## Installation step (`gap-025-appointment-order-integration`)
 `OrderConfirmationPage` renders `InstallationStep`: an optional card "Schedule your installation" (city and postcode of the area, the free

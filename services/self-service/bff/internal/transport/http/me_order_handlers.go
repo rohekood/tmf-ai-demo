@@ -44,6 +44,9 @@ type MeOrderHandler struct {
 	baseURL string
 	client  *http.Client
 	tokens  TokenSource
+	// cancelTokens is the service credential for the cancel (scope order:cancel:any), kept apart from
+	// the read credential so each token carries only the scope its call needs.
+	cancelTokens TokenSource
 }
 
 // NewMeOrderHandler returns a MeOrderHandler that is off until Enable is called.
@@ -65,6 +68,7 @@ func (h *MeOrderHandler) RegisterRoutes(mux *http.ServeMux) {
 		return
 	}
 	mux.HandleFunc("GET /api/me/orders/{id}", h.Get)
+	mux.HandleFunc("POST /api/me/orders/{id}/cancel", h.Cancel)
 }
 
 // Get answers GET /api/me/orders/{id} with the order, or 404 when it is missing or not the caller's.

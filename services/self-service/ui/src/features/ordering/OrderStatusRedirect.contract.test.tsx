@@ -5,6 +5,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createQueryWrapper } from '../../test/queryWrapper';
+import { ConfirmProvider } from '../../components/dialogs/ConfirmProvider';
 import OrderStatusPage from './OrderStatusPage';
 import OrderConfirmationPage from './OrderConfirmationPage';
 import type { SagaStatusResponse } from './types';
@@ -24,14 +25,14 @@ const completedSaga = JSON.parse(
 function renderStatusPage() {
     const { wrapper: Wrapper } = createQueryWrapper();
     return render(
-        <Wrapper>
+        <Wrapper><ConfirmProvider>
             <MemoryRouter initialEntries={[`/order/status/${completedSaga.id}`]}>
                 <Routes>
                     <Route path="/order/status/:sagaId" element={<OrderStatusPage />} />
                     <Route path="/order/confirmation/:orderId" element={<OrderConfirmationPage />} />
                 </Routes>
             </MemoryRouter>
-        </Wrapper>
+        </ConfirmProvider></Wrapper>
     );
 }
 

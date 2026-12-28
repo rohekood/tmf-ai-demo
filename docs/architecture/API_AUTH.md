@@ -19,7 +19,7 @@ and the same claim and scope conventions instead of writing their own.
   (`apiauth.PrincipalFrom`). Mount it in front of the router so unknown paths are covered too, and leave the probes outside it.
 * The service decides what a scope allows. A handler that finds no principal sees an empty one, which has no scope: it fails closed.
 * **Calling service:** `apiauth.ClientCredentials` is the OAuth2 client-credentials token source (cached, refreshed 30 s before
-  expiry). The BFF uses it for Order Management (`order:read:any`) and Product Inventory (`product:read:any`); Recommendation
+  expiry). The BFF uses it for Order Management (`order:read:any` to read, and a separate token of `order:cancel:any` to cancel the caller's own order after its own ownership check) and Product Inventory (`product:read:any`); Recommendation
   uses it for Product Inventory, and Order Management for Product Inventory too (`product:read:any`, the ownership check of a product termination). The local issuer accepts the same form request (`grant_type=client_credentials`,
   `client_id`, `scope`, `audience`) and signs a token whose `sub` is the client id.
 * **Tests:** `pkg/apiauth/apiauthtest` is an in-process issuer (discovery, JWKS, token endpoint) that mints tokens with any subject,
@@ -43,8 +43,8 @@ and the same claim and scope conventions instead of writing their own.
   products of one customer per order. Order Management checks ownership itself, reading each product from Product Inventory with its own
   `product:read:any` client credential, and answers a foreign product exactly like an unknown one (`404`).
 
-* **Blast radius of the BFF's `order:read:any` credential.** The BFF calls Order Management with a client-credentials token that can
-  read any order, so any BFF compromise reads every order. Use a dedicated M2M application whose only scope is `order:read:any`,
+* **Blast radius of the BFF's `order:read:any` and `order:cancel:any` credentials.** The BFF calls Order Management with client-credentials tokens that can
+  read and cancel any order, so any BFF compromise reads and cancels every order. Use a dedicated M2M application whose only scopes are `order:read:any` and `order:cancel:any`,
   rotate its secret regularly and after any suspected leak, and restrict traffic to order-management with a network policy so only
   the BFF can reach it.
 * **Blast radius of the `product:read:any` credentials.** The BFF's and Recommendation's credentials for Product Inventory can read
