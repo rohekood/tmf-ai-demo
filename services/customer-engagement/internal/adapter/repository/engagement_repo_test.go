@@ -42,6 +42,11 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
 	require.NoError(t, repository.Steps(url, -1))
+	var billCol int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.columns
+		WHERE table_name = 'communication_messages' AND column_name = 'bill_id'`).Scan(&billCol).Error)
+	assert.Zero(t, billCol, "the bill messages migration is reverted on its own")
+	require.NoError(t, repository.Steps(url, -1))
 	var typeCol int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.columns
 		WHERE table_name = 'loyalty_accruals' AND column_name = 'customer_type'`).Scan(&typeCol).Error)
@@ -133,6 +138,87 @@ func TestMessages_AreCreatedOncePerOrderAndTypeAndMarkedSent(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&repository.MessageModel{}).Where("order_id = ?", orderID).Count(&count).Error)
 	assert.EqualValues(t, 2, count)
+}
+
+func TestMessages_AreCreatedOncePerBillAndType(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	billID := uuid.NewString()
+	e := domain.BillEvent{BillID: billID, CustomerID: "c1", Period: "2026-12", Currency: "EUR", Gross: "12.00", AmountDue: "2.95", BillDate: "2026-12-25T10:00:00Z"}
+	first := domain.NewBillMessage(e, t0)
+
+	var stored domain.Message
+	var inserted bool
+	create := func(m domain.Message) error {
+		return run(t, db, func(ctx context.Context) (err error) { stored, inserted, err = repo.CreateMessage(ctx, m); return })
+	}
+	require.NoError(t, create(first))
+	assert.True(t, inserted)
+	assert.Equal(t, first, stored, "a bill message round-trips with its bill and no order")
+
+	require.NoError(t, create(domain.NewBillMessage(e, t0.Add(time.Hour))))
+	assert.False(t, inserted, "the unique key on (bill, type) refuses the second")
+	assert.Equal(t, first.ID, stored.ID, "and the stored one is returned")
+
+	e.BillID = uuid.NewString()
+	require.NoError(t, create(domain.NewBillMessage(e, t0)))
+	assert.True(t, inserted, "another bill is another message")
+
+	// A bill message and an order message are told apart by their subject, never merged.
+	require.NoError(t, create(domain.NewMessage(domain.TypeOrderCreated, "c1", uuid.NewString(), t0)))
+	assert.True(t, inserted)
+	got, err := repo.GetMessage(context.Background(), first.ID)
+	require.NoError(t, err)
+	assert.Equal(t, billID, got.BillID)
+	assert.Empty(t, got.OrderID)
+	page, total, err := repo.ListMessages(context.Background(), "c1", 0, 10)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, total)
+	assert.Len(t, page, 3)
+}
+
+func TestCreateMessage_ConcurrentDuplicatesOfABillInsertOne(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	e := domain.BillEvent{BillID: uuid.NewString(), CustomerID: "c1", Period: "2026-12", Currency: "EUR", Gross: "12.00", AmountDue: "2.95", BillDate: "2026-12-25T10:00:00Z"}
+	var wg sync.WaitGroup
+	var inserted atomic.Int64
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			assert.NoError(t, run(t, db, func(ctx context.Context) error {
+				_, ok, err := repo.CreateMessage(ctx, domain.NewBillMessage(e, t0))
+				if ok {
+					inserted.Add(1)
+				}
+				return err
+			}))
+		}()
+	}
+	wg.Wait()
+	assert.EqualValues(t, 1, inserted.Load(), "eight replicas, one notification")
+}
+
+func TestMessageTable_HoldsExactlyOneSubjectAndMigration6DropsBillMessagesOnTheWayDown(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	db := openDB(t, url)
+	insert := func(order, bill string) error {
+		return db.Exec(`INSERT INTO communication_messages (id, type, channel_type, state, subject, content, customer_id, order_id, bill_id, created_at)
+			VALUES (gen_random_uuid(), 'x', 'log', 'initial', 's', 'c', 'c1', NULLIF(?, '')::uuid, NULLIF(?, '')::uuid, now())`, order, bill).Error
+	}
+	o, b := uuid.NewString(), uuid.NewString()
+	assert.ErrorContains(t, insert("", ""), "communication_messages_one_subject", "a message about nothing")
+	assert.ErrorContains(t, insert(o, b), "communication_messages_one_subject", "a message about both")
+	require.NoError(t, insert(o, ""))
+	require.NoError(t, insert("", b))
+
+	require.NoError(t, repository.Steps(url, -1))
+	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM communication_messages`).Scan(&n).Error)
+	assert.EqualValues(t, 1, n, "only the order message is left: order_id is NOT NULL again")
+	require.NoError(t, repository.Migrate(url))
 }
 
 func TestRecordSendFailure_CountsAndFailsAtTheCeiling(t *testing.T) {

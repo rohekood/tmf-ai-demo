@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -194,13 +195,16 @@ type Reversal struct {
 	Points int64
 }
 
-// Notification types: one message of each type per order, whatever the number of deliveries.
+// Notification types: one message of each type per order (and TypeBillIssued one per bill),
+// whatever the number of deliveries.
 const (
 	TypeOrderCreated   = "orderCreated"
 	TypeOrderCompleted = "orderCompleted"
 	TypeOrderHeld      = "orderHeld"
 	TypeOrderCancelled = "orderCancelled"
 	TypeOrderRejected  = "orderRejected"
+	// TypeBillIssued tells the customer a new bill was made (evt.bill.issued).
+	TypeBillIssued = "billIssued"
 )
 
 // Message states (TMF681 state): a message is initial until the channel took it, then completed;
@@ -247,11 +251,22 @@ type Message struct {
 	Subject     string
 	Content     string
 	CustomerID  string
-	OrderID     string
-	CreatedAt   time.Time
-	SendTime    *time.Time
+	// OrderID is the order of an order notification, BillID the bill of a bill notification:
+	// exactly one of them is set.
+	OrderID   string
+	BillID    string
+	CreatedAt time.Time
+	SendTime  *time.Time
 	// Attempts is the number of channel sends that failed.
 	Attempts int
+}
+
+// Ref names what the message is about, for a log line: the key and the id of its order or bill.
+func (m Message) Ref() (key, id string) {
+	if m.BillID != "" {
+		return "billId", m.BillID
+	}
+	return "orderId", m.OrderID
 }
 
 // NewMessage builds the (not yet sent) notification of type for the order.
@@ -270,6 +285,62 @@ func NewMessage(typ, customerID, orderID string, now time.Time) Message {
 	return Message{
 		ID: uuid.NewString(), Type: typ, ChannelType: ChannelLog, State: StateInitial,
 		Subject: subject, Content: content, CustomerID: customerID, OrderID: orderID, CreatedAt: now.UTC(),
+	}
+}
+
+// BillEvent is what Customer Engagement reads from evt.bill.issued (docs/interfaces/billing-invoicing.json):
+// the bill's id, its customer (opaque id, no contact), period, currency, amounts as decimal text
+// and the bill date. There is no due date: Billing has no payment terms, so the notification
+// states none.
+type BillEvent struct {
+	BillID     string
+	CustomerID string
+	Period     string
+	Currency   string
+	Gross      string
+	AmountDue  string
+	BillDate   string
+}
+
+// Validate refuses an event that can never be processed: everything the notification text is built
+// from is checked, so that nothing but a bill id, a period, a currency code, two amounts and a date
+// is ever put in a message.
+func (e BillEvent) Validate() error {
+	if _, err := uuid.Parse(e.BillID); err != nil {
+		return fmt.Errorf("%w: billId is not a UUID", ErrInvalidEvent)
+	}
+	if !ValidCustomerID(e.CustomerID) {
+		return fmt.Errorf("%w: customerId is empty or longer than %d", ErrInvalidEvent, maxCustomerIDLen)
+	}
+	if _, err := time.Parse("2006-01", e.Period); err != nil {
+		return fmt.Errorf("%w: period is not YYYY-MM", ErrInvalidEvent)
+	}
+	if !currencyCode.MatchString(e.Currency) {
+		return fmt.Errorf("%w: currency is not an ISO 4217 code", ErrInvalidEvent)
+	}
+	for _, amount := range []string{e.Gross, e.AmountDue} {
+		if _, err := ParseMicro(amount); err != nil {
+			return fmt.Errorf("%w: an amount is not a non-negative decimal", ErrInvalidEvent)
+		}
+	}
+	if _, err := time.Parse(time.RFC3339, e.BillDate); err != nil {
+		return fmt.Errorf("%w: billDate is not an RFC 3339 time", ErrInvalidEvent)
+	}
+	return nil
+}
+
+var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// NewBillMessage builds the (not yet sent) notification of a validated bill event. It carries the
+// bill id (the customer's reference), the period, the total, the amount due and the bill date: no
+// due date (Billing has none) and no link (there is no customer-facing bill page yet).
+func NewBillMessage(e BillEvent, now time.Time) Message {
+	return Message{
+		ID: uuid.NewString(), Type: TypeBillIssued, ChannelType: ChannelLog, State: StateInitial,
+		Subject: "New bill",
+		Content: "Your bill " + e.BillID + " for " + e.Period + " is ready. Total " + e.Gross + " " + e.Currency +
+			", amount due " + e.AmountDue + " " + e.Currency + ". Bill date " + e.BillDate + ".",
+		CustomerID: e.CustomerID, BillID: e.BillID, CreatedAt: now.UTC(),
 	}
 }
 

@@ -45,8 +45,14 @@ func fromMessage(m domain.Message) messageDTO {
 		Subject: m.Subject, Content: m.Content,
 		Receiver:       []partyRef{{ID: m.CustomerID, Role: "customer", ReferredType: "Customer"}},
 		Sender:         partyRef{ID: senderID, ReferredType: "Organization"},
-		Characteristic: []characteristic{{Name: "orderId", Value: m.OrderID}},
+		Characteristic: []characteristic{},
 		CreatedDate:    m.CreatedAt.Format(rfc3339), AtType: "CommunicationMessage",
+	}
+	if m.OrderID != "" {
+		dto.Characteristic = append(dto.Characteristic, characteristic{Name: "orderId", Value: m.OrderID})
+	}
+	if m.BillID != "" {
+		dto.Characteristic = append(dto.Characteristic, characteristic{Name: "billId", Value: m.BillID})
 	}
 	if m.SendTime != nil {
 		s := m.SendTime.Format(rfc3339)

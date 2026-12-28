@@ -60,7 +60,7 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -3))
+	require.NoError(t, repository.Steps(url, -4))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines')`).Scan(&n).Error)
 	assert.Zero(t, n)
@@ -88,11 +88,13 @@ func TestMigration3_MarksEarlierRecurringLinesPrepaid(t *testing.T) {
 	assert.Equal(t, int64(12000), bills)
 }
 
+// outbox_events is the one table without the trigger, on purpose (migration 000004); its test
+// (TestOutboxEvents_TableRefusesAnUnknownStatusAndIsNotAudited) pins that it stays so.
 func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	db := newDB(t)
 	var tables []string
 	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
-		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations'`).Scan(&tables).Error)
+		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN ('schema_migrations', 'outbox_events')`).Scan(&tables).Error)
 	require.ElementsMatch(t, []string{"bills", "bill_lines"}, tables)
 	for _, table := range tables {
 		var n int64

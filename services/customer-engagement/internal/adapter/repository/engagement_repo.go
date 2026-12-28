@@ -29,7 +29,8 @@ func notFound(err error) error {
 }
 
 // CreateMessage inserts the message unless its order already has one of the type (the unique key
-// on (order_id, type)), in which case the stored one is returned.
+// on (order_id, type)), or its bill (the unique key on (bill_id, type)), in which case the stored
+// one is returned.
 func (r *Repo) CreateMessage(ctx context.Context, m domain.Message) (domain.Message, bool, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
@@ -44,7 +45,11 @@ func (r *Repo) CreateMessage(ctx context.Context, m domain.Message) (domain.Mess
 		return m, true, nil
 	}
 	var existing MessageModel
-	if err := tx.First(&existing, "order_id = ? AND type = ?", m.OrderID, m.Type).Error; err != nil {
+	subject, id := "order_id", m.OrderID
+	if m.BillID != "" {
+		subject, id = "bill_id", m.BillID
+	}
+	if err := tx.First(&existing, subject+" = ? AND type = ?", id, m.Type).Error; err != nil {
 		return domain.Message{}, false, err
 	}
 	return existing.toDomain(), false, nil

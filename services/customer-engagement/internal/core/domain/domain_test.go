@@ -248,3 +248,57 @@ func TestPointsRule_GrossRefusesAPricedItemOfUnknownVAT(t *testing.T) {
 		assert.Equal(t, tc.want, points, name)
 	}
 }
+
+func validBill() domain.BillEvent {
+	return domain.BillEvent{
+		BillID: uuid.NewString(), CustomerID: "cust-1", Period: "2026-12", Currency: "EUR",
+		Gross: "349.78", AmountDue: "0.00", BillDate: "2026-12-25T10:00:00Z",
+	}
+}
+
+func TestBillEvent_ValidateRefusesWhatTheNoticeCannotBeBuiltFrom(t *testing.T) {
+	require.NoError(t, validBill().Validate())
+
+	for name, mutate := range map[string]func(*domain.BillEvent){
+		"bill id not a uuid":   func(e *domain.BillEvent) { e.BillID = "b1" },
+		"no customer":          func(e *domain.BillEvent) { e.CustomerID = "" },
+		"customer too long":    func(e *domain.BillEvent) { e.CustomerID = strings.Repeat("c", 129) },
+		"period not a month":   func(e *domain.BillEvent) { e.Period = "december" },
+		"currency lower case":  func(e *domain.BillEvent) { e.Currency = "eur" },
+		"currency not a code":  func(e *domain.BillEvent) { e.Currency = "EURO" },
+		"gross not a decimal":  func(e *domain.BillEvent) { e.Gross = "12,5" },
+		"due negative":         func(e *domain.BillEvent) { e.AmountDue = "-1.00" },
+		"due carries markup":   func(e *domain.BillEvent) { e.AmountDue = "1.00<script>" },
+		"bill date not a time": func(e *domain.BillEvent) { e.BillDate = "yesterday" },
+	} {
+		e := validBill()
+		mutate(&e)
+		assert.ErrorIs(t, e.Validate(), domain.ErrInvalidEvent, name)
+	}
+}
+
+func TestNewBillMessage_CarriesTheBillAndNothingPersonal(t *testing.T) {
+	e := validBill()
+	e.AmountDue = "12.00"
+
+	m := domain.NewBillMessage(e, time.Date(2026, 12, 25, 12, 0, 0, 0, time.FixedZone("x", 3600)))
+
+	assert.Equal(t, domain.TypeBillIssued, m.Type)
+	assert.Equal(t, domain.StateInitial, m.State)
+	assert.Equal(t, domain.ChannelLog, m.ChannelType)
+	assert.Equal(t, e.BillID, m.BillID)
+	assert.Empty(t, m.OrderID)
+	assert.Equal(t, "cust-1", m.CustomerID)
+	assert.Equal(t, "New bill", m.Subject)
+	assert.Equal(t, "Your bill "+e.BillID+" for 2026-12 is ready. Total 349.78 EUR, amount due 12.00 EUR. Bill date 2026-12-25T10:00:00Z.", m.Content)
+	assert.Equal(t, time.UTC, m.CreatedAt.Location())
+	_, err := uuid.Parse(m.ID)
+	assert.NoError(t, err)
+}
+
+func TestMessageRef_NamesTheBillOrTheOrder(t *testing.T) {
+	key, id := domain.Message{OrderID: "o1"}.Ref()
+	assert.Equal(t, [2]string{"orderId", "o1"}, [2]string{key, id})
+	key, id = domain.Message{BillID: "b1"}.Ref()
+	assert.Equal(t, [2]string{"billId", "b1"}, [2]string{key, id})
+}

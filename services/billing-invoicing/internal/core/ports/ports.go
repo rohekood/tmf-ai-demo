@@ -29,6 +29,15 @@ type Repository interface {
 	ListBills(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.Bill, int64, error)
 }
 
+// EventPublisher records the events of the service. It does not publish: the adapter writes the
+// event to the transactional outbox on the transaction of the state change (the context's, so it
+// must be called inside TransactionManager.Run), and a relay publishes it to the broker.
+type EventPublisher interface {
+	// PublishBillIssued records evt.bill.issued for a bill the run just made. The customer is
+	// told once per bill id: delivery is at-least-once, the consumer de-duplicates on the bill.
+	PublishBillIssued(ctx context.Context, bill domain.Bill) error
+}
+
 // TransactionManager runs fn in one database transaction.
 type TransactionManager interface {
 	Run(ctx context.Context, fn func(ctx context.Context) error) error

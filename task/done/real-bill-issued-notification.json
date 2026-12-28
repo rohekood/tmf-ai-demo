@@ -1,0 +1,84 @@
+{
+  "title": "Notify the customer when a bill is issued",
+  "description": "Priority: P2. Customers are not told about new bills. Evidence: services/billing-invoicing outbox, services/customer-engagement. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/customer-engagement",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "billing publishes an evt bill issued via the outbox; customer-engagement sends the notification once per bill",
+      "done": true
+    },
+    {
+      "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Event is evt.bill.issued on a new topic exchange ex.domain.billing; customer-engagement consumes it from its own queue q.customer.engagement.bills (with a dead-letter chain), declared in scripts/rabbitmq/definitions.json.",
+      "rationale": "Follows evt.<entity>.<verb> like evt.quote.accepted. Rejected: reusing q.customer.engagement (a consumer binds one exchange) and a per-run event (a run can make several bills, one per currency; the notification is per bill)."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Billing records the event in a new transactional outbox (migration 000004, relay and pruner copied from services/appointment) in the transaction that stores the bills; it adds a RABBITMQ_URL requirement and BILLING_INVOICING_OUTBOX_RETENTION.",
+      "rationale": "A bill is never made unannounced and a rolled-back run announces nothing. Rejected: publishing after commit from the handler (a crash loses the event). Re-runs and empty runs record nothing, so billId is the idempotency key."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "The notification carries bill id (the reference), period, total, amount due, currency and bill date. It has no due date and no link.",
+      "rationale": "Billing has no payment terms, so a due date would be invented; no customer-facing bill page exists, so the bill id is the reference. A fully prepaid bill (amount due 0.00) is still announced."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "communication_messages is generalised (migration 000006): order_id nullable, new bill_id, CHECK exactly one, UNIQUE (bill_id, type); Message gets BillID.",
+      "rationale": "Reuses the existing processed-message dedupe (ON CONFLICT DO NOTHING plus state check) so redeliveries, replays and replicas send once. Rejected: a separate table (second send pipeline) and stuffing the bill id into order_id (type uuid, wrong meaning)."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "An invalid bill event, including one without a customerId, is dead-lettered (permanent) rather than dropped.",
+      "rationale": "Order events without a customer are dropped because older publishers omitted it; a bill always has one, so its absence is a defect an operator must see."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Bills made before this change are not announced; no backfill.",
+      "rationale": "Nobody asked to be told late about old bills; matches the existing no-backfill decision for order-created."
+    },
+    {
+      "timestamp": "2026-12-27T23:37:40Z",
+      "recorded_by": "task-worker",
+      "decision": "The Helm charts and tmf-gitops topology are not touched.",
+      "rationale": "gitops is on hold and neither service has a chart yet (gap-025-invoicing-chart, gap-025-customer-engagement-chart); docs state that the topology must be mirrored there."
+    }
+  ],
+  "git": {
+    "branch": "task/real-bill-issued-notification",
+    "pr_number": 802,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/802",
+    "pushed_at": "2026-12-27T23:38:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-28T00:04:02Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/802",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review at 4cb96dbd. The reworded sentences (ANALYSIS.md, customer-engagement ARCHITECTURE section 2.1, ports.go BillIssued comment) match the code (deliver: store, send, mark; a crash between send and mark leaves the row initial, so a redelivery sends again with the same stored Message.ID) and ARCHITECTURE section 3 and notification-channel.md section 3. All ports.go/domain.go/engagement.go/main.go/log.go line citations in notification-channel.md and ARCHITECTURE re-verified. go test -race at 100% coverage for customer-engagement and billing-invoicing, gofmt, vet, golangci-lint clean, merge-tree clean against origin/main. No visible surface (log channel, no UI)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T00:09:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -count=1 -cover in billing-invoicing and customer-engagement (all packages 100%), tests/e2e passed, topology tests, gofmt, vet, golangci-lint, check-modules-standalone clean. Mutation: removed the State != initial dedupe in deliver; TestBillIssued_ResendsAMessageTheChannelFailedOnAndGivesUpAtTheCeiling failed; reverted. Diff scope as expected; only gap-025-invoicing-chart description changed (checklist untouched), new gap-025-invoicing-chart-broker added; 10 notification-channel.md citations spot-checked; merge-tree clean against origin/main; reviewed_at is RFC3339."
+  }
+}

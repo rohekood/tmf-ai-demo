@@ -286,9 +286,25 @@ func (s *Service) triage(ctx context.Context, e domain.OrderEvent, what string, 
 // acknowledged (retrying would not help; the message waits for an operator). A message already
 // completed or failed is not sent again.
 func (s *Service) notify(ctx context.Context, typ string, e domain.OrderEvent) error {
+	return s.deliver(ctx, domain.NewMessage(typ, e.CustomerID, e.OrderID, s.now()))
+}
+
+// BillIssued tells the customer a bill was issued: one message per bill (unique per bill and
+// type), sent through the channel like the order messages, with the same retry and ceiling. An
+// event that fails validation is refused (domain.ErrInvalidEvent, dead-lettered for an operator): a
+// bill notice is never dropped silently, as the event has no customer-less case.
+func (s *Service) BillIssued(ctx context.Context, e domain.BillEvent) error {
+	if err := e.Validate(); err != nil {
+		return err
+	}
+	return s.deliver(ctx, domain.NewBillMessage(e, s.now()))
+}
+
+// deliver stores the message (once), sends it through the channel and marks it sent; see notify.
+func (s *Service) deliver(ctx context.Context, m domain.Message) error {
 	var msg domain.Message
 	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
-		msg, _, err = s.repo.CreateMessage(ctx, domain.NewMessage(typ, e.CustomerID, e.OrderID, s.now()))
+		msg, _, err = s.repo.CreateMessage(ctx, m)
 		return err
 	}); err != nil {
 		return err
@@ -318,8 +334,9 @@ func (s *Service) sendFailed(ctx context.Context, msg domain.Message, sendErr er
 	}
 	// The cause is not logged here: a real channel's error may carry the contact it resolved, so
 	// the channel logs its own redacted cause.
+	refKey, refID := msg.Ref()
 	slog.ErrorContext(ctx, "notification failed after the send attempts, left for an operator",
-		"messageId", msg.ID, "type", msg.Type, "orderId", msg.OrderID, "attempts", domain.MaxSendAttempts)
+		"messageId", msg.ID, "type", msg.Type, refKey, refID, "attempts", domain.MaxSendAttempts)
 	return nil
 }
 
