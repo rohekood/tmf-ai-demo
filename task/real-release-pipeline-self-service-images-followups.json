@@ -31,10 +31,6 @@
     {
       "step": "Owner follow-up from the PR: PR-title lint requiring a conventional prefix, so the minor/patch split becomes meaningful (lives in .claude/, human-merge path)",
       "done": false
-    },
-    {
-      "step": "docs/RELEASING.md: step 1 suspends HelmRelease tmf-platform but step 5 only resumes image repositories, so per-service tag bumps never deploy and 'kubectl rollout status' times out. Resume the HelmRelease at the start of step 5 (after reviewing what merged to main; with the other image repositories still suspended only the resumed service's tag changes) and reword the closing paragraph accordingly",
-      "done": false
     }
   ]
 }

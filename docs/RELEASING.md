@@ -184,23 +184,54 @@ owner.
    for the schema.
 5. **Un-suspend one service at a time, in this order**: product-catalog-management, party-management,
    customer-management, qualification, shopping-cart, pocv (pocv last, it has the most migrations and the saga).
+
+   *Before the first service*, review what merged to `main` since step 1 (`git log <step-1 commit>..origin/main
+   -- releases/charts/tmf-platform`, plus any values the HelmRelease reads), then resume the HelmRelease. While it
+   is suspended helm-controller ignores the tag bumps the ImageUpdateAutomation commits, so nothing would roll
+   out:
+   ```sh
+   flux resume helmrelease tmf-platform -n tmf
+   ```
+   This is safe for the other services because their ImageRepositories are still suspended, so their tags do not
+   change, and Helm only rolls Deployments whose pod template changed. **Warning:** a chart or values change on
+   `main` that touches another service's pod template (image, env, probes, resources, labels, ...) rolls that
+   service the moment you resume. Resolve or accept those changes first; do not resume blind.
+
+   Then, for each service:
    ```sh
    flux resume image repository <service> -n flux-system
    flux resume image update tmf-gitops-update -n flux-system   # only for the first service; the other
                                                               # ImageRepositories stay suspended
-   flux reconcile image repository <service> -n flux-system
+   flux reconcile image repository <service> -n flux-system   # scans ghcr and selects the new tag
+   # the automation then commits the new tag to tmf-gitops main (interval 1m); carry that commit through:
+   flux reconcile image update tmf-gitops-update -n flux-system   # run it now instead of waiting
+   flux reconcile source git tmf-gitops -n flux-system            # fetch the commit (clusters/dev/automation/gitrepository.yaml)
+   flux reconcile kustomization <name> -n <namespace> --with-source   # only if the cluster has one, see below
+   flux reconcile helmrelease tmf-platform -n tmf                 # roll the new tag
    kubectl -n tmf rollout status deploy/tmf-platform-<service> --timeout=5m
    kubectl -n tmf logs deploy/tmf-platform-<service> --tail=50              # migrations applied, no PRECONDITION_FAILED
    ```
+   Which object applies the commit: tmf-gitops contains **no** Flux Kustomization (checked read-only with
+   `git -C <tmf-gitops> show origin/main:clusters/...`: `clusters/dev` holds only a kustomize `kustomization.yaml`,
+   no `flux-system` directory, and its README applies `clusters/dev/release` with `kubectl apply`). The
+   `tmf-gitops` GitRepository (namespace `flux-system`) is only the automation's push target. So find out which
+   object, if any, applies it: `flux get kustomizations -A`. If one has path `./clusters/dev` (or
+   `./clusters/dev/release`), use its name and namespace in the Kustomization line above. If none exists, apply
+   the committed HelmRelease yourself from an up-to-date tmf-gitops checkout:
+   `kubectl apply -f clusters/dev/release/apps/tmf-platform.yaml`. Alternatively skip the manual reconciles and
+   wait until the ImageUpdateAutomation commit has landed on `main` and been applied by that mechanism, then
+   reconcile the HelmRelease.
    Verify `/healthz`, the queue consumers in the RabbitMQ management UI, and a smoke path through the UI before
    resuming the next service.
-6. **Roll back if needed.** Re-suspend the automation, revert the tag in `tmf-gitops` (the ImageUpdateAutomation
-   commit) to the previous version, and let Flux redeploy. If the new version applied migrations, the older image
-   runs against the newer schema: if that is not compatible, restore the database from the step 4 backup
-   (`docs/BACKUP_RESTORE.md` section 5) instead. Keep the HelmRelease suspended while rolling back so a chart
-   change on main does not redeploy over it; resume it (`flux resume helmrelease tmf-platform -n tmf`) once the
-   cluster is back on the intended versions. Then fix forward.
+6. **Roll back if needed.** Re-suspend the automation and the image repositories so nothing re-bumps the tag:
+   `flux suspend image update tmf-gitops-update -n flux-system` and `flux suspend image repository <service>
+   -n flux-system` for every service. Revert the tag in `tmf-gitops` (the ImageUpdateAutomation commit) to the
+   previous version. Then do the same review of what merged to `main` as in step 5, and resume or reconcile the
+   HelmRelease so the revert actually deploys (`flux resume helmrelease tmf-platform -n tmf` if it is suspended,
+   otherwise `flux reconcile helmrelease tmf-platform -n tmf`, after the same git source and Kustomization
+   reconciles as in step 5). A suspended HelmRelease would never deploy the revert. If the new version applied
+   migrations, the older image runs against the newer schema: if that is not compatible, restore the database
+   from the step 4 backup (`docs/BACKUP_RESTORE.md` section 5) instead. Then fix forward.
 
-After all six are rolled and stable, resume the remaining image repositories, then resume the HelmRelease
-(`flux resume helmrelease tmf-platform -n tmf`; it reconciles to current main, so review what merged while it
-was suspended first) and, separately, do the self-service switch described in section 1.
+After all six are rolled and stable, resume the remaining image repositories (the HelmRelease is already
+resumed from step 5), and, as a separate step, do the self-service switch described in section 1.
