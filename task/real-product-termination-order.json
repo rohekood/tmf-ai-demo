@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T02:18:31Z",
@@ -80,6 +80,12 @@
       "recorded_by": "task-worker",
       "decision": "The self-service BFF and UI 'end product' screen is out of scope and filed as real-product-termination-self-service; the gitops topology mirror (tmf-gitops) was not touched because gitops work is on hold.",
       "rationale": "PR #800 is changing the BFF and UI, so touching services/self-service here would conflict; the owner paused tmf-gitops work. The backend and API stand alone: the flow is exercised end to end through the API in the compose smoke."
+    },
+    {
+      "timestamp": "2026-12-28T10:28:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner decided on 2026-12-28 'pro-rata credit': the unused days of a started paid period are credited on the next bill. This task does not build it; docs, interface doc and code comment now say it is decided but not built and tracked in real-product-termination-refund-policy, whose description and checklist were rewritten to implement it. The earlier 'policy A' decision describes what this task implements until the credit lands.",
+      "rationale": "Review finding: presenting 'no proration, no refund' as policy contradicted the owner answer. Building the credit note, VAT reversal and next-bill application is a separate piece of work in billing-invoicing and account-payment; the self-service UI task now depends on it so the UI never promises 'no refund'."
     }
   ],
   "git": {

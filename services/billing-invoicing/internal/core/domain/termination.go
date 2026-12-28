@@ -18,8 +18,9 @@ var ErrInvalidEvent = errors.New("invalid termination event")
 
 // Termination says that the product sold by the order item OrderID/ItemKey ended at At: its charges
 // rated at or after At are not billed. The charges rated before At are the periods the customer
-// used (and, for the recurring charge, paid at checkout): they stay on their bill as they are, so
-// an ended product is never refunded or prorated here (a commercial policy, see docs/ARCHITECTURE.md).
+// used (and, for the recurring charge, paid at checkout): they stay on their bill as they are. The
+// owner decided a pro-rata credit for the unused days on the next bill; it is not built yet and is
+// tracked in real-product-termination-refund-policy (docs/ARCHITECTURE.md s.9).
 type Termination struct {
 	OrderID string
 	// ItemKey is the item as Rating keys its charges: the order item's id, or "#<position>" for an

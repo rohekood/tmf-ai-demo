@@ -320,12 +320,12 @@ resources are released, or `failed` (with the reason, the resources kept) when a
 **A termination order cannot be cancelled** (`RequestCancel` answers `ErrNotCancellable`, `409`): it is already completed, and undoing
 a termination is a new purchase.
 
-**Proration and refund (decision, owner confirmation requested).** There is **none**. The recurring charge of the first period is
-prepaid at the checkout and invoiced as paid at checkout; ending the product part-way through does not credit or refund it, and the
-period already started is charged in full. Billing stops: no charge rated at or after the termination date for the product is billed
-(billing-invoicing s.4). Rejected: voiding the unbilled prepaid charge (money was collected at checkout, so it would leave collected
-money without a VAT invoice) and pro-rata credits (a commercial policy the owner has not set; see the follow-up task
-`real-product-termination-refund-policy`).
+**Proration and refund (owner decision 2026-12-28: pro-rata credit, not built yet).** The owner decided that when a product is ended
+part-way through a paid period, the unused days are credited pro-rata on the next bill. That credit is **not built yet** and is tracked
+in `real-product-termination-refund-policy`. Until it lands, the recurring charge of the first period, prepaid at the checkout and
+invoiced as paid at checkout, is not credited or refunded, and the period already started stays charged. Billing stops: no charge rated
+at or after the termination date for the product is billed (billing-invoicing s.9). Rejected: voiding the unbilled prepaid charge (money
+was collected at checkout, so it would leave collected money without a VAT invoice).
 
 **Known limitations.** An offering with no decomposition rule yields no service order, and a service order whose original never left
 `acknowledged` (no resource items) never reports a final fulfilment, so a product bought that way cannot be terminated through this API

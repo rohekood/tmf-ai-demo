@@ -159,6 +159,15 @@ the bare connection). `outbox_events` (migration 000004) is the transactional ou
 table without the audit trigger, on purpose (transient relay bookkeeping, the bill it reports is
 audited on its own table).
 
+## 7. Operation
+Environment: `DB_URL`, `RATING_URL` (an http(s) URL) and `RABBITMQ_URL` (all required), `HTTP_PORT`
+(default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
+`pkg/dbpool`. Compose: service `billing-invoicing`, port
+8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).
+The consumer needs the queue `q.billing.invoicing` and its binding (`scripts/rabbitmq/definitions.json`). Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL` and `RABBITMQ_URL`; the
+broker topology of section 8, an exchange, a queue with its dead-letter chain and a binding, must be
+provisioned in tmf-gitops too, as the queue is declared passively in production).
+
 ## 8. Events published: `evt.bill.issued` (decision)
 Customers were not told about new bills. The service now publishes one event per bill it makes;
 Customer Engagement turns it into a notification (its `ARCHITECTURE.md` section 2).
@@ -204,23 +213,15 @@ A customer ended a product (`services/order-management/docs/ARCHITECTURE.md` s.1
   Rating rated **at or after** the termination date: it is not billed and is reported in the run's `heldCharge` with reason
   `productTerminated` (like `taxRateUnknown`). Rating's item key is the item id, or `#<position>` when the item had no id; the termination
   names the item as Product Inventory does (id or position), so both forms match.
-* **Proration and refund (decision, owner confirmation requested): none.** The charges rated before the termination date are the
-  period the customer started and, for the recurring charge, **already paid at checkout** (section 4a): they stay on their bill, with the
-  prepaid amount, and nothing is credited or refunded for the unused rest of the period. Rejected: voiding the unbilled prepaid charge
-  (the customer paid at checkout, so voiding it would keep money with no VAT invoice behind it) and pro-rata credit notes (a commercial
-  policy that the owner has not set, and this service has no credit note document yet). Follow-up `real-product-termination-refund-policy`.
+* **Proration and refund (owner decision 2026-12-28: pro-rata credit, not built yet).** The charges rated before the termination date are the
+  period the customer started and, for the recurring charge, **already paid at checkout** (section 4a): today they stay on their bill with the
+  prepaid amount and nothing is credited. The owner decided that the **unused days of the started period are credited pro-rata on the next
+  bill**. That credit is **not built yet**: this service has no credit note document, and it is tracked in
+  `real-product-termination-refund-policy`. Rejected: voiding the unbilled prepaid charge (the customer paid at checkout, so voiding it
+  would keep money with no VAT invoice behind it).
 * **Today no charge is held.** Rating books the first period at the order (it has no billing cycles yet), so a termination, which only
   happens after the sale, finds nothing rated at or after its date: the first-period charge is still invoiced (paid at checkout, amount due 0)
   and the hold is the guard for the periodic charges Rating will book (`gap-025-rating-usage` and recurring cycles). The behaviour is covered by the
   unit, repository and broker-level tests and by a smoke that rates a later charge.
 * **Errors.** A payload that is not JSON, or an event without customer or date, with no delete item, or one that names no order item, is
   dead-lettered (`rabbitmq.Permanent`); a database failure is retried.
-
-## 7. Operation
-Environment: `DB_URL`, `RATING_URL` (an http(s) URL) and `RABBITMQ_URL` (all required), `HTTP_PORT`
-(default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
-`pkg/dbpool`. Compose: service `billing-invoicing`, port
-8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).
-The consumer needs the queue `q.billing.invoicing` and its binding (`scripts/rabbitmq/definitions.json`). Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL` and `RABBITMQ_URL`; the
-broker topology of section 8, an exchange, a queue with its dead-letter chain and a binding, must be
-provisioned in tmf-gitops too, as the queue is declared passively in production).
