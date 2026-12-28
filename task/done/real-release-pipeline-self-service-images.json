@@ -1,7 +1,7 @@
 {
   "title": "Real release pipeline: release on plain-titled merges and publish the self-service images",
   "description": "Priority: P1. Owner approved 2026-12-28. Every service CI releases with semantic-release's default Angular analyzer, which only releases on feat:/fix:/breaking commits. The harness squash-merges with plain-English PR titles (for example 'Payment method tokenization end to end (#800)'), so every run since the titles lost their prefixes logs 'No releasable commits found. Skipping Docker build.' (self-service run 52299738535; qualification run 52291166140 finds no release in 660 commits). ghcr.io/rohekood/self-service has never been published (self-service-v0.24.0 was pushed by hand, no build), so the self-service and bff charts, whose image.repository now defaults to it, cannot pull in Kubernetes. Owner decision 2026-12-26: this is a real production system, not a demo, so the release path must work. Fix: one shared commit-analyzer config (.github/semantic-release/base.json) that releases a patch on any commit and keeps minor for feat: and major for breaking, used by self-service-ci.yml and _service-ci-template.yml; plus a force_release workflow_dispatch input on self-service (the template already forces a patch on dispatch). Not done here: a PR-title lint (needs the harness agents to title PRs conventionally, which lives in .claude/, a human-merge path; recommended as an owner follow-up). Touches .github/workflows/, a human-merge path.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": ".github/workflows, docs",
   "depends_on": [],
@@ -77,22 +77,10 @@
     "pushed_at": "2026-12-28T13:03:06Z"
   },
   "review": {
-    "reviewed_at": "2026-12-28T13:09:41Z",
+    "reviewed_at": "2026-12-28T13:13:08Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/810",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking: step 5 uses kubectl deploy/<service>; rendered tmf-platform chart names Deployments tmf-platform-<service>, so the commands fail NotFound. Use deploy/tmf-platform-<service>.",
-        "file": "docs/RELEASING.md",
-        "line": 184
-      },
-      {
-        "summary": "Blocking: the tmf-platform HelmRelease (ns tmf, 5m) pulls the chart from tmf-ai-demo main; chart/values changes merged during the rollout deploy despite the image suspend. Add flux suspend/resume helmrelease tmf-platform -n tmf to the procedure (and rollback) or explain why not.",
-        "file": "docs/RELEASING.md",
-        "line": 160
-      }
-    ],
-    "notes": "Round 2. Both blocking findings resolved by the Rollout section in docs/RELEASING.md and the PR body. Verified: per-service commit counts 59/70/98/59/70/66 and up-only migration counts 3/4/10/4/4/5 (and .sql totals 6/8/21/8/8/10) recomputed with the doc's loop against origin/main, all match (the worker was right that the earlier 6/8/21/8/8/10 counted up+down files). Flux names verified read-only on tmf-gitops origin/main: ImageUpdateAutomation tmf-gitops-update (flux-system, 1m, pushes main), ImageRepositories/ImagePolicies per service, bff and demo-ui repos on ghcr.io/rohekood/demo-ui with ^demo-ui-v(.*)-(bff|ui)$, RABBITMQ_PASSIVE_DECLARE set, PR #12 commit 32903a2, task restore-ui-after-self-service-rename-followups exists; flux CLI syntax (suspend/resume image update|repository, get image update, reconcile image repository) checked against the installed flux help. Fresh run of scripts/check-rabbitmq-gitops-sync.sh against an export of tmf-gitops origin/main reproduces the topology table exactly (party-management none, no pocv saga credit/order/payment queues visible, hence the manual-compare note). Referenced docs/scripts exist. No existing task on main edited (only the two new task files added); merge-tree against origin/main is clean. Procedure is safe enough: suspend before merge, one service at a time, backup, rollback. Non-blocking issues tracked in the follow-ups task: deployment names (deploy/<service> should be deploy/tmf-platform-<service> given release name tmf-platform and the chart fullname helper) and the chart itself is sourced from tmf-ai-demo main by the HelmRelease, so chart changes merged meanwhile deploy regardless of the image suspend. Owner merges (touches .github/workflows). PR-decision override: the two findings above were recorded as non-blocking, but the owner follows this procedure by hand, so wrong commands and an unsuspended HelmRelease make it incorrect where it matters; both are small doc fixes, scope the rework to exactly these two. The followups task items for them can be dropped once fixed."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review of 9f052216. Both override fixes verified. helm template of releases/charts/tmf-platform renders Deployments tmf-platform-{bff,customer-management,party-management,pocv,product-catalog-management,qualification,self-service,shopping-cart}; every kubectl rollout/logs command in docs/RELEASING.md and the PR body uses deploy/tmf-platform-<service> (the only other kubectl is the imageupdateautomation/helmrelease patch fallback). HelmRelease tmf-platform in ns tmf matches tmf-gitops origin/main clusters/dev/release/apps/tmf-platform.yaml; flux suspend/resume/get helmrelease syntax is correct. Suspend is step 1, resume at the end, rollback keeps it suspended, note explains continuous deploy of main. Diff since last accept is only RELEASING.md plus removal of the two followup items. Markdown links resolve, merge-tree against origin/main is clean. One non-blocking issue tracked in followups: step 1 suspends the HelmRelease but step 5 only resumes image repositories, so tag bumps in tmf-gitops will not deploy and rollout status will time out until the HelmRelease is resumed (fails safe, nothing deploys). Owner merges (touches .github/workflows)."
+  }
 }
