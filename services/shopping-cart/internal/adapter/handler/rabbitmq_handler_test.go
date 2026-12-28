@@ -1,13 +1,14 @@
 package handler_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"testing"
 
+	"tmf/pkg/contract"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/handler"
 	"tmf/services/shopping-cart/internal/adapter/rpc"
@@ -356,9 +357,7 @@ func TestCartHandler_HandleAddItem_Customer(t *testing.T) {
 // catalog service's tests (testdata/contracts/catalog/offering.created.json).
 func offeringFixture(t *testing.T) []byte {
 	t.Helper()
-	b, err := os.ReadFile("../../../../../testdata/contracts/catalog/offering.created.json")
-	assert.NoError(t, err)
-	return b
+	return contract.Fixture(t, "catalog/offering.created.json")
 }
 
 func TestCartHandler_HandleCatalogEvent(t *testing.T) {
@@ -377,6 +376,16 @@ func TestCartHandler_HandleCatalogEvent(t *testing.T) {
 
 		assert.NoError(t, h.HandleCatalogEvent(ctx, offeringFixture(t)))
 		syncUC.AssertExpectations(t)
+	})
+
+	t.Run("a price field renamed by the producer is a contract break, dead-lettered not synced", func(t *testing.T) {
+		// The drift CS-F4 let through: the catalog publishes another key than the cart reads.
+		h, syncUC := newHandler()
+		drifted := bytes.ReplaceAll(offeringFixture(t), []byte(`"productOfferingPrice"`), []byte(`"prices"`))
+
+		err := h.HandleCatalogEvent(ctx, drifted)
+		assert.True(t, rabbitmq.IsPermanent(err), "got %v", err)
+		syncUC.AssertNotCalled(t, "SyncOffering")
 	})
 
 	t.Run("falls back to the one_time price and ignores usage prices", func(t *testing.T) {

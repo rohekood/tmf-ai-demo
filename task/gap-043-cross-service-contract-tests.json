@@ -1,7 +1,7 @@
 {
   "title": "Add cross-service contract tests for event/RPC payloads",
   "description": "Major. docs/ARCHITECTURE.md s.1.5 (integration tests for event flows) and docs/design/04 s.4 (topics and payloads as contracts). CS-F1 (saga id), CS-F4 (offering payload) and GAP-026 survived green per-service suites because each side tests against its own mock (BFF unit tests use mocks, no test crosses the two services, CS s.5.5/6.4); the e2e suite is the only cross-service test. Pin the first two contracts (GAP-001, GAP-008) with shared payload structs in pkg or JSON-schema fixtures exercised by both producer and consumer tests, then a pattern for more. Source: docs/analysis/GAP_ANALYSIS.md GAP-043. Severity/size/dependencies as in the gap index there.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "pkg, services/self-service/bff, services/pocv, services/shopping-cart, services/product-catalog-management",
   "skill": "harness:spec-review",
@@ -13,23 +13,23 @@
   "checklist": [
     {
       "step": "Decide shared structs in pkg vs JSON-schema fixtures and record it",
-      "done": false
+      "done": true
     },
     {
       "step": "Contract tests for the saga command/status RPC (BFF<->POCV) and the catalog offering event (catalog->cart) run in each module's go test and fail on drift (demonstrate by a mutated field)",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs: how to add a contract test",
-      "done": false
+      "done": true
     },
     {
       "step": "pkg and touched modules at 100% coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -44,6 +44,13 @@
       "recorded_by": "task-worker",
       "decision": "Inherited from go-format-lint-baseline-followups-followups: the catalog->cart contract test must feed a real product-catalog-management ProductOffering event (productOfferingPrice[], published to catalog_events) into shopping-cart's CartHandler.HandleCatalogEvent and assert the synced price; the shape mismatch itself was fixed by gap-008.",
       "rationale": "Keeps the leftover contract-test half of that follow-up on the task that owns the catalog->cart contract instead of a separate one."
+    },
+    {
+      "timestamp": "2026-12-28T13:43:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Contracts are shared JSON fixtures in testdata/contracts plus a stdlib-only helper package tmf/pkg/contract (Fixture, Shape/DiffShape, AssertSameShape); producers assert key-path and JSON-type equality with the fixture, consumers feed the fixture to the real handler (POCV also strict-decodes it). Pinned: cmd.order.checkout.submit (approved and referred), query.pocv.saga.get request, and the existing catalog offering fixture now loaded through the helper plus a drifted-key test in the cart.",
+      "rationale": "Rejected shared payload structs in pkg: both sides would change together and the drift the test exists to catch would never fail, and it couples domain models to pkg. Rejected JSON Schema: needs a validator dependency in tmf/pkg, forcing go.sum changes in other modules (check-modules-standalone). The saga status reply keeps its older fixtures under services/self-service/docs/contracts rather than being moved. Written up in docs/architecture/CONTRACT_TESTS.md."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
