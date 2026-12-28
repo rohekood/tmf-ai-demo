@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Add a partial index on outbox_events (created_at) WHERE status = 'PUBLISHED' (as quote's migration 000004 idx_outbox_published) in the services whose only outbox indexes cover other statuses: service-catalog (idx_outbox_events_undelivered is PENDING/FAILED) and qualification (idx_outbox_events_unpublished is PENDING/IN_FLIGHT), so the hourly prune does not seq-scan the table; the other five have only a low-cardinality status index, so check their EXPLAIN too and add the same index where it seq-scans. Migration tests up and down.",
-      "done": false
-    },
-    {
       "step": "Decide whether PruneOutbox should delete in bounded batches (e.g. LIMIT n in a loop) instead of one DELETE: the first pass after deploy removes the whole unpruned backlog in a single statement and transaction (long lock time, WAL burst). Apply it in pkg/outbox or per service together with the existing users (quote, resource-allocation, order-management and the others) and record the decision.",
       "done": false
     },

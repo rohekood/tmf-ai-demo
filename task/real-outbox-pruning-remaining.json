@@ -1,7 +1,7 @@
 {
   "title": "Wire the outbox Pruner with retention in the remaining services",
   "description": "Priority: P2. Published outbox rows grow unbounded in: customer-management, party-management, pocv, product-catalog-management, qualification, service-catalog, shopping-cart. Evidence: pkg/outbox/pruner.go. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/*",
   "depends_on": [],
@@ -66,8 +66,15 @@
   "review": {
     "reviewed_at": "2026-12-27T23:57:14Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/801",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "100% coverage under -race in all seven modules; checks, e2e, standalone modules, helm lint/check-helm-charts and Chart.lock rebuild pass; merge-tree clean; mutations caught; shopping-cart compose run pruned PUBLISHED rows only. Non-blocking findings (PUBLISHED partial index, unbatched delete, tmf-platform renumbering vs #800) are in real-outbox-pruning-remaining-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision: the PUBLISHED partial index is blocking, not a follow-up. EXPLAIN ANALYZE on postgres:15 (200k rows, ~all PUBLISHED, status-only btree index like customer-management/party-management/shopping-cart/pricing/pocv): `DELETE FROM outbox_events WHERE status='PUBLISHED' AND created_at < $1` does a Seq Scan (41-50 ms, scales with retention volume; the status index is ignored as PUBLISHED is the majority) on every hourly run, forever; with `CREATE INDEX ON outbox_events(created_at) WHERE status='PUBLISHED'` it is a Bitmap Index Scan at 0.06 ms. The pattern is established (quote 000004, order-management, order-decomposition, appointment, assurance, resource-allocation, service-activation, service-ordering all have idx_outbox_published). Required: in each of the seven services this PR adds pruning to (customer-management, party-management, pocv, product-catalog-management, qualification, service-catalog, shopping-cart) add a new migration creating a partial index on outbox_events(created_at) WHERE status = 'PUBLISHED' (named like quote's idx_outbox_published, IF NOT EXISTS), with a down migration dropping it, matching each service's migration numbering/tool (pocv uses golang-migrate), and a migration up/down test per service asserting the index exists with that predicate and is gone after down. Unbatched delete and tmf-platform renumbering stay as follow-ups. Tests (100% race in pocv, qualification, service-catalog), gofmt and merge-tree re-verified OK.",
+        "file": null,
+        "line": null
+      }
+    ],
+    "notes": "100% coverage under -race in all seven modules; checks, e2e, standalone modules, helm lint/check-helm-charts and Chart.lock rebuild pass; merge-tree clean; mutations caught; shopping-cart compose run pruned PUBLISHED rows only. Non-blocking findings (PUBLISHED partial index, unbatched delete, tmf-platform renumbering vs #800) are in real-outbox-pruning-remaining-followups. OVERRIDDEN by pr-decision: reopened for the missing PUBLISHED partial index (see comments)."
+  },
+  "stage": "needs_work"
 }
