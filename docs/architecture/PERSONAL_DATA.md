@@ -4,10 +4,8 @@ Task `real-gdpr-erasure-contract`. This document is the single place that says *
 lives** in the platform and **what every service must do when `evt.customer.deleted` is
 published**. It changes no code: the work it defines is split into per-service tasks (section 5).
 
-Evidence base: `origin/main` at `f2ecae83`, read from the migrations and the code, not from memory.
-Two pull requests were in flight when it was written and are **not** in the inventory unless
-marked: #800 (payment method tokenization; adds `saga_instances.payment_method_token` in POCV) and
-#801 (outbox pruning in the remaining services). Where a statement depends on either, it says so.
+Evidence base: `origin/main` at `f2ecae83` (outbox facts: `fb9db945`), read from the migrations and the code, not from memory.
+Code facts were read at `f2ecae83` and the outbox facts re-read after #801 (outbox pruning in the remaining services) merged as `fb9db945`. #800 (payment method tokenization; adds `saga_instances.payment_method_token` in POCV) was still open and is **not** in the inventory unless marked. Where a statement depends on #800, it says so.
 
 **What is decided and what is a recommendation.** Rules about *mechanism* (what an erase does,
 idempotency, ordering) are decided by this document. Every *period* (how long legal records are
@@ -78,7 +76,7 @@ Each service's migrations live in one directory; `<service>/<file>` below is rel
 | `payment_methods` (`000006_add_missing_tmf_features.up.sql:15`) | `token`, `details` (JSONB) | D4 | stored payment methods | cascade, plus provider-side deletion (4.6) |
 | `market_segments` (`000006_add_missing_tmf_features.up.sql:30`) | segment of the customer | D2 | segmentation | cascade |
 | `customer_interactions` (`000006_add_missing_tmf_features.up.sql:39`) | `description` (free text), `agent_id` | D1 | contact history | cascade |
-| `outbox_events` (`000009_create_outbox_table.up.sql:1`; `headers` `000010_align_outbox_schema.up.sql:8`) | `payload` is the whole customer entity on `evt.customer.created` and `evt.customer.updated` (`handlers.go:267`, `:381`) | D7 | relay | **not deleted by the handler** (section 4.9) |
+| `outbox_events` (`000009_create_outbox_table.up.sql:1`; `headers` `000010_align_outbox_schema.up.sql:8`) | `payload` is the whole customer entity on `evt.customer.created` and `evt.customer.updated` (`handlers.go:267`, `:381`) | D7 | relay; PUBLISHED rows pruned after 7 days (`cmd/server/main.go:62`) | **not scrubbed by the handler**: PENDING, FAILED, DEAD and recent rows keep it (section 4.9) |
 | `audit.logged_actions` (`000002_add_audit_log.up.sql:5`) | `original_data`/`new_data` copy every row of the tables above, including the row deleted by `DeleteCustomer` | D6 | audit | **not touched by the handler** (section 4.8) |
 
 Triggers: `000003_enable_auditing.up.sql:9` (the tables that existed then: `customers`,
@@ -109,7 +107,7 @@ customer: `handlePartyDeleted` (`handlers.go:569`) only sets the status to `Clos
 | `external_references` (`000009_party_improvements.up.sql:1`) | the person's id in other systems | D1 | integration | erase |
 | `party_tax_exemptions` (`000009_party_improvements.up.sql:12`) | `certificate_number` | D1 | tax | erase |
 | `party_attachments` (`000009_party_improvements.up.sql:31`), `attachment_contents` (`:24`, `data BYTEA`) | uploaded documents, file names, URLs | D1 | documents | erase (bytes included) |
-| `outbox_events` (`000010_create_outbox_table.up.sql:1`) | `payload` is the party entity | D7 | relay | scrub |
+| `outbox_events` (`000010_create_outbox_table.up.sql:1`) | `payload` is the party entity | D7 | relay; PUBLISHED pruned after 7 days (`cmd/server/main.go`) | scrub |
 | `audit.logged_actions` (`000003_add_audit_log.up.sql:5`) | copies of `parties`, `individuals`, `organizations` rows (names, birth date, gender) | D6 | audit | redact |
 
 Audit gap: the only trigger attachment is `000004_enable_auditing.up.sql:9`, a loop over the tables
@@ -190,7 +188,7 @@ Does **not** consume the event.
 | `audit.logged_actions` | trigger `000002_add_audit.up.sql:61` (`quotes` only) | D6 | none | redact |
 | `carts` (`shopping-cart/000001_init_schema.up.sql:1`) | `customer_id`, totals | D2 | none (`valid_for_end` is stored, nothing deletes) | delete |
 | `cart_items` (`:13`) | `product_config` JSONB (configuration chosen, may carry a place id) | D2 | none | delete |
-| `outbox_events` (`:24`; `headers` `000003_outbox_headers.up.sql:5`) | payload (the whole cart on `evt.cart.session.updated`) | D7 | none until #801 | scrub |
+| `outbox_events` (`:24`; `headers` `000003_outbox_headers.up.sql:5`) | payload (the whole cart on `evt.cart.session.updated`) | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:66`) | scrub |
 | `audit.logged_actions` | triggers `000002_add_audit.up.sql:61-63` | D6 | none | redact |
 
 None of the three consumes the event.
@@ -200,7 +198,7 @@ None of the three consumes the event.
 | Table | Personal data | Class | Retention today | Erase |
 |---|---|---|---|---|
 | `qualification_sessions` (`qualification/000001_init_schema.up.sql:4`; `customer_id` nullable `000004_customer_id_nullable.up.sql:3`) | `customer_id`, `address` JSONB (the street address typed), `qualified_offers` | D1, D2 | `expires_at` is set to 24 hours; **no job deletes expired sessions** | delete |
-| `outbox_events` (`000005_create_outbox_events.up.sql:3`) | payload, `headers` | D7 | none until #801 | scrub |
+| `outbox_events` (`000005_create_outbox_events.up.sql:3`) | payload, `headers` | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:81`) | scrub |
 | `audit.logged_actions` | loop `000003_enable_auditing.up.sql:9` (copies sessions including the address) | D6 | none | redact |
 | `addresses` (`geo-address/000001_init_schema.up.sql:6`) | `street`, `number`, `city`, `zip`, `country`; **shared register keyed by a fingerprint, no customer column** | D1 | none | cannot be driven by a customer id (task `gap-025-geo-address-register-retention` owns the register) |
 | `address_validations` (`000004_stored_checks.up.sql:7`) | the typed address and the validation result | D1 | none | same: no customer link |
@@ -232,7 +230,7 @@ Neither consumes the event.
 | `saga_instances` (`pocv/000001_init_schema.up.sql:4`; `user_id` `000007_saga_user_id.up.sql:6`) | `customer_id`, `payload` JSONB (the cart snapshot, address and product configuration), `history` JSONB, `user_id` (the identity subject of the caller) | D2 | none | anonymise terminal sagas (tombstone `customer_id`, empty `user_id`, strip place data from `payload`); an in-flight saga is finished first (section 4.5) |
 | `saga_instances.payment_method_token` (**#800, `000011_saga_payment_method_token.up.sql:8` on its branch, not on main**) | the provider token of the payment method | D4 | cleared after the PAYMENT step and when the saga ends; excluded from the audit copy by the same migration | nothing to erase when the PR holds; the erase must still null it for a saga that never ended |
 | `saga_aliases` (`000003_saga_aliases.up.sql:13`) | cart and saga ids | none | none | nothing |
-| `outbox_events` (`000001_init_schema.up.sql:16`) | commands and events with the cart | D7 | none until #801 | scrub |
+| `outbox_events` (`000001_init_schema.up.sql:16`) | commands and events with the cart | D7 | none | scrub |
 | `audit.logged_actions` | trigger `000002_add_audit.up.sql:63` copies `saga_instances` | D6 | none | redact |
 
 ### 3.11 pricing
@@ -241,7 +239,7 @@ Neither consumes the event.
 |---|---|---|---|---|
 | `customer_tiers` (`pricing/000001_init_schema.up.sql:12`; ordering `000003_replica_ordering.up.sql:13`) | `id` is the customer id, `tier` | D2 | none | delete, and leave a tombstone so `evt.customer.created|updated` redelivered later cannot recreate it (`rabbitmq_handler.go:190`) |
 | `pending_carts` (`000004_pending_carts.up.sql:4`) | `customer_id`, `items` JSONB | D2 | pruned 720 hours after the last write (`cmd/server/main.go:119-121`) | delete now |
-| `outbox_events` (`000001_init_schema.up.sql:18`) | payload | D7 | none until #801 | scrub |
+| `outbox_events` (`000001_init_schema.up.sql:18`) | payload | D7 | none | scrub |
 | `audit.logged_actions` | triggers `000002_add_audit.up.sql:63`, `000004_pending_carts.up.sql:15` | D6 | none | redact |
 
 ### 3.12 agreement, assurance, order-decomposition, service-ordering, service-inventory, product-inventory, service-activation
@@ -277,11 +275,10 @@ The browser holds the access token and nothing else of the platform's data.
   `REVOKE ALL ... FROM public` (`:3`, `:17`). **No service deletes or redacts audit rows**, and the
   retention task `real-audit-log-retention` is open. #800 changes the function in POCV to leave the
   payment token out of the copy; no other service filters columns.
-* **Outbox** (`outbox_events`): PUBLISHED rows are pruned after 7 days (default) in order-management,
-  quote, order-decomposition and, through `pkg/outbox/pruner.go:18`, in appointment, assurance,
-  billing-invoicing, resource-allocation, service-activation and service-ordering. #801 adds the
-  rest. `PENDING`, `FAILED` and `DEAD` rows are never pruned. Customer Management's own table is
-  covered in 3.1.
+* **Outbox** (`outbox_events`): PUBLISHED rows are pruned after 7 days (default,
+  `<SERVICE>_OUTBOX_RETENTION`) in every service that has an outbox except pocv and pricing, whose
+  PUBLISHED rows are kept (#801, `fb9db945`, wired the pruner in the last ones; the shared
+  `pkg/outbox/pruner.go:18`). `PENDING`, `FAILED` and `DEAD` rows are never pruned anywhere.
 * **Processed-event and dedupe tables**: there is no generic "processed events" table. Idempotency
   is by unique keys on the business tables (customer-engagement above), by the stored result
   (account-payment), by `payment_voids` and `cancelled_product_orders` (`service-inventory/000003_cancelled_product_orders.up.sql:5`, `service-ordering/000006_product_order_cancels.up.sql:5`):
