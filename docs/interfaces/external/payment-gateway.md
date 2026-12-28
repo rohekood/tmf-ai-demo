@@ -266,7 +266,9 @@ carry a name or e-mail (the adapter should send only an order reference). The pr
 card data and is the PCI DSS scope; the platform stays out of it. What the platform keeps of the token: the saga holds it in
 `saga_instances.payment_method_token` only until the payment command is built (it is cleared then,
 on compensation, and by the repository whenever the saga is terminal, and the audit trigger leaves
-the column out); the payment command's outbox row carries it until the outbox is pruned; and
+the column out); the payment command's outbox row carries it too, and pocv has no outbox pruner yet, so the token stays in
+the PUBLISHED `cmd.payment.transaction.authorize` row until `real-outbox-pruning-remaining` lands (follow-up
+`real-payment-method-tokenization-followups`); and
 account-payment stores it as the payment's `payment_method_id`, which a refund or a void needs, with the
 gateway reference and the decline reason. The platform logs no token whole, amount per customer or
 reference beside a customer id (README, "Conventions").

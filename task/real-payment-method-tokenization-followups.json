@@ -17,7 +17,7 @@
       "done": false
     },
     {
-      "step": "The outbox row of cmd.payment.transaction.authorize holds the token until the outbox is pruned. Decide and implement: clear the token from published outbox rows (or prune sooner) and say so in payment-gateway.md s.9.",
+      "step": "pocv has no outbox pruner yet (pkg/outbox.Pruner is used by other services, not pocv), so the token stays in the PUBLISHED cmd.payment.transaction.authorize outbox row until real-outbox-pruning-remaining lands. Decide and implement before a real provider is connected: clear the token from published outbox rows (or prune sooner), and say so in payment-gateway.md s.9.",
       "done": false
     },
     {
@@ -33,7 +33,7 @@
       "done": false
     },
     {
-      "step": "Outbox retention wording (payment-gateway.md s.9, design 04, decision 1): the docs say the payment command's outbox row keeps the token 'until the outbox is pruned', but pocv has no outbox pruner (pkg/outbox.Pruner is used by order-decomposition, order-management, resource-allocation and appointment, not pocv; the review smoke found both PUBLISHED payment rows in pocv outbox_events still holding the token). Say plainly that pocv never prunes today, and implement the item above (clear the token from the published row, or prune) before a real provider is connected.",
+      "step": "Outbox retention wording is corrected in payment-gateway.md s.9 and in the task's decisions (pocv has no pruner; the token stays in the PUBLISHED payment-command row until real-outbox-pruning-remaining lands). Remaining: when that task lands, or the item above is implemented, update s.9 again to say what actually happens.",
       "done": false
     },
     {
@@ -50,10 +50,6 @@
     },
     {
       "step": "Migration test 000011 (migrate_test.go) checks that the audit function text mentions payment_method_token; the behavioural audit check lives in the repository characterisation test. Fine as is; optionally assert in migrate_test that an UPDATE of a saga row leaves no payment_method_token key in audit.logged_actions, so the migration is proven on its own.",
-      "done": false
-    },
-    {
-      "step": "Board hygiene: this PR ticked an item in task/real-payment-gateway-contract-followups.json (the s.4/s.2.1 rewording). The work was done here and verified, so the tick is accepted, but a worker should record such a tick in its own task's decisions rather than silently edit another task's checklist.",
       "done": false
     }
   ]

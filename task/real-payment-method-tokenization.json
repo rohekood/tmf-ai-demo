@@ -89,6 +89,18 @@
       "recorded_by": "task-worker",
       "decision": "The mock capture issues tokens shaped like a provider's (tok_mock_visa_4242_<8 hex> per capture, a fresh nonce each time) plus the fixed pm-declined for the declining test card.",
       "rationale": "Satisfies the same validation as a real token and makes a decline reproducible against the mock gateway; the nonce shows each capture is a new token. The page says 'Test mode' so it cannot be mistaken for a real capture."
+    },
+    {
+      "timestamp": "2026-12-28T00:22:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Correction of decision 1 (outbox retention): pocv has no outbox pruner yet, so the token stays in the PUBLISHED cmd.payment.transaction.authorize outbox row until real-outbox-pruning-remaining lands; it is not removed 'when the outbox is pruned'. payment-gateway.md s.9 now says so.",
+      "rationale": "Review found no pruner wired in pocv (pkg/outbox.Pruner is used by other services only) and published rows still held the token in the smoke. Decisions are append-only, so decision 1 is left as written and this entry supersedes its last sentence. Rejected: rewriting decision 1 (history)."
+    },
+    {
+      "timestamp": "2026-12-28T00:22:03Z",
+      "recorded_by": "task-worker",
+      "decision": "This PR addresses the item in task real-payment-gateway-contract-followups that asks to reword payment-gateway.md s.4 'SCA and 3-D Secure' and s.2.1 (the token is no longer a fixed placeholder; a capture flow exists). The owner of that follow-up task can tick it.",
+      "rationale": "A task never edits another task's checklist; the earlier tick in that file is reverted to origin/main in this PR. Rejected: leaving the tick (breaks the standing rule), opening a separate task (the work is already done and verified here)."
     }
   ],
   "git": {
