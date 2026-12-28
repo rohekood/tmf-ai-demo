@@ -67,5 +67,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "No blocking findings. BFF go test -race all packages 100%; UI vitest 100% (3180 stmts/2318 branches), eslint, lint:classes, build; gofmt, vet, golangci-lint (all 15 modules), helm lint, shellcheck, check-modules-standalone, tests/e2e pass; merge-tree with origin/main clean. Compiling mutations (ownership check removed or inverted, 409 mapping, relaying the reason, read token used for cancel) all fail tests. Compose smoke (own project, unique images, dev-auth): keyboard cancel 200 -> 'Order cancelled', focus on heading, survives reload; fulfilled order 409 with fixed text and focus on alert; foreign order 404 (not 409) on a fulfilled order proves the ownership check runs before the cancel; foreign, unknown and no-customer give the same 404 body; mixed-case email resolves the same customer; ~12 ms for foreign vs unknown. Upstream reason is logged, not relayed. Follow-ups tracked in real-bff-order-cancel-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-28T12:24:34Z",
+    "verdict": "merge",
+    "notes": "Re-ran BFF go test -race (100%, http and cmd/server uncached), UI vitest 100% (3180 stmts/2318 branches), tests/e2e, board validator (771 files, none edited besides the task's own move); merge-tree against origin/main (incl. #806) clean. Compiling mutation of the ownership check (case false && ...) fails TestMeOrderCancel_AnotherCustomersOrderIs404AndIsNeverCancelled. Read diff in full. Refund wording checked against account-payment ARCHITECTURE on main: a done payment is refunded in full on cancel, a gateway refusal is dead-lettered for an operator, so the sentence (no timing) holds; follow-up 1 covers tying it to tests. Cancel button on fulfilled orders gives a dialog warning then a clear 409, not blocking."
   }
 }
