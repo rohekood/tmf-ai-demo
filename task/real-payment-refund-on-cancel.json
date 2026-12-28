@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-28T11:05:05Z",
@@ -63,5 +63,11 @@
       "decision": "Edited two lines of services/order-management/docs/ARCHITECTURE.md (s.1.5 'does not refund or void the payment') and the evt.order.management.cancelled description in docs/interfaces/order-management.json, nothing in order-management code.",
       "rationale": "Both said the cancel leaves the payment alone, which is now false. Doc-only and line-local, so a conflict with the termination PR (#805) is unlikely and trivial to resolve."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-payment-refund-on-cancel",
+    "pr_number": 806,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/806",
+    "pushed_at": "2026-12-28T11:08:01Z"
+  }
 }
