@@ -6,9 +6,10 @@ which it owns, and on the report of an **external credit bureau** (section 2b), 
 order-to-cash scope (`docs/ANALYSIS.md` s.2.6, `docs/ANALYSIS_BROADBAND.md` s.1.1 and s.5.1; owner
 answer D to Q1 on `gap-025-order-to-cash-scope`). The BFF checkout calls it before it submits an order (section 5).
 
-It **owns the credit history** (section 2a) in its own Postgres database, `tmf_credit_check_db`, and
-only ever reads it when it scores: no outbox, no writes from the check itself. The one thing the service
-writes is a customer's `customer_since` date, learned from the customer events (section 2a). A decision is a function of the request
+It **owns the credit history** (section 2a) and the **credit exemptions** (section 2c) in its own Postgres database, `tmf_credit_check_db`, and
+only ever reads them when it scores: no outbox, no writes from the check itself. The service
+writes a customer's `customer_since` date, learned from the customer events (section 2a), and the
+exemptions an operator grants and revokes through the admin API (section 2c). A decision is a function of the request
 and the stored history, so a redelivered command is simply answered again and replicas need no
 coordination. The history is Credit Check's own (owner decision on
 `gap-025-credit-history-source`, 2026-12-24); the outside credit agency is a separate port, the
@@ -25,6 +26,8 @@ customer-management --evt.customer.created / evt.customer.updated--> customer.ev
 credit-check --upsert customer_since (earliest date wins)--> credit_history
 
 credit-check --Bureau.Lookup(customerId, currency), deadline CREDIT_BUREAU_TIMEOUT--> credit bureau (external)
+
+operator --POST/GET /credit-check-api/v1/exemptions (bearer token, scope credit-exemption:manage:any)--> credit-check --> credit_exemptions
 ```
 
 The exchange, the queues, their dead-letter exchanges/queues and the bindings (the two customer
@@ -122,6 +125,57 @@ are in that document. In short:
   `gap-025-credit-referral-review-sla`. Only the caller giving up is an error. Why a referral and not
   a refusal: an outage is not the customer's fault, and a refusal would bounce every order for its length.
 
+## 2c. Credit exemptions (`credit_exemptions`, migration `000003_credit_exemptions`)
+An **exemption** approves one customer without scoring. It is **data an operator manages through
+the admin API**, not configuration: each row has the customer id, a **currency** (an ISO 4217 code,
+or `ALL`), a **reason** (required, at most 500 characters), who granted it (`granted_by`, always the
+caller's token subject, never a field of the body), a **validity window** (`valid_from` inclusive,
+`valid_until` exclusive or none) and, once withdrawn, `revoked_at` / `revoked_by`. A revoked or
+expired exemption stays in the table as the record of who exempted whom and why; it is never
+honoured again. The table has the audit trigger of the platform (`audit.logged_actions`), and
+every write runs in a transaction that sets `app.current_user` to the operator's token subject
+(`docs/architecture/API_AUTH.md`: the audit user is the token's `sub`), so the audit row names the
+operator, never the database login. `customer_id` is personal data
+(`docs/architecture/PERSONAL_DATA.md`, section 3.4).
+
+**How the check uses it** (`usecase.AssessCredit`, `domain.Exemption.Covers`): after the request is
+validated and its currency is known to have limits, and unless the customer is on the stand-in
+list below, the use case reads the customer's non-revoked exemptions on every scored request (no
+cache: a grant or a revocation shows in the next decision). An exemption applies when it is the
+customer's, `valid_from <= now < valid_until`, and its currency is the request's currency
+(blank is EUR) or `ALL`. Then the customer is approved without scoring (score 0, reason
+`EXEMPT_CUSTOMER`) and neither the history nor the bureau is asked. Otherwise the customer is
+scored as usual. Rules the exemption never overrides:
+* **a currency without configured limits is still refused** (`unsupported_currency`), exempt or
+  not (owner decision): the currency is checked before the exemptions are read;
+* an invalid request is refused first;
+* an **exemption store that cannot be read is an error** (the caller fails closed), never "not
+  exempt" and never "exempt".
+
+**Admin API** (served on the probe port, `HTTP_PORT`; contract `docs/interfaces/credit-check.json`).
+Every route needs a bearer token (`pkg/apiauth`: 401 without a valid one, also for an unknown path)
+carrying the scope **`credit-exemption:manage:any`** (403 `insufficient_scope` otherwise; there is
+no customer-level scope, a customer never reads or changes an exemption):
+
+| Route | Does |
+|-------|------|
+| `GET /credit-check-api/v1/exemptions[?customerId=]` | lists, newest first (at most 500), revoked and expired ones included, each with its `status` (`active`, `scheduled`, `expired`, `revoked`) |
+| `POST /credit-check-api/v1/exemptions` | grants `{customerId, currency?, reason, validFrom?, validUntil?}` (currency defaults to `ALL`, `validFrom` to now, no end); 201 with `Location`; 400 for an invalid body (unknown fields refused, `validUntil` must be after `validFrom` and in the future) |
+| `POST /credit-check-api/v1/exemptions/{id}/revoke` | withdraws it; 200; revoking again changes nothing (the first revocation is kept); 404 for an unknown id |
+
+Authentication is configured with `AUTH_ISSUER_URL` and `AUTH_AUDIENCE`, **required**: the service
+does not start without them, so the admin API is never served unauthenticated (a plain-http
+issuer, the dev-auth one, is refused in Kubernetes and with `APP_ENV=production`). Operators
+reach it from inside the cluster only (`service.enabled` and a network-policy ingress peer in the
+chart; nothing in the platform calls it).
+
+**Stand-in list** (`CREDIT_EXEMPT_CUSTOMER_IDS`, chart `exemptCustomerIds`): kept only as a
+**test and staging stand-in**, the pattern of the bureau stand-in (section 2b). It approves the
+listed customers in every currency that has limits, without a window, reason or audit trail, so
+with `APP_ENV=production` (or `prod`) a non-empty list **stops the start** (no override flag: the
+admin API is the production way). Nothing seeds exemptions (`scripts/seed/seed-credit-history.sh`
+writes history only).
+
 ## 3. Answer
 ```json
 {"customerId": "c-1", "decision": "approved", "score": 610,
@@ -154,8 +208,9 @@ Score = 550 (base) + adjustments:
 * **Approved** at a score of 550 or more, **referred** from 400 to 549, **declined** below 400.
 * **Hard decline**: arrears of 500 or more are declined whatever the score
   (`ARREARS_LIMIT_EXCEEDED`).
-* **Exempt customers** (`CREDIT_EXEMPT_CUSTOMER_IDS`, the broadband analysis's `SKIP_CREDIT_CHECK`
-  list, for example VIP customers) are approved without scoring: score 0, reason `EXEMPT_CUSTOMER`.
+* **Exempt customers** (an active exemption of section 2c, or the stand-in list
+  `CREDIT_EXEMPT_CUSTOMER_IDS`; the broadband analysis's `SKIP_CREDIT_CHECK`, for example VIP
+  customers) are approved without scoring: score 0, reason `EXEMPT_CUSTOMER`.
 * A new customer with a clean record scores 550 and is approved; one default of a long-standing
   customer is referred; two defaults are declined.
 
@@ -177,7 +232,7 @@ and `arrearsLargeFrom` under `arrearsHardLimit`; an invalid value stops the serv
 Codes are matched case-insensitively. Boundaries are the same as EUR's in each currency (arrears
 at the limit weigh the large penalty / decline; an amount equal to the commitment limit is not
 high). An exempt customer is not scored, but a currency without thresholds is still refused: the
-market has no credit policy, whoever asks. Changing a limit changes decisions, so bump `RuleSet`
+market has no credit policy, whoever asks (an exemption for `ALL` currencies does not change that). Changing a limit changes decisions, so bump `RuleSet`
 when the EUR defaults change; configured limits are the operator's policy and are not part of it.
 
 ## 5. How the result reaches checkout (delivered by `gap-025-credit-check-checkout-precheck`)
@@ -204,14 +259,44 @@ Before the pre-check (and whether or not it is on) the checkout refuses a reques
 Fail closed because a missing answer must not let an unscored order reach the saga, and the
 customer can simply retry. The cost is that checkout needs Credit Check to be deployed and up.
 
-**Rollout switch: `CREDIT_PRECHECK_ENABLED` (BFF).** The pre-check is off by default in code and in
-the `bff` chart (`env.creditPrecheckEnabled: false`) because every main release auto-deploys the
-BFF image (Flux semver policy) while credit-check is not yet deployed in the cluster; fail closed
-would otherwise turn every live checkout into a 504. Off, the checkout is exactly as before: no
-cart, customer or credit RPC and `customerId` stays optional. On (`true` in `docker-compose.yml`,
-where credit-check runs) it behaves as described above. Enable it in the cluster only after the
-credit-check chart and its RabbitMQ topology are live (`raise-gitops-credit-check-deployment-items`).
-An unparsable value stops the BFF at startup.
+**Rollout switch: `CREDIT_PRECHECK_ENABLED` (BFF), on by default.** Owner decision 2026-12-28
+(`real-credit-exemption-and-precheck-config`, "On by default"; the recommendation to keep it off until
+ready was declined): the pre-check is on in code (unset means `true`), in the `bff` chart
+(`env.creditPrecheckEnabled: true`) and in `docker-compose.yml`. The `tmf-platform` umbrella pairs it with
+credit-check: it sets `bff.env.creditPrecheckEnabled: false` next to `credit-check.enabled: false`, so a default
+umbrella install never has a pre-check without a Credit Check (see the umbrella note below). On, an `approved` checkout goes on, a
+`referred` one is held for a person and a `declined` one is refused (`422`), so customers with a poor
+history are refused or held at checkout. `false` is an explicit per-environment override: the checkout is
+then as before the pre-check (no cart, customer or credit RPC, `customerId` optional). An unparsable
+value stops the BFF at startup.
+
+**Failure behaviour: fail closed.** When Credit Check is unreachable, times out (10 s) or answers an
+error or an unreadable reply, the BFF refuses the checkout (`504` / `502`) and publishes nothing; the
+customer can retry. There is no fail-open path.
+
+**Production prerequisites, because the default is on.** In an environment that keeps the default,
+checkout does not work (every checkout is a `504`) until all of these hold:
+1. the `credit-check` chart is enabled (it is `enabled: false` in the `tmf-platform` umbrella, where the
+   pre-check is paired off: set `credit-check.enabled=true` **and** `bff.env.creditPrecheckEnabled=true`
+   together) with its
+   database, the `CREDIT_CHECK_DB_URL` secret key, the `ex.domain.sales` exchange and the `q.credit.rpc`
+   bindings (tmf-gitops: `raise-gitops-credit-check-deployment-items`,
+   `raise-gitops-credit-check-history-database`);
+2. a **real bureau adapter** is configured (`CREDIT_BUREAU_PROVIDER`, section 2b), or the stand-in is
+   explicitly accepted with `CREDIT_BUREAU_ALLOW_STANDIN=true` (chart `env.bureauAllowStandin`): with
+   `APP_ENV=production` credit-check refuses to start on the stand-in without that flag, and no real
+   adapter exists yet, so today production needs the override, which scores only the platform's own
+   history (empty for a new customer);
+3. exemptions (section 2c) are loaded for customers that must never be blocked, and the referral review
+   is staffed.
+Until then an environment on the standalone `bff` chart must set `env.creditPrecheckEnabled=false`
+explicitly; the umbrella already does. Turning the pre-check off with credit-check on is a valid explicit
+opt-out. `scripts/check-helm-charts.sh` renders the umbrella with defaults and with credit-check on and
+fails when the BFF has the pre-check on while no credit-check workload is rendered. Because every main
+release auto-deploys the BFF image (Flux semver policy), upgrading a cluster that does not meet 1 and 2
+turns its checkout off: do not release this to a cluster before they hold, or pin the override first.
+Local compose is unaffected: it runs credit-check with the stand-in bureau and seeded history, so a
+clean customer completes checkout (`scripts/seed/seed-credit-history.sh` drives the other outcomes).
 
 The request: the monthly amount and currency are the cart's total (`query.cart.get`, an unpriced
 cart is 0 EUR; any other currency is sent as the cart has it); the customer id is the caller's.
@@ -242,21 +327,25 @@ is asynchronous, so the saga gets a `ORDER_HOLD` step and a `HELD` status, Order
 resumes or rejects it (`docs/design/04_order_capture_saga.md` s.7). Credit Check itself stores no review case: the order is the case.
 
 ## 6. Operations
-* Config: `DB_URL` (required, the credit-history store; chart secret key `CREDIT_CHECK_DB_URL`),
-  `RABBITMQ_URL`, `HTTP_PORT` (probe server, default 8080), `APP_ENV`, `CREDIT_BUREAU_PROVIDER`,
+* Config: `DB_URL` (required, the credit-history and exemption stores; chart secret key `CREDIT_CHECK_DB_URL`),
+  `RABBITMQ_URL`, `HTTP_PORT` (probe server and admin API, default 8080), `AUTH_ISSUER_URL` and
+  `AUTH_AUDIENCE` (required, the admin API's tokens; chart `env.authIssuerUrl`, `env.authAudience`), `APP_ENV`, `CREDIT_BUREAU_PROVIDER`,
   `CREDIT_BUREAU_ALLOW_STANDIN`, `CREDIT_BUREAU_TIMEOUT` and the stand-in's test settings (section 2b; chart
   `env.appEnv`, `env.bureauProvider`, `env.bureauAllowStandin`, `env.bureauTimeout`), `CREDIT_EXEMPT_CUSTOMER_IDS`
-  (comma-separated), `CREDIT_CURRENCY_LIMITS`, and the shared pool variables `DB_MAX_OPEN_CONNS`
+  (comma-separated stand-in, refused in production, section 2c), `CREDIT_CURRENCY_LIMITS`, and the shared pool variables `DB_MAX_OPEN_CONNS`
   and friends (`docs/architecture/POSTGRES_STANDARDS.md` s.4; chart `dbPool.*`). Migrations run at
   startup (`internal/infrastructure/postgres/migrations`, copied into the image).
+* Admin API: section 2c, `/credit-check-api/`, scope `credit-exemption:manage:any`. Grant and revoke are
+  logged (`credit exemption granted` / `revoked`: id, customer, grantor) next to the audit rows.
 * Probes: `/healthz` (liveness), `/readyz` and `/health` (the database, the broker connection and that both consumers still consume).
 * Logging: structured JSON (`log/slog`). Each decision is logged (`credit check assessed`: customer, cart and order ids,
   decision, score, reasons, rule set); the history rows themselves are audited in the database.
 * Chart: `releases/charts/credit-check`, disabled by default in the `tmf-platform` umbrella; the BFF
-  switch that makes checkout depend on it is `bff.env.creditPrecheckEnabled` (default false). Cluster
+  switch that makes checkout depend on it is `bff.env.creditPrecheckEnabled` (default true in the bff chart, false in the umbrella until credit-check is enabled with it, section 5). Cluster
   deployment items (the `ex.domain.sales` exchange and `q.credit.rpc` bindings, and now the
   database and the `CREDIT_CHECK_DB_URL` secret key) belong to tmf-gitops
   (`raise-gitops-credit-check-deployment-items`, `raise-gitops-credit-check-history-database`).
 * Known limits of this slice: rules are fixed in code (a rule-set change is a release),
   no real bureau adapter exists yet (the stand-in only), persisted decision history and Prometheus metrics are not built (the referral review lives in Order Management and the saga, not here), and the
-  history has no write API yet.
+  credit history has no write API yet (exemptions have one, section 2c). The admin API has no
+  expiry sweep: an expired exemption simply stops matching.

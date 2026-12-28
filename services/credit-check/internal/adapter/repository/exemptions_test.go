@@ -1,0 +1,221 @@
+package repository_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"tmf/services/credit-check/internal/adapter/repository"
+	"tmf/services/credit-check/internal/core/domain"
+)
+
+func grant(customer, currency string) domain.Exemption {
+	return domain.Exemption{CustomerID: customer, Currency: currency, Reason: "VIP", GrantedBy: "op-1", ValidFrom: time.Now().Add(-time.Hour)}
+}
+
+func TestExemptions_CreateReturnsTheStoredRow(t *testing.T) {
+	// Postgres keeps microseconds.
+	db := migrated(t, "ex_create")
+	store := repository.NewExemptionStore(db)
+	until := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Microsecond)
+	e := grant("c-1", "GBP")
+	e.ValidFrom = e.ValidFrom.UTC().Truncate(time.Microsecond)
+	e.ValidUntil = &until
+
+	got, err := store.Create(context.Background(), "op-1", e)
+
+	require.NoError(t, err)
+	assert.Regexp(t, `^[0-9a-f-]{36}$`, got.ID)
+	assert.Equal(t, "c-1", got.CustomerID)
+	assert.Equal(t, "GBP", got.Currency)
+	assert.Equal(t, "VIP", got.Reason)
+	assert.Equal(t, "op-1", got.GrantedBy)
+	assert.True(t, e.ValidFrom.Equal(got.ValidFrom))
+	require.NotNil(t, got.ValidUntil)
+	assert.True(t, until.Equal(*got.ValidUntil))
+	assert.Nil(t, got.RevokedAt)
+	assert.Empty(t, got.RevokedBy)
+	assert.False(t, got.CreatedAt.IsZero())
+}
+
+// Writes are audited as the acting operator, never as the database login.
+func TestExemptions_WritesAreAuditedAsTheOperator(t *testing.T) {
+	db := migrated(t, "ex_audit")
+	store := repository.NewExemptionStore(db)
+	got, err := store.Create(context.Background(), "op-7", grant("c-1", "ALL"))
+	require.NoError(t, err)
+	_, err = store.Revoke(context.Background(), "op-8", got.ID, time.Now())
+	require.NoError(t, err)
+
+	var users []string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'credit_exemptions' ORDER BY action_tstamp_clk, action`).Scan(&users).Error)
+	assert.Equal(t, []string{"op-7", "op-8"}, users)
+	var action string
+	require.NoError(t, db.Raw(`SELECT string_agg(action, '' ORDER BY action_tstamp_clk) FROM audit.logged_actions WHERE table_name = 'credit_exemptions'`).Scan(&action).Error)
+	assert.Equal(t, "IU", action)
+}
+
+// A write whose audit user cannot be set does not happen.
+func TestExemptions_NoWriteWithoutTheAuditUser(t *testing.T) {
+	db := migrated(t, "ex_nouser")
+	require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("fail_set_config", func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "set_config") {
+			_ = tx.AddError(errors.New("set_config refused"))
+		}
+	}))
+	_, err := repository.NewExemptionStore(db).Create(context.Background(), "op", grant("c-1", "ALL"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "set_config refused")
+	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM credit_exemptions`).Scan(&n).Error)
+	assert.Zero(t, n)
+}
+
+func TestExemptions_AWriteNeedsAnActingUser(t *testing.T) {
+	db := migrated(t, "ex_noactor")
+	store := repository.NewExemptionStore(db)
+	_, err := store.Create(context.Background(), "", grant("c-1", "ALL"))
+	require.Error(t, err)
+	_, err = store.Revoke(context.Background(), "", "00000000-0000-0000-0000-000000000000", time.Now())
+	require.Error(t, err)
+	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM credit_exemptions`).Scan(&n).Error)
+	assert.Zero(t, n)
+}
+
+func TestExemptions_ActiveForSkipsRevokedAndOtherCustomers(t *testing.T) {
+	db := migrated(t, "ex_active")
+	store := repository.NewExemptionStore(db)
+	ctx := context.Background()
+	keep, err := store.Create(ctx, "op", grant("c-1", "EUR"))
+	require.NoError(t, err)
+	gone, err := store.Create(ctx, "op", grant("c-1", "GBP"))
+	require.NoError(t, err)
+	_, err = store.Create(ctx, "op", grant("c-2", "EUR"))
+	require.NoError(t, err)
+	_, err = store.Revoke(ctx, "op", gone.ID, time.Now())
+	require.NoError(t, err)
+
+	got, err := store.ActiveFor(ctx, "c-1")
+
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, keep.ID, got[0].ID)
+	none, err := store.ActiveFor(ctx, "nobody")
+	require.NoError(t, err)
+	assert.Empty(t, none)
+}
+
+func TestExemptions_ListIsNewestFirstFilteredAndBounded(t *testing.T) {
+	db := migrated(t, "ex_list")
+	store := repository.NewExemptionStore(db)
+	ctx := context.Background()
+	var ids []string
+	for _, c := range []string{"c-1", "c-2", "c-1"} {
+		e, err := store.Create(ctx, "op", grant(c, "ALL"))
+		require.NoError(t, err)
+		ids = append(ids, e.ID)
+		time.Sleep(5 * time.Millisecond)
+	}
+	_, err := store.Revoke(ctx, "op", ids[0], time.Now())
+	require.NoError(t, err)
+
+	all, err := store.List(ctx, "", 10)
+	require.NoError(t, err)
+	require.Len(t, all, 3)
+	assert.Equal(t, []string{ids[2], ids[1], ids[0]}, []string{all[0].ID, all[1].ID, all[2].ID})
+	assert.NotNil(t, all[2].RevokedAt, "a revoked exemption is listed")
+	assert.Equal(t, "op", all[2].RevokedBy)
+
+	one, err := store.List(ctx, "c-1", 10)
+	require.NoError(t, err)
+	assert.Len(t, one, 2)
+	bounded, err := store.List(ctx, "", 1)
+	require.NoError(t, err)
+	assert.Len(t, bounded, 1)
+}
+
+func TestExemptions_RevokeKeepsTheFirstRevocation(t *testing.T) {
+	db := migrated(t, "ex_revoke")
+	store := repository.NewExemptionStore(db)
+	ctx := context.Background()
+	e, err := store.Create(ctx, "op", grant("c-1", "ALL"))
+	require.NoError(t, err)
+	first := time.Now().UTC().Truncate(time.Microsecond)
+
+	got, err := store.Revoke(ctx, "op-a", e.ID, first)
+	require.NoError(t, err)
+	require.NotNil(t, got.RevokedAt)
+	assert.True(t, first.Equal(*got.RevokedAt))
+	assert.Equal(t, "op-a", got.RevokedBy)
+
+	again, err := store.Revoke(ctx, "op-b", e.ID, first.Add(time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, "op-a", again.RevokedBy, "a second revoke changes nothing")
+	assert.True(t, first.Equal(*again.RevokedAt))
+	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE table_name = 'credit_exemptions' AND action = 'U'`).Scan(&n).Error)
+	assert.EqualValues(t, 1, n, "only the first revoke is audited")
+}
+
+func TestExemptions_RevokeOfAnUnknownOrMalformedIDIsNotFound(t *testing.T) {
+	store := repository.NewExemptionStore(migrated(t, "ex_notfound"))
+	for _, id := range []string{"00000000-0000-0000-0000-000000000000", "not-a-uuid", "", "00000000-0000-0000-0000-00000000000g"} {
+		_, err := store.Revoke(context.Background(), "op", id, time.Now())
+		require.ErrorIs(t, err, domain.ErrExemptionNotFound, id)
+	}
+}
+
+func TestExemptions_ReportDatabaseFailures(t *testing.T) {
+	store := repository.NewExemptionStore(openGorm(t, strings.TrimSpace(dbURL))) // no credit_exemptions table here
+	ctx := context.Background()
+	_, err := store.ActiveFor(ctx, "c-1")
+	require.Error(t, err)
+	_, err = store.List(ctx, "", 1)
+	require.Error(t, err)
+	_, err = store.Create(ctx, "op", grant("c-1", "ALL"))
+	require.Error(t, err)
+	_, err = store.Revoke(ctx, "op", "00000000-0000-0000-0000-000000000000", time.Now())
+	require.Error(t, err)
+}
+
+// A failure to read the row after a no-op update is the lookup's error, not a not-found.
+func TestExemptions_RevokeReportsAFailedLookup(t *testing.T) {
+	db := migrated(t, "ex_revoke_lookup")
+	store := repository.NewExemptionStore(db)
+	e, err := store.Create(context.Background(), "op", grant("c-1", "ALL"))
+	require.NoError(t, err)
+	_, err = store.Revoke(context.Background(), "op", e.ID, time.Now())
+	require.NoError(t, err)
+	// The update touches no row now (already revoked); the lookup that follows fails.
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail_lookup", func(tx *gorm.DB) {
+		_ = tx.AddError(errors.New("lookup failed"))
+	}))
+
+	_, err = store.Revoke(context.Background(), "op", e.ID, time.Now())
+
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, domain.ErrExemptionNotFound)
+	assert.Contains(t, err.Error(), "lookup failed")
+}
+
+func TestSchema_RejectsInvalidExemptions(t *testing.T) {
+	db := migrated(t, "ex_schema")
+	for name, stmt := range map[string]string{
+		"blank customer":     `INSERT INTO credit_exemptions (customer_id, reason, granted_by) VALUES (' ', 'r', 'op')`,
+		"bad currency":       `INSERT INTO credit_exemptions (customer_id, currency, reason, granted_by) VALUES ('c', 'eur', 'r', 'op')`,
+		"blank reason":       `INSERT INTO credit_exemptions (customer_id, reason, granted_by) VALUES ('c', ' ', 'op')`,
+		"no grantor":         `INSERT INTO credit_exemptions (customer_id, reason, granted_by) VALUES ('c', 'r', '')`,
+		"window reversed":    `INSERT INTO credit_exemptions (customer_id, reason, granted_by, valid_from, valid_until) VALUES ('c', 'r', 'op', now(), now() - interval '1 day')`,
+		"revoked without by": `INSERT INTO credit_exemptions (customer_id, reason, granted_by, revoked_at) VALUES ('c', 'r', 'op', now())`,
+	} {
+		assert.Error(t, db.Exec(stmt).Error, name)
+	}
+	require.NoError(t, db.Exec(`INSERT INTO credit_exemptions (customer_id, reason, granted_by) VALUES ('c', 'r', 'op')`).Error)
+}

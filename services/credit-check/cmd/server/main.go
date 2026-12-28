@@ -4,12 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
@@ -81,8 +82,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
-	// 1. Config. DB_URL is Credit Check's own credit-history store (required). CREDIT_EXEMPT_CUSTOMER_IDS is a comma-separated list of customers approved
-	// without scoring. CREDIT_CURRENCY_LIMITS is a JSON object of amount thresholds per currency
+	// 1. Config. DB_URL is Credit Check's own database (required): the credit history and the
+	// credit exemptions, which an operator manages through the admin API (AUTH_ISSUER_URL and
+	// AUTH_AUDIENCE, required: the service does not start with an unauthenticated admin API).
+	// CREDIT_EXEMPT_CUSTOMER_IDS is a stand-in list of customers approved without scoring, for
+	// tests and staging only (refused in production: standInExemptions). CREDIT_CURRENCY_LIMITS is a JSON object of amount thresholds per currency
 	// (domain.ParseCurrencyLimits); EUR has defaults, any currency not listed is refused.
 	rabbitURL := getEnv("RABBITMQ_URL")
 	if rabbitURL == "" {
@@ -102,11 +106,19 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return fmt.Errorf("invalid CREDIT_CURRENCY_LIMITS: %w", err)
 	}
-	policy := domain.NewPolicy(strings.Split(getEnv("CREDIT_EXEMPT_CUSTOMER_IDS"), ","), limits)
+	standInExempt, err := standInExemptions(getEnv)
+	if err != nil {
+		return err
+	}
+	policy := domain.NewPolicy(standInExempt, limits)
 	// The credit bureau adapter is chosen with the rest of the config (CREDIT_BUREAU_PROVIDER, the
 	// stand-in refused in production: bureau.go), so a bad choice stops the start before the
 	// database or the broker is opened.
 	bureauCfg, err := readBureauConfig(getEnv)
+	if err != nil {
+		return err
+	}
+	authn, err := apiauth.FromEnv(getEnv)
 	if err != nil {
 		return err
 	}
@@ -139,7 +151,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 4. Layers
 	history := repository.NewHistoryStore(db)
-	h := handler.NewCreditHandler(usecase.NewAssessCredit(policy, history, bureauCfg.newBureau(history), bureauCfg.timeout, logger, time.Now), pub, logger)
+	exemptions := repository.NewExemptionStore(db)
+	h := handler.NewCreditHandler(usecase.NewAssessCredit(policy, history, exemptions, bureauCfg.newBureau(history), bureauCfg.timeout, logger, time.Now), pub, logger)
+	admin := handler.NewExemptionHandler(usecase.NewManageExemptions(exemptions, logger, time.Now), authn, logger)
 
 	events := handler.NewCustomerEventHandler(usecase.NewRecordCustomerSince(repository.NewCustomerSinceStore(db)), logger)
 
@@ -179,9 +193,14 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = sup.Close() }()
 
-	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
-	// database, the supervisor's current broker connection and whether the consumers still consume.
-	probes, err := listenProbes(":"+port, health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
+	// One HTTP server: the admin API of the credit exemptions (bearer token with the admin scope)
+	// under /credit-check-api/, the probes everywhere else: /healthz is liveness (no dependencies),
+	// /readyz and /health report the database, the supervisor's current broker connection and
+	// whether the consumers still consume.
+	root := http.NewServeMux()
+	root.Handle("/credit-check-api/", admin.Handler())
+	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
+	probes, err := listenProbes(":"+port, root)
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}

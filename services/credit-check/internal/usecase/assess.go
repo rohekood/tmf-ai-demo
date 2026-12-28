@@ -21,6 +21,7 @@ const DefaultBureauTimeout = 3 * time.Second
 type AssessCredit struct {
 	policy        domain.Policy
 	history       ports.HistoryStore
+	exemptions    ports.ExemptionStore
 	bureau        ports.Bureau
 	bureauTimeout time.Duration
 	logger        *slog.Logger
@@ -29,19 +30,24 @@ type AssessCredit struct {
 
 // NewAssessCredit wires the use case. now is the clock the tenure is measured against;
 // bureauTimeout bounds each call to the bureau (zero or negative: DefaultBureauTimeout).
-func NewAssessCredit(policy domain.Policy, history ports.HistoryStore, bureau ports.Bureau, bureauTimeout time.Duration,
-	logger *slog.Logger, now func() time.Time) *AssessCredit {
+func NewAssessCredit(policy domain.Policy, history ports.HistoryStore, exemptions ports.ExemptionStore, bureau ports.Bureau,
+	bureauTimeout time.Duration, logger *slog.Logger, now func() time.Time) *AssessCredit {
 	if bureauTimeout <= 0 {
 		bureauTimeout = DefaultBureauTimeout
 	}
-	return &AssessCredit{policy: policy, history: history, bureau: bureau, bureauTimeout: bureauTimeout, logger: logger, now: now}
+	return &AssessCredit{policy: policy, history: history, exemptions: exemptions, bureau: bureau, bureauTimeout: bureauTimeout, logger: logger, now: now}
 }
 
 // Assess implements ports.AssessUseCase. The customer's facts come from Credit Check's own history
 // store and from the credit bureau, never from the caller; a customer with no record is scored on
 // a clean one, and where both know a default or an arrears the worse figure counts (a debt known
 // to either source is a debt). Nothing is looked up for a request that is refused (invalid, a
-// currency without limits) or for an exempt customer, who is approved without scoring.
+// currency without limits) or for an exempt customer, who is approved without scoring: one on the
+// stand-in list, or one with an active exemption (not revoked, inside its validity window, for
+// this currency or all) in the exemption store, which is read only after the request and its
+// currency were accepted, so an exemption never waves through an unsupported currency. An
+// exemption store that cannot be read is an error, never "not exempt" and never "exempt": the
+// caller fails closed.
 //
 // A history store that cannot be read is an error, never a clean record: the caller fails closed.
 // A bureau that gives no usable answer (outage, timeout, an invalid report) is not an error and
@@ -59,6 +65,14 @@ func (u *AssessCredit) Assess(ctx context.Context, req domain.Request) (domain.A
 		return domain.Assessment{}, err
 	}
 	var bureauErr error
+	if scored {
+		exemptions, err := u.exemptions.ActiveFor(ctx, req.CustomerID)
+		if err != nil {
+			return domain.Assessment{}, fmt.Errorf("read credit exemptions: %w", err)
+		}
+		app.Exempt = domain.AnyCovers(exemptions, req.CustomerID, req.Currency, u.now())
+		scored = !app.Exempt
+	}
 	if scored {
 		h, err := u.history.Find(ctx, req.CustomerID)
 		if err != nil {

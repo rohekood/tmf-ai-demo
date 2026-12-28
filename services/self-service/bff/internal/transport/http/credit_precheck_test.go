@@ -390,7 +390,7 @@ func TestCheckoutCreditPrecheck_RefusalWithoutReasons(t *testing.T) {
 	}
 }
 
-// With the pre-check off (the default; CREDIT_PRECHECK_ENABLED unset) the checkout makes no
+// With the pre-check off (CREDIT_PRECHECK_ENABLED=false; the handler's zero value, main.go sets it from config) the checkout makes no
 // customer or credit RPC; it still reads the cart to be sure the order has an owner.
 func TestCheckoutCreditPrecheck_OffReadsOnlyTheCart(t *testing.T) {
 	var rpcs []string
@@ -407,7 +407,7 @@ func TestCheckoutCreditPrecheck_OffReadsOnlyTheCart(t *testing.T) {
 			return nil
 		},
 	}
-	w := newStub().post(NewOrderHandler(c), checkoutBody) // the default: off
+	w := newStub().post(NewOrderHandler(c), checkoutBody) // not enabled: off
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("status = %d (%s), want 202", w.Code, w.Body.String())
 	}
