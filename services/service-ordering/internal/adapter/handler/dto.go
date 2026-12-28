@@ -44,6 +44,14 @@ type orderItemDTO struct {
 	OfferingID            string            `json:"offeringId,omitempty"`
 	Service               serviceDTO        `json:"service"`
 	OrderItemRelationship []relationshipDTO `json:"orderItemRelationship,omitempty"`
+	// Terminates is an extension on a delete item: the item of the service order of a product
+	// order (orderId) that it takes down.
+	Terminates *targetDTO `json:"terminates,omitempty"`
+}
+
+type targetDTO struct {
+	OrderID string `json:"orderId"`
+	ItemID  string `json:"itemId"`
 }
 
 // serviceOrderDTO is a TMF641 ServiceOrder, in the request (externalId, the extensions orderId,
@@ -74,6 +82,9 @@ func (d serviceOrderDTO) toRequest() domain.OrderRequest {
 			ID: it.ID, Action: it.Action, ProductOrderItemID: it.ProductOrderItemID, OfferingID: it.OfferingID,
 			SpecificationID: it.Service.ServiceSpecification.ID, SpecificationType: it.Service.ServiceSpecification.ReferredType,
 		}
+		if it.Terminates != nil {
+			ir.Terminates = &domain.Target{OrderID: it.Terminates.OrderID, ItemID: it.Terminates.ItemID}
+		}
 		for _, c := range it.Service.ServiceCharacteristic {
 			ir.Characteristics = append(ir.Characteristics, domain.Characteristic(c))
 		}
@@ -97,6 +108,9 @@ func fromOrder(o domain.Order) serviceOrderDTO {
 		item := orderItemDTO{
 			ID: it.ID, Action: it.Action, State: it.State, ProductOrderItemID: it.ProductOrderItemID, OfferingID: it.OfferingID,
 			Service: serviceDTO{ServiceSpecification: specRefDTO{ID: it.SpecificationID, ReferredType: it.SpecificationType}},
+		}
+		if it.Terminates != nil {
+			item.Terminates = &targetDTO{OrderID: it.Terminates.OrderID, ItemID: it.Terminates.ItemID}
 		}
 		for _, c := range it.Characteristics {
 			item.Service.ServiceCharacteristic = append(item.Service.ServiceCharacteristic, characteristicDTO(c))

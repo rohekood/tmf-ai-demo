@@ -49,3 +49,31 @@ func (h *Events) HandleCreate(ctx context.Context, payload []byte) error {
 	}
 	return err
 }
+
+// deactivationBody is cmd.service.deactivation.create (docs/interfaces/service-activation.json).
+type deactivationBody struct {
+	ExternalID           string `json:"externalId"`
+	ServiceOrderID       string `json:"serviceOrderId"`
+	ItemID               string `json:"itemId"`
+	SagaID               string `json:"sagaId"`
+	ActivationExternalID string `json:"activationExternalId"`
+	ServiceSpecification struct {
+		ID string `json:"id"`
+	} `json:"serviceSpecification"`
+}
+
+// HandleDeactivate handles cmd.service.deactivation.create, classifying failures like HandleCreate.
+func (h *Events) HandleDeactivate(ctx context.Context, payload []byte) error {
+	var b deactivationBody
+	if err := json.Unmarshal(payload, &b); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	_, err := h.uc.Deactivate(ctx, domain.DeactivationRequest{
+		ExternalID: b.ExternalID, ServiceOrderID: b.ServiceOrderID, ItemID: b.ItemID, SagaID: b.SagaID,
+		ActivationExternalID: b.ActivationExternalID, SpecificationID: b.ServiceSpecification.ID,
+	})
+	if errors.Is(err, domain.ErrInvalid) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}

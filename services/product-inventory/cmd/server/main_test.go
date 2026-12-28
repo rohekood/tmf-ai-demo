@@ -414,6 +414,20 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.product.inventory")
 	})
 
+	t.Run("subscribe the termination", func(t *testing.T) {
+		calls, failOn := 0, 2
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.product.inventory to evt.order.management.termination.requested")
+	})
+
 	t.Run("subscribe", func(t *testing.T) {
 		calls, failOn := 0, 1
 		orig := newConsumerFunc
@@ -637,4 +651,73 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not stop after the context was cancelled")
 	}
+}
+
+// TestRun_EndsAProductOnTheTerminationEvent drives the real wiring: the products of a completed
+// order exist, evt.order.management.termination.requested is published to ex.domain.order, and the
+// product named by its delete item becomes terminated with its termination date, while the other
+// one stays created. A redelivery changes nothing.
+func TestRun_EndsAProductOnTheTerminationEvent(t *testing.T) {
+	dbURL := newDatabase(t, "product_terminate")
+	orderID, customer := uuid.NewString(), "cust-"+uuid.NewString()
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	list := func() map[string]map[string]any {
+		resp, err := restGet("http://127.0.0.1:"+port+"/tmf-api/productInventory/v4/product?relatedParty.id="+customer, operatorToken())
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var out []map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		byItem := map[string]map[string]any{}
+		for _, p := range out {
+			byItem[p["productOrderItem"].([]any)[0].(map[string]any)["orderItemId"].(string)] = p
+		}
+		return byItem
+	}
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(context.Background(), "ex.domain.order", prabbit.EvtOrderManagementCompleted, map[string]any{
+			"sagaId": uuid.NewString(), "orderId": orderID, "customerId": customer,
+			"items": []map[string]any{{"id": "i1", "offeringId": "off-1"}, {"id": "i2", "offeringId": "off-2"}},
+		})
+		return len(list()) == 2
+	}, 30*time.Second, 500*time.Millisecond)
+
+	productID := list()["i1"]["id"].(string)
+	publish := func() {
+		_ = pub.Publish(context.Background(), "ex.domain.order", prabbit.EvtOrderManagementTerminationRequested, map[string]any{
+			"sagaId": uuid.NewString(), "orderId": uuid.NewString(), "customerId": customer, "terminationDate": "2026-12-28T10:00:00Z",
+			"items": []map[string]any{{"id": "1", "action": "delete", "product": map[string]string{"id": productID}}},
+		})
+	}
+	require.Eventually(t, func() bool {
+		publish()
+		return list()["i1"]["status"] == "terminated"
+	}, 30*time.Second, 500*time.Millisecond, "the product was not terminated")
+
+	publish()
+	time.Sleep(time.Second)
+	ended, kept := list()["i1"], list()["i2"]
+	assert.Equal(t, "2026-12-28T10:00:00Z", ended["terminationDate"])
+	assert.Equal(t, "created", kept["status"], "only the named product ends")
+	assert.NotContains(t, kept, "terminationDate")
 }

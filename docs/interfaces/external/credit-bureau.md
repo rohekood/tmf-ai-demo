@@ -151,7 +151,7 @@ carry the reasons through, so no caller needed a change except the customer-faci
 |---|---|
 | BFF checkout pre-check (`creditPrecheck`, `services/self-service/bff/internal/transport/http/credit_precheck.go:88`) | 202, `cmd.order.checkout.submit` carries `creditReferral {reasons}` and the saga starts with the order held. It waits at most `creditRPCTimeout` (`services/self-service/bff/internal/transport/http/credit_precheck.go:33`, 10 s) for the answer, so the bureau deadline must stay well under it |
 | POCV quote handover (`creditGate`, `services/pocv/internal/usecase/saga_lifecycle.go:187`) | the saga starts held, as for any referral |
-| Order Management, the held order's note (`"Held for credit review"`, `services/order-management/internal/adapter/handler/rest_handler.go:248`) | the note reads "Held for credit review: BUREAU_UNAVAILABLE" |
+| Order Management, the held order's note (`"Held for credit review"`, `services/order-management/internal/adapter/handler/rest_handler.go:306`) | the note reads "Held for credit review: BUREAU_UNAVAILABLE" |
 | Self-service UI (`REASON_COPY`, `services/self-service/ui/src/features/ordering/creditRefusal.ts:16`) | the order status page says "we could not reach the credit agency to complete the check" |
 
 ## 5. Timeouts and retries

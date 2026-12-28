@@ -1,0 +1,167 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"tmf/services/service-ordering/internal/core/domain"
+)
+
+// ReasonProductTerminated is the reason sent with the release of the resources of a terminated service.
+const ReasonProductTerminated = "the product was terminated"
+
+// termTarget is what a delete item takes down: the item of the service order that sold the service,
+// and what that order holds for it.
+type termTarget struct {
+	item domain.OrderItem
+	// act is the item's activation, set only when it was completed (the configuration is on the network).
+	act *domain.Activation
+	// request is the item's resource order, set only when it is completed (the resources are held).
+	request *domain.ResourceRequest
+}
+
+// resolveTargets finds, for every delete item of the order, what it terminates. failure is not
+// empty when the order cannot be carried out, and says why: the service order of the product, or its
+// item, does not exist, it is not at the end of its fulfilment, or it is of another specification
+// than the delete item names. An item whose service order failed or was cancelled has nothing to
+// take down (its resources were released and its activations cancelled when it ended) and is skipped.
+func (s *Service) resolveTargets(ctx context.Context, order domain.Order) (targets []termTarget, failure string, err error) {
+	for _, it := range order.Items {
+		t := it.Terminates
+		original, err := s.repo.FindOrder(ctx, domain.OrderRef{ExternalID: t.OrderID}, false)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, fmt.Sprintf("the service order of product order %s does not exist", t.OrderID), nil
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		switch original.State {
+		case domain.StateFailed, domain.StateCancelled:
+			continue
+		case domain.StateCompleted:
+		default:
+			return nil, fmt.Sprintf("the service order of product order %s is %s, not at the end of its fulfilment", t.OrderID, original.State), nil
+		}
+		target, ok := termTarget{}, false
+		for _, oi := range original.Items {
+			if oi.ID == t.ItemID {
+				target, ok = termTarget{item: oi}, true
+			}
+		}
+		if !ok || target.item.SpecificationID != it.SpecificationID {
+			return nil, fmt.Sprintf("the service order of product order %s has no item %s of specification %s", t.OrderID, t.ItemID, it.SpecificationID), nil
+		}
+		reqs, err := s.repo.ListRequests(ctx, original.ID)
+		if err != nil {
+			return nil, "", err
+		}
+		for i := range reqs {
+			if reqs[i].ItemID == t.ItemID && reqs[i].State == domain.RequestCompleted {
+				target.request = &reqs[i]
+			}
+		}
+		acts, err := s.repo.ListActivations(ctx, original.ID)
+		if err != nil {
+			return nil, "", err
+		}
+		for i := range acts {
+			if acts[i].ItemID == t.ItemID && acts[i].State == domain.ActivationCompleted {
+				target.act = &acts[i]
+			}
+		}
+		targets = append(targets, termTarget{item: it, act: target.act, request: target.request})
+	}
+	return targets, "", nil
+}
+
+// startTermination runs in the transaction that stored a new order of delete items. Each delete
+// item names the service item it takes down: one that was activated is deactivated (a
+// cmd.service.deactivation.create to Service Activation, stored beside the activations and keyed
+// <service order id>:<item id>), and once every deactivation is completed the resources the
+// services held are released (releaseTargets) and the order completes (ApplyActivationResult). An
+// order with nothing to deactivate releases at once and completes. An order that cannot be carried
+// out fails with the reason: it is recorded as fallout, and nothing was undone.
+func (s *Service) startTermination(ctx context.Context, order domain.Order) (domain.Order, error) {
+	targets, failure, err := s.resolveTargets(ctx, order)
+	if err != nil {
+		return domain.Order{}, err
+	}
+	if failure != "" {
+		// A new order is acknowledged, which allows failed: the move cannot be refused.
+		_, _ = order.Transition(domain.StateFailed, failure, s.now())
+		if err := s.repo.SaveTransition(ctx, order); err != nil {
+			return domain.Order{}, err
+		}
+		slog.WarnContext(ctx, "termination service order failed at creation", "serviceOrderId", order.ID, "externalId", order.ExternalID, "reason", failure)
+		return order, s.pub.PublishStateChanged(ctx, order, domain.StateAcknowledged)
+	}
+	var acts []domain.Activation
+	for _, t := range targets {
+		if t.act != nil {
+			acts = append(acts, domain.PlanDeactivation(order, t.item, *t.act, s.now()))
+		}
+	}
+	_, _ = order.Transition(domain.StateInProgress, "", s.now())
+	if err := s.repo.SaveTransition(ctx, order); err != nil {
+		return domain.Order{}, err
+	}
+	if err := s.pub.PublishStateChanged(ctx, order, domain.StateAcknowledged); err != nil {
+		return domain.Order{}, err
+	}
+	if len(acts) > 0 {
+		if err := s.repo.CreateActivations(ctx, acts); err != nil {
+			return domain.Order{}, err
+		}
+		for _, a := range acts {
+			if err := s.pub.PublishDeactivationCreate(ctx, a); err != nil {
+				return domain.Order{}, err
+			}
+		}
+		slog.InfoContext(ctx, "termination started, deactivation requested", "serviceOrderId", order.ID, "externalId", order.ExternalID, "deactivations", len(acts))
+		return order, nil
+	}
+	if err := s.completeTermination(ctx, &order); err != nil {
+		return domain.Order{}, err
+	}
+	return order, nil
+}
+
+// completeTermination releases the resources of the terminated services and completes the order.
+func (s *Service) completeTermination(ctx context.Context, order *domain.Order) error {
+	if err := s.releaseTargets(ctx, *order); err != nil {
+		return err
+	}
+	_, _ = order.Transition(domain.StateCompleted, "", s.now())
+	if err := s.repo.SaveTransition(ctx, *order); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "termination service order completed", "serviceOrderId", order.ID, "externalId", order.ExternalID)
+	return s.pub.PublishStateChanged(ctx, *order, domain.StateInProgress)
+}
+
+// releaseTargets asks Resource Allocation to take back what the terminated services hold: the
+// resource order of each targeted item that is completed becomes released and gets a
+// cmd.resource.order.cancel. Runs in the transaction of the last deactivation's result, under the
+// order's row lock; the original order is final, so nothing else changes its requests.
+func (s *Service) releaseTargets(ctx context.Context, order domain.Order) error {
+	targets, _, err := s.resolveTargets(ctx, order)
+	if err != nil {
+		return err
+	}
+	for _, t := range targets {
+		if t.request == nil {
+			continue
+		}
+		r := *t.request
+		r.State, r.UpdatedAt = domain.RequestReleased, s.now()
+		if err := s.repo.SaveRequest(ctx, r); err != nil {
+			return err
+		}
+		if err := s.pub.PublishResourceCancel(ctx, r, ReasonProductTerminated); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -29,20 +29,26 @@ const id1 = "11111111-1111-4111-8111-111111111111"
 
 // fakeUC records the command and answers from fields.
 type fakeUC struct {
-	got        domain.ActivationRequest
-	activateEr error
-	get        domain.Activation
-	getErr     error
-	list       []domain.Activation
-	listErr    error
-	filter     domain.Filter
-	offset     int
-	limit      int
+	got             domain.ActivationRequest
+	gotDeactivation domain.DeactivationRequest
+	activateEr      error
+	get             domain.Activation
+	getErr          error
+	list            []domain.Activation
+	listErr         error
+	filter          domain.Filter
+	offset          int
+	limit           int
 }
 
 func (f *fakeUC) Activate(_ context.Context, r domain.ActivationRequest) (domain.Activation, error) {
 	f.got = r
 	return domain.Activation{}, f.activateEr
+}
+
+func (f *fakeUC) Deactivate(_ context.Context, r domain.DeactivationRequest) (domain.Deactivation, error) {
+	f.gotDeactivation = r
+	return domain.Deactivation{}, f.activateEr
 }
 
 func (f *fakeUC) GetActivation(context.Context, string) (domain.Activation, error) {
@@ -266,4 +272,24 @@ func TestContractDocumentsTheCommandEventsAndRoutes(t *testing.T) {
 	} {
 		assert.Contains(t, iface["rest"].Payload, r, "%s is documented", r)
 	}
+}
+
+func TestHandleDeactivate_PassesTheCommandToTheUseCase(t *testing.T) {
+	uc := &fakeUC{}
+	body := `{"externalId":"t:1.2","serviceOrderId":"t","itemId":"1.2","sagaId":"s","activationExternalId":"so:1.2","serviceSpecification":{"id":"RFS_GPON"}}`
+
+	require.NoError(t, handler.NewEvents(uc).HandleDeactivate(context.Background(), []byte(body)))
+
+	assert.Equal(t, domain.DeactivationRequest{
+		ExternalID: "t:1.2", ServiceOrderID: "t", ItemID: "1.2", SagaID: "s", ActivationExternalID: "so:1.2", SpecificationID: "RFS_GPON",
+	}, uc.gotDeactivation)
+}
+
+func TestHandleDeactivate_Failures(t *testing.T) {
+	ctx := context.Background()
+	assert.True(t, rabbitmq.IsPermanent(handler.NewEvents(&fakeUC{}).HandleDeactivate(ctx, []byte("{"))), "not JSON is dead-lettered")
+	assert.True(t, rabbitmq.IsPermanent(handler.NewEvents(&fakeUC{activateEr: domain.ErrInvalid}).HandleDeactivate(ctx, []byte("{}"))))
+	err := handler.NewEvents(&fakeUC{activateEr: errBoom}).HandleDeactivate(ctx, []byte("{}"))
+	assert.ErrorIs(t, err, errBoom)
+	assert.False(t, rabbitmq.IsPermanent(err), "any other failure is retried")
 }

@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	amqp "github.com/rabbitmq/amqp091-go"
 	gormPostgres "gorm.io/driver/postgres"
 
 	"tmf/pkg/dbpool/gormpool"
@@ -38,8 +39,14 @@ const (
 	// eventsExchange is the topic exchange the events are published to (declared in
 	// scripts/rabbitmq/definitions.json, with the queue the bill event is bound to).
 	eventsExchange = "ex.domain.billing"
-	// publisherConnectionName is the name the relay's connection shows in the broker's management UI.
+	// publisherConnectionName is the name the relay's connection shows in the broker's management UI,
+	// connectionName the one of the consumer's.
 	publisherConnectionName = "tmf-billing-invoicing-publisher"
+	connectionName          = "tmf-billing-invoicing"
+	// orderExchange is where Order Management publishes evt.order.management.termination.requested,
+	// and terminationQueue the queue this service consumes it from (scripts/rabbitmq/definitions.json).
+	orderExchange    = "ex.domain.order"
+	terminationQueue = "q.billing.invoicing"
 	// defaultOutboxRetention is how long a published outbox row is kept, unless
 	// BILLING_INVOICING_OUTBOX_RETENTION says otherwise.
 	defaultOutboxRetention = 7 * 24 * time.Hour
@@ -55,6 +62,10 @@ var (
 	newPublisher = func(url string) (rabbitmq.Publisher, error) {
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
+	dialRabbit = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
+	// rabbitRetryDelay is the pause between attempts to re-establish the consumer's connection.
+	rabbitRetryDelay = 2 * time.Second
+	newConsumerFunc  = rabbitmq.NewConsumerWithConnection
 )
 
 // runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test can
@@ -82,8 +93,9 @@ func main() {
 // exiting so every startup failure path is testable. Configuration comes from the environment:
 // DB_URL, RATING_URL (the base URL of the Rating service) and RABBITMQ_URL (all required),
 // HTTP_PORT (default 8080), BILLING_INVOICING_OUTBOX_RETENTION (how long published outbox rows are
-// kept, default 168h) and the DB_* pool settings of pkg/dbpool. The broker is only written to, by
-// the outbox relay: a bill run never waits for it.
+// kept, default 168h) and the DB_* pool settings of pkg/dbpool. A bill run never waits for the
+// broker: the relay publishes its events afterwards, and the consumer of the termination event
+// only records which products ended.
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -138,12 +150,39 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout),
 		publisher.NewOutboxPublisher())
 
-	// One HTTP server: the API under /tmf-api/, the probes everywhere else.
+	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
+	// first connection and rebuilds it on every reconnect.
+	events := handler.NewEvents(uc)
+	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
+		c, err := newConsumerFunc(conn, orderExchange, terminationQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			return nil, fmt.Errorf("failed to create consumer %s: %w", terminationQueue, err)
+		}
+		if err := c.Subscribe(rabbitmq.EvtOrderManagementTerminationRequested, events.HandleTerminationRequested); err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", terminationQueue, rabbitmq.EvtOrderManagementTerminationRequested, err)
+		}
+		return func() { _ = c.Close() }, nil
+	}
+	conn, err := dialRabbit(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
+	}
+	sup, err := rabbitmq.Supervise(conn, func() (*amqp.Connection, error) { return dialRabbit(rabbitURL) }, setup,
+		rabbitmq.WithSuperviseRetryDelay(rabbitRetryDelay))
+	if err != nil {
+		_ = conn.Close()
+		return err
+	}
+	defer func() { _ = sup.Close() }()
+
+	// One HTTP server: the API under /tmf-api/, the probes everywhere else (/healthz is liveness,
+	// /readyz and /health report the database, the broker connection and the consumer).
 	root := http.NewServeMux()
 	api := http.NewServeMux()
 	handler.NewREST(uc).Register(api)
 	root.Handle("/tmf-api/", api)
-	root.Handle("/", handler.Probes(sqlDB.PingContext))
+	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	srv, err := listen(":"+port, handler.Middleware(root, logger))
 	if err != nil {
 		return fmt.Errorf("failed to start http server: %w", err)

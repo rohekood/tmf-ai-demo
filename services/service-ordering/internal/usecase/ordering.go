@@ -74,6 +74,10 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 		if !s.allocate {
 			return nil
 		}
+		if order.IsTermination() {
+			order, err = s.startTermination(ctx, order)
+			return err
+		}
 		order, err = s.startFulfilment(ctx, order)
 		return err
 	})

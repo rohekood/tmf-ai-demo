@@ -69,6 +69,21 @@ type fakeRepo struct {
 	requestedIDs  []string
 	requestedAt   []time.Time
 	requestEvents []domain.OutboxEvent
+
+	terminateErr    error
+	terminated      []domain.ProductOrder
+	terminatedItems [][]domain.OwnedProduct
+	terminateEvents []domain.OutboxEvent
+}
+
+func (f *fakeRepo) CreateTermination(_ context.Context, o domain.ProductOrder, products []domain.OwnedProduct, created func(domain.ProductOrder) domain.OutboxEvent) error {
+	if f.terminateErr != nil {
+		return f.terminateErr
+	}
+	f.terminated = append(f.terminated, o)
+	f.terminatedItems = append(f.terminatedItems, products)
+	f.terminateEvents = append(f.terminateEvents, created(o))
+	return nil
 }
 
 func (f *fakeRepo) RequestCancel(_ context.Context, id string, at time.Time, answer func(domain.ProductOrder, string) domain.OutboxEvent) (string, error) {

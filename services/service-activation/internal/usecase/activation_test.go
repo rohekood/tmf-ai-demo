@@ -23,9 +23,59 @@ type fakeRepo struct {
 	createErr, lockErr, saveErr, getErr, listErr error
 	// beforeLock runs at the start of LockActivation: a test makes another replica finish first.
 	beforeLock func(id string)
+
+	deactivations                                       map[string]domain.Deactivation
+	findActErr, createDeacErr, lockDeacErr, saveDeacErr error
+	// beforeLockDeac runs at the start of LockDeactivation.
+	beforeLockDeac func(id string)
 }
 
-func newRepo() *fakeRepo { return &fakeRepo{byID: map[string]domain.Activation{}} }
+func (r *fakeRepo) FindActivationByExternalID(_ context.Context, externalID string) (domain.Activation, error) {
+	if r.findActErr != nil {
+		return domain.Activation{}, r.findActErr
+	}
+	for _, a := range r.byID {
+		if a.ExternalID == externalID {
+			return a, nil
+		}
+	}
+	return domain.Activation{}, domain.ErrNotFound
+}
+
+func (r *fakeRepo) CreateDeactivation(_ context.Context, d domain.Deactivation) (domain.Deactivation, bool, error) {
+	if r.createDeacErr != nil {
+		return domain.Deactivation{}, false, r.createDeacErr
+	}
+	for _, s := range r.deactivations {
+		if s.ExternalID == d.ExternalID {
+			return s, false, nil
+		}
+	}
+	r.deactivations[d.ID] = d
+	return d, true, nil
+}
+
+func (r *fakeRepo) LockDeactivation(_ context.Context, id string) (domain.Deactivation, error) {
+	if r.beforeLockDeac != nil {
+		r.beforeLockDeac(id)
+	}
+	if r.lockDeacErr != nil {
+		return domain.Deactivation{}, r.lockDeacErr
+	}
+	return r.deactivations[id], nil
+}
+
+func (r *fakeRepo) SaveDeactivation(_ context.Context, d domain.Deactivation) error {
+	if r.saveDeacErr != nil {
+		return r.saveDeacErr
+	}
+	r.deactivations[d.ID] = d
+	return nil
+}
+
+func newRepo() *fakeRepo {
+	return &fakeRepo{byID: map[string]domain.Activation{}, deactivations: map[string]domain.Deactivation{}}
+}
 
 func (r *fakeRepo) CreateActivation(_ context.Context, a domain.Activation) (domain.Activation, bool, error) {
 	if r.createErr != nil {
@@ -77,8 +127,17 @@ func (m *fakeTM) Run(ctx context.Context, fn func(context.Context) error) error 
 }
 
 type fakePub struct {
-	published []domain.Activation
-	err       error
+	published   []domain.Activation
+	deactivated []domain.Deactivation
+	err         error
+}
+
+func (p *fakePub) PublishDeactivationResult(_ context.Context, d domain.Deactivation) error {
+	if p.err != nil {
+		return p.err
+	}
+	p.deactivated = append(p.deactivated, d)
+	return nil
 }
 
 func (p *fakePub) PublishResult(_ context.Context, a domain.Activation) error {

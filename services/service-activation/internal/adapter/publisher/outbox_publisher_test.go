@@ -132,3 +132,34 @@ func TestPublishResult_RollsBackWithTheTransaction(t *testing.T) {
 	require.Error(t, err)
 	assert.Empty(t, rows(t, db), "the event commits or rolls back with the result")
 }
+
+func TestPublishDeactivationResult_RoutesByOutcomeAndCarriesTheReason(t *testing.T) {
+	db := newDB(t)
+	req := domain.DeactivationRequest{ExternalID: "term:1.2", ServiceOrderID: "term", ItemID: "1.2", SagaID: "s", ActivationExternalID: "so:1.2", SpecificationID: "RFS_GPON"}
+	done := domain.NewDeactivation("00000000-0000-4000-8000-000000000003", req, t0)
+	done.Complete("ref-1", t0.Add(time.Minute))
+	refused := domain.NewDeactivation("00000000-0000-4000-8000-000000000004", req, t0)
+	refused.Fail("rejected", t0.Add(time.Minute))
+
+	for _, d := range []domain.Deactivation{done, refused} {
+		require.NoError(t, repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+			return publisher.NewOutboxPublisher().PublishDeactivationResult(ctx, d)
+		}))
+	}
+
+	got := rows(t, db)
+	require.Len(t, got, 2)
+	assert.Equal(t, "evt.service.deactivation.completed", got[0].RoutingKey)
+	assert.Equal(t, "evt.service.deactivation.failed", got[1].RoutingKey)
+	var first, second map[string]map[string]any
+	require.NoError(t, json.Unmarshal(got[0].Payload, &first))
+	require.NoError(t, json.Unmarshal(got[1].Payload, &second))
+	p := first["serviceDeactivation"]
+	assert.Equal(t, "term:1.2", p["externalId"])
+	assert.Equal(t, "so:1.2", p["activationExternalId"])
+	assert.Equal(t, "completed", p["state"])
+	assert.Equal(t, "ref-1", p["configurationRef"])
+	assert.NotContains(t, p, "reason")
+	assert.Equal(t, "rejected", second["serviceDeactivation"]["reason"])
+	assert.ErrorIs(t, publisher.NewOutboxPublisher().PublishDeactivationResult(context.Background(), done), repository.ErrNoTransaction)
+}

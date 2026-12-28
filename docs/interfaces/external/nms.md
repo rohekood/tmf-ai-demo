@@ -1,8 +1,8 @@
 # NMS provider contract
 
-Port: `Network` at `services/service-activation/internal/core/ports/ports.go:42` and
-`ServiceTester` at `ports.go:58`. Mock: `services/service-activation/internal/adapter/nms/mock.go:18`
-(`Mock`, implementing both, asserted at `mock.go:23-26`).
+Port: `Network` at `services/service-activation/internal/core/ports/ports.go:53` and
+`ServiceTester` at `ports.go:72`. Mock: `services/service-activation/internal/adapter/nms/mock.go:18`
+(`Mock`, implementing both, asserted at `mock.go:25-28`).
 Status: the mock is for test and staging only.
 
 ## 1. Purpose and caller
@@ -15,7 +15,7 @@ type usually implements both ports, but they may be separate providers.
 
 ## 2. Operations
 
-### 2.1 Apply (`ports.go:46`)
+### 2.1 Apply (`ports.go:57`)
 
 Configures the service and returns the network's reference to the configuration.
 
@@ -38,27 +38,39 @@ Response: `ref` (string, opaque, non-empty), the network's reference to the conf
 stored as `configurationRef` on the activation and passed back to `Test` and `Rollback`. The
 platform does not parse it. Recommended maximum: 256 characters.
 
-### 2.2 Test (`ports.go:61`)
+### 2.2 Test (`ports.go:75`)
 
 Runs the post-activation service test of the service configured as `ref`.
 
 Request: the same `ActivationRequest` and `ref`.
-Response (`ports.TestResult`, `ports.go:52`): `passed` (bool), `detail` (string; the platform keeps at
+Response (`ports.TestResult`, `ports.go:66`): `passed` (bool), `detail` (string; the platform keeps at
 most 512 characters, `domain.go:45`).
 
 A test that ran and failed is a normal response with `passed=false` and a `detail`. An error means
 the test could not run.
 
-### 2.3 Rollback (`ports.go:48`)
+### 2.3 Rollback (`ports.go:62`)
 
-Takes the configuration `ref` back after a failed test. No response data. It is called only after
-`Test` returned `passed=false`. A rollback that fails is logged and recorded
+Takes the configuration `ref` back after a failed test. No response data. It is called after
+`Test` returned `passed=false`, and to take a terminated product's configuration down (below). A rollback that fails is logged and recorded
 (`RolledBack=false` (`domain.go:123`) on the activation, `activation.go:99-103`); the configuration then stays on the
 network and an operator must remove it, so a provider should make rollback reliable.
 
+`Rollback` is also how a **terminated product is taken down** (`real-product-termination-order`): for each resource facing service of the
+product Service Ordering sends `cmd.service.deactivation.create`, and Service Activation calls `Rollback(ref)` with the `configurationRef`
+the original activation stored, no matter how long ago it was applied (`takeDown` (`services/service-activation/internal/usecase/activation.go:182`),
+the call at `activation.go:193`). Here the call's outcome decides the service order, so the contract is stricter than after a failed test:
+* success (`nil`): the configuration is gone; the deactivation completes and the service order goes on to release the resources;
+* a definite refusal, `fmt.Errorf("%w: <reason>", domain.ErrRejected)` (`activation.go:194`): the deactivation is recorded as failed with the
+  reason, the delete service order fails and **keeps its resources** (a configuration that may still run must not free its port);
+* any other error (unreachable, timeout, 5xx): the command is retried by the consumer; at the retry ceiling it is dead-lettered and the
+  deactivation stays requested.
+A provider must therefore return `nil` for a `ref` it does not know or has already taken back (the idempotency rule of section 3 is what makes
+the redelivery of a deactivation safe), and `ErrRejected` only for a refusal that retrying cannot change.
+
 ## 3. Idempotency
 
-The port documents (`ports.go:39-41`) that both calls are idempotent on the activation's external
+The port documents (`ports.go:50-52`) that both calls are idempotent on the activation's external
 id: a command is retried after a transient failure and a second replica may apply it again.
 
 - `Apply` with an `externalId` already applied must return the **same** `ref` and change nothing.
@@ -76,6 +88,8 @@ id: a command is retried after a transient failure and a second replica may appl
 | Test ran and failed | `Test`: `TestResult{Passed:false, Detail}`, no error | Rollback is called, activation recorded as failed with `Detail` (`activation.go:97-106`) |
 | Unreachable, timeout, 5xx, throttled, unknown | any other error (not wrapping `ErrRejected`) | Command is retried by the consumer (`activation.go:88-90`); at the retry ceiling it is dead-lettered |
 | Rollback failure | `Rollback`: any error | Logged, activation recorded with `rolledBack=false`; not retried |
+| Rollback of a terminated product's configuration refused | `Rollback`: `fmt.Errorf("%w: <reason>", domain.ErrRejected)` | Deactivation recorded as failed (`evt.service.deactivation.failed`), the delete service order fails and keeps its resources; not retried |
+| Rollback of a terminated product's configuration, provider unreachable | `Rollback`: any other error | Command retried by the consumer; dead-lettered at the ceiling |
 
 The reason in `ErrRejected` is shown to staff and stored, so it must not contain personal data or
 secrets. A provider must not use `ErrRejected` for a transient condition: that would fail the
@@ -85,7 +99,7 @@ customer's activation for good.
 
 - The adapter sets a per-call deadline from configuration. Recommended: `Apply` 10 s, `Test` 10 s,
   `Rollback` 8 s (28 s in all). The whole command must finish inside the consumer's message
-  timeout of 30 s (`services/service-activation/cmd/server/main.go:148`), so the three calls
+  timeout of 30 s (`services/service-activation/cmd/server/main.go:150`), so the three calls
   together must not exceed it unless that timeout is raised. These are recommendations, not current
   behaviour.
 - Retries are made by the platform, not by the adapter: a non-`ErrRejected` error fails the
@@ -128,8 +142,9 @@ the specification needs it.
 The mock (`nms/mock.go`) applies every configuration and passes every test except those it is told
 to fail: patterns in `SERVICE_ACTIVATION_MOCK_FAIL_APPLY` and `SERVICE_ACTIVATION_MOCK_FAIL_TEST`
 (`cmd/server/main.go:139`) match a command whose `externalId` or `serviceSpecification.id` contains
-them (`mock.go:45-52`). `Apply` returns `mock-nms:<externalId>` (`mock.go:59`), so a repeat gets
-the same `ref`. `Rollback` always succeeds (`mock.go:63`). Use only in tests and staging.
+them (`mock.go:47-54`). `Apply` returns `mock-nms:<externalId>` (`mock.go:61`), so a repeat gets
+the same `ref`. `Rollback` succeeds, except for a `ref` containing a pattern of `SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK`
+(`cmd/server/main.go:140`), which it refuses with `ErrRejected` (`mock.go:74-81`). Use only in tests and staging.
 
 A real adapter must pass a contract test, run against the mock and, in staging, against the
 provider's sandbox:

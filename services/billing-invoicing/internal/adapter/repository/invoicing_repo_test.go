@@ -60,9 +60,9 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -4))
+	require.NoError(t, repository.Steps(url, -5))
 	var n int64
-	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines')`).Scan(&n).Error)
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines', 'terminated_items')`).Scan(&n).Error)
 	assert.Zero(t, n)
 	require.NoError(t, repository.Migrate(url))
 }
@@ -95,7 +95,7 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	var tables []string
 	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN ('schema_migrations', 'outbox_events')`).Scan(&tables).Error)
-	require.ElementsMatch(t, []string{"bills", "bill_lines"}, tables)
+	require.ElementsMatch(t, []string{"bills", "bill_lines", "terminated_items"}, tables)
 	for _, table := range tables {
 		var n int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.triggers
@@ -269,6 +269,7 @@ func TestWritesRefuseAContextWithoutATransaction(t *testing.T) {
 	repo := repository.NewRepo(newDB(t))
 	assert.ErrorIs(t, repo.CreateBills(context.Background(), []domain.Bill{bill("c1", "2026-12", "EUR", uuid.NewString())}), repository.ErrNoTransaction)
 	assert.ErrorIs(t, repo.LockAccount(context.Background(), "c1"), repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.RecordTerminations(context.Background(), "c1", nil, "t"), repository.ErrNoTransaction)
 }
 
 // failOn makes every statement of the kind on the table fail with the returned error.
@@ -300,6 +301,20 @@ func TestDatabaseFailuresAreReturned(t *testing.T) {
 	}
 	t.Run("insert bill", insert("bills"))
 	t.Run("insert lines", insert("bill_lines"))
+	t.Run("record terminations", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "create", "terminated_items")
+		err := run(t, db, func(ctx context.Context) error {
+			return repository.NewRepo(db).RecordTerminations(ctx, "c1", []domain.Termination{{OrderID: "o1", ItemKey: "i1", At: t0}}, "term-1")
+		})
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("terminations", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "query", "terminated_items")
+		_, err := repository.NewRepo(db).Terminations(ctx, "c1")
+		assert.ErrorIs(t, err, boom)
+	})
 
 	t.Run("lock", func(t *testing.T) {
 		db := newDB(t)
@@ -354,4 +369,27 @@ func TestDatabaseFailuresAreReturned(t *testing.T) {
 		_, _, err := repo.ListBills(ctx, "c1", 0, 10)
 		assert.ErrorIs(t, err, boom)
 	})
+}
+
+func TestTerminationsAreRecordedOncePerItemAndReadByAccount(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	record := func(account string, at time.Time, by string, ended ...domain.Termination) {
+		t.Helper()
+		require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.RecordTerminations(ctx, account, ended, by) }))
+	}
+	first := domain.Termination{OrderID: "o1", ItemKey: "i1", At: t0}
+	record("c1", t0, "term-1", first, domain.Termination{OrderID: "o1", ItemKey: "2", At: t0.Add(time.Hour)})
+	record("c1", t0, "term-2", domain.Termination{OrderID: "o1", ItemKey: "i1", At: t0.Add(48 * time.Hour)})
+	record("c2", t0, "term-3", domain.Termination{OrderID: "o9", ItemKey: "i1", At: t0})
+
+	got, err := repo.Terminations(ctx, "c1")
+
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Termination{{OrderID: "o1", ItemKey: "2", At: t0.Add(time.Hour)}, first}, got,
+		"the first end date of an item stands; another account's items are not listed")
+	none, err := repo.Terminations(ctx, "c3")
+	require.NoError(t, err)
+	assert.Empty(t, none)
 }

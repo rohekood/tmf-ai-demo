@@ -62,9 +62,12 @@ type OrderItemModel struct {
 	OfferingID         string
 	SpecificationID    string
 	SpecificationType  string
-	Characteristics    []byte `gorm:"type:jsonb"`
-	Relationships      []byte `gorm:"type:jsonb"`
-	State              string
+	// TerminatesOrderID and TerminatesItemID name the service item a delete item takes down ('' on an add).
+	TerminatesOrderID string
+	TerminatesItemID  string
+	Characteristics   []byte `gorm:"type:jsonb"`
+	Relationships     []byte `gorm:"type:jsonb"`
+	State             string
 }
 
 // TableName is the table of the model.
@@ -92,11 +95,15 @@ func itemModel(orderID string, position int, it domain.OrderItem) OrderItemModel
 	// Slices of plain strings: marshalling cannot fail.
 	csJSON, _ := json.Marshal(cs)
 	rsJSON, _ := json.Marshal(rs)
-	return OrderItemModel{
+	m := OrderItemModel{
 		ServiceOrderID: orderID, ItemID: it.ID, Position: position, Action: it.Action,
 		ProductOrderItemID: it.ProductOrderItemID, OfferingID: it.OfferingID, SpecificationID: it.SpecificationID,
 		SpecificationType: it.SpecificationType, Characteristics: csJSON, Relationships: rsJSON, State: it.State,
 	}
+	if it.Terminates != nil {
+		m.TerminatesOrderID, m.TerminatesItemID = it.Terminates.OrderID, it.Terminates.ItemID
+	}
+	return m
 }
 
 // toDomain returns the item, or an error when a stored characteristics or relationships document
@@ -113,6 +120,9 @@ func (m OrderItemModel) toDomain() (domain.OrderItem, error) {
 	it := domain.OrderItem{
 		ID: m.ItemID, Action: m.Action, ProductOrderItemID: m.ProductOrderItemID, OfferingID: m.OfferingID,
 		SpecificationID: m.SpecificationID, SpecificationType: m.SpecificationType, State: m.State,
+	}
+	if m.TerminatesOrderID != "" {
+		it.Terminates = &domain.Target{OrderID: m.TerminatesOrderID, ItemID: m.TerminatesItemID}
 	}
 	for _, c := range cs {
 		it.Characteristics = append(it.Characteristics, domain.Characteristic(c))

@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"tmf/services/billing-invoicing/internal/core/domain"
 	"tmf/services/billing-invoicing/internal/core/ports"
@@ -50,6 +51,36 @@ func (r *Repo) BilledCharges(ctx context.Context, chargeIDs []string) (map[strin
 	out := make(map[string]bool, len(billed))
 	for _, id := range billed {
 		out[id] = true
+	}
+	return out, nil
+}
+
+// RecordTerminations stores the ended order items of the billing account; an item already
+// recorded keeps its first date.
+func (r *Repo) RecordTerminations(ctx context.Context, billingAccountID string, ended []domain.Termination, terminationOrderID string) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	rows := make([]TerminatedItemModel, len(ended))
+	for i, t := range ended {
+		rows[i] = TerminatedItemModel{
+			BillingAccountID: billingAccountID, OrderID: t.OrderID, ItemKey: t.ItemKey, TerminatedAt: t.At.UTC(),
+			TerminationOrderID: terminationOrderID,
+		}
+	}
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error
+}
+
+// Terminations returns the ended order items of the billing account.
+func (r *Repo) Terminations(ctx context.Context, billingAccountID string) ([]domain.Termination, error) {
+	var rows []TerminatedItemModel
+	if err := GetTx(ctx, r.db).Where("billing_account_id = ?", billingAccountID).Order("order_id, item_key").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.Termination, len(rows))
+	for i, m := range rows {
+		out[i] = domain.Termination{OrderID: m.OrderID, ItemKey: m.ItemKey, At: m.TerminatedAt.UTC()}
 	}
 	return out, nil
 }

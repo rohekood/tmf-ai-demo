@@ -137,3 +137,45 @@ func TestValidState(t *testing.T) {
 func TestErrRejectedIsDistinct(t *testing.T) {
 	assert.False(t, errors.Is(domain.ErrInvalid, domain.ErrRejected))
 }
+
+func validDeactivation() domain.DeactivationRequest {
+	return domain.DeactivationRequest{
+		ExternalID: "term-1:1.2", ServiceOrderID: "term-1", ItemID: "1.2", SagaID: "saga-1",
+		ActivationExternalID: "so-1:1.1", SpecificationID: "RFS_GPON",
+	}
+}
+
+func TestDeactivationRequest_Validate(t *testing.T) {
+	require.NoError(t, validDeactivation().Validate())
+
+	for name, mutate := range map[string]func(*domain.DeactivationRequest){
+		"no external id":      func(r *domain.DeactivationRequest) { r.ExternalID = " " },
+		"no service order id": func(r *domain.DeactivationRequest) { r.ServiceOrderID = "" },
+		"no item id":          func(r *domain.DeactivationRequest) { r.ItemID = "" },
+		"no activation":       func(r *domain.DeactivationRequest) { r.ActivationExternalID = "" },
+		"no specification":    func(r *domain.DeactivationRequest) { r.SpecificationID = "" },
+		"long activation id":  func(r *domain.DeactivationRequest) { r.ActivationExternalID = strings.Repeat("x", 129) },
+	} {
+		assert.ErrorIs(t, func() error { r := validDeactivation(); mutate(&r); return r.Validate() }(), domain.ErrInvalid, name)
+	}
+}
+
+func TestDeactivation_LifecycleAndEventKey(t *testing.T) {
+	d := domain.NewDeactivation("id-1", validDeactivation(), t0)
+	assert.Equal(t, domain.StateRequested, d.State)
+	assert.False(t, d.Final())
+	assert.Equal(t, "so-1:1.1", d.ActivationExternalID)
+
+	done := d
+	done.Complete("ref-1", t0.Add(time.Minute))
+	assert.True(t, done.Final())
+	assert.Equal(t, "ref-1", done.ConfigurationRef)
+	assert.Equal(t, t0.Add(time.Minute), *done.CompletedAt)
+	assert.Equal(t, domain.EvtServiceDeactivationCompleted, done.EventKey())
+
+	failed := d
+	failed.Fail(strings.Repeat("é", 400), t0.Add(time.Minute))
+	assert.Equal(t, domain.StateFailed, failed.State)
+	assert.Len(t, []rune(failed.Reason), domain.MaxReasonLen)
+	assert.Equal(t, domain.EvtServiceDeactivationFailed, failed.EventKey())
+}

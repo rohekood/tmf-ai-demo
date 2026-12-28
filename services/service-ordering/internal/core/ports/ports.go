@@ -76,6 +76,9 @@ type EventPublisher interface {
 	PublishResourceCancel(ctx context.Context, r domain.ResourceRequest, reason string) error
 	// PublishActivationCreate records cmd.service.activation.create for the activation.
 	PublishActivationCreate(ctx context.Context, a domain.Activation) error
+	// PublishDeactivationCreate records cmd.service.deactivation.create for the deactivation a
+	// (an activation of a delete item, a.TargetExternalID naming the activation it undoes).
+	PublishDeactivationCreate(ctx context.Context, a domain.Activation) error
 }
 
 // Ordering is what the command handlers and the REST handlers call.

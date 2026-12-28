@@ -21,6 +21,8 @@ ex.domain.order  cmd.order.management.hold    -> q.order.management  -> store Pr
                  evt.order.management.cancelled <- outbox {sagaId, orderId, customerId, result}
                  evt.order.saga.status.changed (COMPLETED) -> q.order.management -> complete the ProductOrder
                  evt.order.management.completed <- outbox {sagaId, orderId, cartId, customerId, items}
+                 POST .../productOrder (action delete) -> store a termination order, completed (1.7)
+                 evt.order.management.termination.requested <- outbox {sagaId, orderId, customerId, terminationDate, items}
 ex.domain.service evt.service.order.state.changed -> q.order.management.fulfilment -> record the fulfilment on the ProductOrder (1.4)
                  evt.order.management.fulfilment.changed <- outbox {sagaId, orderId, serviceOrderId, fulfilmentState, fallout, ...}
 ```
@@ -257,12 +259,85 @@ and one `evt.order.management.installation.completed {sagaId, orderId, customerI
   machine from a field event here would collide with it, so the visit is recorded and announced and the service order is not touched.
   Moved: letting the installation advance or gate the service order belongs to that task (see `gap-025-appointment-order-integration-followups`).
 
+### 1.7 Product termination (`POST .../productOrder` with `action: delete`, `real-product-termination-order`)
+A customer, or an operator for a customer, ends a product they own by ordering its deletion (TMF622: a product order item with
+`action: delete` and `product.id`). This is the only order that can be created over REST; purchases still come from the checkout.
+
+```
+POST /tmf-api/productOrderingManagement/v4/productOrder
+{"productOrderItem":[{"action":"delete","product":{"id":"<product uuid>"}}], "note":[{"text":"..."}]}
+```
+
+**Acceptance (`usecase.TerminateProducts`).** In order:
+1. The body must name 1 to 20 items, every one `action: delete` with a UUID `product.id`, no product twice (`400`); an item of any other
+   action is a `400` too (a purchase is not an API order).
+2. **Ownership.** The service reads each product from Product Inventory (`ProductDirectory` port, `adapter/productinventory`, `GET
+   /tmf-api/productInventory/v4/product/{id}` with its own client-credentials token, scope `product:read:any`). A customer token
+   (`order:create` and the customer claim) reaches only its own products: another customer's product, a product with no owner and an
+   unknown id are the same `404 {"code":"notFound"}`, so the API does not reveal which products exist. An operator token
+   (`order:create:any`) may end the products of any customer, but one order is for **one** customer (`400` otherwise). A product that is
+   already `terminated` is `409`.
+3. **The sale must be over.** Under the transaction that stores the order, the order that sold the product (the product's
+   `productOrderItem`) is read from this service and checked by `domain.CheckOriginal`: it must be `completed` with a recorded
+   fulfilment that is `completed`, `failed` or `cancelled`, or `cancelled` (s.1.5: a cancelled order's products were never withdrawn, so
+   they can be ended). A sale still being fulfilled (no fulfilment reported yet, `acknowledged`, `inProgress`) is `409` with the reason:
+   a termination that ran before the service order finished would leave a service nobody owns. A termination order is not a sale.
+4. **One termination per product.** The table `product_terminations(product_id primary key, order_id)` is claimed in the same
+   transaction as the order, so two requests for the same product (a retry, a double click, an operator and the customer) create one
+   order; the loser is `409`.
+5. The order is stored with `kind = termination` (migration 7), state **`completed`** (the termination is accepted and published, as a
+   purchase is completed once its checkout is; the fulfilment is tracked below), its own `saga_id` (a fresh UUID: no saga runs, but every
+   consumer of an order event keys on one), the document `{items, terminationDate, note?}` as its cart, and, in the same
+   transaction, the outbox row `evt.order.management.termination.requested`. The answer is `201` with the order and a `Location`.
+   The termination date is the moment of acceptance: a product ends at once, there is no future-dated termination.
+
+**Why a new event and not `evt.order.management.completed` (decision).** The completed event of a purchase is consumed by Product
+Inventory (creates a product per item), Rating (charges), Agreement (an agreement per order), Customer Engagement (notification and
+loyalty points) and Order Decomposition. A delete item would make each of them create something for an ended product. A separate event
+keeps those consumers unchanged; the consumers of the termination event are Product Inventory, Order Decomposition and Billing
+Invoicing (queues `q.product.inventory`, `q.order.decomposition`, `q.billing.invoicing`, bound in `scripts/rabbitmq/definitions.json`).
+
+**Payload** (`docs/interfaces/order-management.json`): `{sagaId, orderId, customerId, terminationDate, items:[{id, action:"delete",
+product:{id}, offeringId, originalOrderId, originalItemId}]}`. `originalOrderId`/`originalItemId` name the order item the product was
+sold with, so no consumer calls back: Order Decomposition finds the service items, Service Ordering the service order and Billing the
+charges by it.
+
+**What happens next (the whole flow).**
+```
+order-management  evt.order.management.termination.requested
+  -> product-inventory   product.status = terminated, terminationDate = the event's (checked against the customer again)
+  -> order-decomposition cmd.service.order.create  (a service order of delete items, each naming the item it terminates)
+       -> service-ordering   service order of delete items: cmd.service.deactivation.create per activated item
+            -> service-activation   rolls the configuration back at the NMS; evt.service.deactivation.completed|failed
+            -> service-ordering     all deactivated: cmd.resource.order.cancel (ports, VLANs, ONT back to the pool), order completed
+       -> service-inventory  (evt.service.order.state.changed completed) the services of the product end up terminated
+  -> billing-invoicing   later charges of the product are not billed
+  evt.service.order.state.changed (externalId = the termination order id) -> q.order.management.fulfilment: s.1.4 records the fulfilment
+```
+The fulfilment of the termination order is recorded on it as for a purchase (s.1.4), so `fulfilment.state` is `completed` once the
+resources are released, or `failed` (with the reason, the resources kept) when a deactivation failed.
+
+**A termination order cannot be cancelled** (`RequestCancel` answers `ErrNotCancellable`, `409`): it is already completed, and undoing
+a termination is a new purchase.
+
+**Proration and refund (owner decision 2026-12-28: pro-rata credit, not built yet).** The owner decided that when a product is ended
+part-way through a paid period, the unused days are credited pro-rata on the next bill. That credit is **not built yet** and is tracked
+in `real-product-termination-refund-policy`. Until it lands, the recurring charge of the first period, prepaid at the checkout and
+invoiced as paid at checkout, is not credited or refunded, and the period already started stays charged. Billing stops: no charge rated
+at or after the termination date for the product is billed (billing-invoicing s.9). Rejected: voiding the unbilled prepaid charge (money
+was collected at checkout, so it would leave collected money without a VAT invoice).
+
+**Known limitations.** An offering with no decomposition rule yields no service order, and a service order whose original never left
+`acknowledged` (no resource items) never reports a final fulfilment, so a product bought that way cannot be terminated through this API
+(`409`, "has not reported yet"); follow-up `real-product-termination-without-fulfilment`. A product whose sale was `failed` is ended in
+Inventory and Billing, with no service to take down.
+
 ## 2. REST API
 `GET /tmf-api/productOrderingManagement/v4/productOrder` (`offset`, `limit` <= 500, newest first,
 `X-Result-Count`) and `GET .../productOrder/{id}`; unknown or non-UUID id is 404. Fields: `id`,
 `href`, `externalId` (the saga id), `state` (`acknowledged`, `held`, `inProgress`, `rejected`, `completed`, `cancelled`), `orderDate`, `cartId`, `relatedParty` (the customer),
 `productOrderItem` (the cart's items), `orderTotalPrice` (the cart's total price list, see below), for a held order a `note` with the referral reasons, and once Service Ordering has reported, `fulfilment` (s.1.4; a failed one also adds a `note`). Orders are never created over REST (only as the result of a
-saga); the one write is the cancel, `POST .../cancelProductOrder` (s.1.5). Every call needs a bearer token (s.2.2); there is no gateway route yet (published on `127.0.0.1` in the
+saga, with one exception, the termination `POST .../productOrder` of s.1.7); the other write is the cancel, `POST .../cancelProductOrder` (s.1.5). Every call needs a bearer token (s.2.2); there is no gateway route yet (published on `127.0.0.1` in the
 compose stack only). The BFF reads an order for the customer's confirmation page with its own service credential (`GET /api/me/orders/{id}`).
 
 ### 2.2 Authentication and authorization (`real-order-management-api-auth`)
@@ -277,6 +352,7 @@ signature from the issuer's JWKS, issuer, audience, expiry) and fails closed.
   | `GET .../productOrder/{id}` | `order:read` + customer claim, own orders only | `order:read:any`, any order |
   | `GET .../productOrder` (list) | `403` | `order:read:any` |
   | `POST .../cancelProductOrder` | `order:cancel` + customer claim, own orders only | `order:cancel:any`, any order |
+  | `POST .../productOrder` (delete items, s.1.7) | `order:create` + customer claim, own products only | `order:create:any`, the products of one customer |
 
 * **Customer scoping.** A customer token carries the customer's id in the claim `https://tmf.rohekood.com/customer_id`
   (`CUSTOMER_ID_CLAIM_KEY` overrides the name); it is compared with the order's customer (`relatedParty` role `customer`). Another
@@ -284,6 +360,10 @@ signature from the issuer's JWKS, issuer, audience, expiry) and fails closed.
   not reveal which order ids exist, and a cancel of a foreign order is never attempted. Missing scope, or the plain scope without a
   customer claim, is `403` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="..."` (the answer depends on the token only,
   never on the order). The scope is checked before the body is read; the ownership check precedes the cancel.
+* **Reading Product Inventory.** The termination reads the product as itself (OAuth2 client credentials, scope `product:read:any`,
+  `PRODUCT_INVENTORY_CLIENT_ID` / `_SECRET` at `AUTH_TOKEN_URL`, audience `AUTH_AUDIENCE`, `PRODUCT_INVENTORY_URL`): it does the
+  customer scoping itself with the caller's customer claim. Blast radius: the credential reads every product, so give it a dedicated M2M
+  application holding only `product:read:any`. An empty `PRODUCT_INVENTORY_URL` turns the termination off (`501`).
 * **Audit identity.** The audit user and the outbox `X-User-ID` are the token's `sub`, no longer the `X-User-ID` request header (a
   caller could set any value there). `X-Correlation-ID` is still taken from the header.
 * **Configuration (required at start).** `AUTH_ISSUER_URL` (the exact `iss`, trailing slash included; Auth0:
@@ -337,6 +417,8 @@ Not charged yet: the checkout saga's payment step still authorises the recurring
 (`gap-008-onetime-fee-payment` charges the fee).
 
 ## 3. Operation
+* `PRODUCT_INVENTORY_URL`, `AUTH_TOKEN_URL`, `PRODUCT_INVENTORY_CLIENT_ID`, `PRODUCT_INVENTORY_CLIENT_SECRET` (s.2.2: the termination's
+  ownership check; empty `PRODUCT_INVENTORY_URL` = termination off, the other three are required when it is set).
 * `DB_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required, s.2.2), `APP_ENV`, `CUSTOMER_ID_CLAIM_KEY`, `RABBITMQ_URL`, `ORDER_MANAGEMENT_OUTBOX_RETENTION` (Go duration, default
   `168h`, must be positive; an invalid value stops the service at start: how long a PUBLISHED outbox
   row is kept, s.1), `HTTP_PORT` (default 8080; the REST API and the probes

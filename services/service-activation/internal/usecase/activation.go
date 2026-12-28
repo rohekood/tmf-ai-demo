@@ -139,3 +139,94 @@ func (s *Service) GetActivation(ctx context.Context, id string) (domain.Activati
 func (s *Service) ListActivations(ctx context.Context, f domain.Filter, offset, limit int) ([]domain.Activation, int, error) {
 	return s.repo.ListActivations(ctx, f, offset, limit)
 }
+
+// Deactivate handles the command to take one RFS item down, the end of a terminated product:
+//
+//  1. It stores the deactivation as requested, once per external id; a redelivery after the result
+//     was recorded returns it unchanged and announces nothing again.
+//  2. It finds the activation whose configuration is to go. One that does not exist, or whose
+//     configuration was not applied and kept (it did not complete), leaves nothing to take back:
+//     that is a failed result, so the service order is not completed on a service that may still run.
+//  3. It asks the network to take the configuration back, outside any transaction. A refusal is a
+//     failed result; any other error means the network could not be asked and is returned so the
+//     command is retried (the deactivation stays requested). Taking back a configuration is
+//     idempotent on the network side.
+//  4. It records the result and queues the result event in one transaction, under the
+//     deactivation's row lock.
+func (s *Service) Deactivate(ctx context.Context, r domain.DeactivationRequest) (domain.Deactivation, error) {
+	if err := r.Validate(); err != nil {
+		return domain.Deactivation{}, err
+	}
+	var d domain.Deactivation
+	err := s.tm.Run(ctx, func(ctx context.Context) error {
+		var err error
+		d, _, err = s.repo.CreateDeactivation(ctx, domain.NewDeactivation(s.newID(), r, s.now()))
+		return err
+	})
+	if err != nil {
+		return domain.Deactivation{}, err
+	}
+	if d.Final() {
+		slog.InfoContext(ctx, "deactivation already has its result", "deactivationId", d.ID, "externalId", d.ExternalID, "state", d.State)
+		return d, nil
+	}
+
+	apply, err := s.takeDown(ctx, d)
+	if err != nil {
+		return domain.Deactivation{}, err
+	}
+	return s.recordDeactivation(ctx, d.ID, apply)
+}
+
+// takeDown runs the take-back and returns what to record on the deactivation.
+func (s *Service) takeDown(ctx context.Context, d domain.Deactivation) (func(*domain.Deactivation, time.Time), error) {
+	act, err := s.repo.FindActivationByExternalID(ctx, d.ActivationExternalID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return failDeactivation("no activation " + d.ActivationExternalID + " to take down"), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if act.State != domain.StateCompleted || act.ConfigurationRef == "" {
+		return failDeactivation("activation " + d.ActivationExternalID + " is " + act.State + ": no configuration to take down"), nil
+	}
+	err = s.net.Rollback(ctx, act.ConfigurationRef)
+	if errors.Is(err, domain.ErrRejected) {
+		detail := strings.TrimPrefix(err.Error(), domain.ErrRejected.Error()+": ")
+		return failDeactivation("deactivation rejected by the network: " + detail), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func(d *domain.Deactivation, now time.Time) { d.Complete(act.ConfigurationRef, now) }, nil
+}
+
+func failDeactivation(reason string) func(*domain.Deactivation, time.Time) {
+	return func(d *domain.Deactivation, now time.Time) { d.Fail(reason, now) }
+}
+
+// recordDeactivation stores the result under the deactivation's row lock and queues the result
+// event, unless the deactivation has its result already.
+func (s *Service) recordDeactivation(ctx context.Context, id string, apply func(*domain.Deactivation, time.Time)) (domain.Deactivation, error) {
+	var d domain.Deactivation
+	err := s.tm.Run(ctx, func(ctx context.Context) error {
+		var err error
+		if d, err = s.repo.LockDeactivation(ctx, id); err != nil {
+			return err
+		}
+		if d.Final() {
+			return nil
+		}
+		apply(&d, s.now())
+		if err := s.repo.SaveDeactivation(ctx, d); err != nil {
+			return err
+		}
+		return s.pub.PublishDeactivationResult(ctx, d)
+	})
+	if err != nil {
+		return domain.Deactivation{}, err
+	}
+	slog.InfoContext(ctx, "deactivation finished", "deactivationId", d.ID, "externalId", d.ExternalID, "serviceOrderId", d.ServiceOrderID,
+		"itemId", d.ItemID, "state", d.State, "reason", d.Reason)
+	return d, nil
+}

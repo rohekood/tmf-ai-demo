@@ -20,7 +20,7 @@ and the same claim and scope conventions instead of writing their own.
 * The service decides what a scope allows. A handler that finds no principal sees an empty one, which has no scope: it fails closed.
 * **Calling service:** `apiauth.ClientCredentials` is the OAuth2 client-credentials token source (cached, refreshed 30 s before
   expiry). The BFF uses it for Order Management (`order:read:any`) and Product Inventory (`product:read:any`); Recommendation
-  uses it for Product Inventory. The local issuer accepts the same form request (`grant_type=client_credentials`,
+  uses it for Product Inventory, and Order Management for Product Inventory too (`product:read:any`, the ownership check of a product termination). The local issuer accepts the same form request (`grant_type=client_credentials`,
   `client_id`, `scope`, `audience`) and signs a token whose `sub` is the client id.
 * **Tests:** `pkg/apiauth/apiauthtest` is an in-process issuer (discovery, JWKS, token endpoint) that mints tokens with any subject,
   scopes, permissions, customer, audience, expiry and a bad signature. Test-only: `pkg/rabbitmq/import_guard_test.go` fails the build of
@@ -30,13 +30,18 @@ and the same claim and scope conventions instead of writing their own.
 
 | Item | Convention |
 | --- | --- |
-| Scope names | `<resource>:<verb>` for the customer's own records (`order:read`, `order:cancel`, `product:read`), `<resource>:<verb>:any` for an operator or service across customers |
+| Scope names | `<resource>:<verb>` for the customer's own records (`order:read`, `order:cancel`, `order:create`, `product:read`), `<resource>:<verb>:any` for an operator or service across customers |
 | Customer claim | `https://tmf.rohekood.com/customer_id`, the customer-management customer id (the relatedParty id of the customer's orders and products), next to the email claim `https://tmf.rohekood.com/email` |
 | Scopes in the token | the `scope` string and the Auth0 `permissions` array are merged |
 | Own records only | a plain scope needs the customer claim and compares it with the record's customer; another customer's record is a `404` identical to an unknown id (no existence leak); a missing scope is `403` with `error="insufficient_scope"` |
 | Audit user | the token's `sub`, never a request header |
 
 ## Operational notes
+
+* **`order:create` / `order:create:any` (Order Management, `real-product-termination-order`).** `POST .../productOrder` ends products
+  (`action: delete`). `order:create` plus the customer claim ends only the token's own products; `order:create:any` (operator) ends the
+  products of one customer per order. Order Management checks ownership itself, reading each product from Product Inventory with its own
+  `product:read:any` client credential, and answers a foreign product exactly like an unknown one (`404`).
 
 * **Blast radius of the BFF's `order:read:any` credential.** The BFF calls Order Management with a client-credentials token that can
   read any order, so any BFF compromise reads every order. Use a dedicated M2M application whose only scope is `order:read:any`,

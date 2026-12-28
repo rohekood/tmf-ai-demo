@@ -25,12 +25,15 @@ ex.domain.resource evt.resource.order.completed | .failed -> q.service.ordering.
 ex.domain.service  evt.service.activation.completed | .failed -> q.service.ordering.activation -> apply the result (one tx):
                    all completed -> order completed; the first failed -> order failed with the reason
                    (dead letters: q.service.ordering.resource.dlx -> q.service.ordering.resource.dlq)
+ex.domain.service  evt.service.deactivation.completed | .failed -> q.service.ordering.activation -> apply the take-down result
+                   (a service order of delete items, see "Termination" below)
 ex.domain.order    evt.order.management.cancelled -> q.service.ordering.cancel -> cancel the service order of that product order (one tx)
                    (dead letters: q.service.ordering.cancel.dlx -> q.service.ordering.cancel.dlq)
 REST               POST serviceOrder (the same use case), PATCH serviceOrder/{id} (state), POST cancelServiceOrder
 outbox relay       -> ex.domain.service   evt.service.order.state.changed
                    -> ex.domain.resource  cmd.resource.order.create | cmd.resource.order.cancel (mandatory)
                    -> ex.domain.service   cmd.service.activation.create (mandatory)
+                   -> ex.domain.service   cmd.service.deactivation.create (mandatory, a delete order)
 ```
 
 ## 1. How the decomposition output reaches this service (decision)
@@ -463,6 +466,34 @@ double count; real allocation is the per-RFS one above. Replacing the mock's ans
 (a capacity check, or a soft hold with a time limit) is `gap-025-checkout-capacity-hold`. What is
 retired from `mock-inventory` was nothing yet; it is gone now: Resource Allocation answers the
 qualification capacity query from its pools (`gap-025-resource-inventory-followups`).
+
+### Termination: a service order of delete items (`real-product-termination-order`)
+`cmd.service.order.create` for a **termination** order (`orderId` = the termination order id, every item `action: delete`, each item with
+`terminates: {orderId, itemId}`, from Order Decomposition) ends the services of a product. The domain refuses an order that mixes adds and
+deletes, a delete without a target and an add with one (`ErrInvalid`, dead-lettered). `Order.IsTermination()` routes `CreateOrder`; the
+REST `POST serviceOrder` takes the same body.
+* **Targets** (`resolveTargets`, in the transaction that stores the order, under the `allocate` flag like a purchase). A target is the item of
+  the original service order whose `externalId` is `terminates.orderId`. A missing original, an original that is not at the end of its
+  fulfilment (`acknowledged`/`inProgress`), a missing item or one of another specification **fails the delete order at creation**
+  (`acknowledged` then `failed`, with a reason; the resources of nothing are touched). An original that is `failed` or `cancelled` has
+  nothing to take down (its resources were released and its activations cancelled when it ended): the item is skipped.
+* **Deactivate.** A completed original with a completed activation for the item gets a deactivation, stored in `activation_requests`
+  (externalId `<delete order id>:<item id>`, `target_external_id` = the original activation's) and `cmd.service.deactivation.create` is
+  queued in the same transaction (docs/interfaces/service-activation.json). The order stays `inProgress`.
+* **Results.** `evt.service.deactivation.completed|failed` arrive on `q.service.ordering.activation` (the two keys are bound there next to the
+  activation results; same dead letters) and are applied under the order's row lock like an activation result. When every deactivation
+  completed, `completeTermination` runs: it **releases the resources** (`releaseTargets`: each original resource request that is completed
+  is marked released and `cmd.resource.order.cancel` is queued with the reason "the product was terminated", the same command and `externalId`
+  `<original service order id>:<item id>` a cancel uses, so Resource Allocation gives the port, VLAN and ONT back to the pool and the network
+  inventory port frees them) and the order moves to `completed`. A deactivation that **failed** fails the order with `service deactivation
+  failed: <reason>` and keeps the resources: a configuration that may still run must not free its resources.
+* An order with nothing to deactivate (all targets skipped, or an item without an activation) releases and completes at once, in the
+  creating transaction. A delete order that is failed, cancelled or times out behaves as any other (its own resources are none).
+* `evt.service.order.state.changed` of the delete order carries `action: delete` items; Order Management records it as the termination
+  order's fulfilment and Service Inventory ends the services (docs/interfaces/service-inventory.json). Migration `000008`: `action`
+  accepts `delete`, the item columns `terminates_order_id`/`terminates_item_id` (a CHECK keeps them together and only on a delete).
+* **Limitation.** An original service order with no resource items never leaves `acknowledged`, so a product bought that way cannot be
+  terminated (the delete order fails with the reason above and Order Management refuses the termination: `409`).
 
 ### Tests
 `internal/usecase/resource_test.go` (every row of the table, redelivery, out of order, failed, release

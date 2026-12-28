@@ -18,6 +18,8 @@ import (
 type Mock struct {
 	failApply []string
 	failTest  []string
+	// failRollback are the patterns of the configuration references whose take-back is refused.
+	failRollback []string
 }
 
 var (
@@ -59,8 +61,24 @@ func (m *Mock) Apply(_ context.Context, r domain.ActivationRequest) (string, err
 	return "mock-nms:" + r.ExternalID, nil
 }
 
-// Rollback takes the configuration back; the mock holds none, so it always succeeds.
-func (m *Mock) Rollback(context.Context, string) error { return nil }
+// RefusingRollbackOf makes the mock refuse to take back the configurations whose reference contains
+// one of the patterns (a comma-separated list; blank entries are ignored), the refusal of a
+// deactivation. It returns the mock.
+func (m *Mock) RefusingRollbackOf(list string) *Mock {
+	m.failRollback = patterns(list)
+	return m
+}
+
+// Rollback takes the configuration back: the mock holds none, so it succeeds, except for a
+// reference it is configured to refuse (an error wrapping domain.ErrRejected).
+func (m *Mock) Rollback(_ context.Context, ref string) error {
+	for _, p := range m.failRollback {
+		if strings.Contains(ref, p) {
+			return fmt.Errorf("%w: mock NMS is configured to refuse taking back %q", domain.ErrRejected, p)
+		}
+	}
+	return nil
+}
 
 // Test runs the post-activation service test.
 func (m *Mock) Test(_ context.Context, r domain.ActivationRequest, ref string) (ports.TestResult, error) {

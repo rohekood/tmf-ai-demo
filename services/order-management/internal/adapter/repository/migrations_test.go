@@ -65,8 +65,8 @@ func TestMigration000004_DownThenUpRoundTrip(t *testing.T) {
 	}
 
 	require.NoError(t, m.Up())
-	require.EqualValues(t, 6, version())
-	require.NoError(t, m.Steps(-2), "000006 and 000005 down")
+	require.EqualValues(t, 7, version())
+	require.NoError(t, m.Steps(-3), "000007, 000006 and 000005 down")
 	require.EqualValues(t, 4, version())
 	want := indexDef()
 	assert.Contains(t, want, "(created_at)")
@@ -139,6 +139,39 @@ func TestMigration000006_DownThenUpRoundTrip(t *testing.T) {
 
 	require.NoError(t, m.Steps(-1), "000006 down")
 	assert.Empty(t, columns())
+	var orders int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM product_orders`).Scan(&orders).Error)
+	assert.EqualValues(t, 1, orders)
+}
+
+// TestMigration000007_DownThenUpRoundTrip: the order kind and the termination claims are added by the
+// up migration and dropped by the down one, which leaves the stored orders as they were (purchases).
+func TestMigration000007_DownThenUpRoundTrip(t *testing.T) {
+	url := freshDBURL(t, "migration_termination")
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	db := openGorm(t, url)
+	exists := func(table string) bool {
+		var n int64
+		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name = ?`, table).Scan(&n).Error)
+		return n > 0
+	}
+
+	require.NoError(t, m.Migrate(6))
+	require.NoError(t, db.Exec(`INSERT INTO product_orders (id, saga_id, cart_id, customer_id, state, cart, created_at, updated_at)
+		VALUES (gen_random_uuid(), gen_random_uuid(), 'c', 'u', 'acknowledged', '{}', now(), now())`).Error)
+	assert.False(t, exists("product_terminations"))
+
+	require.NoError(t, m.Steps(1), "000007 up")
+	assert.True(t, exists("product_terminations"))
+	var kind string
+	require.NoError(t, db.Raw(`SELECT kind FROM product_orders`).Scan(&kind).Error)
+	assert.Equal(t, "purchase", kind, "an existing order is a purchase")
+	assert.Error(t, db.Exec(`UPDATE product_orders SET kind = 'bogus'`).Error, "the kind is constrained")
+
+	require.NoError(t, m.Steps(-1), "000007 down")
+	assert.False(t, exists("product_terminations"))
 	var orders int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM product_orders`).Scan(&orders).Error)
 	assert.EqualValues(t, 1, orders)

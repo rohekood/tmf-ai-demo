@@ -63,6 +63,7 @@ func TestDefinitionsBindTheDecompositionFlow(t *testing.T) {
 	}
 	for _, want := range []string{
 		"ex.domain.order -> q.order.decomposition : evt.order.management.completed",
+		"ex.domain.order -> q.order.decomposition : evt.order.management.termination.requested",
 		"q.order.decomposition.dlx -> q.order.decomposition.dlq : ",
 		"ex.domain.service -> q.order.decomposition.catalog : evt.service.specification.created",
 		"ex.domain.service -> q.order.decomposition.catalog : evt.service.specification.updated",

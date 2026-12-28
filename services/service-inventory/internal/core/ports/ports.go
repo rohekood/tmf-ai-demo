@@ -18,6 +18,11 @@ type Repository interface {
 	// service created for the order afterwards (a completed event that overtakes the cancel) is
 	// created terminated by CreateServices. at is the new updated_at.
 	TerminateForProductOrder(ctx context.Context, productOrderID string, at time.Time) (int, error)
+	// TerminateServices records every target as terminated and moves the service of each that is not
+	// yet terminated to terminated, returning how many it moved. It is idempotent, and a service
+	// created for a target afterwards (the completed event of its service order overtaken by the
+	// termination) is created terminated by CreateServices. at is the new updated_at.
+	TerminateServices(ctx context.Context, targets []domain.Target, at time.Time) (int, error)
 	// GetService returns the service with the id, or domain.ErrNotFound.
 	GetService(ctx context.Context, id string) (domain.Service, error)
 	// ListServices returns services newest first, keeping only those matching the filter's non-empty
@@ -28,8 +33,8 @@ type Repository interface {
 // ServiceUseCase is the primary port.
 type ServiceUseCase interface {
 	// ServiceOrderStateChanged handles evt.service.order.state.changed: a completed service order
-	// creates its active services, one per "add" item, idempotently on (service order id, item id);
-	// any other state is ignored.
+	// creates its active services, one per "add" item, idempotently on (service order id, item id),
+	// and terminates the services its "delete" items name; any other state is ignored.
 	ServiceOrderStateChanged(ctx context.Context, evt domain.ServiceOrderEvent) error
 	// ProductOrderCancelled handles evt.order.management.cancelled: a cancelled product order
 	// (result cancelled or already_cancelled) terminates its services, idempotently; not_found is

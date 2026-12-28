@@ -212,6 +212,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		for key, h := range map[string]rabbitmq.ConsumerHandler{
 			domain.EvtServiceActivationCompleted: events.HandleActivationCompleted,
 			domain.EvtServiceActivationFailed:    events.HandleActivationFailed,
+
+			domain.EvtServiceDeactivationCompleted: events.HandleDeactivationCompleted,
+			domain.EvtServiceDeactivationFailed:    events.HandleDeactivationFailed,
 		} {
 			if err := results.Subscribe(key, h); err != nil {
 				_ = results.Close()

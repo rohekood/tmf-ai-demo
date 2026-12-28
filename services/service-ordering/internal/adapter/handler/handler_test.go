@@ -439,3 +439,43 @@ func TestWriteJSON_ALostClientIsOnlyLogged(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 }
+
+func TestEvents_DeactivationResults(t *testing.T) {
+	ctx := context.Background()
+	svc := &fakeSvc{}
+	ev := handler.NewEvents(svc)
+	completed := `{"serviceDeactivation":{"externalId":"so-2:1.2","state":"completed"}}`
+	failed := `{"serviceDeactivation":{"externalId":"so-2:1.2","state":"failed","reason":"NMS refused"}}`
+
+	require.NoError(t, ev.HandleDeactivationCompleted(ctx, []byte(completed)))
+	assert.Equal(t, domain.ActivationResult{ExternalID: "so-2:1.2", State: domain.ActivationCompleted, Deactivation: true}, svc.gotResult)
+
+	require.NoError(t, ev.HandleDeactivationFailed(ctx, []byte(failed)))
+	assert.Equal(t, domain.ActivationResult{ExternalID: "so-2:1.2", State: domain.ActivationFailed, Reason: "NMS refused", Deactivation: true}, svc.gotResult)
+
+	for name, h := range map[string]func(context.Context, []byte) error{"completed": ev.HandleDeactivationCompleted, "failed": ev.HandleDeactivationFailed} {
+		assert.True(t, rabbitmq.IsPermanent(h(ctx, []byte("not json"))), name+": not JSON is dead-lettered")
+		svc.err = domain.ErrInvalidRequest
+		assert.True(t, rabbitmq.IsPermanent(h(ctx, []byte(`{}`))), name+": an event naming no deactivation is dead-lettered")
+		svc.err = errBoom
+		err := h(ctx, []byte(completed))
+		assert.ErrorIs(t, err, errBoom)
+		assert.False(t, rabbitmq.IsPermanent(err), name+": any other failure is retried")
+		svc.err = nil
+	}
+}
+
+func TestCreateOrder_ADeleteItemNamesTheItemItTerminates(t *testing.T) {
+	deleted := inProgressOrder()
+	deleted.Items = []domain.OrderItem{{ID: "1.1", Action: domain.ActionDelete, State: domain.StateInProgress, SpecificationID: "CFS_HSI",
+		Terminates: &domain.Target{OrderID: "po-1", ItemID: "i1.1"}}}
+	svc := &fakeSvc{order: deleted, created: true}
+	body := `{"externalId":"term-1","serviceOrderItem":[{"id":"1.1","action":"delete","service":{"serviceSpecification":{"id":"CFS_HSI"}},
+		"terminates":{"orderId":"po-1","itemId":"i1.1"}}]}`
+
+	rec := call(serve(svc), http.MethodPost, handler.OrderPath, body)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.Equal(t, &domain.Target{OrderID: "po-1", ItemID: "i1.1"}, svc.gotRequest.Items[0].Terminates)
+	assert.Contains(t, rec.Body.String(), `"terminates":{"orderId":"po-1","itemId":"i1.1"}`)
+}

@@ -114,3 +114,66 @@ func found(m ActivationModel, err error) (domain.Activation, error) {
 	}
 	return m.toDomain(), nil
 }
+
+// FindActivationByExternalID reads the activation with the external id.
+func (r *Repo) FindActivationByExternalID(ctx context.Context, externalID string) (domain.Activation, error) {
+	var m ActivationModel
+	err := GetTx(ctx, r.db).First(&m, "external_id = ?", externalID).Error
+	return found(m, err)
+}
+
+// CreateDeactivation inserts the deactivation unless its external id has one (the unique key makes
+// a redelivery a no-op) and returns the stored row.
+func (r *Repo) CreateDeactivation(ctx context.Context, d domain.Deactivation) (domain.Deactivation, bool, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return domain.Deactivation{}, false, err
+	}
+	m := toDeactivationModel(d)
+	res := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "external_id"}}, DoNothing: true}).Create(&m)
+	if res.Error != nil {
+		return domain.Deactivation{}, false, fmt.Errorf("db create deactivation failed: %w", res.Error)
+	}
+	if res.RowsAffected == 1 {
+		return d, true, nil
+	}
+	var stored DeactivationModel
+	if err := tx.First(&stored, "external_id = ?", d.ExternalID).Error; err != nil {
+		return domain.Deactivation{}, false, fmt.Errorf("db read deactivation failed: %w", err)
+	}
+	return stored.toDomain(), false, nil
+}
+
+// LockDeactivation reads the deactivation FOR UPDATE.
+func (r *Repo) LockDeactivation(ctx context.Context, id string) (domain.Deactivation, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return domain.Deactivation{}, err
+	}
+	var m DeactivationModel
+	err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&m, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.Deactivation{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Deactivation{}, fmt.Errorf("db read deactivation failed: %w", err)
+	}
+	return m.toDomain(), nil
+}
+
+// SaveDeactivation stores the outcome of d.
+func (r *Repo) SaveDeactivation(ctx context.Context, d domain.Deactivation) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	m := toDeactivationModel(d)
+	err = tx.Model(&DeactivationModel{}).Where("id = ?", d.ID).Updates(map[string]any{
+		"state": m.State, "reason": m.Reason, "configuration_ref": m.ConfigurationRef,
+		"completed_at": m.CompletedAt, "updated_at": m.UpdatedAt,
+	}).Error
+	if err != nil {
+		return fmt.Errorf("db save deactivation result failed: %w", err)
+	}
+	return nil
+}

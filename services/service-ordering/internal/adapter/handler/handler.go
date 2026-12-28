@@ -237,6 +237,41 @@ func (e *Events) HandleActivationFailed(ctx context.Context, payload []byte) err
 	return e.handleActivation(ctx, payload, domain.ActivationFailed)
 }
 
+// deactivationResult is the part of evt.service.deactivation.completed and .failed this service reads.
+type deactivationResult struct {
+	ServiceDeactivation struct {
+		ExternalID string `json:"externalId"`
+		Reason     string `json:"reason"`
+	} `json:"serviceDeactivation"`
+}
+
+// HandleDeactivationCompleted handles evt.service.deactivation.completed: the service is taken
+// down from the network.
+func (e *Events) HandleDeactivationCompleted(ctx context.Context, payload []byte) error {
+	return e.handleDeactivation(ctx, payload, domain.ActivationCompleted)
+}
+
+// HandleDeactivationFailed handles evt.service.deactivation.failed: the network refused.
+func (e *Events) HandleDeactivationFailed(ctx context.Context, payload []byte) error {
+	return e.handleDeactivation(ctx, payload, domain.ActivationFailed)
+}
+
+// handleDeactivation applies the result like an activation's: the deactivation is stored as the
+// activation of a delete item. Failures are classified as in handleActivation.
+func (e *Events) handleDeactivation(ctx context.Context, payload []byte, state string) error {
+	var in deactivationResult
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := e.svc.ApplyActivationResult(ctx, domain.ActivationResult{
+		ExternalID: in.ServiceDeactivation.ExternalID, State: state, Reason: in.ServiceDeactivation.Reason, Deactivation: true,
+	})
+	if errors.Is(err, domain.ErrInvalidRequest) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
 // handleActivation applies the result to the service order that asked for it. An event that is not
 // JSON or names no activation can never be processed and is dead-lettered; any other failure is
 // returned, so the event is retried (applying a result is idempotent).

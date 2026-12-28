@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"tmf/pkg/audituser"
 	"tmf/services/product-inventory/internal/core/domain"
@@ -23,11 +24,16 @@ type postgresRepo struct{ db *gorm.DB }
 func NewRepository(db *gorm.DB) ports.Repository { return &postgresRepo{db: db} }
 
 func toDomain(row ProductTable) domain.Product {
-	return domain.Product{
+	p := domain.Product{
 		ID: row.ID, OrderID: row.OrderID, OrderItemID: row.OrderItemID, SagaID: row.SagaID,
 		CustomerID: row.CustomerID, OfferingID: row.OfferingID, Quantity: row.Quantity,
 		Status: row.Status, CreatedAt: row.CreatedAt.UTC(),
 	}
+	if row.TerminationDate != nil {
+		d := row.TerminationDate.UTC()
+		p.TerminationDate = &d
+	}
+	return p
 }
 
 // CreateProducts inserts the products in one transaction whose first statement sets
@@ -57,6 +63,47 @@ func (r *postgresRepo) CreateProducts(ctx context.Context, products []domain.Pro
 	})
 	if err != nil {
 		return fmt.Errorf("db create products failed: %w", err)
+	}
+	return nil
+}
+
+// TerminateProducts ends the products in one transaction (audited like the creation). Each row is
+// locked, so two deliveries of one event, or two terminations of one product, take turns and the
+// first date stands.
+func (r *postgresRepo) TerminateProducts(ctx context.Context, customerID string, productIDs []string, at time.Time) error {
+	user := audituser.FromContext(ctx, systemUser)
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
+			return err
+		}
+		for _, id := range productIDs {
+			var row ProductTable
+			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", id).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return domain.ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if row.CustomerID != customerID {
+				return fmt.Errorf("%w: product %s is not owned by customer %q", domain.ErrInvalidEvent, id, customerID)
+			}
+			if row.Status == domain.StatusTerminated {
+				continue
+			}
+			if err := tx.Model(&ProductTable{}).Where("id = ?", id).Updates(map[string]any{
+				"status": domain.StatusTerminated, "termination_date": at.UTC(), "updated_at": at.UTC(),
+			}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrInvalidEvent) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("db terminate products failed: %w", err)
 	}
 	return nil
 }

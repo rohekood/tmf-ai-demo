@@ -6,13 +6,15 @@ Product Inventory is the TMF637 "what the customer owns" component of the order-
 when an order completes it stores the customer's products and serves them over a read-only TMF637
 REST API. Hexagonal layout like the other Postgres services (`internal/core`, `internal/usecase`,
 `internal/adapter`), PostgreSQL via GORM, golang-migrate migrations. It publishes no events yet, so
-there is no outbox.
+there is no outbox. It also ends a product when its termination order says so (s.1.1).
 
 ## 1. Flow
 
 ```
 ex.domain.order  evt.order.management.completed {sagaId, orderId, cartId, customerId, items}
                  -> q.product.inventory -> one Product (status created) per item
+                 evt.order.management.termination.requested {sagaId, orderId, customerId, terminationDate, items}
+                 -> q.product.inventory -> each named Product becomes terminated, with its termination date
 ```
 
 * **What "the order completes" means.** Until the fulfilment components exist (decomposition,
@@ -50,11 +52,27 @@ Queue, dead-letter exchange/queue and binding are provisioned by `scripts/rabbit
 (pinned by `cmd/server/topology_test.go`). The contract is `docs/interfaces/product-inventory.json`
 (pinned by `internal/usecase/contract_test.go`).
 
+### 1.1 Termination (`evt.order.management.termination.requested`, `real-product-termination-order`)
+A customer ended their product through `POST .../productOrder` with `action: delete` (`services/order-management/docs/ARCHITECTURE.md`
+s.1.7). The same queue and consumer carry the event (the one binding is added next to the completed event's in
+`scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`); the handler is `HandleTerminationRequested`.
+* Each item's `product.id` is locked (`SELECT ... FOR UPDATE`) and set to `status = terminated`, `termination_date = terminationDate`
+  (migration `000005`: a CHECK constraint keeps `status = 'terminated'` and a termination date together), in one transaction, audited
+  like the creation. A product already terminated is skipped, so a redelivery or a second termination changes nothing and **the first
+  date stands**. The row is never deleted: the customer's history, and the later invoices that name the product, stay readable.
+* **Defence in depth.** The event names the customer that owns the products (Order Management checked it at the API); the service checks
+  it again against the row's customer, so a forged or confused event cannot end another customer's product. A product of another
+  customer, an unknown product, an event that is not JSON, an `orderId` or product id that is not a UUID, no customer or date, or an
+  item that is not a `delete` is dead-lettered (`rabbitmq.Permanent`, `q.product.inventory.dlq`) and **nothing** of the event is applied
+  (one transaction); a database failure is retried.
+* **Order matters on one queue.** `main.go` subscribes the completed event first and the termination second, on the one consumer, so a
+  termination never races ahead of the creation it follows.
+
 ## 2. REST API (read only)
 `GET /tmf-api/productInventory/v4/product` (`offset`, `limit` <= 500, newest first,
 `X-Total-Count` = every match for the filter, `X-Result-Count` = this page's size, `relatedParty.id=<customerId>` for one customer's products) and
 `GET .../product/{id}`; an unknown or non-UUID id is 404. Fields: `id`, `href`, `status`
-(`created`), `creationDate`, `productOffering` (the cart item's `offeringId`), `relatedParty` (the
+(`created`, or `terminated`), `creationDate`, `terminationDate` (only on a terminated product), `productOffering` (the cart item's `offeringId`), `relatedParty` (the
 customer), `productOrderItem` (`productOrderId`, `orderItemId`), `productCharacteristic`
 (`quantity`). There is no POST: products exist only as the result of an order.
 
@@ -97,7 +115,7 @@ credentials and the network policy to restrict them are in `API_AUTH.md` (Operat
 * Compose database `tmf_product_inventory_db` (`scripts/db-init.sql`, fresh volume only), host port
   `PRODUCT_INVENTORY_PORT` (default 8085).
 * Not covered here: the Helm chart and gitops deployment (`gap-025-product-inventory-chart`),
-  activation and the later TMF637 lifecycle states (they arrive with service activation and the
+  activation and the later TMF637 lifecycle states (only `created` and `terminated` exist so far) (they arrive with service activation and the
   service inventory), the self-service page (`gap-025-product-inventory-customer-products-ui`).
 
 ## 4. Known limitations

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"time"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-inventory/internal/core/domain"
@@ -44,6 +45,31 @@ func (h *EventHandler) HandleOrderCompleted(ctx context.Context, payload []byte)
 		// products stay reachable by orderId, but they have no owner, so no customer can list them.
 		slog.WarnContext(ctx, "order completed without a customerId: products created without an owner",
 			"orderId", evt.OrderID, "sagaId", evt.SagaID)
+	}
+	return err
+}
+
+// HandleTerminationRequested handles evt.order.management.termination.requested
+// (docs/interfaces/order-management.json): the products the delete items name become terminated.
+// An event that can never be processed (not JSON, an orderId or product id that is not a UUID, no
+// customer or date, an item that is not a delete) and one that names an unknown product or one of
+// another customer are dead-lettered (rabbitmq.Permanent) for an operator; any other failure is
+// returned so the message is redelivered (the termination is idempotent).
+func (h *EventHandler) HandleTerminationRequested(ctx context.Context, payload []byte) error {
+	var evt struct {
+		OrderID         string          `json:"orderId"`
+		CustomerID      string          `json:"customerId"`
+		TerminationDate time.Time       `json:"terminationDate"`
+		Items           json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := h.uc.TerminationRequested(ctx, domain.TerminationRequestedEvent{
+		OrderID: evt.OrderID, CustomerID: evt.CustomerID, Date: evt.TerminationDate, Items: evt.Items,
+	})
+	if errors.Is(err, domain.ErrInvalidEvent) || errors.Is(err, domain.ErrNotFound) {
+		return rabbitmq.Permanent(err)
 	}
 	return err
 }

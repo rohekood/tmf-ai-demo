@@ -307,3 +307,109 @@ func TestLockActivation_AnotherTransactionWaitsForTheHolder(t *testing.T) {
 	require.NoError(t, <-waiterDone)
 	assert.Equal(t, domain.StateCompleted, seen.State, "the waiter sees the holder's committed result")
 }
+
+func newDeactivation(n int) domain.Deactivation {
+	return domain.NewDeactivation(testID(100+n), domain.DeactivationRequest{
+		ExternalID: fmt.Sprintf("term:%d", n), ServiceOrderID: "term", ItemID: fmt.Sprint(n), SagaID: "saga",
+		ActivationExternalID: "so-1:1", SpecificationID: "RFS_GPON",
+	}, t0)
+}
+
+func TestDeactivation_StoresOncePerExternalIDAndRoundTripsTheResult(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	d := newDeactivation(1)
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		stored, inserted, err := repo.CreateDeactivation(ctx, d)
+		require.NoError(t, err)
+		assert.True(t, inserted)
+		assert.Equal(t, d, stored)
+		return nil
+	}))
+	dup := newDeactivation(2)
+	dup.ExternalID = d.ExternalID
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		stored, inserted, err := repo.CreateDeactivation(ctx, dup)
+		require.NoError(t, err)
+		assert.False(t, inserted)
+		assert.Equal(t, d.ID, stored.ID)
+		return nil
+	}))
+
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		locked, err := repo.LockDeactivation(ctx, d.ID)
+		require.NoError(t, err)
+		locked.Complete("ref-1", t0.Add(time.Hour))
+		return repo.SaveDeactivation(ctx, locked)
+	}))
+
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		got, err := repo.LockDeactivation(ctx, d.ID)
+		require.NoError(t, err)
+		assert.Equal(t, domain.StateCompleted, got.State)
+		assert.Equal(t, "ref-1", got.ConfigurationRef)
+		assert.Equal(t, t0.Add(time.Hour), *got.CompletedAt)
+		_, err = repo.LockDeactivation(ctx, testID(999))
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+		return nil
+	}))
+}
+
+func TestFindActivationByExternalID(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	a := newActivation(1, "so-1")
+	require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateActivation(ctx, a); return err }))
+
+	got, err := repo.FindActivationByExternalID(context.Background(), a.ExternalID)
+	require.NoError(t, err)
+	assert.Equal(t, a.ID, got.ID)
+	_, err = repo.FindActivationByExternalID(context.Background(), "nope")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestDeactivationWritesNeedATransactionAndReportFailures(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	_, _, err := repo.CreateDeactivation(ctx, newDeactivation(1))
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	_, err = repo.LockDeactivation(ctx, testID(101))
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.SaveDeactivation(ctx, newDeactivation(1)), repository.ErrNoTransaction)
+
+	d := newDeactivation(1)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateDeactivation(ctx, d); return err }))
+	broken := func(fn func(context.Context) error) error {
+		return repository.NewTransactionManager(db).Run(ctx, func(ctx context.Context) error {
+			tx, _ := repository.WriteTx(ctx)
+			require.NoError(t, tx.Exec("ALTER TABLE deactivations RENAME TO deactivations_gone").Error)
+			return fn(ctx)
+		})
+	}
+	assert.ErrorContains(t, broken(func(ctx context.Context) error {
+		_, _, err := repo.CreateDeactivation(ctx, newDeactivation(2))
+		return err
+	}), "db create deactivation failed")
+	assert.ErrorContains(t, broken(func(ctx context.Context) error { _, err := repo.LockDeactivation(ctx, d.ID); return err }), "db read deactivation failed")
+	assert.ErrorContains(t, broken(func(ctx context.Context) error { return repo.SaveDeactivation(ctx, d) }), "db save deactivation result failed")
+}
+
+func TestCreateDeactivation_ReportsAFailedReadAfterAConflict(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	d := newDeactivation(1)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateDeactivation(ctx, d); return err }))
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail-read-deac", func(tx *gorm.DB) {
+		_ = tx.AddError(fmt.Errorf("read refused"))
+	}))
+
+	err := run(t, db, func(ctx context.Context) error {
+		dup := newDeactivation(2)
+		dup.ExternalID = d.ExternalID
+		_, _, err := repo.CreateDeactivation(ctx, dup)
+		return err
+	})
+
+	assert.ErrorContains(t, err, "db read deactivation failed")
+}

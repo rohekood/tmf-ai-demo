@@ -313,9 +313,9 @@ func TestRun_ConsumerFailures(t *testing.T) {
 	})
 
 	t.Run("subscribe to the product order cancel", func(t *testing.T) {
-		// Subscribes are counted across the consumers: the command, the two answers, the two
-		// activation results, then the cancel.
-		calls, failOn := 0, 6
+		// Subscribes are counted across the consumers: the command, the two answers, the four
+		// activation and deactivation results, then the cancel.
+		calls, failOn := 0, 8
 		orig := newConsumerFunc
 		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
 			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
@@ -339,7 +339,7 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		err := run(context.Background(), env(t))
 
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "failed to subscribe q.service.ordering.activation to evt.service.activation.")
+		assert.Contains(t, err.Error(), "failed to subscribe q.service.ordering.activation to evt.service.")
 	})
 
 	t.Run("subscribe to an answer", func(t *testing.T) {

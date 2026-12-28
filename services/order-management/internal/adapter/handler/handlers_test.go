@@ -39,6 +39,13 @@ type fakeUC struct {
 	installs  []domain.InstallationCommand
 	requests  []domain.CancelRequest
 	requested []context.Context
+	terminate []domain.TerminationRequest
+	created   domain.ProductOrder
+}
+
+func (f *fakeUC) TerminateProducts(_ context.Context, r domain.TerminationRequest) (domain.ProductOrder, error) {
+	f.terminate = append(f.terminate, r)
+	return f.created, f.err
 }
 
 func (f *fakeUC) RequestCancel(ctx context.Context, r domain.CancelRequest) (string, error) {
@@ -217,9 +224,9 @@ func (f fakeAuth) Authenticate(_ context.Context, token string) (apiauth.Princip
 }
 
 var testAuth = fakeAuth{
-	tokOperator: {Subject: "op-1", Scopes: []string{handler.ScopeReadAny, handler.ScopeCancelAny}},
-	tokCustomer: {Subject: "auth0|u1", CustomerID: "cust-1", Scopes: []string{handler.ScopeRead, handler.ScopeCancel}},
-	tokOther:    {Subject: "auth0|u2", CustomerID: "cust-2", Scopes: []string{handler.ScopeRead, handler.ScopeCancel}},
+	tokOperator: {Subject: "op-1", Scopes: []string{handler.ScopeReadAny, handler.ScopeCancelAny, handler.ScopeCreateAny}},
+	tokCustomer: {Subject: "auth0|u1", CustomerID: "cust-1", Scopes: []string{handler.ScopeRead, handler.ScopeCancel, handler.ScopeCreate}},
+	tokOther:    {Subject: "auth0|u2", CustomerID: "cust-2", Scopes: []string{handler.ScopeRead, handler.ScopeCancel, handler.ScopeCreate}},
 }
 
 func rest(uc ports.OrderUseCase) http.Handler { return handler.NewRestHandler(uc, testAuth).Handler() }

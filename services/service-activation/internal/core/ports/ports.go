@@ -22,6 +22,15 @@ type Repository interface {
 	GetActivation(ctx context.Context, id string) (domain.Activation, error)
 	// ListActivations returns activations newest first matching the filter; total ignores paging.
 	ListActivations(ctx context.Context, f domain.Filter, offset, limit int) (activations []domain.Activation, total int, err error)
+	// FindActivationByExternalID returns the activation with the external id, or domain.ErrNotFound.
+	FindActivationByExternalID(ctx context.Context, externalID string) (domain.Activation, error)
+	// CreateDeactivation stores a requested deactivation unless its external id has one, and returns
+	// the stored deactivation (the existing one when nothing was inserted) with whether it was inserted.
+	CreateDeactivation(ctx context.Context, d domain.Deactivation) (stored domain.Deactivation, inserted bool, err error)
+	// LockDeactivation returns the deactivation, locked until the transaction ends, or domain.ErrNotFound.
+	LockDeactivation(ctx context.Context, id string) (domain.Deactivation, error)
+	// SaveDeactivation stores the outcome fields of d.
+	SaveDeactivation(ctx context.Context, d domain.Deactivation) error
 }
 
 // TransactionManager runs fn in one database transaction.
@@ -34,6 +43,8 @@ type TransactionManager interface {
 type EventPublisher interface {
 	// PublishResult records evt.service.activation.completed or .failed for the final activation.
 	PublishResult(ctx context.Context, a domain.Activation) error
+	// PublishDeactivationResult records evt.service.deactivation.completed or .failed for the final deactivation.
+	PublishDeactivationResult(ctx context.Context, d domain.Deactivation) error
 }
 
 // Network is the secondary port to the network management system (NMS) that configures the
@@ -44,7 +55,10 @@ type Network interface {
 	// returns an error wrapping domain.ErrRejected when the network refuses; any other error means
 	// the network could not be asked and the command is retried.
 	Apply(ctx context.Context, r domain.ActivationRequest) (ref string, err error)
-	// Rollback takes a configuration back (after a failed test).
+	// Rollback takes a configuration back: after a failed test, and when the service is
+	// deactivated (its product was terminated). For a deactivation an error wrapping
+	// domain.ErrRejected is a definite refusal, recorded as a failed deactivation; any other
+	// error means the network could not be asked and the command is retried.
 	Rollback(ctx context.Context, ref string) error
 }
 
@@ -68,4 +82,8 @@ type Activation interface {
 	Activate(ctx context.Context, r domain.ActivationRequest) (domain.Activation, error)
 	GetActivation(ctx context.Context, id string) (domain.Activation, error)
 	ListActivations(ctx context.Context, f domain.Filter, offset, limit int) ([]domain.Activation, int, error)
+	// Deactivate handles the command to take down an activated service: it takes the configuration of
+	// the activation back from the network and records and announces the result, once per external
+	// id (a redelivery returns the stored deactivation).
+	Deactivate(ctx context.Context, r domain.DeactivationRequest) (domain.Deactivation, error)
 }

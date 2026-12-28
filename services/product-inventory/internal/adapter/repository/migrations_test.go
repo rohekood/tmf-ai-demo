@@ -89,3 +89,39 @@ func TestMigration000004_DropsPendingOrdersAndRoundTrips(t *testing.T) {
 	assert.EqualValues(t, 4, version())
 	assert.False(t, hasTable("pending_orders"))
 }
+
+// TestMigration000005_TerminationDateRoundTrips: up adds termination_date, constrained to be set
+// exactly when the status is terminated; down drops it and keeps the products.
+func TestMigration000005_TerminationDateRoundTrips(t *testing.T) {
+	url := freshDBURL(t, "pi_migration_termination")
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	db := openGorm(t, url)
+	hasColumn := func() bool {
+		var n int
+		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'termination_date'`).Scan(&n).Error)
+		return n == 1
+	}
+	insert := func(status, date string) error {
+		return db.Exec(`INSERT INTO products (id, order_id, order_item_id, quantity, status, termination_date)
+			VALUES (gen_random_uuid(), gen_random_uuid(), 'i', 1, ?, NULLIF(?, '')::timestamptz)`, status, date).Error
+	}
+
+	require.NoError(t, m.Migrate(4))
+	require.False(t, hasColumn())
+	require.NoError(t, db.Exec(`INSERT INTO products (id, order_id, order_item_id, quantity, status)
+		VALUES (gen_random_uuid(), gen_random_uuid(), 'i', 1, 'created')`).Error)
+
+	require.NoError(t, m.Steps(1), "000005 up")
+	assert.True(t, hasColumn())
+	assert.NoError(t, insert("terminated", "2026-12-28T10:00:00Z"))
+	assert.Error(t, insert("terminated", ""), "terminated needs its date")
+	assert.Error(t, insert("created", "2026-12-28T10:00:00Z"), "a live product has no termination date")
+
+	require.NoError(t, m.Steps(-1), "000005 down")
+	assert.False(t, hasColumn())
+	var n int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM products`).Scan(&n).Error)
+	assert.Equal(t, 2, n)
+}

@@ -54,4 +54,21 @@ func TestActivationResult_ValidateAndFailureReason(t *testing.T) {
 	assert.Equal(t, "service activation failed", domain.ActivationResult{}.FailureReason())
 	assert.Equal(t, "service activation failed: no sync", domain.ActivationResult{Reason: " no sync "}.FailureReason())
 	assert.Len(t, []rune(domain.ActivationResult{Reason: strings.Repeat("é", 400)}.FailureReason()), 256)
+	assert.Equal(t, "service deactivation failed: no sync", domain.ActivationResult{Deactivation: true, Reason: "no sync"}.FailureReason())
+}
+
+func TestPlanDeactivation_KeysTheDeactivationByTheDeleteItem(t *testing.T) {
+	o := domain.NewOrder(domain.OrderRequest{ExternalID: "term-1", SagaID: "saga-t", Items: []domain.ItemRequest{{
+		ID: "1.2", Action: domain.ActionDelete, SpecificationID: "RFS_GPON", SpecificationType: "ResourceFacingServiceSpecification",
+		Terminates: &domain.Target{OrderID: "ord-1", ItemID: "i1.2"}}}}, now)
+
+	a := domain.PlanDeactivation(o, o.Items[0], domain.Activation{ExternalID: "sold:i1.2"}, now)
+
+	assert.Equal(t, domain.ResourceExternalID(o.ID, "1.2"), a.ExternalID)
+	assert.Equal(t, "sold:i1.2", a.TargetExternalID)
+	assert.Equal(t, o.ID, a.ServiceOrderID)
+	assert.Equal(t, "1.2", a.ItemID)
+	assert.Equal(t, "saga-t", a.SagaID)
+	assert.Equal(t, "RFS_GPON", a.SpecificationID)
+	assert.Equal(t, domain.ActivationRequested, a.State)
 }

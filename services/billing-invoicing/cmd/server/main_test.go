@@ -18,10 +18,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	tcrabbit "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
 	"github.com/testcontainers/testcontainers-go/wait"
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -34,9 +36,9 @@ import (
 
 var testDBURL string
 
-// brokerURL is the RABBITMQ_URL the tests pass; newPublisher is replaced by a recording fake (see
-// runTests), so nothing dials it.
-const brokerURL = "amqp://guest:guest@broker.invalid:5672/"
+// brokerURL is the RABBITMQ_URL the tests pass: the test broker, which the consumer connects to;
+// newPublisher is replaced by a recording fake (see runTests), so the relay never publishes to it.
+var brokerURL string
 
 // sent is one event the fake publisher received.
 type sent struct {
@@ -101,8 +103,22 @@ func runTests(m *testing.M) int {
 	} else {
 		testDBURL = connStr
 	}
-	if testDBURL == "" {
-		log.Print("Failed to initialize testcontainers: DB URL is empty")
+
+	rmqContainer, err := tcrabbit.Run(ctx, "rabbitmq:3.12-management-alpine")
+	defer func() {
+		if rmqContainer != nil {
+			_ = rmqContainer.Terminate(ctx)
+		}
+	}()
+	if err != nil {
+		log.Printf("Failed to start rabbitmq container: %v", err)
+	} else if amqpURL, urlErr := rmqContainer.AmqpURL(ctx); urlErr != nil {
+		log.Printf("Failed to get rabbitmq AMQP URL: %v", urlErr)
+	} else {
+		brokerURL = amqpURL
+	}
+	if testDBURL == "" || brokerURL == "" {
+		log.Print("Failed to initialize testcontainers: DB or RabbitMQ URL is empty")
 		return 1
 	}
 
@@ -392,11 +408,17 @@ func (a api) run(account, period string) (int, map[string]any) {
 
 func startService(t *testing.T, ratingURL string) api {
 	t.Helper()
+	return startServiceOn(t, ratingURL, newDatabase(t, "inv_e2e"))
+}
+
+// startServiceOn starts the service on the database at dbURL.
+func startServiceOn(t *testing.T, ratingURL, dbURL string) api {
+	t.Helper()
 	port := boundPort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, envWith(map[string]string{"HTTP_PORT": testProbePort, "DB_URL": newDatabase(t, "inv_e2e"), "RATING_URL": ratingURL}))
+		done <- run(ctx, envWith(map[string]string{"HTTP_PORT": testProbePort, "DB_URL": dbURL, "RATING_URL": ratingURL}))
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -560,5 +582,198 @@ func TestRun_ConcurrentRunsBillEveryChargeOnce(t *testing.T) {
 	assert.Len(t, seen, 13, "every charge is billed")
 	for id, n := range seen {
 		assert.Equal(t, 1, n, "charge %s is on %d bills", id, n)
+	}
+}
+
+func TestRun_RabbitDialFails(t *testing.T) {
+	orig := dialRabbit
+	dialRabbit = func(string) (*amqp.Connection, error) { return nil, errors.New("broker down") }
+	defer func() { dialRabbit = orig }()
+
+	err := run(context.Background(), envWith(map[string]string{"DB_URL": newDatabase(t, "inv_dial")}))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to connect to RabbitMQ")
+}
+
+// fakeConsumer fails its Subscribe once calls reaches failOn.
+type fakeConsumer struct{ failOn bool }
+
+func (f fakeConsumer) Subscribe(string, rabbitmq.ConsumerHandler) error {
+	if f.failOn {
+		return errors.New("bind refused")
+	}
+	return nil
+}
+func (fakeConsumer) Close() error { return nil }
+
+func TestRun_ConsumerFailures(t *testing.T) {
+	t.Run("create consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+			return nil, errors.New("channel refused")
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), envWith(map[string]string{"DB_URL": newDatabase(t, "inv_cons")}))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.billing.invoicing")
+	})
+	t.Run("subscribe", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+			return fakeConsumer{failOn: true}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), envWith(map[string]string{"DB_URL": newDatabase(t, "inv_sub")}))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.billing.invoicing to evt.order.management.termination.requested")
+	})
+}
+
+// TestRun_HoldsBackTheChargesOfAProductTheBrokerSaysEnded drives the consumer through the broker:
+// the termination event of a delete order is recorded, and the next bill run holds back the charge of
+// that product rated at or after its end (reason productTerminated) while the used period and the
+// other products are billed. A redelivery changes nothing, and an event that can never be processed
+// is dead-lettered, not retried.
+func TestRun_HoldsBackTheChargesOfAProductTheBrokerSaysEnded(t *testing.T) {
+	now := time.Now().UTC()
+	rating := &fakeRating{charges: map[string][]map[string]any{"c1": {
+		ratedCharge("recurring", now.Add(-time.Hour), 10.00, 2.00, 0.2, "po-1", "i1"),   // the used period
+		ratedCharge("recurring", now.Add(-time.Minute), 10.00, 2.00, 0.2, "po-1", "i1"), // after the end
+		ratedCharge("recurring", now.Add(-time.Minute), 20.00, 4.00, 0.2, "po-1", "i2"), // another item
+		ratedCharge("recurring", now.Add(-time.Minute), 30.00, 6.00, 0.2, "po-2", "i1"), // another order
+	}}}
+	rs := httptest.NewServer(rating)
+	defer rs.Close()
+	dbURL := newDatabase(t, "inv_term")
+	a := startServiceOn(t, rs.URL, dbURL)
+
+	conn, err := amqp.Dial(brokerURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil))
+	publish := func(body string) {
+		t.Helper()
+		require.NoError(t, ch.PublishWithContext(context.Background(), "ex.domain.order", rabbitmq.EvtOrderManagementTerminationRequested, false, false,
+			amqp.Publishing{ContentType: "application/json", Body: []byte(body)}))
+	}
+	event := fmt.Sprintf(`{"sagaId":"s","orderId":"term-1","customerId":"c1","terminationDate":%q,
+		"items":[{"id":"1","action":"delete","originalOrderId":"po-1","originalItemId":"i1"}]}`, now.Add(-30*time.Minute).Format(time.RFC3339))
+	publish(event)
+	publish(event)
+	publish(`{"orderId":"term-bad","customerId":"c1","terminationDate":"` + now.Format(time.RFC3339) + `","items":[]}`)
+	publish("not json")
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	recorded := func() int64 {
+		var n int64
+		_ = db.Raw(`SELECT count(*) FROM terminated_items WHERE billing_account_id = 'c1' AND order_id = 'po-1' AND item_key = 'i1' AND termination_order_id = 'term-1'`).Scan(&n).Error
+		return n
+	}
+	require.Eventually(t, func() bool { return recorded() == 1 }, 30*time.Second, 100*time.Millisecond, "the end of the product must be recorded once")
+
+	dead := func() int {
+		c, err := conn.Channel()
+		if err != nil {
+			return -1
+		}
+		defer func() { _ = c.Close() }()
+		q, err := c.QueueDeclarePassive("q.billing.invoicing.dlq", true, false, false, false, nil)
+		if err != nil {
+			return -1
+		}
+		return q.Messages
+	}
+	require.Eventually(t, func() bool { return dead() == 2 }, 30*time.Second, 100*time.Millisecond, "an invalid event and a non-JSON one are dead-lettered")
+
+	code, out := a.run("c1", "")
+	require.Equal(t, http.StatusCreated, code, out)
+	held := out["heldCharge"].([]any)
+	require.Len(t, held, 1)
+	assert.Equal(t, "productTerminated", held[0].(map[string]any)["reason"])
+	bill := out["customerBill"].([]any)[0].(map[string]any)
+	assert.Len(t, bill["appliedCustomerBillingRate"], 3, "the used period and the other items are billed")
+	assert.Equal(t, int64(1), recorded(), "the redelivery changed nothing")
+}
+
+// TestRun_ResumesConsumingAfterBrokerConnectionLoss: when the broker drops the connection the
+// service reports not ready (liveness stays up), reconnects and consumes again.
+func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
+	ctx := context.Background()
+	rmq, err := tcrabbit.Run(ctx, "rabbitmq:3.12-management-alpine")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rmq.Terminate(ctx) })
+	url, err := rmq.AmqpURL(ctx)
+	require.NoError(t, err)
+
+	oldDelay := rabbitRetryDelay
+	rabbitRetryDelay = 750 * time.Millisecond
+	t.Cleanup(func() { rabbitRetryDelay = oldDelay })
+	oldURL := brokerURL
+	brokerURL = url // the publisher stand-in accepts the URL the service was given
+	t.Cleanup(func() { brokerURL = oldURL })
+	port := boundPort(t)
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(runCtx, envWith(map[string]string{
+			"DB_URL": newDatabase(t, "inv_loss"), "RABBITMQ_URL": url, "HTTP_PORT": testProbePort,
+		}))
+	}()
+	p := port()
+
+	consumers := func() int {
+		conn, err := amqp.Dial(url)
+		if err != nil {
+			return -1
+		}
+		defer func() { _ = conn.Close() }()
+		ch, err := conn.Channel()
+		if err != nil {
+			return -1
+		}
+		q, err := ch.QueueDeclarePassive("q.billing.invoicing", true, false, false, false, nil)
+		if err != nil {
+			return -1
+		}
+		_ = ch.Close()
+		return q.Consumers
+	}
+	waitConsumers := func() {
+		t.Helper()
+		require.Eventually(t, func() bool { return consumers() == 1 }, 60*time.Second, 200*time.Millisecond,
+			"the billing queue must have a consumer")
+	}
+
+	waitConsumers()
+	waitStatus(t, p, "/readyz", http.StatusOK)
+
+	code, _, err := rmq.Exec(ctx, []string{"rabbitmqctl", "close_all_connections", "test"})
+	require.NoError(t, err)
+	require.Equal(t, 0, code)
+
+	waitStatus(t, p, "/readyz", http.StatusServiceUnavailable)
+	assert.Equal(t, http.StatusOK, status(p, "/healthz"), "a broker outage must not make the orchestrator kill the pod")
+	waitConsumers()
+	waitStatus(t, p, "/readyz", http.StatusOK)
+
+	cancel()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not stop after the context was cancelled")
 	}
 }

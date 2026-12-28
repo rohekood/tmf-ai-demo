@@ -37,6 +37,13 @@ type itemPayload struct {
 	State              string  `json:"state"`
 	ProductOrderItemID string  `json:"productOrderItemId,omitempty"`
 	Service            service `json:"service"`
+	// Terminates is set on a delete item: the service item it takes down.
+	Terminates *targetPayload `json:"terminates,omitempty"`
+}
+
+type targetPayload struct {
+	OrderID string `json:"orderId"`
+	ItemID  string `json:"itemId"`
 }
 
 type service struct {
@@ -59,6 +66,9 @@ func toEvent(o domain.Order, previous string) orderEvent {
 		p.ServiceOrderItem[i] = itemPayload{
 			ID: it.ID, Action: it.Action, State: it.State, ProductOrderItemID: it.ProductOrderItemID,
 			Service: service{ServiceSpecification: specRef{ID: it.SpecificationID, ReferredType: it.SpecificationType}},
+		}
+		if it.Terminates != nil {
+			p.ServiceOrderItem[i].Terminates = &targetPayload{OrderID: it.Terminates.OrderID, ItemID: it.Terminates.ItemID}
 		}
 	}
 	return orderEvent{ServiceOrder: p}
@@ -138,4 +148,23 @@ func toActivationCreate(a domain.Activation) activationCreate {
 		c.ServiceCharacteristic[i] = characteristic{Name: ch.Name, Value: ch.Value}
 	}
 	return c
+}
+
+// deactivationCreate is cmd.service.deactivation.create (docs/interfaces/service-activation.json):
+// take down what the activation activationExternalId configured.
+type deactivationCreate struct {
+	ExternalID           string  `json:"externalId"`
+	ServiceOrderID       string  `json:"serviceOrderId"`
+	ItemID               string  `json:"itemId"`
+	SagaID               string  `json:"sagaId,omitempty"`
+	ActivationExternalID string  `json:"activationExternalId"`
+	ServiceSpecification specRef `json:"serviceSpecification"`
+}
+
+func toDeactivationCreate(a domain.Activation) deactivationCreate {
+	return deactivationCreate{
+		ExternalID: a.ExternalID, ServiceOrderID: a.ServiceOrderID, ItemID: a.ItemID, SagaID: a.SagaID,
+		ActivationExternalID: a.TargetExternalID,
+		ServiceSpecification: specRef{ID: a.SpecificationID, ReferredType: a.SpecificationType},
+	}
 }

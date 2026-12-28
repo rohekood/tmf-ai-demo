@@ -135,3 +135,25 @@ func TestCatalog_SpecificationsAreListedById(t *testing.T) {
 	assert.Equal(t, []domain.ServiceSpec{{ID: "a"}, {ID: "b"}}, c.Specifications())
 	assert.Empty(t, domain.NewCatalog(true, nil).Specifications())
 }
+
+func TestCatalog_ATerminationRuleIgnoresTheLifecycleOfTheSpecifications(t *testing.T) {
+	retired := domain.NewCatalog(true, []domain.ServiceSpec{
+		{ID: "C", Type: domain.TypeCFS, LifecycleStatus: "Retired", Dependencies: []string{"R", "C2"}, Offerings: []string{"o"}},
+		{ID: "R", Type: domain.TypeRFS, LifecycleStatus: "Retired"},
+		{ID: "C2", Type: domain.TypeCFS, LifecycleStatus: "Retired"},
+	})
+	_, ok := retired.RuleFor("o")
+	assert.False(t, ok, "a retired service is not sold any more")
+
+	rule, ok := retired.TerminationRuleFor("o")
+	require.True(t, ok, "but it is still taken down")
+	assert.Equal(t, domain.ServiceRef{ID: "C", Type: domain.TypeCFS}, rule.Service)
+	assert.Equal(t, []domain.ServiceRef{{ID: "R", Type: domain.TypeRFS}}, rule.RFS)
+
+	gone := domain.NewCatalog(true, []domain.ServiceSpec{
+		{ID: "C", Type: domain.TypeCFS, LifecycleStatus: "Retired", Dependencies: []string{"R"}, Offerings: []string{"o"}}})
+	_, ok = gone.TerminationRuleFor("o")
+	assert.False(t, ok, "a specification the catalog deleted cannot be taken down")
+	_, ok = gone.TerminationRuleFor("unlinked")
+	assert.False(t, ok)
+}

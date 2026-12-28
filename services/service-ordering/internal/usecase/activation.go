@@ -119,6 +119,13 @@ func (s *Service) activationCompleted(ctx context.Context, order domain.Order, a
 			return nil
 		}
 	}
+	if order.IsTermination() {
+		// The services are down: what they held goes back to the pools, then the order is complete.
+		if order.State != domain.StateInProgress {
+			return nil
+		}
+		return s.completeTermination(ctx, &order)
+	}
 	return s.move(ctx, order, domain.StateCompleted, "")
 }
 

@@ -32,6 +32,14 @@ func (u *productUseCase) OrderCompleted(ctx context.Context, evt domain.OrderCom
 	return u.repo.CreateProducts(ctx, products)
 }
 
+func (u *productUseCase) TerminationRequested(ctx context.Context, evt domain.TerminationRequestedEvent) error {
+	t, err := evt.Terminations()
+	if err != nil {
+		return err
+	}
+	return u.repo.TerminateProducts(ctx, t.CustomerID, t.ProductIDs, t.Date)
+}
+
 func (u *productUseCase) GetProduct(ctx context.Context, id string) (domain.Product, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.Product{}, domain.ErrNotFound

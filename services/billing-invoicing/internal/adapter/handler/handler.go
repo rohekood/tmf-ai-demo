@@ -120,27 +120,6 @@ func writeFailure(w http.ResponseWriter, err error) {
 	}
 }
 
-// Probes serves /healthz (liveness) and /readyz and /health (readiness: the database answers).
-// The service has no broker connection to report.
-func Probes(ping func(ctx context.Context) error) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"status": "UP"})
-	})
-	ready := func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if err := ping(ctx); err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "DOWN", "details": map[string]string{"database": "unreachable"}})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "UP", "details": map[string]string{"database": "connected"}})
-	}
-	mux.HandleFunc("GET /readyz", ready)
-	mux.HandleFunc("GET /health", ready)
-	return mux
-}
-
 // Middleware carries the request's identity into its context and logs it. X-Correlation-ID is
 // echoed (or generated when absent); the probe paths are not logged.
 func Middleware(next http.Handler, logger *slog.Logger) http.Handler {

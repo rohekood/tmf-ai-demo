@@ -94,6 +94,9 @@ type CancelRequest struct {
 //     checkout saga, which a cancel would not stop (payment and inventory would be left behind), a
 //     held order is decided by the review (reject), a rejected order is final.
 func RequestCancel(order ProductOrder) (string, error) {
+	if order.Kind == KindTermination {
+		return "", fmt.Errorf("%w: it is a termination order, the products it ends cannot be taken back", ErrNotCancellable)
+	}
 	switch order.State {
 	case StateCancelled:
 		return CancelResultAlreadyCancelled, nil
@@ -214,8 +217,10 @@ type ProductOrder struct {
 	CartID     string
 	CustomerID string
 	State      string
-	Cart       []byte
-	CreatedAt  time.Time
+	// Kind is KindPurchase (the checkout saga's order) or KindTermination; empty reads as a purchase.
+	Kind      string
+	Cart      []byte
+	CreatedAt time.Time
 	// Fulfilment is the state of the order's service order as Service Ordering reported it; nil
 	// until the first report. It never changes State (see Fulfilment).
 	Fulfilment *Fulfilment

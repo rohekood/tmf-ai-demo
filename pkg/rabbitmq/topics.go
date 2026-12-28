@@ -39,7 +39,11 @@ const (
 	EvtOrderManagementHeld          = "evt.order.management.held"
 	EvtOrderManagementReviewed      = "evt.order.management.reviewed"
 	EvtOrderManagementCompleted     = "evt.order.management.completed"
-	EvtPaymentVoided                = "evt.payment.voided"
+	// EvtOrderManagementTerminationRequested is published by Order Management for a product order
+	// whose items have action delete (a customer ends products, TMF622); Product Inventory,
+	// Order Decomposition and Billing and Invoicing consume it (docs/interfaces/order-management.json).
+	EvtOrderManagementTerminationRequested = "evt.order.management.termination.requested"
+	EvtPaymentVoided                       = "evt.payment.voided"
 	// EvtQuoteAccepted is published by services/quote (transactional outbox, ex.domain.sales) when
 	// a quote is accepted; docs/interfaces/quote.json.
 	EvtQuoteAccepted = "evt.quote.accepted"

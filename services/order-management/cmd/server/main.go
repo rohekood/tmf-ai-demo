@@ -18,8 +18,10 @@ import (
 	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/adapter/handler"
+	"tmf/services/order-management/internal/adapter/productinventory"
 	"tmf/services/order-management/internal/adapter/repository"
 	"tmf/services/order-management/internal/adapter/worker"
+	"tmf/services/order-management/internal/core/ports"
 	"tmf/services/order-management/internal/usecase"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -132,6 +134,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	products, err := productDirectory(getEnv)
+	if err != nil {
+		return err
+	}
+
 	// 2. Database connection
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
@@ -162,7 +169,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 5. Layers
 	repo := repository.NewRepository(db)
-	uc := usecase.NewOrderUseCase(repo)
+	var ucOpts []usecase.Option
+	if products != nil {
+		ucOpts = append(ucOpts, usecase.WithProductDirectory(products))
+	}
+	uc := usecase.NewOrderUseCase(repo, ucOpts...)
 	h := handler.NewOrderHandler(uc)
 
 	// 6. Workers
@@ -264,4 +275,32 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	<-ctx.Done()
 	slog.Info("Shutting down...")
 	return nil
+}
+
+// productInventoryScope is the scope of the service credential Product Inventory is read with.
+const productInventoryScope = "product:read:any"
+
+// productInventoryTimeout bounds one call to Product Inventory.
+const productInventoryTimeout = 10 * time.Second
+
+// productDirectory builds the port a termination reads products through. Without
+// PRODUCT_INVENTORY_URL there is none (nil): the API then answers 501 to a termination, as the BFF
+// leaves its product routes unregistered. With it, the service credential is required, because
+// Product Inventory only answers a bearer token: AUTH_TOKEN_URL, PRODUCT_INVENTORY_CLIENT_ID (and
+// _SECRET); the audience is AUTH_AUDIENCE, which the service validates as well.
+func productDirectory(getEnv func(string) string) (ports.ProductDirectory, error) {
+	base := getEnv("PRODUCT_INVENTORY_URL")
+	if base == "" {
+		return nil, nil
+	}
+	for _, k := range []string{"AUTH_TOKEN_URL", "PRODUCT_INVENTORY_CLIENT_ID"} {
+		if getEnv(k) == "" {
+			return nil, fmt.Errorf("%s is required when PRODUCT_INVENTORY_URL is set: Product Inventory only answers a bearer token", k)
+		}
+	}
+	tokens := &apiauth.ClientCredentials{
+		TokenURL: getEnv("AUTH_TOKEN_URL"), Audience: getEnv("AUTH_AUDIENCE"), Scope: productInventoryScope,
+		ClientID: getEnv("PRODUCT_INVENTORY_CLIENT_ID"), ClientSecret: getEnv("PRODUCT_INVENTORY_CLIENT_SECRET"),
+	}
+	return productinventory.New(base, &http.Client{Timeout: productInventoryTimeout}, tokens), nil
 }

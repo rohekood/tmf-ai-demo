@@ -37,19 +37,24 @@ func bill() domain.Bill {
 }
 
 type fakeSvc struct {
-	run     domain.BillRunResult
-	get     domain.Bill
-	list    []domain.Bill
-	err     error
-	gotAcct string
-	gotPer  string
-	gotOff  int
-	gotLim  int
+	run      domain.BillRunResult
+	get      domain.Bill
+	list     []domain.Bill
+	err      error
+	gotEvent domain.TerminationEvent
+	gotAcct  string
+	gotPer   string
+	gotOff   int
+	gotLim   int
 }
 
 func (f *fakeSvc) RunBill(_ context.Context, acct, per string) (domain.BillRunResult, error) {
 	f.gotAcct, f.gotPer = acct, per
 	return f.run, f.err
+}
+func (f *fakeSvc) ProductsTerminated(_ context.Context, e domain.TerminationEvent) error {
+	f.gotEvent = e
+	return f.err
 }
 func (f *fakeSvc) GetBill(context.Context, string) (domain.Bill, error) { return f.get, f.err }
 func (f *fakeSvc) ListBills(_ context.Context, acct string, off, lim int) ([]domain.Bill, int64, error) {
@@ -189,18 +194,6 @@ func TestReadFailures(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, do(serve(&fakeSvc{err: errors.New("boom")}), http.MethodGet, handler.BillPath+"?billingAccount.id=c1", "").Code)
 	assert.Equal(t, http.StatusNotFound, do(serve(&fakeSvc{}), http.MethodGet, "/tmf-api/other", "").Code)
 	assert.Equal(t, http.StatusNotFound, do(serve(&fakeSvc{}), http.MethodDelete, handler.BillPath+"/b1", "").Code)
-}
-
-func TestProbes(t *testing.T) {
-	up := handler.Probes(func(context.Context) error { return nil })
-	down := handler.Probes(func(context.Context) error { return errors.New("db down") })
-
-	assert.Equal(t, http.StatusOK, do(up, http.MethodGet, "/healthz", "").Code)
-	for _, p := range []string{"/readyz", "/health"} {
-		assert.Equal(t, http.StatusOK, do(up, http.MethodGet, p, "").Code)
-		assert.Equal(t, http.StatusServiceUnavailable, do(down, http.MethodGet, p, "").Code)
-	}
-	assert.Equal(t, http.StatusOK, do(down, http.MethodGet, "/healthz", "").Code, "a database outage must not make the orchestrator kill the pod")
 }
 
 func TestMiddleware_EchoesAndGeneratesTheCorrelationIDAndLogsWithoutTheQuery(t *testing.T) {

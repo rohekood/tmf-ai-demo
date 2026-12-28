@@ -16,6 +16,8 @@ import (
 // components of the order-to-cash scope.
 const (
 	StatusCreated = "created"
+	// StatusTerminated is the status of a product its owner ended (evt.order.management.termination.requested).
+	StatusTerminated = "terminated"
 )
 
 // ErrInvalidEvent marks an event that can never be processed, however often it is redelivered:
@@ -56,6 +58,8 @@ type Product struct {
 	Quantity    int
 	Status      string
 	CreatedAt   time.Time
+	// TerminationDate is when the product ended; nil unless Status is terminated.
+	TerminationDate *time.Time
 }
 
 // ProductsOf builds the products of a completed order, one per item. An item's id is the order
@@ -89,4 +93,51 @@ func ProductsOf(o OrderCompletedEvent, now time.Time) ([]Product, error) {
 		}
 	}
 	return products, nil
+}
+
+// TerminationRequestedEvent is evt.order.management.termination.requested
+// (docs/interfaces/order-management.json): the termination order Order Management accepted, with
+// the customer who owns the products and the date they end.
+type TerminationRequestedEvent struct {
+	OrderID    string
+	CustomerID string
+	Date       time.Time
+	// Items are the order's items as a JSON array, exactly as the event carries them.
+	Items []byte
+}
+
+// Termination is what the event asks of the inventory: the products of CustomerID that end at Date.
+type Termination struct {
+	CustomerID string
+	Date       time.Time
+	ProductIDs []string
+}
+
+// Terminations validates the event and returns the products it ends: the orderId and every
+// product id must be UUIDs, the customer and the date must be present, the items a JSON array
+// whose items all have action delete. An event that fails can never be processed (ErrInvalidEvent).
+func (e TerminationRequestedEvent) Terminations() (Termination, error) {
+	if _, err := uuid.Parse(e.OrderID); err != nil {
+		return Termination{}, fmt.Errorf("%w: orderId %q is not a UUID", ErrInvalidEvent, e.OrderID)
+	}
+	if e.CustomerID == "" || e.Date.IsZero() {
+		return Termination{}, fmt.Errorf("%w: order %s has no customerId or terminationDate", ErrInvalidEvent, e.OrderID)
+	}
+	var items []struct {
+		Action  string `json:"action"`
+		Product struct {
+			ID string `json:"id"`
+		} `json:"product"`
+	}
+	if err := json.Unmarshal(e.Items, &items); err != nil || len(items) == 0 {
+		return Termination{}, fmt.Errorf("%w: order %s items are not a non-empty list: %v", ErrInvalidEvent, e.OrderID, err)
+	}
+	t := Termination{CustomerID: e.CustomerID, Date: e.Date.UTC()}
+	for _, it := range items {
+		if _, err := uuid.Parse(it.Product.ID); err != nil || it.Action != "delete" {
+			return Termination{}, fmt.Errorf("%w: order %s has an item that is not a delete of a product", ErrInvalidEvent, e.OrderID)
+		}
+		t.ProductIDs = append(t.ProductIDs, it.Product.ID)
+	}
+	return t, nil
 }

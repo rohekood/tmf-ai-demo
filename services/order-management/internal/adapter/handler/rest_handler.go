@@ -39,6 +39,10 @@ const (
 	ScopeReadAny   = "order:read:any"
 	ScopeCancel    = "order:cancel"
 	ScopeCancelAny = "order:cancel:any"
+	// ScopeCreate lets a customer end their own products (TMF622 items with action delete);
+	// ScopeCreateAny lets an operator end any customer's.
+	ScopeCreate    = "order:create"
+	ScopeCreateAny = "order:create:any"
 )
 
 // RestHandler serves the read side of the TMF622 ProductOrder resource and its cancel
@@ -65,6 +69,7 @@ func (h *RestHandler) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+BasePath, h.list)
 	mux.HandleFunc("GET "+BasePath+"/{id}", h.get)
+	mux.HandleFunc("POST "+BasePath, h.create)
 	mux.HandleFunc("POST "+CancelPath, h.cancel)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
@@ -171,6 +176,59 @@ func (h *RestHandler) cancel(w http.ResponseWriter, r *http.Request) {
 		RequestedCancellationDate: in.RequestedCancellationDate,
 		ProductOrder:              orderRef{ID: id, Href: BasePath + "/" + id}, Type: "CancelProductOrder",
 	})
+}
+
+// productOrderCreate is the TMF622 ProductOrder_Create body of a termination: items with action
+// delete, each naming the product it ends. relatedParty is accepted and ignored: the customer is the
+// token's (or, for an operator, the products' owner).
+type productOrderCreate struct {
+	Items []struct {
+		ID      string `json:"id"`
+		Action  string `json:"action"`
+		Product *struct {
+			ID string `json:"id"`
+		} `json:"product"`
+	} `json:"productOrderItem"`
+	Notes []struct {
+		Text string `json:"text"`
+	} `json:"note"`
+}
+
+// create is POST .../productOrder: the only order that can be placed over the API is a termination
+// (every item has action delete and names a product the caller owns); purchases come from the checkout.
+func (h *RestHandler) create(w http.ResponseWriter, r *http.Request) {
+	all, _, ok := access(w, r, ScopeCreateAny, ScopeCreate)
+	if !ok {
+		return
+	}
+	var in productOrderCreate
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "badRequest", "the body must be a ProductOrder JSON object")
+		return
+	}
+	req := domain.TerminationRequest{}
+	for _, it := range in.Items {
+		if it.Action != domain.ActionDelete || it.Product == nil || it.Product.ID == "" {
+			writeError(w, http.StatusBadRequest, "badRequest",
+				"every productOrderItem needs action \"delete\" and a product.id: only a termination can be ordered over the API")
+			return
+		}
+		req.ProductIDs = append(req.ProductIDs, it.Product.ID)
+	}
+	if len(in.Notes) > 0 {
+		req.Note = in.Notes[0].Text
+	}
+	if !all {
+		p, _ := apiauth.PrincipalFrom(r.Context())
+		req.OwnerID = p.CustomerID
+	}
+	order, err := h.uc.TerminateProducts(r.Context(), req)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	w.Header().Set("Location", BasePath+"/"+order.ID)
+	writeJSON(w, http.StatusCreated, fromDomain(order))
 }
 
 // productOrder is the TMF622 representation of an order.
@@ -337,8 +395,22 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeOrderNotFound(w)
 		return
 	}
-	if errors.Is(err, domain.ErrNotCancellable) {
+	switch {
+	case errors.Is(err, domain.ErrProductNotFound):
+		writeError(w, http.StatusNotFound, "notFound", "product not found")
+		return
+	case errors.Is(err, domain.ErrNotCancellable), errors.Is(err, domain.ErrNotTerminable):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
+		return
+	case errors.Is(err, domain.ErrInvalidRequest):
+		writeError(w, http.StatusBadRequest, "badRequest", err.Error())
+		return
+	case errors.Is(err, domain.ErrTerminationUnavailable):
+		writeError(w, http.StatusNotImplemented, "notImplemented", err.Error())
+		return
+	case errors.Is(err, domain.ErrProductInventoryUnavailable):
+		slog.Error("product inventory unavailable", "error", err)
+		writeError(w, http.StatusBadGateway, "badGateway", "product inventory is unavailable, try again")
 		return
 	}
 	slog.Error("order request failed", "error", err)

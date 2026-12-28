@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -1527,4 +1528,176 @@ collect:
 		}
 	}
 	assert.Equal(t, []string{first}, notified, "one notification, for the visit that stands")
+}
+
+func TestProductDirectory_Configuration(t *testing.T) {
+	none, err := productDirectory(func(string) string { return "" })
+	require.NoError(t, err)
+	assert.Nil(t, none, "no PRODUCT_INVENTORY_URL: no termination")
+
+	for _, drop := range []string{"AUTH_TOKEN_URL", "PRODUCT_INVENTORY_CLIENT_ID"} {
+		_, err := productDirectory(func(k string) string {
+			if k == drop {
+				return ""
+			}
+			return "x"
+		})
+		require.Error(t, err, drop)
+		assert.Contains(t, err.Error(), drop)
+	}
+
+	dir, err := productDirectory(func(string) string { return "http://pi" })
+	require.NoError(t, err)
+	assert.NotNil(t, dir)
+}
+
+// TestRun_EndsAProductEndToEnd drives the termination through the real wiring: a customer token
+// POSTs an order with a delete item, the product is read from a (fake) Product Inventory with the
+// service credential of the test issuer, the order is stored completed and
+// evt.order.management.termination.requested is relayed through the broker; the same product cannot
+// be ended twice, another customer's product looks unknown and the order cannot be cancelled.
+func TestRun_EndsAProductEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "order_terminate")
+	soldOrder, productID, foreignID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	var scope atomic.Value
+	inventory := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scope.Store(r.Header.Get("Authorization") != "")
+		customer, id := "cust-7", strings.TrimPrefix(r.URL.Path, "/tmf-api/productInventory/v4/product/")
+		switch id {
+		case foreignID:
+			customer = "cust-8"
+		case productID:
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"id":%q,"status":"created","productOffering":{"id":"off-1"},"relatedParty":[{"id":%q,"role":"customer"}],
+			"productOrderItem":[{"productOrderId":%q,"orderItemId":"item-1"}]}`, id, customer, soldOrder)
+	}))
+	defer inventory.Close()
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		case "PRODUCT_INVENTORY_URL":
+			return inventory.URL
+		case "AUTH_TOKEN_URL":
+			return testIssuer.URL + "token"
+		case "PRODUCT_INVENTORY_CLIENT_ID":
+			return "order-management"
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil))
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(q.Name, prabbit.EvtOrderManagementTerminationRequested, "ex.domain.order", false, nil))
+	events, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+	waitProbe(t, port, "/readyz", http.StatusOK)
+
+	// The order that sold the product: completed, its service order completed.
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
+	require.NoError(t, db.Exec(`INSERT INTO product_orders (id, saga_id, cart_id, customer_id, state, cart, created_at, updated_at,
+		fulfilment_service_order_id, fulfilment_state, fulfilment_at)
+		VALUES (?, gen_random_uuid(), 'c', 'cust-7', 'completed', '{}', now(), now(), gen_random_uuid(), 'completed', now())`, soldOrder).Error)
+
+	url := "http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder"
+	customer := func(id string) string {
+		return testIssuer.Token(apiauthtest.Claims{Sub: "auth0|" + id, Customer: id, Scopes: []string{"order:create", "order:cancel"}})
+	}
+	body := func(id string) string {
+		return `{"productOrderItem":[{"action":"delete","product":{"id":"` + id + `"}}]}`
+	}
+	call := func(id, token string) (*http.Response, string) {
+		resp, err := restCall(http.MethodPost, url, body(id), token)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, string(b)
+	}
+
+	resp, _ := call(productID, "")
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	resp, _ = call(foreignID, customer("cust-7"))
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode, "another customer's product looks unknown")
+
+	resp, out := call(productID, customer("cust-7"))
+	require.Equal(t, http.StatusCreated, resp.StatusCode, out)
+	var order struct {
+		ID, State string
+		Items     []struct{ Action string } `json:"productOrderItem"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &order))
+	assert.Equal(t, "completed", order.State)
+	require.Len(t, order.Items, 1)
+	assert.Equal(t, "delete", order.Items[0].Action)
+	assert.Equal(t, true, scope.Load(), "Product Inventory was read with the service credential")
+	_, asked := testIssuer.Calls()
+	assert.Equal(t, "product:read:any", asked)
+
+	select {
+	case d := <-events:
+		var evt struct {
+			OrderID, CustomerID string
+			Items               []struct {
+				Action          string
+				OriginalOrderID string
+				Product         struct{ ID string }
+			}
+		}
+		require.NoError(t, json.Unmarshal(d.Body, &evt))
+		assert.Equal(t, order.ID, evt.OrderID)
+		assert.Equal(t, "cust-7", evt.CustomerID)
+		require.Len(t, evt.Items, 1)
+		assert.Equal(t, soldOrder, evt.Items[0].OriginalOrderID)
+		assert.Equal(t, productID, evt.Items[0].Product.ID)
+	case <-time.After(30 * time.Second):
+		t.Fatal("evt.order.management.termination.requested was not relayed")
+	}
+
+	resp, _ = call(productID, customer("cust-7"))
+	assert.Equal(t, http.StatusConflict, resp.StatusCode, "a product is ended once")
+
+	cancelled, err := restCall(http.MethodPost, "http://127.0.0.1:"+port+"/tmf-api/productOrderingManagement/v4/cancelProductOrder",
+		`{"productOrder":{"id":"`+order.ID+`"}}`, customer("cust-7"))
+	require.NoError(t, err)
+	_ = cancelled.Body.Close()
+	assert.Equal(t, http.StatusConflict, cancelled.StatusCode, "a termination order cannot be cancelled")
+}
+
+func TestRun_RefusesToStartWithAProductInventoryAndNoServiceCredential(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		switch k {
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
+		case "PRODUCT_INVENTORY_URL":
+			return "http://product-inventory"
+		}
+		return authEnv(k)
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "AUTH_TOKEN_URL")
+	assert.NotContains(t, err.Error(), "database", "refused before any connection")
 }

@@ -23,6 +23,17 @@ func NewEventHandler(uc ports.DecompositionUseCase) *EventHandler { return &Even
 // retried; any other failure is returned so the message is redelivered (the decomposition is
 // idempotent per order).
 func (h *EventHandler) HandleOrderCompleted(ctx context.Context, payload []byte) error {
+	return h.handle(ctx, payload, h.uc.OrderCompleted)
+}
+
+// HandleTerminationRequested handles evt.order.management.termination.requested
+// (docs/interfaces/order-management.json): the same envelope as the completed event, its items having
+// action delete. Failures are classified as for HandleOrderCompleted.
+func (h *EventHandler) HandleTerminationRequested(ctx context.Context, payload []byte) error {
+	return h.handle(ctx, payload, h.uc.TerminationRequested)
+}
+
+func (h *EventHandler) handle(ctx context.Context, payload []byte, apply func(context.Context, domain.OrderCompletedEvent) error) error {
 	var evt struct {
 		SagaID     string          `json:"sagaId"`
 		OrderID    string          `json:"orderId"`
@@ -32,7 +43,7 @@ func (h *EventHandler) HandleOrderCompleted(ctx context.Context, payload []byte)
 	if err := json.Unmarshal(payload, &evt); err != nil {
 		return rabbitmq.Permanent(err)
 	}
-	err := h.uc.OrderCompleted(ctx, domain.OrderCompletedEvent{
+	err := apply(ctx, domain.OrderCompletedEvent{
 		SagaID: evt.SagaID, OrderID: evt.OrderID, CustomerID: evt.CustomerID, Items: evt.Items,
 	})
 	if errors.Is(err, domain.ErrInvalidEvent) {

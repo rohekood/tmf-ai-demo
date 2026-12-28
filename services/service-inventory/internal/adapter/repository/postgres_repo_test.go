@@ -387,3 +387,80 @@ func TestCreateServices_FailuresAroundTheCancelCheck(t *testing.T) {
 		})
 	}
 }
+
+// A termination moves the named service items of the product order and nothing else; a redelivery
+// moves nothing, and it is audited with the acting user.
+func TestTerminateServices_EndsOnlyTheNamedItemsOnce(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	po, other := uuid.NewString(), uuid.NewString()
+	cfs, rfs, keep := newService(uuid.NewString(), "i1.1", "c", domain.StateActive, t0), newService(uuid.NewString(), "i1.2", "c", domain.StateActive, t0), newService(uuid.NewString(), "i2.1", "c", domain.StateActive, t0)
+	cfs.ProductOrderID, rfs.ProductOrderID, keep.ProductOrderID = po, po, po
+	foreign := newService(uuid.NewString(), "i1.1", "c", domain.StateActive, t0)
+	foreign.ProductOrderID = other
+	require.NoError(t, repo.CreateServices(context.Background(), []domain.Service{cfs, rfs, keep, foreign}))
+	targets := []domain.Target{{ProductOrderID: po, ServiceOrderItemID: "i1.1"}, {ProductOrderID: po, ServiceOrderItemID: "i1.2"}}
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "bob")
+
+	n, err := repo.TerminateServices(ctx, targets, t0.Add(time.Hour))
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+	assert.Equal(t, domain.StateTerminated, stateOf(t, repo, cfs.ID))
+	assert.Equal(t, domain.StateTerminated, stateOf(t, repo, rfs.ID))
+	assert.Equal(t, domain.StateActive, stateOf(t, repo, keep.ID), "another item of the same product order stays")
+	assert.Equal(t, domain.StateActive, stateOf(t, repo, foreign.ID), "the same item id of another order stays")
+	var user string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE action = 'I' AND table_name = 'terminated_service_items' AND new_data->>'service_order_item_id' = 'i1.1' AND new_data->>'product_order_id' = ?`, po).Scan(&user).Error)
+	assert.Equal(t, "bob", user, "the remembered termination is audited")
+
+	n, err = repo.TerminateServices(context.Background(), targets, t0.Add(2*time.Hour))
+	require.NoError(t, err)
+	assert.Zero(t, n, "a redelivery terminates nothing")
+}
+
+// The termination of an item whose service does not exist yet (the completed event of its service
+// order is handled afterwards) is remembered: the service is created terminated.
+func TestCreateServices_AfterTheTerminationIsBornTerminated(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	po := uuid.NewString()
+	n, err := repo.TerminateServices(context.Background(), []domain.Target{{ProductOrderID: po, ServiceOrderItemID: "i1.1"}}, t0)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+
+	ended := newService(uuid.NewString(), "i1.1", "c", domain.StateActive, t0.Add(time.Minute))
+	live := newService(uuid.NewString(), "i2.1", "c", domain.StateActive, t0.Add(time.Minute))
+	ended.ProductOrderID, live.ProductOrderID = po, po
+	require.NoError(t, repo.CreateServices(context.Background(), []domain.Service{ended, live}))
+
+	assert.Equal(t, domain.StateTerminated, stateOf(t, repo, ended.ID))
+	assert.Equal(t, domain.StateActive, stateOf(t, repo, live.ID), "only the terminated item")
+}
+
+func TestTerminateServices_Failures(t *testing.T) {
+	for _, tc := range []struct{ name, needle string }{
+		{"set_config", "set_config"},
+		{"lock", "pg_advisory_xact_lock"},
+		{"remember", "terminated_service_items"},
+		{"update", "UPDATE services"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			failWhen(t, db, "raw", tc.needle)
+			_, err := repository.NewRepository(db).TerminateServices(context.Background(),
+				[]domain.Target{{ProductOrderID: uuid.NewString(), ServiceOrderItemID: "i"}}, t0)
+			assert.ErrorIs(t, err, errInjected)
+			assert.Contains(t, err.Error(), "terminate services")
+		})
+	}
+}
+
+func TestTerminateServices_TakesTheLocksOfSeveralProductOrdersInOrder(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	a, b := uuid.NewString(), uuid.NewString()
+
+	_, err := repo.TerminateServices(context.Background(), []domain.Target{
+		{ProductOrderID: b, ServiceOrderItemID: "i1"}, {ProductOrderID: a, ServiceOrderItemID: "i1"}, {ProductOrderID: b, ServiceOrderItemID: "i2"}}, t0)
+
+	assert.NoError(t, err)
+}

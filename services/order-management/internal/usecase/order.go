@@ -15,13 +15,27 @@ import (
 )
 
 type orderUseCase struct {
-	repo ports.Repository
-	now  func() time.Time
+	repo     ports.Repository
+	products ports.ProductDirectory
+	now      func() time.Time
+}
+
+// Option configures the order use case.
+type Option func(*orderUseCase)
+
+// WithProductDirectory sets the Product Inventory port a termination reads the product from.
+// Without it a termination is refused with domain.ErrTerminationUnavailable.
+func WithProductDirectory(p ports.ProductDirectory) Option {
+	return func(u *orderUseCase) { u.products = p }
 }
 
 // NewOrderUseCase returns the order use case over repo.
-func NewOrderUseCase(repo ports.Repository) ports.OrderUseCase {
-	return &orderUseCase{repo: repo, now: time.Now}
+func NewOrderUseCase(repo ports.Repository, opts ...Option) ports.OrderUseCase {
+	u := &orderUseCase{repo: repo, now: time.Now}
+	for _, o := range opts {
+		o(u)
+	}
+	return u
 }
 
 func (u *orderUseCase) CreateOrder(ctx context.Context, cmd domain.CreateCommand) error {
@@ -284,4 +298,54 @@ func (u *orderUseCase) GetOrder(ctx context.Context, id string) (domain.ProductO
 
 func (u *orderUseCase) ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error) {
 	return u.repo.ListOrders(ctx, offset, limit)
+}
+
+func (u *orderUseCase) TerminateProducts(ctx context.Context, req domain.TerminationRequest) (domain.ProductOrder, error) {
+	if u.products == nil {
+		return domain.ProductOrder{}, domain.ErrTerminationUnavailable
+	}
+	if err := req.Validate(); err != nil {
+		return domain.ProductOrder{}, err
+	}
+	products := make([]domain.OwnedProduct, len(req.ProductIDs))
+	for i, id := range req.ProductIDs {
+		p, err := u.products.Product(ctx, id)
+		if err != nil {
+			return domain.ProductOrder{}, err
+		}
+		products[i] = p
+	}
+	t, err := req.Terminable(products)
+	if err != nil {
+		return domain.ProductOrder{}, err
+	}
+	order := domain.NewTerminationOrder(t, u.now())
+	if err := u.repo.CreateTermination(ctx, order, products, terminationRequestedEvent); err != nil {
+		return domain.ProductOrder{}, err
+	}
+	return order, nil
+}
+
+// terminationRequestedEvent is evt.order.management.termination.requested: the order, its customer,
+// the termination date (the order's) and the items (action delete, the product, its offering and the
+// order item it was sold with), exactly as the order stores them, so no consumer calls back.
+func terminationRequestedEvent(order domain.ProductOrder) domain.OutboxEvent {
+	var doc struct {
+		Items           json.RawMessage `json:"items"`
+		TerminationDate time.Time       `json:"terminationDate"`
+	}
+	// The document was written by NewTerminationOrder: it parses.
+	_ = json.Unmarshal(order.Cart, &doc)
+	// Strings, a time and a RawMessage that already parsed cannot fail to marshal.
+	payload, _ := json.Marshal(struct {
+		SagaID          string          `json:"sagaId"`
+		OrderID         string          `json:"orderId"`
+		CustomerID      string          `json:"customerId"`
+		TerminationDate time.Time       `json:"terminationDate"`
+		Items           json.RawMessage `json:"items"`
+	}{order.SagaID, order.ID, order.CustomerID, doc.TerminationDate, doc.Items})
+	return domain.OutboxEvent{
+		ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementTerminationRequested, Payload: payload,
+		Status: domain.OutboxStatusPending, CreatedAt: order.CreatedAt,
+	}
 }
