@@ -147,3 +147,34 @@ func TestOutboxRepository_Relay_ClaimErrorIsReturned(t *testing.T) {
 
 	assert.Error(t, err)
 }
+
+func TestOutboxRepository_PruneOutbox_RemovesOnlyPublishedRowsOlderThanTheCutoff(t *testing.T) {
+	db, _ := setupTestDB(t)
+	events := seedOutbox(t, db, 4) // created an hour ago, one second apart, all PENDING
+	setStatus := func(id string, status domain.OutboxEventStatus) {
+		require.NoError(t, db.Exec("UPDATE outbox_events SET status = ? WHERE id = ?", status, id).Error)
+	}
+	setStatus(events[0].ID, domain.StatusPublished) // old and published: pruned
+	setStatus(events[1].ID, domain.StatusFailed)    // old but FAILED: kept
+	// events[2] stays PENDING: kept
+	setStatus(events[3].ID, domain.StatusPublished)
+	require.NoError(t, db.Exec("UPDATE outbox_events SET created_at = NOW() WHERE id = ?", events[3].ID).Error) // fresh: kept
+
+	removed, err := NewOutboxRepository(db).PruneOutbox(context.Background(), time.Now().Add(-30*time.Minute))
+
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, removed)
+	var left []string
+	require.NoError(t, db.Model(&outboxEventModel{}).Pluck("id", &left).Error)
+	assert.ElementsMatch(t, []string{events[1].ID, events[2].ID, events[3].ID}, left)
+}
+
+func TestOutboxRepository_PruneOutbox_ReportsAFailure(t *testing.T) {
+	f := newFaultDB(t)
+	f.arm(fault{op: "delete", table: "outbox_events"})
+
+	removed, err := NewOutboxRepository(f.DB).PruneOutbox(context.Background(), time.Now())
+
+	assert.ErrorIs(t, err, errInjected)
+	assert.Zero(t, removed)
+}

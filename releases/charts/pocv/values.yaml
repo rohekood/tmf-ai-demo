@@ -64,7 +64,11 @@ env:
   postgres:
     secretName: ""
     secretKey: POCV_DB_URL
-  extra: []
+  # POCV_OUTBOX_RETENTION: how long a PUBLISHED outbox row is kept before it is pruned (a Go
+  # duration; service default 168h, 7 days). Rows that are not PUBLISHED are never pruned.
+  extra:
+    - name: POCV_OUTBOX_RETENTION
+      value: "168h"
 
 # Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
 # maxOpenConns connections from this service, so keep the product below max_connections. The

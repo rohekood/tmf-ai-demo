@@ -260,6 +260,7 @@ func mockDeps() (func(string) (*gorm.DB, error), func(string) rmqConnManager, fu
 // was built on is already closed) is a real failure, not a connection loss: it takes the whole
 // service down instead of leaving a deaf process running.
 func TestRun_ListenerStartFailureStopsService(t *testing.T) {
+	withoutPruner(t)
 	_, url := stack(t)
 	conn, err := amqp.Dial(url)
 	require.NoError(t, err)
@@ -610,6 +611,7 @@ func TestRun_ResumesPublishingAndConsumingAfterBrokerConnectionLoss(t *testing.T
 // If the HTTP port is taken the service stops with an error (so the process exits
 // non-zero and is restarted) rather than running without its health endpoint.
 func TestRun_HTTPServerFailureStopsService(t *testing.T) {
+	withoutPruner(t)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	defer func() { _ = l.Close() }()
@@ -636,6 +638,7 @@ func TestRun_HTTPServerFailureStopsService(t *testing.T) {
 // A request still in flight when shutdown starts outlives the 5s grace period:
 // the failure to drain is logged and the service still stops.
 func TestRun_ShutdownTimesOutOnStuckConnection(t *testing.T) {
+	withoutPruner(t)
 	httpPort := boundHTTPPort(t)
 	t.Setenv("HTTP_PORT", testHTTPPort)
 	dial, rabbit, migrate, pub := mockDeps()

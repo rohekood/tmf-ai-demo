@@ -17,6 +17,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	transportRabbit "tmf/services/customer-management/internal/transport/rabbitmq"
 )
@@ -281,7 +282,17 @@ func TestRun_RpcConsumerError(t *testing.T) {
 	}
 }
 
+// withoutPruner replaces the outbox pruner with one that only waits for shutdown: the unit tests
+// run on a database handle that is not connected, which a real pruner would query at once.
+func withoutPruner(t *testing.T) {
+	t.Helper()
+	old := runOutboxPruner
+	runOutboxPruner = func(ctx context.Context, _ *outbox.Pruner) { <-ctx.Done() }
+	t.Cleanup(func() { runOutboxPruner = old })
+}
+
 func TestRun_Success(t *testing.T) {
+	withoutPruner(t)
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
@@ -289,6 +300,9 @@ func TestRun_Success(t *testing.T) {
 	envFn := func(k, f string) string { // the test port is bound to a kernel-assigned one by TestMain's wrapper
 		if k == "HTTP_PORT" {
 			return testHTTPPort
+		}
+		if k == "CUSTOMER_MANAGEMENT_OUTBOX_RETENTION" {
+			return f
 		}
 		return "0"
 	}

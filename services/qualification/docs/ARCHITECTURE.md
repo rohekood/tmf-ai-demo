@@ -377,6 +377,11 @@ CREATE TABLE qualification_sessions (
 
 ---
 
+### 5.9 Outbox and its retention
+`evt.qual.checked` is written to `outbox_events` in the transaction of the session it announces and relayed to RabbitMQ by the `OutboxWorker` (a row is claimed `IN_FLIGHT` under a lease and marked `PUBLISHED` once the broker confirmed it). **Retention**: published rows are pruned: the relay never deletes what it published, so the shared `tmf/pkg/outbox.Pruner` (started by `run`, once an hour) deletes the `PUBLISHED` rows created more than `QUALIFICATION_OUTBOX_RETENTION` ago (a Go duration parsed by `pkg/envconfig`, default `168h` (7 days), must be positive; an invalid value stops the service at start). `OutboxWorker.PruneOutbox` does the delete. Rows that are not `PUBLISHED` are never deleted, however old (`PENDING`, `IN_FLIGHT`). The age is the row's `created_at` (there is no published-at column; a row is relayed within a second of creation, so the difference is negligible). A failed pass is logged and retried on the next tick; shutdown waits for the pruner. The delete is served by the partial index `idx_outbox_published` on `created_at` `WHERE status = 'PUBLISHED'` (migration 8), so a pass reads only the rows it deletes and the index costs nothing for the unpublished ones.
+
+Configuration of the process (environment only): `POSTGRES_URL`, `RABBITMQ_URL`, `REDIS_ADDR`, `HTTP_PORT` (default 8080; the probes `/healthz`, `/readyz`, `/health`), `QUALIFICATION_OUTBOX_RETENTION` (Go duration, default `168h`, must be positive) and the `DB_*` pool settings of `pkg/dbpool`.
+
 ## 6. Technology Stack
 - **Languages**: Go 1.23+
 - **Messaging**: RabbitMQ (AMQP 0.9.1)

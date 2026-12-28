@@ -170,3 +170,42 @@ func TestMigration000008_StripsStoredAuthorization(t *testing.T) {
 	require.NoError(t, m.Steps(-1))
 	assert.JSONEq(t, `{"user":"alice"}`, headers(pending))
 }
+
+// 000009 adds the partial index the outbox pruner uses to find PUBLISHED rows by age; down drops it
+// and the next up creates it again.
+func TestMigration000009_OutboxPublishedIndexUpAndDown(t *testing.T) {
+	ctx := context.Background()
+	require.NoError(t, sharedDB.Exec("CREATE DATABASE outboxpubidxmig").Error)
+	t.Cleanup(func() { _ = sharedDB.Exec("DROP DATABASE IF EXISTS outboxpubidxmig WITH (FORCE)").Error })
+	base, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+	url := strings.Replace(base, "/testdb", "/outboxpubidxmig", 1)
+
+	dir, err := filepath.Abs("migrations")
+	require.NoError(t, err)
+	m, err := migrate.New("file://"+dir, url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	db := openMigDB(t, url)
+	indexDef := func() string {
+		var def string
+		require.NoError(t, db.Raw(`SELECT COALESCE(max(indexdef), '') FROM pg_indexes
+			WHERE tablename = 'outbox_events' AND indexname = 'idx_outbox_published'`).Scan(&def).Error)
+		return def
+	}
+
+	require.NoError(t, m.Migrate(8))
+	assert.Empty(t, indexDef(), "index must not exist before 000009")
+
+	require.NoError(t, m.Steps(1))
+	up := indexDef()
+	assert.Contains(t, up, "(created_at)")
+	assert.Contains(t, up, "WHERE")
+	assert.Contains(t, up, "'PUBLISHED'")
+
+	require.NoError(t, m.Steps(-1))
+	assert.Empty(t, indexDef(), "the down migration drops the index")
+
+	require.NoError(t, m.Steps(1))
+	assert.Equal(t, up, indexDef(), "the up migration recreates the same index")
+}

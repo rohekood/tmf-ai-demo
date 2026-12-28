@@ -449,7 +449,7 @@ func execMigrationFile(t *testing.T, db *sql.DB, name string) error {
 }
 
 // TestMigrate_DownPolicy pins the down-migration policy: reversible downs
-// (000002, 000004, 000005, 000006, 000007, 000008, 000009, 000010) work, and the destructive ones (000001, 000003)
+// (000002, 000004, 000005, 000006, 000007, 000008, 000009, 000010, 000011) work, and the destructive ones (000001, 000003)
 // refuse explicitly instead of failing on data or silently losing it.
 func TestMigrate_DownPolicy(t *testing.T) {
 	url := startPG(t)
@@ -605,6 +605,28 @@ func TestMigrate_DownPolicy(t *testing.T) {
 	}
 	if got := scalar(t, db, "SELECT min(attempts)::text || '/' || count(next_attempt_at)::text FROM outbox_events"); got != "0/0" {
 		t.Errorf("existing rows must have 0 attempts and no retry time, got %s", got)
+	}
+
+	// 000011 adds the partial index the outbox pruner uses to find PUBLISHED rows by age; down drops it and
+	// the up is idempotent over both.
+	const publishedIdx = "SELECT COALESCE(max(indexdef), '') FROM pg_indexes WHERE indexname = 'idx_outbox_published'"
+	def := scalar(t, db, publishedIdx)
+	if !strings.Contains(def, "(created_at)") || !strings.Contains(def, "WHERE") || !strings.Contains(def, "'PUBLISHED'") {
+		t.Errorf("000011 up must index created_at for PUBLISHED rows only, got %q", def)
+	}
+	if err := execMigrationFile(t, db, "000011_outbox_published_index.down.sql"); err != nil {
+		t.Fatalf("000011 down: %v", err)
+	}
+	if def := scalar(t, db, publishedIdx); def != "" {
+		t.Errorf("000011 down must drop the index, got %q", def)
+	}
+	for i := 0; i < 2; i++ {
+		if err := execMigrationFile(t, db, "000011_outbox_published_index.up.sql"); err != nil {
+			t.Fatalf("000011 up (run %d): %v", i, err)
+		}
+	}
+	if got := scalar(t, db, publishedIdx); got != def {
+		t.Errorf("000011 up must recreate the same index, got %q want %q", got, def)
 	}
 
 	if err := execMigrationFile(t, db, "000002_add_audit.down.sql"); err != nil {

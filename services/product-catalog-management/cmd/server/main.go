@@ -18,8 +18,10 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/product-catalog-management/internal/adapter/handler"
 	"tmf/services/product-catalog-management/internal/adapter/publisher"
@@ -45,7 +47,16 @@ var (
 	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned,
 	// instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
+	// runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test
+	// can observe it. outboxPruneInterval is how often it looks, a variable so a test can
+	// shorten it.
+	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
+	outboxPruneInterval = time.Hour
 )
+
+// defaultOutboxRetention is how long a published outbox row is kept (for diagnosis and replay)
+// unless PRODUCT_CATALOG_MANAGEMENT_OUTBOX_RETENTION says otherwise.
+const defaultOutboxRetention = 7 * 24 * time.Hour
 
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise.
 const defaultHealthPort = "8080"
@@ -98,6 +109,10 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	dbDSN := getenvDefault("POSTGRES_URL", "host=localhost user=postgres password=postgres dbname=tmf port=5432 sslmode=disable")
 	rabbitURL := getenvDefault("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
 	port, err := healthPort()
+	if err != nil {
+		return err
+	}
+	retention, err := envconfig.PositiveDuration("PRODUCT_CATALOG_MANAGEMENT_OUTBOX_RETENTION", os.Getenv("PRODUCT_CATALOG_MANAGEMENT_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
 	if err != nil {
 		return err
 	}
@@ -279,6 +294,14 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 	// 9. Start
 	go outboxWorker.Start(ctx)
+	// The pruner stops with ctx; run waits for it so no pass is left running against the pool
+	// the process is about to drop.
+	prunerDone := make(chan struct{})
+	go func() {
+		defer close(prunerDone)
+		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
+	}()
+	defer func() { <-prunerDone }()
 
 	logger.Info("Product Catalog Management Service Started")
 

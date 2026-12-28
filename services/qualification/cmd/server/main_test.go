@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"tmf/pkg/health"
+	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/rabbittest"
@@ -448,6 +449,101 @@ func TestRun_ContinuesWithoutRedis(t *testing.T) {
 	}
 }
 
+// run starts the pruner of published outbox rows and waits for it to stop before returning.
+func TestRun_StartsAndStopsTheOutboxPruner(t *testing.T) {
+	f := &fakes{}
+	f.install(t)
+	started, stopped := make(chan struct{}), make(chan struct{})
+	old := runOutboxPruner
+	runOutboxPruner = func(ctx context.Context, _ *outbox.Pruner) {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+	}
+	t.Cleanup(func() { runOutboxPruner = old })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, env(map[string]string{"POSTGRES_URL": newDB(t), "REDIS_ADDR": "127.0.0.1:1"}))
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the pruner did not start")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("run returned before the pruner stopped")
+	}
+}
+
+// With the real pruner and a short retention, run deletes a PUBLISHED row older than it and keeps
+// a fresh one.
+func TestRun_PrunesPublishedOutboxRows(t *testing.T) {
+	f := &fakes{}
+	f.install(t)
+	oldInterval := outboxPruneInterval
+	outboxPruneInterval = 100 * time.Millisecond
+	t.Cleanup(func() { outboxPruneInterval = oldInterval })
+	url := newDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, env(map[string]string{"POSTGRES_URL": url, "REDIS_ADDR": "127.0.0.1:1", "QUALIFICATION_OUTBOX_RETENTION": "1h"}))
+	}()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("run: %v", err)
+		}
+	}()
+
+	db, err := sql.Open("postgres", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	insert := func(id, age string) {
+		// The service migrates as it starts, so the insert is retried until the table exists.
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			_, err := db.Exec(`INSERT INTO outbox_events (id, routing_key, payload, status, created_at)
+				VALUES ($1, 'x', '{}', 'PUBLISHED', NOW() - $2::interval)`, id, age)
+			if err == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("insert %s: %v", id, err)
+			}
+		}
+	}
+	const oldID, freshID = "00000000-0000-0000-0000-0000000000c1", "00000000-0000-0000-0000-0000000000c2"
+	insert(freshID, "0 seconds")
+	insert(oldID, "30 days")
+	count := func(id string) (n int) {
+		if err := db.QueryRow(`SELECT count(*) FROM outbox_events WHERE id = $1`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for count(oldID) != 0 && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if count(oldID) != 0 {
+		t.Fatal("the old published row was not pruned")
+	}
+	if count(freshID) != 1 {
+		t.Fatal("the fresh published row was pruned")
+	}
+}
+
 // TestRun_DefaultRedisAddr runs without REDIS_ADDR: the service falls back to
 // localhost:6379 and starts whether or not a cache answers there.
 func TestRun_DefaultRedisAddr(t *testing.T) {
@@ -507,6 +603,12 @@ func TestRun_Errors(t *testing.T) {
 			dialRabbit = func(string) (*amqp.Connection, error) { return nil, errBoom }
 		}, "failed to connect to RabbitMQ"},
 		{"publisher", func(_ *testing.T, f *fakes, _ map[string]string) { f.pubErr = errBoom }, "failed to create Publisher"},
+		{"outbox retention not a duration", func(_ *testing.T, _ *fakes, v map[string]string) {
+			v["QUALIFICATION_OUTBOX_RETENTION"] = "soon"
+		}, "QUALIFICATION_OUTBOX_RETENTION"},
+		{"outbox retention not positive", func(_ *testing.T, _ *fakes, v map[string]string) {
+			v["QUALIFICATION_OUTBOX_RETENTION"] = "0s"
+		}, "QUALIFICATION_OUTBOX_RETENTION"},
 		{"migrations database unreachable", func(_ *testing.T, _ *fakes, v map[string]string) {
 			v["POSTGRES_URL"] = "postgres://u:p@127.0.0.1:1/db?sslmode=disable"
 		}, "failed to create migration instance"},

@@ -12,6 +12,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 	"gorm.io/gorm"
 
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	rabbitTransport "tmf/services/party-management/internal/transport/rabbitmq"
 )
@@ -40,7 +41,17 @@ func (m *mockConnManager) Close() error                     { return nil }
 func (m *mockConnManager) GetConnection() *amqp.Connection  { return nil }
 func (m *mockConnManager) ReconnectNotify() <-chan struct{} { return nil }
 
+// withoutPruner replaces the outbox pruner with one that only waits for shutdown: the unit tests
+// run on a database handle that is not connected, which a real pruner would query at once.
+func withoutPruner(t *testing.T) {
+	t.Helper()
+	old := runOutboxPruner
+	runOutboxPruner = func(ctx context.Context, _ *outbox.Pruner) { <-ctx.Done() }
+	t.Cleanup(func() { runOutboxPruner = old })
+}
+
 func TestRun_Success(t *testing.T) {
+	withoutPruner(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 
@@ -218,5 +229,58 @@ func TestRun_RejectsInvalidHTTPPort(t *testing.T) {
 	}
 	if dialed {
 		t.Fatal("the database was dialled before the port was validated")
+	}
+}
+
+// An unusable retention stops the start before the database is dialled, naming the variable.
+func TestRun_RejectsInvalidOutboxRetention(t *testing.T) {
+	t.Setenv("PARTY_MANAGEMENT_OUTBOX_RETENTION", "soon")
+	dialed := false
+	dbDialFn := func(string) (*gorm.DB, error) { dialed = true; return nil, fmt.Errorf("dialled") }
+
+	err := run(context.Background(), func(string) string { return "" }, dbDialFn, nil, nil, nil, nil,
+		slog.New(slog.NewTextHandler(os.Stdout, nil)))
+
+	if err == nil || !strings.Contains(err.Error(), "PARTY_MANAGEMENT_OUTBOX_RETENTION") {
+		t.Fatalf("expected an invalid retention error, got %v", err)
+	}
+	if dialed {
+		t.Fatal("the database was dialled before the retention was validated")
+	}
+}
+
+// run starts the pruner of published outbox rows and waits for it to stop before returning.
+func TestRun_StartsAndStopsTheOutboxPruner(t *testing.T) {
+	started, stopped := make(chan struct{}), make(chan struct{})
+	old := runOutboxPruner
+	runOutboxPruner = func(ctx context.Context, _ *outbox.Pruner) {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+	}
+	t.Cleanup(func() { runOutboxPruner = old })
+	t.Setenv("HTTP_PORT", testHTTPPort)
+	dbDialFn, rabbitConnFn, runMigrationsFn, newPublisherFn := mockDeps()
+	newListenerFn := func(rmqConnManager, bool) (*rabbitTransport.Listener, error) { return nil, nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, os.Getenv, dbDialFn, rabbitConnFn, runMigrationsFn, newPublisherFn, newListenerFn,
+			slog.New(slog.NewTextHandler(os.Stdout, nil)))
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pruner did not start")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("run returned before the pruner stopped")
 	}
 }

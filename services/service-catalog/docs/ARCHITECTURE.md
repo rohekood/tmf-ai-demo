@@ -131,7 +131,8 @@ connection pool is bounded from the `DB_*` variables (`pkg/dbpool`).
 
 ## 4. Operations
 * Config (environment only): `DB_URL` (required), `HTTP_PORT` (default 8080; the API and the probes
-  share it), `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME`,
+  share it), `SERVICE_CATALOG_OUTBOX_RETENTION` (Go duration, default `168h`, must be positive: how long a
+  PUBLISHED outbox row is kept, s.6), `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME`,
   `DB_CONN_MAX_IDLE_TIME`, and `RABBITMQ_URL` (required, no default: the relay publishes to it; the
   process exits at startup when the broker cannot be dialled, and restarts).
 * Probes: `/healthz` (liveness, no dependency), `/readyz` and `/health` (database ping). Readiness
@@ -200,6 +201,7 @@ caches the catalog (order decomposition, later) needs no call back. This is the 
   never counts as a failed attempt, and a final save after a successful publish is detached from the
   cancelled context so it is not published twice on restart. To replay a DEAD row, set its `status`
   back to `PENDING` and `attempts` to 0.
+* **Retention**: Published rows are pruned: the relay never deletes what it published, so the shared `tmf/pkg/outbox.Pruner` (started by `run`, once an hour) deletes the `PUBLISHED` rows created more than `SERVICE_CATALOG_OUTBOX_RETENTION` ago (a Go duration parsed by `pkg/envconfig`, default `168h` (7 days), must be positive; an invalid value stops the service at start). `OutboxWorker.PruneOutbox` does the delete. Rows that are not `PUBLISHED` are never deleted, however old (`PENDING`, `FAILED`, `DEAD`). The age is the row's `created_at` (there is no published-at column; a row is relayed within a second of creation, so the difference is negligible). A failed pass is logged and retried on the next tick; shutdown waits for the pruner. The delete is served by the partial index `idx_outbox_published` on `created_at` `WHERE status = 'PUBLISHED'` (migration 7), so a pass reads only the rows it deletes and the index costs nothing for the unpublished ones.
 * **Topology**: the exchange is declared in `scripts/rabbitmq/definitions.json` (pinned by
   `cmd/server/topology_test.go`). One consumer binds a queue to it: order decomposition's
   `q.order.decomposition.catalog` (the three `evt.service.specification.*` keys), which keeps the
