@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from real-credit-exemption-and-precheck-config review",
+  "description": "Non-blocking findings from the review of PR #807 (https://github.com/rohekood/tmf-ai-demo/pull/807) of task real-credit-exemption-and-precheck-config.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/credit-check",
+  "depends_on": [
+    "real-credit-exemption-and-precheck-config"
+  ],
+  "checklist": [
+    {
+      "step": "Narrow the TestHelmChartsNeverEnableLocalIssuer exception (services/self-service/bff/internal/config/config_test.go): it skips AUTH_ISSUER_URL for any file whose path contains /credit-check/. Pin it to the credit-check chart's values.yaml and templates/deployment.yaml and assert the chart's default authIssuerUrl is empty or https, so a dev issuer URL can never be committed there",
+      "done": false
+    },
+    {
+      "step": "The PR description of #807 is stale (says CREDIT_PRECHECK_ENABLED stays false, tmf-platform 0.14.0); the task decisions and code say on by default and 0.15.0. Correct the description or state it in the squash message",
+      "done": false
+    },
+    {
+      "step": "TestDebugSubscriber_ConcurrentReconcile_StressNoLeak (bff/internal/transport/rabbitmq/debug_cost_test.go:333, '1 starts overlapped a running consumer') failed once under CPU load (parallel mutation runs) and passed on rerun; not touched by this PR. Make it deterministic",
+      "done": false
+    },
+    {
+      "step": "List of exemptions is capped at 500 with no paging or status filter (usecase.MaxExemptionList); add a limit/offset or status filter before an operator UI relies on it",
+      "done": false
+    },
+    {
+      "step": "Add an umbrella-level consistency guard (helm test or check-helm-charts.sh rule): render tmf-platform with default values and fail when the BFF has CREDIT_PRECHECK_ENABLED=true while credit-check is not rendered",
+      "done": false
+    }
+  ]
+}
