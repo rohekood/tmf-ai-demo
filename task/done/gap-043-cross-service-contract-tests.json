@@ -1,0 +1,73 @@
+{
+  "title": "Add cross-service contract tests for event/RPC payloads",
+  "description": "Major. docs/ARCHITECTURE.md s.1.5 (integration tests for event flows) and docs/design/04 s.4 (topics and payloads as contracts). CS-F1 (saga id), CS-F4 (offering payload) and GAP-026 survived green per-service suites because each side tests against its own mock (BFF unit tests use mocks, no test crosses the two services, CS s.5.5/6.4); the e2e suite is the only cross-service test. Pin the first two contracts (GAP-001, GAP-008) with shared payload structs in pkg or JSON-schema fixtures exercised by both producer and consumer tests, then a pattern for more. Source: docs/analysis/GAP_ANALYSIS.md GAP-043. Severity/size/dependencies as in the gap index there.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg, services/self-service/bff, services/pocv, services/shopping-cart, services/product-catalog-management",
+  "skill": "harness:spec-review",
+  "depends_on": [
+    "gap-001-saga-id-mismatch",
+    "gap-008-catalog-cart-offering-payload",
+    "gap-006-rabbitmq-dlq-retry-lib"
+  ],
+  "checklist": [
+    {
+      "step": "Decide shared structs in pkg vs JSON-schema fixtures and record it",
+      "done": true
+    },
+    {
+      "step": "Contract tests for the saga command/status RPC (BFF<->POCV) and the catalog offering event (catalog->cart) run in each module's go test and fail on drift (demonstrate by a mutated field)",
+      "done": true
+    },
+    {
+      "step": "Docs: how to add a contract test",
+      "done": true
+    },
+    {
+      "step": "pkg and touched modules at 100% coverage (scripts/coverage-gate.sh go)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (gofmt, vet, golangci-lint, build, helm lint as applicable)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-20T23:39:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Dependencies: the two contracts it pins must be fixed first; pkg/ is a shared area, sequenced after gap-006 library work.",
+      "rationale": "Chained so tasks touching the same files or shared areas (.claude/harness.json sharedAreas) do not run in parallel and conflict; follows the dependency order in GAP_ANALYSIS.md section 6."
+    },
+    {
+      "timestamp": "2026-12-24T18:02:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Inherited from go-format-lint-baseline-followups-followups: the catalog->cart contract test must feed a real product-catalog-management ProductOffering event (productOfferingPrice[], published to catalog_events) into shopping-cart's CartHandler.HandleCatalogEvent and assert the synced price; the shape mismatch itself was fixed by gap-008.",
+      "rationale": "Keeps the leftover contract-test half of that follow-up on the task that owns the catalog->cart contract instead of a separate one."
+    },
+    {
+      "timestamp": "2026-12-28T13:43:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Contracts are shared JSON fixtures in testdata/contracts plus a stdlib-only helper package tmf/pkg/contract (Fixture, Shape/DiffShape, AssertSameShape); producers assert key-path and JSON-type equality with the fixture, consumers feed the fixture to the real handler (POCV also strict-decodes it). Pinned: cmd.order.checkout.submit (approved and referred), query.pocv.saga.get request, and the existing catalog offering fixture now loaded through the helper plus a drifted-key test in the cart.",
+      "rationale": "Rejected shared payload structs in pkg: both sides would change together and the drift the test exists to catch would never fail, and it couples domain models to pkg. Rejected JSON Schema: needs a validator dependency in tmf/pkg, forcing go.sum changes in other modules (check-modules-standalone). The saga status reply keeps its older fixtures under services/self-service/docs/contracts rather than being moved. Written up in docs/architecture/CONTRACT_TESTS.md."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-043-cross-service-contract-tests",
+    "pr_number": 813,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/813",
+    "pushed_at": "2026-12-28T13:43:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T10:49:42Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/813",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. Producer test drives the real BFF Checkout/GetSagaStatus handlers; consumer tests strict-decode into domain.SubmitOrderCommand and feed the fixture to the real RabbitMQ/RPC handlers. Mutations: BFF cartId->cartRef fails 4 producer assertions (missing/unexpected); POCV sagaId->sagaRef tag fails the consumer tests. A case-only rename (sagaId->sagaID) passes on the consumer side because encoding/json matches keys case-insensitively; the producer shape check is case-sensitive so it is still caught on the BFF side. Shape semantics: exact key-path and JSON-type match (string->number, null vs value, missing and extra keys all reported; array elements merged). Fixtures resolved via runtime.Caller from pkg/contract, only used in tests, so Docker builds are unaffected; check-modules-standalone passes. go fmt/vet/golangci-lint clean on pkg, pocv, bff, shopping-cart, catalog; go test -race with -timeout 9m: all pass, 100.0% in all five modules; pocv cmd topology tests pass; no go.work.sum churn; merge-tree clean against origin/main; only this task's own JSON edited. No smoke run: tests and docs only, no runtime or contract change. Non-blocking findings tracked in gap-043-cross-service-contract-tests-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T11:04:27Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -timeout 9m for pkg, pocv, bff: all pass. Board validator clean, merge-tree clean vs origin/main, only this task's own file edited. Status reply is covered: POCV TestSagaStatusContract_CompletedSagaReturnsOrderID DeepEquals the real reply against docs/contracts/saga-status-completed.json and the BFF forwards the same fixture; my mutation of the OrderID json tag (orderId->orderRef) failed the POCV test. Follow-up 1 is only relocation of those fixtures into pkg/contract."
+  }
+}

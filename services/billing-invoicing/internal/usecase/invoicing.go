@@ -27,6 +27,13 @@ func New(repo ports.Repository, tm ports.TransactionManager, src ports.ChargeSou
 	return &Service{repo: repo, tm: tm, src: src, pub: pub, now: time.Now}
 }
 
+// WithClock sets the clock the service reads (time.Now by default); main wires a variable so an
+// end-to-end test can move the service across billing periods, which a real clock cannot.
+func (s *Service) WithClock(now func() time.Time) *Service {
+	s.now = now
+	return s
+}
+
 var _ ports.Invoicing = (*Service)(nil)
 
 // RunBill runs the bill run of one billing account and period. It reads the account's charges from

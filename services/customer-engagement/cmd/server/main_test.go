@@ -974,11 +974,19 @@ func TestRun_EndToEnd_BillIssuedNotifiesOncePerBill(t *testing.T) {
 	}
 	second["billId"] = uuid.NewString()
 	publish(second)
-	require.Eventually(t, func() bool { return len(messages()) == 2 }, 30*time.Second, 200*time.Millisecond)
+	// A bill that owes the customer money (credit lines, e.g. an ended product) is published with
+	// amounts clamped to 0.00 and the extra field creditBalance: it is accepted, not dead-lettered.
+	third := map[string]any{}
+	for k, v := range bill {
+		third[k] = v
+	}
+	third["billId"], third["gross"], third["amountDue"], third["creditBalance"] = uuid.NewString(), "0.00", "0.00", "7.74"
+	publish(third)
+	require.Eventually(t, func() bool { return len(messages()) == 3 }, 30*time.Second, 200*time.Millisecond)
 	time.Sleep(2 * time.Second)
 
 	got := messages()
-	require.Len(t, got, 2, "one notification per bill, however often the event is delivered")
+	require.Len(t, got, 3, "one notification per bill, however often the event is delivered")
 	byBill := map[string]map[string]any{}
 	for _, m := range got {
 		assert.Equal(t, "billIssued", m["type"])
@@ -991,4 +999,5 @@ func TestRun_EndToEnd_BillIssuedNotifiesOncePerBill(t *testing.T) {
 	require.Contains(t, byBill, billID)
 	assert.Contains(t, byBill[billID]["content"], "217.80 EUR")
 	assert.Contains(t, byBill[billID]["content"], billID)
+	assert.Contains(t, byBill[third["billId"].(string)]["content"], "0.00 EUR", "a credit-only bill is accepted and tells the clamped amount due")
 }
