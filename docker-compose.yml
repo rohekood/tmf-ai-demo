@@ -140,6 +140,13 @@ services:
       # ORDER_MANAGEMENT_URL for the ownership check. The BFF default is off, set APPOINTMENT_URL= empty
       # to turn it off here.
       - APPOINTMENT_URL=${APPOINTMENT_URL-http://appointment:8080}
+      # Appointment Management answers a bearer token only, and cannot check an order named in a booking
+      # is the customer's: the BFF does, then calls as itself (OAuth2 client credentials, scopes
+      # appointment:read:any and appointment:create:any). Required whenever APPOINTMENT_URL is set.
+      # Auth0: a machine-to-machine application allowed only those scopes; the dev-auth issuer accepts
+      # any id and needs no secret.
+      - APPOINTMENT_CLIENT_ID=${APPOINTMENT_CLIENT_ID:-self-service-bff}
+      - APPOINTMENT_CLIENT_SECRET=${APPOINTMENT_CLIENT_SECRET:-}
       # Rate limits (per user on /api, per client address for anonymous /api calls and websocket
       # connects, per connection for websocket frames); see
       # services/self-service/docs/BFF_RATE_LIMITING.md. Empty = the BFF's production default.

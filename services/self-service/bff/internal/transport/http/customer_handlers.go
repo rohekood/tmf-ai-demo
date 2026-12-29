@@ -85,6 +85,10 @@ func (h *Handler) SetOrderCancelTokenSource(ts TokenSource) {
 	h.meOrderHandler.SetCancelTokenSource(ts)
 }
 
+// SetAppointmentTokenSource sets the service credential the BFF presents to Appointment Management
+// (the scopes appointment:read:any and appointment:create:any).
+func (h *Handler) SetAppointmentTokenSource(ts TokenSource) { h.appointment.SetTokenSource(ts) }
+
 // EnableAppointment points /api/me/orders/{id}/appointment at Appointment Management's base URL;
 // empty keeps the routes off (they also need Order Management, see EnableOrderManagement).
 func (h *Handler) EnableAppointment(baseURL string) { h.appointment.Enable(baseURL) }
