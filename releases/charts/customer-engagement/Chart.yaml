@@ -1,0 +1,6 @@
+apiVersion: v2
+name: customer-engagement
+description: TMF681 Communication Management and TMF658 Loyalty Management (Customer Engagement) service
+type: application
+version: 0.1.0
+appVersion: "latest"

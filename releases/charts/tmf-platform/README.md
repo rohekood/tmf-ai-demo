@@ -8,6 +8,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - assurance (disabled by default; needs assurance.env.authIssuerUrl and authAudience)
 - bff
 - credit-check (disabled by default)
+- customer-engagement (disabled by default; needs customer-engagement.env.authIssuerUrl and authAudience)
 - customer-management
 - self-service
 - mock-billing (disabled by default)
@@ -39,6 +40,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `assurance`
 - `bff`
 - `credit-check`
+- `customer-engagement`
 - `customer-management`
 - `self-service`
 - `mock-billing`
