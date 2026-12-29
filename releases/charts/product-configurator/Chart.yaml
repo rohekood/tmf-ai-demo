@@ -1,0 +1,6 @@
+apiVersion: v2
+name: product-configurator
+description: Product Configurator (TMF C027) and its policy repository (TMF644 style subset)
+type: application
+version: 0.1.0
+appVersion: "latest"

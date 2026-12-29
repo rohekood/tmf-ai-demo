@@ -69,6 +69,13 @@ pricing:
   enabled: false
 product-catalog-management:
   enabled: true
+# The Product Configurator (TMF C027 configuration check and policy repository) needs its own
+# database (tmf_configurator_db and its role), the CONFIGURATOR_DB_URL secret key and RabbitMQ
+# permissions for the catalog queries on catalog_events (tmf-gitops) before it can run, and its APIs
+# have no authentication yet (gap-025-configurator-api-auth): enable it in the environment that
+# provides them. The shopping cart reaches it by CART_CONFIGURATOR_URL (not wired by the chart yet).
+product-configurator:
+  enabled: false
 qualification:
   enabled: true
 # Quote needs its own database, the QUOTE_DB_URL and ERASURE_REF_KEY secret keys and the q.quote.* queue bindings

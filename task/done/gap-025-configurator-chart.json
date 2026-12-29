@@ -1,0 +1,91 @@
+{
+  "title": "Deploy Product Configurator: Helm chart, umbrella wiring and gitops items",
+  "description": "services/product-configurator (gap-025-configurator-and-policy) runs in docker-compose.yml but has no releases/charts/product-configurator and the tmf-platform umbrella does not know it. Add the chart modelled on a Postgres-backed REST chart (DB_URL from the secret, RABBITMQ_URL, probes on /healthz and /readyz, migrations ship in the image), enable it in the umbrella (default false until gitops items exist). It declares no queue but needs RabbitMQ permission to publish to catalog_events and use direct reply-to, and a tmf_configurator_db database. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-configurator-and-policy"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/product-configurator modelled on a Postgres-backed chart (agreement-like); helm lint passes",
+      "done": true
+    },
+    {
+      "step": "tmf-platform umbrella: product-configurator dependency, default enabled false",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops items listed (database and credentials, RabbitMQ user permissions for the catalog queries and direct reply-to; or PR opened once gitops work resumes) -- listed in task/raise-gitops-product-configurator-chart-items.json: database tmf_configurator_db and role, secret key CONFIGURATOR_DB_URL, RabbitMQ user permissions (publish to catalog_events, direct reply-to), no new queues or bindings, values enable and CART_CONFIGURATOR_URL",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T22:49:28Z",
+      "recorded_by": "task-worker",
+      "decision": "No AUTH_* env and no umbrella auth guard for product-configurator; the existing task gap-025-configurator-api-auth (depends on gap-010-backend-scope-enforcement) already covers authenticating its API, so no new api-auth task was created.",
+      "rationale": "The service reads no AUTH_* variable (cmd/server/main.go reads DB_URL, RABBITMQ_URL, HTTP_PORT and the DB_* pool only), so wiring one would invent configuration. The chart documents that the API is unauthenticated and keeps the Service ClusterIP with an opt-in NetworkPolicy, as the quote chart does."
+    },
+    {
+      "timestamp": "2026-12-29T22:49:28Z",
+      "recorded_by": "task-worker",
+      "decision": "NetworkPolicy ingress: opt-in networkPolicy.ingress.cartPods (selects the release's shopping-cart pods, app.kubernetes.io/name shopping-cart) plus a free `from` list; nothing admitted by default.",
+      "rationale": "The only in-cluster caller is the shopping cart's HTTP check (services/shopping-cart adapter/configurator, CART_CONFIGURATOR_URL); the BFF, UI and other services never call it (searched the repo). Rejected: a bffPods flag copied from customer-engagement (no BFF caller) and always admitting the cart (the cart chart does not set CART_CONFIGURATOR_URL yet, so default-deny matches customer-engagement and assurance)."
+    },
+    {
+      "timestamp": "2026-12-29T22:49:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Secret key name CONFIGURATOR_DB_URL in tmf-secrets for DB_URL; RABBITMQ_URL reused.",
+      "rationale": "Follows the <SERVICE>_DB_URL convention of the other charts for the tmf_configurator_db database (scripts/db-init.sql)."
+    },
+    {
+      "timestamp": "2026-12-29T22:49:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Egress allows DNS, Postgres 5432 and RabbitMQ 5672/5671 only; no HTTPS 443 rule.",
+      "rationale": "The service validates no tokens and calls no external endpoint; the catalog is read over the broker."
+    },
+    {
+      "timestamp": "2026-12-29T22:49:28Z",
+      "recorded_by": "task-worker",
+      "decision": "The shopping-cart chart is not changed to pass CART_CONFIGURATOR_URL; noted in the gitops task as a values item (cart.env.extra) instead.",
+      "rationale": "Scope was a chart-only add of the configurator and umbrella; changing another chart's values and the cart's ingress wiring is a separate step, and the cart runs without the check when the variable is unset."
+    },
+    {
+      "timestamp": "2026-12-29T22:49:28Z",
+      "recorded_by": "task-worker",
+      "decision": "No RabbitMQ topology to add: the catalog query bindings (query.catalog.offering.# and query.catalog.category.#) already exist in scripts/rabbitmq/definitions.json.",
+      "rationale": "The configurator declares no queue or binding; only user permissions are needed."
+    },
+    {
+      "timestamp": "2026-12-29T22:49:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella bumped 0.22.0 to 0.23.0, product-configurator dependency enabled false; Chart.lock regenerated in a temp copy and only Chart.lock copied back.",
+      "rationale": "Chart convention. Default render of the umbrella verified identical to origin/main."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-configurator-chart",
+    "pr_number": 834,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/834",
+    "pushed_at": "2026-12-29T22:50:02Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T22:51:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/834",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Env vars (DB_URL from CONFIGURATOR_DB_URL, RABBITMQ_URL, HTTP_PORT, DB_* pool) match cmd/server/main.go and pkg/dbpool; probes /healthz and /readyz on the one port match main.go; migrations ship in the image at ./internal/infrastructure/postgres/migrations (WORKDIR /app). No template leftovers (no AUTH/LOYALTY/bffPods/443). cartPods selector matches the rendered shopping-cart labels (name shopping-cart, instance release). Umbrella: Chart.lock identical to a helm dependency build, default umbrella render byte-identical to origin/main, enabled render includes the workload. helm lint, scripts/check-helm-charts.sh and shellcheck pass; no Go files changed. Template inspection (enabled/disabled, netpol, hpa, pdb) was the smoke run. Non-blocking findings (notably the cart's own egress NetworkPolicy blocks the configurator) are tracked in gap-025-configurator-chart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T22:52:32Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint and scripts/check-helm-charts.sh (pass). Umbrella default render byte-identical to origin/main; enabled render with product-configurator + both network policies + cartPods: configurator ingress selector name shopping-cart / instance r matches the rendered cart labels. Env DB_URL, RABBITMQ_URL, HTTP_PORT and probes /healthz, /readyz match cmd/server/main.go. Skimmed the full diff. Cart egress blocking cart to configurator is real (cart egress allows only DNS, Postgres, RabbitMQ) but both policies are opt-in, the cart does not set CART_CONFIGURATOR_URL yet and gitops is on hold, so the follow-up gap-025-configurator-chart-followups is acceptable. Follow-up files valid JSON and committed; umbrella 0.23.0 free on origin/main (0.22.0). No Go files changed; no auth guard needed (service has no auth)."
+  }
+}

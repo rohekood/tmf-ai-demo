@@ -151,6 +151,10 @@ for c in */; do
     helm template r tmf-platform --set customer-engagement.enabled=true --set customer-engagement.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders customer-engagement without env.authAudience"
     helm template r tmf-platform --set customer-engagement.enabled=true --set customer-engagement.env.authIssuerUrl=https://t.example/ --set customer-engagement.env.authAudience=aud >"$tmp/umb.ce.yaml" || fail "tmf-platform does not render with customer-engagement on"
     grep -q '^  name: .*customer-engagement$' "$tmp/umb.ce.yaml" || fail "tmf-platform customer-engagement on: no customer-engagement workload rendered"
+    # product-configurator: off by default, no auth guard (its API has no authentication yet), renders when enabled.
+    grep -q '^  name: .*product-configurator$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders product-configurator by default"
+    helm template r tmf-platform --set product-configurator.enabled=true >"$tmp/umb.pc.yaml" || fail "tmf-platform does not render with product-configurator on"
+    grep -q '^  name: .*product-configurator$' "$tmp/umb.pc.yaml" || fail "tmf-platform product-configurator on: no product-configurator workload rendered"
     : >"$tmp/flags.yaml"
     for s in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue
@@ -216,6 +220,18 @@ for c in */; do
       [ "$(env_value "$tmp/customer-engagement.auth.yaml" LOYALTY_POINTS_EXPIRY_DAYS)" = 365 ] || fail "customer-engagement env.loyalty.pointsExpiryDays not rendered"
       [ "$(env_value "$tmp/customer-engagement.auth.yaml" LOYALTY_POINT_VALUE)" = 0.02 ] || fail "customer-engagement env.loyalty.pointValue not rendered"
       [ "$(env_value "$tmp/customer-engagement.auth.yaml" LOYALTY_REDEEM_MAX_SHARE)" = 0.25 ] || fail "customer-engagement env.loyalty.redeemMaxShare not rendered"
+    fi
+    if [ "$c" = product-configurator ]; then
+      # No ingress peer by default (the cart peer is opt-in: cartPods); a peer opens only service.port.
+      grep -q '^  ingress:' "$tmp/product-configurator.all.yaml" && fail "product-configurator networkPolicy admits ingress by default"
+      helm template r product-configurator --set networkPolicy.enabled=true --set networkPolicy.ingress.cartPods=true >"$tmp/pc.cart.yaml" || fail "product-configurator networkPolicy.ingress.cartPods does not render"
+      grep -q '^  ingress:' "$tmp/pc.cart.yaml" || fail "product-configurator cartPods renders no ingress rule"
+      grep -q 'app.kubernetes.io/name: shopping-cart$' "$tmp/pc.cart.yaml" || fail "product-configurator cartPods does not select the shopping-cart pods"
+      helm template r product-configurator --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/pc.from.yaml" || fail "product-configurator networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/pc.from.yaml" || fail "product-configurator networkPolicy.ingress.from renders no ingress rule"
+      # The service reads DB_URL, RABBITMQ_URL, HTTP_PORT and the DB_* pool only: no auth env.
+      grep -q 'name: AUTH_' "$tmp/product-configurator.default.yaml" && fail "product-configurator default renders AUTH_* env"
+      grep -A5 'name: DB_URL$' "$tmp/product-configurator.default.yaml" | grep -q 'key: CONFIGURATOR_DB_URL$' || fail "product-configurator DB_URL is not from CONFIGURATOR_DB_URL"
     fi
     if [ "$c" = bff ]; then
       # Default is the shared durable queue (safe without declare rights): one replica only.

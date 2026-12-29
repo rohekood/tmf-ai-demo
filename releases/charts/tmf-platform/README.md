@@ -17,6 +17,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - pocv
 - pricing (disabled by default)
 - product-catalog-management
+- product-configurator (disabled by default)
 - qualification
 - quote (disabled by default)
 - service-catalog (disabled by default)
@@ -49,6 +50,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `pocv`
 - `pricing`
 - `product-catalog-management`
+- `product-configurator`
 - `qualification`
 - `quote`
 - `service-catalog`
