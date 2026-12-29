@@ -1,7 +1,7 @@
 {
   "title": "Deploy Appointment and Work Force Management: Helm chart, umbrella wiring and gitops items",
   "description": "services/appointment exists (gap-025-appointment-and-workforce) and runs in docker-compose.yml, but there is no releases/charts/appointment and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, APPOINTMENT_OUTBOX_RETENTION, probes on /healthz and /readyz, dbPool values), enable it in the umbrella (default false until gitops items exist) and raise the tmf-gitops items (tmf_appointment_db and role, secret key, RabbitMQ exchange ex.domain.workforce, q.workforce.completed with q.workforce.completed.dlx/.dlq as in scripts/rabbitmq/definitions.json). tmf-gitops work is on hold: record the items, do not edit that repository.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -70,11 +70,17 @@
       "rationale": "tmf-gitops work is on hold; the earlier chart tasks recorded their items the same way."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-chart",
     "pr_number": 830,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/830",
     "pushed_at": "2026-12-29T22:26:59Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T22:28:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/830",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran scripts/check-helm-charts.sh (pass), helm lint, shellcheck on the script (clean), helm dependency build on a temp copy (Chart.lock identical apart from timestamp), helm template of the umbrella default (identical to main except bff chart label 0.7.0 to 0.8.0), enabled with and without auth values (fails with the guard message as intended; bff fails without clientId when url is set), and with both NetworkPolicies on (bff and appointment selectors match same-release labels; ingress/egress consistent with siblings; bff to appointment port 8080). Env names verified against services/appointment and the bff config (DB_URL, RABBITMQ_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE, APP_ENV, APPOINTMENT_WFM_*, APPOINTMENT_OUTBOX_RETENTION, DB_* pool, HTTP_PORT; probes /healthz and /readyz; client secret only via secretKeyRef). Chart-only change: template inspection is the smoke run (no kind or kubeconform available). Non-blocking findings in gap-025-appointment-chart-followups."
   }
 }
