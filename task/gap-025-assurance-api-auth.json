@@ -64,5 +64,11 @@
       "rationale": "Evidence for the checklist."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-assurance-api-auth",
+    "pr_number": 829,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/829",
+    "pushed_at": "2026-12-29T22:10:04Z"
+  }
 }
