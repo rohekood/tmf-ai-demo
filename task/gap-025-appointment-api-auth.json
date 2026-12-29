@@ -76,11 +76,29 @@
       "rationale": "Evidence for the checklist; the smoke output is in .smoke/smoke.txt (not committed)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-appointment-api-auth",
     "pr_number": 826,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/826",
     "pushed_at": "2026-12-29T15:56:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T16:01:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/826",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "docs/interfaces/external/wfm.md still says the Appointment endpoint is unauthenticated today; it now needs a bearer token. Correct the sentence.",
+        "file": "docs/interfaces/external/wfm.md",
+        "line": 153
+      },
+      {
+        "summary": "docs/architecture/API_AUTH.md adopter list does not include Appointment (the other services are open); add Appointment with its scopes and the audit-user-is-token-subject rule.",
+        "file": "docs/architecture/API_AUTH.md",
+        "line": 67
+      }
+    ],
+    "notes": "Checks, 100% coverage with -race, standalone modules, merge-tree clean, mutation killed, compose smoke all pass. BFF regression judged acceptable: the flow is wired only in docker-compose (no chart, no CI or e2e use), the BFF is the only booking caller, and gap-025-appointment-bff-client-credentials is the immediate follow-up (the customer sees a 502 in the installation step until then). Only blocker is the two stale shared docs."
   }
 }
