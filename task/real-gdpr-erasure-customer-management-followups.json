@@ -39,6 +39,10 @@
     {
       "step": "requested_by reads 'staff' for a self-service erasure whose token subject differs from the customer id: when real-auth0-customer-id-claim lands, compare the mapped customer id so 'self' is accurate (documented limit)",
       "done": false
+    },
+    {
+      "step": "Revert the go.work.sum churn the PR commits (13 lines: removes go-spew 1.1.1, objx, testify 1.7.1/1.8.0/1.8.4/1.11.1, x/net 0.60.0, zeebo/assert, x/time 0.12.0 and yaml.v3 3.0.1 go.mod hashes and adds x/time 0.15.0 h1); it belongs to no change of this task. Restore origin/main's file and let a dependency task own any tidy.",
+      "done": false
     }
   ]
 }

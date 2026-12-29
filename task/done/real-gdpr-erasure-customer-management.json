@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: customer-management completes the publisher side (audit, outbox, ledger, party flow, runbook)",
   "description": "Priority: P1. Customer Management hard-deletes the customer and publishes evt.customer.deleted, but leaves the audit copies (including the dropped tax_exemptions) and the evt.customer.created|updated outbox payloads, never tracks whether the other services finished, deletes no customer when a party is deleted (handlePartyDeleted only closes it) and cannot replay erasures after a restore (the ledger is in the database a restore rolls back, so the replay record is a journal outside Postgres, PERSONAL_DATA.md 4.11). Evidence: services/customer-management/internal/transport/rabbitmq/handlers.go:444 and :569; docs/architecture/PERSONAL_DATA.md sections 3.1, 4.8 to 4.11. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/customer-management",
   "skill": "service-architecture-review",
@@ -39,7 +39,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:46:23Z",
@@ -169,16 +168,10 @@
     "pushed_at": "2026-12-29T11:47:15Z"
   },
   "review": {
-    "reviewed_at": "2026-12-29T14:57:03Z",
+    "reviewed_at": "2026-12-29T15:14:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/822",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking: Process still runs two failure paths with the caller's context, so the data subject's id is written as audit user_name. The 'ctx = withUser(ctx, s.cfg.SystemUser)' line comes after the OpenID and journal AppendRequest steps, and both call attemptFailed(ctx, ...) first. attemptFailed opens a transaction with the caller's context, and the TransactionManager sets app.current_user from domain.UserContextKey, which for a self-service delete is the customer id. Reproduced in the compose smoke: with the erasure journal stopped, a self-service cmd.customer.delete of cust-r2-2 left an audit.logged_actions row (erasure_requests, action U, the attempts counter) with user_name = 'cust-r2-2'. Nothing erases it later: audit.redact_subject keeps user_name and does not match erasure_requests (customer_ref, not customer_id). A journal outage is when retries are most likely, so this is the normal failure path and not a corner case. The round 1 claim 'the whole erase runs as system.customer-management' therefore does not hold. Fix: set the system user at the top of Process (before the OpenID and AppendRequest steps), so every attempt, failed or not, runs as the system user. Add a test whose fake store records the context user on RecordAttempt for a journal failure with the customer's own id in the context (the existing own-id test only covers the success path).",
-        "file": "services/customer-management/internal/privacy/service.go",
-        "line": 143
-      }
-    ],
-    "notes": "Round 2. Both round 1 blockers are fixed. Request reuse is committed-only and re-creating a deleted id gets a new request; in the compose smoke the re-created cust-r2-1 was erased by a new request (attempts 0) and the old 'deleted' row did not block it. requested_by holds only self/staff/system (CHECK); nothing in metrics, alert rules, runbook or void logic keys off the kind, so the self-service-as-staff limit is documented and acceptable (it is misleading only as evidence of who asked, which the doc says). Broker inspection: the published evt.customer.deleted arrives on the spy queue (bound to customer.events and tmf.events with #) with no headers at all (no user, X-User-ID or Authorization); the outbox rows of the customer have headers {} and scrubbed payloads, and the audit rows written by the erase are system.customer-management. Older evt.customer.created|updated messages that were already relayed before the erase still carry {user: <customer id>} in queues until consumed or purged (pre-erase, covered by the audit pseudonymisation kit task and the runbook queue purge; tracked as a follow-up). Concurrent deletes of one existing customer: the unique partial index on committed gives one request; if a second Record lands just after the first delete committed it creates a new committed request, whose Process voids it (customer gone), leaving one extra request and void journal entry; harmless and replay-safe (voids are read first), tracked as a follow-up. Replay: a customer created after requested_at is skipped with an error log and nothing is restored or published; verified in the smoke (new person 'Carol' kept, older request replayed, the skipped one logged) and mutation .After to .Before is killed by the unit tests. Checks: coverage with -race 100% for services/customer-management and pkg (race, 9m, TESTCONTAINERS_HOST_OVERRIDE set), gofmt, vet, build, golangci-lint (customer-management, pkg), helm lint, check-helm-charts, check-modules-standalone, shellcheck, docs_test pass; origin/main (#820, #821) merges cleanly (merge commit made locally in the worktree). Smoke project removed with down -v and image deleted."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 (re-review after rework round 2, commit 21f006cc). The round 2 blocker is fixed: privacy.Process sets the system user as its first statement. I checked the worker's entry-point list against the code: Record (withUser before GetCustomer and the tx), Process (first statement; the worker, RunPending, voidRefused and attemptFailed all run under it), Confirm (withUser first), ReplayRequest (ReplayUser), Void (read, then voidRequest sets the operator by design) and the party fan-out (Record and Process). No erasure write runs as the caller. Mutation of my own: deleting the withUser line in Process is killed by TestProcessAppendsTheJournalThenDeletesAndPublishes, TestTheErasureNeverRunsAsTheDataSubject, TestAFailedAttemptNeverRunsAsTheDataSubject and the wiring test TestASelfServiceErasureLeavesNoTraceOfTheCustomersOwnID. Compose smoke (own project smoke822r3, renaming override, own image, own throwaway client): onboarded a customer as itself, updated it, stopped the journal, sent a self-service cmd.customer.delete (INTERNAL, request stays committed with the journal error). The failed attempt's audit rows are system.customer-management; none names the customer. After restarting the journal the worker converged to deleted with last_error empty, the customer row is gone, the erased audit rows hold the tombstone id and the ledger holds no customer id. The customer's own two pre-erase audit rows (create, update) keep user_name = the customer id with no data; that is the pseudonymisation the owner scoped out on 2026-12-29 as a separate kit task (already a follow-up). Checks: gofmt, go vet, go build on every module, golangci-lint (customer-management, pkg), helm lint pass; shellcheck is not installed in this container but the PR touches no shell scripts. Coverage with -race (TESTCONTAINERS_HOST_OVERRIDE set, 9m): services/customer-management every package 100%, pkg/erasure 100%. merge-tree against origin/main is clean. Smoke project removed with down -v and the image deleted. One new non-blocking finding recorded as a follow-up: the PR commits go.work.sum churn."
   }
 }
