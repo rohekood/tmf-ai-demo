@@ -617,3 +617,39 @@ func TestCancelOrder_RacingAnEraseIsAWriteOfTheSystem(t *testing.T) {
 	assert.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'system.order-management' AND new_data->>'id' = ? AND new_data->>'state' = 'cancelled'`, o.ID))
 	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM outbox_events WHERE headers::text LIKE '%' || ? || '%'`, customer))
 }
+
+// The erase pseudonymises the audit user_name of the customer's own self-service writes
+// (PERSONAL_DATA.md 4.8, owner decision 2026-12-29): the customer's pre-erase row gets the tombstone
+// id, a staff name stays. The near-miss actor differs only in case and sits on a row that is found
+// by its data: it is a different user, so its name stays (an exact match, not lower()).
+func TestEraseCustomer_PseudonymisesTheCustomersOwnAuditUserNameAndKeepsOthers(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	customer := "cust-" + uuid.NewString()
+	nearMiss := strings.ToUpper(customer)
+	require.NotEqual(t, customer, nearMiss)
+
+	actors := map[string]string{} // order id -> the user the write was made as
+	for _, actor := range []string{customer, "staff.bob", nearMiss} {
+		o := personalOrder(customer)
+		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, actor)
+		_, err := repo.CreateOrder(ctx, o, orderEvent)
+		require.NoError(t, err)
+		actors[actor] = o.ID
+	}
+	userName := func(id string) string {
+		var u string
+		require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'product_orders' AND action = 'I' AND new_data->>'id' = ?`, id).Scan(&u).Error)
+		return u
+	}
+	require.Equal(t, customer, userName(actors[customer]), "the fixture wrote the row as the customer")
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+
+	tombstone := readOrder(t, db, actors[customer]).CustomerID
+	require.True(t, erasure.IsTombstoneID(tombstone), tombstone)
+	assert.Equal(t, tombstone, userName(actors[customer]), "the customer's own write names the tombstone")
+	assert.Equal(t, "staff.bob", userName(actors["staff.bob"]), "staff on the customer's order stays")
+	assert.Equal(t, nearMiss, userName(actors[nearMiss]), "a name that differs in case is another user")
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer))
+}

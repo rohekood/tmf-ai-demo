@@ -231,23 +231,16 @@ func TestEraseCustomer_FailuresAreReturnedForARetry(t *testing.T) {
 	})
 }
 
-// The confirmation is published with a context holding the correlation id and nothing that the
-// publisher turns into an identity header (X-User-ID, user, Authorization).
-func TestEraseCustomer_ConfirmsWithoutTheInboundIdentity(t *testing.T) {
+// The use case hands the request context to the publisher as it is: stripping the acting identity
+// from the message headers is the kit's ConfirmationPublisher (pkg/erasure, wired in cmd/server),
+// not something every service repeats.
+func TestEraseCustomer_PublishesWithTheRequestContext(t *testing.T) {
 	conf := &fakeConfirmations{}
 	uc := &productUseCase{repo: &fakeRepo{}, keys: testKeys, confirmations: conf, now: func() time.Time { return fixed }}
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyCorrelationID, "corr-1")
-	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "cust-1")
-	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderUserID), "cust-1")
-	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUser, "cust-1")
-	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), "Bearer cust-1")
 
 	require.NoError(t, uc.EraseCustomer(ctx, "cust-1"))
 
 	require.Len(t, conf.ctxs, 1)
-	out := conf.ctxs[0]
-	assert.Equal(t, "corr-1", out.Value(rabbitmq.ContextKeyCorrelationID))
-	for _, k := range []any{rabbitmq.ContextKeyUserID, rabbitmq.Key(rabbitmq.HeaderUserID), rabbitmq.ContextKeyUser, rabbitmq.Key(rabbitmq.HeaderAuthorization)} {
-		assert.Nil(t, out.Value(k), "%v must not reach the confirmation", k)
-	}
+	assert.Equal(t, "corr-1", conf.ctxs[0].Value(rabbitmq.ContextKeyCorrelationID))
 }
