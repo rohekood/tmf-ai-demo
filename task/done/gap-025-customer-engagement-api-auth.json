@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Checks, race coverage (100% all packages), 8 ownership mutations (all killed), and a compose smoke with ~50 probes (bypass attempts, probes, unknown paths, startup without auth env) passed. 3 non-blocking findings filed in gap-025-customer-engagement-api-auth-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T22:38:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran race coverage for services/customer-engagement (-race -count=1, TESTCONTAINERS_HOST_OVERRIDE): all packages 100%. gofmt, go vet, golangci-lint, go build clean. Read the handler/main diff: all six routes check scope first, then parse the filter/paging, and by-id routes return 404 for another customer's record; unknown paths and the catch-all are behind the token check, only GET probes are open. Repeated filter: customer path uses q.Get (first value); if it equals own id the owner id is queried, otherwise 403, so no data of another customer can leak (fail-closed); operators are unaffected. Follow-up file task/gap-025-customer-engagement-api-auth-followups.json is committed and valid JSON. Ownership/scope tests re-run alone and pass. Smoke log .smoke/customer-engagement.log shows 401/403 as expected, no errors/panics."
   }
 }
