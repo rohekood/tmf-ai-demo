@@ -1,7 +1,7 @@
 {
   "title": "Authenticate the Appointment and Work Order APIs",
   "description": "The TMF646 and TMF697 endpoints of services/appointment are unauthenticated, like the other first-slice services. Add authentication and authorisation (customers see their own appointments, only an operator or field role can PATCH a work order), following the approach of gap-025-agreement-read-api-auth and gap-025-account-payment-api-auth.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -76,7 +76,6 @@
       "rationale": "Evidence for the checklist; the smoke output is in .smoke/smoke.txt (not committed)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-api-auth",
     "pr_number": 826,
@@ -84,21 +83,10 @@
     "pushed_at": "2026-12-29T15:56:00Z"
   },
   "review": {
-    "reviewed_at": "2026-12-29T16:01:45Z",
+    "reviewed_at": "2026-12-29T16:05:02Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/826",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docs/interfaces/external/wfm.md still says the Appointment endpoint is unauthenticated today; it now needs a bearer token. Correct the sentence.",
-        "file": "docs/interfaces/external/wfm.md",
-        "line": 153
-      },
-      {
-        "summary": "docs/architecture/API_AUTH.md adopter list does not include Appointment (the other services are open); add Appointment with its scopes and the audit-user-is-token-subject rule.",
-        "file": "docs/architecture/API_AUTH.md",
-        "line": 67
-      }
-    ],
-    "notes": "Checks, 100% coverage with -race, standalone modules, merge-tree clean, mutation killed, compose smoke all pass. BFF regression judged acceptable: the flow is wired only in docker-compose (no chart, no CI or e2e use), the BFF is the only booking caller, and gap-025-appointment-bff-client-credentials is the immediate follow-up (the customer sees a 502 in the installation step until then). Only blocker is the two stale shared docs."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: both stale docs fixed and verified against handler.go (scopes, 401/403, 404 for foreign/unknown appointment, 403 for another customer filter, 400 for empty filter, audit user = token subject, X-User-ID ignored), technician API scope technician:manage:any, wfm.md s.2.6 and s.6, API_AUTH.md adopter list and ANALYSIS.md row. Merge of origin/main touched no appointment code (only pkg/erasure added). go test -race -timeout 9m ./... in services/appointment all ok. merge-tree against origin/main clean. Followups in gap-025-appointment-api-auth-followups."
   }
 }
