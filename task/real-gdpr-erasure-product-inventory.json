@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:42:41Z",
@@ -96,6 +96,12 @@
       "recorded_by": "task-worker",
       "decision": "Late writes and the erase switch app.current_user to system.product-inventory with a small actAsSystem helper; the late paths keep the context user for the first statement and switch right after the ledger check, before the first write. The erase always runs as the system. The refusal error text no longer names the customer or the owner.",
       "rationale": "Rejected moving the ledger check before the first set_config (it would change the documented 'first statement sets app.current_user' shape for every normal write) and rejected a shared kit helper (order-management's quiet() also scrubs the outbox context, which this service does not have; pkg/erasure is out of scope). Pre-erase audit user_name values equal to the customer are left for the separate kit pseudonymisation task (owner decision 2026-12-29)."
+    },
+    {
+      "timestamp": "2026-12-29T14:31:14Z",
+      "recorded_by": "task-worker",
+      "decision": "EraseCustomer publishes the confirmation with a fresh context holding only the correlation id (confirmationContext in product-inventory's usecase); the kit (pkg/rabbitmq, pkg/erasure) is untouched and a follow-up item records that the kit's ConfirmationPublisher should strip identity itself. Product-inventory publishes nowhere else (it only consumes order events).",
+      "rationale": "The consumer context carries the inbound X-User-ID, which in a self-service erase is the customer's own id, and injectContextHeaders copies it (plus user and Authorization) onto evt.privacy.customer.erased. Rejected: changing pkg/rabbitmq or pkg/erasure here (shared area, out of scope for this PR as instructed). Verified by a unit test, a real-broker header assertion in TestRun_ErasesTheCustomerEndToEnd, a mutation re-adding the inbound ctx (both fail) and a compose smoke."
     }
   ],
   "git": {

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"tmf/pkg/erasure"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/product-inventory/internal/core/domain"
 	"tmf/services/product-inventory/internal/core/ports"
 )
@@ -48,7 +49,19 @@ func (u *productUseCase) EraseCustomer(ctx context.Context, customerID string) e
 	if err != nil {
 		return err
 	}
-	return u.confirmations.Publish(ctx, c)
+	return u.confirmations.Publish(confirmationContext(ctx), c)
+}
+
+// confirmationContext is the context the confirmation is published with: a fresh one holding only
+// the correlation id. The consumer's context carries the inbound X-User-ID, user and Authorization,
+// which in a self-service erase is the customer's own id, and the publisher copies them onto the
+// message headers; the confirmation is pseudonymous and must not name the customer anywhere.
+func confirmationContext(ctx context.Context) context.Context {
+	out := context.Background()
+	if id, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok {
+		out = context.WithValue(out, rabbitmq.ContextKeyCorrelationID, id)
+	}
+	return out
 }
 
 func (u *productUseCase) OrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error {

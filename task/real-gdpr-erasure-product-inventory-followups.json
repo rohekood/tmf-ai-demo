@@ -17,6 +17,10 @@
       "done": false
     },
     {
+      "step": "In pkg/erasure (shared kit): ConfirmationPublisher.Publish should strip identity itself (publish with a context holding only the correlation id, no X-User-ID, user or Authorization), so every service's evt.privacy.customer.erased carries no customer id by default; then drop product-inventory's confirmationContext and add the same header-level test to the kit",
+      "done": false
+    },
+    {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
     }

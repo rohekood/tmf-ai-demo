@@ -875,12 +875,20 @@ func TestRun_ErasesTheCustomerEndToEnd(t *testing.T) {
 	require.Positive(t, count(`SELECT count(*) FROM audit.logged_actions WHERE new_data->>'customer_id' = ?`, customer), "the audit trail names the customer before the erase")
 
 	// The erase queue is provisioned asynchronously: publish until the first confirmation arrives.
+	// A self-service erase carries the customer's own id as X-User-ID; the confirmation must not.
 	var first erasure.Confirmation
+	var firstHeaders amqp.Table
+	asCustomer := context.WithValue(context.WithValue(context.WithValue(context.Background(),
+		prabbit.Key(prabbit.HeaderUserID), customer),
+		prabbit.ContextKeyUser, customer),
+		prabbit.Key(prabbit.HeaderAuthorization), "Bearer "+customer)
+	asCustomer = context.WithValue(asCustomer, prabbit.ContextKeyCorrelationID, "corr-"+customer)
 	require.Eventually(t, func() bool {
-		_ = pub.Publish(context.Background(), "customer.events", "evt.customer.deleted", map[string]string{"id": customer})
+		_ = pub.Publish(asCustomer, "customer.events", "evt.customer.deleted", map[string]string{"id": customer})
 		select {
 		case m := <-confirmations:
 			require.NoError(t, json.Unmarshal(m.Body, &first))
+			firstHeaders = m.Headers
 			return true
 		case <-time.After(time.Second):
 			return false
@@ -889,6 +897,8 @@ func TestRun_ErasesTheCustomerEndToEnd(t *testing.T) {
 
 	keys, err := erasure.LoadConsumerKeys(func(k string) string { return map[string]string{"APP_ENV": "test"}[k] })
 	require.NoError(t, err)
+	assert.Equal(t, amqp.Table{prabbit.HeaderCorrelationID: "corr-" + customer}, firstHeaders,
+		"the confirmation carries the correlation id and no identity")
 	assert.Equal(t, "product-inventory", first.Service)
 	assert.Equal(t, erasure.OutcomeErased, first.Outcome)
 	assert.Equal(t, keys.CustomerRef(customer), first.CustomerRef)
