@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T15:04:42Z",
@@ -85,5 +85,11 @@
       "decision": "audit.user_name of rows written before the erase that equals the customer is not touched.",
       "rationale": "Owner decision 2026-12-29: pseudonymised by a separate kit task; tests assert only that rows the erase and late writes write are the system's, using the customer's own id in the context."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-quote",
+    "pr_number": 823,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/823",
+    "pushed_at": "2026-12-29T15:05:11Z"
+  }
 }
