@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:10:20Z",
@@ -79,5 +79,11 @@
       "decision": "The compose smoke built a unique RabbitMQ image (smokeerase-rabbitmq:1) instead of using tmf-rabbitmq:local, and tmf-postgres:local was reused unchanged with --no-build.",
       "rationale": "The broker topology is baked into the rabbitmq image from definitions.json, so the new queue exists only in an image built from this branch; building it under a unique tag leaves the shared local images alone. Everything was removed after the run (down -v, rmi)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-order-management",
+    "pr_number": 820,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/820",
+    "pushed_at": "2026-12-29T11:10:48Z"
+  }
 }
