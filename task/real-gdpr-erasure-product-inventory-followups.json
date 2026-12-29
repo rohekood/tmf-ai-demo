@@ -19,6 +19,18 @@
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
+    },
+    {
+      "step": "TerminateProducts returns 'product %s is not owned by customer %q' (postgres_repo.go) with the customer id; the error is dead-lettered and logged, so the id of a customer can land in logs and DLQ error text. Drop the id from the message (and check the dead-letter payloads of evt.order.management.* in q.product.inventory DLQ, which carry customerId, are covered by the kit's DLQ retention rule)",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md row and product-inventory ARCHITECTURE.md s.1.2: state that late writes and the erase itself are audited as system.product-inventory, never as the event's user (after the blocking fix)",
+      "done": false
+    },
+    {
+      "step": "Run the compose smoke of the erase path plus a late write (not done in review 1): unique COMPOSE_PROJECT_NAME, confirm evt.privacy.customer.erased arrives and audit user_name carries no real id",
+      "done": false
     }
   ],
   "questions": [],

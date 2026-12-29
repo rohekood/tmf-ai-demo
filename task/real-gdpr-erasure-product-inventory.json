@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:42:41Z",
@@ -97,5 +97,23 @@
     "pr_number": 821,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/821",
     "pushed_at": "2026-12-29T11:43:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T14:06:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/821",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "BLOCKING late-write leak: CreateProducts and TerminateProducts set app.current_user from audituser.FromContext(ctx, systemUser) before the erased-customer check, so a late evt.order.management.completed / termination.requested for an erased customer (whose X-User-ID header is the customer's id) audits user_name = the real customer id. Reproduced with a throwaway real-Postgres test: after EraseCustomer, CreateProducts + TerminateProducts with ContextKeyUserID = customer id left 2 audit.logged_actions rows with user_name = customer id (redact_subject keeps user_name and was not rerun). Fix: once customerErased is true, set app.current_user to systemUser (set_config again inside the tx, before the insert/update); add tests for both create and terminate that assert no audit row carries the erased id as user_name.",
+        "file": "services/product-inventory/internal/adapter/repository/postgres_repo.go",
+        "line": 111
+      },
+      {
+        "summary": "BLOCKING same class in EraseCustomer: the erase's own UPDATE to the tombstone is audited with user = ctx identity; when evt.customer.deleted carries the customer's own X-User-ID (self-service deletion), the erase writes audit rows with user_name = the real id, after which redact_subject keeps user_name. The erase must always run as systemUser (the test at erase_test.go uses 'agent-7', which hides this). Add a test with the customer's id in the context.",
+        "file": "services/product-inventory/internal/adapter/repository/postgres_repo.go",
+        "line": 48
+      }
+    ],
+    "notes": "Everything else passed: gofmt, vet, build, golangci-lint (product-inventory), check-modules-standalone, coverage -race 100% in all product-inventory packages incl. topology tests, merge-tree clean against origin/main and against #820 and #822 (definitions.json). Ack ordering is correct: publish failure is returned so the message is retried (no ack before publish). Migrations pinned to kit, redact_subject grant/search_path fine, no SQL injection (bound params). Board rule ok (only own task files edited). Compose smoke and mutations were not run because a blocking finding was already reproduced against real Postgres. Owner-decided pseudonymisation of pre-erase user_name is out of scope. Non-blocking findings are in real-gdpr-erasure-product-inventory-followups."
   }
 }
