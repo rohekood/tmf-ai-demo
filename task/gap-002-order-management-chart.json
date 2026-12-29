@@ -70,5 +70,11 @@
       "rationale": "It spans the bff deployment, secrets and its network policy, which is a separate review surface and already owns the task; not trivially satisfied here. bffPods defaults to false until that task sets it."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-002-order-management-chart",
+    "pr_number": 841,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/841",
+    "pushed_at": "2026-12-29T23:54:38Z"
+  }
 }
