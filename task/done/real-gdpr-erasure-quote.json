@@ -1,0 +1,106 @@
+{
+  "title": "GDPR erasure: quote erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P1. quote holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Quotes and priced carts are keyed by customer id. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/quote",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "quote consumes evt.customer.deleted from its own durable queue q.quote.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: quotes: accepted ones anonymised, others deleted; priced_carts of the customer deleted; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/quote/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the quote rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T15:04:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Accepted quotes are anonymised (customer_id -> one erased-<uuid> per run, items/prices/state/times and cart_id kept) and every other quote state (approved, rejected, cancelled) is deleted; priced_carts are deleted.",
+      "rationale": "PERSONAL_DATA.md 3.7/4.6: accepted quotes are D3 legal records, the rest D2. Items and prices hold no personal data, so no whitelist rewrite of the JSON was needed (rejected: stripping items like order-management's cart, which carries product configuration). cart_id is kept as a documented link column: shopping-cart deletes the cart, so it no longer leads to a person (rejected: nulling it, quotes.cart_id is NOT NULL and the accepted quote's origin is useful for the legal record)."
+    },
+    {
+      "timestamp": "2026-12-29T15:04:42Z",
+      "recorded_by": "task-worker",
+      "decision": "The erase locks the customer's quote rows (FOR UPDATE) before splitting them into accepted and other.",
+      "rationale": "READ COMMITTED: an accept committing as the erase runs would otherwise be skipped by the anonymise statement and then missed by the delete (re-evaluated as accepted), leaving an accepted quote under the real id. Tested with a held accept transaction."
+    },
+    {
+      "timestamp": "2026-12-29T15:04:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Late writes: a priced cart of an erased customer is dropped; POST /quote for one is refused as ErrCartNotPriced without naming the customer; a state change of a quote whose customer_id is a tombstone id switches app.current_user to system.quote before its first write (row read FOR UPDATE). All checks hold the per-customer advisory lock.",
+      "rationale": "An unaccepted quote is not a legal record, so nothing is stored for an erased customer (rejected: storing it under a tombstone like order-management does with orders). The tombstoned-quote switch cannot occur in normal flow (anonymised quotes are accepted, so no transition applies) but covers an erase that raced a create; it is defence in depth and mutation-tested."
+    },
+    {
+      "timestamp": "2026-12-29T15:04:42Z",
+      "recorded_by": "task-worker",
+      "decision": "The erase transaction sets app.current_user to system.quote as its first statement and the eraser's gorm handle runs with logger.Discard.",
+      "rationale": "A self-service deletion carries the customer's own id and audit.redact_subject keeps user_name. gorm's default logger prints failed statements with their arguments interpolated, which would write the customer id to logs (PERSONAL_DATA.md 4.11); the driver error that is returned names no customer. Tested with a logger on the handle that is proven to log a control statement."
+    },
+    {
+      "timestamp": "2026-12-29T15:04:42Z",
+      "recorded_by": "task-worker",
+      "decision": "No outbox headers column is added; the relay publishes the confirmation with a context holding no values (cancellation only), and the confirmation leaves without X-Correlation-ID.",
+      "rationale": "Quote's outbox never stored headers (REST carries no identity into the service) and the relay's own context has no user, so nothing can leak; the stripped context makes that independent of what context the relay is ever given (injectContextHeaders copies X-User-ID, user and Authorization). Rejected for now: a headers column holding only the correlation id (a migration for an optional nicety); recorded as a follow-up."
+    },
+    {
+      "timestamp": "2026-12-29T15:04:42Z",
+      "recorded_by": "task-worker",
+      "decision": "The outbox status column is unconstrained, so DEAD needs no status migration; domain.OutboxStatusDead is guarded against erasure.TerminalOutboxStatus by a repository test.",
+      "rationale": "Checked in pg_constraint by a test; erasure.OutboxStatusMigration is only for services that constrain the column."
+    },
+    {
+      "timestamp": "2026-12-29T15:04:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Helm: chart quote 0.3.0 reads ERASURE_REF_KEY from the tmf-secrets Secret (key ERASURE_REF_KEY, same secret as DB_URL/RABBITMQ_URL) and optionally sets APP_ENV; umbrella tmf-platform 0.17.0 with Chart.lock regenerated on a temp copy.",
+      "rationale": "The pod must not start without the key (fail closed), so the ref is not optional. Compose defaults APP_ENV=${APP_ENV:-local} like the other consumers. tmf-gitops (on hold) is left: topology mirror and the secret key are in quote's follow-ups task."
+    },
+    {
+      "timestamp": "2026-12-29T15:04:42Z",
+      "recorded_by": "task-worker",
+      "decision": "audit.user_name of rows written before the erase that equals the customer is not touched.",
+      "rationale": "Owner decision 2026-12-29: pseudonymised by a separate kit task; tests assert only that rows the erase and late writes write are the system's, using the customer's own id in the context."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-quote",
+    "pr_number": 823,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/823",
+    "pushed_at": "2026-12-29T15:05:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T15:17:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/823",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted, no blocking findings. Ran: configured checks (fmt, vet, golangci-lint, helm lint, shellcheck, check-helm-charts, check-modules-standalone), quote module tests with -race (all pass, 100% statements, topology tests included), 8 mutations all killed, merge-tree clean against origin/main, and a compose smoke (erase with X-User-ID/user/Authorization = customer; broker confirmation carries only content_type; audit all system.quote and no customer id in data, query or logs; accepted quotes anonymised, others and priced carts deleted, PENDING outbox row DEAD, late cart dropped, late quote creation refused, other customer untouched). All four known leaks checked and absent. Non-blocking findings tracked in real-gdpr-erasure-quote-followups: umbrella 0.17.0 collides with #822, DEAD accepted-quote consequence to document (no charge: payment is taken after POCV starts the saga), audit-user wording."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T15:20:08Z",
+    "verdict": "merge",
+    "notes": "Re-ran quote module tests with -race -count=1 (all packages 100% statements, pass); read erase.go and the late-write guards (advisory lock + ledger check, FOR UPDATE quote lock, system user, bare-context confirmation publish); verified pocv quote handover starts a saga with no payment token and PAYMENT happens only inside it, so a DEAD evt.quote.accepted means no order and no charge; board validator clean; merge-tree against origin/main clean; only this task's own file moved plus the followups file added, no other existing task edited."
+  }
+}

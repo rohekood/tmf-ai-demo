@@ -99,6 +99,10 @@ Errors are `{code, reason}`. The API has no authentication and no gateway route 
 `127.0.0.1` in the compose stack only); see s.5.
 
 ## 4. Operation
+* `ERASURE_REF_KEY` (hex, at least 32 bytes, the same value in every service: `docs/PRODUCTION_SECRETS.md`):
+  the service refuses to start without it unless `APP_ENV` is `dev`, `development`, `test` or `local` (compose
+  defaults to `local`, the public development key and a warning). The Helm chart reads it from the `tmf-secrets`
+  key `ERASURE_REF_KEY` and does not start the pod without it.
 * `DB_URL` (required), `RABBITMQ_URL`, `QUOTE_VALIDITY`, `QUOTE_CART_REPLICA_TTL` (Go duration,
   default `720h`, must be positive; an invalid value stops the service at start),
   `QUOTE_OUTBOX_RETENTION` (same rules, default `168h`: how long a PUBLISHED outbox row is kept, s.6), `HTTP_PORT` (default 8080; the REST API and
@@ -167,3 +171,47 @@ is the snapshot an order is started from: quote id, cart id and version, custome
   `cart_versions` rows not written for `QUOTE_CART_REPLICA_TTL`. A live cart is rewritten on every
   change, and one idle for longer is re-created by its next change; quotes already created are
   snapshots and are never touched.
+
+## 8. GDPR erasure: `evt.customer.deleted`
+Contract: `docs/architecture/PERSONAL_DATA.md` s.4 and s.3.7. Quote consumes `evt.customer.deleted`
+(`customer.events`) from its **own durable queue `q.quote.customer.erasure`** (dead-letter exchange
+`q.quote.customer.erasure.dlx`, queue `q.quote.customer.erasure.dlq`, both in
+`scripts/rabbitmq/definitions.json`) through the kit's `erasure.Handler`: a malformed body is dead-lettered
+without retries, a database failure is retried, the message is acknowledged after the commit.
+
+`Eraser.EraseCustomer` (`internal/adapter/repository/erase.go`) is **one transaction**, idempotent:
+1. `set_config('app.current_user', 'system.quote')` is its **first statement**: the erase is a write of the
+   system whoever is in the message context (a self-service deletion carries the customer's own id, and
+   `audit.redact_subject` keeps `audit.user_name`), then the customer's advisory lock.
+2. The customer's quote rows are locked (`FOR UPDATE`), then accepted quotes are **anonymised** (`customer_id` becomes
+   one `erased-<uuid>` per run; items, prices, state and times are not personal and stay; `cart_id` is a
+   **kept link column**, the cart itself is erased by shopping-cart) and every other quote (approved, rejected,
+   cancelled) is **deleted**. Locking first means an accept that is committing as the erase runs finishes
+   first: that quote is anonymised, not deleted, and none that is accepted keeps the customer's id.
+3. The customer's `priced_carts` are deleted. `cart_versions` hold a cart id only and are left to the pruner.
+4. `audit.redact_subject` (migration 000007) redacts the audit rows of the customer in place; the outbox rows
+   whose payload names the customer (`evt.quote.accepted`) are scrubbed (`{"redacted": true}`; a PENDING row
+   becomes `DEAD` and is never relayed); the tombstone is written to `erased_customers` (migration 000006,
+   keyed by the HMAC, never the id).
+5. `evt.privacy.customer.erased` is queued in the outbox in the same transaction; the relay publishes it to
+   `privacy.events`. The outbox table has **no header column** and the relay publishes with its own context, and
+   for the confirmation with a context that holds no values (cancellation only), because the broker layer copies
+   X-User-ID, user and Authorization from the context into the headers. The confirmation therefore carries no
+   user identity at all (the correlation id is not stored in the outbox, so none is sent either).
+
+**Late writes** (a delivery after the erase, a redelivered or delayed event), each checked against the ledger under
+the same per-customer advisory lock the erase takes, so there is no race:
+* `evt.cart.session.priced` of an erased customer: the priced cart is **dropped** (acknowledged, not stored).
+* `POST /quote` for an erased customer's cart: refused as `cartNotPriced` (the text names no customer); an
+  unaccepted quote is not a legal record, so none is created.
+* A state change (accept, reject, cancel) of a quote whose customer link is a tombstone id (what is left when an erase raced a
+  create) runs as `system.quote`: the quote's row is read `FOR UPDATE`, and `app.current_user` is switched before the
+  first write, so the audit row never names the caller (a self-service customer).
+
+**What no log or error says.** The eraser's database handle has gorm's logger switched off (gorm logs a failed
+statement with its arguments, the customer's id among them); the errors it returns are the driver's and name no
+customer; the refusal above names none.
+
+Not done here, on purpose: `audit.user_name` rows written **before** the erase that equal the customer's id are
+pseudonymised by a separate kit task (owner decision 2026-12-29); the topology mirror of
+`q.quote.customer.erasure` in `tmf-gitops` (on hold).
