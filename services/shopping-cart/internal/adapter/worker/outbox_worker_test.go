@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/erasure"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/repository"
 	"tmf/services/shopping-cart/internal/adapter/worker"
 
@@ -306,4 +308,77 @@ func TestOutboxWorker_ProcessEvents_DBFailures(t *testing.T) {
 		require.NoError(t, setupDB(t).Model(&repository.OutboxTable{}).Where("id = ?", evtID).Select("status").Scan(&status).Error)
 		assert.Equal(t, "PENDING", status)
 	})
+}
+
+// The confirmation of an erase goes to privacy.events with the correlation id and nothing else, whatever the
+// stored row holds: the publisher copies the user keys of its context into the message headers, and
+// the confirmation must never name or address a person. Every other topic keeps its stored headers.
+func TestOutboxWorker_PublishesTheErasureConfirmationToPrivacyEventsWithTheCorrelationIDOnly(t *testing.T) {
+	db := setupDB(t)
+	pub := new(MockPublisher)
+	var confirmationCtx, otherCtx context.Context
+	pub.On("Publish", mock.Anything, erasure.ConfirmationExchange, erasure.ConfirmationRoutingKey, mock.Anything).
+		Run(func(args mock.Arguments) { confirmationCtx = args.Get(0).(context.Context) }).Return(nil)
+	pub.On("Publish", mock.Anything, "ex.test", "evt.cart.session.updated", mock.Anything).
+		Run(func(args mock.Arguments) { otherCtx = args.Get(0).(context.Context) }).Return(nil)
+	pub.On("Publish", mock.Anything, "ex.test", mock.Anything, mock.Anything).Return(nil).Maybe()
+	w := worker.NewOutboxWorker(db, pub, "ex.test")
+	stored := []byte(`{"user":"cust-1","X-User-ID":"cust-1","X-Correlation-ID":"corr-1","Authorization":"Bearer secret"}`)
+	confirmation, other := uuid.NewString(), uuid.NewString()
+	require.NoError(t, db.Create(&repository.OutboxTable{
+		ID: confirmation, Topic: erasure.ConfirmationRoutingKey, Headers: stored,
+		Payload: []byte(`{"customerRef":"r","service":"shopping-cart","outcome":"erased","erasedAt":"2026-12-29T10:00:00Z"}`),
+		Status:  "PENDING", CreatedAt: time.Now().UTC(),
+	}).Error)
+	require.NoError(t, db.Create(&repository.OutboxTable{
+		ID: other, Topic: "evt.cart.session.updated", Headers: stored, Payload: []byte(`{}`), Status: "PENDING", CreatedAt: time.Now().UTC(),
+	}).Error)
+
+	for range 5 {
+		w.ProcessEvents(context.Background())
+	}
+
+	for _, id := range []string{confirmation, other} {
+		var status string
+		require.NoError(t, db.Model(&repository.OutboxTable{}).Where("id = ?", id).Select("status").Scan(&status).Error)
+		assert.Equal(t, "PUBLISHED", status)
+	}
+	require.NotNil(t, confirmationCtx)
+	assert.Equal(t, "corr-1", confirmationCtx.Value(rabbitmq.Key(rabbitmq.HeaderCorrelationID)))
+	for name, key := range map[string]any{
+		"X-User-ID": rabbitmq.Key(rabbitmq.HeaderUserID), "user": rabbitmq.Key(rabbitmq.HeaderUser),
+		"Authorization": rabbitmq.Key(rabbitmq.HeaderAuthorization), "typed user id": rabbitmq.ContextKeyUserID, "typed user": rabbitmq.ContextKeyUser,
+	} {
+		assert.Nil(t, confirmationCtx.Value(key), name)
+	}
+	require.NotNil(t, otherCtx)
+	assert.Equal(t, "cust-1", otherCtx.Value(rabbitmq.Key(rabbitmq.HeaderUserID)), "other topics relay the stored user")
+	assert.Nil(t, otherCtx.Value(rabbitmq.Key(rabbitmq.HeaderAuthorization)))
+}
+
+// A confirmation row without headers, or with headers that are not a JSON object, is published without any.
+func TestOutboxWorker_ConfirmationWithoutUsableHeaders(t *testing.T) {
+	for name, headers := range map[string][]byte{"none": nil, "garbage": []byte(`[1]`), "no correlation id": []byte(`{"user":"u"}`)} {
+		t.Run(name, func(t *testing.T) {
+			db := setupDB(t)
+			pub := new(MockPublisher)
+			var got context.Context
+			pub.On("Publish", mock.Anything, erasure.ConfirmationExchange, erasure.ConfirmationRoutingKey, mock.Anything).
+				Run(func(args mock.Arguments) { got = args.Get(0).(context.Context) }).Return(nil)
+			pub.On("Publish", mock.Anything, "ex.test", mock.Anything, mock.Anything).Return(nil).Maybe()
+			w := worker.NewOutboxWorker(db, pub, "ex.test")
+			require.NoError(t, db.Create(&repository.OutboxTable{
+				ID: uuid.NewString(), Topic: erasure.ConfirmationRoutingKey, Headers: headers,
+				Payload: []byte(`{"customerRef":"r"}`), Status: "PENDING", CreatedAt: time.Now().UTC(),
+			}).Error)
+
+			for range 5 {
+				w.ProcessEvents(context.Background())
+			}
+
+			require.NotNil(t, got)
+			assert.Nil(t, got.Value(rabbitmq.Key(rabbitmq.HeaderUserID)))
+			assert.Nil(t, got.Value(rabbitmq.Key(rabbitmq.HeaderCorrelationID)))
+		})
+	}
 }

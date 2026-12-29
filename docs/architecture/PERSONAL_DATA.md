@@ -188,12 +188,12 @@ Does **not** consume the event.
 | `cart_versions` (`000003_outbox_and_cart_versions.up.sql:18`) | cart id only | none | same pruner | nothing |
 | `outbox_events` (`000003_outbox_and_cart_versions.up.sql:3`) | payload (`evt.quote.accepted` carries `customerId`) | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:57`) | scrub. **Done**: `payload` becomes `{"redacted": true}` (a PENDING row becomes `DEAD`, never relayed; the status column has no constraint, so no status migration). The table has no header column, so no row names a user; the confirmation is relayed to `privacy.events` with a context that holds no values |
 | `audit.logged_actions` | trigger `000002_add_audit.up.sql:61` (`quotes` only) | D6 | none | redact. **Done**: `audit.redact_subject` (migration 000007) keeps `id`, `cart_id`, `cart_version`, `state`, items, amounts, currency, `one_time` and the timestamps; the erase and any change to a quote that was anonymised are audited as `system.quote`, never as the caller, who may be the customer |
-| `carts` (`shopping-cart/000001_init_schema.up.sql:1`) | `customer_id`, totals | D2 | none (`valid_for_end` is stored, nothing deletes) | delete |
-| `cart_items` (`:13`) | `product_config` JSONB (configuration chosen, may carry a place id) | D2 | none | delete |
-| `outbox_events` (`:24`; `headers` `000003_outbox_headers.up.sql:5`) | payload (the whole cart on `evt.cart.session.updated`) | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:66`) | scrub |
-| `audit.logged_actions` | triggers `000002_add_audit.up.sql:61-63` | D6 | none | redact |
+| `carts` (`shopping-cart/000001_init_schema.up.sql:1`) | `customer_id`, totals | D2 | none (`valid_for_end` is stored, nothing deletes) | delete. **Done** (`real-gdpr-erasure-shopping-cart`): every cart of the customer is deleted (matched on `customer_id::text`); nothing of it is kept |
+| `cart_items` (`:13`) | `product_config` JSONB (configuration chosen, may carry a place id) | D2 | none | delete. **Done**: deleted with the cart |
+| `outbox_events` (`:24`; `headers` `000003_outbox_headers.up.sql:5`) | payload (the whole cart on `evt.cart.session.updated`) | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:66`) | scrub. **Done**: a row whose payload names the customer becomes `{"redacted": true}` and loses `headers` (a PENDING one becomes `DEAD`, never relayed; the column has no status constraint, so no status migration); a row addressed to the customer by header only (`evt.cart.item.add_failed`) loses `headers` and, when still waiting, becomes `DEAD`; a write by an erased customer's id is queued without user headers (the correlation id stays) |
+| `audit.logged_actions` | triggers `000002_add_audit.up.sql:61-63` | D6 | none | redact. **Done**: `audit.redact_subject` (migration 000009): `carts` rows are found by `customer_id` and keep ids, status, totals, currency, timestamps; `cart_items` rows (no customer column) are found by the id of their cart, run once per deleted cart with the same tombstone, and keep ids, offering, quantity, prices, timestamps (`cart_id` becomes the tombstone, `product_config` is dropped); a write by an erased customer's id is audited as `system.shopping-cart`, never as the customer |
 
-order-management consumes the event (`q.order-management.customer.erasure`, `real-gdpr-erasure-order-management`: s.4.6 to 4.10 as above; a create or a termination that arrives after the erase checks the tombstone ledger: the order is stored under a tombstone id of its own with an anonymised cart, the termination is refused as an unknown product, and a fulfilment event does not give an anonymised order its reason back; every write on an anonymised order stores its outbox row without user headers and runs its audit row as `system.order-management`). Quote consumes it too (`q.quote.customer.erasure`, `real-gdpr-erasure-quote`: s.4.6 to 4.10 as above; a priced cart for an erased customer is dropped, a quote for one is refused, and a state change of an anonymised quote runs as `system.quote`). Shopping-cart does not consume it yet.
+order-management consumes the event (`q.order-management.customer.erasure`, `real-gdpr-erasure-order-management`: s.4.6 to 4.10 as above; a create or a termination that arrives after the erase checks the tombstone ledger: the order is stored under a tombstone id of its own with an anonymised cart, the termination is refused as an unknown product, and a fulfilment event does not give an anonymised order its reason back; every write on an anonymised order stores its outbox row without user headers and runs its audit row as `system.order-management`). Quote consumes it too (`q.quote.customer.erasure`, `real-gdpr-erasure-quote`: s.4.6 to 4.10 as above; a priced cart for an erased customer is dropped, a quote for one is refused, and a state change of an anonymised quote runs as `system.quote`). Shopping-cart consumes it too (`q.shopping-cart.customer.erasure`, `real-gdpr-erasure-shopping-cart`: the carts are deleted, not anonymised, s.4.6 to 4.10 as above; a cart write for an erased customer is dropped, a write by an erased customer's id for another cart runs as `system.shopping-cart` with no user headers, and the confirmation is published with the correlation id as its only header).
 
 ### 3.8 qualification and geo-address (addresses)
 
@@ -445,7 +445,7 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   (`audit.redact_subject(...)`), because the application role has no privilege on the table and
   must not get one (`REVOKE ALL`, `customer-management/000002_add_audit_log.up.sql:3`). The function is created by a
   migration in each service from one template (`erasure.AuditRedactMigration` in `pkg/erasure`, section 4.13).
-* The erase transaction runs as the service's system user (`system.order-management`), never as the user in the request that triggered
+* The erase transaction runs as the service's system user (`system.<service>`, for example `system.order-management` or `system.shopping-cart`), never as the user in the request that triggered
   it: a self-service deletion carries the customer's own id, and `user_name` is kept by the redaction, so the erase's own audit rows are
   attributed to the system.
 * New audit rows for an erased customer's tombstoned rows carry no personal data, because the row
@@ -464,7 +464,7 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   instead, so a relay never publishes the empty body. That status is per service: `DEAD` where the
   service's relay already has it (for example appointment, assurance, billing-invoicing, pocv,
   service-ordering), **added where missing** (customer-management, shopping-cart, quote and others
-  have only `PENDING`, `PUBLISHED`, `FAILED` as a status value);
+  have only `PENDING`, `PUBLISHED`, `FAILED` as a status value; shopping-cart and order-management have no CHECK constraint on the column, so they need no migration);
   the kit defines it: it is `DEAD` everywhere (`erasure.TerminalOutboxStatus`), added where missing by `erasure.OutboxStatusMigration`, and `erasure.OutboxScrubStatement` uses it (section 4.13). The `evt.customer.deleted` row itself is never scrubbed (it carries only
   the id). Customer Management scrubs its own `evt.customer.created|updated` rows by
   `payload->>'id'`.
@@ -765,7 +765,7 @@ concurrent transactions.
 | appointment | yes (3.6) | no | `real-gdpr-erasure-appointment` |
 | order-management | yes (3.7) | yes: anonymises orders, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-order-management` |
 | quote | yes (3.7) | yes: deletes unaccepted quotes and priced carts, anonymises accepted quotes, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-quote` |
-| shopping-cart | yes (3.7) | no | `real-gdpr-erasure-shopping-cart` |
+| shopping-cart | yes (3.7) | yes: deletes carts and items, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-shopping-cart` |
 | qualification | yes (3.8) | no | `real-gdpr-erasure-qualification` |
 | geo-address | yes, not customer-keyed (3.8) | cannot | `real-gdpr-erasure-geo-address` (with `gap-025-geo-address-register-retention`) |
 | rating | yes (3.9) | no | `real-gdpr-erasure-rating` |
