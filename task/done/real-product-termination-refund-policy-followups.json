@@ -107,5 +107,10 @@
       }
     ],
     "notes": "Coverage 100% with -race for billing-invoicing and customer-engagement; go-format, vet, golangci-lint, build pass; merge-tree with origin/main clean; no go.work.sum churn. Production uses time.Now (WithClock(clock), clock = time.Now). VAT 1/2->1/3 and used<0 -> used<-1 mutants killed by the new domain tests; selection-guard mutant killed by the concurrent test (500 on racing runs). ANALYSIS rows 72 and 85 match the code. No pre-existing task edited; new tasks well formed and reflect the owner answer. No visible surface (no UI or contract change), no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T10:45:17Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing with -race (all packages ok, 100% coverage) and customer-engagement (100%). Mutation check: forcing the update-time carry guards (RowsAffected checks at invoicing_repo.go:202 and :215) to never fail makes TestCreditBalance_IsOpenUntilALaterBillTakesItOverOnce and TestCreditNotes_AreAppliedByTheBillThatCarriesTheirLine fail, so the backstops are tested at repository level. Production clock is time.Now (cmd/server var, WithClock default). ANALYSIS.md rows consistent with owner answer (payout not built; no closure). New tasks match request-only plus erasure, no closure task. Board validator clean; merge-tree vs origin/main clean; only this task's own file moved."
   }
 }
