@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:42:41Z",
@@ -91,5 +91,11 @@
       "decision": "Coverage was verified for the product-inventory module with -race (100.0% in every package, TESTCONTAINERS_HOST_OVERRIDE set, -timeout 9m) rather than by running scripts/coverage-gate.sh over all modules; pkg/ was not changed.",
       "rationale": "Only this module and the shared definitions.json changed; pkg/rabbitmq and pkg/erasure definition/guard/topology tests were run as well, and check-modules-standalone, check-helm-charts and shellcheck pass."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-product-inventory",
+    "pr_number": 821,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/821",
+    "pushed_at": "2026-12-29T11:43:11Z"
+  }
 }
