@@ -76,5 +76,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Assurance module 100.0% with -race (TESTCONTAINERS_HOST_OVERRIDE, -timeout 9m); gofmt, go vet, golangci-lint, build and GOWORK=off go mod tidy clean for services/assurance; ui/helm/shell untouched. 8 own mutants killed (PATCH and POST wired to the read scope, inverted scope check, middleware dropped from a route, no subject, audit user from X-User-ID, probes as catch-all, auth error ignored in run). Repo-wide grep finds no caller of the troubleTicket API (no assurance chart, BFF, pocv, other services, e2e, scripts or UI touch it). Compose smoke (project g025assurrev, throwaway client, tmf-postgres:local and tmf-rabbitmq:local not rebuilt): probes 200; no token, bad token, unknown path, /, POST /healthz all 401; customer and read-only tokens 403 on POST and PATCH, read-only 200 on GET; operator create 201, PATCH 200 twice; audit rows I,U,U name smoke-operator although X-User-ID: mallory was sent, and mallory is not in the logs; image without AUTH_ISSUER_URL exits with the required-variable error. down -v done, images removed, go.work.sum untouched. Docs (API_AUTH.md, ANALYSIS.md, interfaces/assurance.json, service ARCHITECTURE.md) match the code. No non-blocking findings, so no follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T22:18:42Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/assurance with -race (TESTCONTAINERS_HOST_OVERRIDE, -timeout 9m): all packages 100.0%. gofmt, go vet, golangci-lint clean. Read handler.go, main.go, compose and API_AUTH.md diffs: every route and the catch-all sit behind apiauth.Middleware, scopes per verb, audit user from token subject, probes the only open paths, service refuses to start without AUTH_*. Own grep for troubleTicket/8097 outside the service and docs finds no HTTP caller (compose only has a comment). Docs match code (scopes, 401 on unknown path, X-User-ID ignored). Auth tests re-run alone and pass. Compose smoke not re-run: no UI change, review's smoke evidence and e2e auth tests judged sufficient."
   }
 }
