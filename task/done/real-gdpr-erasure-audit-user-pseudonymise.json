@@ -99,5 +99,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Both blockers fixed: default render is byte-identical to main's template output; the five services' template-match tests pass unchanged; docs state the opt-in and per-service status (all keep user_name). pkg -race, pgtest, check-modules-standalone green; merge-tree clean. Mutation: WHERE lower() caught, SET-CASE-only lower() survives (follow-up). Non-blocking findings in task/real-gdpr-erasure-audit-user-pseudonymise-followups.json."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T16:43:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran pkg/erasure -race and pgtest (green); pkg/rabbitmq failed only on a RabbitMQ testcontainer startup timeout in an untouched package. Five services' migration/template-match tests green. Board validator clean, merge-tree clean, no pre-existing task edited. Read template/sql.go diff: WHERE and SET both use exact user_name match, so the lower() mutation is a test gap, not a defect. Header strip keeps X-Correlation-ID (tested). No other CustomerRef fixtures hold non-canonical uuid refs."
   }
 }
