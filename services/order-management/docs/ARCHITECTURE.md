@@ -348,7 +348,9 @@ the audit copies of other data are kept 13 months.
   `cmd/server/topology_test.go`). `erasure.Handler` parses the body: not an object, an id that is not a string, blank or over 255
   characters is `rabbitmq.Permanent` (dead-lettered without retries); a database failure is retried and the message acknowledged only
   after the commit.
-* **One transaction** (`repository.Eraser.EraseCustomer`, port `ports.CustomerEraser`), under a per-customer advisory lock:
+* **One transaction** (`repository.Eraser.EraseCustomer`, port `ports.CustomerEraser`), under a per-customer advisory lock. The erase is itself
+  audited as `system.order-management`: `app.current_user` is set to it as the first statement, whoever is in the request context (a
+  self-service deletion carries the customer's own id, and `audit.redact_subject` keeps `user_name`), and the confirmation row carries the correlation id and no user:
   1. every `product_orders` row of the customer (purchases and terminations): `customer_id` becomes one fresh `erased-<uuid v4>` for
      the run; `cart` is rewritten by `domain.AnonymiseCart`, a **whitelist** (cart id, status, version, totals and `cartTotalPrice`; per
      item the offering, quantity, prices and, for a termination, the ended product id): the place, `productConfig`, notes and any field not
@@ -371,7 +373,8 @@ the audit copies of other data are kept 13 months.
   Every write on an erased customer's order (the late create and hold, a review, a fulfilment or installation event, a completion, a cancel)
   is made as the system: its `outbox_events.headers` carry the correlation id but no `user` / `X-User-ID`, and the transaction's
   `app.current_user` is switched to `system.order-management` before the first write, so the audit row's `user_name` is the system user
-  and not the customer or the user the message was propagated from (`quiet` in `postgres_repo.go`). The payload names only the tombstone,
+  and not the customer or the user the message was propagated from (`quiet` in `postgres_repo.go`). A compensating cancel reads the order
+  `FOR UPDATE` before it decides, so one that races the erase waits for it and then sees the tombstone. The payload names only the tombstone,
   so no later erase delivery could scrub either record.
 * **Keys.** `ERASURE_REF_KEY` is required (`erasure.LoadConsumerKeys`): the service does not start without it unless `APP_ENV` is `dev`,
   `development`, `test` or `local` (a public development key and a warning); docker compose sets `APP_ENV=local`.

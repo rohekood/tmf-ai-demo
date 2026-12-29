@@ -79,7 +79,13 @@ func (r *postgresRepo) erased(tx *gorm.DB, customerID string) (bool, error) {
 func (e *Eraser) EraseCustomer(ctx context.Context, customerID string) error {
 	ref := e.keys.CustomerRef(customerID)
 	tombstone := erasure.NewTombstoneID()
-	return e.repo.withUser(ctx, func(tx *gorm.DB) error {
+	// The erase is always a write of the system, whoever is in the context: a self-service deletion
+	// carries the customer's own id, and redact_subject keeps audit.user_name, so the identity is set
+	// before any statement. The confirmation row carries the correlation id and no user.
+	return e.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", systemUser).Error; err != nil {
+			return err
+		}
 		if err := lockCustomer(tx, ref); err != nil {
 			return err
 		}
@@ -104,7 +110,7 @@ func (e *Eraser) EraseCustomer(ctx context.Context, customerID string) error {
 		if orders+audit+outbox > 0 {
 			outcome = erasure.OutcomeErased
 		}
-		return e.confirm(tx, customerID, outcome, counts)
+		return e.confirm(tx, anonymousCtx(ctx), customerID, outcome, counts)
 	})
 }
 
@@ -142,7 +148,7 @@ func (e *Eraser) scrubOutbox(tx *gorm.DB, customerID string) (int64, error) {
 
 // confirm queues evt.privacy.customer.erased (docs/interfaces/customer-erasure.json) in the outbox, in
 // the erase transaction; the relay publishes it to privacy.events.
-func (e *Eraser) confirm(tx *gorm.DB, customerID string, outcome erasure.Outcome, counts map[string]int64) error {
+func (e *Eraser) confirm(tx *gorm.DB, ctx context.Context, customerID string, outcome erasure.Outcome, counts map[string]int64) error {
 	now := e.now()
 	c, err := erasure.NewConfirmation(e.keys, ServiceName, customerID, outcome, now, counts)
 	if err != nil {
@@ -151,6 +157,6 @@ func (e *Eraser) confirm(tx *gorm.DB, customerID string, outcome erasure.Outcome
 	payload, _ := c.Payload() // fails only for what NewConfirmation just validated
 	return tx.Create(&OutboxTable{
 		ID: uuid.NewString(), Topic: erasure.ConfirmationRoutingKey, Payload: json.RawMessage(payload),
-		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(),
+		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(), Headers: outboxHeaders(ctx),
 	}).Error
 }

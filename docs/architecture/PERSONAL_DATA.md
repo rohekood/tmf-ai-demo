@@ -445,6 +445,9 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   (`audit.redact_subject(...)`), because the application role has no privilege on the table and
   must not get one (`REVOKE ALL`, `customer-management/000002_add_audit_log.up.sql:3`). The function is created by a
   migration in each service from one template (`erasure.AuditRedactMigration` in `pkg/erasure`, section 4.13).
+* The erase transaction runs as the service's system user (`system.order-management`), never as the user in the request that triggered
+  it: a self-service deletion carries the customer's own id, and `user_name` is kept by the redaction, so the erase's own audit rows are
+  attributed to the system.
 * New audit rows for an erased customer's tombstoned rows carry no personal data, because the row
   no longer has any. Rows written by the erase itself are the whitelist projection too: the audit
   trigger copies the **old** row on UPDATE, so the redaction runs after the data change in the same

@@ -72,8 +72,14 @@ func quiet(ctx context.Context, tx *gorm.DB, anonymous bool) (context.Context, e
 	if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", systemUser).Error; err != nil {
 		return ctx, err
 	}
+	return anonymousCtx(ctx), nil
+}
+
+// anonymousCtx returns ctx without the acting user, so the outbox headers built from it carry the
+// correlation id only.
+func anonymousCtx(ctx context.Context) context.Context {
 	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "")
-	return context.WithValue(ctx, rabbitmq.ContextKeyUser, ""), nil
+	return context.WithValue(ctx, rabbitmq.ContextKeyUser, "")
 }
 
 func toDomain(row OrderTable) domain.ProductOrder {
@@ -216,9 +222,10 @@ func (r *postgresRepo) CreateTermination(ctx context.Context, order domain.Produ
 func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, at time.Time, answer func(order domain.ProductOrder, result string) domain.OutboxEvent) error {
 	err := r.withUser(ctx, func(tx *gorm.DB) error {
 		// The customer link is read before the first write, so an order that was anonymised is
-		// cancelled as the system (see quiet).
+		// cancelled as the system (see quiet). The read takes the row lock (as the erase does when it
+		// anonymises the order), so a cancel that races an erase waits for it and then sees the tombstone.
 		var customer string
-		if err := tx.Model(&OrderTable{}).Select("customer_id").Where("id = ?", orderID).Limit(1).Scan(&customer).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Model(&OrderTable{}).Select("customer_id").Where("id = ?", orderID).Limit(1).Scan(&customer).Error; err != nil {
 			return err
 		}
 		hctx, err := quiet(ctx, tx, erasure.IsTombstoneID(customer))

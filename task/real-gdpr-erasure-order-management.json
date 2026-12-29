@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:10:20Z",
@@ -84,6 +84,12 @@
       "recorded_by": "task-worker",
       "decision": "Every write on an order whose customer_id is a tombstone (late create, hold review, fulfilment, installation, completion, both cancels) switches the transaction's app.current_user to system.order-management before its first write and queues its outbox row with the user headers dropped (correlation id kept). Done in one helper, quiet(), and the order is identified by the erased ledger (create) or the tombstone id on the row (the rest).",
       "rationale": "The payload names only the tombstone, so no later erase delivery could scrub the user in the headers or audit.user_name. Rejected: stripping only the late create (the review named hold and fulfilment as well, and every path acts on an anonymised order); changing the general audit.user_name policy for non-late writes (pending owner contract decision); a DB trigger on tombstone ids (hides the rule from the code and the audit trigger runs before the row is known). Consequence: an operator's hold review of an anonymised order is audited as the system user, which loses the operator's name for that one decision; accepted because the order no longer has a person it can be attributed to and the reviewer asked for every late path."
+    },
+    {
+      "timestamp": "2026-12-29T14:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "EraseCustomer no longer uses withUser: its own transaction sets app.current_user to system.order-management as the first statement, whatever user is in the context. CancelOrder reads customer_id with FOR UPDATE (the row lock the erase takes when it anonymises the order). Sweep of every writer in order-management: (1) CreateOrder (consumer create and hold): erased() takes the per-customer advisory lock and checks the ledger, quiet() before first write; (2) CreateTermination: erased() first, refuses an erased customer before any write; product_terminations has no customer column; (3) CancelOrder (saga compensation): now row-locked, quiet() on tombstone; (4) RequestCancel, CompleteOrder, ReviewOrder, RecordFulfilment, RecordInstallation: row FOR UPDATE then quiet() on tombstone; (5) EraseCustomer: system user first; (6) outbox worker: only SELECT FOR UPDATE SKIP LOCKED and UPDATE status on outbox_events, which is not audited (migration 000002 note), and rows naming an erased customer are DEAD and headers NULL so never relayed with a user; (7) PruneOutbox: deletes PUBLISHED outbox rows, not audited, no user; (8) usecase layer and handlers write nothing themselves; the REST and AMQP handlers only call the repository methods above. No other transaction writes product_orders. The erase confirmation evt.privacy.customer.erased is queued with headers built from a ctx stripped of the user keys (anonymousCtx, shared with quiet()), so it carries the correlation id only; asserted in the unit test and in the compose smoke (headers {\"X-Correlation-ID\": ...}).",
+      "rationale": "The reviewer reproduced X-User-ID cust-alice surviving as audit.user_name on the erase's own UPDATE rows; tests used auth0|<id> and so missed it. Rejected: stripping the user keys from the ctx and keeping withUser (the system user is then implicit, a later change to FromContext defaults would silently reopen it) and an advisory lock in CancelOrder (it would need the customer id before it is read, which is what the lock is for; the row lock is the one the erase already takes and the other paths use). Mutation checks: using the context user in the erase fails TestEraseCustomer_RunsAsTheSystemWhoeverIsInTheContext; dropping the FOR UPDATE fails TestCancelOrder_RacingAnEraseIsAWriteOfTheSystem. Pre-erase audit rows written by the customer keep user_name (owner decision 2026-12-29: pseudonymise, tracked in the followups file as a kit/contract task)."
     }
   ],
   "git": {

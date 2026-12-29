@@ -39,10 +39,6 @@
     {
       "step": "scripts/*.sh shellcheck could not run in the review environment (shellcheck not installed in the devcontainer): add it to the devcontainer so the shellcheck check runs",
       "done": false
-    },
-    {
-      "step": "CancelOrder reads customer_id without a lock before quiet(): a cancel that races an in-flight erase can still write its audit row and outbox headers as the customer. Read it with FOR UPDATE (as the other paths do) and add a test",
-      "done": false
     }
   ]
 }

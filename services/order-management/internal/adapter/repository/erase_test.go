@@ -558,3 +558,62 @@ func TestCancelOrder_AFailedCustomerLookupIsReported(t *testing.T) {
 
 	require.ErrorIs(t, err, errInjected)
 }
+
+// The erase is a write of the system whoever asks for it: a self-service deletion carries the
+// customer's own id (not an auth0 subject), and audit.redact_subject keeps user_name, so an erase run
+// as the context user would leave the id in the rows it writes itself.
+func TestEraseCustomer_RunsAsTheSystemWhoeverIsInTheContext(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	customer := "cust-alice-" + uuid.NewString()
+	mine, _ := seeded(t, db, repo, customer)
+	before := countOf(t, db, `SELECT count(*) FROM audit.logged_actions`)
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, customer)
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUser, customer)
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, "corr-erase")
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(ctx, customer))
+
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer), "no audit row names the customer")
+	assert.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'system.order-management' AND new_data->>'id' = ?`, mine[0].ID),
+		"the erase's own update is the system's")
+	assert.Greater(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions`), before)
+	// The seeded rows of the other customer carry "auth0|<id>", so the id is matched as a whole value.
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM outbox_events WHERE headers::text LIKE '%"' || ? || '"%'`, customer), "no outbox header names the customer")
+	var conf []string
+	require.NoError(t, db.Raw(`SELECT headers::text FROM outbox_events WHERE topic = ? AND payload->>'customerRef' = ?`, erasure.ConfirmationRoutingKey, testKeys(t).CustomerRef(customer)).Scan(&conf).Error)
+	require.NotEmpty(t, conf)
+	for _, h := range conf {
+		assert.JSONEq(t, `{"X-Correlation-ID":"corr-erase"}`, h, "the confirmation carries the correlation id and no user")
+	}
+}
+
+// A cancel that races an erase waits for the erase's row lock and then sees the tombstone, so it is
+// a write of the system: neither its audit row nor its outbox headers name the customer.
+func TestCancelOrder_RacingAnEraseIsAWriteOfTheSystem(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	customer := "cust-alice-" + uuid.NewString()
+	o := personalOrder(customer)
+	_, err := repo.CreateOrder(context.Background(), o, orderEvent)
+	require.NoError(t, err)
+
+	// The erase's step, held open: the order is anonymised and locked, not yet committed.
+	erase := db.Begin()
+	require.NoError(t, erase.Error)
+	require.NoError(t, erase.Exec(`UPDATE product_orders SET customer_id = ? WHERE id = ?`, erasure.NewTombstoneID(), o.ID).Error)
+
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, customer)
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUser, customer)
+	done := make(chan error, 1)
+	go func() { done <- repo.CancelOrder(ctx, o.ID, t0, cancelEvent(o.SagaID, o.ID)) }()
+	require.Eventually(t, func() bool {
+		return countOf(t, db, `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%product_orders%FOR UPDATE%'`) > 0
+	}, 10*time.Second, 20*time.Millisecond, "the cancel waits for the erase")
+	require.NoError(t, erase.Commit().Error)
+	require.NoError(t, <-done)
+
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer))
+	assert.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'system.order-management' AND new_data->>'id' = ? AND new_data->>'state' = 'cancelled'`, o.ID))
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM outbox_events WHERE headers::text LIKE '%' || ? || '%'`, customer))
+}
