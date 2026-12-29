@@ -59,6 +59,8 @@ func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
 		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+needle, fn)
 	case "update":
 		err = db.Callback().Update().Before("gorm:update").Register("fail:update:"+needle, fn)
+	case "row": // Raw(...).Scan(...)
+		err = db.Callback().Row().Before("gorm:row").Register("fail:row:"+needle, fn)
 	case "raw":
 		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+needle, fn)
 	default:
@@ -77,7 +79,7 @@ func newProduct(orderID, itemID, customer string, at time.Time) domain.Product {
 }
 
 func TestCreateProducts_StoresAndReadsBack(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	p := newProduct(uuid.NewString(), "i1", "cust-"+uuid.NewString(), t0)
 
 	require.NoError(t, repo.CreateProducts(context.Background(), []domain.Product{p}))
@@ -95,12 +97,12 @@ func TestCreateProducts_StoresAndReadsBack(t *testing.T) {
 }
 
 func TestCreateProducts_NothingToStore(t *testing.T) {
-	assert.NoError(t, repository.NewRepository(setupDB(t)).CreateProducts(context.Background(), nil))
+	assert.NoError(t, repository.NewRepository(setupDB(t), testKeys).CreateProducts(context.Background(), nil))
 }
 
 // A redelivered event builds new product ids for the same order items: nothing may be stored twice.
 func TestCreateProducts_IsIdempotentPerOrderItem(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	orderID, customer := uuid.NewString(), "cust-"+uuid.NewString()
 	first := []domain.Product{newProduct(orderID, "i1", customer, t0), newProduct(orderID, "i2", customer, t0)}
 	again := []domain.Product{newProduct(orderID, "i1", customer, t0), newProduct(orderID, "i2", customer, t0)}
@@ -117,7 +119,7 @@ func TestCreateProducts_IsIdempotentPerOrderItem(t *testing.T) {
 
 func TestCreateProducts_AuditsTheActingUser(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 	p := newProduct(uuid.NewString(), "i1", "c", t0)
 
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice")
@@ -136,20 +138,20 @@ func TestCreateProducts_Failures(t *testing.T) {
 	t.Run("set_config", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "raw", "set_config")
-		err := repository.NewRepository(db).CreateProducts(context.Background(), []domain.Product{newProduct(uuid.NewString(), "i", "c", t0)})
+		err := repository.NewRepository(db, testKeys).CreateProducts(context.Background(), []domain.Product{newProduct(uuid.NewString(), "i", "c", t0)})
 		assert.ErrorIs(t, err, errInjected)
 	})
 	t.Run("insert", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "create", "products")
-		err := repository.NewRepository(db).CreateProducts(context.Background(), []domain.Product{newProduct(uuid.NewString(), "i", "c", t0)})
+		err := repository.NewRepository(db, testKeys).CreateProducts(context.Background(), []domain.Product{newProduct(uuid.NewString(), "i", "c", t0)})
 		assert.ErrorIs(t, err, errInjected)
 	})
 }
 
 func TestGetProduct(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 
 	_, err := repo.GetProduct(context.Background(), uuid.NewString())
 	assert.ErrorIs(t, err, domain.ErrNotFound)
@@ -161,7 +163,7 @@ func TestGetProduct(t *testing.T) {
 }
 
 func TestListProducts_FiltersByCustomerNewestFirstAndPages(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	mine, other := "cust-"+uuid.NewString(), "cust-"+uuid.NewString()
 	order := uuid.NewString()
 	old, mid, recent := newProduct(order, "a", mine, t0), newProduct(order, "b", mine, t0.Add(time.Hour)), newProduct(order, "c", mine, t0.Add(2*time.Hour))
@@ -189,7 +191,7 @@ func TestListProducts_FiltersByCustomerNewestFirstAndPages(t *testing.T) {
 func TestListProducts_Failure(t *testing.T) {
 	db := setupDB(t)
 	failWhen(t, db, "query", "products")
-	_, _, err := repository.NewRepository(db).ListProducts(context.Background(), "", 0, 10)
+	_, _, err := repository.NewRepository(db, testKeys).ListProducts(context.Background(), "", 0, 10)
 	assert.ErrorIs(t, err, errInjected)
 }
 
@@ -201,14 +203,14 @@ func TestListProducts_PageQueryFailure(t *testing.T) {
 			_ = tx.AddError(errInjected)
 		}
 	}))
-	_, _, err := repository.NewRepository(db).ListProducts(context.Background(), "", 0, 10)
+	_, _, err := repository.NewRepository(db, testKeys).ListProducts(context.Background(), "", 0, 10)
 	assert.ErrorIs(t, err, errInjected)
 	assert.Contains(t, err.Error(), "list products")
 }
 
 func TestTerminateProducts_EndsTheProductsOnceAndKeepsTheFirstDate(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 	customer := "cust-" + uuid.NewString()
 	a, b := newProduct(uuid.NewString(), "i1", customer, t0), newProduct(uuid.NewString(), "i1", customer, t0)
 	require.NoError(t, repo.CreateProducts(context.Background(), []domain.Product{a, b}))
@@ -233,7 +235,7 @@ func TestTerminateProducts_EndsTheProductsOnceAndKeepsTheFirstDate(t *testing.T)
 }
 
 func TestTerminateProducts_RefusalsChangeNothing(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	customer := "cust-" + uuid.NewString()
 	mine := newProduct(uuid.NewString(), "i1", customer, t0)
 	foreign := newProduct(uuid.NewString(), "i1", "cust-"+uuid.NewString(), t0)
@@ -256,7 +258,7 @@ func TestTerminateProducts_FailureLeavesNothingBehind(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupDB(t)
-			repo := repository.NewRepository(db)
+			repo := repository.NewRepository(db, testKeys)
 			p := newProduct(uuid.NewString(), "i1", "c", t0)
 			require.NoError(t, repo.CreateProducts(context.Background(), []domain.Product{p}))
 			failWhen(t, db, tc.kind, tc.needle)

@@ -1,0 +1,124 @@
+{
+  "title": "GDPR erasure: product-inventory erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P3. product-inventory holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. The product inventory is keyed by customer id. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/product-inventory",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "product-inventory consumes evt.customer.deleted from its own durable queue q.product-inventory.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: products: customer_id tombstoned; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/product-inventory/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the product-inventory rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T11:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "The service has no outbox, so there is nothing to scrub (section 4.9) and the confirmation is published directly with erasure.ConfirmationPublisher after the commit and on every redelivery, through a publisher of its own on its own named connection.",
+      "rationale": "product-inventory publishes no domain events and migration 000004 even dropped its only side table; the kit supports exactly this case (4.10). Rejected: adding an outbox table, relay and the terminal-status migration only to carry one confirmation, which would be a new moving part with its own retention and pruning for no gain, since the erase is idempotent and a failed publish is retried by the redelivery. The checklist wording 'outbox_events rows are scrubbed' is therefore satisfied vacuously and documented in ARCHITECTURE.md s.1.2 and the PERSONAL_DATA.md row."
+    },
+    {
+      "timestamp": "2026-12-29T11:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Products are kept and anonymised (customer_id becomes one fresh erased-<uuid> per erase), not deleted.",
+      "rationale": "PERSONAL_DATA.md 3.12 and 4.6 say anonymise for product-inventory, and the product follows a product order that is retained 7 years (owner decision 2026-12-28). Rejected: deleting the rows, which would break the history that later invoices and the termination flow name by product id."
+    },
+    {
+      "timestamp": "2026-12-29T11:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit whitelist of products keeps id, order_id, order_item_id, offering_id, quantity, status, created_at, updated_at, termination_date; saga_id and customer_id are dropped (customer_id survives as the tombstone id).",
+      "rationale": "These are the non-personal columns; saga_id links to the checkout saga of the person and has no value without it. A test fails when a column is added to products without deciding it (TestAuditWhitelistCoversTheNonPersonalColumns)."
+    },
+    {
+      "timestamp": "2026-12-29T11:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "audit.redact_subject is granted to CURRENT_USER (the role that runs the migrations), not to a named role.",
+      "rationale": "The service runs its migrations and serves with the same DB_URL role, which differs per environment (postgres in compose, a per-service role elsewhere, testuser in tests); a named role would make the migration fail where it does not exist. Rejected: reading a role name from the environment inside a SQL migration. The migrations are pinned byte for byte to the kit's templates by a test."
+    },
+    {
+      "timestamp": "2026-12-29T11:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Late writes use a per-customer advisory lock (pg_advisory_xact_lock on the customer_ref) taken by the erase, CreateProducts and TerminateProducts; a creation for an erased customer stores the products under a fresh tombstone owner and a termination of such a product is accepted, while a product of another live customer is still refused.",
+      "rationale": "4.5 requires a late evt.order.management.completed not to bring the id back; a plain ledger read would race the erase under READ COMMITTED (a creation could commit its row between the erase update and the ledger insert and keep the id), so the lock serialises them (tested with 10 concurrent rounds). Creation under a tombstone keeps the retained order's record; dropping it was rejected because a later termination or invoice names the product. Rejecting the termination of an erased customer's product would dead-letter a valid event and leave a product running that was ended."
+    },
+    {
+      "timestamp": "2026-12-29T11:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose gives product-inventory APP_ENV=${APP_ENV:-local} and ERASURE_REF_KEY=${ERASURE_REF_KEY:-}.",
+      "rationale": "LoadConsumerKeys fails closed unless APP_ENV is dev, development, test or local, and compose set APP_ENV empty. The only other effect of APP_ENV in this service is that production refuses a plain-http issuer, which local does not change. A shared run sets both variables."
+    },
+    {
+      "timestamp": "2026-12-29T11:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "No Helm change: there is no product-inventory chart (gap-025-product-inventory-chart is open), so no subchart or tmf-platform bump; tmf-gitops is untouched (on hold).",
+      "rationale": "The Secret reference for ERASURE_REF_KEY and the gitops topology mirror are recorded in the follow-up task real-gdpr-erasure-product-inventory-followups instead of editing another task's checklist."
+    },
+    {
+      "timestamp": "2026-12-29T11:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "NewRepository now takes the erasure keys and NewProductUseCase takes the keys and a confirmation publisher; the existing CreateProducts/TerminateProducts signatures are unchanged.",
+      "rationale": "The repository needs the HMAC for the ledger check inside the same transaction; passing keys to the constructor keeps the ports small. Rejected: computing the ref in the use case and passing it on every repository call, which touches every existing caller and test."
+    },
+    {
+      "timestamp": "2026-12-29T11:42:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Coverage was verified for the product-inventory module with -race (100.0% in every package, TESTCONTAINERS_HOST_OVERRIDE set, -timeout 9m) rather than by running scripts/coverage-gate.sh over all modules; pkg/ was not changed.",
+      "rationale": "Only this module and the shared definitions.json changed; pkg/rabbitmq and pkg/erasure definition/guard/topology tests were run as well, and check-modules-standalone, check-helm-charts and shellcheck pass."
+    },
+    {
+      "timestamp": "2026-12-29T14:16:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Late writes and the erase switch app.current_user to system.product-inventory with a small actAsSystem helper; the late paths keep the context user for the first statement and switch right after the ledger check, before the first write. The erase always runs as the system. The refusal error text no longer names the customer or the owner.",
+      "rationale": "Rejected moving the ledger check before the first set_config (it would change the documented 'first statement sets app.current_user' shape for every normal write) and rejected a shared kit helper (order-management's quiet() also scrubs the outbox context, which this service does not have; pkg/erasure is out of scope). Pre-erase audit user_name values equal to the customer are left for the separate kit pseudonymisation task (owner decision 2026-12-29)."
+    },
+    {
+      "timestamp": "2026-12-29T14:31:14Z",
+      "recorded_by": "task-worker",
+      "decision": "EraseCustomer publishes the confirmation with a fresh context holding only the correlation id (confirmationContext in product-inventory's usecase); the kit (pkg/rabbitmq, pkg/erasure) is untouched and a follow-up item records that the kit's ConfirmationPublisher should strip identity itself. Product-inventory publishes nowhere else (it only consumes order events).",
+      "rationale": "The consumer context carries the inbound X-User-ID, which in a self-service erase is the customer's own id, and injectContextHeaders copies it (plus user and Authorization) onto evt.privacy.customer.erased. Rejected: changing pkg/rabbitmq or pkg/erasure here (shared area, out of scope for this PR as instructed). Verified by a unit test, a real-broker header assertion in TestRun_ErasesTheCustomerEndToEnd, a mutation re-adding the inbound ctx (both fail) and a compose smoke."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-product-inventory",
+    "pr_number": 821,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/821",
+    "pushed_at": "2026-12-29T11:43:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T14:37:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/821",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review. Blocker fixed: in a compose smoke with a customer who owned 2 products (erase published with X-User-ID, user and Authorization set to the customer), the confirmation on q.customer.management.erasure.confirmations had headers exactly {X-Correlation-ID}, outcome erased, counts products 2 and audit rows 4, and only the pseudonymous customerRef. Late create and late terminate were audited as system.product-inventory, late product stored under a tombstone owner, nothing in either DLQ, no errors in the service log; the only remaining occurrences of the customer id are user_name of the two pre-erase insert audit rows (owner decision 2026-12-29: separate kit task). Mutation: publishing with the inbound ctx fails TestEraseCustomer_ConfirmsWithoutTheInboundIdentity and TestRun_ErasesTheCustomerEndToEnd. gofmt, vet, build, golangci-lint, helm lint pass; shellcheck not installed (no scripts touched); product-inventory coverage -race 100% in every package; merge-tree against origin/main clean. Non-blocking, tracked in real-gdpr-erasure-product-inventory-followups: saga_id kept on the row and in late-write audit rows against the whitelist; shellcheck missing; kit should strip identity itself. Smoke cleaned up (down -v, images removed, go.work.sum reverted)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T14:39:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran product-inventory go test -race -count=1 (all packages ok, 100% coverage cached run), board validator clean (784 files), merge-tree against origin/main clean, task diff vs main touches only this task file (moved to done) and its followups file. Read erase/late-write code. saga_id: links only to pocv saga_instances, which pocv anonymises in its own erase; same indirect-identifier class as order_id, which is deliberately kept (retained order). The audit whitelist/doc statement that saga_id is dropped describes the redacted audit copy and is accurate; the row-level residual and late-write audit rows are tracked in real-gdpr-erasure-product-inventory-followups. Non-blocking."
+  }
+}
