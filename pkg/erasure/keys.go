@@ -198,9 +198,11 @@ func (k *Keys) KeyVersion() string { return k.current }
 
 // CustomerRef returns hex(HMAC-SHA-256(customerID, ERASURE_REF_KEY)): the value that stands for the
 // customer in the tombstone ledger, the confirmation event and the journal (4.5). It is never the id.
+// A uuid id is canonicalised first (CanonicalCustomerID), so AAAA..., {aaaa...} and the unhyphenated
+// form of one uuid give one ref and an uppercase id cannot bypass the ledger.
 func (k *Keys) CustomerRef(customerID string) string {
 	m := hmac.New(sha256.New, k.ref)
-	m.Write([]byte(customerID))
+	m.Write([]byte(CanonicalCustomerID(customerID)))
 	return hex.EncodeToString(m.Sum(nil))
 }
 

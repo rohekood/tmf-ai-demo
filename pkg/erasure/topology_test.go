@@ -88,6 +88,29 @@ func TestConfirmationPublisherAgainstARealBroker(t *testing.T) {
 	assert.Equal(t, c.CustomerRef, got.CustomerRef)
 	assert.Equal(t, erasure.OutcomeErased, got.Outcome)
 	assert.NotContains(t, string(msg.Body), "customer-1")
+
+	// A caller's context that holds the acting user and bearer token: none of it reaches a header.
+	idCtx := context.WithValue(ctx, rabbitmq.ContextKeyUserID, "customer-1")
+	idCtx = context.WithValue(idCtx, rabbitmq.ContextKeyUser, "customer-1")
+	idCtx = context.WithValue(idCtx, rabbitmq.Key(rabbitmq.HeaderUserID), "customer-1")
+	idCtx = context.WithValue(idCtx, rabbitmq.Key(rabbitmq.HeaderAuthorization), "Bearer secret")
+	idCtx = context.WithValue(idCtx, rabbitmq.ContextKeyCorrelationID, "corr-1")
+	require.NoError(t, cp.Publish(idCtx, c))
+	require.Eventually(t, func() bool {
+		var ok bool
+		msg, ok, err = ch.Get(erasure.ConfirmationQueue, true)
+		return err == nil && ok
+	}, 10*time.Second, 50*time.Millisecond)
+	for _, h := range []string{rabbitmq.HeaderUserID, rabbitmq.HeaderUser, rabbitmq.HeaderAuthorization} {
+		assert.NotContains(t, msg.Headers, h)
+	}
+	assert.Equal(t, "corr-1", msg.Headers[rabbitmq.HeaderCorrelationID], "the correlation id is kept")
+	assert.NotContains(t, headersText(msg.Headers), "customer-1")
+}
+
+func headersText(h amqp.Table) string {
+	b, _ := json.Marshal(h)
+	return string(b)
 }
 
 // Handler wired to a real consumer: a malformed body is dead-lettered without a retry.

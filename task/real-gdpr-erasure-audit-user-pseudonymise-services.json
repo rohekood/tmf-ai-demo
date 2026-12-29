@@ -1,0 +1,37 @@
+{
+  "title": "GDPR erasure: already-erasing services pick up the audit.user_name pseudonymisation template",
+  "description": "Priority: P1. real-gdpr-erasure-audit-user-pseudonymise (owner decision 2026-12-29) changed the kit's audit.redact_subject template so an erase also rewrites audit.logged_actions.user_name equal to the erased customer to the tombstone id. order-management, product-inventory, quote, shopping-cart and customer-management have migrations rendered from the old template, whose redact function keeps user_name; each needs a new migration that re-creates the function from the new template (not an edit of the applied migration), with its template-match test updated. Split from the kit task because five services with testcontainers suites at 100% coverage make one PR too big to review safely; the services are independent and can be done in parallel, one worktree each.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management, services/product-inventory, services/quote, services/shopping-cart, services/customer-management, docs",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-audit-user-pseudonymise"
+  ],
+  "checklist": [
+    {
+      "step": "order-management: new migration 000010 re-creates audit.redact_subject from the updated kit template (pkg/erasure AuditRedactMigration; CREATE OR REPLACE, down restores the previous body); template-match test updated to pin the new migration; real Postgres test that a pre-erase row written as the customer gets the tombstone as user_name and a staff name is kept; docs updated (services/order-management migration 000009_audit_redact (and its quiet()/anonymousCtx tests in internal/adapter/repository/migrations_test.go, erase_test.go)); 100% coverage with -race for the module",
+      "done": false
+    },
+    {
+      "step": "product-inventory: new migration 000008 re-creates audit.redact_subject from the updated kit template (pkg/erasure AuditRedactMigration; CREATE OR REPLACE, down restores the previous body); template-match test updated to pin the new migration; real Postgres test that a pre-erase row written as the customer gets the tombstone as user_name and a staff name is kept; docs updated (services/product-inventory migration 000007_audit_redact_subject; drop confirmationContext in internal/usecase/product.go now that the kit strips identity); 100% coverage with -race for the module",
+      "done": false
+    },
+    {
+      "step": "quote: new migration 000008 re-creates audit.redact_subject from the updated kit template (pkg/erasure AuditRedactMigration; CREATE OR REPLACE, down restores the previous body); template-match test updated to pin the new migration; real Postgres test that a pre-erase row written as the customer gets the tombstone as user_name and a staff name is kept; docs updated (services/quote migration 000007_audit_redact (TestErasureMigrations_AreTheKitsTemplatesRendered)); 100% coverage with -race for the module",
+      "done": false
+    },
+    {
+      "step": "shopping-cart: new migration 000010 re-creates audit.redact_subject from the updated kit template (pkg/erasure AuditRedactMigration; CREATE OR REPLACE, down restores the previous body); template-match test updated to pin the new migration; real Postgres test that a pre-erase row written as the customer gets the tombstone as user_name and a staff name is kept; docs updated (services/shopping-cart migration 000009_audit_redact (migration_000009_test.go); drop confirmationContext in internal/adapter/worker/outbox_worker.go; pass erasure.CanonicalCustomerID to the carts statements (followup: canonical form)); 100% coverage with -race for the module",
+      "done": false
+    },
+    {
+      "step": "customer-management: new migration 000018 (next free number at the time of writing) re-creates audit.redact_subject from the updated kit template (pkg/erasure AuditRedactMigration; CREATE OR REPLACE, down restores the previous body); template-match test updated to pin the new migration; real Postgres test that a pre-erase row written as the customer gets the tombstone as user_name and a staff name is kept; docs updated (services/customer-management migration 000016_audit_redact_subject (erasure_migration_test.go); settle user_name = customer id versus Auth0 sub (real-auth0-customer-id-claim); purge or document the user header of already relayed evt.customer.created|updated); 100% coverage with -race for the module",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks, check-coverage and the board validator pass for every service touched; the per-service followups files are ticked by their owners, not edited here",
+      "done": false
+    }
+  ]
+}

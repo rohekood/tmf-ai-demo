@@ -111,6 +111,9 @@ func TestAuditRedactMigrationRendersTheWhitelistAndTheGrant(t *testing.T) {
 	assert.Contains(t, up, "GRANT USAGE ON SCHEMA audit TO tmf_quote;")
 	assert.Contains(t, up, "REVOKE ALL ON FUNCTION audit.redact_subject(text, text) FROM PUBLIC;")
 	assert.Contains(t, down, "DROP FUNCTION IF EXISTS audit.redact_subject(text, text);")
+	assert.Contains(t, up, "user_name     = CASE WHEN a.user_name = p_subject THEN p_tombstone ELSE a.user_name END",
+		"user_name is pseudonymised on an exact match only (no LIKE, no lower())")
+	assert.NotContains(t, up, "LIKE a.user_name")
 
 	up, _, err = erasure.AuditRedactMigration(erasure.AuditRedactConfig{AppRole: "tmf_quote"})
 	require.NoError(t, err)

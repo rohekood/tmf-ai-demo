@@ -1,7 +1,8 @@
 {
   "title": "GDPR erasure: pseudonymise audit.user_name of the erased customer, kit strips confirmation identity, canonical uuid ids",
   "description": "Priority: P1. Owner decision 2026-12-29 (\"Pseudonymise it\"): when a customer is erased, every audit.logged_actions.user_name equal to the erased customer's id becomes the tombstone id; staff, admin and system user names stay. Why: reviews found that a customer's own id survives erasure in the audit trail of their self-service writes (PERSONAL_DATA.md 4.8 says user_name is kept). This task is the kit and contract level: (1) the audit.redact_subject template in pkg/erasure rewrites user_name on an exact match; (2) PERSONAL_DATA.md 4.8 and related lines say so; (3) the kit's ConfirmationPublisher strips X-User-ID, user and Authorization itself, so a service cannot leak them through pkg/rabbitmq injectContextHeaders (today each service strips them by hand: product-inventory confirmationContext, shopping-cart confirmationContext); (4) erasure.Keys.CustomerRef canonicalises uuid ids (uuid.Parse(id).String(), lowercase hyphenated) before the HMAC, because an uppercase id bypassed the tombstone ledger (shopping-cart review smoke on PR 824); non-uuid ids stay as given. Leak classes found in reviews: an erase auditing under the context user, late writes, confirmation headers, ids in logs; reference implementations: order-management quiet() and anonymousCtx, product-inventory actAsSystem and confirmationContext, customer-management privacy package. Already-erasing services (order-management, product-inventory, quote, shopping-cart, customer-management) have migrations rendered from the old template; picking up the new one is a separate migration per service, tracked in a follow-up task (see decisions). Resolves items of the followups tasks of order-management, product-inventory, quote, shopping-cart and customer-management (listed in decisions).",
-  "status": "open",
+  "status": "inprogress",
+  "stage": "implementing",
   "milestone": "M5",
   "area": "pkg/, scripts/rabbitmq, docs",
   "skill": "service-architecture-review",
@@ -12,35 +13,73 @@
   "checklist": [
     {
       "step": "audit.redact_subject template (pkg/erasure/sql/audit_redact.up.sql.tmpl): also sets user_name to the tombstone id where it equals the subject exactly (no case folding, no pattern, no prefix match); staff, admin and system user names are untouched; the template-match tests stay green",
-      "done": false
+      "done": true
     },
     {
       "step": "Real Postgres test (pkg/erasure/pgtest): a self-service audit row (user_name = customer id) gets the tombstone as user_name and a staff user_name is kept; near-misses (case differs, prefix, suffix) are kept",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/architecture/PERSONAL_DATA.md 4.8 and the related lines (4.8 erase-as-system-user bullet, the customer-management 4.10 text on user_name and the pseudonymisation task, kit description) say user_name is pseudonymised where it equals the customer, kept for staff and system",
-      "done": false
+      "done": true
     },
     {
       "step": "ConfirmationPublisher.Publish strips X-User-ID, user and Authorization from the context itself (keeps the correlation id); header-level test through the real injectContextHeaders path",
-      "done": false
+      "done": true
     },
     {
       "step": "Keys.CustomerRef canonicalises uuid ids (uuid.Parse(id).String()) before the HMAC, non-uuid ids unchanged; tests for uppercase, braced, urn and unhyphenated forms; backward compatibility with existing ledgers verified and recorded as a decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Decision recorded: how the five already-erasing services pick up the new template; follow-up task created with one checklist item per service if not done here",
-      "done": false
+      "done": true
     },
     {
       "step": "Decisions list which items of the per-service, consumer-kit and contract followups files this PR resolves (their files are not edited)",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; pkg at 100% statement coverage with -race, no module total drops; mutation checks of the user_name rewrite, the header strip and the canonicalisation each caught by a test; harness:run-checks, check-modules-standalone and the board validator pass",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T15:55:10Z",
+      "recorded_by": "task-worker",
+      "decision": "audit.redact_subject also matches rows by user_name = subject, not only by data keys: a row whose user_name is the customer's id but whose data names another customer keeps its data (no projection, no redacted flag) and gets the tombstone as user_name and a null query.",
+      "rationale": "Rejected: rewriting user_name only on rows already found by data keys. A self-service write the customer made to a row that names someone else (or whose data keys are not whitelisted) would keep the id in the trail, which is the leak the owner decision closes. The statement text is nulled for those rows too since it can hold the customer's data. The match is the exact text equality user_name = p_subject; rejected lower(), LIKE and prefix matches because they would rewrite staff names that merely resemble an id. The returned row count is the union of both match kinds."
+    },
+    {
+      "timestamp": "2026-12-29T15:55:10Z",
+      "recorded_by": "task-worker",
+      "decision": "The kit's ConfirmationPublisher.Publish strips identity itself: it publishes with the context values for X-User-ID, user (typed and string keys) and Authorization set to nil, keeping the correlation id.",
+      "rationale": "Rejected: publishing with a fresh context (it would drop the correlation id the services' confirmations carry and any future header the context holds) and changing pkg/rabbitmq injectContextHeaders (it is shared by every publisher and the identity forwarding is wanted for ordinary events). Proved at the context level and on a real broker (headers of the delivered message). The outbox path is unchanged: Confirmation.Payload goes into a service's outbox row, whose headers the service owns."
+    },
+    {
+      "timestamp": "2026-12-29T15:55:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Keys.CustomerRef canonicalises a uuid id with the new erasure.CanonicalCustomerID (uuid.Parse(id).String()) before the HMAC; a non-uuid id is used as given, case kept. Backward compatible with existing ledgers: verified.",
+      "rationale": "Verified that refs already written are of canonical ids: customer ids are generated with uuid.New().String() / uuid.NewString (customer-management mappers.go and outbox_publisher.go, privacy/service.go), which is lowercase hyphenated, and uuid.Parse(canonical).String() is the identity, so HMAC(canonical) is what was written; TestCustomerRefOfAUUIDIsCanonicalAndBackwardCompatible pins it against an independently computed legacy HMAC. Only a ref once computed from a non-canonical uuid form (never produced by the platform) would change, and such an erase was already the ledger bypass. Rejected: canonicalising in each guard or erase helper (CustomerRef is the single point every service, the confirmation and the journal use) and lower-casing every id (non-uuid ids are case-sensitive)."
+    },
+    {
+      "timestamp": "2026-12-29T15:55:10Z",
+      "recorded_by": "task-worker",
+      "decision": "The five already-erasing services (order-management, product-inventory, quote, shopping-cart, customer-management) are NOT migrated in this PR; follow-up task real-gdpr-erasure-audit-user-pseudonymise-services has one checklist item per service (a new migration re-creating the function, template-match test, real Postgres test).",
+      "rationale": "The kit and contract change stands alone and is safe to merge: services keep working on the old function until their own migration. Doing all five here would add five migrations and five testcontainers suites at 100% coverage with -race to one review, and the services are independent so they can be done in parallel. Until a service migrates, its function keeps user_name (the service docs and the per-service followups stay accurate for it). Rejected: editing the applied migrations (a deployed database would not re-run them)."
+    },
+    {
+      "timestamp": "2026-12-29T15:55:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Followup items this PR resolves, for their owners to tick (their files are not edited). Fully resolved: none. Resolved at the kit and contract level, service pickup remaining in real-gdpr-erasure-audit-user-pseudonymise-services: order-management-followups 'DECIDED 2026-12-29 (owner): pseudonymise' (template and PERSONAL_DATA.md 4.8); quote-followups 'DECIDED 2026-12-29 (owner): pseudonymise ... regenerate migration 000007'; shopping-cart-followups 'DECIDED 2026-12-29 (owner): pseudonymise' and 'Customer id canonical form' (the CustomerRef part: an uppercase id no longer bypasses the ledger; the carts statements still need the canonical id); customer-management-followups 'Owner decision 2026-12-29 (pseudonymise audit.user_name ...)' (user_name = customer id is matched; the Auth0 sub mapping is documented in 4.10, not settled); product-inventory-followups 'ConfirmationPublisher.Publish should strip identity itself' (kit side and header-level test done; dropping product-inventory's confirmationContext, and shopping-cart's, is in the services follow-up). Not resolved: customer-management 'already relayed evt.customer.created|updated keep the user header' (the kit cannot purge queues; needs the runbook), order-management log-reason item, product-inventory saga_id, quote correlation id and ARCHITECTURE wording. The consumer-kit and contract followups files have no item on these gaps.",
+      "rationale": "Read every task/real-gdpr-erasure-*-followups.json plus the consumer-kit and contract ones as the task asked; matched by content, not by position."
+    },
+    {
+      "timestamp": "2026-12-29T15:55:10Z",
+      "recorded_by": "task-worker",
+      "decision": "The service docs that say audit.redact_subject keeps user_name (order-management, quote, shopping-cart ARCHITECTURE.md) are left as they are.",
+      "rationale": "They describe the migration each service has deployed today, which still keeps user_name until its follow-up migration lands; the follow-up task lists updating them with each service."
     }
   ]
 }

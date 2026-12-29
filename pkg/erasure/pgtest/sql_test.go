@@ -227,6 +227,56 @@ func TestAuditRedactAfterTheDataChangeCoversTheTriggerRows(t *testing.T) {
 	assert.Equal(t, 2, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name = 'orders' AND (new_data->>'redacted' = 'true' OR original_data->>'redacted' = 'true')`))
 }
 
+// A customer's own writes carry the customer's id as user_name (a self-service call): the erase
+// rewrites it to the tombstone on an exact match, and keeps every staff, admin and system name.
+
+func TestAuditRedactSubjectPseudonymisesTheCustomersOwnUserName(t *testing.T) {
+	db, app := auditFixture(t, "audit4")
+	up, _, err := erasure.AuditRedactMigration(auditConfig("audit4_app"))
+	require.NoError(t, err)
+	mustExec(t, db, up)
+
+	// Written by the real trigger, as the customer, as staff and as the system.
+	for _, w := range []struct{ user, id, customer string }{
+		{"cust-1", "o-1", "cust-1"}, {"staff.bob", "o-2", "cust-1"}, {"system.order-management", "o-3", "cust-1"},
+		{"cust-1", "o-4", "cust-2"}, // the customer's id, on another customer's row: only the name goes
+		{"CUST-1", "o-5", "cust-2"}, {"cust-10", "o-6", "cust-2"}, {"cust-", "o-7", "cust-2"}, {"cust-1 ", "o-8", "cust-2"},
+		{"admin", "o-9", "cust-2"}, {"cust%", "o-10", "cust-2"},
+	} {
+		tx, err := app.Begin()
+		require.NoError(t, err)
+		mustExec(t, tx, `SELECT set_config('app.current_user', $1, true)`, w.user)
+		mustExec(t, tx, `INSERT INTO orders VALUES ($1, $2, 'OPEN', 1, 'x@example.com')`, w.id, w.customer)
+		require.NoError(t, tx.Commit())
+	}
+	users := func(id string) string {
+		var u string
+		require.NoError(t, db.QueryRow(`SELECT user_name FROM audit.logged_actions WHERE new_data->>'id' = $1`, id).Scan(&u))
+		return u
+	}
+
+	var n int
+	require.NoError(t, app.QueryRow(erasure.AuditRedactSQL, "cust-1", "erased-0001").Scan(&n))
+	assert.Equal(t, 4, n, "o-1 and o-2 and o-3 by data, o-4 by user_name")
+
+	assert.Equal(t, "erased-0001", users("o-1"), "the customer's own write")
+	assert.Equal(t, "staff.bob", users("o-2"), "staff on the customer's row stays")
+	assert.Equal(t, "system.order-management", users("o-3"), "the system stays")
+	assert.Equal(t, "erased-0001", users("o-4"), "the customer's id as the actor is rewritten wherever it is")
+	for id, want := range map[string]string{"o-5": "CUST-1", "o-6": "cust-10", "o-7": "cust-", "o-8": "cust-1 ", "o-9": "admin", "o-10": "cust%"} {
+		assert.Equal(t, want, users(id), "an inexact match is kept: "+id)
+	}
+	assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'cust-1'`))
+
+	// o-4 is another customer's row: its data stays, only the actor name and the statement go.
+	var email sql.NullString
+	var query sql.NullString
+	require.NoError(t, db.QueryRow(`SELECT new_data->>'contact_email', query FROM audit.logged_actions WHERE new_data->>'id' = 'o-4'`).Scan(&email, &query))
+	assert.Equal(t, "x@example.com", email.String)
+	assert.False(t, query.Valid, "the statement text carries the customer's data and goes")
+	assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE new_data->>'id' = 'o-4' AND new_data ? 'redacted'`), "another customer's data is not projected")
+}
+
 // ---- outbox status and scrub -------------------------------------------------------------------
 
 func outboxFixture(t *testing.T, name string) *sql.DB {
