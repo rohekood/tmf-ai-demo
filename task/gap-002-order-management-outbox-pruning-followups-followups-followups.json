@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-002-order-management-outbox-pruning-followups-followups review",
   "description": "Non-blocking findings from the review of PR #728 (https://github.com/rohekood/tmf-ai-demo/pull/728), task gap-002-order-management-outbox-pruning-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/order-management",
   "depends_on": [
@@ -10,11 +10,32 @@
   "checklist": [
     {
       "step": "pkg/dbpool durationVar (DB pool settings) still hand-parses a duration env var with ParseDuration and, unlike envconfig.PositiveDuration, warns and falls back to the default on invalid input and accepts zero or negative values; decide whether the pool settings stay lenient (document why) or fail fast through envconfig",
-      "done": false
+      "done": true
     },
     {
       "step": "pocv intEnv (SAGA_COMPENSATION_MAX_ATTEMPTS) is a hand-written integer env parser; decide whether to add an envconfig integer helper and share it with the other services' integer env parsing",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T15:24:52Z",
+      "recorded_by": "task-worker",
+      "decision": "pkg/dbpool.ConfigFromEnv now fails fast: it returns (Config, error) and an unparsable or out-of-range DB_* value (DB_MAX_OPEN_CONNS < 2, negative DB_MAX_IDLE_CONNS, negative or unparsable duration) stops startup with an error naming the variable. Configure and ConfigureGorm propagate it; pocv and qualification return it from run (gormpool.Open already returned errors, so GORM services need no code change). Config.Sanitize is unchanged for programmatic Configs, and idle above open is still lowered.",
+      "rationale": "The system is treated as production, where a typo in a deployment value must not silently run with a different pool (the old behaviour logged a warning and used the default, and hid e.g. DB_MAX_OPEN_CONNS=1). Rejected: keeping it lenient and documenting why; the pool is a capacity-safety setting, so silent fallback is the riskier failure. Only 3 call sites needed changes, so the blast radius is small. Rejected: removing Sanitize, since programmatic Configs (pocv Config.DBPool, Apply) still need the guard."
+    },
+    {
+      "timestamp": "2026-12-29T15:24:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Added envconfig.IntAtLeast(name, value, def, min) and envconfig.NonNegativeDuration; pocv's hand-written intEnv is deleted and SAGA_COMPENSATION_MAX_ATTEMPTS uses IntAtLeast(..., 1); dbpool uses both. The pocv error text changes from 'want a positive integer such as 3' to 'want an integer of at least 1'.",
+      "rationale": "PositiveDuration cannot be reused for dbpool because zero is valid there (unlimited), and the pool minimum for open conns is 2, so a min-parameterised integer helper and a non-negative duration helper cover all three call sites. Rejected: a PositiveInt-only helper (would not serve dbpool's min 2 and min 0)."
+    },
+    {
+      "timestamp": "2026-12-29T15:24:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Did not migrate other services' integer env parsing; listed them in a followups task instead (customer-engagement LOYALTY_POINTS_EXPIRY_DAYS, bff ratelimit BURST and MAX_KEYS, recommendation CATALOG_CACHE_TTL).",
+      "rationale": "Task scope was kept tight; the remaining call sites live in services outside this change and some (ratelimit) aggregate errors rather than return the first."
     }
   ]
 }

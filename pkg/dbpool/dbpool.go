@@ -13,7 +13,8 @@
 // Outbox relays hold one connection for the whole claim-publish-mark transaction (FOR UPDATE SKIP
 // LOCKED), so a service's pool must always leave connections for request traffic besides the
 // relay's. That is why MaxOpenConns has a minimum of 2 and a default well above the single relay
-// worker each service runs: an invalid or too-low value falls back to the default instead of
+// worker each service runs: a too-low value from the environment stops startup (ConfigFromEnv
+// fails fast), and a too-low programmatic value falls back to the default (Sanitize), instead of
 // starving requests or relay.
 //
 // Every entry point (the environment, or a programmatic Config such as pocv's app.Config.DBPool)
@@ -24,8 +25,9 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"time"
+
+	"tmf/pkg/envconfig"
 )
 
 // Environment variable names, shared by every service.
@@ -95,16 +97,28 @@ func (c Config) Sanitize() Config {
 	return c
 }
 
-// ConfigFromEnv reads the limits through getenv and sanitizes them: unset variables keep their
-// default, unparsable ones are logged and keep their default, and parsed values go through
+// ConfigFromEnv reads the limits through getenv and fails fast: unset variables keep their
+// default, and a variable that is unparsable or out of range (DB_MAX_OPEN_CONNS below 2, a
+// negative DB_MAX_IDLE_CONNS or duration) is an error naming it, so a typo in a deployment stops
+// the service at startup instead of silently running with a different pool. Only an idle count
+// above the open count is lowered (Config.Sanitize). Programmatic Configs stay lenient through
 // Config.Sanitize.
-func ConfigFromEnv(getenv func(string) string) Config {
+func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	cfg := DefaultConfig()
-	cfg.MaxOpenConns = intVar(getenv, EnvMaxOpenConns, cfg.MaxOpenConns)
-	cfg.MaxIdleConns = intVar(getenv, EnvMaxIdleConns, cfg.MaxIdleConns)
-	cfg.ConnMaxLifetime = durationVar(getenv, EnvConnMaxLifetime, cfg.ConnMaxLifetime)
-	cfg.ConnMaxIdleTime = durationVar(getenv, EnvConnMaxIdleTime, cfg.ConnMaxIdleTime)
-	return cfg.Sanitize()
+	var err error
+	if cfg.MaxOpenConns, err = envconfig.IntAtLeast(EnvMaxOpenConns, getenv(EnvMaxOpenConns), cfg.MaxOpenConns, minOpenConns); err != nil {
+		return Config{}, err
+	}
+	if cfg.MaxIdleConns, err = envconfig.IntAtLeast(EnvMaxIdleConns, getenv(EnvMaxIdleConns), cfg.MaxIdleConns, 0); err != nil {
+		return Config{}, err
+	}
+	if cfg.ConnMaxLifetime, err = envconfig.NonNegativeDuration(EnvConnMaxLifetime, getenv(EnvConnMaxLifetime), cfg.ConnMaxLifetime, "30m"); err != nil {
+		return Config{}, err
+	}
+	if cfg.ConnMaxIdleTime, err = envconfig.NonNegativeDuration(EnvConnMaxIdleTime, getenv(EnvConnMaxIdleTime), cfg.ConnMaxIdleTime, "5m"); err != nil {
+		return Config{}, err
+	}
+	return cfg.Sanitize(), nil
 }
 
 // Apply sets the limits of cfg.Sanitize() on db, so no caller can leave the pool below the
@@ -117,13 +131,17 @@ func Apply(db *sql.DB, cfg Config) {
 	db.SetConnMaxIdleTime(cfg.ConnMaxIdleTime)
 }
 
-// Configure applies ConfigFromEnv(getenv) to db.
-func Configure(db *sql.DB, getenv func(string) string) {
-	cfg := ConfigFromEnv(getenv)
+// Configure applies ConfigFromEnv(getenv) to db, or returns its error and leaves db untouched.
+func Configure(db *sql.DB, getenv func(string) string) error {
+	cfg, err := ConfigFromEnv(getenv)
+	if err != nil {
+		return fmt.Errorf("configure database pool: %w", err)
+	}
 	Apply(db, cfg)
 	slog.Info("database pool configured",
 		"max_open_conns", cfg.MaxOpenConns, "max_idle_conns", cfg.MaxIdleConns,
 		"conn_max_lifetime", cfg.ConnMaxLifetime.String(), "conn_max_idle_time", cfg.ConnMaxIdleTime.String())
+	return nil
 }
 
 // SQLDBProvider is satisfied by *gorm.DB: it exposes the *sql.DB pool underneath.
@@ -139,32 +157,5 @@ func ConfigureGorm(g SQLDBProvider, getenv func(string) string) error {
 	if err != nil {
 		return fmt.Errorf("configure database pool: %w", err)
 	}
-	Configure(db, getenv)
-	return nil
-}
-
-func intVar(getenv func(string) string, name string, def int) int {
-	raw := getenv(name)
-	if raw == "" {
-		return def
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil {
-		slog.Warn("invalid database pool setting, using default", "env", name, "value", raw, "default", def)
-		return def
-	}
-	return n
-}
-
-func durationVar(getenv func(string) string, name string, def time.Duration) time.Duration {
-	raw := getenv(name)
-	if raw == "" {
-		return def
-	}
-	d, err := time.ParseDuration(raw)
-	if err != nil {
-		slog.Warn("invalid database pool setting, using default", "env", name, "value", raw, "default", def.String())
-		return def
-	}
-	return d
+	return Configure(db, getenv)
 }

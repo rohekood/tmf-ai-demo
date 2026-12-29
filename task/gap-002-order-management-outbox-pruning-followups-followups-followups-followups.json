@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-002-order-management-outbox-pruning-followups-followups-followups: remaining env parsing call sites",
+  "description": "Non-blocking follow-up of task gap-002-order-management-outbox-pruning-followups-followups-followups: pkg/envconfig now has IntAtLeast and NonNegativeDuration and dbpool/pocv use them. These other env parsers still hand-roll parsing.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services",
+  "depends_on": [
+    "gap-002-order-management-outbox-pruning-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "customer-engagement rulesFromEnv: LOYALTY_POINTS_EXPIRY_DAYS is parsed with strconv.Atoi; move it to envconfig.IntAtLeast if the semantics (zero allowed or not) match, keeping its error wording tested",
+      "done": false
+    },
+    {
+      "step": "self-service bff ratelimit config: RATE_LIMIT_*_BURST and RATE_LIMIT_MAX_KEYS use strconv.Atoi; decide whether to use envconfig.IntAtLeast while keeping the aggregated-errors behaviour",
+      "done": false
+    },
+    {
+      "step": "recommendation CATALOG_CACHE_TTL is parsed with time.ParseDuration; decide whether to use envconfig.PositiveDuration or NonNegativeDuration",
+      "done": false
+    }
+  ]
+}
