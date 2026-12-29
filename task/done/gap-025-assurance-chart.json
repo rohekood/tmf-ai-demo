@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -58,11 +58,17 @@
       "rationale": "The findings are pre-existing drift of other services (bff, customer-management, pocv, catalog, qualification, shopping-cart). gitops has no rabbitmq/assurance folder, so the assurance topology is listed in raise-gitops-assurance-chart-items, not checked. tmf-gitops was only read."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-assurance-chart",
     "pr_number": 832,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/832",
     "pushed_at": "2026-12-29T22:34:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T22:35:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/832",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Env vars match main.go and pkg/apiauth (no fallout env var exists; verified by grep, the SLA settings are the only extras). Probes /healthz and /readyz and port 8080 match main.go. No appointment/WFM/bff leftovers. Chart.lock identical after helm dependency build on a temp copy. Default umbrella render is byte-identical to main; enabling without auth values fails with the guard message. NetworkPolicy: no ingress by default, from opt-in, egress DNS/5432/5672,5671/443. Gitops items match definitions.json (3 exchanges, 4 queues, 5 bindings with the two existing topic exchanges) and db-init.sql. check-rabbitmq-gitops-sync.sh exits 1 with 53 findings on a main export, none for assurance: pre-existing. helm lint, scripts/check-helm-charts.sh and shellcheck pass. No Go code changed, so Go coverage not re-run. Smoke: chart-only, helm template inspection of enabled/disabled renders. Non-blocking findings in gap-025-assurance-chart-followups."
   }
 }
