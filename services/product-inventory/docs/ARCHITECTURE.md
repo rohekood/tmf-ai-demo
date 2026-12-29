@@ -91,6 +91,8 @@ confirmation is retried, and the message is acknowledged only after the commit.
 * **Late writes** (4.5): `CreateProducts` and `TerminateProducts` take a per-customer advisory lock (`pg_advisory_xact_lock` on the ref), the same one the erase takes before writing the ledger, then
   check the ledger. A completed order of an erased customer stores its products under a fresh tombstone owner (the order is a retained record; the id does not return). A termination of
   an erased customer's product is still applied: the owner check accepts a tombstone owner when the customer is in the ledger (a product of another live customer is still refused).
+  Both late paths, and the erase itself, switch `app.current_user` to `system.product-inventory` before their first write, so the audit rows never carry the event's user (a self-service
+  deletion carries the customer's own id). The refusal error text does not name the customer.
 * **Configuration**: `ERASURE_REF_KEY` (`docs/PRODUCTION_SECRETS.md`; the same value as every consumer and customer-management). The service does not start without it unless `APP_ENV` is `dev`, `development`, `test` or `local`
   (`erasure.LoadConsumerKeys`; compose defaults `APP_ENV=local`). The confirmation uses its own broker connection (`tmf-product-inventory-publisher`).
 * Not covered: the gitops mirror of the topology (`tmf-gitops`, on hold) and the Helm chart (`gap-025-product-inventory-chart`).

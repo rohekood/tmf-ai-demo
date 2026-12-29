@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:42:41Z",
@@ -90,6 +90,12 @@
       "recorded_by": "task-worker",
       "decision": "Coverage was verified for the product-inventory module with -race (100.0% in every package, TESTCONTAINERS_HOST_OVERRIDE set, -timeout 9m) rather than by running scripts/coverage-gate.sh over all modules; pkg/ was not changed.",
       "rationale": "Only this module and the shared definitions.json changed; pkg/rabbitmq and pkg/erasure definition/guard/topology tests were run as well, and check-modules-standalone, check-helm-charts and shellcheck pass."
+    },
+    {
+      "timestamp": "2026-12-29T14:16:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Late writes and the erase switch app.current_user to system.product-inventory with a small actAsSystem helper; the late paths keep the context user for the first statement and switch right after the ledger check, before the first write. The erase always runs as the system. The refusal error text no longer names the customer or the owner.",
+      "rationale": "Rejected moving the ledger check before the first set_config (it would change the documented 'first statement sets app.current_user' shape for every normal write) and rejected a shared kit helper (order-management's quiet() also scrubs the outbox context, which this service does not have; pkg/erasure is out of scope). Pre-erase audit user_name values equal to the customer are left for the separate kit pseudonymisation task (owner decision 2026-12-29)."
     }
   ],
   "git": {

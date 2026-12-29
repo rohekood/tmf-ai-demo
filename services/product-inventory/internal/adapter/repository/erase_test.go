@@ -42,6 +42,24 @@ func auditRowsOf(t *testing.T, db *gorm.DB, productID string) []auditRow {
 	return rows
 }
 
+const systemUserName = "system.product-inventory"
+
+// customerCtx is the context of a self-service request: the user is the customer's own id.
+func customerCtx(customer string) context.Context {
+	return context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, customer)
+}
+
+// assertNoRowNamesCustomer fails when any audit row of the products table has the customer as
+// user_name or in its documents or statement text.
+func assertNoRowNamesCustomer(t *testing.T, db *gorm.DB, customer string) {
+	t.Helper()
+	var n int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE user_name = ?
+		OR original_data::text LIKE ? OR new_data::text LIKE ? OR query LIKE ?`,
+		customer, "%"+customer+"%", "%"+customer+"%", "%"+customer+"%").Scan(&n).Error)
+	assert.Zero(t, n, "no audit row names the customer")
+}
+
 func ledgerHolds(t *testing.T, db *gorm.DB, customerID string) bool {
 	t.Helper()
 	var n int
@@ -92,6 +110,8 @@ func TestEraseCustomer_TombstonesTheProductsRedactsTheAuditAndWritesTheLedger(t 
 	for _, id := range []string{a.ID, b.ID} {
 		rows := auditRowsOf(t, db, id)
 		require.NotEmpty(t, rows)
+		assert.Equal(t, systemUserName, rows[len(rows)-1].UserName, "the erase itself is audited as the system")
+		assert.Equal(t, "agent-7", rows[0].UserName, "who did the earlier writes stays")
 		for _, r := range rows {
 			for _, doc := range []*string{r.OriginalData, r.NewData} {
 				if doc == nil {
@@ -101,7 +121,6 @@ func TestEraseCustomer_TombstonesTheProductsRedactsTheAuditAndWritesTheLedger(t 
 				assert.Contains(t, *doc, `"redacted": true`)
 				assert.NotContains(t, *doc, "saga_id", "only whitelisted keys survive")
 			}
-			assert.Equal(t, "agent-7", r.UserName, "who did what stays")
 			assert.Nil(t, r.Query, "the statement text is nulled")
 		}
 	}
@@ -193,6 +212,110 @@ func TestCreateProducts_AfterTheEraseStoresTheProductsUnderATombstoneOwner(t *te
 	}
 	_, total, _ := repo.ListProducts(context.Background(), customer, 0, 10)
 	assert.Zero(t, total)
+}
+
+// The customer's own id in the context (a self-service deletion) must not reach the audit rows of
+// the erase's UPDATE, nor of a late write.
+func TestEraseCustomer_AuditsTheEraseAsTheSystemEvenForTheCustomersOwnId(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, testKeys)
+	customer := "cust-" + uuid.NewString()
+	p := newProduct(uuid.NewString(), "i1", customer, t0)
+	require.NoError(t, repo.CreateProducts(context.Background(), []domain.Product{p}))
+
+	_, err := repo.EraseCustomer(customerCtx(customer), customer)
+
+	require.NoError(t, err)
+	rows := auditRowsOf(t, db, p.ID)
+	require.Len(t, rows, 2)
+	assert.Equal(t, systemUserName, rows[1].UserName)
+	assertNoRowNamesCustomer(t, db, customer)
+}
+
+func TestCreateProducts_LateWriteIsAuditedAsTheSystem(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, testKeys)
+	customer := "cust-" + uuid.NewString()
+	_, err := repo.EraseCustomer(context.Background(), customer)
+	require.NoError(t, err)
+	p := newProduct(uuid.NewString(), "i1", customer, t0)
+
+	require.NoError(t, repo.CreateProducts(customerCtx(customer), []domain.Product{p}))
+
+	rows := auditRowsOf(t, db, p.ID)
+	require.Len(t, rows, 1)
+	assert.Equal(t, systemUserName, rows[0].UserName)
+	assertNoRowNamesCustomer(t, db, customer)
+}
+
+func TestTerminateProducts_LateWriteIsAuditedAsTheSystem(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, testKeys)
+	customer := "cust-" + uuid.NewString()
+	p := newProduct(uuid.NewString(), "i1", customer, t0)
+	require.NoError(t, repo.CreateProducts(context.Background(), []domain.Product{p}))
+	_, err := repo.EraseCustomer(context.Background(), customer)
+	require.NoError(t, err)
+
+	require.NoError(t, repo.TerminateProducts(customerCtx(customer), customer, []string{p.ID}, t0.Add(time.Hour)))
+
+	rows := auditRowsOf(t, db, p.ID)
+	require.Len(t, rows, 3)
+	assert.Equal(t, systemUserName, rows[2].UserName)
+	assertNoRowNamesCustomer(t, db, customer)
+}
+
+func TestTerminateProducts_RefusalDoesNotNameTheCustomer(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t), testKeys)
+	owner, stranger := "cust-"+uuid.NewString(), "cust-"+uuid.NewString()
+	p := newProduct(uuid.NewString(), "i1", owner, t0)
+	require.NoError(t, repo.CreateProducts(context.Background(), []domain.Product{p}))
+
+	err := repo.TerminateProducts(context.Background(), stranger, []string{p.ID}, t0)
+
+	require.ErrorIs(t, err, domain.ErrInvalidEvent)
+	assert.NotContains(t, err.Error(), stranger)
+	assert.NotContains(t, err.Error(), owner)
+}
+
+// failSecondSetConfig fails the second app.current_user the connection sets, the switch to the
+// system user that follows the ledger check (the first is the context user, set at the start).
+func failSecondSetConfig(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	n := 0
+	require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("fail:second-set-config", func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "set_config") {
+			if n++; n == 2 {
+				_ = tx.AddError(errInjected)
+			}
+		}
+	}))
+}
+
+func TestCreateAndTerminate_SwitchToTheSystemUserFailures(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, testKeys)
+	customer := "cust-" + uuid.NewString()
+	_, err := repo.EraseCustomer(context.Background(), customer)
+	require.NoError(t, err)
+	failSecondSetConfig(t, db)
+	err = repo.CreateProducts(context.Background(), []domain.Product{newProduct(uuid.NewString(), "i1", customer, t0)})
+	assert.ErrorIs(t, err, errInjected)
+
+	db2 := setupDB(t)
+	repo2 := repository.NewRepository(db2, testKeys)
+	_, err = repo2.EraseCustomer(context.Background(), customer)
+	require.NoError(t, err)
+	failSecondSetConfig(t, db2)
+	err = repo2.TerminateProducts(context.Background(), customer, []string{uuid.NewString()}, t0)
+	assert.ErrorIs(t, err, errInjected)
+}
+
+func TestEraseCustomer_SystemUserSwitchFailure(t *testing.T) {
+	db := setupDB(t)
+	failWhen(t, db, "raw", "set_config")
+	_, err := repository.NewRepository(db, testKeys).EraseCustomer(context.Background(), "cust-"+uuid.NewString())
+	assert.ErrorIs(t, err, errInjected)
 }
 
 func TestCreateProducts_ForAnOwnerlessOrderChecksNoLedger(t *testing.T) {

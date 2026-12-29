@@ -38,6 +38,13 @@ func lockCustomer(tx *gorm.DB, ref string) error {
 	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", ref).Error
 }
 
+// actAsSystem attributes the statements that follow, in the transaction, to the system user. It is
+// called before the first write of a transaction that touches an erased customer's data, so the
+// audit trigger never records the id of the user behind the event (which may be the customer).
+func actAsSystem(tx *gorm.DB) error {
+	return tx.Exec("SELECT set_config('app.current_user', ?, true)", systemUser).Error
+}
+
 // customerErased reports whether the ledger holds the customer (4.5).
 func customerErased(tx *gorm.DB, ref string) (bool, error) {
 	var erased bool
@@ -53,10 +60,11 @@ func customerErased(tx *gorm.DB, ref string) (bool, error) {
 func (r *postgresRepo) EraseCustomer(ctx context.Context, customerID string) (domain.ErasureResult, error) {
 	ref := r.keys.CustomerRef(customerID)
 	tombstone := erasure.NewTombstoneID()
-	user := audituser.FromContext(ctx, systemUser)
 	var res domain.ErasureResult
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
+		// The erase is always audited as the system, never as the context user: a self-service
+		// deletion carries the customer's own id, which the UPDATE's audit rows must not record.
+		if err := actAsSystem(tx); err != nil {
 			return err
 		}
 		if err := lockCustomer(tx, ref); err != nil {
@@ -124,6 +132,9 @@ func (r *postgresRepo) CreateProducts(ctx context.Context, products []domain.Pro
 				return err
 			}
 			if erased {
+				if err := actAsSystem(tx); err != nil {
+					return err
+				}
 				tombstone := erasure.NewTombstoneID()
 				for i := range rows {
 					rows[i].CustomerID = tombstone
@@ -161,6 +172,11 @@ func (r *postgresRepo) TerminateProducts(ctx context.Context, customerID string,
 		if err != nil {
 			return err
 		}
+		if erased {
+			if err := actAsSystem(tx); err != nil {
+				return err
+			}
+		}
 		for _, id := range productIDs {
 			var row ProductTable
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", id).Error
@@ -171,7 +187,7 @@ func (r *postgresRepo) TerminateProducts(ctx context.Context, customerID string,
 				return err
 			}
 			if row.CustomerID != customerID && (!erased || !erasure.IsTombstoneID(row.CustomerID)) {
-				return fmt.Errorf("%w: product %s is not owned by customer %q", domain.ErrInvalidEvent, id, customerID)
+				return fmt.Errorf("%w: product %s is not owned by the event's customer", domain.ErrInvalidEvent, id)
 			}
 			if row.Status == domain.StatusTerminated {
 				continue
