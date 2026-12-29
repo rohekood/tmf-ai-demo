@@ -1,23 +1,24 @@
 {
-  "title": "Gate the account credit payout on GDPR erasure of billing-invoicing and the account closure decision",
-  "description": "Priority: P3. Follow-up of real-product-termination-refund-policy-followups (review of PR #809). real-product-termination-credit-payout depends only on real-product-termination-refund-policy, but a payout must handle a customer who is erased (billing-invoicing must erase or anonymise credit notes and carried balances, real-gdpr-erasure-billing-invoicing, and a balance owed to an erased customer needs a rule) and a customer who closes the account with open account credit. The board rule forbids editing another task, so the payout task's depends_on is changed by this task, when the owner has settled the account closure question raised on real-product-termination-refund-policy-followups.",
+  "title": "Gate the account credit payout on GDPR erasure of billing-invoicing (payout is request-only, plus automatic at erasure)",
+  "description": "Priority: P3. Follow-up of real-product-termination-refund-policy-followups (review of PR #809). real-product-termination-credit-payout depends only on real-product-termination-refund-policy, but a payout must handle a customer who is erased: billing-invoicing must erase or anonymise credit notes and carried balances (real-gdpr-erasure-billing-invoicing), and the open account credit of an erased customer is paid back automatically at erasure (owner answer 2026-12-29). Owner decision 2026-12-29 on account closure: 'Refund on request only'. There is no account-closure feature now; open account credit is paid back when the customer asks for it, or automatically at GDPR erasure. Closure can be added later as its own task, so the payout has no account-closure dependency. The board rule forbids editing another task, so the payout task's depends_on and scope change are carried by this task.",
   "status": "open",
   "milestone": "M5",
   "area": "task board, services/billing-invoicing",
   "depends_on": [
-    "real-product-termination-refund-policy"
+    "real-product-termination-refund-policy",
+    "real-gdpr-erasure-billing-invoicing"
   ],
   "checklist": [
     {
-      "step": "Add real-gdpr-erasure-billing-invoicing to the depends_on of real-product-termination-credit-payout (an edit to the payout task that this task is allowed to make, no checklist change)",
+      "step": "Record that real-product-termination-credit-payout also depends on real-gdpr-erasure-billing-invoicing (this task's own depends_on carries it; the payout task is not edited, it is scheduled after this task)",
       "done": false
     },
     {
-      "step": "Record the rule for the open account credit of an erased customer (paid out to the original payment method, or forfeited, or kept as a liability until claimed) as a decision, with the owner's answer when it is a legal or commercial call",
+      "step": "Record the rule for the open account credit of an erased customer: paid out automatically at erasure to the original payment method (owner answer 2026-12-29: request or erasure), as a decision",
       "done": false
     },
     {
-      "step": "Account closure: when the owner has answered the question on real-product-termination-refund-policy-followups, either create the account-closure task (account closure with open account credit) and add it to the payout task's depends_on, or record the decision that closure is out of scope and the payout is request-only",
+      "step": "Account closure is out of scope (owner decision 2026-12-29, 'Refund on request only'): the payout is request-only plus automatic at erasure; record this as a decision. No account-closure task is created and none is a dependency",
       "done": false
     },
     {

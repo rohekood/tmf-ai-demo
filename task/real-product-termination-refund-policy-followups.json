@@ -21,8 +21,8 @@
       "done": true
     },
     {
-      "step": "real-product-termination-credit-payout depends only on this task. Add depends_on real-gdpr-erasure-billing-invoicing (billing-invoicing must erase or anonymise credit notes and carried balances, and a balance owed to an erased customer needs a rule) and an account-closure task: none exists on the board, so create one (account closure with open account credit) or record the decision that closure is out of scope. The edit is to the payout task, which this PR adds [partly: the payout task's depends_on edit moved to real-product-termination-credit-payout-prerequisites; account closure is waiting for the owner, see questions]",
-      "done": false
+      "step": "real-product-termination-credit-payout depends only on this task. Add depends_on real-gdpr-erasure-billing-invoicing (billing-invoicing must erase or anonymise credit notes and carried balances, and a balance owed to an erased customer needs a rule) and an account-closure task: none exists on the board, so create one (account closure with open account credit) or record the decision that closure is out of scope. The edit is to the payout task, which this PR adds [partly: the payout task's depends_on edit moved to real-product-termination-credit-payout-prerequisites; account closure answered 2026-12-29: out of scope, payout request-only plus automatic at erasure, applied in real-product-termination-credit-payout-prerequisites]",
+      "done": true
     },
     {
       "step": "Customer Engagement dead-letters negative amounts and ignores creditBalance: gross and amountDue are clamped to 0.00 in evt.bill.issued (documented in docs/interfaces/billing-invoicing.json; there is no AsyncAPI file). The customer is told the amount due is 0.00 while the bill owes them money. Covered by the last item of real-product-termination-credit-payout; make sure it is scheduled together with the payout, and add a Customer Engagement contract test that an event with creditBalance > 0 is accepted [contract test added; scheduling with the payout recorded in real-product-termination-credit-payout-prerequisites]",
@@ -43,7 +43,9 @@
       "timestamp": "2026-12-28T13:34:38Z",
       "raised_by": "task-worker",
       "question": "Is account closure in scope: should a customer be able to close the account while it holds open account credit, with the credit refunded at closure (then an account-closure task is created and the payout depends on it), or is closure out of scope and the credit paid out only on the customer's request (or at erasure)?",
-      "context": "Checklist item 4 of this task. The owner decided on 2026-12-28 that a leftover negative balance is kept as account credit and refunded 'when the customer asks or leaves'. No account-closure task exists on the board. The rest of item 4 (depends_on for the payout task, erasure rule) is scheduled in real-product-termination-credit-payout-prerequisites, which waits for this answer."
+      "context": "Checklist item 4 of this task. The owner decided on 2026-12-28 that a leftover negative balance is kept as account credit and refunded 'when the customer asks or leaves'. No account-closure task exists on the board. The rest of item 4 (depends_on for the payout task, erasure rule) is scheduled in real-product-termination-credit-payout-prerequisites, which waits for this answer.",
+      "answer": "Refund on request only. There will be no account-closure feature now. Open account credit is paid back when the customer asks for it, or automatically at GDPR erasure. Closure can be added later as its own task.",
+      "answered_at": "2026-12-29T10:30:44Z"
     }
   ],
   "decisions": [
@@ -70,6 +72,12 @@
       "recorded_by": "task-worker",
       "decision": "No UI change and no UI check run for the last item.",
       "rationale": "No UI file changed in this task; the item only recorded that the earlier review could not run ui-lint and ui-build."
+    },
+    {
+      "timestamp": "2026-12-29T10:30:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner answer 'Refund on request only' applied: no account-closure task is created and none is a payout dependency; real-product-termination-credit-payout-prerequisites now depends on real-gdpr-erasure-billing-invoicing, describes a request-only payout plus automatic payout at erasure, and no longer waits for an answer.",
+      "rationale": "Owner answered 2026-12-29 via the orchestrator. Rejected: creating an account-closure task (owner said closure can be its own task later) and editing real-product-termination-credit-payout (exists on main, board rule); its changes are carried by the prerequisites task."
     }
   ],
   "git": {
