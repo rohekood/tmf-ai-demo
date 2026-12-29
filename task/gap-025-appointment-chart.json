@@ -70,5 +70,11 @@
       "rationale": "tmf-gitops work is on hold; the earlier chart tasks recorded their items the same way."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-chart",
+    "pr_number": 830,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/830",
+    "pushed_at": "2026-12-29T22:26:59Z"
+  }
 }
