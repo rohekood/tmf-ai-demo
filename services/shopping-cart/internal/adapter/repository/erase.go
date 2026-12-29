@@ -143,11 +143,16 @@ func NewEraser(db *gorm.DB, keys *erasure.Keys, outboxRetention time.Duration) *
 // outbox rows that name the customer, writes the tombstone and queues the confirmation. It is
 // idempotent: a second run finds nothing and still writes a confirmation (outcome nothing_found).
 func (e *Eraser) EraseCustomer(ctx context.Context, customerID string) error {
+	// One canonical form of a uuid id (lower case, hyphenated) for the ledger ref and for every
+	// statement: the carts column is a uuid, and the audit trigger records user_name and the data as
+	// stored, so an id in another form would match neither (PERSONAL_DATA.md 4.13).
+	customerID = erasure.CanonicalCustomerID(customerID)
 	ref := e.repo.keys.CustomerRef(customerID)
 	tombstone := erasure.NewTombstoneID()
 	// The erase is always a write of the system, whoever is in the context: a self-service deletion
-	// carries the customer's own id, and redact_subject keeps audit.user_name, so the identity is set
-	// before any statement. The confirmation row carries the correlation id and no user.
+	// carries the customer's own id, which redact_subject would pseudonymise in the earlier rows but
+	// not in the erase's own, so the identity is set before any statement. The confirmation row
+	// carries the correlation id and no user.
 	var counts map[string]int64
 	err := e.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", systemUser).Error; err != nil {

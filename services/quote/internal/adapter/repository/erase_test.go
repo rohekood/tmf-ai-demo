@@ -359,7 +359,7 @@ func TestEraseCustomer_ABlankIdIsRefusedAndChangesNothing(t *testing.T) {
 }
 
 // The erase is a write of the system whoever asks for it: a self-service deletion carries the
-// customer's own id, and audit.redact_subject keeps user_name, so an erase run as the context user
+// customer's own id, which must not name the erase's own rows, so an erase run as the context user
 // would leave the id in the rows it writes itself.
 func TestEraseCustomer_RunsAsTheSystemWhoeverIsInTheContext(t *testing.T) {
 	db := setupDB(t)

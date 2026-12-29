@@ -641,3 +641,17 @@ func TestEraseCustomer_PseudonymisesTheCustomersOwnAuditUserNameAndKeepsOthers(t
 	assert.Equal(t, []string{nearMiss}, userNames(nearMiss), "a name that differs in case is another user")
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer))
 }
+
+// An id in another form of the same uuid (upper case) erases the same customer: the carts and the
+// audit rows are matched by the canonical id, not by the spelling the command carried.
+func TestEraseCustomer_ANonCanonicalUuidErasesTheSameCustomer(t *testing.T) {
+	db := setupDB(t)
+	customer := uuid.NewString()
+	mine, _ := seeded(t, db, customer)
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(asUser(customer), strings.ToUpper(customer)))
+
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM carts WHERE customer_id::text = ?`, customer))
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ? OR new_data::text LIKE ?`, customer, "%"+customer+"%"))
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM carts WHERE id = ?`, mine[0].cart.ID))
+}
