@@ -98,5 +98,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Chart env cross-checked against main.go/gis.go (all vars present, GEO_ADDRESS_ID_KEY only via secretKeyRef, omitted when unnamed; service treats an empty key as optional, the umbrella guard makes it mandatory); migrations ship in the image, gazetteer seed is an operator script (tracked in the gitops task); probes /healthz,/readyz on the http port match the service. Both guards fire (verified by helm template); the default umbrella render is byte-identical to origin/main; Chart.lock reproduced by helm dependency build on a temp copy; helm lint, scripts/check-helm-charts.sh and shellcheck pass; no Go changed. tmf-gitops (read-only) does not enable mock-gis and has no geo-address values, so the mutual-exclusion guard cannot break the cluster. No HTTP caller of geo-address exists (qualification uses RabbitMQ), so the empty ingress is right. Non-blocking findings filed in gap-025-geo-address-chart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T23:04:21Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint (geo-address, tmf-platform) and scripts/check-helm-charts.sh: pass. helm template of umbrella (deps built in scratch copies): default render identical to origin/main (330cfbef, 0.23.0 so 0.24.0 is free); enabled + idKey + networkPolicy renders with 1 NetworkPolicy, GEO_ADDRESS_ID_KEY only via secretKeyRef (no literal); enabled without key fails (guards.yaml:36); with mock-gis fails (guards.yaml:31). Chart env names match services/geo-address/cmd/server (GEO_GIS_PROVIDER deliberately not exposed, as decided). Follow-ups gap-025-geo-address-chart-followups and raise-gitops-geo-address-chart-items are committed; validate-task-board clean (807 files). No Go changed, so coverage not re-run. Skimmed full diff; no undersold findings."
   }
 }
