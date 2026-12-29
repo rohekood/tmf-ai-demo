@@ -58,5 +58,11 @@
       "rationale": "The findings are pre-existing drift of other services (bff, customer-management, pocv, catalog, qualification, shopping-cart). gitops has no rabbitmq/assurance folder, so the assurance topology is listed in raise-gitops-assurance-chart-items, not checked. tmf-gitops was only read."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-assurance-chart",
+    "pr_number": 832,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/832",
+    "pushed_at": "2026-12-29T22:34:36Z"
+  }
 }
