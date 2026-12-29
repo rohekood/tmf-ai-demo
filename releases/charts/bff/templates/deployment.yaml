@@ -106,6 +106,17 @@ spec:
               value: {{ .Values.env.rateLimit.maxKeys | quote }}
             - name: RATE_LIMIT_TRUSTED_PROXIES
               value: {{ join "," .Values.env.rateLimit.trustedProxies | quote }}
+            {{- with .Values.env.appointment.url }}
+            - name: APPOINTMENT_URL
+              value: {{ . | quote }}
+            - name: APPOINTMENT_CLIENT_ID
+              value: {{ required "env.appointment.clientId is required when env.appointment.url is set" $.Values.env.appointment.clientId | quote }}
+            - name: APPOINTMENT_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default $.Values.env.secretName $.Values.env.appointment.secretName }}
+                  key: {{ $.Values.env.appointment.clientSecretKey }}
+            {{- end }}
             - name: PORT
               value: {{ .Values.service.port | quote }}
             {{- with .Values.env.extra }}

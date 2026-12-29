@@ -1,7 +1,7 @@
 {
   "title": "Deploy Appointment and Work Force Management: Helm chart, umbrella wiring and gitops items",
   "description": "services/appointment exists (gap-025-appointment-and-workforce) and runs in docker-compose.yml, but there is no releases/charts/appointment and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, APPOINTMENT_OUTBOX_RETENTION, probes on /healthz and /readyz, dbPool values), enable it in the umbrella (default false until gitops items exist) and raise the tmf-gitops items (tmf_appointment_db and role, secret key, RabbitMQ exchange ex.domain.workforce, q.workforce.completed with q.workforce.completed.dlx/.dlq as in scripts/rabbitmq/definitions.json). tmf-gitops work is on hold: record the items, do not edit that repository.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -10,21 +10,65 @@
   "checklist": [
     {
       "step": "releases/charts/appointment modelled on releases/charts/service-catalog; helm lint passes",
-      "done": false
+      "done": true
     },
     {
       "step": "tmf-platform umbrella: appointment dependency, default enabled false",
-      "done": false
+      "done": true
     },
     {
-      "step": "tmf-gitops items listed (or PR opened once gitops work resumes)",
-      "done": false
+      "step": "tmf-gitops items listed (tracked in raise-gitops-appointment-chart-items; gitops work is on hold)",
+      "done": true
     },
     {
       "step": "harness:run-checks passes (helm lint)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T22:26:29Z",
+      "recorded_by": "task-worker",
+      "decision": "This PR satisfies item 2 of gap-025-appointment-api-auth-followups (AUTH_ISSUER_URL/AUTH_AUDIENCE and a network policy so only the BFF reaches the service); that task's checklist is not edited here.",
+      "rationale": "The task owner asked for it to be noted, and for its checklist to stay untouched."
+    },
+    {
+      "timestamp": "2026-12-29T22:26:29Z",
+      "recorded_by": "task-worker",
+      "decision": "AUTH_ISSUER_URL and AUTH_AUDIENCE are chart values env.authIssuerUrl and env.authAudience (empty = not set in the pod, as in credit-check), and the tmf-platform umbrella fails the render (templates/guards.yaml) when appointment.enabled=true and either is empty.",
+      "rationale": "A required() in the appointment chart itself would break the repo's per-chart `helm lint` and default render (scripts/check-helm-charts.sh, helm-lint check), which run with default values. The umbrella is what deploys the chart, so the guard sits there; a standalone install with empty values still fails closed, because the service refuses to start without them. scripts/check-helm-charts.sh asserts the failure and supplies the values in its all-flags umbrella render."
+    },
+    {
+      "timestamp": "2026-12-29T22:26:29Z",
+      "recorded_by": "task-worker",
+      "decision": "networkPolicy follows the sibling charts: opt-in (enabled: false), but with ingress defaulting to the bff pods of the same release (app.kubernetes.io/name bff, same instance), egress to DNS, Postgres, RabbitMQ and HTTPS 443 for the issuer JWKS. The bff chart gets a matching egress rule to the appointment pods on 8080, rendered only when env.appointment.url is set.",
+      "rationale": "Every chart here has networkPolicy off by default because it needs a CNI that enforces it, and raise-gitops-netpol-enablement-items already tracks switching them on. Default-on would break clusters without enforcement and differ from the siblings. The default is still safe: the API needs a bearer token, the Service is ClusterIP with no ingress, and with the policy on nothing but the BFF is admitted. Rejected: ingress from an empty list like quote, since the only caller is known."
+    },
+    {
+      "timestamp": "2026-12-29T22:26:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart reads DB_URL from key APPOINTMENT_DB_URL and RABBITMQ_URL from RABBITMQ_URL of tmf-secrets; no ERASURE_REF_KEY.",
+      "rationale": "Matches the sibling naming. The appointment service reads neither ERASURE_REF_KEY nor any queue (it only publishes through its outbox), so the quote-style erasure key and consumer notes are dropped."
+    },
+    {
+      "timestamp": "2026-12-29T22:26:29Z",
+      "recorded_by": "task-worker",
+      "decision": "bff chart 0.8.0 gets env.appointment (url, clientId, secretName, clientSecretKey): APPOINTMENT_URL and APPOINTMENT_CLIENT_ID as values, APPOINTMENT_CLIENT_SECRET from the secret (default key APPOINTMENT_CLIENT_SECRET in tmf-secrets). All unset while url is empty; clientId is required when url is set. Umbrella leaves it empty.",
+      "rationale": "The chart had no wiring at all. The client id is an Auth0 application id, not a secret, and the BFF refuses to start without it when the URL is set; the secret comes from tmf-secrets like the other credentials. The umbrella cannot know the URL's release name or the clientId, and the appointment chart is disabled by default, so the gitops values set them. ORDER_MANAGEMENT_URL and its client credentials, which the BFF appointment routes also need, are not wired (no order-management chart exists); noted in values.yaml and left to env.extra. Not split out: it belongs with this chart."
+    },
+    {
+      "timestamp": "2026-12-29T22:26:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella tmf-platform bumped 0.19.0 to 0.20.0, bff 0.7.0 to 0.8.0, appointment starts at 0.1.0; Chart.lock regenerated on a temp copy and only Chart.lock copied back. appointment.enabled false by default.",
+      "rationale": "Repo convention is a minor bump per chart change. The service is not deployable until the gitops items exist."
+    },
+    {
+      "timestamp": "2026-12-29T22:26:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops items are not done here; they are listed in task raise-gitops-appointment-chart-items: tmf_appointment_db and its role (scripts/db-init.sql has it for compose only), APPOINTMENT_DB_URL secret key, ex.domain.workforce exchange with q.workforce.completed (+ .dlx/.dlq) as in scripts/rabbitmq/definitions.json, the Auth0 API scopes and the BFF's machine-to-machine client with APPOINTMENT_CLIENT_SECRET, values (appointment.enabled, env.authIssuerUrl/authAudience, bff.env.appointment), and netpol enablement.",
+      "rationale": "tmf-gitops work is on hold; the earlier chart tasks recorded their items the same way."
+    }
+  ],
+  "stage": "implementing"
 }
