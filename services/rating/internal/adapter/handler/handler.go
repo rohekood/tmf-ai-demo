@@ -8,11 +8,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/rating/internal/core/domain"
 	"tmf/services/rating/internal/core/ports"
@@ -26,29 +28,111 @@ const (
 	maxLimit     = 500
 )
 
-// REST serves the read API.
-type REST struct{ svc ports.Rating }
+// The scopes the API checks (docs/architecture/API_AUTH.md). ScopeChargeRead is a customer's: it
+// needs the customer claim and reaches the charges of the customer's own billing account only (its
+// id is the customer id). ScopeChargeReadAny is an operator's or a calling service's (Billing and
+// Invoicing reads the charges of the account it bills) and reaches every account.
+const (
+	ScopeChargeRead    = "charge:read"
+	ScopeChargeReadAny = "charge:read:any"
+)
 
-// NewREST returns the REST handler over svc.
-func NewREST(svc ports.Rating) *REST { return &REST{svc: svc} }
+// REST serves the read API. Every request needs a valid bearer token (a 401 otherwise, also for an
+// unknown path) and a read scope (a 403 otherwise, before the query string or the id is read); a
+// customer token reaches the charges of its own billing account only, and another customer's
+// charge answers the same 404 as an unknown id, so the API does not reveal which ids exist.
+type REST struct {
+	svc  ports.Rating
+	auth apiauth.Authenticator
+}
 
-// Register mounts the routes and a JSON 404 for every other path on mux.
+// NewREST returns the REST handler over svc that accepts the tokens auth accepts.
+func NewREST(svc ports.Rating, auth apiauth.Authenticator) *REST {
+	return &REST{svc: svc, auth: auth}
+}
+
+// Register mounts the routes and a JSON 404 for every other path on mux, each behind the token
+// check, so no path is reachable without a token (an unknown one is a 401, not a 404).
 func (h *REST) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+ChargePath, h.listCharges)
-	mux.HandleFunc("GET "+ChargePath+"/{id}", h.getCharge)
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+	h.route(mux, "GET "+ChargePath, h.listCharges)
+	h.route(mux, "GET "+ChargePath+"/{id}", h.getCharge)
+	h.route(mux, "/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
 }
 
+// route mounts fn on pattern behind the token check.
+func (h *REST) route(mux *http.ServeMux, pattern string, fn http.HandlerFunc) {
+	mux.Handle(pattern, apiauth.Middleware(h.auth)(fn))
+}
+
+// reach is what the caller's token lets it touch: every billing account (an operator or a
+// service), or only owner, the customer claim (the billing account's id is the customer id).
+type reach struct {
+	all   bool
+	owner string
+}
+
+// owns reports whether the caller may touch a charge of billingAccountID.
+func (r reach) owns(billingAccountID string) bool { return r.all || billingAccountID == r.owner }
+
+// access decides what the caller may read. ok is false when the caller lacks the scope (a 403 was
+// written), also for a customer token that carries no customer, which owns nothing.
+func access(w http.ResponseWriter, r *http.Request) (reach, bool) {
+	p, _ := apiauth.PrincipalFrom(r.Context())
+	if p.HasScope(ScopeChargeReadAny) {
+		return reach{all: true}, true
+	}
+	if p.HasScope(ScopeChargeRead) && p.CustomerID != "" {
+		return reach{owner: p.CustomerID}, true
+	}
+	forbidden(w, ScopeChargeRead, "the token does not allow this: it needs the "+ScopeChargeRead+" scope and a customer, or "+ScopeChargeReadAny)
+	return reach{}, false
+}
+
+// accountFilter resolves the billing account a list is about. An operator names the account itself
+// (the use case refuses a missing one). A customer reads its own, the parameter may be left out;
+// naming another account is a 403 (whether or not it has charges), and a present but empty value
+// is a 400 rather than "everyone".
+func accountFilter(w http.ResponseWriter, q url.Values, rc reach) (string, bool) {
+	const param = "billingAccount.id"
+	value := q.Get(param)
+	if rc.all {
+		return value, true
+	}
+	if q.Has(param) && value == "" {
+		writeError(w, http.StatusBadRequest, "badRequest", param+" must not be empty")
+		return "", false
+	}
+	if value != "" && value != rc.owner {
+		forbidden(w, ScopeChargeReadAny, "the token does not allow reading another customer's charges")
+		return "", false
+	}
+	return rc.owner, true
+}
+
+// forbidden answers 403 with the scope that would have allowed the call.
+func forbidden(w http.ResponseWriter, scope, message string) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+scope+`"`)
+	writeError(w, http.StatusForbidden, "forbidden", message)
+}
+
 func (h *REST) listCharges(w http.ResponseWriter, r *http.Request) {
+	rc, ok := access(w, r)
+	if !ok {
+		return
+	}
 	q := r.URL.Query()
+	account, ok := accountFilter(w, q, rc)
+	if !ok {
+		return
+	}
 	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
 	if !ok {
 		writeError(w, http.StatusBadRequest, "badRequest", "offset must be an integer >= 0 and limit an integer in 1-"+strconv.Itoa(maxLimit))
 		return
 	}
-	items, total, err := h.svc.ListCharges(r.Context(), q.Get("billingAccount.id"), offset, limit)
+	items, total, err := h.svc.ListCharges(r.Context(), account, offset, limit)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -62,7 +146,14 @@ func (h *REST) listCharges(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *REST) getCharge(w http.ResponseWriter, r *http.Request) {
+	rc, ok := access(w, r)
+	if !ok {
+		return
+	}
 	c, err := h.svc.GetCharge(r.Context(), r.PathValue("id"))
+	if err == nil && !rc.owns(c.CustomerID) {
+		err = domain.ErrNotFound
+	}
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -114,8 +205,9 @@ func (e *Events) HandleOrderCompleted(ctx context.Context, payload []byte) error
 	return err
 }
 
-// Middleware carries the request's identity into its context and logs it. X-Correlation-ID is
-// echoed (or generated when absent); the probe paths are not logged.
+// Middleware carries the request's correlation id into its context and logs it. The API only
+// reads, so there is no audit user to carry (the event consumer's writes keep the event's user).
+// X-Correlation-ID is echoed (or generated when absent); the probe paths are not logged.
 func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		correlationID := r.Header.Get(rabbitmq.HeaderCorrelationID)

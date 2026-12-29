@@ -8,12 +8,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/apiauth"
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/rating/internal/adapter/handler"
 	"tmf/services/rating/internal/core/domain"
@@ -26,6 +29,7 @@ type fakeSvc struct {
 	rated       []domain.OrderEvent
 	err         error
 	charge      domain.Charge
+	calls       int
 	gotCustomer string
 	gotOffset   int
 	gotLimit    int
@@ -36,8 +40,12 @@ func (f *fakeSvc) RateOrder(_ context.Context, e domain.OrderEvent) error {
 	f.rated = append(f.rated, e)
 	return f.err
 }
-func (f *fakeSvc) GetCharge(context.Context, string) (domain.Charge, error) { return f.charge, f.err }
+func (f *fakeSvc) GetCharge(context.Context, string) (domain.Charge, error) {
+	f.calls++
+	return f.charge, f.err
+}
 func (f *fakeSvc) ListCharges(_ context.Context, c string, offset, limit int) ([]domain.Charge, int64, error) {
+	f.calls++
 	f.gotCustomer, f.gotOffset, f.gotLimit = c, offset, limit
 	return []domain.Charge{f.charge}, f.total, f.err
 }
@@ -49,15 +57,53 @@ func newSvc() *fakeSvc {
 	}}
 }
 
+// testIssuer is the token issuer the handlers under test trust, started by TestMain.
+var testIssuer *apiauthtest.Issuer
+
+func TestMain(m *testing.M) {
+	var stop func()
+	testIssuer, stop = apiauthtest.Start()
+	code := m.Run()
+	stop()
+	os.Exit(code)
+}
+
+// token mints a token of the test issuer for a caller without a customer.
+func token(sub string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Scopes: scopes})
+}
+
+// customerToken mints the token of customer: the customer claim and the given scopes.
+func customerToken(customer string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: "auth0|" + customer, Scopes: scopes, Customer: customer})
+}
+
+// operatorToken holds the scope that reads every account: the token get sends.
+func operatorToken() string { return token("test-operator", handler.ScopeChargeReadAny) }
+
 func serve(svc *fakeSvc) http.Handler {
+	authn, err := apiauth.New(testIssuer.Config())
+	if err != nil {
+		panic(err)
+	}
 	mux := http.NewServeMux()
-	handler.NewREST(svc).Register(mux)
+	handler.NewREST(svc, authn).Register(mux)
 	return mux
 }
 
+// get is getAs the operator.
 func get(h http.Handler, target string) *httptest.ResponseRecorder {
+	return getAs(h, operatorToken(), target)
+}
+
+// getAs sends a GET with the bearer token tok (none when empty).
+func getAs(h http.Handler, tok, target string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+	h.ServeHTTP(rec, req)
 	return rec
 }
 
@@ -156,7 +202,9 @@ func TestWriteFailureIsLogged(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
 	defer slog.SetDefault(old)
 
-	serve(newSvc()).ServeHTTP(&brokenWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, handler.ChargePath+"/ch-1", nil))
+	req := httptest.NewRequest(http.MethodGet, handler.ChargePath+"/ch-1", nil)
+	req.Header.Set("Authorization", "Bearer "+operatorToken())
+	serve(newSvc()).ServeHTTP(&brokenWriter{header: http.Header{}}, req)
 
 	assert.Contains(t, buf.String(), "failed to write the response")
 }

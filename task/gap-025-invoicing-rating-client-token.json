@@ -11,17 +11,24 @@
   "checklist": [
     {
       "step": "Failing tests first: the rating client sends a bearer token; a token failure is chargesUnavailable and nothing is billed",
-      "done": false
+      "done": true
     },
     {
-      "step": "Configuration (client id/secret) in main, compose and the Helm chart; service docs and API_AUTH.md updated",
-      "done": false
+      "step": "Configuration (client id/secret, token URL) in main and compose; service docs and API_AUTH.md updated (the Helm chart part moved to gap-025-rating-api-auth-chart-env)",
+      "done": true
     },
     {
       "step": "harness:run-checks passes; every Go file touched at 100% statement coverage",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T23:40:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Done inside gap-025-rating-api-auth (PR for that task): ratingclient TokenSource, apiauth.ClientCredentials with scope charge:read:any, RATING_CLIENT_ID/RATING_CLIENT_SECRET/AUTH_TOKEN_URL in main and compose, tests (bearer sent; token failure = chargesUnavailable, nothing billed), docs incl. blast radius in API_AUTH.md. The Helm chart part is gap-025-rating-api-auth-chart-env.",
+      "rationale": "Rating's auth could not merge without it (every bill run would answer 502), so the caller fix shipped in the same PR; this task is left for the reviewer to close once that PR is merged."
+    }
+  ]
 }

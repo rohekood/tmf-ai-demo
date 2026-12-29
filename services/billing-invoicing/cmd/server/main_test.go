@@ -28,6 +28,7 @@ import (
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
 	"tmf/pkg/outbox"
@@ -196,7 +197,8 @@ func waitStatus(t *testing.T, port, path string, want int) {
 
 func envWith(overrides map[string]string) func(string) string {
 	base := map[string]string{"DB_URL": testDBURL, "RATING_URL": "http://rating.invalid:8080", "RABBITMQ_URL": brokerURL,
-		"AUTH_ISSUER_URL": testIssuer.URL, "AUTH_AUDIENCE": apiauthtest.Audience}
+		"AUTH_ISSUER_URL": testIssuer.URL, "AUTH_AUDIENCE": apiauthtest.Audience,
+		"AUTH_TOKEN_URL": testIssuer.URL + "token", "RATING_CLIENT_ID": "billing-invoicing", "RATING_CLIENT_SECRET": "s3cret"}
 	return func(k string) string {
 		if v, ok := overrides[k]; ok {
 			return v
@@ -339,6 +341,8 @@ func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("RABBITMQ_URL", brokerURL)
 	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
 	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
+	t.Setenv("AUTH_TOKEN_URL", testIssuer.URL+"token")
+	t.Setenv("RATING_CLIENT_ID", "billing-invoicing")
 	t.Setenv("HTTP_PORT", testProbePort)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
@@ -367,6 +371,8 @@ type fakeRating struct {
 	mu      sync.Mutex
 	charges map[string][]map[string]any
 	down    bool
+	// refused counts the requests answered 401, calls the charge reads served.
+	refused, calls int
 }
 
 func (f *fakeRating) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -376,6 +382,15 @@ func (f *fakeRating) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
+	// Like the real Rating: a valid bearer token with the read-any scope, or nothing.
+	authn, _ := apiauth.New(testIssuer.Config())
+	p, err := authn.Authenticate(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	if err != nil || !p.HasScope("charge:read:any") {
+		f.refused++
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	f.calls++
 	list := f.charges[r.URL.Query().Get("billingAccount.id")]
 	w.Header().Set("X-Total-Count", fmt.Sprint(len(list)))
 	_ = json.NewEncoder(w).Encode(append([]map[string]any{}, list...))
@@ -445,11 +460,18 @@ func startService(t *testing.T, ratingURL string) api {
 // startServiceOn starts the service on the database at dbURL.
 func startServiceOn(t *testing.T, ratingURL, dbURL string) api {
 	t.Helper()
+	return startServiceWith(t, dbURL, map[string]string{"RATING_URL": ratingURL})
+}
+
+// startServiceWith starts the service on the database at dbURL with the environment overrides.
+func startServiceWith(t *testing.T, dbURL string, env map[string]string) api {
+	t.Helper()
 	port := boundPort(t)
+	env["HTTP_PORT"], env["DB_URL"] = testProbePort, dbURL
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, envWith(map[string]string{"HTTP_PORT": testProbePort, "DB_URL": dbURL, "RATING_URL": ratingURL}))
+		done <- run(ctx, envWith(env))
 	}()
 	t.Cleanup(func() {
 		cancel()
