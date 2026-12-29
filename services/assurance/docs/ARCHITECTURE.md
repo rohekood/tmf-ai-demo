@@ -115,25 +115,52 @@ dependency on each, and the resume would then be lost when one is down: the outb
 resuming on `closed` (an extra step before the process moves, with nothing gained).
 
 ## 4. REST (`docs/interfaces/assurance.json`)
-`POST|GET /tmf-api/troubleTicket/v4/troubleTicket`, `GET|PATCH .../troubleTicket/{id}`. Unauthenticated
-like the other first-slice domain services (`gap-025-assurance-api-auth`). Same conventions as
+`POST|GET /tmf-api/troubleTicket/v4/troubleTicket`, `GET|PATCH .../troubleTicket/{id}`. Same conventions as
 Service Ordering: JSON errors `{code, reason, message, status}`, a canonical-UUID path id (any other
 spelling is a 404 without a lookup), bodies capped at 1 MiB, paging `offset`/`limit` (100, at most
-500) with `X-Total-Count`, `X-Correlation-ID` echoed, `X-User-ID` recorded by the audit trigger.
+500) with `X-Total-Count`, `X-Correlation-ID` echoed.
+
+### 4.1 Authentication and authorisation (`gap-025-assurance-api-auth`)
+Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by default:
+* **The service does not start without `AUTH_ISSUER_URL` and `AUTH_AUDIENCE`** (and refuses a
+  plain-http issuer with `APP_ENV=production` or in Kubernetes). The refusal comes before the
+  database is opened. `handler.NewREST` takes the `Authenticator`, so a handler cannot be built without one.
+* **Every path but the three probes needs a valid token**, including an unknown path and a wrong
+  method (all `401` with `WWW-Authenticate: Bearer`, so the API is not mapped by its 404s). One mux
+  serves both: `GET /healthz`, `/readyz` and `/health` are the only open entries.
+* **Operators only.** Tickets are the operators' work queue and a ticket carries no ownership a
+  customer could be matched on, so every scope is an `:any` scope and there is no customer variant:
+
+| Route | Scope |
+| --- | --- |
+| `GET troubleTicket`, `GET troubleTicket/{id}` | `troubleticket:read:any` |
+| `POST troubleTicket` | `troubleticket:create:any` |
+| `PATCH troubleTicket/{id}` | `troubleticket:update:any` (resolving publishes `evt.troubleticket.resolved`) |
+
+  A missing scope is `403` with `error="insufficient_scope"`, answered before the path id, the query
+  or the body is looked at. Which Auth0 role holds the three scopes (the operator role) is
+  `gap-010-jwt-roles-scopes-authorization`; until then an administrator grants them by hand, to
+  named operators and never to a customer-facing credential. A customer token holds none of them.
+* **The audit user is the token's subject** (`sub`, or the client id of a calling service), never
+  `X-User-ID`, which is ignored (and no longer logged).
+* **No internal caller today.** Nothing in the repository (BFF, pocv, order-management,
+  service-ordering, the e2e tests, scripts) calls this API: tickets are opened from broker events,
+  which carry no token. A future caller (a back-office UI, a resume consumer's REST fallback) needs
+  its own client-credentials token with the scopes above.
 
 ## 5. Persistence and events
-* `trouble_tickets` with the audit trigger (`audit.logged_actions`, user from `X-User-ID` or the
-  system user) and `outbox_events` (not audited), migrations embedded in the binary.
+* `trouble_tickets` with the audit trigger (`audit.logged_actions`, user from the token's subject
+  for a REST change, the database login for one made by an event consumer or the SLA monitor) and `outbox_events` (not audited), migrations embedded in the binary.
 * The outbox relay (`adapter/worker`, a copy of the other services') publishes to
   `ex.domain.assurance` (topic, declared in `definitions.json`); published rows are pruned after
   `ASSURANCE_OUTBOX_RETENTION` (default 168h). The relay does not publish mandatory: no queue is
   bound to the ticket events yet, so the broker drops them until a consumer binds its queue (the
   topology test fails when one does without updating it).
-* Event bodies carry ids, status and the operator's text, no customer data. `X-User-ID` and
-  `X-Correlation-ID` are re-attached by the relay, never a credential.
+* Event bodies carry ids, status and the operator's text, no customer data. The user (the token's
+  subject, when a REST change made the event) and `X-Correlation-ID` are re-attached by the relay, never a credential.
 
 ## 6. Configuration and running
-`DB_URL` and `RABBITMQ_URL` (required), `HTTP_PORT` (default 8080; REST under `/tmf-api/`, probes
+`DB_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required; section 4.1), `HTTP_PORT` (default 8080; REST under `/tmf-api/`, probes
 `/healthz`, `/readyz`, `/health` on the same port), `ASSURANCE_OUTBOX_RETENTION`, `ASSURANCE_SLA_RULES` and
 `ASSURANCE_SLA_INTERVAL` (section 8), the `DB_*` pool settings. Compose: service `assurance`, port 8097, database `tmf_assurance_db` (from
 `scripts/db-init.sql`, fresh postgres volume only). Chart and gitops mirror of the topology:
@@ -142,7 +169,7 @@ spelling is a 404 without a lookup), bodies capped at 1 MiB, paging `offset`/`li
 ## 7. Not in this slice
 * **The B2B order level SLA clock** (`docs/ANALYSIS.md` s.2.2 lists SLA Management as "tracks service
   level agreements for B2B orders"): `gap-025-assurance-b2b-order-sla`. See section 8.
-* The resume consumers (section 3), the chart, API auth, and the compose smoke of the whole chain.
+* The resume consumers (section 3), the chart, and the compose smoke of the whole chain.
 
 ## 8. SLA clock (TMF623) and breach event (`gap-025-assurance-sla-clock`)
 * **Due date per ticket.** When a ticket is opened (an event or by hand) its due date

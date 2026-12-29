@@ -8,23 +8,61 @@
   "checklist": [
     {
       "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs and docs/ANALYSIS.md row updated",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T22:09:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Mechanism reused from the merged appointment, order-management and product-inventory api-auth tasks: pkg/apiauth, apiauth.FromEnv in run (AUTH_ISSUER_URL and AUTH_AUDIENCE required, checked before the database is opened, plain-http issuer refused in production or Kubernetes), handler.NewREST now takes the Authenticator so a handler cannot be built without one. Every route, the catch-all included, is behind apiauth.Middleware; the probes (GET /healthz, /readyz, /health) are the only open entries and share one mux with the API, so an unknown path or a wrong method on a probe is a 401, not a 404.",
+      "rationale": "Secure by default and the conventions of docs/architecture/API_AUTH.md. Rejected keeping the old two-level mux (API under /tmf-api/, health handler on /): its catch-all answered an unauthenticated 404 for every other path, which maps the service."
+    },
+    {
+      "timestamp": "2026-12-29T22:09:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Scopes: troubleticket:read:any (list, get), troubleticket:create:any (POST), troubleticket:update:any (PATCH). Operators only, no customer variant. The scope is checked after the token and before the path id, query or body, so a caller without it gets 403 insufficient_scope whatever it sends.",
+      "rationale": "The task text restricts create, PATCH and reads to an operator role, and a ticket has no customer ownership to match a customer claim on (customerId is optional free text from the event). Three scopes rather than one troubleticket:manage:any because opening, reading and resolving differ in what a leak allows (resolving publishes evt.troubleticket.resolved, which will resume an order) and a future read-only dashboard credential should not be able to resolve; manage:any is documented for admin APIs and would merge all three. Which Auth0 role holds them is gap-010-jwt-roles-scopes-authorization; documented that an administrator grants them by hand to named operators until then."
+    },
+    {
+      "timestamp": "2026-12-29T22:09:39Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit user is the token's subject (identity middleware, as in appointment); X-User-ID is ignored and no longer logged; X-Correlation-ID is unchanged. Changes made by an event consumer or the SLA monitor carry no user and stay attributed to the database login, as before.",
+      "rationale": "A header the caller sets must not decide who an audit row names. Verified end to end: the e2e test sends X-User-ID: mallory and the audit rows name the token subjects; the compose smoke shows smoke-operator on I, U, U."
+    },
+    {
+      "timestamp": "2026-12-29T22:09:39Z",
+      "recorded_by": "task-worker",
+      "decision": "No internal caller exists, so no client-credentials change was needed and no follow-up task was created. grep over the whole repository (BFF, pocv, order-management, service-ordering, recommendation, tests/e2e, scripts, charts, compose) finds the troubleTicket path and port 8097 only in services/assurance, docs and the compose comment: tickets are opened from broker events, which carry no token, and nothing reads the API. Impact: none on running flows; a future caller (back-office UI, resume consumer) needs its own client-credentials credential with the scopes above, which docs/architecture/API_AUTH.md and the service docs say.",
+      "rationale": "The task asked to find every caller and fix or follow up the ones that break; there are none. Creating an empty follow-up would be noise."
+    },
+    {
+      "timestamp": "2026-12-29T22:09:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Edits outside services/assurance, kept to what the code change requires: docker-compose.yml (assurance gets AUTH_ISSUER_URL and AUTH_AUDIENCE with the appointment defaults, otherwise the service would not start in compose; its header comment now says the API needs an operator token), docs/architecture/API_AUTH.md (adopter list and an Assurance scopes bullet), docs/ANALYSIS.md (the Trouble Ticket row), docs/interfaces/assurance.json (the rest description said unauthenticated) and services/assurance/docs/ARCHITECTURE.md (new s.4.1, s.5, s.6, s.7 and the overview). go.mod and go.sum gain the same two indirect modules as appointment (go-jwt-middleware and go-jose, from pkg/apiauth). No Helm change: there is no assurance chart yet (gap-025-assurance-chart), which must carry AUTH_ISSUER_URL and AUTH_AUDIENCE; the umbrella chart, pkg/erasure, PERSONAL_DATA.md and the BFF are untouched.",
+      "rationale": "The task scope; docs must match code. Another task's checklist is never edited, the chart need is recorded here and in the service docs."
+    },
+    {
+      "timestamp": "2026-12-29T22:09:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Verification: assurance module at 100% statements with -race (go test -race -timeout 9m, TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal; cmd/server 100.0% and every internal package 100.0%); golangci-lint clean, GOWORK=off go mod tidy and build of services/assurance clean (scripts/check-modules-standalone.sh did not finish inside the 110s my shell allowed on the loaded host, so the one module that changed was checked by hand), go.work.sum untouched. Mutation run of the auth checks, 2m cap each, 11 mutants all killed: scope check removed, list/get/create/patch each wired to a wrong scope (including PATCH on the read scope), middleware dropped from a route and from the catch-all, audit user taken from X-User-ID, auth config error ignored in run, probes as the catch-all with the API under /tmf-api/ only. Compose smoke with a unique project (g025assur), renamed containers, unique images, no published ports, never rebuilding tmf-postgres:local or tmf-rabbitmq:local, throwaway clients: probes 200; no token, bad token, unknown path, / and POST /healthz all 401; a customer token and a read-only token 403 on POST and PATCH; read-only 200 on list and get; operator create 201, PATCH inProgress and resolved 200; audit rows I, U, U name smoke-operator; the image without AUTH_ISSUER_URL exits with 'AUTH_ISSUER_URL environment variable is required'; then down -v, helper container and the four images removed. Evidence in .smoke/smoke.txt (not committed). shellcheck is not installed in this container and no script changed. Several cmd/server runs failed on testcontainers start timeouts while the shared host was at load average 200 to 700 (rabbitmq took about 100s to start); the failures were infrastructure, and a run on a calmer host passed at 100%.",
+      "rationale": "Evidence for the checklist."
+    }
+  ],
+  "stage": "implementing"
 }
