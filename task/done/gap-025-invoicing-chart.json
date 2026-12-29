@@ -76,5 +76,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. The blocking finding is fixed: the diff against origin/main touches only this task's file, the new gap-025-invoicing-chart-followups and raise-gitops-billing-invoicing-chart-items; the broker task diff is empty; the decision text now says the broker egress rule is item 1 of the follow-ups task. Re-verified: helm lint, scripts/check-helm-charts.sh and shellcheck pass; the default umbrella render is identical to origin/main (734 lines each, empty diff); the guards fire with messages naming the missing setting; Chart.lock is unchanged by a fresh helm dependency build; umbrella 0.25.0 is free (main is 0.24.0, no tag). No new findings; non-blocking items remain in gap-025-invoicing-chart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T23:39:04Z",
+    "verdict": "merge",
+    "notes": "Branch contains origin/main. Re-ran helm lint of billing-invoicing and scripts/check-helm-charts.sh (pass). Umbrella default render identical to origin/main's. Enabled without authIssuerUrl, authAudience or ratingUrl each fails with the guard message. Enabled with all values and networkPolicy on renders the Deployment (DB_URL, pool, HTTP_PORT, RATING_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE) and a NetworkPolicy; env names match cmd/server/main.go and pkg/apiauth (RABBITMQ_URL, outbox retention deferred to the broker task by a recorded decision). git diff origin/main...HEAD -- task/ touches only this task, gap-025-invoicing-chart-followups and raise-gitops-billing-invoicing-chart-items. Umbrella 0.25.0 is free (origin/main has 0.24.0). No Go code changed, so coverage not re-run."
   }
 }
