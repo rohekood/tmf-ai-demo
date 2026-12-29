@@ -1,7 +1,7 @@
 {
   "title": "Deploy Customer Engagement: Helm chart, umbrella wiring and gitops items",
   "description": "services/customer-engagement exists (gap-025-customer-engagement) and runs in docker-compose.yml, but there is no releases/charts/customer-engagement and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: queue q.customer.engagement (x-dead-letter-exchange q.customer.engagement.dlx), the fanout exchange q.customer.engagement.dlx, queue q.customer.engagement.dlq, the bindings ex.domain.order -> q.customer.engagement for evt.order.management.created and evt.order.management.completed and q.customer.engagement.dlx -> q.customer.engagement.dlq; plus the database tmf_customer_engagement_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. tmf-gitops work is on hold: record the items, do not edit that repository.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -66,11 +66,27 @@
       "rationale": "The description predates the held, cancelled and reviewed bindings and the bills queue (ARCHITECTURE.md s.8 says so); check-rabbitmq-gitops-sync.sh compares against definitions.json."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-chart",
     "pr_number": 833,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/833",
     "pushed_at": "2026-12-29T22:42:25Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T22:43:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/833",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: RABBITMQ_PASSIVE_DECLARE not mentioned in values or gitops item (tracked in gap-025-customer-engagement-chart-followups)"
+      },
+      {
+        "summary": "Non-blocking: gitops item mentions a DB role that db-init.sql does not define (tracked)"
+      },
+      {
+        "summary": "Non-blocking: binding count wording (tracked)"
+      }
+    ],
+    "notes": "No Go change, so tests/coverage unchanged. helm lint, scripts/check-helm-charts.sh and shellcheck pass. Default umbrella render is byte-identical to main; Chart.lock matches helm dependency build; guard fails without auth values; env names match main.go and pkg/apiauth; no outbox confirmed; probes/port correct; NetworkPolicy bff selector matches bff pod labels; gitops items match definitions.json and db-init.sql. Smoke: helm template enabled and disabled."
   }
 }
