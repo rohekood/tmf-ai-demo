@@ -21,6 +21,14 @@
       "done": false
     },
     {
+      "step": "products.saga_id survives the erase on the row, and every audit row a late write produces carries it again (compose smoke 2026-12-29: a late termination of an erased customer's product wrote an audit row with the original checkout saga_id; a late create stored the new saga_id), contradicting the audit whitelist that drops saga_id and the PERSONAL_DATA.md row that says so. Decide: null products.saga_id in the erase and keep it out of late-write audit rows (or document that saga_id is pseudonymous and keep it); make docs and test match",
+      "done": false
+    },
+    {
+      "step": "shellcheck is not installed in the devcontainer, so the blocking shellcheck check could not be run in this review (no shell script is touched by the PR); install it or run the check in CI",
+      "done": false
+    },
+    {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
     }

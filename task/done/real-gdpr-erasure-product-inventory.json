@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: product-inventory erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P3. product-inventory holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. The product inventory is keyed by customer id. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/product-inventory",
   "skill": "service-architecture-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:42:41Z",
@@ -111,16 +110,10 @@
     "pushed_at": "2026-12-29T11:43:11Z"
   },
   "review": {
-    "reviewed_at": "2026-12-29T14:23:36Z",
+    "reviewed_at": "2026-12-29T14:37:09Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/821",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "BLOCKING: the erase confirmation evt.privacy.customer.erased carries the inbound X-User-ID header, i.e. the customer's own id in a self-service erase. EraseCustomer publishes with the consumer's ctx, and pkg/rabbitmq injectContextHeaders forwards X-User-ID (ContextKeyUserID), user and Authorization from it. Reproduced in a compose smoke: the confirmation message in q.customer.management.erasure.confirmations had headers {X-Correlation-ID: corr-rev-1, X-User-ID: cust-rev-own-9931}. Persistent personal data on a published message (broker, DLQ, consumers' logs), contradicting the contract that the confirmation carries only customerRef. Fix: publish the confirmation with a context stripped of identity (keep only the correlation id; do not forward X-User-ID, user or Authorization), e.g. build a fresh context in EraseCustomer / the handler; add a test with the customer's id in the context that asserts the published headers hold no identity. This is the only publish from the service.",
-        "file": "services/product-inventory/internal/usecase/product.go",
-        "line": 51
-      }
-    ],
-    "notes": "Round 1 fixes verified: late create and late terminate audit as system.product-inventory (smoke: only the pre-erase insert row keeps the customer id, owner-decided, separate kit task), the erase audits as system, refusal text has no ids, mutation removing actAsSystem on the late create path fails TestCreateProducts_LateWriteIsAuditedAsTheSystem and TestCreateAndTerminate_SwitchToTheSystemUserFailures. gofmt, vet, build, golangci-lint, helm lint pass; shellcheck not installed here; coverage -race 100% in all product-inventory packages; merge-tree against origin/main clean. Only the confirmation header leak blocks. Smoke cleaned up (down -v, images removed, go.work.sum reverted)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review. Blocker fixed: in a compose smoke with a customer who owned 2 products (erase published with X-User-ID, user and Authorization set to the customer), the confirmation on q.customer.management.erasure.confirmations had headers exactly {X-Correlation-ID}, outcome erased, counts products 2 and audit rows 4, and only the pseudonymous customerRef. Late create and late terminate were audited as system.product-inventory, late product stored under a tombstone owner, nothing in either DLQ, no errors in the service log; the only remaining occurrences of the customer id are user_name of the two pre-erase insert audit rows (owner decision 2026-12-29: separate kit task). Mutation: publishing with the inbound ctx fails TestEraseCustomer_ConfirmsWithoutTheInboundIdentity and TestRun_ErasesTheCustomerEndToEnd. gofmt, vet, build, golangci-lint, helm lint pass; shellcheck not installed (no scripts touched); product-inventory coverage -race 100% in every package; merge-tree against origin/main clean. Non-blocking, tracked in real-gdpr-erasure-product-inventory-followups: saga_id kept on the row and in late-write audit rows against the whitelist; shellcheck missing; kit should strip identity itself. Smoke cleaned up (down -v, images removed, go.work.sum reverted)."
   }
 }
