@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/quote/internal/adapter/repository"
 	"tmf/services/quote/internal/core/domain"
@@ -42,6 +43,23 @@ func (w *OutboxWorker) Start(ctx context.Context) {
 			w.processEvents(ctx)
 		}
 	}
+}
+
+// publish sends one event to the service's own exchange, except the confirmation of an erase, which
+// goes to privacy.events (docs/interfaces/customer-erasure.json) where Customer Management's completion
+// ledger listens. The relay's own context holds no user, so no event leaves the service with the
+// identity of the person it was written for; the confirmation is moreover published with a context that
+// holds no values at all (cancellation only), because the broker layer copies X-User-ID, user and
+// Authorization from the context into the headers and the confirmation of a customer's erasure must
+// carry none of them, whatever context the relay is ever given.
+func (w *OutboxWorker) publish(ctx context.Context, evt repository.OutboxTable) error {
+	if evt.Topic != erasure.ConfirmationRoutingKey {
+		return w.publisher.Publish(ctx, w.exchangeName, evt.Topic, json.RawMessage(evt.Payload))
+	}
+	bare, cancel := context.WithCancel(context.Background())
+	stop := context.AfterFunc(ctx, cancel)
+	defer func() { stop(); cancel() }()
+	return w.publisher.Publish(bare, erasure.ConfirmationExchange, evt.Topic, json.RawMessage(evt.Payload))
 }
 
 const (
@@ -79,7 +97,7 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 			if ctx.Err() != nil {
 				return nil
 			}
-			if err := w.publisher.Publish(ctx, w.exchangeName, evt.Topic, json.RawMessage(evt.Payload)); err != nil {
+			if err := w.publish(ctx, evt); err != nil {
 				slog.Error("Failed to publish event", "id", evt.ID, "error", err)
 				continue
 			}

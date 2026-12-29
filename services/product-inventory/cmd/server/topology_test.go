@@ -28,11 +28,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, testEnv) }()
 
-	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.product.inventory")
+	topologytest.AssertConsumes(t, &rec, "q.product.inventory", "q.product-inventory.customer.erasure")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -62,6 +62,8 @@ func TestDefinitionsBindTheProductFlow(t *testing.T) {
 		"ex.domain.order -> q.product.inventory : evt.order.management.completed",
 		"ex.domain.order -> q.product.inventory : evt.order.management.termination.requested",
 		"q.product.inventory.dlx -> q.product.inventory.dlq : ",
+		"customer.events -> q.product-inventory.customer.erasure : evt.customer.deleted",
+		"q.product-inventory.customer.erasure.dlx -> q.product-inventory.customer.erasure.dlq : ",
 	} {
 		assert.True(t, got[want], "definitions.json lacks the binding %s", want)
 	}
@@ -74,4 +76,8 @@ func TestDefinitionsBindTheProductFlow(t *testing.T) {
 	require.Contains(t, queues, "q.product.inventory")
 	assert.Equal(t, "q.product.inventory.dlx", queues["q.product.inventory"]["x-dead-letter-exchange"])
 	assert.Contains(t, queues, "q.product.inventory.dlq")
+	require.Contains(t, queues, "q.product-inventory.customer.erasure")
+	assert.Equal(t, "q.product-inventory.customer.erasure.dlx", queues["q.product-inventory.customer.erasure"]["x-dead-letter-exchange"],
+		"a failed erase is dead-lettered, not lost (PERSONAL_DATA.md 4.12)")
+	assert.Contains(t, queues, "q.product-inventory.customer.erasure.dlq")
 }

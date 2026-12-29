@@ -1,0 +1,38 @@
+{
+  "title": "Follow-ups of GDPR erasure in product-inventory: gitops topology mirror and the chart's ERASURE_REF_KEY",
+  "description": "real-gdpr-erasure-product-inventory added the queue q.product-inventory.customer.erasure (with q.product-inventory.customer.erasure.dlx and .dlq), its binding customer.events -> q.product-inventory.customer.erasure with evt.customer.deleted, and the env ERASURE_REF_KEY to Product Inventory. tmf-gitops is a separate repository on hold and there is no Product Inventory chart yet, so these are not mirrored. Not covered by the erasure task, by owner decision. This task tracks them; it edits no other task's checklist.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository), releases/charts",
+  "depends_on": [
+    "real-gdpr-erasure-product-inventory"
+  ],
+  "checklist": [
+    {
+      "step": "When tmf-gitops work resumes: raise a task on its board (a PR there, through its own pipeline) mirroring the RabbitMQ topology of scripts/rabbitmq/definitions.json: queue q.product-inventory.customer.erasure with x-dead-letter-exchange q.product-inventory.customer.erasure.dlx, the fanout exchange q.product-inventory.customer.erasure.dlx, the queue q.product-inventory.customer.erasure.dlq, the binding customer.events -> q.product-inventory.customer.erasure (evt.customer.deleted) and q.product-inventory.customer.erasure.dlx -> .dlq; scripts/check-rabbitmq-gitops-sync.sh passes against it",
+      "done": false
+    },
+    {
+      "step": "In the Product Inventory chart (gap-025-product-inventory-chart, whichever lands second carries this): ERASURE_REF_KEY from an existing Secret (the same value as every consumer, docs/PRODUCTION_SECRETS.md), APP_ENV set to a non-development value so the service fails closed without the key; an alert on q.product-inventory.customer.erasure.dlq depth",
+      "done": false
+    },
+    {
+      "step": "In pkg/erasure (shared kit): ConfirmationPublisher.Publish should strip identity itself (publish with a context holding only the correlation id, no X-User-ID, user or Authorization), so every service's evt.privacy.customer.erased carries no customer id by default; then drop product-inventory's confirmationContext and add the same header-level test to the kit",
+      "done": false
+    },
+    {
+      "step": "products.saga_id survives the erase on the row, and every audit row a late write produces carries it again (compose smoke 2026-12-29: a late termination of an erased customer's product wrote an audit row with the original checkout saga_id; a late create stored the new saga_id), contradicting the audit whitelist that drops saga_id and the PERSONAL_DATA.md row that says so. Decide: null products.saga_id in the erase and keep it out of late-write audit rows (or document that saga_id is pseudonymous and keep it); make docs and test match",
+      "done": false
+    },
+    {
+      "step": "shellcheck is not installed in the devcontainer, so the blocking shellcheck check could not be run in this review (no shell script is touched by the PR); install it or run the check in CI",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

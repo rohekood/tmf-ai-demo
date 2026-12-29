@@ -52,9 +52,10 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 2
 
-# DB_URL and RABBITMQ_URL come from the secret (QUOTE_DB_URL and RABBITMQ_URL of tmf-secrets). The
-# service consumes evt.cart.session.priced / .updated (q.quote.cart.priced, q.quote.cart.updated on
-# ex.domain.commerce) and publishes evt.quote.accepted to ex.domain.sales through the outbox.
+# DB_URL, RABBITMQ_URL and ERASURE_REF_KEY come from the secret (QUOTE_DB_URL, RABBITMQ_URL and
+# ERASURE_REF_KEY of tmf-secrets). The service consumes evt.cart.session.priced / .updated
+# (q.quote.cart.priced, q.quote.cart.updated on ex.domain.commerce), evt.customer.deleted
+# (q.quote.customer.erasure on customer.events: erases the customer's quotes) and publishes evt.quote.accepted to ex.domain.sales through the outbox.
 # The cart publishes evt.cart.session.priced only with CART_PRICING_SOURCE=pricing.
 env:
   secretName: tmf-secrets
@@ -64,6 +65,15 @@ env:
   postgres:
     secretName: ""
     secretKey: QUOTE_DB_URL
+  # ERASURE_REF_KEY (GDPR erasure: the service consumes evt.customer.deleted on
+  # q.quote.customer.erasure). Hex, at least 32 bytes, the same value in every service; see
+  # docs/PRODUCTION_SECRETS.md. The pod does not start without it.
+  erasureRefKey:
+    secretName: ""
+    secretKey: ERASURE_REF_KEY
+  # APP_ENV, empty = not set in the pod (the key above is then required). Only dev, development, test
+  # or local let the service fall back to the public development key.
+  appEnv: ""
   # Extra container env (list of EnvVar); each is a Go duration.
   extra:
     # QUOTE_VALIDITY: how long a new quote stays valid from creation (service default 720h).
