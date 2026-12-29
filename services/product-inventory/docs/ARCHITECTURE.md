@@ -68,6 +68,35 @@ s.1.7). The same queue and consumer carry the event (the one binding is added ne
 * **Order matters on one queue.** `main.go` subscribes the completed event first and the termination second, on the one consumer, so a
   termination never races ahead of the creation it follows.
 
+### 1.2 Erasure (`evt.customer.deleted`, `real-gdpr-erasure-product-inventory`)
+Contract: `docs/architecture/PERSONAL_DATA.md` section 4 (event shapes `docs/interfaces/customer-erasure.json`). The service holds the
+customer id in `products.customer_id` (and in audit copies of it), so it consumes the event from its **own durable queue**
+`q.product-inventory.customer.erasure` (`customer.events`, key `evt.customer.deleted`; dead-letter exchange
+`q.product-inventory.customer.erasure.dlx` and DLQ `.dlq`, all in `scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`).
+`main.go` builds a second consumer on the same supervised connection; the handler is `HandleCustomerDeleted`, the kit's `erasure.Handler`:
+a body that is not `{"id": <string of 1 to 255 characters>}` is dead-lettered without retries, any failure of the erase or of the
+confirmation is retried, and the message is acknowledged only after the commit.
+* **One local transaction** (`postgresRepo.EraseCustomer`): `UPDATE products SET customer_id = <tombstone>` for the customer (one fresh
+  `erased-<uuid v4>` per call, never a hash), then `audit.redact_subject` (after the data change, because the audit trigger copies the old
+  row on UPDATE), then the insert into the tombstone ledger `erased_customers` keyed by `customer_ref = hex(HMAC-SHA-256(id, ERASURE_REF_KEY))`.
+  The product rows are **kept, anonymised** (class D2 of an order that is itself retained 7 years; the inventory copy follows
+  `real-data-retention-policy`); nothing else of the row is personal. A second delivery finds nothing to change and still confirms; an unknown customer is
+  `nothing_found` and also enters the ledger, so a late event cannot bring it back.
+* **Audit** (migration `000007`, rendered by `erasure.AuditRedactMigration`, pinned byte for byte by `erase_test.go`): rows of `products` naming the customer are redacted in place and
+  keep only `id, order_id, order_item_id, offering_id, quantity, status` and the timestamps; `saga_id` and the customer id are dropped (the id becomes the tombstone), `query` is nulled,
+  who and when stay. The function is granted to `CURRENT_USER`, the role that runs the migrations and connects as the service.
+* **No outbox** (the service publishes no domain events), so there is nothing to scrub (section 4.9) and the confirmation `evt.privacy.customer.erased` (`customerRef`, never the id;
+  `outcome` `erased` or `nothing_found`; `counts` `products` and `audit.logged_actions`) is published **directly through `erasure.ConfirmationPublisher` after the commit and again on every redelivery**
+  (mandatory: with no queue bound the publish fails and the event is retried). A failed publish is returned, so the message is retried and the erase (idempotent) runs again.
+* **Late writes** (4.5): `CreateProducts` and `TerminateProducts` take a per-customer advisory lock (`pg_advisory_xact_lock` on the ref), the same one the erase takes before writing the ledger, then
+  check the ledger. A completed order of an erased customer stores its products under a fresh tombstone owner (the order is a retained record; the id does not return). A termination of
+  an erased customer's product is still applied: the owner check accepts a tombstone owner when the customer is in the ledger (a product of another live customer is still refused).
+  Both late paths, and the erase itself, switch `app.current_user` to `system.product-inventory` before their first write, so the audit rows never carry the event's user (a self-service
+  deletion carries the customer's own id). The refusal error text does not name the customer.
+* **Configuration**: `ERASURE_REF_KEY` (`docs/PRODUCTION_SECRETS.md`; the same value as every consumer and customer-management). The service does not start without it unless `APP_ENV` is `dev`, `development`, `test` or `local`
+  (`erasure.LoadConsumerKeys`; compose defaults `APP_ENV=local`). The confirmation uses its own broker connection (`tmf-product-inventory-publisher`).
+* Not covered: the gitops mirror of the topology (`tmf-gitops`, on hold) and the Helm chart (`gap-025-product-inventory-chart`).
+
 ## 2. REST API (read only)
 `GET /tmf-api/productInventory/v4/product` (`offset`, `limit` <= 500, newest first,
 `X-Total-Count` = every match for the filter, `X-Result-Count` = this page's size, `relatedParty.id=<customerId>` for one customer's products) and
@@ -109,7 +138,7 @@ service credential is a generic `502` on the BFF routes. The blast radius of the
 credentials and the network policy to restrict them are in `API_AUTH.md` (Operational notes).
 
 ## 3. Operation
-* `DB_URL` (required), `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required, s.2), `APP_ENV`, `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST
+* `DB_URL` (required), `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required, s.2), `APP_ENV`, `ERASURE_REF_KEY` (s.1.2), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST
   API and the probes `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of
   `pkg/dbpool`.
 * Compose database `tmf_product_inventory_db` (`scripts/db-init.sql`, fresh volume only), host port
