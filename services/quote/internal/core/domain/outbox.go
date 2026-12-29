@@ -11,6 +11,9 @@ import (
 const (
 	OutboxStatusPending   = "PENDING"
 	OutboxStatusPublished = "PUBLISHED"
+	// OutboxStatusDead marks a row that must never be relayed: the erase of a customer moved the
+	// still-pending rows that named them here (it equals erasure.TerminalOutboxStatus; a test guards that).
+	OutboxStatusDead = "DEAD"
 )
 
 // TopicQuoteAccepted is the routing key of the event published when a quote is accepted

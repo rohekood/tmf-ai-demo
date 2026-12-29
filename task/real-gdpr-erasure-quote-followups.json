@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-quote",
+  "description": "Things the quote erasure leaves for other repositories or tasks (parent task real-gdpr-erasure-quote). None blocks its merge.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/quote, releases, tmf-gitops",
+  "depends_on": [
+    "real-gdpr-erasure-quote"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops (on hold, do when it resumes): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.quote.customer.erasure with x-dead-letter-exchange q.quote.customer.erasure.dlx, that fanout exchange, the queue q.quote.customer.erasure.dlq and its binding, and the binding customer.events -> q.quote.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes. Also add ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) to the tmf-secrets of every environment that enables quote (chart quote 0.3.0 refuses to start the pod without it) and set env.appEnv to the real environment name",
+      "done": false
+    },
+    {
+      "step": "Delete the anonymised accepted quotes (customer_id erased-*) and their audit rows when the 7-year period ends: the retention job belongs to real-data-retention-policy; add quote's quotes table (clock: accepted_at) to its table list, and prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4",
+      "done": false
+    },
+    {
+      "step": "DECIDED 2026-12-29 (owner): pseudonymise audit.user_name where it equals the erased customer, for pre-erase writes by the customer too. Done as a separate kit/contract task: update PERSONAL_DATA.md 4.8 and the kit's audit.redact_subject template for all services, then regenerate quote's migration 000007 (TestErasureMigrations_AreTheKitsTemplatesRendered will fail until it is)",
+      "done": false
+    },
+    {
+      "step": "The confirmation evt.privacy.customer.erased leaves quote with no X-Correlation-ID: quote's outbox has no header column and the relay publishes the confirmation with a context that holds no values. If operators want the erase's correlation id on it, add a nullable headers column holding only the correlation id (never the user) and publish it from there",
+      "done": false
+    },
+    {
+      "step": "An erased customer's pending evt.quote.accepted goes DEAD, so POCV never starts the order of a quote accepted just before the erase (PERSONAL_DATA.md 4.5.3 lets a saga finish first, but a quote has no saga yet). Add a runbook or operator query for accepted quotes of erased customers whose order was never started, or decide that the erase cancels the hand-over",
+      "done": false
+    }
+  ]
+}

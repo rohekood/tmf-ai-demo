@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/erasure"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/quote/internal/adapter/repository"
 	"tmf/services/quote/internal/adapter/worker"
 
@@ -271,4 +273,60 @@ func TestOutboxWorker_ShutdownStopsBatchAndKeepsPublished(t *testing.T) {
 	pub.AssertNumberOfCalls(t, "Publish", 1)
 	assert.Equal(t, "PUBLISHED", statusOf(t, db, events[0].ID))
 	assert.Equal(t, "PENDING", statusOf(t, db, events[1].ID))
+}
+
+// The confirmation of an erase goes to privacy.events, and is published with a context that holds no
+// identity whatever the relay's own context carries (the broker layer copies X-User-ID, user and
+// Authorization from the context into the headers); a stop of the relay still cancels it.
+func TestOutboxWorker_TheErasureConfirmationGoesToPrivacyEventsWithoutAnyIdentity(t *testing.T) {
+	db := setupDB(t)
+	events := seedOutbox(t, db, 2)
+	require.NoError(t, db.Exec(`UPDATE outbox_events SET topic = ? WHERE id = ?`, erasure.ConfirmationRoutingKey, events[0].ID).Error)
+	customer := "auth0|cust-" + uuid.NewString()
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, customer)
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUser, customer)
+	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderUserID), customer)
+	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderUser), customer)
+	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), "Bearer "+customer)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	identity := []any{rabbitmq.ContextKeyUserID, rabbitmq.ContextKeyUser, rabbitmq.Key(rabbitmq.HeaderUserID),
+		rabbitmq.Key(rabbitmq.HeaderUser), rabbitmq.Key(rabbitmq.HeaderAuthorization)}
+	pub := new(MockPublisher)
+	var bareCtx context.Context
+	pub.On("Publish", mock.Anything, "privacy.events", erasure.ConfirmationRoutingKey, mock.Anything).
+		Run(func(args mock.Arguments) { bareCtx = args.Get(0).(context.Context) }).Return(nil).Once()
+	pub.On("Publish", mock.Anything, "ex", events[1].Topic, mock.Anything).Return(nil).Once()
+
+	worker.NewOutboxWorker(db, pub, "ex").ProcessEvents(ctx)
+
+	pub.AssertExpectations(t)
+	require.NotNil(t, bareCtx)
+	for _, k := range identity {
+		assert.Nil(t, bareCtx.Value(k), "the confirmation is published without %v", k)
+	}
+	assert.Equal(t, "PUBLISHED", statusOf(t, db, events[0].ID))
+	assert.Equal(t, "PUBLISHED", statusOf(t, db, events[1].ID))
+}
+
+func TestOutboxWorker_AStopOfTheRelayCancelsTheConfirmationPublish(t *testing.T) {
+	db := setupDB(t)
+	events := seedOutbox(t, db, 1)
+	require.NoError(t, db.Exec(`UPDATE outbox_events SET topic = ? WHERE id = ?`, erasure.ConfirmationRoutingKey, events[0].ID).Error)
+	ctx, cancel := context.WithCancel(context.Background())
+	pub := new(MockPublisher)
+	var seen error
+	pub.On("Publish", mock.Anything, "privacy.events", erasure.ConfirmationRoutingKey, mock.Anything).
+		Run(func(args mock.Arguments) {
+			cancel()
+			select {
+			case <-args.Get(0).(context.Context).Done():
+			case <-time.After(5 * time.Second):
+				seen = errors.New("the publish context was not cancelled")
+			}
+		}).Return(nil)
+
+	worker.NewOutboxWorker(db, pub, "ex").ProcessEvents(ctx)
+
+	assert.NoError(t, seen)
 }

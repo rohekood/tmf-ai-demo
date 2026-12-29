@@ -41,6 +41,16 @@ type Repository interface {
 	PruneOutbox(ctx context.Context, before time.Time) (int64, error)
 }
 
+// CustomerEraser erases one customer from the service's data (docs/architecture/PERSONAL_DATA.md
+// s.4): it deletes the customer's unaccepted quotes and priced carts, anonymises the accepted quotes
+// (legal records, kept for their period), redacts the audit copies, scrubs the outbox rows that name
+// the customer, writes the tombstone and queues the confirmation, all in one transaction. It is
+// idempotent: a customer already erased, or unknown, is a success. An error is a storage failure and
+// is retried.
+type CustomerEraser interface {
+	EraseCustomer(ctx context.Context, customerID string) error
+}
+
 // QuoteUseCase is the primary port.
 type QuoteUseCase interface {
 	// CartPriced records the cart as Pricing priced it (evt.cart.session.priced).

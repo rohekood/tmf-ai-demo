@@ -12,6 +12,7 @@ import (
 
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
@@ -44,6 +45,16 @@ const (
 	cartUpdatedQueue = "q.quote.cart.updated"
 	// quoteExchange is where evt.quote.accepted is published (the sales domain).
 	quoteExchange = "ex.domain.sales"
+)
+
+// The queue that carries Customer Management's evt.customer.deleted: Quote's own durable queue (a
+// queue per service, so one service's failure never blocks another's erasure), with its dead-letter
+// exchange and DLQ, provisioned in scripts/rabbitmq/definitions.json
+// (docs/architecture/PERSONAL_DATA.md s.4.3).
+const (
+	customerExchange   = "customer.events"
+	erasureQueue       = "q.quote.customer.erasure"
+	evtCustomerDeleted = "evt.customer.deleted"
 )
 
 const (
@@ -132,6 +143,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	// The erasure keys: without ERASURE_REF_KEY the service does not start, unless APP_ENV is one of
+	// dev, development, test or local (then the public development key is used and a warning logged).
+	erasureKeys, err := erasure.LoadConsumerKeys(getEnv)
+	if err != nil {
+		return err
+	}
+
 	// 2. Database connection
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
@@ -161,7 +179,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = pub.Close() }()
 
 	// 5. Layers and workers
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(erasureKeys))
+	eraser := repository.NewEraser(db, erasureKeys, outboxRetention)
 	uc := usecase.NewQuoteUseCase(repo, validity)
 	events := handler.NewEventHandler(uc)
 	outboxWorker := worker.NewOutboxWorker(db, pub, quoteExchange)
@@ -179,13 +198,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			}
 		}
 		for _, l := range []struct {
-			queue, key string
-			fn         rabbitmq.ConsumerHandler
+			exchange, queue, key string
+			fn                   rabbitmq.ConsumerHandler
 		}{
-			{cartQueue, rabbitmq.EvtCartSessionPriced, events.HandleCartPriced},
-			{cartUpdatedQueue, rabbitmq.EvtCartSessionUpdated, events.HandleCartUpdated},
+			{cartExchange, cartQueue, rabbitmq.EvtCartSessionPriced, events.HandleCartPriced},
+			{cartExchange, cartUpdatedQueue, rabbitmq.EvtCartSessionUpdated, events.HandleCartUpdated},
+			// evt.customer.deleted: erase the customer's quotes, priced carts, audit rows and outbox rows
+			// in one transaction. A malformed body is dead-lettered without retries, a database failure
+			// is retried.
+			{customerExchange, erasureQueue, evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)},
 		} {
-			c, err := newConsumerFunc(conn, cartExchange, l.queue, rabbitmq.WithMessageTimeout(30*time.Second))
+			c, err := newConsumerFunc(conn, l.exchange, l.queue, rabbitmq.WithMessageTimeout(30*time.Second))
 			if err != nil {
 				stop()
 				return nil, fmt.Errorf("failed to create consumer %s: %w", l.queue, err)

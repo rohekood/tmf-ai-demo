@@ -4,10 +4,12 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"tmf/pkg/audituser"
+	"tmf/pkg/erasure"
 	"tmf/services/quote/internal/core/domain"
 	"tmf/services/quote/internal/core/ports"
 
@@ -18,10 +20,29 @@ import (
 // systemUser is the audit identity of a write that carries no user.
 var systemUser = audituser.SystemUser("quote")
 
-type postgresRepo struct{ db *gorm.DB }
+type postgresRepo struct {
+	db *gorm.DB
+	// keys derive the customer_ref the tombstone ledger is keyed by; nil: no ledger check (the
+	// service always sets it, see WithErasureKeys).
+	keys *erasure.Keys
+}
+
+// Option configures the repository.
+type Option func(*postgresRepo)
+
+// WithErasureKeys makes every write that could recreate a customer's data check the tombstone ledger
+// first (docs/architecture/PERSONAL_DATA.md s.4.5): a priced cart of an erased customer is dropped
+// and a quote for one is refused.
+func WithErasureKeys(keys *erasure.Keys) Option { return func(r *postgresRepo) { r.keys = keys } }
 
 // NewRepository returns the PostgreSQL repository.
-func NewRepository(db *gorm.DB) ports.Repository { return &postgresRepo{db: db} }
+func NewRepository(db *gorm.DB, opts ...Option) ports.Repository {
+	r := &postgresRepo{db: db}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
+}
 
 // encodeItems cannot fail: domain.Item holds only strings and numbers (a NaN price is the one
 // failure and is rejected by the caller's JSON decoding, which cannot produce it).
@@ -68,15 +89,24 @@ func (r *postgresRepo) UpsertPricedCart(ctx context.Context, c domain.PricedCart
 		NetAmount: c.Totals.Net, TaxAmount: c.Totals.Tax, GrossAmount: c.Totals.Gross,
 		TaxRate: c.Totals.TaxRate, Currency: c.Totals.Currency, OneTime: encodeOneTime(c.Totals.OneTime),
 	}
-	// A row is replaced only by the same or a newer version: a redelivered older event is a no-op.
-	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "cart_id"}},
-		Where:   clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "priced_carts.version <= excluded.version"}}},
-		DoUpdates: clause.AssignmentColumns([]string{
-			"customer_id", "version", "items", "net_amount", "tax_amount", "gross_amount",
-			"tax_rate", "currency", "one_time", "updated_at",
-		}),
-	}).Create(&row).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// A priced cart of an erased customer is dropped, not stored: the erase deleted the
+		// customer's carts and this one would bring the customer's id back (a late or redelivered
+		// event). The check holds the customer's lock, so it cannot race the erase.
+		erased, err := r.erased(tx, c.CustomerID)
+		if err != nil || erased {
+			return err
+		}
+		// A row is replaced only by the same or a newer version: a redelivered older event is a no-op.
+		return tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "cart_id"}},
+			Where:   clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "priced_carts.version <= excluded.version"}}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"customer_id", "version", "items", "net_amount", "tax_amount", "gross_amount",
+				"tax_rate", "currency", "one_time", "updated_at",
+			}),
+		}).Create(&row).Error
+	})
 	if err != nil {
 		return fmt.Errorf("db upsert priced cart failed: %w", err)
 	}
@@ -142,6 +172,17 @@ func (r *postgresRepo) inAuditedTx(ctx context.Context, fn func(tx *gorm.DB) err
 	})
 }
 
+// quietForQuote runs the rest of the transaction as the system when the quote belongs to an erased
+// customer (see quiet). The customer link is read under the row lock, as the erase locks the rows it
+// anonymises, so a change that races an erase waits for it and then sees the tombstone.
+func (r *postgresRepo) quietForQuote(tx *gorm.DB, id string) error {
+	var customer string
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Model(&QuoteTable{}).Select("customer_id").Where("id = ?", id).Limit(1).Scan(&customer).Error; err != nil {
+		return err
+	}
+	return quiet(tx, customer)
+}
+
 func (r *postgresRepo) CreateQuote(ctx context.Context, q domain.Quote) error {
 	row := QuoteTable{
 		ID: q.ID, CartID: q.CartID, CartVersion: q.CartVersion, CustomerID: q.CustomerID, State: q.State,
@@ -149,7 +190,22 @@ func (r *postgresRepo) CreateQuote(ctx context.Context, q domain.Quote) error {
 		TaxRate: q.Totals.TaxRate, Currency: q.Totals.Currency, OneTime: encodeOneTime(q.Totals.OneTime), ValidUntil: q.ValidUntil,
 		AcceptedAt: q.AcceptedAt, CreatedAt: q.CreatedAt, UpdatedAt: q.CreatedAt,
 	}
-	err := r.inAuditedTx(ctx, func(tx *gorm.DB) error { return tx.Create(&row).Error })
+	err := r.inAuditedTx(ctx, func(tx *gorm.DB) error {
+		// A quote is not a legal record until it is accepted, so none is created for an erased
+		// customer (the priced cart it comes from was deleted by the erase). Nothing is written
+		// before the refusal, and the refusal names no customer.
+		erased, err := r.erased(tx, q.CustomerID)
+		if err != nil {
+			return err
+		}
+		if erased {
+			return fmt.Errorf("%w: the customer was erased", domain.ErrCartNotPriced)
+		}
+		return tx.Create(&row).Error
+	})
+	if errors.Is(err, domain.ErrCartNotPriced) {
+		return err
+	}
 	if err != nil {
 		return fmt.Errorf("db create quote failed: %w", err)
 	}
@@ -189,6 +245,9 @@ func (r *postgresRepo) ListQuotes(ctx context.Context, customerID string, offset
 
 func (r *postgresRepo) MarkAccepted(ctx context.Context, id string, at time.Time, accepted func(domain.Quote) domain.OutboxEvent) error {
 	err := r.inAuditedTx(ctx, func(tx *gorm.DB) error {
+		if err := r.quietForQuote(tx, id); err != nil {
+			return err
+		}
 		res := tx.Model(&QuoteTable{}).Where("id = ? AND state = ?", id, domain.StateApproved).
 			Updates(map[string]any{"state": domain.StateAccepted, "accepted_at": at, "updated_at": at})
 		if res.Error != nil {
@@ -220,6 +279,9 @@ func (r *postgresRepo) MarkAccepted(ctx context.Context, id string, at time.Time
 
 func (r *postgresRepo) MarkClosed(ctx context.Context, id, state string, at time.Time) error {
 	err := r.inAuditedTx(ctx, func(tx *gorm.DB) error {
+		if err := r.quietForQuote(tx, id); err != nil {
+			return err
+		}
 		return tx.Model(&QuoteTable{}).Where("id = ? AND state = ?", id, domain.StateApproved).
 			Updates(map[string]any{"state": state, "updated_at": at}).Error
 	})
