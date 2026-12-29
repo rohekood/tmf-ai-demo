@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -64,11 +64,17 @@
       "rationale": "Evidence for the checklist."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-assurance-api-auth",
     "pr_number": 829,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/829",
     "pushed_at": "2026-12-29T22:10:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T22:16:23Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/829",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Assurance module 100.0% with -race (TESTCONTAINERS_HOST_OVERRIDE, -timeout 9m); gofmt, go vet, golangci-lint, build and GOWORK=off go mod tidy clean for services/assurance; ui/helm/shell untouched. 8 own mutants killed (PATCH and POST wired to the read scope, inverted scope check, middleware dropped from a route, no subject, audit user from X-User-ID, probes as catch-all, auth error ignored in run). Repo-wide grep finds no caller of the troubleTicket API (no assurance chart, BFF, pocv, other services, e2e, scripts or UI touch it). Compose smoke (project g025assurrev, throwaway client, tmf-postgres:local and tmf-rabbitmq:local not rebuilt): probes 200; no token, bad token, unknown path, /, POST /healthz all 401; customer and read-only tokens 403 on POST and PATCH, read-only 200 on GET; operator create 201, PATCH 200 twice; audit rows I,U,U name smoke-operator although X-User-ID: mallory was sent, and mallory is not in the logs; image without AUTH_ISSUER_URL exits with the required-variable error. down -v done, images removed, go.work.sum untouched. Docs (API_AUTH.md, ANALYSIS.md, interfaces/assurance.json, service ARCHITECTURE.md) match the code. No non-blocking findings, so no follow-up task."
   }
 }
