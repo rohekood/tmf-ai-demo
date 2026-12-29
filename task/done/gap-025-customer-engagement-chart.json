@@ -88,5 +88,10 @@
       }
     ],
     "notes": "No Go change, so tests/coverage unchanged. helm lint, scripts/check-helm-charts.sh and shellcheck pass. Default umbrella render is byte-identical to main; Chart.lock matches helm dependency build; guard fails without auth values; env names match main.go and pkg/apiauth; no outbox confirmed; probes/port correct; NetworkPolicy bff selector matches bff pod labels; gitops items match definitions.json and db-init.sql. Smoke: helm template enabled and disabled."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T22:44:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint and scripts/check-helm-charts.sh (pass). Umbrella helm template: default render identical to origin/main; enabled without auth fails with the guard message; enabled with auth values, networkPolicy on and bffPods true renders the policy selecting bff pods. Env names (DB_URL, RABBITMQ_URL, HTTP_PORT, LOYALTY_*, AUTH_*, CUSTOMER_ID_CLAIM_KEY) match main.go and pkg/apiauth. Follow-up task files exist and validate (board validator clean). Umbrella 0.22.0 free (main is 0.21.0). Diff skimmed; no Go change."
   }
 }
