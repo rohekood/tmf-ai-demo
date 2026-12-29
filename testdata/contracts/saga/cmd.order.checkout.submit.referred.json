@@ -1,0 +1,7 @@
+{
+  "cartId": "11111111-1111-4111-8111-111111111111",
+  "customerId": "cust1",
+  "sagaId": "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11",
+  "paymentMethodToken": "tok_mock_visa_4242",
+  "creditReferral": {"reasons": ["ARREARS"]}
+}

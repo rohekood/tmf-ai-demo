@@ -31,6 +31,7 @@ This document establishes the mandatory architectural standards for all services
 - **Mandatory Coverage**: All functionality must be covered by both **Unit Tests** (for domain logic and isolated components) and **Integration Tests** (for use cases, event flows, and database interactions).
 - **Zero Regressions**: No code shall be merged without passing tests that cover the new or modified functionality.
 - **Tools**: Use the standard Go `testing` package.
+- **Cross-service contracts**: a message one service publishes and another consumes is pinned by a shared JSON fixture that both sides' tests read (`pkg/contract`, `testdata/contracts`), not by each side's own mock. See [`docs/architecture/CONTRACT_TESTS.md`](architecture/CONTRACT_TESTS.md).
 
 ## 2. Structural Standards (Clean Architecture)
 
