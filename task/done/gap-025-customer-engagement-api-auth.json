@@ -1,7 +1,7 @@
 {
   "title": "Authenticate the Communication and Loyalty APIs of Customer Engagement",
   "description": "The TMF681 communicationMessage and TMF658 loyaltyAccount read endpoints of services/customer-engagement are unauthenticated and take the customer id from the query string (receiver.id, relatedParty.id), like the other first-slice services. Add authentication and authorisation so a customer reads only their own messages and balance and an operator role may read any, following gap-025-appointment-api-auth, gap-025-agreement-read-api-auth and gap-025-account-payment-api-auth.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -58,11 +58,17 @@
       "rationale": "Guarantees the catch-all and unknown paths are behind the token check; rejected keeping the sub-mux since '/' would route unknown paths to the open probe handler."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-api-auth",
     "pr_number": 831,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/831",
     "pushed_at": "2026-12-29T22:29:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T22:36:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/831",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Checks, race coverage (100% all packages), 8 ownership mutations (all killed), and a compose smoke with ~50 probes (bypass attempts, probes, unknown paths, startup without auth env) passed. 3 non-blocking findings filed in gap-025-customer-engagement-api-auth-followups."
   }
 }
