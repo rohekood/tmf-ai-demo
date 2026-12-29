@@ -14,8 +14,8 @@ free slots (those a technician on shift in the area can take), book one without 
 creates, complete it (which publishes the completion event), and cancel or reschedule the
 appointment. The demo BFF now offers and books slots for a customer's own order (section 7); the booking events have no consumer.
 
-Northbound interface: REST (TMF Open APIs, like `service-catalog`), unauthenticated until the
-follow-up `gap-025-appointment-api-auth`. Southbound: events through the transactional outbox, and
+Northbound interface: REST (TMF Open APIs, like `service-catalog`), authenticated with a bearer token
+(`pkg/apiauth`, section 2, `gap-025-appointment-api-auth`). Southbound: events through the transactional outbox, and
 the **field workforce management system (WFM)**, an external system reached through the
 `ports.Workforce` port (section 8; contract `docs/interfaces/external/wfm.md`).
 
@@ -49,7 +49,7 @@ the **field workforce management system (WFM)**, an external system reached thro
 | `POST /tmf-api/appointment/v4/searchTimeSlot` | TMF646 SearchTimeSlot. Body `requestedTimeSlot[0].validFor {startDateTime, endDateTime}` (both optional: default now to the 14-day horizon; only the first requested slot is searched) and optionally `relatedPlace {city, postcode}` (extension attributes: only slots a technician covering that city or postcode can take; **without them only technicians covering `*` count**, an area-only technician is never offered). Answers 201 with `availableTimeSlot[].validFor`: the slots with a free technician (on shift, covering the place, not booked), in time order. Stateless: the search is not stored. |
 | `POST /tmf-api/appointment/v4/appointment` | Books `validFor` (must be exactly one offered slot, 400 otherwise). Optional `relatedParty` with role `technician` (a specific one) and `customer`, `relatedEntity` with role `productOrder`, `relatedPlace.id` (the opaque address id, stored, never decoded) and `relatedPlace.city`/`postcode` (the area the technician must cover; stored on the appointment). 201 with the appointment (status `confirmed`, `relatedEntity` role `workOrder` pointing at the work order). **400** when no technician is on shift and covering the place in that slot (it was never offered); **409** when the slot is no longer available, or the requested technician cannot take it (off shift, not covering the place, or an area-only technician when no place is named), or lost the shift or area between the check and the booking. |
 | `PATCH /tmf-api/appointment/v4/appointment/{id}` | `application/merge-patch+json` (or JSON). **Cancel**: `{"status":"cancelled"}`. **Reschedule**: `{"validFor":{startDateTime,endDateTime}}` (exactly one offered slot, optional `relatedParty` role `technician` to ask for one; the technician must be on shift in the new slot and cover the place the appointment was booked for). 200 with the appointment. Both at once, any other status or an empty patch: 400; a slot taken meanwhile, a completed appointment, a started (inProgress) or cancelled one that is rescheduled: **409**. Repeating a cancel is a 200 that changes and publishes nothing. |
-| `GET /tmf-api/appointment/v4/appointment[/{id}]` | Read; list filters `relatedEntity.id` (product order id) and `status`, `offset`/`limit` (default 100, max 500), `X-Total-Count`. |
+| `GET /tmf-api/appointment/v4/appointment[/{id}]` | Read; list filters `relatedEntity.id` (product order id), `relatedParty.id` (customer id) and `status`, `offset`/`limit` (default 100, max 500), `X-Total-Count`. |
 | `GET /tmf-api/workOrderManagement/v4/technician[/{id}]` | **Admin extension, not TMF** (TMF697 has no technician resource, TMF646 no shifts or areas). List (`X-Total-Count`) and read technicians as `{id, name, shift: [{dayOfWeek, startTime, endTime}], coverageArea: [..]}`. |
 | `POST /tmf-api/workOrderManagement/v4/technician` | Creates a technician with the client's `id` (letters, digits, `.`, `_`, `-`, at most 32 characters), `name`, `shift` and `coverageArea`. 201; **409** when the id exists; 400 for invalid input. |
 | `PUT /tmf-api/workOrderManagement/v4/technician/{id}` | **Replaces** name, shifts and coverage areas (a full replace, not a merge patch: no read-modify-write window). 200; 404 for an unknown id. There is no DELETE (appointments reference technicians); an empty `shift` list takes a technician out of every offer. Shift times are UTC (no time zone model): local time and DST move the working day twice a year. |
@@ -73,11 +73,42 @@ exception in the rule.
 `shift` entries are weekly recurring windows: `dayOfWeek` `monday` to `sunday` (any case), `startTime` and
 `endTime` as `HH:MM` in UTC (`24:00` allowed as an end); overlapping or touching windows of a day are
 merged. `coverageArea` entries are a city, a postcode or `*`, compared lower-case without white space. **Shift times are UTC**: a "08:00" shift is 08:00 UTC whatever the technician's local time, so local time and daylight saving time move the working day by an hour twice a year; an operator must edit the shifts when the clocks change (the calendar is UTC too).
-**The technician API has no authentication yet** (like the rest of the service): it lets anyone who
-reaches the port change who is offered, so it must not be exposed before `gap-025-appointment-api-auth`.
+**Authentication and authorisation (`gap-025-appointment-api-auth`).** The API follows `docs/architecture/API_AUTH.md`:
+every route, an unknown path included, needs a bearer JWT of the platform's issuer (`apiauth.Middleware` mounted on each
+route: no token, an invalid, expired or wrong-audience one is a `401`, the same for every reason), and the probes
+(`/healthz`, `/readyz`, `/health`) stay open. `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` are required: the service does not start
+without them, and refuses a plain-`http` issuer with `APP_ENV=production` or in Kubernetes. A missing scope is a `403`
+(`WWW-Authenticate: ... error="insufficient_scope"`), checked before the request is otherwise looked at.
+
+| Operation | Scope (customer, own appointments) | Scope (every record) |
+| --- | --- | --- |
+| `searchTimeSlot` (POST), read and list appointments | `appointment:read` | `appointment:read:any` |
+| cancel or reschedule an appointment (PATCH) | `appointment:update` | `appointment:update:any` |
+| book an appointment (POST) | none: a customer never books directly | `appointment:create:any` |
+| read, list and PATCH a work order | none | `workorder:read:any`, `workorder:update:any` |
+| technician admin API | none | `technician:manage:any` |
+
+* **Customers see only their own appointments.** A plain scope needs the customer claim of the token
+  (`https://tmf.rohekood.com/customer_id`) and reaches the appointments whose `relatedParty` of role `customer` is that
+  customer. Another customer's appointment, one without a customer and an unknown id answer the same `404` (no
+  existence leak). The list implies `relatedParty.id` for a customer (the repository filters on `customer_id`); naming
+  another customer is `403`, an empty value is `400` for everyone (never "everyone's"). A customer that reschedules cannot
+  choose the technician (`403`: it needs `appointment:update:any`), it gets the first free one.
+* **Only an operator or the field role can PATCH a work order**: the one scope `workorder:update:any`, held by those two roles
+  and nobody else (a customer token never has it, whatever else it holds). Reading work orders is `workorder:read:any` for the
+  same reason: a work order is the technician's job, not the customer's view. The role model that grants the scopes is
+  `gap-010-jwt-roles-scopes-authorization`; until it lands an Auth0 administrator grants them by hand.
+* **Booking is a calling service's.** The service cannot check that an order named in `relatedEntity` is the caller's (the
+  BFF does that against Order Management), and the completion of an appointment's work order is recorded as that order's
+  installation, so a customer token that could book against any order id could install somebody else's order.
+* **The audit user is the token's subject** (a customer's `sub`, a service's client id), never `X-User-ID`, which the service
+  ignores. `X-Correlation-ID` is still carried into the audit trigger and the events. The request log no longer carries a user.
+* The BFF (the only caller) needs a client-credentials token with `appointment:create:any`, `appointment:read:any`: its
+  adoption is `gap-025-appointment-bff-client-credentials`, until which the BFF's appointment routes answer an upstream 401.
+  The appointment service must stay reachable only from inside the cluster or compose network, as before.
 
 Errors use the TMF error envelope `{code, reason, message, status}`; an unexpected error is a 500
-whose cause is logged, never sent. `X-User-ID` and `X-Correlation-ID` are carried into the audit
+whose cause is logged, never sent. `X-Correlation-ID` is carried into the audit
 trigger and the events (`handler.Middleware`).
 
 ## 3. Persistence (`internal/adapter/repository`)
@@ -167,7 +198,7 @@ add to `definitions.json` or `recordedSeams`: the new keys use the existing exch
 such as the order integration binds its own queue when it arrives).
 
 ## 5. Operations
-Configuration (environment): `DB_URL` and `RABBITMQ_URL` (required), `HTTP_PORT` (default 8080),
+Configuration (environment): `DB_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required; `CUSTOMER_ID_CLAIM_KEY` optional, section 2), `HTTP_PORT` (default 8080),
 `APPOINTMENT_OUTBOX_RETENTION`, `APPOINTMENT_WFM_TIMEOUT` (default `5s`, a positive Go duration: the
 deadline of each `Dispatch` and `CancelDispatch` made inside a transaction, see section 8), and the `DB_*` pool settings of `pkg/dbpool`. The workforce
 adapter is chosen by `APPOINTMENT_WFM_PROVIDER` (default and only value `standin`); with
@@ -181,7 +212,7 @@ the offset **and the seed** are refused in production even with the override (fi
 must not take real visits). Probes on the same
 port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping). Compose: service
 `appointment`, port `${APPOINTMENT_PORT:-8092}`. Logs are JSON; a request logs method, path
-(ids only, never the query string), status, correlation id and user, never a body.
+(ids only, never the query string), status and correlation id, never a body or a token.
 
 ## 6. Decisions of the first slice
 * **One service for TMF646 and TMF697**, see the overview. Splitting later means moving the
@@ -292,7 +323,7 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
     semantics (`PUT`), writes in one transaction with the technician row locked first
     (`UpdateTechnician`, `FOR UPDATE`) so concurrent replacements serialise instead of colliding on
     the keys of the rows they delete and insert (`TestTechnicians_ConcurrentReplacementsSerialiseOnTheTechnicianRow`).
-    No events: nothing consumes availability changes. **Unauthenticated**, see section 2.
+    No events: nothing consumes availability changes. Operator scope `technician:manage:any` only, see section 2.
   * *Migration `000005`* creates the shift and area tables and backfills Monday to Friday
     08:00-16:00 and `*` for any technician that already exists (a database upgraded from `000004`);
     on a new database there is none and it inserts nothing. Its down migration drops the shift and
@@ -318,14 +349,13 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
   * *Lock order unchanged:* work order, technician (`FOR SHARE`), appointment rows. Reassignment
     adds no lock `UpdateTechnician` could be waiting on while holding a work order or appointment
     lock, so there is still no cycle.
-  * *No authentication yet:* anyone who reaches the port can reassign a visit, until
-    `gap-025-appointment-api-auth` (as for cancel, reschedule and the technician admin API).
+  * *Authentication:* only `workorder:update:any` (operator, field role) reassigns a visit, section 2.
 * **Not wired into the ordering flow or the demo UI.** Offering a slot during checkout needs a
   BFF endpoint, a checkout step and UI, and a consumer that turns `evt.order.management.completed`
   into a booking; that is `gap-025-appointment-order-integration`, deliberately not half-wired
   here.
-* **No chart yet** (`gap-025-appointment-chart`), and the API is unauthenticated
-  (`gap-025-appointment-api-auth`), as the other first-slice services were.
+* **No chart yet** (`gap-025-appointment-chart`): the chart must carry `AUTH_ISSUER_URL` and `AUTH_AUDIENCE`, since the service does
+  not start without them.
 
 ## 7. Order integration (`gap-025-appointment-order-integration`)
 * **Decision: the slot is booked after the product order exists, by the customer, not held at checkout.** The BFF books on the order

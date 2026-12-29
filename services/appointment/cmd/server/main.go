@@ -16,6 +16,7 @@ import (
 
 	gormPostgres "gorm.io/driver/postgres"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
 	"tmf/pkg/httpport"
@@ -83,7 +84,8 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL and RABBITMQ_URL (both required), HTTP_PORT (default 8080), the DB_* pool settings of
+// DB_URL and RABBITMQ_URL (both required), AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see
+// pkg/apiauth: a service without them does not start), HTTP_PORT (default 8080), the DB_* pool settings of
 // pkg/dbpool, and the field workforce adapter: APPOINTMENT_WFM_PROVIDER (default "standin", the
 // only one) with APP_ENV and APPOINTMENT_WFM_ALLOW_STANDIN, plus the stand-in's
 // APPOINTMENT_STANDIN_SEED_CREW and APPOINTMENT_STANDIN_CLOCK_OFFSET (see readWorkforceConfig).
@@ -109,6 +111,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// The port must be an integer in 1-65535: 0 would let the kernel pick a port nothing can
 	// reach. Tests that need a kernel-assigned port rewrite the address in the listen seam.
 	port, err := httpport.Resolve(getEnv("HTTP_PORT"), defaultPort)
+	if err != nil {
+		return err
+	}
+
+	// The REST API accepts only the tokens of the configured issuer and audience: without them the
+	// service does not start, so it can never serve its API unauthenticated.
+	authn, err := apiauth.FromEnv(getEnv)
 	if err != nil {
 		return err
 	}
@@ -150,7 +159,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 
 	mux := http.NewServeMux()
-	handler.New(uc).Register(mux)
+	handler.New(uc, authn).Register(mux)
 	health.New(sqlDB.PingContext).Register(mux)
 
 	srv, err := listen(":"+port, handler.Middleware(mux, slog.Default()))

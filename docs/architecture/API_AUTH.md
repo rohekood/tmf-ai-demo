@@ -3,7 +3,8 @@
 How a backend service authenticates and authorizes its REST API. First adopter: Order Management
 (`services/order-management/docs/ARCHITECTURE.md` s.2.2); second: Product Inventory
 (`services/product-inventory/docs/ARCHITECTURE.md` s.2); third: Credit Check's admin API of the credit
-exemptions (`services/credit-check/docs/ARCHITECTURE.md` s.2c). The other services' API-auth tasks
+exemptions (`services/credit-check/docs/ARCHITECTURE.md` s.2c); fourth: Appointment, the whole API including the technician admin API
+(`services/appointment/docs/ARCHITECTURE.md` s.2). The other services' API-auth tasks
 (`gap-025-*-api-auth`, `gap-010-backend-scope-enforcement`) adopt the same package
 and the same claim and scope conventions instead of writing their own.
 
@@ -64,7 +65,8 @@ and the same claim and scope conventions instead of writing their own.
 * The identity provider does not emit the customer claim yet (`real-auth0-customer-id-claim`); the role model that grants scopes is
   `gap-010-jwt-roles-scopes-authorization`.
 * The JWKS is cached for five minutes; there is no token revocation list (tokens are short-lived).
-* Order Management, Product Inventory and Credit Check (its admin API only; the credit check itself is a broker command) have adopted it; the other services are open until their own tasks land.
+* Order Management, Product Inventory, Appointment and Credit Check (its admin API only; the credit check itself is a broker command) have adopted it; the other services are open until their own tasks land.
+* **Appointment's scopes and ownership.** Customer scopes `appointment:read` and `appointment:update` reach only the appointments whose `relatedParty` of role `customer` is the token's customer claim; `appointment:read:any`, `appointment:update:any` and `appointment:create:any` (booking, a calling service's) reach every record. Work orders need `workorder:read:any` and `workorder:update:any`, the technician admin API `technician:manage:any`. A foreign customer's appointment, one without a customer and an unknown id are all `404`; a list filtered on another customer's `relatedParty.id` is `403` and an empty filter value is `400`. The audit user is the token's subject (`sub`, or the client id of a service), never `X-User-ID`, which Appointment ignores.
 * **The role that carries `credit-exemption:manage:any` is not defined yet** (`gap-010-jwt-roles-scopes-authorization` defines the role model): until then an Auth0 administrator grants the permission to the operators' role by hand. An exemption approves a customer without any credit scoring, so keep the role to the few people who may decide that, and review `audit.logged_actions` (`table_name = 'credit_exemptions'`, `user_name` is the operator) with the role.
 * Gaps in `pkg/apiauth` itself (clock-skew and concurrency tests, the token source's mutex held during the token request) are
   tracked in `real-order-management-api-auth-followups`, not here.
