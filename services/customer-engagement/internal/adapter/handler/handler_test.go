@@ -9,12 +9,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/apiauth"
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-engagement/internal/adapter/handler"
 	"tmf/services/customer-engagement/internal/core/domain"
@@ -29,6 +32,8 @@ type fakeSvc struct {
 	txs                                           []domain.Transaction
 	gotCustomer                                   string
 	gotOffset, gotLim                             int
+	// gotCalls counts the read calls that reached the use case.
+	gotCalls int
 }
 
 func (f *fakeSvc) OrderCreated(_ context.Context, e domain.OrderEvent) error {
@@ -62,6 +67,7 @@ func (f *fakeSvc) BillIssued(_ context.Context, e domain.BillEvent) error {
 }
 
 func (f *fakeSvc) GetMessage(context.Context, string) (domain.Message, error) {
+	f.gotCalls++
 	if f.err != nil {
 		return domain.Message{}, f.err
 	}
@@ -69,11 +75,13 @@ func (f *fakeSvc) GetMessage(context.Context, string) (domain.Message, error) {
 }
 
 func (f *fakeSvc) ListMessages(_ context.Context, c string, offset, limit int) ([]domain.Message, int64, error) {
+	f.gotCalls++
 	f.gotCustomer, f.gotOffset, f.gotLim = c, offset, limit
 	return f.messages, 42, f.err
 }
 
 func (f *fakeSvc) GetAccount(context.Context, string) (domain.LoyaltyAccount, error) {
+	f.gotCalls++
 	if f.err != nil {
 		return domain.LoyaltyAccount{}, f.err
 	}
@@ -81,16 +89,19 @@ func (f *fakeSvc) GetAccount(context.Context, string) (domain.LoyaltyAccount, er
 }
 
 func (f *fakeSvc) ListAccounts(_ context.Context, c string) ([]domain.LoyaltyAccount, error) {
+	f.gotCalls++
 	f.gotCustomer = c
 	return f.accounts, f.err
 }
 
 func (f *fakeSvc) ListTransactions(_ context.Context, c string, offset, limit int) ([]domain.Transaction, int64, error) {
+	f.gotCalls++
 	f.gotCustomer, f.gotOffset, f.gotLim = c, offset, limit
 	return f.txs, 7, f.err
 }
 
 func (f *fakeSvc) GetTransaction(context.Context, string) (domain.Transaction, error) {
+	f.gotCalls++
 	if f.err != nil {
 		return domain.Transaction{}, f.err
 	}
@@ -124,15 +135,55 @@ func newSvc() *fakeSvc {
 	}
 }
 
+// testIssuer is the token issuer the handlers under test trust, started by TestMain.
+var testIssuer *apiauthtest.Issuer
+
+func TestMain(m *testing.M) {
+	var stop func()
+	testIssuer, stop = apiauthtest.Start()
+	code := m.Run()
+	stop()
+	os.Exit(code)
+}
+
+// token mints a token of the test issuer.
+func token(sub string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Scopes: scopes})
+}
+
+// customerToken is a customer's token: the plain scopes and the customer claim.
+func customerToken(customer string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: "auth0|" + customer, Scopes: scopes, Customer: customer})
+}
+
+// operatorToken holds every scope the API checks: the token get sends.
+func operatorToken() string {
+	return token("test-operator", handler.ScopeMessageReadAny, handler.ScopeLoyaltyReadAny)
+}
+
 func serve(svc *fakeSvc) http.Handler {
+	authn, err := apiauth.New(testIssuer.Config())
+	if err != nil {
+		panic(err)
+	}
 	mux := http.NewServeMux()
-	handler.NewREST(svc).Register(mux)
+	handler.NewREST(svc, authn).Register(mux)
 	return mux
 }
 
+// get is getAs the operator.
 func get(h http.Handler, path string) *httptest.ResponseRecorder {
+	return getAs(h, operatorToken(), path)
+}
+
+// getAs sends GET path with the bearer token tok (none when empty).
+func getAs(h http.Handler, tok, path string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	h.ServeHTTP(rec, req)
 	return rec
 }
 
@@ -297,7 +348,9 @@ func TestWriteFailureIsLogged(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
 	defer slog.SetDefault(old)
 
-	serve(newSvc()).ServeHTTP(&brokenWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, handler.AccountPath+"/a-1", nil))
+	req := httptest.NewRequest(http.MethodGet, handler.AccountPath+"/a-1", nil)
+	req.Header.Set("Authorization", "Bearer "+operatorToken())
+	serve(newSvc()).ServeHTTP(&brokenWriter{header: http.Header{}}, req)
 
 	assert.Contains(t, buf.String(), "failed to write the response")
 }
