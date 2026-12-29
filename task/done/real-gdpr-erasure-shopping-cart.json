@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: shopping-cart erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P1. shopping-cart holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Carts are keyed by customer id and nothing ever deletes them. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/shopping-cart",
   "skill": "service-architecture-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T15:06:00Z",
@@ -97,5 +96,12 @@
     "pr_number": 824,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/824",
     "pushed_at": "2026-12-29T15:07:02Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T15:19:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/824",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review: checks, shopping-cart coverage 100% with -race, standalone modules, helm, shellcheck, topology tests, merge-tree clean; compose smoke of the erase with user headers and late writes confirmed the four known leaks are closed; four mutations killed. Non-blocking findings tracked in real-gdpr-erasure-shopping-cart-followups (canonical uuid form of the customer id in the ledger ref; INFO customerId log accepted as a documented 30-day D8 exception; umbrella 0.17.0 collision with 822/823)."
   }
 }
