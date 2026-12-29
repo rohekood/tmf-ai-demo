@@ -27,6 +27,18 @@
     {
       "step": "Owner decision 2026-12-29 (pseudonymise audit.user_name for the customer's own writes, a separate kit task): pre-erase audit.logged_actions.user_name values equal to the customer are pseudonymised; the erase itself no longer writes the customer's id (its audit rows are system.customer-management and the outbox user headers of the customer's rows are stripped), so the task covers only older rows; settle whether user_name holds the Auth0 sub or the customer id (real-auth0-customer-id-claim) so one mapping finds them all",
       "done": false
+    },
+    {
+      "step": "Two concurrent cmd.customer.delete of one existing customer can leave an extra committed request that is voided because the customer is gone (one more request row and a void journal entry). Harmless, but a Record that re-checks existence under the intent transaction, or a note in the runbook, would remove the noise",
+      "done": false
+    },
+    {
+      "step": "evt.customer.created|updated messages already relayed before an erasure keep the header user = the customer's id (self-service) in queues and DLQs until consumed or purged: make the pseudonymisation kit task or the runbook queue purge cover the user header, not only audit.user_name",
+      "done": false
+    },
+    {
+      "step": "requested_by reads 'staff' for a self-service erasure whose token subject differs from the customer id: when real-auth0-customer-id-claim lands, compare the mapped customer id so 'self' is accurate (documented limit)",
+      "done": false
     }
   ]
 }
