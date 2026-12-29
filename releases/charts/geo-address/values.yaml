@@ -1,0 +1,180 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/rohekood/geo-address
+  pullPolicy: IfNotPresent
+  tag: ""
+
+imagePullSecrets: []
+
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
+# The REST APIs (TMF673 /tmf-api/geographicAddressManagement/v4, TMF645
+# /tmf-api/serviceQualificationManagement/v4) and the probes share one port, service.port, which the
+# container serves as HTTP_PORT. The APIs are NOT authenticated (the service does not use
+# pkg/apiauth): keep the Service ClusterIP, expose it through no ingress or gateway mapping, and let
+# networkPolicy.ingress.from name any trusted caller. Qualification does not call it over HTTP: it
+# asks the GIS question (query.gis.geography.check on ex.domain.market) over RabbitMQ, which the
+# service consumes on q.geo.address.rpc, so no in-cluster HTTP caller exists today.
+#
+# It REPLACES mock-gis: both answer every query.gis.geography.check, so never enable both (the
+# umbrella refuses to render it, and the service refuses to start next to mock-gis).
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+
+# Probes, on the same port:
+#   /healthz  liveness: 200 while the process answers. It checks no dependency, so a database
+#             outage never makes Kubernetes restart every pod.
+#   /readyz   readiness (and /health, the same): 200 only while the database answers, the RabbitMQ
+#             connection is open and the RPC consumer runs; 503 takes the pod out of rotation.
+# The startupProbe holds liveness/readiness off until /healthz first answers: up to
+# failureThreshold x periodSeconds = 60 s for the database migrations. Within an enabled set,
+# set one probe to {} to omit it.
+probes:
+  enabled: true
+
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 5
+  failureThreshold: 2
+
+# DB_URL and RABBITMQ_URL come from the secret (GEO_ADDRESS_DB_URL and RABBITMQ_URL of
+# tmf-secrets; the database is tmf_geo_address_db, migrations run at start). The service consumes
+# q.geo.address.rpc (bound to ex.domain.market query.gis.geography.check by the consumer itself;
+# the queue and its dead-letter pair are provisioned by the RabbitMQ definitions) and publishes the
+# replies over direct reply-to. Those are all the environment variables it reads, besides
+# HTTP_PORT and the DB_* pool variables (dbPool below).
+env:
+  secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
+  postgres:
+    secretName: ""
+    secretKey: GEO_ADDRESS_DB_URL
+  # GEO_ADDRESS_ID_KEY: the secret (at least 16 bytes) the sealed address ids of the service's first
+  # version were issued under; with it those ids keep resolving, without it they are unknown (new
+  # ids are random register keys). REQUIRED by this chart's policy: the umbrella refuses to render
+  # geo-address.enabled=true while secretKey is empty. Name the key of the secret holding it
+  # (GEO_ADDRESS_ID_KEY in tmf-secrets); every replica reads the same value. Never a literal here:
+  # the compose development default is public.
+  idKey:
+    secretName: ""
+    secretKey: ""
+  # GEO_UNSERVED_CITIES: comma-separated cities outside the footprint (service default Nowhere, the
+  # city mock-gis refuses).
+  unservedCities: Nowhere
+  # GEO_GAZETTEER_STRICT: false = an address whose street the gazetteer (table gazetteer_ranges,
+  # loaded by scripts/seed/seed-gazetteer.sh) does not know gets the default zone and technology;
+  # true = it is out of the footprint.
+  gazetteerStrict: false
+  # GEO_SPEC_TECHNOLOGIES, e.g. "CFS_HSI=GPON,FTTH;CFS_DSL=VDSL". Empty = not set (a specification
+  # has no technology requirement).
+  specTechnologies: ""
+  # APP_ENV, empty = not set. With production (or prod) the service refuses to start on the
+  # stand-in GIS (the only provider there is) unless gisAllowStandin is true.
+  appEnv: ""
+  # GEO_GIS_ALLOW_STANDIN=true: knowingly run the stand-in GIS (coverage from the gazetteer table)
+  # with APP_ENV=production.
+  gisAllowStandin: false
+  # Extra container env (list of EnvVar).
+  extra: []
+
+# Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
+# maxOpenConns connections from this service, so keep the product below max_connections. The
+# pool needs at least 2 connections (lower values are ignored).
+dbPool:
+  maxOpenConns: 10
+  maxIdleConns: 5
+  connMaxLifetime: 30m
+  connMaxIdleTime: 5m
+
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# The service keeps no state in memory: the address register, the gazetteer and the stored checks live
+# in PostgreSQL, so replicas need no coordination (the migrations take a database lock at start).
+# Replicas are competing consumers of q.geo.address.rpc and share GEO_ADDRESS_ID_KEY.
+# Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
+# (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # Optional autoscaling/v2 behavior block (stabilization window, scale policies).
+  behavior: {}
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
+# any destination on those ports: the broker, Postgres and Redis run outside the cluster in the
+# GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for in-cluster ones).
+# Ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL). Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # Nothing is admitted by default and no peer is named: the only caller, qualification, reaches
+    # the service over RabbitMQ (egress to the broker, nothing to the service's HTTP port), and no
+    # in-cluster HTTP caller (BFF, cart, qualification) exists. List a peer (an operator tool, an
+    # ingress namespace) under `from` (list of NetworkPolicyPeer) to open service.port to it; with
+    # `from` empty the policy denies all ingress.
+    from: []
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    postgres:
+      to: []
+      ports: [5432]
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

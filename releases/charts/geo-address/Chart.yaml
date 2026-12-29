@@ -1,0 +1,6 @@
+apiVersion: v2
+name: geo-address
+description: Geographic Address (TMF673 address validation and retrieval, TMF645 technical feasibility) and the GIS provider qualification queries over RabbitMQ; replaces mock-gis
+type: application
+version: 0.1.0
+appVersion: "latest"

@@ -2,7 +2,7 @@ apiVersion: v2
 name: tmf-platform
 description: Umbrella chart for deploying all TMF AI Demo application services
 type: application
-version: 0.23.0
+version: 0.24.0
 appVersion: "latest"
 
 dependencies:
@@ -41,6 +41,11 @@ dependencies:
     repository: file://../customer-management
     alias: customer-management
     condition: customer-management.enabled
+  - name: geo-address
+    version: ">=0.0.0-0"
+    repository: file://../geo-address
+    alias: geo-address
+    condition: geo-address.enabled
   - name: self-service
     version: ">=0.0.0-0"
     repository: file://../self-service
