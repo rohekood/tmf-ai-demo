@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Chart-only change, no Go code touched. helm lint, scripts/check-helm-charts.sh, shellcheck v0.10.0 pass. Umbrella default render byte-identical to origin/main; Chart.lock identical to a fresh helm dependency build; 0.27.0 unused; diff of task/ touches only this task and the new raise-gitops task. Env vars cross-checked against main.go, pkg/apiauth, pkg/erasure, pkg/dbpool, pkg/envconfig: complete (the service uses LoadConsumerKeys, ERASURE_REF_KEY only; the outbox pruner interval is not configurable). ERASURE_REF_KEY is a secretKeyRef; missing key makes the pod fail with CreateContainerConfigError, so no extra guard is needed. Secrets only via secretKeyRef; no billing-invoicing/RATING leftovers. NetworkPolicy bffPods selector matches bff selectorLabels. Gitops items match definitions.json and db-init.sql. Smoke run: template inspection with the chart on and off (no visible UI surface). Non-blocking findings in gap-002-order-management-chart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T23:57:28Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint (order-management, tmf-platform), scripts/check-helm-charts.sh (OK), validate-task-board (clean). Umbrella render: default is identical to origin/main's (0 diff lines); enabled without auth values fails on the guard; enabled with auth values and networkPolicy on renders (NetworkPolicy present); productInventory.url without tokenUrl/clientId fails. Env vars cross-checked against main.go and pkg readers: ERASURE_REF_KEY only as secretKeyRef, no ledger keys needed. Task diff touches only this task, its followups and the raise-gitops task; followups and raise-gitops files are committed and valid. Umbrella 0.27.0 is free on origin/main (0.26.0). Diff skimmed. No Go code touched, so coverage not applicable; smoke is template inspection."
   }
 }
