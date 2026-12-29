@@ -37,12 +37,12 @@ dependencies:
   version: 0.4.0
 - name: quote
   repository: file://../quote
-  version: 0.2.0
+  version: 0.3.0
 - name: service-catalog
   repository: file://../service-catalog
   version: 0.3.0
 - name: shopping-cart
   repository: file://../shopping-cart
-  version: 0.4.0
-digest: sha256:2f3940da8770fa1eeac38063e6f1143fc5ee1dd22635f9f1b345eb0c92c523cd
-generated: "2026-12-29T11:25:00.164043456Z"
+  version: 0.5.0
+digest: sha256:349956fd1df69f7695d3dc50af098a85b4180ebf847cb0a84a72b4d2ec611a8e
+generated: "2026-12-29T15:31:34.174087717Z"

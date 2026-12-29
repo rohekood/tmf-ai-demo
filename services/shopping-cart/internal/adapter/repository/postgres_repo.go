@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"sync"
 
+	"tmf/pkg/audituser"
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/core/domain"
 	"tmf/services/shopping-cart/internal/core/ports"
@@ -15,12 +17,37 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// systemUser is the audit identity of a write that must not name a person: the erase itself and
+// every write made on behalf of an erased customer.
+var systemUser = audituser.SystemUser("shopping-cart")
+
 type postgresCartRepo struct {
 	db *gorm.DB
+	// keys derive the customer_ref the tombstone ledger is keyed by; nil: no ledger check (the
+	// service always sets it, see WithErasureKeys).
+	keys *erasure.Keys
 }
 
-func NewCartRepository(db *gorm.DB) ports.CartRepository {
-	return &postgresCartRepo{db: db}
+// Option configures the repository and the event store.
+type Option func(*options)
+
+type options struct{ keys *erasure.Keys }
+
+// WithErasureKeys makes every write check the tombstone ledger first (docs/architecture/PERSONAL_DATA.md
+// s.4.5): a cart of an erased customer is not stored, and a write made by an erased customer's id
+// is a write of the system (see guard).
+func WithErasureKeys(keys *erasure.Keys) Option { return func(o *options) { o.keys = keys } }
+
+func resolve(opts []Option) options {
+	var o options
+	for _, f := range opts {
+		f(&o)
+	}
+	return o
+}
+
+func NewCartRepository(db *gorm.DB, opts ...Option) ports.CartRepository {
+	return &postgresCartRepo{db: db, keys: resolve(opts).keys}
 }
 
 // WithUser executes the function within a transaction context that has app.current_user set.
@@ -206,16 +233,23 @@ func outboxHeaders(ctx context.Context) []byte {
 	return b
 }
 
+// Save stores the cart and its outbox events. It checks the tombstone ledger first, under the
+// customer's lock (see guard): a cart whose customer was erased is not stored and queues nothing
+// (carts are operational data with no retention duty, PERSONAL_DATA.md s.4.5.3: dropped, not
+// anonymised), and a write whose acting user was erased is made as the system.
 func (r *postgresCartRepo) Save(ctx context.Context, cart *domain.Cart, events []domain.OutboxEvent) error {
 	dao := toDAOCart(cart)
-	outboxDAOs := toDAOOutbox(events, outboxHeaders(ctx))
-
-	if tx, ok := ctx.Value(cartTxKey{}).(*gorm.DB); ok {
-		return saveCart(tx, dao, outboxDAOs)
+	save := func(tx *gorm.DB) error {
+		hctx, customerGone, _, err := r.guard(ctx, tx, cart.CustomerID)
+		if err != nil || customerGone {
+			return err
+		}
+		return saveCart(tx, dao, toDAOOutbox(events, outboxHeaders(hctx)))
 	}
-	return r.WithUser(ctx, func(tx *gorm.DB) error {
-		return saveCart(tx, dao, outboxDAOs)
-	})
+	if tx, ok := ctx.Value(cartTxKey{}).(*gorm.DB); ok {
+		return save(tx)
+	}
+	return r.WithUser(ctx, save)
 }
 
 func saveCart(tx *gorm.DB, dao *CartTable, outboxDAOs []OutboxTable) error {
@@ -270,20 +304,27 @@ func (r *postgresCartRepo) GetPrice(ctx context.Context, offeringID string) (*do
 
 // eventStore writes outbox events on their own, for facts that are no cart write.
 type eventStore struct {
-	db *gorm.DB
+	repo *postgresCartRepo
 }
 
 // NewEventStore returns the outbox-only writer.
-func NewEventStore(db *gorm.DB) ports.EventStore {
-	return &eventStore{db: db}
+func NewEventStore(db *gorm.DB, opts ...Option) ports.EventStore {
+	return &eventStore{repo: &postgresCartRepo{db: db, keys: resolve(opts).keys}}
 }
 
 // SaveEvents stores the events as PENDING outbox rows, with the headers (acting user, correlation
-// id) of ctx, so the relay publishes them as the user's events.
+// id) of ctx, so the relay publishes them as the user's events. The events are addressed to the
+// acting user, so when that user was erased there is nobody to tell and nothing is stored.
 func (s *eventStore) SaveEvents(ctx context.Context, events []domain.OutboxEvent) error {
 	if len(events) == 0 {
 		return nil
 	}
-	rows := toDAOOutbox(events, outboxHeaders(ctx))
-	return s.db.WithContext(ctx).Create(&rows).Error
+	return s.repo.WithUser(ctx, func(tx *gorm.DB) error {
+		hctx, _, actorGone, err := s.repo.guard(ctx, tx, "")
+		if err != nil || actorGone {
+			return err
+		}
+		rows := toDAOOutbox(events, outboxHeaders(hctx))
+		return tx.Create(&rows).Error
+	})
 }

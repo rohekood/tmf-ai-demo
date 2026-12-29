@@ -1,0 +1,153 @@
+package repository_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/golang-migrate/migrate/v4"
+	_ "github.com/golang-migrate/migrate/v4/database/postgres"
+	_ "github.com/golang-migrate/migrate/v4/source/file"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
+
+	"tmf/pkg/erasure"
+)
+
+const migrationsDir = "../../../internal/infrastructure/postgres/migrations/"
+
+// The erasure migrations are the kit's templates, rendered once and committed: a template change in
+// pkg/erasure that is not regenerated here would leave this service on the old SQL. The audit
+// whitelist is the one place the service decides: what a redacted row keeps.
+func TestErasureMigrations_AreTheKitsTemplatesRendered(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(migrationsDir + name)
+		require.NoError(t, err)
+		return string(b)
+	}
+	up, down := erasure.LedgerMigration()
+	assert.Equal(t, up, read("000008_erased_customers.up.sql"))
+	assert.Equal(t, down, read("000008_erased_customers.down.sql"))
+
+	auditUp, auditDown, err := erasure.AuditRedactMigration(erasure.AuditRedactConfig{
+		AppRole: "current_user",
+		Tables: []erasure.AuditTable{
+			{Name: "carts", Keep: []string{"id", "status", "version", "total_price_amount", "total_price_currency", "total_net_amount",
+				"total_tax_amount", "tax_rate", "total_one_time_amount", "total_one_time_net_amount", "total_one_time_tax_amount",
+				"one_time_tax_rate", "valid_for_end", "created_at", "updated_at"}},
+			// A cart item has no customer column: its audit rows are found by the id of their cart.
+			{Name: "cart_items", IDKeys: []string{"cart_id"}, Keep: []string{"id", "offering_id", "quantity", "unit_amount", "currency",
+				"tax_rate", "one_time_unit_amount", "one_time_tax_rate", "one_time_net_amount", "one_time_tax_amount", "created_at"}},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, auditUp, read("000009_audit_redact.up.sql"))
+	assert.Equal(t, auditDown, read("000009_audit_redact.down.sql"))
+}
+
+// Every column an audited table has is either kept by the whitelist or deliberately dropped: a new
+// column added to carts or cart_items later must be classified, so this lists them. Dropped: the
+// customer link (replaced by the tombstone) and the item's configuration (may carry a place id).
+func TestErasureAuditWhitelist_CoversEveryColumnOrDropsItOnPurpose(t *testing.T) {
+	db := setupDB(t)
+	dropped := map[string]map[string]bool{
+		"carts":      {"customer_id": true},
+		"cart_items": {"cart_id": true, "product_config": true},
+	}
+	whitelist := erasureAuditKeep(t)
+	for table, keep := range whitelist {
+		var columns []string
+		require.NoError(t, db.Raw(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ?`, table).Scan(&columns).Error)
+		require.NotEmpty(t, columns)
+		for _, c := range columns {
+			assert.True(t, keep[c] || dropped[table][c], "%s.%s is neither kept nor dropped on purpose by migration 000009", table, c)
+		}
+	}
+}
+
+func erasureAuditKeep(t *testing.T) map[string]map[string]bool {
+	t.Helper()
+	b, err := os.ReadFile(migrationsDir + "000009_audit_redact.up.sql")
+	require.NoError(t, err)
+	const open, closing = "v_tables constant jsonb := $cfg$", "$cfg$::jsonb;"
+	s := string(b)
+	i := strings.Index(s, open)
+	require.GreaterOrEqual(t, i, 0)
+	s = s[i+len(open):]
+	s = s[:strings.Index(s, closing)]
+	var cfg map[string]struct {
+		Keep []string `json:"keep"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(s), &cfg))
+	out := map[string]map[string]bool{}
+	for table, c := range cfg {
+		out[table] = map[string]bool{}
+		for _, k := range c.Keep {
+			out[table][k] = true
+		}
+	}
+	return out
+}
+
+// The outbox status column has no CHECK constraint, so the terminal status the scrub writes (DEAD)
+// needs no status migration (erasure.OutboxStatusMigration is for services that constrain it).
+func TestOutboxStatus_IsUnconstrainedSoDeadNeedsNoMigration(t *testing.T) {
+	db := setupDB(t)
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid
+		WHERE r.relname = 'outbox_events' AND c.contype = 'c'`))
+	require.NoError(t, db.Exec(`INSERT INTO outbox_events (id, topic, payload, status) VALUES (gen_random_uuid(), 't', '{}', ?)`, erasure.TerminalOutboxStatus).Error)
+}
+
+// 000008 and 000009 go up and down: the ledger table and the redaction functions come and go, and the
+// audit schema the cart tables' triggers write to stays.
+func TestMigrations000008And000009_DownThenUpRoundTrip(t *testing.T) {
+	base := os.Getenv("DB_URL")
+	require.NotEmpty(t, base)
+	adminDB, err := gorm.Open(gormPostgres.Open(base), &gorm.Config{})
+	require.NoError(t, err)
+	dbName := "mig89_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	require.NoError(t, adminDB.Exec("CREATE DATABASE "+dbName).Error)
+	t.Cleanup(func() {
+		require.NoError(t, adminDB.Exec("DROP DATABASE "+dbName+" WITH (FORCE)").Error)
+		if sqlDB, err := adminDB.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	u, err := url.Parse(base)
+	require.NoError(t, err)
+	u.Path = "/" + dbName
+	m, err := migrate.New("file://"+migrationsDir, u.String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	db, err := gorm.Open(gormPostgres.Open(u.String()), &gorm.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	ledger := func() int64 {
+		return count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'erased_customers'`)
+	}
+	redact := func() int64 {
+		return count(t, db, `SELECT count(*) FROM pg_proc WHERE proname IN ('redact_subject', 'redact_row')`)
+	}
+
+	require.NoError(t, m.Up())
+	assert.EqualValues(t, 1, ledger())
+	assert.EqualValues(t, 2, redact())
+
+	require.NoError(t, m.Steps(-2), "000009 and 000008 down")
+	assert.Zero(t, ledger())
+	assert.Zero(t, redact())
+	assert.EqualValues(t, 1, count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'audit' AND table_name = 'logged_actions'`))
+
+	require.NoError(t, m.Steps(2), "both up again")
+	assert.EqualValues(t, 1, ledger())
+	assert.EqualValues(t, 2, redact())
+}

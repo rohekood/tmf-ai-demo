@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
@@ -190,7 +191,7 @@ func TestMainExecution(t *testing.T) {
 		if k == "RABBITMQ_URL" {
 			return testRabbitURL
 		}
-		return ""
+		return testEnv(k)
 	})
 
 	if err != nil {
@@ -210,11 +211,10 @@ func TestRun_BadDBURL(t *testing.T) {
 		if k == "DB_URL" {
 			return "postgres://invalid:invalid@localhost:5432/invalid?sslmode=disable"
 		}
-		return ""
+		return testEnv(k)
 	})
-	if err == nil {
-		t.Fatalf("expected error, got nil")
-	}
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to connect to database")
 }
 
 func TestRun_BadRabbitURL(t *testing.T) {
@@ -235,6 +235,7 @@ func TestRun_BadRabbitURL(t *testing.T) {
 func TestMain_Signal(t *testing.T) {
 	_ = os.Setenv("DB_URL", testDBURL)
 	_ = os.Setenv("RABBITMQ_URL", testRabbitURL)
+	_ = os.Setenv("APP_ENV", "test")
 
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -253,6 +254,8 @@ func testEnv(k string) string {
 		return testDBURL
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	case "APP_ENV":
+		return "test" // the public development erasure key: ERASURE_REF_KEY is unset
 	}
 	return ""
 }
@@ -373,6 +376,36 @@ func TestRun_ConsumerFailures(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to create consumer q.quote.cart.updated")
+	})
+
+	t.Run("create the erasure consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.quote.customer.erasure" {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.quote.customer.erasure")
+	})
+
+	t.Run("subscribe the erasure consumer", func(t *testing.T) {
+		calls, failOn := 0, 3
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.quote.customer.erasure to evt.customer.deleted")
 	})
 
 	t.Run("subscribe the second consumer", func(t *testing.T) {
@@ -806,6 +839,8 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 				return url
 			case "HTTP_PORT":
 				return testProbePort
+			case "APP_ENV":
+				return "test"
 			}
 			return ""
 		})
@@ -857,4 +892,170 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not stop after the context was cancelled")
 	}
+}
+
+// Without ERASURE_REF_KEY the service does not start (outside APP_ENV dev, development, test, local),
+// and it refuses before it touches the database or the broker.
+func TestRun_RefusesToStartWithoutTheErasureKey(t *testing.T) {
+	for _, appEnv := range []string{"", "staging", "preprod"} {
+		t.Run("APP_ENV="+appEnv, func(t *testing.T) {
+			err := run(context.Background(), func(k string) string {
+				switch k {
+				case "DB_URL":
+					return "postgres://unreachable.invalid/db"
+				case "APP_ENV":
+					return appEnv
+				}
+				return ""
+			})
+
+			require.ErrorIs(t, err, erasure.ErrKeysMissing)
+			assert.Contains(t, err.Error(), "ERASURE_REF_KEY")
+		})
+	}
+}
+
+// TestRun_ErasesACustomerEndToEnd drives the erasure through the real wiring, as a self-service
+// deletion: the customer's quotes exist (one accepted), evt.customer.deleted is published to
+// customer.events with X-User-ID, user and Authorization set to the customer's own id, and the
+// unaccepted quote and the priced cart are gone, the accepted quote is anonymised, the audit copies
+// are redacted and every row the erase wrote is attributed to the system, the pending
+// evt.quote.accepted is scrubbed, and evt.privacy.customer.erased reaches privacy.events with the
+// correlation id as its only identity header and the HMAC (never the id) in the body. A late priced
+// cart for the customer then changes nothing. A malformed body is dead-lettered without a confirmation.
+func TestRun_ErasesACustomerEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "quote_erase_e2e")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+
+	ch := newChannel(t)
+	for _, x := range []string{"ex.domain.commerce", "customer.events", erasure.ConfirmationExchange} {
+		require.NoError(t, ch.ExchangeDeclare(x, "topic", true, false, false, false, nil))
+	}
+	confirmations, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(confirmations.Name, erasure.ConfirmationRoutingKey, erasure.ConfirmationExchange, false, nil))
+	confirmed, err := ch.Consume(confirmations.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	origin := "http://127.0.0.1:" + probePort()
+	base := origin + "/tmf-api/quoteManagement/v4/quote"
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	customer, cartID := "auth0|cust-"+uuid.NewString(), "cart-"+uuid.NewString()
+	priced := func() {
+		_ = pub.Publish(context.Background(), "ex.domain.commerce", prabbit.EvtCartSessionPriced, map[string]any{
+			"id": cartID, "customerId": customer, "status": "Active", "version": 1,
+			"items":            []map[string]any{{"id": "i1", "offeringId": "off-1", "quantity": 1, "unitAmount": 10, "currency": "EUR"}},
+			"totalPriceAmount": 12.4, "totalNetAmount": 10, "totalTaxAmount": 2.4, "taxRate": 0.24, "totalPriceCurrency": "EUR",
+		})
+	}
+	call := func(method, url, body string) (int, map[string]any) {
+		req, err := http.NewRequest(method, url, strings.NewReader(body))
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	var accepted map[string]any
+	require.Eventually(t, func() bool {
+		priced()
+		s, b := call(http.MethodPost, base, `{"cartId":"`+cartID+`"}`)
+		accepted = b
+		return s == http.StatusCreated
+	}, 30*time.Second, 500*time.Millisecond, "the priced cart never reached the replica")
+	status, _ := call(http.MethodPatch, origin+accepted["href"].(string), `{"state":"accepted"}`)
+	require.Equal(t, http.StatusOK, status)
+	status, open := call(http.MethodPost, base, `{"cartId":"`+cartID+`"}`)
+	require.Equal(t, http.StatusCreated, status)
+
+	// Malformed first (dead-lettered, no confirmation), then the event, twice (a redelivery), each
+	// carrying the customer's own identity as a self-service deletion does.
+	asCustomer := context.WithValue(context.WithValue(context.WithValue(context.WithValue(context.Background(),
+		prabbit.ContextKeyUserID, customer), prabbit.ContextKeyUser, customer),
+		prabbit.Key(prabbit.HeaderAuthorization), "Bearer secret-of-"+customer),
+		prabbit.ContextKeyCorrelationID, "corr-erase")
+	require.NoError(t, pub.Publish(asCustomer, "customer.events", "evt.customer.deleted", map[string]any{"id": 7}))
+	for range 2 {
+		require.NoError(t, pub.Publish(asCustomer, "customer.events", "evt.customer.deleted", map[string]string{"id": customer}))
+	}
+	ref := mustKeys(t).CustomerRef(customer)
+	var outcomes []erasure.Outcome
+	for len(outcomes) < 2 {
+		select {
+		case d := <-confirmed:
+			assert.NotContains(t, string(d.Body), customer, "the confirmation never carries the id")
+			var c erasure.Confirmation
+			require.NoError(t, json.Unmarshal(d.Body, &c))
+			assert.Equal(t, ref, c.CustomerRef)
+			assert.Equal(t, "quote", c.Service)
+			outcomes = append(outcomes, c.Outcome)
+			for k, v := range d.Headers {
+				assert.NotContains(t, fmt.Sprint(v), customer, "header %s names the customer", k)
+				assert.Contains(t, []string{prabbit.HeaderCorrelationID}, k, "a confirmation carries the correlation id only")
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("confirmations so far: %v", outcomes)
+		}
+	}
+	assert.Equal(t, []erasure.Outcome{erasure.OutcomeErased, erasure.OutcomeNothingFound}, outcomes)
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM quotes WHERE id = ?`, open["id"]).Scan(&n).Error)
+	assert.Zero(t, n, "the unaccepted quote is deleted")
+	var kept struct{ CustomerID string }
+	require.NoError(t, db.Raw(`SELECT customer_id FROM quotes WHERE id = ?`, accepted["id"]).Scan(&kept).Error)
+	assert.True(t, erasure.IsTombstoneID(kept.CustomerID), kept.CustomerID)
+	require.NoError(t, db.Raw(`SELECT count(*) FROM priced_carts WHERE customer_id = ?`, customer).Scan(&n).Error)
+	assert.Zero(t, n)
+
+	// A priced cart that arrives after the erase is dropped.
+	for range 3 {
+		priced()
+	}
+	time.Sleep(2 * time.Second)
+	require.NoError(t, db.Raw(`SELECT count(*) FROM priced_carts WHERE customer_id = ?`, customer).Scan(&n).Error)
+	assert.Zero(t, n, "a late priced cart of an erased customer is not stored")
+
+	// No audit row written by the erase names the customer: the identity of the self-service message
+	// (the customer's own id) never reaches the attribution of the erase. Rows written before the
+	// erase keep their user_name (pseudonymised by the kit's separate task).
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE original_data::text LIKE ? OR new_data::text LIKE ?`, "%"+customer+"%", "%"+customer+"%").Scan(&n).Error)
+	assert.Zero(t, n, "no audit copy holds the customer's data")
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE action = 'D' AND user_name = 'system.quote'`).Scan(&n).Error)
+	assert.Positive(t, n, "the delete of the unaccepted quote is attributed to the system")
+	require.NoError(t, db.Raw(`SELECT count(*) FROM outbox_events WHERE payload::text LIKE ?`, "%"+customer+"%").Scan(&n).Error)
+	assert.Zero(t, n)
+}
+
+func mustKeys(t *testing.T) *erasure.Keys {
+	t.Helper()
+	keys, err := erasure.LoadConsumerKeys(testEnv)
+	require.NoError(t, err)
+	return keys
 }

@@ -12,6 +12,7 @@ import (
 
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
@@ -59,6 +60,16 @@ var (
 	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned to
 	// a test port, instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
+)
+
+// The queue that carries Customer Management's evt.customer.deleted: the Shopping Cart's own durable
+// queue (a queue per service, so one service's failure never blocks another's erasure), with its
+// dead-letter exchange and DLQ, provisioned in scripts/rabbitmq/definitions.json
+// (docs/architecture/PERSONAL_DATA.md s.4.3).
+const (
+	customerExchange   = "customer.events"
+	erasureQueue       = "q.shopping-cart.customer.erasure"
+	evtCustomerDeleted = "evt.customer.deleted"
 )
 
 // defaultOutboxRetention is how long a published outbox row is kept (for diagnosis and replay)
@@ -158,6 +169,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	pricingOpts = append(pricingOpts, configuratorOpts...)
 
+	// The erasure keys: without ERASURE_REF_KEY the service does not start, unless APP_ENV is one of
+	// dev, development, test or local (then the public development key is used and a warning logged).
+	erasureKeys, err := erasure.LoadConsumerKeys(getEnv)
+	if err != nil {
+		return err
+	}
+
 	// 2. Database Connection
 	db, err := openDB(dbURL, getEnv)
 	if err != nil {
@@ -192,7 +210,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = pub.Close() }()
 
 	// 5. Layers
-	repo := repository.NewCartRepository(db)
+	repo := repository.NewCartRepository(db, repository.WithErasureKeys(erasureKeys))
+	eraser := repository.NewEraser(db, erasureKeys, retention)
 
 	// 5.1 Create RPC client for qualification service
 	rpcClient, err := newRPCClient(rabbitURL, rabbitmq.WithConnectionName(rpcConnectionName), rabbitmq.WithReplyQueue(rabbitmq.DirectReplyToQueue), rabbitmq.WithLogger(logger))
@@ -211,7 +230,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// Inject repo and pub for RPC
 	h := handler.NewCartHandler(manageUC, priceUC, syncUC, repo, pub)
 	// A cmd.cart.item.add the cart gives up on is reported to its user (evt.cart.item.add_failed).
-	addFailureHook := handler.NewAddFailureHook(usecase.NewReportAddFailureUseCase(repository.NewEventStore(db)))
+	addFailureHook := handler.NewAddFailureHook(usecase.NewReportAddFailureUseCase(repository.NewEventStore(db, repository.WithErasureKeys(erasureKeys))))
 
 	// 6. Workers
 	outboxWorker := worker.NewOutboxWorker(db, pub, "ex.domain.commerce")
@@ -276,6 +295,20 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		if err := rpcConsumer.Subscribe(rabbitmq.QueryCartGet, h.HandleGetCart); err != nil {
 			stop()
 			return nil, fmt.Errorf("failed to subscribe query.cart.get rpc: %w", err)
+		}
+
+		// evt.customer.deleted: erase the customer's carts, audit rows and outbox rows in one
+		// transaction. A malformed body is dead-lettered without retries, a database failure is retried.
+		erasureConsumer, err := newConsumerFunc(conn, customerExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create erasure consumer: %w", err)
+		}
+		consumers = append(consumers, erasureConsumer)
+
+		if err := erasureConsumer.Subscribe(evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe %s: %w", evtCustomerDeleted, err)
 		}
 		return stop, nil
 	}

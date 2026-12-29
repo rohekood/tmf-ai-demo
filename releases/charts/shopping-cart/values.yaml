@@ -71,6 +71,17 @@ env:
   postgres:
     secretName: ""
     secretKey: CART_DB_URL
+  # The erasure consumer (evt.customer.deleted, docs/architecture/PERSONAL_DATA.md s.4) needs
+  # ERASURE_REF_KEY, the same hex value (at least 32 bytes) in every service that consumes the event
+  # (docs/PRODUCTION_SECRETS.md): it is read from the key below of the Secret and the pod does not
+  # start without it. Not a development key: keep the key out of values.
+  erasure:
+    secretName: ""
+    secretKey: ERASURE_REF_KEY
+  # APP_ENV. Empty is not set in the pod (the service then treats the environment as production and
+  # requires the real ERASURE_REF_KEY). Only a local or test deployment sets dev, development, test or
+  # local, which lets a missing key fall back to the public development key.
+  appEnv: ""
   # SHOPPING_CART_OUTBOX_RETENTION: how long a PUBLISHED outbox row is kept before it is pruned (a Go
   # duration; service default 168h, 7 days). Rows that are not PUBLISHED are never pruned.
   extra:

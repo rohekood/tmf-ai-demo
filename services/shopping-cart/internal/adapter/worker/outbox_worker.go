@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/shopping-cart/internal/adapter/repository"
 	"tmf/services/shopping-cart/internal/core/domain"
@@ -69,6 +70,32 @@ func publishContext(ctx context.Context, stored []byte) context.Context {
 	return ctx
 }
 
+// confirmationContext returns the context the confirmation of an erase is published with: the
+// stored correlation id and nothing else. The publisher copies the user keys of its context into the
+// message headers, and the confirmation is the one event that must never name or address a person:
+// whatever the stored headers hold, only X-Correlation-ID is relayed.
+func confirmationContext(ctx context.Context, stored []byte) context.Context {
+	var headers map[string]string
+	if len(stored) == 0 || json.Unmarshal(stored, &headers) != nil {
+		return ctx
+	}
+	if v, ok := headers[rabbitmq.HeaderCorrelationID]; ok {
+		ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderCorrelationID), v)
+	}
+	return ctx
+}
+
+// route returns the exchange a topic is published to and the context to publish it with. Every topic
+// goes to the service's own exchange with its stored headers, except the confirmation of an erase
+// (docs/interfaces/customer-erasure.json): it goes to privacy.events, where Customer Management's
+// completion ledger listens, with the correlation id only.
+func (w *OutboxWorker) route(ctx context.Context, evt repository.OutboxTable) (context.Context, string) {
+	if evt.Topic == erasure.ConfirmationRoutingKey {
+		return confirmationContext(ctx, evt.Headers), erasure.ConfirmationExchange
+	}
+	return publishContext(ctx, evt.Headers), w.exchangeName
+}
+
 // processEvents claims up to batchSize PENDING events (oldest first) with FOR UPDATE SKIP LOCKED
 // inside a transaction, publishes them and marks each published one PUBLISHED in that same
 // transaction. The row locks are held until the commit, so replicas polling the same table take
@@ -96,7 +123,8 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 				return nil
 			}
 			// Publish
-			if err := w.publisher.Publish(publishContext(ctx, evt.Headers), w.exchangeName, evt.Topic, json.RawMessage(evt.Payload)); err != nil {
+			pubCtx, exchange := w.route(ctx, evt)
+			if err := w.publisher.Publish(pubCtx, exchange, evt.Topic, json.RawMessage(evt.Payload)); err != nil {
 				slog.Error("Failed to publish event", "id", evt.ID, "error", err)
 				continue
 			}
