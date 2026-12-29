@@ -66,5 +66,11 @@
       "rationale": "The description predates the held, cancelled and reviewed bindings and the bills queue (ARCHITECTURE.md s.8 says so); check-rabbitmq-gitops-sync.sh compares against definitions.json."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-chart",
+    "pr_number": 833,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/833",
+    "pushed_at": "2026-12-29T22:42:25Z"
+  }
 }
