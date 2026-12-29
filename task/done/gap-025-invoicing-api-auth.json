@@ -1,7 +1,7 @@
 {
   "title": "Authenticate the bill read API and the bill run of Billing and Invoicing",
   "description": "The TMF678 customerBill read endpoints and the billRun operation of services/billing-invoicing are unauthenticated and take the billing account from the query string or body (billingAccount.id), like the other first-slice services. Add authentication and authorisation: a customer reads only their own bills, and the bill run (which creates bills) is an operator-only operation. Follow gap-025-rating-api-auth, gap-025-account-payment-api-auth and gap-010-jwt-roles-scopes-authorization.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -60,11 +60,17 @@
       "rationale": "Instructed not to edit releases/charts; another task owns them. The chart must set both variables before this image is deployed or the service refuses to start: gap-025-invoicing-chart / the umbrella task must add them."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-api-auth",
     "pr_number": 835,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/835",
     "pushed_at": "2026-12-29T22:56:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T23:04:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/835",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Checks pass (fmt, vet, lint, build, helm). billing-invoicing go test -race all packages 100% statements. Four mutations (drop owner check on credit note by id, drop foreign-filter 403, let bill:read start a bill run, accept a customer token without customer claim) all killed by handler tests. Compose smoke (unique project, unique images, down -v and images removed): 401 without/with bad token incl. unknown path, probes open (POST on probe 401); customer own list/by id 200, foreign filter 403 (also repeated filter foreign-first, percent-encoded name, case variant of value), foreign bill/credit note by id 404 same as unknown, empty filter 400, repeated own-first returns own only, alternative param names and case-variant names ignored (own records only), customer and read-only operator bill run 403 before the body is parsed, operator bill run 201 then 200 alreadyBilled, audit user_name and outbox X-User-ID are the token sub (spoofed X-User-ID ignored). Ownership checked: Rating charges, evt.bill.issued (customerId == billingAccountId) and billing docs all name the billing account by customer id. No internal caller exists; no billing-invoicing chart exists yet so nothing deployed breaks (chart must add AUTH_ISSUER_URL/AUTH_AUDIENCE, tracked in the decision). go.mod/go.sum match the sibling services; go.work.sum clean. Non-blocking findings filed in gap-025-invoicing-api-auth-followups."
   }
 }
