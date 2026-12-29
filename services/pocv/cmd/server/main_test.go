@@ -70,6 +70,19 @@ func TestRun_AppliesPoolSettingsFromEnvironment(t *testing.T) {
 	}
 }
 
+func TestRun_RejectsAnInvalidPoolSetting(t *testing.T) {
+	swapRunApp(t, func(context.Context, app.Config) error { t.Fatal("must not start"); return nil })
+	logger, buf := testLogger()
+
+	err := run(context.Background(), env(map[string]string{"DB_MAX_OPEN_CONNS": "1"}), logger)
+	if err == nil || !strings.Contains(err.Error(), "invalid DB_MAX_OPEN_CONNS") {
+		t.Fatalf("got %v, want an invalid DB_MAX_OPEN_CONNS error", err)
+	}
+	if !strings.Contains(buf.String(), "invalid DB_MAX_OPEN_CONNS") {
+		t.Fatalf("missing log: %s", buf.String())
+	}
+}
+
 func TestRun_KeepsDefaultsWithoutEnvironment(t *testing.T) {
 	var got app.Config
 	swapRunApp(t, func(_ context.Context, cfg app.Config) error { got = cfg; return nil })
@@ -202,7 +215,7 @@ func TestRun_RejectsInvalidCompensationMaxAttempts(t *testing.T) {
 		if err := run(context.Background(), env(map[string]string{"SAGA_COMPENSATION_MAX_ATTEMPTS": v}), logger); err == nil {
 			t.Fatalf("%q: expected an error", v)
 		}
-		if !strings.Contains(buf.String(), "want a positive integer") {
+		if !strings.Contains(buf.String(), "want an integer of at least 1") {
 			t.Fatalf("%q: missing log: %s", v, buf.String())
 		}
 	}

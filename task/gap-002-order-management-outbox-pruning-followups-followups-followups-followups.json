@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from gap-002-order-management-outbox-pruning-followups-followups-followups: remaining env parsing call sites",
+  "description": "Non-blocking follow-up of task gap-002-order-management-outbox-pruning-followups-followups-followups: pkg/envconfig now has IntAtLeast and NonNegativeDuration and dbpool/pocv use them. These other env parsers still hand-roll parsing.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services",
+  "depends_on": [
+    "gap-002-order-management-outbox-pruning-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "customer-engagement rulesFromEnv: LOYALTY_POINTS_EXPIRY_DAYS is parsed with strconv.Atoi; move it to envconfig.IntAtLeast if the semantics (zero allowed or not) match, keeping its error wording tested",
+      "done": false
+    },
+    {
+      "step": "self-service bff ratelimit config: RATE_LIMIT_*_BURST and RATE_LIMIT_MAX_KEYS use strconv.Atoi; decide whether to use envconfig.IntAtLeast while keeping the aggregated-errors behaviour",
+      "done": false
+    },
+    {
+      "step": "recommendation CATALOG_CACHE_TTL is parsed with time.ParseDuration; decide whether to use envconfig.PositiveDuration or NonNegativeDuration",
+      "done": false
+    },
+    {
+      "step": "services/pocv testcontainers suites (internal/adapter/handler TestSagaRetryDLQ_*, cmd/mock-billing TestRun_*) failed with 60-90s container-start timeouts when run in parallel at host load average ~14 (different tests each run), and passed with -p 1; decide whether to raise the container startup timeout or share one container per package so the coverage gate is not load-sensitive",
+      "done": false
+    },
+    {
+      "step": "pkg/envconfig IntAtLeast message for min 0 reads 'want an integer of at least 0'; consider 'a non-negative integer' wording when min is 0 (cosmetic)",
+      "done": false
+    }
+  ]
+}

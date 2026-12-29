@@ -2,11 +2,9 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 
 	"tmf/pkg/dbpool"
@@ -72,12 +70,15 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 		return err
 	}
 
-	if cfg.CompensationMaxAttempts, err = intEnv(getenv, "SAGA_COMPENSATION_MAX_ATTEMPTS", cfg.CompensationMaxAttempts); err != nil {
+	if cfg.CompensationMaxAttempts, err = envconfig.IntAtLeast("SAGA_COMPENSATION_MAX_ATTEMPTS", getenv("SAGA_COMPENSATION_MAX_ATTEMPTS"), cfg.CompensationMaxAttempts, 1); err != nil {
 		logger.Error("POCV Service failed", "error", err)
 		return err
 	}
 
-	cfg.DBPool = dbpool.ConfigFromEnv(getenv)
+	if cfg.DBPool, err = dbpool.ConfigFromEnv(getenv); err != nil {
+		logger.Error("POCV Service failed", "error", err)
+		return err
+	}
 
 	if err := runApp(ctx, cfg); err != nil {
 		logger.Error("POCV Service failed", "error", err)
@@ -85,17 +86,4 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 	}
 	logger.Info("POCV Service Stopped.")
 	return nil
-}
-
-// intEnv reads a positive integer from the environment, def when unset.
-func intEnv(getenv func(string) string, name string, def int) (int, error) {
-	v := getenv(name)
-	if v == "" {
-		return def, nil
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n <= 0 {
-		return 0, fmt.Errorf("%s=%q: want a positive integer such as 3", name, v)
-	}
-	return n, nil
 }

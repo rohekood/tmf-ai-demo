@@ -639,6 +639,9 @@ func TestRun_Errors(t *testing.T) {
 			}
 			t.Cleanup(func() { sqlOpen = old })
 		}, "failed to ping database"},
+		{"db pool setting invalid", func(_ *testing.T, _ *fakes, v map[string]string) {
+			v["DB_MAX_OPEN_CONNS"] = "1"
+		}, "invalid DB_MAX_OPEN_CONNS"},
 		{"gis rpc client", func(_ *testing.T, f *fakes, _ map[string]string) { f.rpcFailAt = 1 }, "failed to create RPC client"},
 		{"catalog rpc client", func(_ *testing.T, f *fakes, _ map[string]string) { f.rpcFailAt = 2 }, "failed to create catalog pricing RPC client"},
 		{"command consumer", func(_ *testing.T, f *fakes, _ map[string]string) { f.consumerFailAt = 1 }, "failed to create command Consumer"},
