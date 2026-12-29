@@ -64,5 +64,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted. Producer test drives the real BFF Checkout/GetSagaStatus handlers; consumer tests strict-decode into domain.SubmitOrderCommand and feed the fixture to the real RabbitMQ/RPC handlers. Mutations: BFF cartId->cartRef fails 4 producer assertions (missing/unexpected); POCV sagaId->sagaRef tag fails the consumer tests. A case-only rename (sagaId->sagaID) passes on the consumer side because encoding/json matches keys case-insensitively; the producer shape check is case-sensitive so it is still caught on the BFF side. Shape semantics: exact key-path and JSON-type match (string->number, null vs value, missing and extra keys all reported; array elements merged). Fixtures resolved via runtime.Caller from pkg/contract, only used in tests, so Docker builds are unaffected; check-modules-standalone passes. go fmt/vet/golangci-lint clean on pkg, pocv, bff, shopping-cart, catalog; go test -race with -timeout 9m: all pass, 100.0% in all five modules; pocv cmd topology tests pass; no go.work.sum churn; merge-tree clean against origin/main; only this task's own JSON edited. No smoke run: tests and docs only, no runtime or contract change. Non-blocking findings tracked in gap-043-cross-service-contract-tests-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T11:04:27Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -timeout 9m for pkg, pocv, bff: all pass. Board validator clean, merge-tree clean vs origin/main, only this task's own file edited. Status reply is covered: POCV TestSagaStatusContract_CompletedSagaReturnsOrderID DeepEquals the real reply against docs/contracts/saga-status-completed.json and the BFF forwards the same fixture; my mutation of the OrderID json tag (orderId->orderRef) failed the POCV test. Follow-up 1 is only relocation of those fixtures into pkg/contract."
   }
 }
