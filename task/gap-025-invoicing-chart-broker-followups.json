@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-chart-broker review",
+  "description": "Non-blocking findings from the review of PR #838 (https://github.com/rohekood/tmf-ai-demo/pull/838) of gap-025-invoicing-chart-broker.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-invoicing-chart-broker"
+  ],
+  "checklist": [
+    {
+      "step": "Item 1 of gap-025-invoicing-chart-followups (NetworkPolicy egress to RabbitMQ, docs row, chart check) is delivered by PR #838 but still open in that task's file (the PR rightly did not edit it): tick it (or close the task) in the task that owns that file once #838 is merged",
+      "done": false
+    },
+    {
+      "step": "scripts/check-helm-charts.sh billing-invoicing: add assertions for the new settings' other paths: env.outboxRetention='' omits BILLING_INVOICING_OUTBOX_RETENTION, and env.rabbitmq.secretName/secretKey overrides render in RABBITMQ_URL (only the defaults and a 24h override are covered)",
+      "done": false
+    },
+    {
+      "step": "raise-gitops-billing-invoicing-broker-items claims the RABBITMQ_URL key of tmf-secrets exists already; confirm against tmf-gitops when that work resumes (this review found no RABBITMQ_URL in its manifests, only the README)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

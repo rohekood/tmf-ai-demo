@@ -1,7 +1,7 @@
 {
   "title": "Billing and Invoicing chart: broker wiring",
   "description": "Follow-up of gap-025-invoicing-chart. Since real-bill-issued-notification (PR #802) services/billing-invoicing publishes evt.bill.issued through the transactional outbox to ex.domain.billing and refuses to start without RABBITMQ_URL, so a chart built without it crashes the pod. scripts/rabbitmq/definitions.json declares ex.domain.billing and the queue q.customer.engagement.bills with its dead-letter chain. tmf-gitops work is on hold: record the items, do not edit that repository.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -59,11 +59,17 @@
       "rationale": "The service consumes q.billing.invoicing and cannot be ready without it under passive declare. check-rabbitmq-gitops-sync.sh reports nothing for billing today only because billing-invoicing is not yet a deployed service in gitops."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-chart-broker",
     "pr_number": 838,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/838",
     "pushed_at": "2026-12-29T23:46:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T23:48:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/838",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "helm lint, scripts/check-helm-charts.sh and shellcheck pass. RABBITMQ_URL wired like customer-engagement/assurance (env.rabbitmq.secretName/secretKey, tmf-secrets/RABBITMQ_URL). Env names match services/billing-invoicing/cmd/server/main.go; nothing else read is missing. Umbrella default render byte-identical to origin/main; Chart.lock (incl. digest) reproduced by helm dependency build on a temp copy; tmf-platform 0.26.0 free. Board diff touches only this task and the new raise-gitops task. Gitops items accurate against scripts/rabbitmq/definitions.json. Smoke: template inspection with chart enabled/disabled (no runtime surface). Non-blocking findings filed in gap-025-invoicing-chart-broker-followups."
   }
 }
