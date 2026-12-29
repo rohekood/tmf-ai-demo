@@ -10,6 +10,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - credit-check (disabled by default)
 - customer-engagement (disabled by default; needs customer-engagement.env.authIssuerUrl and authAudience)
 - customer-management
+- geo-address (disabled by default; replaces mock-gis, never enable both; needs geo-address.env.idKey.secretKey)
 - self-service
 - mock-billing (disabled by default)
 - mock-gis (disabled by default)
@@ -43,6 +44,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `credit-check`
 - `customer-engagement`
 - `customer-management`
+- `geo-address`
 - `self-service`
 - `mock-billing`
 - `mock-gis`

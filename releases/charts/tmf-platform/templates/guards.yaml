@@ -3,6 +3,9 @@
   Appointment's, Assurance's and Customer Engagement's REST APIs are authenticated: the services do not start without
   AUTH_ISSUER_URL and AUTH_AUDIENCE, so enabling any of them without them is refused here instead of
   crash-looping in the cluster.
+  Geo-address answers every query.gis.geography.check, like mock-gis, so the two are never enabled together;
+  and it needs GEO_ADDRESS_ID_KEY from a Secret (geo-address.env.idKey.secretKey names the key; every
+  replica shares it).
 */ -}}
 {{- if .Values.appointment.enabled }}
 {{- $env := .Values.appointment.env | default dict }}
@@ -20,5 +23,16 @@
 {{- $env := (index .Values "customer-engagement").env | default dict }}
 {{- if not (and $env.authIssuerUrl $env.authAudience) }}
 {{- fail "customer-engagement.enabled=true needs customer-engagement.env.authIssuerUrl (the exact token issuer, trailing slash included) and customer-engagement.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
+{{- end }}
+{{- end }}
+
+{{- if index .Values "geo-address" "enabled" }}
+{{- if index .Values "mock-gis" "enabled" }}
+{{- fail "geo-address.enabled=true and mock-gis.enabled=true: both answer every query.gis.geography.check and the first reply wins (the service refuses to run next to mock-gis); enable only one" }}
+{{- end }}
+{{- $env := (index .Values "geo-address").env | default dict }}
+{{- $idKey := $env.idKey | default dict }}
+{{- if not $idKey.secretKey }}
+{{- fail "geo-address.enabled=true needs geo-address.env.idKey.secretKey (the key of GEO_ADDRESS_ID_KEY in the secret, e.g. GEO_ADDRESS_ID_KEY; set env.idKey.secretName if it is not env.secretName): the secret the sealed address ids are opened with, shared by every replica, never a literal" }}
 {{- end }}
 {{- end }}

@@ -51,6 +51,15 @@ customer-engagement:
   enabled: false
 customer-management:
   enabled: true
+# The Geographic Address service (TMF673, TMF645) answers the GIS question qualification asks
+# (query.gis.geography.check) and REPLACES mock-gis: never enable both (the render is refused). It
+# needs its own database (tmf_geo_address_db and its role, the GEO_ADDRESS_DB_URL secret key), the
+# q.geo.address.rpc queue and its dead-letter pair (scripts/rabbitmq/definitions.json, tmf-gitops),
+# and the GEO_ADDRESS_ID_KEY secret key, which the render requires: set
+# geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY. Its APIs have no authentication: keep it off
+# every ingress. Enable it in the environment that provides these, with mock-gis disabled.
+geo-address:
+  enabled: false
 self-service:
   enabled: true
 # Demo/dev stand-in providers: off by default so production never ships them.

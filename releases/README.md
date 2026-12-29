@@ -10,6 +10,7 @@ releases/
 │   ├── tmf-platform/                # Umbrella chart for one-release app deployment
 │   ├── bff/                         # Backend-for-Frontend (port 8080)
 │   ├── customer-management/         # Customer Management service (port 8081)
+│   ├── geo-address/                 # Geographic Address service (REST API port 8080, RabbitMQ RPC; replaces mock-gis, off by default in umbrella)
 │   ├── self-service/                     # Frontend SPA served by nginx (port 80)
 │   ├── mock-billing/                # Demo stand-in Billing provider (no HTTP, off by default in umbrella)
 │   ├── mock-gis/                    # Demo stand-in GIS provider (no HTTP, off by default in umbrella)
@@ -196,7 +197,8 @@ saga's inventory reserve/release (`gap-025-checkout-capacity-hold`) and qualific
 until that chart is deployed. Each is its own
 chart (one HelmRelease per chart, like every other service) and also a sub-chart of `tmf-platform`
 gated by `<name>.enabled`, which defaults to `false` so production never ships them. Enable with
-e.g. `--set mock-gis.enabled=true --set mock-billing.enabled=true`.
+e.g. `--set mock-gis.enabled=true --set mock-billing.enabled=true`. `geo-address` (a real service with its own
+database) answers the same GIS query and replaces `mock-gis`: never enable both (the umbrella refuses to render it).
 
 - Images: `ghcr.io/rohekood/mock-gis` (built from `services/qualification/Dockerfile`
   with `CMD_PATH=./cmd/mock-gis/main.go`) and `mock-billing` (built

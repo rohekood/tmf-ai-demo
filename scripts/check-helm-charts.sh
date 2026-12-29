@@ -155,9 +155,18 @@ for c in */; do
     grep -q '^  name: .*product-configurator$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders product-configurator by default"
     helm template r tmf-platform --set product-configurator.enabled=true >"$tmp/umb.pc.yaml" || fail "tmf-platform does not render with product-configurator on"
     grep -q '^  name: .*product-configurator$' "$tmp/umb.pc.yaml" || fail "tmf-platform product-configurator on: no product-configurator workload rendered"
+    # geo-address: off by default; enabling it needs the id key secret (env.idKey.secretKey) and refuses mock-gis next to it.
+    grep -q '^  name: .*geo-address$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders geo-address by default"
+    helm template r tmf-platform --set geo-address.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders geo-address without env.idKey.secretKey"
+    helm template r tmf-platform --set geo-address.enabled=true --set geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY --set mock-gis.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders geo-address next to mock-gis"
+    helm template r tmf-platform --set geo-address.enabled=true --set geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY >"$tmp/umb.geo.yaml" || fail "tmf-platform does not render with geo-address on"
+    grep -q '^  name: .*geo-address$' "$tmp/umb.geo.yaml" || fail "tmf-platform geo-address on: no geo-address workload rendered"
+    grep -q '^  name: .*mock-gis$' "$tmp/umb.geo.yaml" && fail "tmf-platform geo-address on renders mock-gis"
     : >"$tmp/flags.yaml"
     for s in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue
+      # mock-gis answers the same query as geo-address (enabled below), and the umbrella refuses both; mock-gis is still rendered on its own.
+      [ "$s" = mock-gis ] && continue
       { echo "$s:"; echo "  enabled: true"; echo "  networkPolicy: {enabled: true}"
         case "$noscale" in *" $s "*) ;; *) echo "  autoscaling: {enabled: true}" ;; esac
         # The bff may only autoscale with every replica receiving every event.
@@ -165,6 +174,8 @@ for c in */; do
         # The authenticated APIs (appointment, assurance, customer-engagement): the umbrella refuses to render them without an issuer and audience.
         [ "$s" = customer-engagement ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         [ "$s" = assurance ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        # geo-address: the umbrella refuses it without the id key secret.
+        [ "$s" = geo-address ] && echo "  env: {idKey: {secretKey: GEO_ADDRESS_ID_KEY}}"
         [ "$s" = appointment ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         case "$mocks" in *" $s "*) ;; *) echo "  podDisruptionBudget: {enabled: true}" ;; esac
       } >>"$tmp/flags.yaml"
@@ -232,6 +243,19 @@ for c in */; do
       # The service reads DB_URL, RABBITMQ_URL, HTTP_PORT and the DB_* pool only: no auth env.
       grep -q 'name: AUTH_' "$tmp/product-configurator.default.yaml" && fail "product-configurator default renders AUTH_* env"
       grep -A5 'name: DB_URL$' "$tmp/product-configurator.default.yaml" | grep -q 'key: CONFIGURATOR_DB_URL$' || fail "product-configurator DB_URL is not from CONFIGURATOR_DB_URL"
+    fi
+    if [ "$c" = geo-address ]; then
+      # No ingress peer by default (qualification reaches it over RabbitMQ only); a peer opens only service.port.
+      grep -q '^  ingress:' "$tmp/geo-address.all.yaml" && fail "geo-address networkPolicy admits ingress by default"
+      helm template r geo-address --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/geo.from.yaml" || fail "geo-address networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/geo.from.yaml" || fail "geo-address networkPolicy.ingress.from renders no ingress rule"
+      # The service has no auth; the id key is a secretKeyRef, absent until named (the umbrella requires it).
+      grep -q 'name: AUTH_' "$tmp/geo-address.default.yaml" && fail "geo-address default renders AUTH_* env"
+      grep -q 'name: GEO_ADDRESS_ID_KEY$' "$tmp/geo-address.default.yaml" && fail "geo-address default renders GEO_ADDRESS_ID_KEY"
+      grep -A5 'name: DB_URL$' "$tmp/geo-address.default.yaml" | grep -q 'key: GEO_ADDRESS_DB_URL$' || fail "geo-address DB_URL is not from GEO_ADDRESS_DB_URL"
+      helm template r geo-address --set env.idKey.secretKey=GEO_ADDRESS_ID_KEY >"$tmp/geo.key.yaml" || fail "geo-address env.idKey does not render"
+      grep -A5 'name: GEO_ADDRESS_ID_KEY$' "$tmp/geo.key.yaml" | grep -q 'key: GEO_ADDRESS_ID_KEY$' || fail "geo-address GEO_ADDRESS_ID_KEY is not a secretKeyRef"
+      [ "$(env_value "$tmp/geo.key.yaml" GEO_UNSERVED_CITIES)" = Nowhere ] || fail "geo-address env.unservedCities not rendered as GEO_UNSERVED_CITIES"
     fi
     if [ "$c" = bff ]; then
       # Default is the shared durable queue (safe without declare rights): one replica only.

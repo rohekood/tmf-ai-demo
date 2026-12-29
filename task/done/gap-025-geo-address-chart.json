@@ -1,0 +1,107 @@
+{
+  "title": "Deploy Geographic Address: Helm chart, umbrella wiring and gitops items",
+  "description": "services/geo-address exists (gap-025-geo-address-and-service-qualification) and is the compose default GIS provider, but there is no releases/charts/geo-address and the tmf-platform umbrella does not know it, so no cluster runs it (the cluster still uses the mock-gis chart for query.gis.geography.check). Add the chart (image, RABBITMQ_URL from the secret, GEO_UNSERVED_CITIES value, HTTP_PORT, probes on /healthz and /readyz, a PostgreSQL database tmf_geo_address_db since the register and gazetteer tasks), enable it in the umbrella (default false until the gitops items exist; mock-gis and geo-address must never both be enabled, since each answers every query), and raise the tmf-gitops items (RabbitMQ topology q.geo.address.rpc with q.geo.address.rpc.dlx and q.geo.address.rpc.dlq as in scripts/rabbitmq/definitions.json; the consumer binds ex.domain.market query.gis.geography.check itself; network policy: qualification egress to nothing new, the service only needs the broker).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-geo-address-and-service-qualification"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/geo-address (Deployment, Service, probes, secret refs for DB_URL, RABBITMQ_URL and GEO_ADDRESS_ID_KEY, GEO_UNSERVED_CITIES and the other env the service reads, HPA, PDB, opt-in NetworkPolicy) modelled on product-configurator; helm lint passes",
+      "done": true
+    },
+    {
+      "step": "tmf-platform umbrella: geo-address dependency, default enabled false until the gitops items exist; documented that it replaces mock-gis",
+      "done": true
+    },
+    {
+      "step": "Umbrella guards (templates/guards.yaml): geo-address.enabled=true without env.idKey.secretKey fails the render, and so does geo-address next to mock-gis; scripts/check-helm-charts.sh, docs/KUBERNETES.md and the READMEs cover the chart",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops items listed (the PR is not opened while gitops work is on hold) in task/raise-gitops-geo-address-chart-items.json: RabbitMQ topology q.geo.address.rpc with its dlx and dlq, database tmf_geo_address_db and role, secret keys GEO_ADDRESS_DB_URL and GEO_ADDRESS_ID_KEY, geo-address.enabled=true with env.idKey.secretKey and mock-gis disabled",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (helm lint, shellcheck, scripts/check-helm-charts.sh); the gitops task links the tmf-gitops PR once gitops work resumes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T22:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The chart has a PostgreSQL database (DB_URL from GEO_ADDRESS_DB_URL of tmf-secrets, DB_* pool, migrations at start) although the task text said 'no database'.",
+      "rationale": "services/geo-address cmd/server/main.go requires DB_URL (register, gazetteer, stored checks) and runs migrations; a stateless chart would crash-loop. Modelled on product-configurator, the Postgres-backed template."
+    },
+    {
+      "timestamp": "2026-12-29T22:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Env wired is exactly what main.go reads: RABBITMQ_URL, DB_URL, DB_* pool, HTTP_PORT, GEO_UNSERVED_CITIES (always rendered, default Nowhere), GEO_GAZETTEER_STRICT (always rendered, default false), and when set GEO_SPEC_TECHNOLOGIES, APP_ENV, GEO_GIS_ALLOW_STANDIN, GEO_ADDRESS_ID_KEY. GEO_GIS_PROVIDER is not exposed.",
+      "rationale": "standin is its only value, so a knob would only allow a start-up failure. APP_ENV and GEO_GIS_ALLOW_STANDIN are exposed because production refuses the stand-in without the latter."
+    },
+    {
+      "timestamp": "2026-12-29T22:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "GEO_ADDRESS_ID_KEY is a secretKeyRef whose key name is env.idKey.secretKey, empty by default; the umbrella guard (templates/guards.yaml) fails the render of geo-address.enabled=true while it is empty. This satisfies item 1 of gap-025-geo-address-followups-followups (key from a Secret, render fails without it, replicas share the one key); that task's checklist is left as is for its reviewer. The 'refuse to start without a key when APP_ENV=production' sub-idea is a service change and stays there.",
+      "rationale": "An umbrella guard can only see values, not Secret contents, so the guard asks for the key name to be named explicitly (an operator acknowledgement); rejected defaulting the name to GEO_ADDRESS_ID_KEY because the guard could then never fire, and rejected a values literal because the compose development key is public. The standalone chart omits the env when empty, like the auth settings of the other charts, so its default render and check-helm-charts.sh stay valid."
+    },
+    {
+      "timestamp": "2026-12-29T22:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "No AUTH_* env and no auth guard.",
+      "rationale": "grep finds no use of pkg/apiauth or AUTH_ in services/geo-address; its REST APIs are unauthenticated, documented in values.yaml and docs/KUBERNETES.md (ClusterIP, no ingress)."
+    },
+    {
+      "timestamp": "2026-12-29T22:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "NetworkPolicy opt-in names no caller peer: ingress only through networkPolicy.ingress.from (empty = deny all), egress DNS, Postgres 5432 and RabbitMQ 5672/5671.",
+      "rationale": "Grepped the repository: qualification asks query.gis.geography.check over RabbitMQ (the service consumes q.geo.address.rpc), and no service, the BFF included, calls geo-address over HTTP (no GEO_ADDRESS_URL anywhere), so a bffPods/cartPods style peer would open a port nothing uses. The consumer needs only the broker, so qualification needs no new egress."
+    },
+    {
+      "timestamp": "2026-12-29T22:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The umbrella also refuses geo-address.enabled together with mock-gis.enabled, and scripts/check-helm-charts.sh skips mock-gis in its all-charts-on umbrella render.",
+      "rationale": "Both answer every query and the first reply wins (the service itself refuses to run next to mock-gis, which would be a restart loop). The check's flags loop enables every subchart, which now collides; mock-gis stays covered by its standalone lint/render."
+    },
+    {
+      "timestamp": "2026-12-29T22:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella bumped 0.23.0 to 0.24.0 with geo-address (enabled: false, documented as replacing mock-gis); Chart.lock regenerated on a temp copy and only Chart.lock copied back. Default umbrella render is identical to origin/main.",
+      "rationale": "Convention of #834. mock-gis already defaults to false in the umbrella, so no default changes; nothing else needed to flip."
+    },
+    {
+      "timestamp": "2026-12-29T22:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "No tmf-gitops PR (gitops work on hold); the checklist step was reworded and the items are in task/raise-gitops-geo-address-chart-items.json.",
+      "rationale": "Owner paused tmf-gitops work 2026-12-24; same approach as #834 (raise-gitops-product-configurator-chart-items). The cluster still uses mock-gis until those items land."
+    },
+    {
+      "timestamp": "2026-12-29T22:58:56Z",
+      "recorded_by": "task-worker",
+      "decision": "No Go code changed, so the Go format/vet/lint/build/test checks and coverage were not re-run; helm lint of all charts, scripts/check-helm-charts.sh and shellcheck were.",
+      "rationale": "The change is chart, script and docs only."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-geo-address-chart",
+    "pr_number": 836,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/836",
+    "pushed_at": "2026-12-29T22:59:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T23:02:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/836",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Chart env cross-checked against main.go/gis.go (all vars present, GEO_ADDRESS_ID_KEY only via secretKeyRef, omitted when unnamed; service treats an empty key as optional, the umbrella guard makes it mandatory); migrations ship in the image, gazetteer seed is an operator script (tracked in the gitops task); probes /healthz,/readyz on the http port match the service. Both guards fire (verified by helm template); the default umbrella render is byte-identical to origin/main; Chart.lock reproduced by helm dependency build on a temp copy; helm lint, scripts/check-helm-charts.sh and shellcheck pass; no Go changed. tmf-gitops (read-only) does not enable mock-gis and has no geo-address values, so the mutual-exclusion guard cannot break the cluster. No HTTP caller of geo-address exists (qualification uses RabbitMQ), so the empty ingress is right. Non-blocking findings filed in gap-025-geo-address-chart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T23:04:21Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint (geo-address, tmf-platform) and scripts/check-helm-charts.sh: pass. helm template of umbrella (deps built in scratch copies): default render identical to origin/main (330cfbef, 0.23.0 so 0.24.0 is free); enabled + idKey + networkPolicy renders with 1 NetworkPolicy, GEO_ADDRESS_ID_KEY only via secretKeyRef (no literal); enabled without key fails (guards.yaml:36); with mock-gis fails (guards.yaml:31). Chart env names match services/geo-address/cmd/server (GEO_GIS_PROVIDER deliberately not exposed, as decided). Follow-ups gap-025-geo-address-chart-followups and raise-gitops-geo-address-chart-items are committed; validate-task-board clean (807 files). No Go changed, so coverage not re-run. Skimmed full diff; no undersold findings."
+  }
+}
