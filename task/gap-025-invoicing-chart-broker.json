@@ -18,10 +18,6 @@
       "done": false
     },
     {
-      "step": "The chart's NetworkPolicy gets an egress rule to the broker (networkPolicy.egress.rabbitmq, ports 5672 and 5671, as in the other charts) next to the Postgres, rating and JWKS ones; the values and docs/KUBERNETES.md row for billing-invoicing mention it; scripts/check-helm-charts.sh covers it",
-      "done": false
-    },
-    {
       "step": "tmf-gitops items listed (not edited, work on hold): the mirror of the ex.domain.billing topology (exchange, and with gap-025-customer-engagement-chart the bills queue, .dlx, .dlq and bindings) so scripts/check-rabbitmq-gitops-sync.sh stays clean, and the broker credential for billing-invoicing",
       "done": false
     },

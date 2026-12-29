@@ -31,7 +31,7 @@
       "timestamp": "2026-12-29T23:18:24Z",
       "recorded_by": "task-worker",
       "decision": "RABBITMQ_URL, BILLING_INVOICING_OUTBOX_RETENTION and the broker egress rule are not wired in this chart; env.extra and networkPolicy.egress.extra carry them until gap-025-invoicing-chart-broker.",
-      "rationale": "The task text assigns the RabbitMQ settings to that task. Rejected: wiring RABBITMQ_URL here, which would make the broker task's first checklist step a no-op and blur the split. Consequence recorded in values.yaml, the umbrella values and README: the service does not start without RABBITMQ_URL, so the chart is not deployable (and stays enabled: false) until the broker task lands. I added a checklist step to the broker task to add the broker egress rule to the NetworkPolicy."
+      "rationale": "The task text assigns the RabbitMQ settings to that task. Rejected: wiring RABBITMQ_URL here, which would make the broker task's first checklist step a no-op and blur the split. Consequence recorded in values.yaml, the umbrella values and README: the service does not start without RABBITMQ_URL, so the chart is not deployable (and stays enabled: false) until the broker task lands. The broker egress rule is tracked as item 1 of the follow-up task gap-025-invoicing-chart-followups, not as a step added to the broker task."
     },
     {
       "timestamp": "2026-12-29T23:18:24Z",
@@ -64,7 +64,7 @@
       "rationale": "Gitops work is on hold."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-chart",
     "pr_number": 837,
