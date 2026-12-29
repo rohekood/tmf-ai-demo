@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Env vars (DB_URL from CONFIGURATOR_DB_URL, RABBITMQ_URL, HTTP_PORT, DB_* pool) match cmd/server/main.go and pkg/dbpool; probes /healthz and /readyz on the one port match main.go; migrations ship in the image at ./internal/infrastructure/postgres/migrations (WORKDIR /app). No template leftovers (no AUTH/LOYALTY/bffPods/443). cartPods selector matches the rendered shopping-cart labels (name shopping-cart, instance release). Umbrella: Chart.lock identical to a helm dependency build, default umbrella render byte-identical to origin/main, enabled render includes the workload. helm lint, scripts/check-helm-charts.sh and shellcheck pass; no Go files changed. Template inspection (enabled/disabled, netpol, hpa, pdb) was the smoke run. Non-blocking findings (notably the cart's own egress NetworkPolicy blocks the configurator) are tracked in gap-025-configurator-chart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T22:52:32Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint and scripts/check-helm-charts.sh (pass). Umbrella default render byte-identical to origin/main; enabled render with product-configurator + both network policies + cartPods: configurator ingress selector name shopping-cart / instance r matches the rendered cart labels. Env DB_URL, RABBITMQ_URL, HTTP_PORT and probes /healthz, /readyz match cmd/server/main.go. Skimmed the full diff. Cart egress blocking cart to configurator is real (cart egress allows only DNS, Postgres, RabbitMQ) but both policies are opt-in, the cart does not set CART_CONFIGURATOR_URL yet and gitops is on hold, so the follow-up gap-025-configurator-chart-followups is acceptable. Follow-up files valid JSON and committed; umbrella 0.23.0 free on origin/main (0.22.0). No Go files changed; no auth guard needed (service has no auth)."
   }
 }
