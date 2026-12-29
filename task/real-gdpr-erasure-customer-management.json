@@ -39,7 +39,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:46:23Z",
@@ -131,5 +131,11 @@
       "decision": "Leftover account credit refund is not built here.",
       "rationale": "Owner decision (refund on request only) and the payout task owns it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-customer-management",
+    "pr_number": 822,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/822",
+    "pushed_at": "2026-12-29T11:47:15Z"
+  }
 }
