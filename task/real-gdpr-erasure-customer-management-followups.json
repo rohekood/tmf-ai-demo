@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-customer-management",
-  "description": "Non-blocking items found while implementing real-gdpr-erasure-customer-management. (1) The lost-ledger-key fallback only matches customers that the restored database still holds; erasures made before the newest backup are reachable only through each consumer service ledger: each real-gdpr-erasure-<service> task should expose its own replay so the incident procedure can run it. (2) The second approver of erasure-void is an operational two-person rule, not authenticated: replace it with an authenticated approval when the platform has an identity-backed operator flow. (3) A customer-facing self-service erasure endpoint (BFF) and the data subject answer are outside this task; the owner chose refund of leftover credit on request only (payout task).",
+  "description": "Non-blocking items found while implementing real-gdpr-erasure-customer-management. (1) The lost-ledger-key fallback only matches customers that the restored database still holds; erasures made before the newest backup are reachable only through each consumer service ledger: each real-gdpr-erasure-<service> task should expose its own replay so the incident procedure can run it. (2) The second approver of erasure-void is an operational two-person rule, not authenticated: replace it with an authenticated approval when the platform has an identity-backed operator flow. (3) A customer-facing self-service erasure endpoint (BFF) and the data subject answer are outside this task; the owner chose (2026-12-29) that leftover credit is paid back when the customer asks, or automatically at GDPR erasure (payout task).",
   "status": "open",
   "milestone": "M5",
   "area": "services/customer-management",
@@ -21,31 +21,11 @@
       "done": false
     },
     {
-      "step": "Runbook s.1 says leftover credit is refunded 'on request or at erasure'; the owner decided refund on request only: correct the sentence in docs/ERASURE_RUNBOOK.md",
-      "done": false
-    },
-    {
-      "step": "Mutation survivor: removing errors.Is(err, kit.ErrAlreadyDeleted) from Process leaves every test green; add a test where the caller and the retry worker race (the second GuardedDelete sees 'deleted') and assert nil and no attempt recorded",
-      "done": false
-    },
-    {
-      "step": "ErasureStore.Restore (erasure_store.go:220) makes GORM log 'record not found' at error level for every replayed request (seen in the replay output): look the open row up with Find and Limit(1), or use a silent session, so a replay log has no false errors",
-      "done": false
-    },
-    {
-      "step": "Replay re-deletes any customer a journal entry names, including one re-created with the same id after the erasure: compare the customer's created_at with the request's requested_at (or record the decision in PERSONAL_DATA.md 4.11 and the runbook) before this can delete a legitimate new customer after a restore",
-      "done": false
-    },
-    {
       "step": "No retention job exists for erasure_requests rows and their sealed ids (documented as 'as long as the tombstone ledger'): implement the pruner when the tombstone period is decided, or open the task; the audit copies of erasure_requests rows follow the 13 month audit period",
       "done": false
     },
     {
-      "step": "Owner decision 2026-12-29 (pseudonymise audit.user_name for the customer's own writes): the pseudonymisation task must also cover the outbox headers.user that survive the scrub on evt.customer.created|updated rows and on the kept evt.customer.deleted row, erasure_requests.requested_by, voided_by and the audit rows of erasure_requests (found by customer_ref, not customer_id); settle whether user_name holds the Auth0 sub or the customer id (real-auth0-customer-id-claim) so one mapping finds them all",
-      "done": false
-    },
-    {
-      "step": "A redelivered cmd.customer.delete after the delete committed (reply lost) fails NOT_FOUND because Record checks existence first: look for the open request by ref before the existence check so the repeat answers 'deleted'",
+      "step": "Owner decision 2026-12-29 (pseudonymise audit.user_name for the customer's own writes, a separate kit task): pre-erase audit.logged_actions.user_name values equal to the customer are pseudonymised; the erase itself no longer writes the customer's id (its audit rows are system.customer-management and the outbox user headers of the customer's rows are stripped), so the task covers only older rows; settle whether user_name holds the Auth0 sub or the customer id (real-auth0-customer-id-claim) so one mapping finds them all",
       "done": false
     }
   ]

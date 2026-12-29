@@ -169,16 +169,16 @@ The code is `internal/privacy` (the use case, on the shared kit `tmf/pkg/erasure
 header, `JWTMiddleware`) and authorisation (the BFF decides who may delete whom; this service trusts its validated command, as for every
 other command) come first. Then:
 
-1. **Existence check.** An unknown customer fails with `NOT_FOUND` and writes nothing, in particular no journal entry. No other eligibility rule exists today; a rule that
+1. **Existence check.** An unknown customer fails with `NOT_FOUND` and writes nothing, in particular no journal entry, unless its delete already committed (a `deleted` or `completed` request exists for its `customer_ref`): then the repeated command, for example a redelivery after a lost reply, answers `deleted` with that request. No other eligibility rule exists today; a rule that
    refuses an erasure belongs in `privacy.Service.Record`, before the intent.
 2. **Intent**, one local transaction: a row in `erasure_requests` (state `committed`: request id, `customer_ref`, the id encrypted
-   with the ledger key, the requester, `expected_services`). A customer has at most one open request (partial unique index), so a repeated command reuses it.
+   with the ledger key, the requester **kind** (`self`, `staff` or `system`, never an identifier: for a self-service erasure the acting user is the data subject), `expected_services`). A customer has at most one `committed` request (partial unique index), so a repeated command reuses it; a `deleted` request is not reused, so a customer created again under the same id is erased by a new request. Every write of the erase path runs as `system.customer-management` (the audit `user_name` never names the data subject).
    There is no separate outbox retry row: the durable retry is a worker over the `committed` rows (below), which is the other option PERSONAL_DATA.md 4.11 item 2 allows.
 3. **Journal entry** (`erasure.Writer.AppendRequest`, confirmed, idempotent key `requests/<ref>/<request id>`) **before** the delete. If the bucket cannot be written the
    request fails and the row stays `committed`, with `attempts` and `last_error` (no values, only causes).
 4. **Delete**, one transaction through `erasure.GuardedDelete` (row lock, re-reads the state, does nothing for `voided` or `deleted`):
-   `DeleteCustomer` (the children cascade), then `audit.redact_subject` (migration 16), then the scrub of the customer's `evt.customer.created|updated|stateChange` outbox rows (`payload->>'id'`; the row becomes the never-relayed `DEAD`
-   status, migrations 14 and 15), then the `evt.customer.deleted` outbox row, then state `deleted`. All or nothing.
+   `DeleteCustomer` (the children cascade), then `audit.redact_subject` (migration 16), then `evt.customer.deleted`, then the removal of the `user` header from every outbox row that names the customer (the new row included), then the scrub of the customer's `evt.customer.created|updated|stateChange` outbox rows (`payload->>'id'`; the row becomes the never-relayed `DEAD`
+   status, migrations 14 and 15), then state `deleted`. All or nothing.
 5. **Confirmations** (`evt.privacy.customer.erased`) are stored per service; when every service in `expected_services` confirmed, the request is `completed`.
 
 **Durable retry.** `privacy.Service.Worker` (started by `run`, every `ERASURE_RETRY_INTERVAL`, default 30 s) calls steps 3 and 4 for every `committed` row, so a caller that gives up, or a crash after the append, never leaves an orphan.
@@ -191,7 +191,7 @@ grants `EXECUTE` to `CURRENT_USER`, the role that runs the migrations and that t
 
 **Observability.** Gauges `customer_erasures_pending` and `customer_erasures_overdue` (open requests older than 72 hours) are read from the ledger at scrape time on `/metrics`; the alert is `customer_erasures_overdue > 0`.
 
-**Backup and restore.** The ledger is in the database a restore rolls back; the journal is not. `erasure-replay` (separate read-only credential) re-erases every journaled, unvoided customer that reappeared, restores the ledger row, republishes
+**Backup and restore.** The ledger is in the database a restore rolls back; the journal is not. A customer created again with the same id after the request (its `created_at` is later than the request's `requested_at`) is left alone by the replay, which logs an error for the operator. `erasure-replay` (separate read-only credential) re-erases every journaled, unvoided customer that reappeared, restores the ledger row, republishes
 `evt.customer.deleted` and exits when every expected service confirmed (BACKUP_RESTORE.md s.5 step 6).
 
 **Configuration (fail closed).** `APP_ENV` (the dev keys only for `dev`, `development`, `test`, `local`), `ERASURE_REF_KEY`, `ERASURE_LEDGER_KEY` (+ `_VERSION`, `_KEYS_PREVIOUS`), `ERASURE_JOURNAL_*` (append-only credential),

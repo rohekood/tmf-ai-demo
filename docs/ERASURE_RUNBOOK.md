@@ -22,6 +22,10 @@ retry, the confirmations, the gauges).
   anonymised; credit rows under open arrears or a recent default) are named in the answer
   (PERSONAL_DATA.md 4.7). Leftover account credit is refunded on request or at erasure by the payout
   task, not here.
+* `erasure_requests.requested_by` is the kind of requester (`self`, `staff`, `system`), never an identifier, and every
+  audit row of the erasure is attributed to `system.customer-management`: the ledger does not say who asked, so keep the
+  data subject's request and its identity check in the data-protection contact's own records. `voided_by` is the operator
+  of an `erasure-void` (staff).
 * Look a request up by `customer_ref` (the HMAC the data subject's id maps to; the clear id is never in the
   ledger). The operator who knows the customer id computes the ref with the same key the service uses
   (`erasure.Keys.CustomerRef`, `ERASURE_REF_KEY`), then:
@@ -132,6 +136,10 @@ until every expected service confirmed. **Exit 0: open traffic.** Exit 1: a serv
 use section 3, run it again (it is idempotent). Exit 3: the journal holds objects that were ignored (a bad signature, an unknown
 `key_version`, a key that does not match): the error log names each one; investigate (a planted or foreign object, a rotated-out key), then
 run again with `-accept-rejected`.
+
+A customer created again with the same id after the erasure request is **not** deleted by the replay: the command logs an
+error (`erasure replay skipped: the customer was created again`) with the request id and `customer_ref`. Check that the record
+is a new person's, not the erased one restored; if it is the erased person's, erase it with a new `cmd.customer.delete`.
 
 A **delete marker** in the bucket stops the replay (`erasure journal: delete marker found`): someone deleted an entry. Investigate
 who, remove the marker as the bucket's administrator, run again.

@@ -166,6 +166,7 @@ type fakeStore struct {
 	errs       map[string]error
 	redacted   []string
 	scrubbed   []string
+	stripped   []string
 	voids      [][]string
 	customers  []string
 	attempts   []error
@@ -184,13 +185,26 @@ func (s *fakeStore) RecordIntent(_ context.Context, r domain.ErasureRequest) (do
 		return domain.ErasureRequest{}, false, err
 	}
 	for _, o := range s.rows {
-		if o.CustomerRef == r.CustomerRef && (o.State == domain.ErasureCommitted || o.State == domain.ErasureDeleted) {
+		if o.CustomerRef == r.CustomerRef && o.State == domain.ErasureCommitted {
 			return *o, false, nil
 		}
 	}
 	r.State = domain.ErasureCommitted
 	s.rows[r.RequestID] = &r
 	return r, true, nil
+}
+
+func (s *fakeStore) FindErased(_ context.Context, ref string) (*domain.ErasureRequest, error) {
+	if err := s.errs["FindErased"]; err != nil {
+		return nil, err
+	}
+	for _, o := range s.rows {
+		if o.CustomerRef == ref && (o.State == domain.ErasureDeleted || o.State == domain.ErasureCompleted) {
+			c := *o
+			return &c, nil
+		}
+	}
+	return nil, domain.ErrNotFound
 }
 
 func (s *fakeStore) Get(_ context.Context, id string) (*domain.ErasureRequest, error) {
@@ -292,6 +306,11 @@ func (s *fakeStore) RedactAudit(_ context.Context, id, tombstone string) (int64,
 	return 1, s.errs["RedactAudit"]
 }
 
+func (s *fakeStore) StripOutboxIdentity(_ context.Context, id string) (int64, error) {
+	s.stripped = append(s.stripped, id)
+	return 1, s.errs["StripOutboxIdentity"]
+}
+
 func (s *fakeStore) ScrubOutbox(_ context.Context, id string, _ time.Duration) (int64, error) {
 	s.scrubbed = append(s.scrubbed, id)
 	return 1, s.errs["ScrubOutbox"]
@@ -301,6 +320,7 @@ func (s *fakeStore) ScrubOutbox(_ context.Context, id string, _ time.Duration) (
 type fakeRepo struct {
 	domain.Repository
 	customers map[string]bool
+	created   map[string]time.Time
 	getErr    error
 	delErr    error
 	deleted   []string
@@ -313,7 +333,7 @@ func (r *fakeRepo) GetCustomer(_ context.Context, id string) (*domain.Customer, 
 	if !r.customers[id] {
 		return nil, domain.ErrNotFound
 	}
-	return &domain.Customer{ID: id}, nil
+	return &domain.Customer{ID: id, CreatedAt: r.created[id]}, nil
 }
 
 func (r *fakeRepo) DeleteCustomer(_ context.Context, id string) error {

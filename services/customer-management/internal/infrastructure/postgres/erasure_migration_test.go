@@ -118,11 +118,15 @@ func TestErasureMigrations_UpDownUp(t *testing.T) {
 	require.NoError(t, mig.Steps(1)) // 17
 	assert.True(t, exists(t, db, `SELECT 1 FROM information_schema.tables WHERE table_name = 'erasure_requests'`))
 	assert.True(t, exists(t, db, `SELECT 1 FROM information_schema.triggers WHERE event_object_table = 'erasure_requests' AND trigger_name = 'audit_trigger'`))
-	assert.Error(t, db.Exec(`INSERT INTO erasure_requests (request_id, customer_ref, id_encrypted, key_version, state, requested_by) VALUES ('a', 'r', 's', '1', 'bogus', 'u')`).Error, "the state is constrained")
-	require.NoError(t, db.Exec(`INSERT INTO erasure_requests (request_id, customer_ref, id_encrypted, key_version, state, requested_by) VALUES ('a', 'r', 's', '1', 'committed', 'u')`).Error)
-	assert.Error(t, db.Exec(`INSERT INTO erasure_requests (request_id, customer_ref, id_encrypted, key_version, state, requested_by) VALUES ('b', 'r', 's', '1', 'deleted', 'u')`).Error,
-		"one open request per customer")
-	require.NoError(t, db.Exec(`INSERT INTO erasure_requests (request_id, customer_ref, id_encrypted, key_version, state, requested_by) VALUES ('c', 'r', 's', '1', 'voided', 'u')`).Error,
+	assert.Error(t, db.Exec(`INSERT INTO erasure_requests (request_id, customer_ref, id_encrypted, key_version, state, requested_by) VALUES ('a', 'r', 's', '1', 'bogus', 'self')`).Error, "the state is constrained")
+	assert.Error(t, db.Exec(`INSERT INTO erasure_requests (request_id, customer_ref, id_encrypted, key_version, state, requested_by) VALUES ('z', 'r', 's', '1', 'committed', 'auth0|alice')`).Error,
+		"requested_by holds a kind, never an identifier")
+	require.NoError(t, db.Exec(`INSERT INTO erasure_requests (request_id, customer_ref, id_encrypted, key_version, state, requested_by) VALUES ('a', 'r', 's', '1', 'committed', 'self')`).Error)
+	assert.Error(t, db.Exec(`INSERT INTO erasure_requests (request_id, customer_ref, id_encrypted, key_version, state, requested_by) VALUES ('b', 'r', 's', '1', 'committed', 'staff')`).Error,
+		"one committed request per customer")
+	require.NoError(t, db.Exec(`INSERT INTO erasure_requests (request_id, customer_ref, id_encrypted, key_version, state, requested_by) VALUES ('d', 'r', 's', '1', 'deleted', 'system')`).Error,
+		"a deleted one does not count: its customer is gone")
+	require.NoError(t, db.Exec(`INSERT INTO erasure_requests (request_id, customer_ref, id_encrypted, key_version, state, requested_by) VALUES ('c', 'r', 's', '1', 'voided', 'self')`).Error,
 		"a voided one does not count")
 
 	// Down all the way (the DEAD row must go first, as the template says), then up again.

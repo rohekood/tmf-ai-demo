@@ -305,7 +305,7 @@ The browser holds the access token and nothing else of the platform's data.
 
 `evt.customer.deleted` is published by Customer Management **through its transactional outbox in
 the same transaction as the delete** (`handlers.go:452-459`), body `{"id": "<customer id>"}`
-(`DeleteCustomerPayload`, `handlers.go:156`; the outbox adds the `user` header only). The relay
+(`DeleteCustomerPayload`, `handlers.go:156`; the outbox adds the `user` header only, which the erase strips: see 4.10). The relay
 publishes to the topic exchange `customer.events` (`outbox_worker.go`, `EventsExchange`) at least
 once, oldest first, in batches (`outbox_repo.go:41`). `scripts/rabbitmq/definitions.json:2179`
 binds `q.account.payment` to it; `evt.customer.#` is also forwarded to `tmf.events`
@@ -495,6 +495,29 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   A service whose queue is dead-lettered is the usual reason: the DLQ depth alert
   (`gap-006-dlq-operability-and-topology`) is the first signal.
 * The ledger holds the HMAC and the encrypted id (4.11), never the clear id; it is kept as long as the tombstone ledger (4.5).
+* **`requested_by` is the KIND of requester, never an identifier**: `self` (the acting user is the
+  customer), `staff` (any other authenticated user) or `system` (a service: a party deletion event,
+  the replay). For a self-service erasure the acting user is the data subject's own identifier, and the
+  ledger is kept, restored from backups and copied into `audit.logged_actions`, where
+  `audit.redact_subject` does not reach (the table holds `customer_ref`, not the customer id). A column
+  constraint accepts only the three kinds. The token subject of a self-service caller differs from the
+  customer id, so such a request reads `staff`: the column is no evidence of who asked. `voided_by` and
+  `void_approved_by` hold the operator ids of the `erasure-void` command (staff, never the subject;
+  an automatic void records `system.customer-management`).
+* **The erase runs as the system user.** Every write of the erase path (the intent, the attempts, the
+  delete transaction with its state changes; the replay command runs as `erasure-replay`) is audited as
+  `system.customer-management`, whatever user the command carried, so `audit.logged_actions.user_name`
+  of the erasure's rows (the `erasure_requests` rows too) never names the data subject. The
+  `user` header (X-User-ID on the wire) is stripped from **every outbox row that names the customer**
+  (`payload->>'id'`: `evt.customer.deleted` and the created, updated and stateChange rows, whatever their
+  status or age) in the delete transaction, so a published `evt.customer.deleted` carries no user. The
+  customer's own earlier audit rows and the `user_name` of the changes the customer made keep the old
+  value until the pseudonymisation task (owner decision 2026-12-29) rewrites them.
+* **One committed request per customer id, not per erasure.** A request is reused only while it is
+  `committed`; a `deleted` one belongs to a customer that is gone, so a customer created again with the
+  same id gets a new request, journal entry and delete (the unique index covers `committed` only).
+  A `cmd.customer.delete` redelivered after the delete committed (the customer no longer exists, a
+  `deleted` or `completed` request does) answers with that request, so the reply is `deleted` again.
 
 ### 4.11 Backups, logs, external systems
 
@@ -575,6 +598,11 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
      consumer re-erases, re-writes its tombstone and confirms, and the external providers are asked
      again (a provider answering `nothing_found` is a success). The command exits when the ledger shows
      every expected service confirmed for every replayed entry; only then is traffic opened.
+     * **A customer created again after the request** (same id, `created_at` later than the entry's
+       `requested_at`) is a new person's record, not the erased one: replay leaves it alone, restores
+       nothing, publishes nothing and logs an error naming the request for the operator. Without the
+       ledger key (`-ledger-key-lost`) the request time is unknown and every present customer matching
+       the ref is erased.
      * **An unvoided entry whose customer is present and was never confirmed erased** (the request
        crashed after the append, or the restored database predates the retry) is **completed** by
        replay, not skipped. Reasoning: the entry was only written after authentication,

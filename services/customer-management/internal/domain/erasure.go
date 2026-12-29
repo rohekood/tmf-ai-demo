@@ -17,6 +17,15 @@ const (
 	ErasureVoided    ErasureState = "voided"    // cancelled before the delete
 )
 
+// The kinds of requester an erasure request records (erasure_requests.requested_by). The ledger never
+// holds the acting user's identifier: for a self-service erasure that identifier is the data subject's
+// own, and the ledger is kept, restored from backups and copied into the audit log.
+const (
+	RequesterSelf   = "self"   // the acting user is the customer being erased
+	RequesterStaff  = "staff"  // any other authenticated user (a staff member acting for the customer)
+	RequesterSystem = "system" // a service: a party deletion event, the retry worker, the replay
+)
+
 // ErrErasureRefused marks a refusal that will not go away (the customer was found not eligible, or no
 // longer exists): the request is voided, not retried.
 var ErrErasureRefused = errors.New("erasure refused")
@@ -36,7 +45,7 @@ type ErasureRequest struct {
 	IDEncrypted      string
 	KeyVersion       string
 	State            ErasureState
-	RequestedBy      string
+	RequestedBy      string // one of the Requester* kinds, never an identifier
 	RequestedAt      time.Time
 	DeletedAt        *time.Time
 	CompletedAt      *time.Time
@@ -67,7 +76,12 @@ func (r ErasureRequest) MissingServices() []string {
 type ErasureStore interface {
 	// RecordIntent inserts the request in state committed unless the customer already has an open
 	// request, which it returns instead (created is false).
+	// Only a request still in state committed is reused: a deleted one belongs to a customer that is
+	// gone, so a customer that exists again (same id) gets a new request.
 	RecordIntent(ctx context.Context, r ErasureRequest) (stored ErasureRequest, created bool, err error)
+	// FindErased returns the latest request of the customer_ref whose delete committed (state deleted
+	// or completed), or ErrNotFound: a redelivered delete command answers from it.
+	FindErased(ctx context.Context, customerRef string) (*ErasureRequest, error)
 	Get(ctx context.Context, requestID string) (*ErasureRequest, error)
 	// Runnable returns the requests still in state committed, oldest first.
 	Runnable(ctx context.Context, limit int) ([]ErasureRequest, error)
@@ -89,4 +103,9 @@ type ErasureStore interface {
 	// own outbox rows (PERSONAL_DATA.md 4.8 and 4.9). Both run in the erase transaction.
 	RedactAudit(ctx context.Context, customerID, tombstoneID string) (int64, error)
 	ScrubOutbox(ctx context.Context, customerID string, retention time.Duration) (int64, error)
+	// StripOutboxIdentity removes the acting user's headers (user, X-User-ID) from every outbox row
+	// that names the customer, the evt.customer.deleted row included: the headers of a self-service
+	// change carry the data subject's own identifier. Run it before ScrubOutbox, which replaces the
+	// payload the rows are found by.
+	StripOutboxIdentity(ctx context.Context, customerID string) (int64, error)
 }

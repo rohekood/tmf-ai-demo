@@ -12,6 +12,7 @@ import (
 
 	kit "tmf/pkg/erasure"
 	"tmf/services/customer-management/internal/domain"
+	"tmf/services/customer-management/internal/privacy"
 )
 
 var ctx = context.Background()
@@ -31,7 +32,7 @@ func TestRecordStoresTheIntentWithoutTheClearIDAndReusesAnOpenRequest(t *testing
 	require.NotNil(t, row)
 	assert.Equal(t, domain.ErasureCommitted, row.State)
 	assert.Equal(t, r.keys.CustomerRef("cust-1"), row.CustomerRef)
-	assert.Equal(t, "alice", row.RequestedBy)
+	assert.Equal(t, domain.RequesterStaff, row.RequestedBy, "only the kind of requester is kept")
 	assert.Equal(t, []string{"account-payment", "quote"}, row.ExpectedServices)
 	assert.NotContains(t, row.IDEncrypted, "cust-1", "the clear id is never stored")
 	opened, err := r.keys.OpenID(row.RequestID, row.CustomerRef, row.KeyVersion, row.IDEncrypted)
@@ -94,7 +95,8 @@ func TestProcessAppendsTheJournalThenDeletesAndPublishes(t *testing.T) {
 	assert.Equal(t, []string{"cust-1"}, r.store.scrubbed, "the customer's own outbox rows are scrubbed")
 	assert.Equal(t, []string{"evt.customer.deleted:cust-1"}, r.events.events)
 	assert.Equal(t, domain.ErasureDeleted, r.store.rows[id].State)
-	assert.Equal(t, "alice", r.runner.users[len(r.runner.users)-1], "the delete is audited as the requester")
+	assert.Equal(t, "system.customer-management", r.runner.users[len(r.runner.users)-1], "the delete is audited as the system user")
+	assert.Equal(t, []string{"cust-1"}, r.store.stripped, "the identity headers of the customer's outbox rows are stripped")
 
 	// Idempotent: a repeat (the worker after the caller) does nothing more.
 	require.NoError(t, r.svc.Process(ctx, id))
@@ -236,14 +238,90 @@ func TestAVoidThatCannotBeWrittenKeepsTheRequestPending(t *testing.T) {
 	assert.Zero(t, r.journal.count(kit.VoidPrefix))
 }
 
-func TestARequestWithoutARequesterIsAuditedAsTheCallerContext(t *testing.T) {
+func TestTheErasureNeverRunsAsTheDataSubject(t *testing.T) {
+	r := newRig(t)
+	own := context.WithValue(ctx, domain.UserContextKey, "cust-1") // a self-service erasure: the context user is the customer
+
+	id, err := r.svc.Record(own, "cust-1", "cust-1")
+	require.NoError(t, err)
+	assert.Equal(t, domain.RequesterSelf, r.store.rows[id].RequestedBy)
+	require.NoError(t, r.svc.Process(own, id))
+
+	for _, u := range append(append([]any{}, r.tm.users...), r.runner.users...) {
+		assert.Equal(t, "system.customer-management", u, "no transaction of the erasure is audited as the customer")
+	}
+	assert.NotEmpty(t, r.tm.users)
+	assert.NotEmpty(t, r.runner.users)
+	assert.NotEqual(t, "cust-1", r.store.rows[id].RequestedBy, "the row names no identifier of the requester")
+}
+
+func TestRequesterKind(t *testing.T) {
+	assert.Equal(t, domain.RequesterSelf, privacy.RequesterKind("cust-1", "cust-1"))
+	assert.Equal(t, domain.RequesterStaff, privacy.RequesterKind("auth0|agent", "cust-1"))
+	assert.Equal(t, domain.RequesterSystem, privacy.RequesterKind("", "cust-1"))
+	assert.Equal(t, domain.RequesterSystem, privacy.RequesterKind("system.party", "cust-1"))
+}
+
+func TestAServiceWithoutASystemUserUsesTheDefault(t *testing.T) {
+	r := newRig(t)
+	svc := privacy.New(privacy.Config{}, r.keys, r.journal, r.store, r.runner, r.tm, r.repo, r.events)
+	id, err := svc.Record(context.WithValue(ctx, domain.UserContextKey, "cust-1"), "cust-1", "cust-1")
+	require.NoError(t, err)
+	assert.Equal(t, "system.customer-management", r.tm.users[len(r.tm.users)-1], "the subject's id is never the audit user")
+	_ = id
+}
+
+func TestARecreatedCustomerIsErasedByANewRequestWhileTheEarlierOneIsDeleted(t *testing.T) {
+	r := newRig(t)
+	first := r.record("cust-1")
+	require.NoError(t, r.svc.Process(ctx, first))
+	require.Equal(t, domain.ErasureDeleted, r.store.rows[first].State, "waiting for the other services to confirm")
+
+	// The same id is created again; the earlier request is still deleted (not completed).
+	r.repo.customers["cust-1"] = true
+	second := r.record("cust-1")
+	require.NotEqual(t, first, second, "a customer that exists needs a new request, not the deleted one")
+	require.NoError(t, r.svc.Process(ctx, second))
+
+	assert.Equal(t, []string{"cust-1", "cust-1"}, r.repo.deleted, "the new customer is deleted")
+	assert.Equal(t, []string{"evt.customer.deleted:cust-1", "evt.customer.deleted:cust-1"}, r.events.events)
+	assert.Equal(t, 2, r.journal.count(kit.RequestPrefix), "and journaled under its own request")
+}
+
+func TestARedeliveredDeleteAnswersWithTheCommittedRequest(t *testing.T) {
 	r := newRig(t)
 	id := r.record("cust-1")
-	r.store.rows[id].RequestedBy = ""
+	require.NoError(t, r.svc.Process(ctx, id))
 
-	require.NoError(t, r.svc.Process(context.WithValue(ctx, domain.UserContextKey, "from-context"), id))
+	for _, state := range []domain.ErasureState{domain.ErasureDeleted, domain.ErasureCompleted} {
+		r.store.rows[id].State = state
+		again, err := r.svc.Record(ctx, "cust-1", "alice")
+		require.NoError(t, err, "the customer is gone but its delete committed: the repeat is a success")
+		assert.Equal(t, id, again)
+		require.NoError(t, r.svc.Process(ctx, again), "and processing it does nothing more")
+	}
+	assert.Len(t, r.events.events, 1)
 
-	assert.Equal(t, "from-context", r.runner.users[len(r.runner.users)-1])
+	// Without an erased request the customer is simply unknown, and a failing lookup is reported.
+	_, err := r.svc.Record(ctx, "never-existed", "alice")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	r.store.errs["FindErased"] = errors.New("lookup failed")
+	_, err = r.svc.Record(ctx, "never-existed", "alice")
+	assert.EqualError(t, err, "lookup failed")
+}
+
+func TestTheCallerAndTheWorkerRacingTheSameDeleteAreBothSuccesses(t *testing.T) {
+	r := newRig(t)
+	id := r.record("cust-1")
+	// The worker commits the delete between the caller's read of the request and its guard.
+	racy := &racingRunner{fakeRunner: r.runner, before: func() { r.store.rows[id].State = domain.ErasureDeleted }}
+	r.svc = newServiceWithRunner(r, racy)
+
+	require.NoError(t, r.svc.Process(ctx, id), "ErrAlreadyDeleted is not a failure")
+
+	assert.Empty(t, r.store.attempts, "no failed attempt is recorded")
+	assert.Equal(t, domain.ErasureDeleted, r.store.rows[id].State)
+	assert.Empty(t, r.repo.deleted, "the guard stopped the second delete")
 }
 
 func TestAVoidRacingADeleteIsRefusedOrAlreadyDone(t *testing.T) {

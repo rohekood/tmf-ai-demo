@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS erasure_requests (
     id_encrypted      TEXT NOT NULL,
     key_version       TEXT NOT NULL,
     state             TEXT NOT NULL CHECK (state IN ('committed', 'deleted', 'completed', 'voided')),
-    requested_by      TEXT NOT NULL,
+    -- The KIND of requester, never an identifier: self-service erasure is requested by the data
+    -- subject, whose own id would then sit in a ledger that is kept and restored from backups.
+    requested_by      TEXT NOT NULL CHECK (requested_by IN ('self', 'staff', 'system')),
     requested_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at        TIMESTAMPTZ,
     completed_at      TIMESTAMPTZ,
@@ -33,15 +35,18 @@ CREATE TABLE IF NOT EXISTS erasure_requests (
     last_error        TEXT
 );
 
--- One open request per customer: a repeated command, a party deletion and the replay all find it.
+-- One committed request per customer: a repeated command, a party deletion and the replay all find
+-- it. A deleted request is no longer unique: its customer is gone, and one created again with the same
+-- id is erased by a new request.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_erasure_requests_open_ref
-    ON erasure_requests (customer_ref) WHERE state IN ('committed', 'deleted');
+    ON erasure_requests (customer_ref) WHERE state = 'committed';
 CREATE INDEX IF NOT EXISTS idx_erasure_requests_ref ON erasure_requests (customer_ref, requested_at);
 -- The retry worker and the pending gauge read the unfinished rows only.
 CREATE INDEX IF NOT EXISTS idx_erasure_requests_unfinished
     ON erasure_requests (requested_at) WHERE state IN ('committed', 'deleted');
 
--- Audited like every table of the service: a void by an operator is attributed to the operator
--- through app.current_user (ids and the named reason only).
+-- Audited like every table of the service. Every write of the erase path runs as the service's system
+-- user (app.current_user = system.customer-management), so user_name never names the data subject; only
+-- an operator's erasure-void is attributed to the operator (staff, through voided_by).
 CREATE TRIGGER audit_trigger AFTER INSERT OR UPDATE OR DELETE ON erasure_requests
     FOR EACH ROW EXECUTE PROCEDURE audit.if_modified_func();

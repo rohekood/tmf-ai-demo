@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tmf/pkg/audituser"
 	kit "tmf/pkg/erasure"
 	"tmf/services/customer-management/internal/domain"
 )
@@ -39,7 +40,8 @@ type Config struct {
 	ExpectedServices []string
 	// OutboxRetention is how long the pruner keeps PUBLISHED outbox rows; younger ones are scrubbed.
 	OutboxRetention time.Duration
-	// SystemUser is the audit identity of an erasure that carries no user (the retry worker).
+	// SystemUser is the audit identity of every write of the erase path (default
+	// system.customer-management): the acting user of a self-service erasure is the data subject.
 	SystemUser string
 }
 
@@ -60,6 +62,9 @@ type Service struct {
 // New builds the service. runner is the kit's transaction runner over the same database as tm.
 func New(cfg Config, keys *kit.Keys, journal Journal, store domain.ErasureStore, runner kit.TxRunner,
 	tm domain.TransactionManager, repo domain.Repository, events domain.EventPublisher) *Service {
+	if cfg.SystemUser == "" {
+		cfg.SystemUser = audituser.SystemUser("customer-management")
+	}
 	return &Service{
 		cfg: cfg, keys: keys, journal: journal, store: store, runner: runner, tm: tm, repo: repo, events: events,
 		now: func() time.Time { return time.Now().UTC() }, newID: uuid.NewString,
@@ -68,13 +73,27 @@ func New(cfg Config, keys *kit.Keys, journal Journal, store domain.ErasureStore,
 
 // Record is steps (a) of PERSONAL_DATA.md 4.11 item 2: after authentication and authorisation (done
 // by the caller), check that the customer exists and record the intent in the completion ledger in
-// one transaction. A request that fails the check writes nothing, so it never reaches the journal. An
-// open request of the same customer is reused. It returns the request id.
-func (s *Service) Record(ctx context.Context, customerID, requestedBy string) (string, error) {
+// one transaction. A request that fails the check writes nothing, so it never reaches the journal. A
+// committed request of the same customer is reused; a deleted one is not (a customer created again
+// with the same id gets a new request). A customer that no longer exists but whose delete committed
+// answers with that request, so a redelivered command is idempotent. It returns the request id.
+//
+// actor is the acting user: it is reduced to a requester kind (RequesterKind) and never stored, and
+// every write runs as the service's system user, not as the actor.
+func (s *Service) Record(ctx context.Context, customerID, actor string) (string, error) {
 	if err := kit.ValidateCustomerID(customerID); err != nil {
 		return "", fmt.Errorf("%w: %w", domain.ErrInvalidPayload, err)
 	}
+	ctx = withUser(ctx, s.cfg.SystemUser)
+	ref := s.keys.CustomerRef(customerID)
 	if _, err := s.repo.GetCustomer(ctx, customerID); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			if erased, findErr := s.store.FindErased(ctx, ref); findErr == nil {
+				return erased.RequestID, nil // a redelivery: the delete committed, the reply was lost
+			} else if !errors.Is(findErr, domain.ErrNotFound) {
+				return "", findErr
+			}
+		}
 		return "", err // domain.ErrNotFound: nothing is recorded
 	}
 	var requestID string
@@ -85,8 +104,8 @@ func (s *Service) Record(ctx context.Context, customerID, requestedBy string) (s
 			return err
 		}
 		stored, created, err := s.store.RecordIntent(ctx, domain.ErasureRequest{
-			RequestID: id, CustomerRef: s.keys.CustomerRef(customerID), IDEncrypted: sealed, KeyVersion: version,
-			RequestedBy: requestedBy, RequestedAt: s.now(), ExpectedServices: s.cfg.ExpectedServices,
+			RequestID: id, CustomerRef: ref, IDEncrypted: sealed, KeyVersion: version,
+			RequestedBy: RequesterKind(actor, customerID), RequestedAt: s.now(), ExpectedServices: s.cfg.ExpectedServices,
 		})
 		if err != nil {
 			return err
@@ -101,6 +120,21 @@ func (s *Service) Record(ctx context.Context, customerID, requestedBy string) (s
 		return "", err
 	}
 	return requestID, nil
+}
+
+// RequesterKind reduces the acting user to the kind the ledger keeps: self when the actor is the
+// customer, system for a service (no actor, or a system.<service> identity), staff for any other
+// authenticated user. A subject whose token subject differs from the customer id reads as staff: the
+// ledger is no evidence of who asked, only of which kind of caller did.
+func RequesterKind(actor, customerID string) string {
+	switch {
+	case actor == "" || strings.HasPrefix(actor, "system."):
+		return domain.RequesterSystem
+	case actor == customerID:
+		return domain.RequesterSelf
+	default:
+		return domain.RequesterStaff
+	}
 }
 
 // Process is steps (b) and (c): append the request to the journal (confirmed, idempotent), then delete
@@ -122,7 +156,9 @@ func (s *Service) Process(ctx context.Context, requestID string) error {
 	if _, err := s.journal.AppendRequest(ctx, req.RequestID, customerID); err != nil {
 		return s.attemptFailed(ctx, req, err)
 	}
-	ctx = withUser(ctx, req.RequestedBy)
+	// The erase runs as the service's system user whoever asked: the context's user may be the data
+	// subject, whose id must not be written into the audit rows of the erasure.
+	ctx = withUser(ctx, s.cfg.SystemUser)
 	err = kit.GuardedDelete(ctx, s.runner, req.RequestID, func(ctx context.Context) error {
 		return s.erase(ctx, customerID)
 	})
@@ -139,7 +175,7 @@ func (s *Service) Process(ctx context.Context, requestID string) error {
 
 // erase is the delete transaction: the customer (its child rows cascade), the redaction of its audit
 // copies (after the data change, so the rows the delete just wrote are covered), the scrub of its own
-// outbox rows and the evt.customer.deleted that tells every service to erase.
+// outbox rows (and their identity headers) and the evt.customer.deleted that tells every service to erase.
 func (s *Service) erase(ctx context.Context, customerID string) error {
 	if err := s.repo.DeleteCustomer(ctx, customerID); err != nil {
 		return fmt.Errorf("failed to delete customer: %w", err)
@@ -147,11 +183,21 @@ func (s *Service) erase(ctx context.Context, customerID string) error {
 	if _, err := s.store.RedactAudit(ctx, customerID, kit.NewTombstoneID()); err != nil {
 		return err
 	}
-	if _, err := s.store.ScrubOutbox(ctx, customerID, s.cfg.OutboxRetention); err != nil {
-		return err
-	}
+	return s.publishDeleted(ctx, customerID)
+}
+
+// publishDeleted queues evt.customer.deleted, then strips the acting user's headers from every outbox
+// row that names the customer (the new row included) and scrubs the rows' payloads. The strip runs
+// first: the scrub replaces the payload the rows are found by.
+func (s *Service) publishDeleted(ctx context.Context, customerID string) error {
 	if err := s.events.Publish(ctx, EvtCustomerDeleted, map[string]string{"id": customerID}); err != nil {
 		return fmt.Errorf("failed to publish delete event: %w", err)
+	}
+	if _, err := s.store.StripOutboxIdentity(ctx, customerID); err != nil {
+		return err
+	}
+	if _, err := s.store.ScrubOutbox(ctx, customerID, s.cfg.OutboxRetention); err != nil {
+		return err
 	}
 	return nil
 }
@@ -219,10 +265,8 @@ func (s *Service) Void(ctx context.Context, requestID, reason, operator, approve
 func isBlank(s string) bool { return strings.TrimSpace(s) == "" }
 
 // withUser sets the audit user of the transactions that follow (domain.UserContextKey, read by the
-// TransactionManager), keeping the context's own when the request has none.
+// TransactionManager), replacing the context's own: the callers pass the system user or an operator,
+// never the user the request arrived with (the data subject, for a self-service erasure).
 func withUser(ctx context.Context, user string) context.Context {
-	if user == "" {
-		return ctx
-	}
 	return context.WithValue(ctx, domain.UserContextKey, user)
 }

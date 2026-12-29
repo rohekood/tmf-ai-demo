@@ -28,6 +28,11 @@ const (
 // (redacting the audit copies and scrubbing the outbox, as the original erase did), puts the ledger
 // row back as `deleted` with no confirmation and publishes evt.customer.deleted, so every consumer
 // re-erases, re-writes its tombstone and confirms. It returns the ledger row's request id.
+//
+// A customer created again with the same id after the request (its created_at is later than the
+// request's requested_at) is a new person's record, not the erased one: it is left alone, nothing is
+// published or restored, the failure is logged at error level for the operator and the returned id is
+// empty (callers skip it). Without the ledger key the request time is unknown and no customer is skipped.
 func (s *Service) ReplayRequest(ctx context.Context, req kit.Request) (string, error) {
 	sealed, version, err := s.keys.SealID(req.RequestID, req.CustomerID)
 	if errors.Is(err, kit.ErrNoLedgerKey) {
@@ -38,22 +43,26 @@ func (s *Service) ReplayRequest(ctx context.Context, req kit.Request) (string, e
 	}
 	var rowID string
 	err = s.tm.RunInTransaction(withUser(ctx, ReplayUser), func(ctx context.Context) error {
+		if cust, err := s.repo.GetCustomer(ctx, req.CustomerID); err == nil && cust.CreatedAt.After(req.RequestedAt) {
+			slog.Error("erasure replay skipped: the customer was created again after the erasure request, check that it is not the erased person's record",
+				"request_id", req.RequestID, "customer_ref", req.CustomerRef, "created_at", cust.CreatedAt, "requested_at", req.RequestedAt)
+			return nil
+		} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
 		if err := s.repo.DeleteCustomer(ctx, req.CustomerID); err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return fmt.Errorf("failed to delete customer: %w", err)
 		}
 		if _, err := s.store.RedactAudit(ctx, req.CustomerID, kit.NewTombstoneID()); err != nil {
 			return err
 		}
-		if _, err := s.store.ScrubOutbox(ctx, req.CustomerID, s.cfg.OutboxRetention); err != nil {
+		if err := s.publishDeleted(ctx, req.CustomerID); err != nil {
 			return err
-		}
-		if err := s.events.Publish(ctx, EvtCustomerDeleted, map[string]string{"id": req.CustomerID}); err != nil {
-			return fmt.Errorf("failed to publish delete event: %w", err)
 		}
 		var err error
 		rowID, err = s.store.Restore(ctx, domain.ErasureRequest{
 			RequestID: req.RequestID, CustomerRef: req.CustomerRef, IDEncrypted: sealed, KeyVersion: version,
-			RequestedBy: ReplayUser, RequestedAt: req.RequestedAt, ExpectedServices: s.cfg.ExpectedServices,
+			RequestedBy: domain.RequesterSystem, RequestedAt: req.RequestedAt, ExpectedServices: s.cfg.ExpectedServices,
 		})
 		return err
 	})
@@ -71,6 +80,9 @@ func (s *Service) ReplayAll(ctx context.Context, set *kit.ReplaySet) ([]string, 
 		id, err := s.ReplayRequest(ctx, req)
 		if err != nil {
 			return ids, fmt.Errorf("replay request %s: %w", req.RequestID, err)
+		}
+		if id == "" {
+			continue // skipped: the customer was created again after the request
 		}
 		slog.Info("erasure replayed", "request_id", id, "customer_ref", req.CustomerRef)
 		ids = append(ids, id)
@@ -171,7 +183,9 @@ func (s *Service) ReplayWithoutLedgerKey(ctx context.Context, store kit.ObjectRe
 			if err != nil {
 				return replayed, skipped, fmt.Errorf("replay request %s: %w", requestID, err)
 			}
-			replayed = append(replayed, row)
+			if row != "" {
+				replayed = append(replayed, row)
+			}
 		}
 		if len(ids) < customerIDPage {
 			return replayed, skipped, nil

@@ -39,7 +39,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "implementing",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:46:23Z",
@@ -130,6 +130,30 @@
       "recorded_by": "task-worker",
       "decision": "Leftover account credit refund is not built here.",
       "rationale": "Owner decision (refund on request only) and the payout task owns it."
+    },
+    {
+      "timestamp": "2026-12-29T14:42:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: erasure_requests.requested_by stores only the requester kind (self, staff, system), enforced by a CHECK constraint; every write of the erase path (intent, attempts, delete transaction) runs as system.customer-management whatever user the command carried; the erase strips headers user / X-User-ID from every outbox row naming the customer (evt.customer.deleted included, any status or age) before the payload scrub.",
+      "rationale": "A self-service erasure's acting user is the data subject, and the ledger, its backups and its audit copies are kept beyond what redact_subject reaches. Rejected: an HMAC pseudonym of the actor (still a stable identifier of the subject, and a second key to manage); keeping a staff identifier (the headers cannot tell staff from self when the token subject differs from the customer id, so a stored id could be the subject's). The kind is classified as self when actor == customer id, system for no actor or a system.* identity, staff otherwise; a self-service caller whose subject differs from the customer id reads as staff, documented in PERSONAL_DATA.md 4.10. voided_by stays: it is the operator of erasure-void (staff) or the system user, never the subject."
+    },
+    {
+      "timestamp": "2026-12-29T14:42:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: RecordIntent and Restore reuse only a committed request; the unique index covers state = 'committed'. A cmd.customer.delete for a customer that no longer exists answers with the latest deleted/completed request of its ref (idempotent redelivery), after the existence check so a re-created customer still gets a new request.",
+      "rationale": "A deleted request belongs to a customer that is gone; reusing it dropped the erasure of a customer created again under the same id. Rejected: looking for the request before the existence check (it would answer 'deleted' for a customer that exists). AddConfirmation still targets the latest request."
+    },
+    {
+      "timestamp": "2026-12-29T14:42:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: replay skips a customer whose created_at is later than the request's requested_at (logs an error with request id and customer_ref, restores and publishes nothing, returns an empty id that ReplayAll does not wait for). Without the ledger key the request time is unknown and nothing is skipped.",
+      "rationale": "A customer created again after the erasure is a new person's record. Rejected: failing the replay (it must finish for the other entries) and a new exit code (the log line is the alert the runbook describes)."
+    },
+    {
+      "timestamp": "2026-12-29T14:42:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: the pre-existing 'record not found' error log of CustomerRepository.GetCustomer (every NotFound existence check, now also the redelivered-delete path) is left alone.",
+      "rationale": "It is repo-wide behaviour outside this task; Restore's own lookup was fixed with Find and Limit(1)."
     }
   ],
   "git": {

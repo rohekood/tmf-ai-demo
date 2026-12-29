@@ -31,7 +31,7 @@ func TestReplayRequestReErasesACustomerThatCameBack(t *testing.T) {
 	assert.Equal(t, []string{"evt.customer.deleted:cust-1"}, r.events.events, "every consumer is asked to erase again")
 	row := r.store.rows["req-1"]
 	assert.Equal(t, domain.ErasureDeleted, row.State, "the ledger row is restored")
-	assert.Equal(t, privacy.ReplayUser, row.RequestedBy)
+	assert.Equal(t, domain.RequesterSystem, row.RequestedBy, "the ledger holds a requester kind, never an identifier")
 	assert.NotContains(t, row.IDEncrypted, "cust-1")
 
 	// Idempotent: the customer is gone now, the event is published again.
@@ -53,6 +53,8 @@ func TestReplayRequestErrors(t *testing.T) {
 		"scrub":   func(e error) { r.store.errs["ScrubOutbox"] = e },
 		"publish": func(e error) { r.events.err = e },
 		"restore": func(e error) { r.store.errs["Restore"] = e },
+		"strip":   func(e error) { r.store.errs["StripOutboxIdentity"] = e },
+		"lookup":  func(e error) { r.repo.getErr = e },
 	} {
 		mod(errors.New(name + " failed"))
 		_, err := r.svc.ReplayRequest(ctx, req)
@@ -209,4 +211,38 @@ customer_erasures_pending 3
 	require.NoError(t, reg.Register(c))
 	_, err := reg.Gather()
 	assert.ErrorContains(t, err, "db down", "a failed read is a scrape error, not a made-up zero")
+}
+
+func TestReplayLeavesACustomerCreatedAgainAfterTheErasureAlone(t *testing.T) {
+	r := newRig(t)
+	requestedAt := time.Now().Add(-time.Hour)
+	r.repo.created = map[string]time.Time{"cust-1": requestedAt.Add(time.Minute)} // re-created after the request
+	req := kit.Request{RequestID: "req-1", CustomerRef: r.keys.CustomerRef("cust-1"), CustomerID: "cust-1", RequestedAt: requestedAt}
+
+	id, err := r.svc.ReplayRequest(ctx, req)
+
+	require.NoError(t, err)
+	assert.Empty(t, id, "a skipped request has no ledger row id")
+	assert.Empty(t, r.repo.deleted, "the new customer is not deleted")
+	assert.Empty(t, r.events.events, "nothing is published")
+	assert.Empty(t, r.store.rows, "nothing is restored")
+	assert.Empty(t, r.store.redacted)
+
+	// ReplayAll skips it without stopping or waiting for it; the older customer is still replayed.
+	r.repo.customers["cust-2"] = true
+	r.repo.created["cust-2"] = requestedAt.Add(-time.Minute)
+	ids, err := r.svc.ReplayAll(ctx, &kit.ReplaySet{Requests: []kit.Request{req,
+		{RequestID: "req-2", CustomerRef: r.keys.CustomerRef("cust-2"), CustomerID: "cust-2", RequestedAt: requestedAt}}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"req-2"}, ids)
+	assert.Equal(t, []string{"cust-2"}, r.repo.deleted)
+}
+
+func TestReplayStripsTheIdentityHeadersAndRunsAsTheReplayUser(t *testing.T) {
+	r := newRig(t)
+	req := kit.Request{RequestID: "req-1", CustomerRef: r.keys.CustomerRef("cust-1"), CustomerID: "cust-1", RequestedAt: time.Now()}
+	_, err := r.svc.ReplayRequest(context.WithValue(ctx, domain.UserContextKey, "cust-1"), req)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"cust-1"}, r.store.stripped)
+	assert.Equal(t, privacy.ReplayUser, r.tm.users[len(r.tm.users)-1])
 }

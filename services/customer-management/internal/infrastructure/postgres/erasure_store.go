@@ -94,7 +94,8 @@ func requestToModel(r domain.ErasureRequest) erasureRequestModel {
 	}
 }
 
-// RecordIntent inserts the request unless the customer already has an open one.
+// RecordIntent inserts the request unless the customer already has a committed one, which it returns.
+// A deleted request is not reused: its customer is gone, and one that exists again needs a new erasure.
 func (s *ErasureStore) RecordIntent(ctx context.Context, r domain.ErasureRequest) (domain.ErasureRequest, bool, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
@@ -104,7 +105,7 @@ func (s *ErasureStore) RecordIntent(ctx context.Context, r domain.ErasureRequest
 	m := requestToModel(r)
 	res := tx.Clauses(clause.OnConflict{
 		Columns:     []clause.Column{{Name: "customer_ref"}},
-		TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "state IN ('committed', 'deleted')"}}},
+		TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "state = 'committed'"}}},
 		DoNothing:   true,
 	}).Create(&m)
 	if res.Error != nil {
@@ -114,10 +115,25 @@ func (s *ErasureStore) RecordIntent(ctx context.Context, r domain.ErasureRequest
 		return m.toDomain(), true, nil
 	}
 	var open erasureRequestModel
-	if err := tx.Where("customer_ref = ? AND state IN ('committed', 'deleted')", r.CustomerRef).First(&open).Error; err != nil {
-		return domain.ErasureRequest{}, false, fmt.Errorf("failed to read the open erasure request: %w", err)
+	if err := tx.Where("customer_ref = ? AND state = 'committed'", r.CustomerRef).First(&open).Error; err != nil {
+		return domain.ErasureRequest{}, false, fmt.Errorf("failed to read the committed erasure request: %w", err)
 	}
 	return open.toDomain(), false, nil
+}
+
+// FindErased returns the latest request of the customer_ref whose delete committed, or domain.ErrNotFound.
+func (s *ErasureStore) FindErased(ctx context.Context, customerRef string) (*domain.ErasureRequest, error) {
+	var models []erasureRequestModel
+	err := GetTx(ctx, s.db).Where("customer_ref = ? AND state IN ('deleted', 'completed')", customerRef).
+		Order("requested_at DESC").Limit(1).Find(&models).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up the erased request: %w", err)
+	}
+	if len(models) == 0 {
+		return nil, domain.ErrNotFound
+	}
+	r := models[0].toDomain()
+	return &r, nil
 }
 
 // Get returns the request, or domain.ErrNotFound.
@@ -206,7 +222,7 @@ func (s *ErasureStore) RecordVoid(ctx context.Context, requestID, reason, voided
 }
 
 // Restore recreates the request as deleted with no confirmation: a restore rolled the ledger back, and
-// the consumers are asked again. An open request of the same customer under another id is reused.
+// the consumers are asked again. A committed request of the same customer under another id is reused.
 func (s *ErasureStore) Restore(ctx context.Context, r domain.ErasureRequest) (string, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
@@ -216,13 +232,14 @@ func (s *ErasureStore) Restore(ctx context.Context, r domain.ErasureRequest) (st
 	r.State, r.DeletedAt, r.CompletedAt, r.VoidedAt = domain.ErasureDeleted, &now, nil, nil
 	r.Confirmations, r.Attempts, r.LastAttemptAt, r.LastError = nil, 0, nil, ""
 	m := requestToModel(r)
-	var open erasureRequestModel
-	err = tx.Where("customer_ref = ? AND state IN ('committed', 'deleted') AND request_id <> ?", r.CustomerRef, r.RequestID).Take(&open).Error
-	switch {
-	case err == nil:
-		m.RequestID = open.RequestID
-	case !errors.Is(err, gorm.ErrRecordNotFound):
-		return "", fmt.Errorf("failed to read the open erasure request: %w", err)
+	// Find with a limit, not Take: a missing row is the normal case and must not be logged as an error.
+	var open []erasureRequestModel
+	err = tx.Where("customer_ref = ? AND state = 'committed' AND request_id <> ?", r.CustomerRef, r.RequestID).Limit(1).Find(&open).Error
+	if err != nil {
+		return "", fmt.Errorf("failed to read the committed erasure request: %w", err)
+	}
+	if len(open) == 1 {
+		m.RequestID = open[0].RequestID
 	}
 	// An existing row (restored from a backup in any state) is reset; a missing one is created.
 	if err := tx.Clauses(clause.OnConflict{
@@ -269,6 +286,24 @@ func (s *ErasureStore) RedactAudit(ctx context.Context, customerID, tombstoneID 
 		return 0, fmt.Errorf("failed to redact the audit rows: %w", err)
 	}
 	return rows, nil
+}
+
+// stripOutboxIdentity matches the rows the scrub matches (the customer entity payloads and the
+// evt.customer.deleted row, which carries the id) and drops the acting user's headers.
+const stripOutboxIdentity = `UPDATE outbox_events SET headers = headers - 'user' - 'X-User-ID' - 'x-user-id'
+	WHERE payload->>'id' = $1 AND headers IS NOT NULL`
+
+// StripOutboxIdentity removes the acting user's headers from every outbox row of the customer.
+func (s *ErasureStore) StripOutboxIdentity(ctx context.Context, customerID string) (int64, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return 0, err
+	}
+	res := tx.Exec(stripOutboxIdentity, customerID)
+	if res.Error != nil {
+		return 0, fmt.Errorf("failed to strip the outbox identity headers: %w", res.Error)
+	}
+	return res.RowsAffected, nil
 }
 
 // ScrubOutbox scrubs the customer's own outbox rows and returns how many it changed.

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"tmf/pkg/erasure"
 	"tmf/services/customer-management/internal/domain"
@@ -35,7 +36,7 @@ func inTx(t *testing.T, tm *TransactionManager, fn func(ctx context.Context)) {
 
 func intent(id, ref string) domain.ErasureRequest {
 	return domain.ErasureRequest{
-		RequestID: id, CustomerRef: ref, IDEncrypted: "sealed", KeyVersion: "1", RequestedBy: "alice",
+		RequestID: id, CustomerRef: ref, IDEncrypted: "sealed", KeyVersion: "1", RequestedBy: domain.RequesterStaff,
 		RequestedAt: time.Now().UTC().Truncate(time.Microsecond), ExpectedServices: []string{"a", "b"},
 	}
 }
@@ -62,20 +63,93 @@ func TestErasureStore_RecordIntentReusesTheOpenRequestOfACustomer(t *testing.T) 
 
 	got, err := store.Get(ctx, "r1")
 	require.NoError(t, err)
-	assert.Equal(t, "alice", got.RequestedBy)
+	assert.Equal(t, domain.RequesterStaff, got.RequestedBy)
 	assert.Equal(t, "sealed", got.IDEncrypted)
 	assert.Empty(t, got.Confirmations)
 	_, err = store.Get(ctx, "nope")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 
+	// A deleted request is not reused: a customer that exists again (same id) needs a new one.
+	inTx(t, tm, func(ctx context.Context) {
+		tx, _ := WriteTx(ctx)
+		require.NoError(t, tx.Exec("UPDATE erasure_requests SET state = 'deleted' WHERE request_id = 'r1'").Error)
+		got, created, err := store.RecordIntent(ctx, intent("r5", "ref-1"))
+		require.NoError(t, err)
+		assert.True(t, created, "the earlier request is deleted, not open")
+		assert.Equal(t, "r5", got.RequestID)
+		assert.Equal(t, domain.ErasureCommitted, got.State)
+		again, created, err := store.RecordIntent(ctx, intent("r6", "ref-1"))
+		require.NoError(t, err)
+		assert.False(t, created, "the new committed request is the one reused")
+		assert.Equal(t, "r5", again.RequestID)
+	})
+
 	// A voided request does not block a new one for the customer.
 	inTx(t, tm, func(ctx context.Context) {
 		tx, _ := WriteTx(ctx)
-		require.NoError(t, tx.Exec("UPDATE erasure_requests SET state = 'voided' WHERE request_id = 'r1'").Error)
+		require.NoError(t, tx.Exec("UPDATE erasure_requests SET state = 'voided' WHERE request_id = 'r5'").Error)
 		_, created, err := store.RecordIntent(ctx, intent("r4", "ref-1"))
 		require.NoError(t, err)
 		assert.True(t, created)
 	})
+}
+
+func TestErasureStore_FindErasedReturnsTheLatestDeletedOrCompletedRequest(t *testing.T) {
+	_, tm, store := erasureEnv(t)
+	older, newer := intent("old", "ref-1"), intent("new", "ref-1")
+	older.RequestedAt = newer.RequestedAt.Add(-time.Hour)
+	inTx(t, tm, func(ctx context.Context) {
+		_, _, err := store.RecordIntent(ctx, older)
+		require.NoError(t, err)
+		_, err = store.FindErased(ctx, "ref-1")
+		assert.ErrorIs(t, err, domain.ErrNotFound, "a committed request has not erased anything")
+
+		tx, _ := WriteTx(ctx)
+		require.NoError(t, tx.Exec("UPDATE erasure_requests SET state = 'completed' WHERE request_id = 'old'").Error)
+		_, _, err = store.RecordIntent(ctx, newer)
+		require.NoError(t, err)
+		require.NoError(t, tx.Exec("UPDATE erasure_requests SET state = 'deleted' WHERE request_id = 'new'").Error)
+		got, err := store.FindErased(ctx, "ref-1")
+		require.NoError(t, err)
+		assert.Equal(t, "new", got.RequestID)
+
+		require.NoError(t, tx.Exec("UPDATE erasure_requests SET state = 'voided'").Error)
+		_, err = store.FindErased(ctx, "ref-1")
+		assert.ErrorIs(t, err, domain.ErrNotFound, "a voided request erased nothing")
+	})
+}
+
+// gormErrorLog counts the errors the gorm logger is asked to log.
+type gormErrorLog struct {
+	logger.Interface
+	errors []string
+}
+
+func (l *gormErrorLog) LogMode(logger.LogLevel) logger.Interface { return l }
+func (l *gormErrorLog) Error(_ context.Context, msg string, _ ...any) {
+	l.errors = append(l.errors, msg)
+}
+func (l *gormErrorLog) Warn(context.Context, string, ...any) {}
+func (l *gormErrorLog) Info(context.Context, string, ...any) {}
+func (l *gormErrorLog) Trace(_ context.Context, _ time.Time, fc func() (string, int64), err error) {
+	if err != nil {
+		sql, _ := fc()
+		l.errors = append(l.errors, err.Error()+": "+sql)
+	}
+}
+
+func TestErasureStore_RestoreOfANewRequestLogsNoRecordNotFoundError(t *testing.T) {
+	db, tm, store := erasureEnv(t)
+	capture := &gormErrorLog{}
+	store.db = db.Session(&gorm.Session{Logger: capture})
+	require.NoError(t, tm.RunInTransaction(context.Background(), func(ctx context.Context) error {
+		tx, _ := WriteTx(ctx)
+		// The transaction of the context logs through the same session.
+		ctx = context.WithValue(ctx, txKey{}, tx.Session(&gorm.Session{Logger: capture}))
+		_, err := store.Restore(ctx, intent("quiet", "ref-quiet"))
+		return err
+	}))
+	assert.Empty(t, capture.errors, "looking for an open request that is not there is no error")
 }
 
 func TestErasureStore_RunnableOldestFirstAndAttemptsAreCounted(t *testing.T) {
@@ -238,6 +312,8 @@ func TestErasureStore_WritesNeedATransaction(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNoTransaction)
 	_, err = store.ScrubOutbox(ctx, "c", time.Hour)
 	assert.ErrorIs(t, err, ErrNoTransaction)
+	_, err = store.StripOutboxIdentity(ctx, "c")
+	assert.ErrorIs(t, err, ErrNoTransaction)
 }
 
 func TestErasureStore_RedactsTheAuditCopiesAndScrubsTheOutbox(t *testing.T) {
@@ -317,6 +393,51 @@ func TestErasureStore_RedactsTheAuditCopiesAndScrubsTheOutbox(t *testing.T) {
 	var deleted int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.customer.deleted' AND status = 'PENDING' AND payload->>'id' = 'erase-me'`).Scan(&deleted).Error)
 	assert.EqualValues(t, 1, deleted)
+}
+
+func TestErasureStore_StripOutboxIdentityDropsTheUserHeadersOfTheCustomersRowsOnly(t *testing.T) {
+	db, tm, store := erasureEnv(t)
+	pub := NewOutboxPublisher(NewOutboxRepository(db))
+	as := func(user string) context.Context {
+		return context.WithValue(context.Background(), domain.UserContextKey, user)
+	}
+	for _, c := range []struct{ user, key, id string }{
+		{"auth0|erase-me", "evt.customer.created", "erase-me"},
+		{"auth0|erase-me", "evt.customer.updated", "erase-me"},
+		{"auth0|erase-me", "evt.customer.deleted", "erase-me"},
+		{"auth0|other", "evt.customer.created", "keep-me"},
+	} {
+		require.NoError(t, tm.RunInTransaction(as(c.user), func(ctx context.Context) error {
+			return pub.Publish(ctx, c.key, map[string]string{"id": c.id})
+		}))
+	}
+	// A row published long ago and a row with no headers at all are matched too.
+	require.NoError(t, db.Exec(`UPDATE outbox_events SET status = 'PUBLISHED', created_at = now() - interval '90 days' WHERE routing_key = 'evt.customer.updated'`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO outbox_events (id, routing_key, payload, status) VALUES (gen_random_uuid(), 'evt.customer.stateChange', '{"id": "erase-me"}', 'PENDING')`).Error)
+
+	var n int64
+	require.NoError(t, tm.RunInTransaction(context.Background(), func(ctx context.Context) error {
+		var err error
+		n, err = store.StripOutboxIdentity(ctx, "erase-me")
+		return err
+	}))
+
+	assert.EqualValues(t, 3, n, "every row naming the customer with headers, whatever its status or age")
+	var leaked int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM outbox_events WHERE payload->>'id' = 'erase-me' AND headers::text LIKE '%auth0%'`).Scan(&leaked).Error)
+	assert.Zero(t, leaked)
+	var kept int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM outbox_events WHERE payload->>'id' = 'keep-me' AND headers->>'user' = 'auth0|other'`).Scan(&kept).Error)
+	assert.EqualValues(t, 1, kept, "the other customer's row keeps its header")
+
+	// A failed statement aborts the transaction, and the failure is reported.
+	err := tm.RunInTransaction(context.Background(), func(ctx context.Context) error {
+		tx, _ := WriteTx(ctx)
+		_ = tx.Exec("SELECT broken").Error
+		_, err := store.StripOutboxIdentity(ctx, "erase-me")
+		return err
+	})
+	assert.ErrorContains(t, err, "failed to strip the outbox identity headers")
 }
 
 func TestErasureStore_RedactAndScrubReportDatabaseErrors(t *testing.T) {
@@ -420,6 +541,10 @@ func TestErasureStore_ReportsDatabaseFailures(t *testing.T) {
 			_, err := s.Restore(ctx, intent("f2", "ref-f2"))
 			return err
 		}},
+		"find erased": {"query", "erasure_requests", func(s *ErasureStore, ctx context.Context) error {
+			_, err := s.FindErased(ctx, "r")
+			return err
+		}},
 		"restore write": {"create", "erasure_requests", func(s *ErasureStore, ctx context.Context) error {
 			_, err := s.Restore(ctx, intent("f2", "ref-f2"))
 			return err
@@ -454,7 +579,7 @@ func TestErasureStore_ReportsDatabaseFailures(t *testing.T) {
 		db := failingDB(t, "query", "erasure_requests")
 		store := NewErasureStore(db, NewTransactionManager(db))
 		_, _, err := store.RecordIntent(asTx(ctx, db), intent("i2", "ref-i1"))
-		assert.ErrorContains(t, err, "failed to read the open erasure request")
+		assert.ErrorContains(t, err, "failed to read the committed erasure request")
 	})
 	t.Run("lock and set state", func(t *testing.T) {
 		db := failingDB(t, "query", "erasure_requests")

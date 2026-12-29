@@ -193,6 +193,13 @@ func (e *env) createCustomer(t *testing.T, id, name, email string) {
 	}))
 }
 
+func (e *env) requestedBy(t *testing.T, requestID string) string {
+	t.Helper()
+	var by string
+	require.NoError(t, e.db.Raw(`SELECT requested_by FROM erasure_requests WHERE request_id = ?`, requestID).Scan(&by).Error)
+	return by
+}
+
 func (e *env) count(t *testing.T, query string, args ...any) int64 {
 	t.Helper()
 	var n int64
@@ -245,7 +252,10 @@ func TestErasureEndToEnd(t *testing.T) {
 	assert.NotZero(t, e.count(t, `SELECT count(*) FROM audit.logged_actions WHERE new_data->>'id' = 'cust-keep'`), "other customers' audit rows are untouched")
 	assert.NotZero(t, e.count(t, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'creator' AND table_name = 'customers' AND original_data->>'redacted' IS NULL AND new_data->>'redacted' = 'true'`),
 		"who did what and when is kept, redacted")
-	assert.NotZero(t, e.count(t, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'operator-7' AND action = 'D'`), "the delete is attributed to the requester")
+	assert.Zero(t, e.count(t, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'operator-7'`), "the requester's id is audited nowhere")
+	assert.NotZero(t, e.count(t, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'system.customer-management' AND table_name = 'customers' AND action = 'D'`),
+		"the delete is attributed to the system user")
+	assert.EqualValues(t, domain.RequesterStaff, e.requestedBy(t, requestID))
 
 	// The outbox: the created event is scrubbed and will never be relayed; the deleted event is pending.
 	assert.EqualValues(t, 1, e.count(t, `SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.customer.created' AND status = 'DEAD' AND payload = '{"redacted": true}'::jsonb`))
@@ -266,10 +276,16 @@ func TestErasureEndToEnd(t *testing.T) {
 	confirm("quote")
 	assert.Equal(t, domain.ErasureCompleted, e.state(t, requestID))
 
-	// A repeated command for the erased customer finds nothing: no second request, no second entry.
-	_, err = svc.Record(ctx, "cust-erase", "operator-7")
-	assert.ErrorIs(t, err, domain.ErrNotFound)
+	// A repeated command for the erased customer (a redelivery after a lost reply) answers with the
+	// request that erased it: no second request, no second entry.
+	again, err := svc.Record(ctx, "cust-erase", "operator-7")
+	require.NoError(t, err)
+	assert.Equal(t, requestID, again)
+	require.NoError(t, svc.Process(ctx, again))
 	assert.Equal(t, 1, e.journal.count(kit.RequestPrefix))
+	assert.EqualValues(t, 1, e.count(t, `SELECT count(*) FROM erasure_requests`))
+	_, err = svc.Record(ctx, "never-existed", "operator-7")
+	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
 func TestACrashAfterTheJournalAppendIsCompletedByTheRetry(t *testing.T) {
@@ -513,4 +529,98 @@ func TestARestoredDatabaseKeepsEveryMigrationApplied(t *testing.T) {
 	e := newEnv(t, freshSchema(t), nil)
 	assert.EqualValues(t, 17, e.count(t, `SELECT version FROM schema_migrations`))
 	assert.False(t, e.count(t, `SELECT CASE WHEN dirty THEN 1 ELSE 0 END FROM schema_migrations`) == 1)
+}
+
+// userHeaders carry the data subject's own identifier, as a self-service request does.
+func asSubject(sub string) context.Context { return context.WithValue(ctx, domain.UserContextKey, sub) }
+
+func TestASelfServiceErasureLeavesNoTraceOfTheCustomersOwnID(t *testing.T) {
+	const sub = "auth0|self-service-eve"
+	e := newEnv(t, freshSchema(t), nil)
+	pub := postgres.NewOutboxPublisher(e.erasure.Outbox)
+	// The customer's own earlier changes (their outbox rows carry the sub in headers.user).
+	e.createCustomer(t, "cust-eve", "Eve Self", "eve@example.org")
+	require.NoError(t, e.tm.RunInTransaction(asSubject(sub), func(ctx context.Context) error {
+		return pub.Publish(ctx, "evt.customer.updated", map[string]string{"id": "cust-eve"})
+	}))
+	require.NoError(t, e.db.Exec(`UPDATE outbox_events SET status = 'PUBLISHED', created_at = now() - interval '90 days' WHERE routing_key = 'evt.customer.updated'`).Error)
+	var started time.Time
+	require.NoError(t, e.db.Raw(`SELECT clock_timestamp()`).Scan(&started).Error)
+
+	// The delete command arrives with X-User-ID set to the customer: the context user is the subject.
+	requestID, err := e.erasure.Service.Record(asSubject(sub), "cust-eve", sub)
+	require.NoError(t, err)
+	require.NoError(t, e.erasure.Service.Process(asSubject(sub), requestID))
+
+	assert.False(t, e.customerExists(t, "cust-eve"))
+	// The token subject differs from the customer id, so the kind reads as staff: what matters is that
+	// the ledger holds a kind and never the subject (the column is constrained to the kinds).
+	assert.Contains(t, []string{domain.RequesterSelf, domain.RequesterStaff}, e.requestedBy(t, requestID), "the ledger holds the kind of requester")
+	for _, needle := range []string{sub, "cust-eve"} {
+		assert.Zero(t, e.count(t, `SELECT count(*) FROM erasure_requests WHERE to_jsonb(erasure_requests)::text LIKE ?`, "%"+needle+"%"),
+			"no ledger column names the customer: %s", needle)
+	}
+	// Every audit row the erasure wrote (the ledger rows included) is attributed to the system user.
+	written := e.count(t, `SELECT count(*) FROM audit.logged_actions WHERE action_tstamp_clk >= ?`, started)
+	assert.NotZero(t, written)
+	assert.Equal(t, written, e.count(t, `SELECT count(*) FROM audit.logged_actions WHERE action_tstamp_clk >= ? AND user_name = 'system.customer-management'`, started),
+		"user_name of every audit row of the erasure is the system user")
+	assert.NotZero(t, e.count(t, `SELECT count(*) FROM audit.logged_actions WHERE table_name = 'erasure_requests' AND action_tstamp_clk >= ?`, started))
+	assert.Zero(t, e.count(t, `SELECT count(*) FROM audit.logged_actions WHERE action_tstamp_clk >= ? AND (original_data::text LIKE ? OR new_data::text LIKE ? OR user_name LIKE ?)`,
+		started, "%"+sub+"%", "%"+sub+"%", "%"+sub+"%"))
+	// No outbox row of the customer (the deleted event, the scrubbed created row, the old published
+	// updated row) keeps the user header.
+	assert.Zero(t, e.count(t, `SELECT count(*) FROM outbox_events WHERE headers::text LIKE '%auth0%' OR headers->>'user' IS NOT NULL OR headers::text ILIKE '%x-user-id%'`))
+	assert.EqualValues(t, 1, e.count(t, `SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.customer.deleted' AND payload->>'id' = 'cust-eve' AND status = 'PENDING'`))
+}
+
+func TestACustomerCreatedAgainWhileTheEarlierErasureIsStillDeletedIsErasedAgain(t *testing.T) {
+	e := newEnv(t, freshSchema(t), nil)
+	svc := e.erasure.Service
+	e.createCustomer(t, "cust-again", "First Life", "first@example.org")
+	first, err := svc.Record(ctx, "cust-again", "cust-again")
+	require.NoError(t, err)
+	require.NoError(t, svc.Process(ctx, first))
+	require.Equal(t, domain.ErasureDeleted, e.state(t, first), "no service has confirmed yet")
+
+	// A redelivered command while the customer is gone answers with the same request.
+	redelivered, err := svc.Record(ctx, "cust-again", "cust-again")
+	require.NoError(t, err)
+	assert.Equal(t, first, redelivered)
+	require.NoError(t, svc.Process(ctx, redelivered))
+
+	// The same id is created again: the next delete is a new request, journaled and deleted.
+	e.createCustomer(t, "cust-again", "Second Life", "second@example.org")
+	second, err := svc.Record(ctx, "cust-again", "cust-again")
+	require.NoError(t, err)
+	require.NotEqual(t, first, second)
+	require.NoError(t, svc.Process(ctx, second))
+
+	assert.False(t, e.customerExists(t, "cust-again"), "the new customer is erased")
+	assert.Equal(t, domain.ErasureDeleted, e.state(t, second))
+	assert.Equal(t, 2, e.journal.count(kit.RequestPrefix), "each erasure is journaled")
+	assert.EqualValues(t, 2, e.count(t, `SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.customer.deleted' AND payload->>'id' = 'cust-again'`))
+	assert.Zero(t, e.count(t, `SELECT count(*) FROM audit.logged_actions WHERE new_data::text LIKE '%second@example.org%' OR original_data::text LIKE '%second@example.org%'`))
+}
+
+func TestReplayLeavesACustomerCreatedAgainAfterTheErasureAlone(t *testing.T) {
+	e := newEnv(t, freshSchema(t), nil)
+	svc := e.erasure.Service
+	e.createCustomer(t, "cust-old", "Old Life", "old@example.org")
+	id, err := svc.Record(ctx, "cust-old", "cust-old")
+	require.NoError(t, err)
+	require.NoError(t, svc.Process(ctx, id))
+	set, err := kit.NewReader(e.keys, e.journal, nil).Replay(ctx)
+	require.NoError(t, err)
+	require.Len(t, set.Requests, 1)
+
+	// The same id is created again after the erasure (and then a restore replays the journal).
+	e.createCustomer(t, "cust-old", "New Person", "new@example.org")
+	ids, err := svc.ReplayAll(ctx, set)
+
+	require.NoError(t, err)
+	assert.Empty(t, ids, "nothing was replayed, so nothing is waited for")
+	assert.True(t, e.customerExists(t, "cust-old"), "the new customer is not deleted")
+	assert.EqualValues(t, 1, e.count(t, `SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.customer.deleted' AND payload->>'id' = 'cust-old'`),
+		"no second evt.customer.deleted")
 }
