@@ -86,5 +86,11 @@
       "rationale": "The change is chart, script and docs only."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-chart",
+    "pr_number": 836,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/836",
+    "pushed_at": "2026-12-29T22:59:18Z"
+  }
 }
