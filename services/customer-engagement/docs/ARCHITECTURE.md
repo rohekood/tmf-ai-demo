@@ -11,7 +11,7 @@ both are driven by the same two Order Management events and neither has another 
 
 This is the **first slice**: notifications go through a **mock channel** that writes a redacted
 line to the log, and the points follow one rule (section 4). Northbound: a read-only REST API,
-unauthenticated until `gap-025-customer-engagement-api-auth`. Southbound: one RPC query to
+behind a bearer token (section 5.1). Southbound: one RPC query to
 Customer Management (`query.customer.get`, section 4.4) to learn whether a customer is B2C or B2B;
 the service publishes no events (so it has no outbox). Notifications leave through the
 `ports.Channel` port, whose provider contract is `docs/interfaces/external/notification-channel.md`.
@@ -223,8 +223,7 @@ their original ids.
   table also has `CHECK (balance >= 0)` as the last guard. The `reference` makes a redemption
   idempotent per customer: a repeat spends nothing more and is not an error, even when the balance
   would no longer cover it. **Redemption is a use case with no caller in this service**: it is not
-  on the REST API (a write on an unauthenticated API; `gap-025-customer-engagement-api-auth`
-  first) and no bus command reaches it. The checkout flow that spends points as a discount, with
+  on the REST API (a write needs its own scope and caller design first: section 5.1) and no bus command reaches it. The checkout flow that spends points as a discount, with
   the points reserved in the saga and released on compensation, is the task
   `real-loyalty-checkout-redemption`; it takes the limit and the discount from here. Points
   earned and redeemed are currency-agnostic, so the B2C gross / B2B net rule above is about earning
@@ -291,10 +290,43 @@ which the query cannot be).
 | `GET /tmf-api/loyaltyManagement/v4/loyaltyTransaction?relatedParty.id=<customer>` | TMF658 ledger of the customer, newest first (`created_at DESC`, then insertion order); `relatedParty.id` is **required**, `offset`/`limit` (default 100, max 500), `X-Total-Count`. Each entry: `transactionType` (`accrual`, `reversal`, `redemption`, `expiry`), signed `points: {amount, unit: "point"}`, `characteristic` (`orderId`, `reference`), `expirationDate` on an accrual that can expire, `date` |
 | `GET /tmf-api/loyaltyManagement/v4/loyaltyTransaction/{id}` | one entry (404 for an unknown or non-UUID id) |
 
-There is no unfiltered listing. Errors use the TMF envelope `{code, reason, message, status}`; an
+There is no unfiltered listing (a customer token may leave the filter out: it then names the token's
+customer). Every path needs a token (section 5.1). Errors use the TMF envelope `{code, reason, message, status}`; an
 unexpected error is a 500 whose cause is logged, never sent. Probes on the same port: `/healthz`
 (liveness, also red when the consumer stopped), `/readyz` and `/health` (database, broker
 connection and consumer).
+
+### 5.1 Authentication and authorisation (`gap-025-customer-engagement-api-auth`)
+Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by default:
+* **The service does not start without `AUTH_ISSUER_URL` and `AUTH_AUDIENCE`** (and refuses a
+  plain-http issuer with `APP_ENV=production` or in Kubernetes). The refusal comes before the
+  database is opened. `handler.NewREST` takes the `Authenticator`, so a handler cannot be built without one.
+* **Every path but the three probes needs a valid token**, including an unknown path and a wrong
+  method (all `401` with `WWW-Authenticate: Bearer`). One mux serves both: `GET /healthz`,
+  `/readyz` and `/health` are the only open entries.
+* **Scopes.** A plain scope is a customer's own and needs the customer claim; an `:any` scope is an
+  operator's (or a calling service's) and reaches every customer:
+
+| Routes | Customer scope | Operator scope |
+| --- | --- | --- |
+| `communicationMessage`, `communicationMessage/{id}` | `communication:read` | `communication:read:any` |
+| `loyaltyAccount`, `loyaltyAccount/{id}`, `loyaltyTransaction`, `loyaltyTransaction/{id}` | `loyalty:read` | `loyalty:read:any` |
+
+* **Ownership.** The scope is checked first (`403` with `error="insufficient_scope"`), before the
+  query string or the id is read. A customer list reads the token's customer: `receiver.id` /
+  `relatedParty.id` may be left out or name that customer; naming another customer is `403` (not an
+  empty page), and a present but empty value is `400`. A customer reads a record by id only when its
+  customer is the token's: another customer's record, and one without a customer, are `404`,
+  identical to an unknown id. An operator names the customer itself (the filter stays required).
+  A customer token that carries no customer claim owns nothing (`403`).
+* **No audit user.** The API is read-only; what the service writes is caused by broker events,
+  which carry no token, and `X-User-ID` is not read.
+* **No internal caller today.** Nothing in the repository (BFF, pocv, other services, e2e tests,
+  scripts, compose) calls this API; `gap-025-customer-engagement-bff-ui` will have the BFF read the
+  signed-in customer's own messages and balance with a client-credentials token of
+  `communication:read:any` and `loyalty:read:any` after its own check of the session's customer
+  (the way it reads orders and products), or forward the customer's token. Until then a human
+  operator or a script mints a token.
 
 ## 6. Persistence (`internal/adapter/repository`)
 PostgreSQL (`tmf_customer_engagement_db`), migrations embedded in the binary, GORM, all four tables
@@ -316,7 +348,7 @@ HTTP request logs carry method, path, status and correlation id, **never the que
 `TestMiddleware_EchoesTheCorrelationIdAndNeverLogsTheQuery` pin both.
 
 ## 8. Operations
-Environment: `DB_URL` and `RABBITMQ_URL` (required), `HTTP_PORT` (default 8080), the `DB_*` pool
+Environment: `DB_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required; section 5.1), `HTTP_PORT` (default 8080), the `DB_*` pool
 settings of `pkg/dbpool`, `LOYALTY_POINTS_EXPIRY_DAYS` (0-3650, default 0: never),
 `LOYALTY_POINT_VALUE` (default 0.01) and `LOYALTY_REDEEM_MAX_SHARE` (default 0.5); a bad value stops
 the start, and so does the retired `LOYALTY_POINTS_BASIS`. The service needs Customer Management
@@ -330,8 +362,8 @@ dead-letter chain, bound to `ex.domain.billing` for `evt.bill.issued`, pinned by
 bindings: run `scripts/check-rabbitmq-gitops-sync.sh` when the gitops items exist).
 
 ## 9. Known limitations
-* No chart (`gap-025-customer-engagement-chart`); the API is unauthenticated
-  (`gap-025-customer-engagement-api-auth`).
+* No chart (`gap-025-customer-engagement-chart`); the chart must set `AUTH_ISSUER_URL` and
+  `AUTH_AUDIENCE` (the service does not start without them) and restrict traffic to the API.
 * BFF and self-service view: `gap-025-customer-engagement-bff-ui`.
 * A real channel and its at-most-once send protection: `gap-025-customer-engagement-real-channel`;
   the operator re-send of a `failed` or `initial` message: `gap-025-customer-engagement-resend`.

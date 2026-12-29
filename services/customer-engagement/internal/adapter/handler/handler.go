@@ -8,11 +8,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-engagement/internal/core/domain"
 	"tmf/services/customer-engagement/internal/core/ports"
@@ -31,33 +33,111 @@ const (
 	maxLimit     = 500
 )
 
-// REST serves the two read APIs.
-type REST struct{ svc ports.Engagement }
+// The scopes the API checks (docs/architecture/API_AUTH.md). A plain scope is a customer's: it needs
+// the customer claim and reaches the customer's own messages, loyalty accounts and points ledger
+// only. A ...:any scope is an operator's (or a calling service's) and reaches every customer.
+const (
+	// ScopeMessageRead and ScopeMessageReadAny read the communication messages (TMF681).
+	ScopeMessageRead    = "communication:read"
+	ScopeMessageReadAny = "communication:read:any"
+	// ScopeLoyaltyRead and ScopeLoyaltyReadAny read the loyalty accounts and the points ledger (TMF658).
+	ScopeLoyaltyRead    = "loyalty:read"
+	ScopeLoyaltyReadAny = "loyalty:read:any"
+)
 
-// NewREST returns the REST handler over svc.
-func NewREST(svc ports.Engagement) *REST { return &REST{svc: svc} }
+// REST serves the read APIs. Every request needs a valid bearer token (a 401 otherwise, also for an
+// unknown path) and the scope of its operation (a 403 otherwise); a customer token reaches its own
+// records only, and another customer's record answers the same 404 as an unknown id, so the API
+// does not reveal which ids exist. The scope is checked before the query string or the id is read.
+type REST struct {
+	svc  ports.Engagement
+	auth apiauth.Authenticator
+}
 
-// Register mounts the routes and a JSON 404 for every other path on mux.
+// NewREST returns the REST handler over svc that accepts the tokens auth accepts.
+func NewREST(svc ports.Engagement, auth apiauth.Authenticator) *REST {
+	return &REST{svc: svc, auth: auth}
+}
+
+// Register mounts the routes and a JSON 404 for every other path on mux, each behind the token
+// check, so no path is reachable without a token.
 func (h *REST) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+MessagePath, h.listMessages)
-	mux.HandleFunc("GET "+MessagePath+"/{id}", h.getMessage)
-	mux.HandleFunc("GET "+AccountPath, h.listAccounts)
-	mux.HandleFunc("GET "+AccountPath+"/{id}", h.getAccount)
-	mux.HandleFunc("GET "+TransactionPath, h.listTransactions)
-	mux.HandleFunc("GET "+TransactionPath+"/{id}", h.getTransaction)
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+	h.route(mux, "GET "+MessagePath, h.listMessages)
+	h.route(mux, "GET "+MessagePath+"/{id}", h.getMessage)
+	h.route(mux, "GET "+AccountPath, h.listAccounts)
+	h.route(mux, "GET "+AccountPath+"/{id}", h.getAccount)
+	h.route(mux, "GET "+TransactionPath, h.listTransactions)
+	h.route(mux, "GET "+TransactionPath+"/{id}", h.getTransaction)
+	h.route(mux, "/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
 }
 
+// route mounts fn on pattern behind the token check.
+func (h *REST) route(mux *http.ServeMux, pattern string, fn http.HandlerFunc) {
+	mux.Handle(pattern, apiauth.Middleware(h.auth)(fn))
+}
+
+// reach is what the caller's token lets it touch: every customer's records (an operator or a
+// service), or only those of owner, the customer claim.
+type reach struct {
+	all   bool
+	owner string
+}
+
+// owns reports whether the caller may touch a record of customerID.
+func (r reach) owns(customerID string) bool { return r.all || customerID == r.owner }
+
+// access decides what the caller may do. ok is false when the caller lacks the scope (a 403 was
+// written), also for a customer token that carries no customer, which owns nothing.
+func access(w http.ResponseWriter, r *http.Request, anyScope, ownScope string) (reach, bool) {
+	p, _ := apiauth.PrincipalFrom(r.Context())
+	if p.HasScope(anyScope) {
+		return reach{all: true}, true
+	}
+	if p.HasScope(ownScope) && p.CustomerID != "" {
+		return reach{owner: p.CustomerID}, true
+	}
+	forbidden(w, ownScope, "the token does not allow this: it needs the "+ownScope+" scope and a customer, or "+anyScope)
+	return reach{}, false
+}
+
+// customerFilter resolves the customer a list is about from the query parameter param. An
+// operator names the customer itself (the use case refuses a missing one). A customer reads its
+// own records, the parameter may be left out; naming another customer is a 403 (whether or not
+// that customer has any records), and a present but empty value is a 400 rather than "everyone".
+func customerFilter(w http.ResponseWriter, q url.Values, rc reach, param, anyScope string) (string, bool) {
+	value := q.Get(param)
+	if rc.all {
+		return value, true
+	}
+	if q.Has(param) && value == "" {
+		writeError(w, http.StatusBadRequest, "badRequest", param+" must not be empty")
+		return "", false
+	}
+	if value != "" && value != rc.owner {
+		forbidden(w, anyScope, "the token does not allow reading another customer's records")
+		return "", false
+	}
+	return rc.owner, true
+}
+
 func (h *REST) listMessages(w http.ResponseWriter, r *http.Request) {
+	rc, ok := access(w, r, ScopeMessageReadAny, ScopeMessageRead)
+	if !ok {
+		return
+	}
 	q := r.URL.Query()
+	customerID, ok := customerFilter(w, q, rc, "receiver.id", ScopeMessageReadAny)
+	if !ok {
+		return
+	}
 	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
 	if !ok {
 		writeError(w, http.StatusBadRequest, "badRequest", "offset must be an integer >= 0 and limit an integer in 1-"+strconv.Itoa(maxLimit))
 		return
 	}
-	items, total, err := h.svc.ListMessages(r.Context(), q.Get("receiver.id"), offset, limit)
+	items, total, err := h.svc.ListMessages(r.Context(), customerID, offset, limit)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -71,7 +151,14 @@ func (h *REST) listMessages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *REST) getMessage(w http.ResponseWriter, r *http.Request) {
+	rc, ok := access(w, r, ScopeMessageReadAny, ScopeMessageRead)
+	if !ok {
+		return
+	}
 	m, err := h.svc.GetMessage(r.Context(), r.PathValue("id"))
+	if err == nil && !rc.owns(m.CustomerID) {
+		err = domain.ErrNotFound
+	}
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -80,7 +167,15 @@ func (h *REST) getMessage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *REST) listAccounts(w http.ResponseWriter, r *http.Request) {
-	items, err := h.svc.ListAccounts(r.Context(), r.URL.Query().Get("relatedParty.id"))
+	rc, ok := access(w, r, ScopeLoyaltyReadAny, ScopeLoyaltyRead)
+	if !ok {
+		return
+	}
+	customerID, ok := customerFilter(w, r.URL.Query(), rc, "relatedParty.id", ScopeLoyaltyReadAny)
+	if !ok {
+		return
+	}
+	items, err := h.svc.ListAccounts(r.Context(), customerID)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -94,7 +189,14 @@ func (h *REST) listAccounts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *REST) getAccount(w http.ResponseWriter, r *http.Request) {
+	rc, ok := access(w, r, ScopeLoyaltyReadAny, ScopeLoyaltyRead)
+	if !ok {
+		return
+	}
 	a, err := h.svc.GetAccount(r.Context(), r.PathValue("id"))
+	if err == nil && !rc.owns(a.CustomerID) {
+		err = domain.ErrNotFound
+	}
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -103,13 +205,21 @@ func (h *REST) getAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *REST) listTransactions(w http.ResponseWriter, r *http.Request) {
+	rc, ok := access(w, r, ScopeLoyaltyReadAny, ScopeLoyaltyRead)
+	if !ok {
+		return
+	}
 	q := r.URL.Query()
+	customerID, ok := customerFilter(w, q, rc, "relatedParty.id", ScopeLoyaltyReadAny)
+	if !ok {
+		return
+	}
 	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
 	if !ok {
 		writeError(w, http.StatusBadRequest, "badRequest", "offset must be an integer >= 0 and limit an integer in 1-"+strconv.Itoa(maxLimit))
 		return
 	}
-	items, total, err := h.svc.ListTransactions(r.Context(), q.Get("relatedParty.id"), offset, limit)
+	items, total, err := h.svc.ListTransactions(r.Context(), customerID, offset, limit)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -123,12 +233,25 @@ func (h *REST) listTransactions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *REST) getTransaction(w http.ResponseWriter, r *http.Request) {
+	rc, ok := access(w, r, ScopeLoyaltyReadAny, ScopeLoyaltyRead)
+	if !ok {
+		return
+	}
 	t, err := h.svc.GetTransaction(r.Context(), r.PathValue("id"))
+	if err == nil && !rc.owns(t.CustomerID) {
+		err = domain.ErrNotFound
+	}
 	if err != nil {
 		writeFailure(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, fromTransaction(t))
+}
+
+// forbidden answers 403 with the scope that would have allowed the call.
+func forbidden(w http.ResponseWriter, scope, message string) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+scope+`"`)
+	writeError(w, http.StatusForbidden, "forbidden", message)
 }
 
 // writeFailure maps a use case error to its status. Anything unrecognised is a 500 whose cause

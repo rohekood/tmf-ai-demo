@@ -1,0 +1,172 @@
+package handler_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/pkg/apiauth/apiauthtest"
+	"tmf/services/customer-engagement/internal/adapter/handler"
+	"tmf/services/customer-engagement/internal/core/domain"
+)
+
+// every path of the API: the three collections and a record of each, an unknown path.
+var paths = []string{
+	handler.MessagePath + "?receiver.id=cust-1", handler.MessagePath + "/m-1",
+	handler.AccountPath + "?relatedParty.id=cust-1", handler.AccountPath + "/a-1",
+	handler.TransactionPath + "?relatedParty.id=cust-1", handler.TransactionPath + "/t-1",
+	"/no/such/path", "/",
+}
+
+// untouched asserts the use case was never reached.
+func untouched(t *testing.T, svc *fakeSvc) {
+	t.Helper()
+	assert.Empty(t, svc.gotCustomer)
+	assert.Zero(t, svc.gotLim)
+	assert.Zero(t, svc.gotCalls, "the use case was never called")
+}
+
+func TestEveryPathRefusesARequestWithoutAValidToken(t *testing.T) {
+	good := operatorToken()
+	for _, tok := range []string{"", "forged", good[:len(good)-2] + "xx"} {
+		for _, p := range paths {
+			svc := newSvc()
+			rec := getAs(serve(svc), tok, p)
+			assert.Equal(t, http.StatusUnauthorized, rec.Code, "%q %s", tok, p)
+			assert.Contains(t, rec.Header().Get("WWW-Authenticate"), "Bearer")
+			untouched(t, svc)
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet, handler.MessagePath+"?receiver.id=cust-1", nil)
+	req.Header.Set("Authorization", "Basic b3BlcmF0b3I6eA==")
+	rec := httptest.NewRecorder()
+	serve(newSvc()).ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code, "a non-bearer scheme is no token")
+}
+
+func TestATokenWithoutTheScopeIsForbiddenBeforeTheRequestIsLookedAt(t *testing.T) {
+	// Which scope reads which API: communication for messages, loyalty for accounts and the ledger.
+	for name, tc := range map[string]struct {
+		tok     string
+		allowed func(path string) bool
+	}{
+		"no scope":           {customerToken("cust-1"), func(string) bool { return false }},
+		"unrelated scope":    {customerToken("cust-1", "order:read"), func(string) bool { return false }},
+		"own, no customer":   {token("someone", handler.ScopeMessageRead, handler.ScopeLoyaltyRead), func(string) bool { return false }},
+		"operator no scopes": {token("op", "order:read:any"), func(string) bool { return false }},
+		"messages only": {token("op", handler.ScopeMessageReadAny), func(p string) bool {
+			return p == paths[0] || p == paths[1]
+		}},
+		"loyalty only": {token("op", handler.ScopeLoyaltyReadAny), func(p string) bool {
+			return p != paths[0] && p != paths[1] && p != paths[6] && p != paths[7]
+		}},
+		"messages of a customer": {customerToken("cust-1", handler.ScopeMessageRead), func(p string) bool {
+			return p == paths[0] || p == paths[1]
+		}},
+		"loyalty of a customer": {customerToken("cust-1", handler.ScopeLoyaltyRead), func(p string) bool {
+			return p != paths[0] && p != paths[1] && p != paths[6] && p != paths[7]
+		}},
+	} {
+		for _, p := range paths[:6] {
+			svc := newSvc()
+			// A malformed query and an unknown id: a caller without the scope learns nothing of either.
+			rec := getAs(serve(svc), tc.tok, p+"&limit=x")
+			if tc.allowed(p) {
+				assert.NotEqual(t, http.StatusForbidden, rec.Code, "%s %s", name, p)
+				continue
+			}
+			assert.Equal(t, http.StatusForbidden, rec.Code, "%s %s", name, p)
+			assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `error="insufficient_scope"`)
+			assert.Contains(t, rec.Body.String(), `"code":"forbidden"`)
+			untouched(t, svc)
+		}
+	}
+	// An unknown path is a 404 for any valid token, but 401 without one (above).
+	assert.Equal(t, http.StatusNotFound, getAs(serve(newSvc()), customerToken("c"), "/nope").Code)
+}
+
+func TestACustomerReadsItsOwnRecordsOnly(t *testing.T) {
+	cust := customerToken("cust-1", handler.ScopeMessageRead, handler.ScopeLoyaltyRead)
+	lists := []struct{ path, param string }{
+		{handler.MessagePath, "receiver.id"}, {handler.AccountPath, "relatedParty.id"}, {handler.TransactionPath, "relatedParty.id"},
+	}
+	for _, l := range lists {
+		// The filter may be left out or name the customer itself: both read the token's customer.
+		for _, q := range []string{"", "?" + l.param + "=cust-1"} {
+			svc := newSvc()
+			rec := getAs(serve(svc), cust, l.path+q)
+			require.Equal(t, http.StatusOK, rec.Code, l.path+q)
+			assert.Equal(t, "cust-1", svc.gotCustomer)
+		}
+		// Another customer's id is refused, not an empty page, and nothing is queried.
+		svc := newSvc()
+		rec := getAs(serve(svc), cust, l.path+"?"+l.param+"=cust-2")
+		assert.Equal(t, http.StatusForbidden, rec.Code, l.path)
+		assert.Contains(t, rec.Header().Get("WWW-Authenticate"), "insufficient_scope")
+		untouched(t, svc)
+		// An empty filter is a 400, never "everybody".
+		rec = getAs(serve(svc), cust, l.path+"?"+l.param+"=")
+		assert.Equal(t, http.StatusBadRequest, rec.Code, l.path)
+		untouched(t, svc)
+	}
+
+	// A record of another customer is a 404 identical to an unknown one.
+	for _, p := range []string{handler.MessagePath + "/m-1", handler.AccountPath + "/a-1", handler.TransactionPath + "/t-1"} {
+		svc := newSvc()
+		own := getAs(serve(svc), cust, p)
+		assert.Equal(t, http.StatusOK, own.Code, p)
+
+		other := customerToken("cust-2", handler.ScopeMessageRead, handler.ScopeLoyaltyRead)
+		foreign := getAs(serve(svc), other, p)
+		unknownSvc := newSvc()
+		unknownSvc.err = domain.ErrNotFound
+		unknown := getAs(serve(unknownSvc), other, p)
+		assert.Equal(t, http.StatusNotFound, foreign.Code, p)
+		assert.Equal(t, unknown.Code, foreign.Code)
+		assert.Equal(t, unknown.Body.String(), foreign.Body.String(), "no existence leak")
+	}
+}
+
+func TestAnOperatorReadsAnyCustomer(t *testing.T) {
+	op := operatorToken()
+	for _, p := range []string{handler.MessagePath + "?receiver.id=cust-2", handler.AccountPath + "?relatedParty.id=cust-2", handler.TransactionPath + "?relatedParty.id=cust-2"} {
+		svc := newSvc()
+		require.Equal(t, http.StatusOK, getAs(serve(svc), op, p).Code, p)
+		assert.Equal(t, "cust-2", svc.gotCustomer)
+	}
+	// Any record, whoever it belongs to, even one without a customer.
+	svc := newSvc()
+	svc.messages[0].CustomerID = "cust-2"
+	svc.accounts[0].CustomerID = "cust-2"
+	svc.txs[0].CustomerID = ""
+	for _, p := range []string{handler.MessagePath + "/m-1", handler.AccountPath + "/a-1", handler.TransactionPath + "/t-1"} {
+		assert.Equal(t, http.StatusOK, getAs(serve(svc), op, p).Code, p)
+	}
+	// An operator that also holds a plain scope is still an operator.
+	both := testIssuer.Token(apiauthtest.Claims{Sub: "op-1", Customer: "cust-1",
+		Scopes: []string{handler.ScopeMessageRead, handler.ScopeMessageReadAny}})
+	svc = newSvc()
+	require.Equal(t, http.StatusOK, getAs(serve(svc), both, handler.MessagePath+"?receiver.id=cust-9").Code)
+	assert.Equal(t, "cust-9", svc.gotCustomer)
+}
+
+func TestACustomerRecordWithoutACustomerIsNobodys(t *testing.T) {
+	svc := newSvc()
+	svc.messages[0].CustomerID = ""
+	cust := customerToken("cust-1", handler.ScopeMessageRead)
+	assert.Equal(t, http.StatusNotFound, getAs(serve(svc), cust, handler.MessagePath+"/m-1").Code)
+}
+
+func TestListFailuresForACustomerMapToStatuses(t *testing.T) {
+	cust := customerToken("cust-1", handler.ScopeMessageRead, handler.ScopeLoyaltyRead)
+	svc := newSvc()
+	svc.err = domain.ErrNotFound
+	assert.Equal(t, http.StatusNotFound, getAs(serve(svc), cust, handler.MessagePath+"/m-1").Code)
+	for _, q := range []string{"offset=-1", "limit=0"} {
+		assert.Equal(t, http.StatusBadRequest, getAs(serve(newSvc()), cust, handler.MessagePath+"?"+q).Code, q)
+		assert.Equal(t, http.StatusBadRequest, getAs(serve(newSvc()), cust, handler.TransactionPath+"?"+q).Code, q)
+	}
+}

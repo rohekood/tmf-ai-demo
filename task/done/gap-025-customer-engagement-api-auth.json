@@ -1,0 +1,79 @@
+{
+  "title": "Authenticate the Communication and Loyalty APIs of Customer Engagement",
+  "description": "The TMF681 communicationMessage and TMF658 loyaltyAccount read endpoints of services/customer-engagement are unauthenticated and take the customer id from the query string (receiver.id, relatedParty.id), like the other first-slice services. Add authentication and authorisation so a customer reads only their own messages and balance and an operator role may read any, following gap-025-appointment-api-auth, gap-025-agreement-read-api-auth and gap-025-account-payment-api-auth.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": true
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused (a customer asking for another customer's id included), 100% coverage of touched files",
+      "done": true
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T22:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Scopes: communication:read / communication:read:any for TMF681 messages and loyalty:read / loyalty:read:any for TMF658 accounts and the points ledger (one pair for both loyalty resources).",
+      "rationale": "Follows the appointment pattern (plain = customer's own, :any = operator). Rejected separate scopes for accounts and ledger: both are the same customer's points, granted to the same roles, so a second pair adds nothing; rejected a single engagement:read since a notification-only operator should not read balances."
+    },
+    {
+      "timestamp": "2026-12-29T22:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "A customer list may omit receiver.id / relatedParty.id (reads the token's customer); another customer's id is 403, an empty value 400; a record of another customer or without a customer is 404 identical to an unknown id. Operators still must name the customer (400 otherwise, as before).",
+      "rationale": "Same as the appointment service. Rejected 404/empty page for a foreign list filter: 403 is explicit and does not hide a client bug. Rejected making the filter optional for operators: an unfiltered listing of every customer's notifications was deliberately never offered."
+    },
+    {
+      "timestamp": "2026-12-29T22:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "No audit-user plumbing and no X-User-ID handling added.",
+      "rationale": "The REST API is read-only and the service's writes come from broker events without a token; X-User-ID was never read here. Recorded in the architecture doc and API_AUTH.md instead of adding dead code."
+    },
+    {
+      "timestamp": "2026-12-29T22:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "No internal caller exists, so none was changed and no follow-up created; gap-025-customer-engagement-bff-ui (already on the board, depends on this task) will add the BFF read with a client-credentials token or forwarded token.",
+      "rationale": "Grepped the repo (BFF, pocv, services, e2e, scripts, compose, charts): only the service itself, docs and tests mention these paths. docs/interfaces has no customer-engagement file, so none was updated."
+    },
+    {
+      "timestamp": "2026-12-29T22:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Probes are mounted as exact GET patterns on the one mux next to the token-checked routes (as in assurance), replacing the /tmf-api/ sub-mux + probes catch-all.",
+      "rationale": "Guarantees the catch-all and unknown paths are behind the token check; rejected keeping the sub-mux since '/' would route unknown paths to the open probe handler."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth",
+    "pr_number": 831,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/831",
+    "pushed_at": "2026-12-29T22:29:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T22:36:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/831",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Checks, race coverage (100% all packages), 8 ownership mutations (all killed), and a compose smoke with ~50 probes (bypass attempts, probes, unknown paths, startup without auth env) passed. 3 non-blocking findings filed in gap-025-customer-engagement-api-auth-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T22:38:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran race coverage for services/customer-engagement (-race -count=1, TESTCONTAINERS_HOST_OVERRIDE): all packages 100%. gofmt, go vet, golangci-lint, go build clean. Read the handler/main diff: all six routes check scope first, then parse the filter/paging, and by-id routes return 404 for another customer's record; unknown paths and the catch-all are behind the token check, only GET probes are open. Repeated filter: customer path uses q.Get (first value); if it equals own id the owner id is queried, otherwise 403, so no data of another customer can leak (fail-closed); operators are unaffected. Follow-up file task/gap-025-customer-engagement-api-auth-followups.json is committed and valid JSON. Ownership/scope tests re-run alone and pass. Smoke log .smoke/customer-engagement.log shows 401/403 as expected, no errors/panics."
+  }
+}

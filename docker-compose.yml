@@ -663,7 +663,10 @@ services:
     #   GET http://localhost:${CUSTOMER_ENGAGEMENT_PORT:-8094}/tmf-api/loyaltyManagement/v4/loyaltyTransaction?relatedParty.id=<customer id>
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_customer_engagement_db by hand on an existing
-    # one). The API is unauthenticated, like the other first-slice domain services.
+    # one). The API needs a bearer token (scopes communication:read / loyalty:read for a customer's
+    # own records, communication:read:any / loyalty:read:any for an operator, see
+    # services/customer-engagement/docs/ARCHITECTURE.md s.5.1): with --profile dev-auth mint one at
+    # http://localhost:9000/token; nothing calls it from the stack.
     build:
       context: .
       dockerfile: services/customer-engagement/Dockerfile
@@ -677,6 +680,11 @@ services:
       - LOYALTY_POINT_VALUE=${LOYALTY_POINT_VALUE:-0.01}
       - LOYALTY_REDEEM_MAX_SHARE=${LOYALTY_REDEEM_MAX_SHARE:-0.5}
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      # The REST API validates the bearer token (signature from the issuer's JWKS, issuer, audience,
+      # expiry) and the service does not start without these two. For dev-auth runs
+      # AUTH_ISSUER_URL=http://token-issuer:9000/ (refused when APP_ENV=production or in Kubernetes).
+      - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/}
+      - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
     depends_on:
       postgres:
         condition: service_healthy
