@@ -414,3 +414,41 @@ func TestValidate_ProductInventoryNeedsACredential(t *testing.T) {
 		t.Errorf("off needs no id: %v", err)
 	}
 }
+
+func TestLoad_AppointmentCredential(t *testing.T) {
+	t.Setenv("APPOINTMENT_CLIENT_ID", "")
+	t.Setenv("APPOINTMENT_CLIENT_SECRET", "")
+	if cfg := Load(); cfg.AppointmentClientID != "" || cfg.AppointmentClientSecret != "" {
+		t.Errorf("credential must be empty by default: %+v", cfg)
+	}
+	t.Setenv("APPOINTMENT_CLIENT_ID", "bff")
+	t.Setenv("APPOINTMENT_CLIENT_SECRET", "s")
+	if cfg := Load(); cfg.AppointmentClientID != "bff" || cfg.AppointmentClientSecret != "s" {
+		t.Errorf("credential not read: %+v", cfg)
+	}
+}
+
+func TestValidate_AppointmentNeedsACredential(t *testing.T) {
+	base := func(mode, id, secret string) *Config {
+		return &Config{AuthIssuerMode: mode, AuthIssuerURL: "http://token-issuer:9000/", AppointmentURL: "http://appt:8080",
+			AppointmentClientID: id, AppointmentClientSecret: secret}
+	}
+	for name, tc := range map[string]struct {
+		cfg  *Config
+		want string
+	}{
+		"no client id":         {base(IssuerModeAuth0, "", "s"), "APPOINTMENT_CLIENT_ID"},
+		"no client id (local)": {base(IssuerModeLocal, "", ""), "APPOINTMENT_CLIENT_ID"},
+		"auth0 without secret": {base(IssuerModeAuth0, "bff", ""), ""},
+		"auth0 complete":       {base(IssuerModeAuth0, "bff", "s"), ""},
+		"off needs no id":      {&Config{AuthIssuerMode: IssuerModeAuth0}, ""},
+	} {
+		err := tc.cfg.validate(env(nil))
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", name, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s: err = %v, want it to mention %s", name, err, tc.want)
+		}
+	}
+}

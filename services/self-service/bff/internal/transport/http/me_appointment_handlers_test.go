@@ -490,3 +490,74 @@ func TestAppointment_NeverLogsTheCallersArea(t *testing.T) {
 		}
 	}
 }
+
+// newAuthRecordingEnv is an appointment environment that records the Authorization header of each request.
+func newAuthRecordingEnv(t *testing.T) (*apptEnv, *[]string) {
+	t.Helper()
+	e := newApptEnv(t, 200, apptOrder)
+	var auths []string
+	inner := e.appt.srv.Config.Handler
+	e.appt.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auths = append(auths, r.Header.Get("Authorization"))
+		inner.ServeHTTP(w, r)
+	})
+	return e, &auths
+}
+
+func TestAppointment_EveryCallCarriesTheServiceToken(t *testing.T) {
+	e, auths := newAuthRecordingEnv(t)
+	h := NewHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle}, nil)
+	h.EnableOrderManagement(e.om.srv.URL)
+	h.EnableAppointment(e.appt.srv.URL)
+	h.SetAppointmentTokenSource(stubTokens{token: "appt-token"})
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	call(mux, "POST", apptPath+"/slots", `{}`, "u@example.com")
+	call(mux, "GET", apptPath, "", "u@example.com")
+	if rr := call(mux, "POST", apptPath, apptBookBody, "u@example.com"); rr.Code != 201 {
+		t.Fatalf("book: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// slots (1), get (1), book (list + create = 2)
+	if len(*auths) != 4 {
+		t.Fatalf("upstream calls = %d, want 4", len(*auths))
+	}
+	for i, a := range *auths {
+		if a != "Bearer appt-token" {
+			t.Errorf("call %d: Authorization = %q", i, a)
+		}
+	}
+}
+
+func TestAppointment_TokenFailureIsAGeneric502AndNothingIsSent(t *testing.T) {
+	e, auths := newAuthRecordingEnv(t)
+	orders := NewMeOrderHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
+	orders.Enable(e.om.srv.URL)
+	h := NewMeAppointmentHandler(orders)
+	h.Enable(e.appt.srv.URL)
+	h.SetTokenSource(stubTokens{err: errors.New("idp down: client secret rejected")})
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	for _, req := range []struct{ method, path, body string }{{"GET", apptPath, ""}, {"POST", apptPath + "/slots", `{}`}, {"POST", apptPath, apptBookBody}} {
+		rr := call(mux, req.method, req.path, req.body, "u@example.com")
+		if rr.Code != 502 {
+			t.Errorf("%s %s: %d, want 502", req.method, req.path, rr.Code)
+		}
+		if strings.Contains(rr.Body.String(), "idp") || strings.Contains(rr.Body.String(), "secret") {
+			t.Errorf("token failure leaked to the browser: %s", rr.Body.String())
+		}
+	}
+	if len(*auths) != 0 {
+		t.Errorf("appointment service was called %d times without a token", len(*auths))
+	}
+}
+
+func TestAppointment_NoTokenSourceSendsNoAuthorization(t *testing.T) {
+	e, auths := newAuthRecordingEnv(t)
+	call(e.mux, "GET", apptPath, "", "u@example.com")
+	if len(*auths) != 1 || (*auths)[0] != "" {
+		t.Errorf("auths = %q, want one empty", *auths)
+	}
+}
