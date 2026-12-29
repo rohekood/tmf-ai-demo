@@ -76,5 +76,11 @@
       "rationale": "Evidence for the checklist; the smoke output is in .smoke/smoke.txt (not committed)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-api-auth",
+    "pr_number": 826,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/826",
+    "pushed_at": "2026-12-29T15:56:00Z"
+  }
 }
