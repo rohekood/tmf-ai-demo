@@ -34,7 +34,16 @@ func TestErasureMigrations_AreTheKitsTemplatesRendered(t *testing.T) {
 	assert.Equal(t, up, read("000008_erased_customers.up.sql"))
 	assert.Equal(t, down, read("000008_erased_customers.down.sql"))
 
-	auditUp, auditDown, err := erasure.AuditRedactMigration(erasure.AuditRedactConfig{
+	auditUp, auditDown, err := erasure.AuditRedactMigration(auditRedactConfig())
+	require.NoError(t, err)
+	assert.Equal(t, auditUp, read("000009_audit_redact.up.sql"))
+	assert.Equal(t, auditDown, read("000009_audit_redact.down.sql"))
+}
+
+// auditRedactConfig is what this service decides about the audit redaction: what a redacted row
+// keeps. 000009 renders it as is; 000010 renders it with the opt-in.
+func auditRedactConfig() erasure.AuditRedactConfig {
+	return erasure.AuditRedactConfig{
 		AppRole: "current_user",
 		Tables: []erasure.AuditTable{
 			{Name: "carts", Keep: []string{"id", "status", "version", "total_price_amount", "total_price_currency", "total_net_amount",
@@ -44,10 +53,25 @@ func TestErasureMigrations_AreTheKitsTemplatesRendered(t *testing.T) {
 			{Name: "cart_items", IDKeys: []string{"cart_id"}, Keep: []string{"id", "offering_id", "quantity", "unit_amount", "currency",
 				"tax_rate", "one_time_unit_amount", "one_time_tax_rate", "one_time_net_amount", "one_time_tax_amount", "created_at"}},
 		},
-	})
+	}
+}
+
+// 000010 re-creates audit.redact_subject with PseudonymiseActor (PERSONAL_DATA.md 4.8): the same
+// whitelist rendered with the opt-in, as a new migration because 000009 is applied. Its down
+// restores the body 000009 created, so it is 000009's up.
+func TestErasureMigration000010_IsTheKitsTemplateWithTheOptIn(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(migrationsDir + name)
+		require.NoError(t, err)
+		return string(b)
+	}
+	cfg := auditRedactConfig()
+	cfg.PseudonymiseActor = true
+	up, _, err := erasure.AuditRedactMigration(cfg)
 	require.NoError(t, err)
-	assert.Equal(t, auditUp, read("000009_audit_redact.up.sql"))
-	assert.Equal(t, auditDown, read("000009_audit_redact.down.sql"))
+	assert.Equal(t, up, read("000010_audit_redact_pseudonymise_actor.up.sql"))
+	assert.Contains(t, up, "PseudonymiseActor is on")
+	assert.Equal(t, read("000009_audit_redact.up.sql"), read("000010_audit_redact_pseudonymise_actor.down.sql"), "down restores the previous body")
 }
 
 // Every column an audited table has is either kept by the whitelist or deliberately dropped: a new
@@ -142,12 +166,12 @@ func TestMigrations000008And000009_DownThenUpRoundTrip(t *testing.T) {
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
 
-	require.NoError(t, m.Steps(-2), "000009 and 000008 down")
+	require.NoError(t, m.Steps(-3), "000010, 000009 and 000008 down")
 	assert.Zero(t, ledger())
 	assert.Zero(t, redact())
 	assert.EqualValues(t, 1, count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'audit' AND table_name = 'logged_actions'`))
 
-	require.NoError(t, m.Steps(2), "both up again")
+	require.NoError(t, m.Steps(3), "all three up again")
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
 }

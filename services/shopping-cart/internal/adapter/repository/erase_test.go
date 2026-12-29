@@ -160,8 +160,7 @@ func TestEraseCustomer_DeletesTheCartsRedactsTheAuditScrubsTheOutboxAndConfirms(
 	mine, other := seeded(t, db, customer)
 	cartIDs := []string{mine[0].cart.ID, mine[1].cart.ID}
 	itemIDs := []string{mine[0].cart.Items[0].ID, mine[1].cart.Items[0].ID}
-	namedBefore := count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer)
-	require.NotZero(t, namedBefore, "the seed wrote audit rows as the customer")
+	require.NotZero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer), "the seed wrote audit rows as the customer")
 
 	// The customer deletes their own account: the context carries the customer's own id.
 	require.NoError(t, newEraser(t, db).EraseCustomer(asUser(customer), customer))
@@ -193,11 +192,13 @@ func TestEraseCustomer_DeletesTheCartsRedactsTheAuditScrubsTheOutboxAndConfirms(
 	assert.NotZero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name = 'carts'
 		AND new_data->>'customer_id' = ?`, other.cart.CustomerID))
 
-	// The erase ran as the system: the rows it wrote (the deletes) never name the customer, and it added
-	// no audit row under the customer's name (the pseudonymisation of the earlier ones is a kit task).
+	// The erase ran as the system: the rows it wrote (the deletes) never name the customer, and the
+	// customer's own earlier rows were pseudonymised (migration 000010), so none names them.
 	assert.Equal(t, []string{"system.shopping-cart"}, distinct(t, db, `SELECT DISTINCT user_name FROM audit.logged_actions
 		WHERE action = 'D' AND table_name IN ('carts', 'cart_items') AND original_data->>'id' IN ?`, append(append([]string{}, cartIDs...), itemIDs...)))
-	assert.Equal(t, namedBefore, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer))
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer))
+	assert.NotZero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name LIKE 'erased-%' AND table_name = 'carts'`),
+		"the customer's own writes now name the tombstone")
 
 	// The outbox: the rows naming the customer lose payload and headers, the pending one is DEAD, the
 	// published one younger than the retention is scrubbed as well; the row addressed to the customer by
@@ -605,4 +606,38 @@ func TestGuard_WithoutKeysEveryWriteGoesThrough(t *testing.T) {
 	require.NoError(t, repository.NewCartRepository(db).Save(asUser(customer), cart, []domain.OutboxEvent{evt}))
 
 	assert.EqualValues(t, 1, count(t, db, `SELECT count(*) FROM carts WHERE id = ?`, cart.ID))
+}
+
+// The erase pseudonymises the audit user_name of the customer's own self-service writes
+// (PERSONAL_DATA.md 4.8, owner decision 2026-12-29): the customer's pre-erase row gets the tombstone
+// id, a staff name stays. The near-miss actor differs only in case and sits on a row found by its
+// data: it is another user, so its name stays (an exact match, not lower()).
+func TestEraseCustomer_PseudonymisesTheCustomersOwnAuditUserNameAndKeepsOthers(t *testing.T) {
+	db := setupDB(t)
+	repo := newRepo(t, db)
+	customer := uuid.NewString()
+	nearMiss := strings.ToUpper(customer)
+	require.NotEqual(t, customer, nearMiss)
+
+	carts := map[string]*domain.Cart{} // the actor the row was written as -> the cart
+	for _, actor := range []string{customer, "staff.bob", nearMiss} {
+		cart, evt := personalCart(customer)
+		require.NoError(t, repo.Save(asUser(actor), cart, []domain.OutboxEvent{evt}))
+		carts[actor] = cart
+	}
+	userNames := func(actor string) []string {
+		return distinct(t, db, `SELECT DISTINCT user_name FROM audit.logged_actions
+			WHERE table_name IN ('carts', 'cart_items') AND action = 'I' AND (new_data->>'id' IN ? OR new_data->>'cart_id' = ?)`,
+			[]string{carts[actor].ID, carts[actor].Items[0].ID}, carts[actor].ID)
+	}
+	require.Equal(t, []string{customer}, userNames(customer), "the fixture wrote the row as the customer")
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+
+	own := userNames(customer)
+	require.Len(t, own, 1)
+	assert.True(t, erasure.IsTombstoneID(own[0]), "the customer's own write names the tombstone: %v", own)
+	assert.Equal(t, []string{"staff.bob"}, userNames("staff.bob"), "staff on the customer's cart stays")
+	assert.Equal(t, []string{nearMiss}, userNames(nearMiss), "a name that differs in case is another user")
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer))
 }
