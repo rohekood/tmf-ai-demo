@@ -70,5 +70,11 @@
       "rationale": "Chart convention. Default render of the umbrella verified identical to origin/main."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-configurator-chart",
+    "pr_number": 834,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/834",
+    "pushed_at": "2026-12-29T22:50:02Z"
+  }
 }
