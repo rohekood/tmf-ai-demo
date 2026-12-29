@@ -111,11 +111,14 @@ func TestRun_ProductionRefusesTheSeedCrewBeforeOpeningAnything(t *testing.T) {
 }
 
 func TestRun_TheOverrideStartsTheStandInInProduction(t *testing.T) {
+	// Production takes an https issuer only (the test issuer is plain http, refused there); it is
+	// not called until a token is presented, so an unreachable one still lets the service start.
 	addr, stop, done, _ := startRunWith(t, map[string]string{
-		"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true"})
-	code, body := call(t, http.MethodGet, "http://"+addr+"/tmf-api/workOrderManagement/v4/technician", "")
+		"APP_ENV": "production", "APPOINTMENT_WFM_ALLOW_STANDIN": "true", "AUTH_ISSUER_URL": "https://issuer.invalid/"})
+	code, body := callAs(t, http.MethodGet, "http://"+addr+"/readyz", "", map[string]string{"Authorization": ""})
 	assert.Equal(t, http.StatusOK, code, body)
-	assert.NotContains(t, body, "TECH-001", "the fixture crew is never seeded in production")
+	code, body = callAs(t, http.MethodGet, "http://"+addr+"/tmf-api/workOrderManagement/v4/technician", "", map[string]string{"Authorization": ""})
+	assert.Equal(t, http.StatusUnauthorized, code, body)
 	stop()
 	assert.NoError(t, <-done)
 }

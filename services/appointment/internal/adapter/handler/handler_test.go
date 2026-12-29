@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/audituser"
 	"tmf/services/appointment/internal/adapter/handler"
 	"tmf/services/appointment/internal/core/domain"
@@ -128,11 +129,53 @@ func sampleWO() *domain.WorkOrder {
 	}
 }
 
+// stubAuth accepts the tokens of tokenPrincipals and refuses every other.
+var stubAuth = stubAuthenticator(tokenPrincipals)
+
+type stubAuthenticator map[string]apiauth.Principal
+
+func (s stubAuthenticator) Authenticate(_ context.Context, token string) (apiauth.Principal, error) {
+	if p, ok := s[token]; ok {
+		return p, nil
+	}
+	return apiauth.Principal{}, errors.New("invalid token")
+}
+
+// The tokens the tests present. "operator" has every scope (the first tests of each route run as
+// it); the others are the callers the auth tests tell apart.
+var tokenPrincipals = map[string]apiauth.Principal{
+	"operator": {Subject: "operator-sub", Scopes: []string{
+		handler.ScopeReadAny, handler.ScopeCreateAny, handler.ScopeUpdateAny,
+		handler.ScopeWorkOrderReadAny, handler.ScopeWorkOrderUpdateAny, handler.ScopeTechnicianManageAny}},
+	"customer":      {Subject: "auth0|cust-1", CustomerID: "cust-1", Scopes: []string{handler.ScopeRead, handler.ScopeUpdate}},
+	"customer-read": {Subject: "auth0|cust-1", CustomerID: "cust-1", Scopes: []string{handler.ScopeRead}},
+	"customer-2":    {Subject: "auth0|cust-2", CustomerID: "cust-2", Scopes: []string{handler.ScopeRead, handler.ScopeUpdate}},
+	// A customer scope on a token that carries no customer owns nothing.
+	"no-customer": {Subject: "auth0|x", Scopes: []string{handler.ScopeRead, handler.ScopeUpdate}},
+	"field":       {Subject: "field-app", Scopes: []string{handler.ScopeWorkOrderReadAny, handler.ScopeWorkOrderUpdateAny}},
+	"booking-svc": {Subject: "bff", Scopes: []string{handler.ScopeCreateAny, handler.ScopeReadAny}},
+	"no-scope":    {Subject: "nobody"},
+	// A viewer of work orders: reads them, never moves one.
+	"wo-reader": {Subject: "viewer", Scopes: []string{handler.ScopeWorkOrderReadAny, handler.ScopeReadAny}},
+	// A token whose scope list holds an empty entry must not satisfy an operation that has no customer scope.
+	"empty-scope": {Subject: "odd", CustomerID: "cust-1", Scopes: []string{""}},
+}
+
+// serve calls the API as the operator unless hdr sets its own Authorization header.
 func serve(t *testing.T, svc ports.Scheduling, method, target, body string, hdr ...string) *httptest.ResponseRecorder {
 	t.Helper()
+	return serveAs(t, svc, "operator", method, target, body, hdr...)
+}
+
+// serveAs calls the API with the bearer token ("" sends none) of one of tokenPrincipals.
+func serveAs(t *testing.T, svc ports.Scheduling, token, method, target, body string, hdr ...string) *httptest.ResponseRecorder {
+	t.Helper()
 	mux := http.NewServeMux()
-	handler.New(svc).Register(mux)
+	handler.New(svc, stubAuth).Register(mux)
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	for i := 0; i+1 < len(hdr); i += 2 {
 		req.Header.Set(hdr[i], hdr[i+1])
 	}
@@ -216,7 +259,7 @@ func TestBook_Returns201WithTheAppointmentAndItsWorkOrder(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	assert.Equal(t, ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), TechnicianID: "TECH-001",
 		CustomerID: "cust-1", OrderID: "ord-1", PlaceID: "place-1"}, svc.gotBooking)
-	assert.Equal(t, "alice", svc.gotUser)
+	assert.Equal(t, "operator-sub", svc.gotUser, "the audit user is the token's subject, not the X-User-ID header")
 	assert.Equal(t, apptPath+"/11111111-1111-4111-8111-111111111111", rec.Header().Get("Location"))
 	assert.JSONEq(t, `{"id":"11111111-1111-4111-8111-111111111111","href":"`+apptPath+`/11111111-1111-4111-8111-111111111111","status":"confirmed","creationDate":"2026-12-29T10:00:00Z",
 		"lastUpdate":"2026-12-29T10:00:00Z","validFor":{"startDateTime":"2026-12-29T10:00:00Z","endDateTime":"2026-12-29T12:00:00Z"},
@@ -484,10 +527,11 @@ func TestMiddleware_EchoesOrGeneratesTheCorrelationID(t *testing.T) {
 	assert.Len(t, rec.Header().Get("X-Correlation-ID"), 36, "a generated UUID")
 }
 
-func TestMiddleware_PropagatesNoUserWhenTheHeaderIsAbsent(t *testing.T) {
+func TestAuditUserIsTheTokensSubjectForEveryCaller(t *testing.T) {
 	svc := &fakeService{appt: sampleAppt()}
-	serve(t, svc, http.MethodPost, apptPath, `{"validFor":{"startDateTime":"2026-12-29T10:00:00Z","endDateTime":"2026-12-29T12:00:00Z"}}`)
-	assert.Equal(t, "none", svc.gotUser)
+	body := `{"validFor":{"startDateTime":"2026-12-29T10:00:00Z","endDateTime":"2026-12-29T12:00:00Z"}}`
+	serveAs(t, svc, "booking-svc", http.MethodPost, apptPath, body, "X-User-ID", "mallory")
+	assert.Equal(t, "bff", svc.gotUser)
 }
 
 // The request log names the method, the path (ids only) and the status, never the query string
@@ -495,7 +539,7 @@ func TestMiddleware_PropagatesNoUserWhenTheHeaderIsAbsent(t *testing.T) {
 func TestMiddleware_LogsEachRequestExceptTheProbesAndNoQueryString(t *testing.T) {
 	var logs bytes.Buffer
 	mux := http.NewServeMux()
-	handler.New(&fakeService{appt: sampleAppt()}).Register(mux)
+	handler.New(&fakeService{appt: sampleAppt()}, stubAuth).Register(mux)
 	for _, p := range []string{"/healthz", "/readyz", "/health"} {
 		mux.HandleFunc("GET "+p, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	}
@@ -509,6 +553,7 @@ func TestMiddleware_LogsEachRequestExceptTheProbesAndNoQueryString(t *testing.T)
 	req := httptest.NewRequest(http.MethodGet, apptPath+"/11111111-1111-4111-8111-111111111111?relatedEntity.id=ord-1", nil)
 	req.Header.Set("X-Correlation-ID", "c-9")
 	req.Header.Set("X-User-ID", "bob")
+	req.Header.Set("Authorization", "Bearer operator")
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	var line map[string]any
 	require.NoError(t, json.Unmarshal(logs.Bytes(), &line))
@@ -516,7 +561,7 @@ func TestMiddleware_LogsEachRequestExceptTheProbesAndNoQueryString(t *testing.T)
 	assert.Equal(t, apptPath+"/11111111-1111-4111-8111-111111111111", line["path"])
 	assert.EqualValues(t, 200, line["status"])
 	assert.Equal(t, "c-9", line["correlation_id"])
-	assert.Equal(t, "bob", line["user"])
+	assert.NotContains(t, line, "user", "the log does not carry a user the caller named")
 	assert.NotContains(t, logs.String(), "ord-1")
 }
 
@@ -538,9 +583,11 @@ func (b *brokenWriter) Write([]byte) (int, error) { return 0, errors.New("broken
 
 func TestWriteFailureIsLoggedAndDoesNotPanic(t *testing.T) {
 	mux := http.NewServeMux()
-	handler.New(&fakeService{appt: sampleAppt()}).Register(mux)
+	handler.New(&fakeService{appt: sampleAppt()}, stubAuth).Register(mux)
 	assert.NotPanics(t, func() {
-		mux.ServeHTTP(&brokenWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, apptPath+"/11111111-1111-4111-8111-111111111111", nil))
+		req := httptest.NewRequest(http.MethodGet, apptPath+"/11111111-1111-4111-8111-111111111111", nil)
+		req.Header.Set("Authorization", "Bearer operator")
+		mux.ServeHTTP(&brokenWriter{header: http.Header{}}, req)
 	})
 }
 

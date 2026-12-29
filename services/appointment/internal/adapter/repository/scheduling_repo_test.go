@@ -206,6 +206,26 @@ func TestListAppointments_FiltersPagesAndCounts(t *testing.T) {
 	assert.Equal(t, uid("01"), done[0].ID)
 }
 
+func TestListAppointments_FiltersByCustomer(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	mustBook(t, db, repo, "01", "TECH-001", slot)
+	other, w := booking(uid("02"), "TECH-001", slot.Add(2*time.Hour))
+	other.CustomerID = "cust-2"
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, other, w) }))
+
+	mine, total, err := repo.ListAppointments(context.Background(), ports.AppointmentFilter{CustomerID: "cust-2", Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
+	require.Len(t, mine, 1)
+	assert.Equal(t, uid("02"), mine[0].ID)
+
+	none, total, err := repo.ListAppointments(context.Background(), ports.AppointmentFilter{CustomerID: "cust-3", Limit: 10})
+	require.NoError(t, err)
+	assert.Zero(t, total)
+	assert.Empty(t, none)
+}
+
 func TestGetAppointment_NotFound(t *testing.T) {
 	_, err := repository.NewRepo(newDB(t)).GetAppointment(context.Background(), uid("99"))
 	assert.ErrorIs(t, err, domain.ErrNotFound)

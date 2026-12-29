@@ -13,8 +13,11 @@ import (
 type AppointmentFilter struct {
 	OrderID string
 	Status  string
-	Offset  int
-	Limit   int
+	// CustomerID limits the page to one customer's appointments (the customer an appointment was
+	// booked for).
+	CustomerID string
+	Offset     int
+	Limit      int
 }
 
 // WorkOrderFilter selects and pages work orders. An empty string matches everything.

@@ -1,7 +1,7 @@
 {
   "title": "Authenticate the Appointment and Work Order APIs",
   "description": "The TMF646 and TMF697 endpoints of services/appointment are unauthenticated, like the other first-slice services. Add authentication and authorisation (customers see their own appointments, only an operator or field role can PATCH a work order), following the approach of gap-025-agreement-read-api-auth and gap-025-account-payment-api-auth.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -10,21 +10,71 @@
   "checklist": [
     {
       "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs and docs/ANALYSIS.md row updated",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T15:52:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Mechanism reused from the merged order-management and product-inventory tasks (the two named siblings gap-025-agreement-read-api-auth and gap-025-account-payment-api-auth are still open, nothing to copy from them): pkg/apiauth, apiauth.FromEnv in main (AUTH_ISSUER_URL and AUTH_AUDIENCE required, the service refuses to start without them and refuses a plain-http issuer in production or Kubernetes), apiauth.Middleware mounted on every route including the catch-all 404 (an unknown path is a 401, not a 404), probes outside it. Handler.New now takes the Authenticator, so a handler cannot be built without one.",
+      "rationale": "Secure by default and the same conventions as docs/architecture/API_AUTH.md. Mounting per route (not around the whole mux) keeps the probes on the same mux open without a second server; a test walks every route and a mutant that drops the middleware is killed."
+    },
+    {
+      "timestamp": "2026-12-29T15:52:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Scopes: appointment:read[:any] (search, get, list), appointment:update[:any] (cancel, reschedule), appointment:create:any (book), workorder:read:any and workorder:update:any (work orders), technician:manage:any (the technician admin API, which also had no auth). A plain scope needs the customer claim and reaches the appointments whose customer is the token's; another customer's, one without a customer and an unknown id are the same 404; a missing scope is 403 insufficient_scope, checked before the media type, id and body.",
+      "rationale": "Plain/:any naming and the 404-not-403 rule are the platform convention. technician:manage:any follows the credit-exemption:manage:any admin convention. Rejected a single appointment:write scope: cancel by the customer and booking by a service are different trust levels."
+    },
+    {
+      "timestamp": "2026-12-29T15:52:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Only an operator or the field role can PATCH a work order: the single scope workorder:update:any, no customer variant; reading work orders (workorder:read:any) is also not customer-visible. Work orders carry no customer id and are the technician's job, so a customer view would need a join and exposes technician ids and the order id for no use the BFF has (it never shows them).",
+      "rationale": "The task text names exactly this rule. Which Auth0 role holds the scope (operator, field) is gap-010-jwt-roles-scopes-authorization; documented that an administrator grants it by hand until then. Rejected letting a customer read the work order of their own appointment: nothing needs it and it would leak the technician."
+    },
+    {
+      "timestamp": "2026-12-29T15:52:48Z",
+      "recorded_by": "task-worker",
+      "decision": "A customer token cannot book (appointment:create:any only) and, when it reschedules, cannot choose the technician (403, needs appointment:update:any). The BFF books with its own service credential after its own order-ownership check.",
+      "rationale": "The service cannot verify that relatedEntity productOrder is the caller's order, and the completed work order is recorded as that order's installation, so a customer that could book against any order id could install someone else's order. Rejected checking the order here: it would add a synchronous dependency on Order Management to this service."
+    },
+    {
+      "timestamp": "2026-12-29T15:52:48Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit user is the token's subject (identity middleware, as in order-management); the X-User-ID header is now ignored and removed from the request log (the log line no longer carries a user). X-Correlation-ID is unchanged. A customer list implies relatedParty.id (new AppointmentFilter.CustomerID filtered on customer_id in the repository); naming another customer is 403 (as product-inventory decided), an empty relatedParty.id is 400 for everyone.",
+      "rationale": "A header the caller sets must not decide who an audit row names. 403 rather than an empty page for a foreign customer filter because the answer then does not depend on whether that customer has appointments."
+    },
+    {
+      "timestamp": "2026-12-29T15:52:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Edits outside services/appointment, kept minimal: docker-compose.yml (appointment gets AUTH_ISSUER_URL and AUTH_AUDIENCE, same defaults as order-management, otherwise the service would not start) and the docs/ANALYSIS.md row. services/self-service BFF is NOT changed: it still calls the appointment API without a token, so its /api/me/orders/{id}/appointment routes answer an upstream 401 until the new follow-up task gap-025-appointment-bff-client-credentials lands (it depends on this task and needs appointment:read:any and appointment:create:any). No Helm change: there is no appointment chart yet (gap-025-appointment-chart), which must carry AUTH_ISSUER_URL and AUTH_AUDIENCE; the umbrella chart and PERSONAL_DATA.md are untouched. docs/architecture/API_AUTH.md (adoption list) and docs/interfaces/external/wfm.md s.2 ('unauthenticated today') are shared docs left for the owners to update, to avoid conflicts with in-flight PRs.",
+      "rationale": "The task scope said to keep to services/appointment; a service that cannot start in compose is not acceptable, the BFF credential is a self-contained task of its own (a BFF change plus its smoke), and I never edit another task's checklist."
+    },
+    {
+      "timestamp": "2026-12-29T15:52:48Z",
+      "recorded_by": "task-worker",
+      "decision": "The production-start test (TestRun_TheOverrideStartsTheStandInInProduction) now uses an https issuer URL, because production refuses the plain-http test issuer: it checks /readyz is 200 and the API is 401 without a token, and no longer lists the technicians to show no crew was seeded (a token cannot be validated against an unreachable https issuer). That property stays covered by the test that production refuses the seed flag and the one that an unseeded crew is empty.",
+      "rationale": "No honest way to mint a token an https issuer accepts in a test; did not add a test-only seam in production code."
+    },
+    {
+      "timestamp": "2026-12-29T15:52:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Verification: handler and cmd/server 100% statements with -race, whole appointment module at 100%; mutation run of the auth checks (19 mutants of any-scope, ownership, customer claim, list filter, foreign-filter refusal, technician refusal, work-order scope, middleware removal, subject-vs-header audit user, technician admin scope, startup refusal), 2m cap each: 2 survivors in the first set (an equivalent-looking empty-ownScope guard and a work-order PATCH scope swapped for the read scope) were real test gaps, closed with a token whose scope list holds an empty entry and a work-order viewer token; all mutants are now killed. Compose smoke with a unique project, containers, ports and images (own postgres and rabbitmq image tags, never tmf-postgres:local or tmf-rabbitmq:local), throwaway clients: 401 without or with a bad token (also an unknown path), probes open, customer A lists/reads only own, B's is 404 (same as unknown), foreign list filter 403, foreign cancel 404 and B unchanged, customer PATCH/read of a work order 403, technician admin 403, field role reassigns a work order 200, operator 200; then down -v and the four images removed. shellcheck is not installed in this container (no script changed).",
+      "rationale": "Evidence for the checklist; the smoke output is in .smoke/smoke.txt (not committed)."
+    }
+  ],
+  "stage": "implementing"
 }
