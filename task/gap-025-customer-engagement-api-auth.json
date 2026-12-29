@@ -58,5 +58,11 @@
       "rationale": "Guarantees the catch-all and unknown paths are behind the token check; rejected keeping the sub-mux since '/' would route unknown paths to the open probe handler."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth",
+    "pr_number": 831,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/831",
+    "pushed_at": "2026-12-29T22:29:52Z"
+  }
 }
