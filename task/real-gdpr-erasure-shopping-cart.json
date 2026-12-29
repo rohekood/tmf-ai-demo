@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T15:06:00Z",
@@ -91,5 +91,11 @@
       "decision": "The existing INFO log of HandleAddItem that includes customerId, and WithUser's audit fallback \"system\" (not system.shopping-cart), are left as they are and listed in the follow-up task.",
       "rationale": "Ids in logs are allowed by PERSONAL_DATA.md 4.11 (30 days, no direct identifiers); the fallback name is existing behaviour that tests pin. Changing either here would widen a GDPR task into unrelated behaviour. Writes made on behalf of an erased user use the full system.shopping-cart name."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-shopping-cart",
+    "pr_number": 824,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/824",
+    "pushed_at": "2026-12-29T15:07:02Z"
+  }
 }
