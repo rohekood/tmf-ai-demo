@@ -64,11 +64,24 @@
       "rationale": "Gitops work is on hold."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-invoicing-chart",
     "pr_number": 837,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/837",
     "pushed_at": "2026-12-29T23:20:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T23:25:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/837",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Board rule violated: this PR edits the checklist of another task (adds a broker egress step to gap-025-invoicing-chart-broker). Revert task/gap-025-invoicing-chart-broker.json to origin/main; the step is now tracked in gap-025-invoicing-chart-followups. Also fix the decision text in this task that says a checklist step was added to the broker task, and the values.yaml/docs wording is fine to keep.",
+        "file": "task/gap-025-invoicing-chart-broker.json",
+        "line": 20
+      }
+    ],
+    "notes": "Everything else verified: helm lint, scripts/check-helm-charts.sh and shellcheck pass; default umbrella render is byte-identical to origin/main (empty diff); Chart.lock matches a fresh helm dependency build; the three guards fire with their own messages; env names match main.go and apiauth; probes (/healthz, /readyz) and port match the handler; egress covers DNS, 5432, 8080, 443; DB name matches scripts/db-init.sql; mock-billing reasoning holds (it consumes payment RPCs, not q.billing.invoicing). Without RABBITMQ_URL the service refuses to start (main.go), and the chart/umbrella/values state this honestly. Non-blocking items are in gap-025-invoicing-chart-followups."
   }
 }
