@@ -39,7 +39,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:46:23Z",
@@ -137,5 +137,23 @@
     "pr_number": 822,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/822",
     "pushed_at": "2026-12-29T11:47:15Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T14:17:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/822",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Blocking: an erasure of a re-created customer id is silently dropped while an earlier request of the same customer is still 'deleted'. RecordIntent reuses any open request (committed OR deleted) by customer_ref, and Process returns nil for a request that is not committed, so cmd.customer.delete replies status 'deleted' while the customer still exists, with no new request, no journal entry and no retry (the worker only reads committed rows). The 'deleted' state lasts until every expected service confirms, which can be days or never if a service is down. Reproduced in the compose smoke: delete cust-alice-1, re-insert cust-alice-1, send cmd.customer.delete again: the customer is still there, one request row, no new intent log line. The task's own decision says an onboard of an erased id is a new customer, so this case is in scope. Fix: reuse only a 'committed' request (a 'deleted' one means the earlier customer is gone, so an existing customer needs a new request; the unique index would be on committed only, AddConfirmation already targets the latest request), and add a test.",
+        "file": "services/customer-management/internal/privacy/service.go",
+        "line": 134
+      },
+      {
+        "summary": "Blocking: erasure_requests.requested_by stores the acting user in clear (the BFF 'user' header, the token sub such as auth0|...; for a self-service erasure it is the data subject's own identifier), kept as long as the tombstone ledger, restored by backups, and copied in clear into audit.logged_actions (new_data/original_data of the erasure_requests rows plus user_name). Those audit rows are not reached by audit.redact_subject (the table has customer_ref, not customer_id), so nothing erases them. The contract and the runbook (s.1 'the clear id is never in the ledger', PERSONAL_DATA.md 4.10) allow only the HMAC ref and the sealed id; requested_by is undocumented. Verified in the smoke: requested_by = 'auth0|alice123' in the ledger row and in both erasure_requests audit rows after the erasure. Fix: do not store the subject's own identity: keep a pseudonym (for example HMAC of the actor with ERASURE_REF_KEY) or only the kind of requester (self, agent, party event, system, replay), keep operator ids only for operator-driven requests, and document the column. Cover the same in the erasure_requests audit rows (run them through the pseudonymised value or exclude the column from the audit copy).",
+        "file": "services/customer-management/internal/infrastructure/postgres/migrations/000017_create_erasure_requests.up.sql",
+        "line": 18
+      }
+    ],
+    "notes": "Everything else verified. Coverage with -race: pkg/erasure and every customer-management package at 100%. gofmt, vet, golangci-lint, build, helm lint, check-helm-charts.sh, check-modules-standalone, shellcheck, docs_test and topology tests pass; merge-tree against origin/main is clean, and against #820 and #821 (this PR does not touch definitions.json; dependabot #814 edits customer-management go.mod and will need a rebase). Board rule respected (only this task plus two new files). Compose smoke on an isolated project (images removed, volumes dropped): delete to journal to outbox to confirmation to completed works; journal down fails closed (customer kept, committed, attempts counted) and the 30s worker converged after the journal came back; pg_dump taken before an erasure, restore, erasure-replay re-deleted the customer, restored the ledger rows and queued evt.customer.deleted; erasure-void refuses after the delete; evt.party.deleted erased both customers of the party; production env without keys refuses to start. Audit redaction, outbox scrub, cascaded child tables and the dropped tables were all clean in the smoke apart from requested_by. Mutations: 7 on Process/erase were killed, ErrAlreadyDeleted handling survived (follow-up); 4 on SealID/OpenID all killed. SealID is AES-GCM with a random nonce and AAD of request id, ref and key version: sound. Owner decision 2026-12-29 (pseudonymise audit.user_name): this PR does not block it but adds surfaces it must cover, listed in the follow-ups."
   }
 }
