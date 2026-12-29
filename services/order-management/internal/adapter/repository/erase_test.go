@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -417,4 +418,143 @@ func TestCreateOrder_ALedgerLockFailureIsReportedAndStoresNothing(t *testing.T) 
 			assert.Zero(t, countOf(t, db, `SELECT count(*) FROM product_orders WHERE id = ?`, order.ID))
 		})
 	}
+}
+
+// A write that arrives after the erase for an erased customer's order carries the customer as the
+// acting user (the message was propagated from the customer's session). The record is kept, but
+// neither the outbox row's headers nor the audit row name that user: no later erase delivery would
+// scrub them, because the payload names only the tombstone (PERSONAL_DATA.md s.4.5.3 and s.4.8).
+func TestLateWrites_NeitherTheOutboxHeadersNorTheAuditUserNameTheErasedCustomer(t *testing.T) {
+	type lateCase struct {
+		name string
+		// prepare stores what the late write acts on, before the erase, and returns the order's id
+		// and saga (for a late create: the ones it will have) and the write itself.
+		prepare func(t *testing.T, repo ports.Repository, customer string) (id, saga string, late func(ctx context.Context) error)
+	}
+	prepared := func(t *testing.T, repo ports.Repository, o domain.ProductOrder) domain.ProductOrder {
+		t.Helper()
+		_, err := repo.CreateOrder(context.Background(), o, orderEvent)
+		require.NoError(t, err)
+		return o
+	}
+	cases := []lateCase{
+		{"create", func(t *testing.T, repo ports.Repository, customer string) (string, string, func(context.Context) error) {
+			o := personalOrder(customer)
+			return o.ID, o.SagaID, func(ctx context.Context) error { _, err := repo.CreateOrder(ctx, o, orderEvent); return err }
+		}},
+		{"hold review", func(t *testing.T, repo ports.Repository, customer string) (string, string, func(context.Context) error) {
+			base := personalOrder(customer)
+			o := domain.NewHeldOrder(domain.HoldCommand{CreateCommand: domain.CreateCommand{
+				SagaID: base.SagaID, CartID: base.CartID, CustomerID: customer, Cart: base.Cart,
+			}}, t0)
+			prepared(t, repo, o)
+			return o.ID, o.SagaID, func(ctx context.Context) error {
+				return repo.ReviewOrder(ctx, o.ID, domain.DecisionApproved, t0.Add(time.Hour), reviewEvent)
+			}
+		}},
+		{"fulfilment", func(t *testing.T, repo ports.Repository, customer string) (string, string, func(context.Context) error) {
+			o := prepared(t, repo, personalOrder(customer))
+			return o.ID, o.SagaID, func(ctx context.Context) error {
+				_, err := repo.RecordFulfilment(ctx, fulfilCmd(o, uuid.NewString(), "inProgress", t0), t0, fulfilChanged)
+				return err
+			}
+		}},
+		{"installation", func(t *testing.T, repo ports.Repository, customer string) (string, string, func(context.Context) error) {
+			o := prepared(t, repo, personalOrder(customer))
+			return o.ID, o.SagaID, func(ctx context.Context) error {
+				_, _, err := repo.RecordInstallation(ctx, installCmd(o, uuid.NewString(), t0), t0, installed)
+				return err
+			}
+		}},
+		{"completion", func(t *testing.T, repo ports.Repository, customer string) (string, string, func(context.Context) error) {
+			o := prepared(t, repo, personalOrder(customer))
+			return o.ID, o.SagaID, func(ctx context.Context) error {
+				_, err := repo.CompleteOrder(ctx, o.ID, t0, completedEvent(o.SagaID, o.ID))
+				return err
+			}
+		}},
+		{"compensating cancel", func(t *testing.T, repo ports.Repository, customer string) (string, string, func(context.Context) error) {
+			o := prepared(t, repo, personalOrder(customer))
+			return o.ID, o.SagaID, func(ctx context.Context) error {
+				return repo.CancelOrder(ctx, o.ID, t0, cancelEvent(o.SagaID, o.ID))
+			}
+		}},
+		{"customer cancel", func(t *testing.T, repo ports.Repository, customer string) (string, string, func(context.Context) error) {
+			o := prepared(t, repo, personalOrder(customer))
+			_, err := repo.CompleteOrder(context.Background(), o.ID, t0, completedEvent(o.SagaID, o.ID))
+			require.NoError(t, err)
+			return o.ID, o.SagaID, func(ctx context.Context) error {
+				_, err := repo.RequestCancel(ctx, o.ID, t0.Add(time.Hour), requestCancelEvent)
+				return err
+			}
+		}},
+	}
+	for _, tc := range cases {
+		// The switch to the system user is the second set_config of the transaction (the first is the
+		// acting user's): when it fails the write fails and stores nothing.
+		t.Run(tc.name+" fails when the audit identity cannot be switched", func(t *testing.T) {
+			db := setupDB(t)
+			repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+			customer := "cust-alice-" + uuid.NewString()
+			_, saga, late := tc.prepare(t, repo, customer)
+			require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+			var calls atomic.Int32
+			require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("fail:second:set_config", func(tx *gorm.DB) {
+				if strings.Contains(tx.Statement.SQL.String(), "set_config") && calls.Add(1) == 2 {
+					_ = tx.AddError(errInjected)
+				}
+			}))
+
+			require.ErrorIs(t, late(context.Background()), errInjected)
+
+			if tc.name == "create" {
+				assert.Zero(t, countOf(t, db, `SELECT count(*) FROM product_orders WHERE saga_id = ?`, saga), "nothing stored")
+			}
+		})
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+			customer := "cust-alice-" + uuid.NewString()
+			corr := "corr-" + uuid.NewString()
+			id, saga, late := tc.prepare(t, repo, customer)
+			require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+			ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, customer)
+			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUser, customer)
+			ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, corr)
+
+			require.NoError(t, late(ctx))
+
+			var headers []string
+			require.NoError(t, db.Raw(`SELECT headers::text FROM outbox_events WHERE payload->>'sagaId' = ? AND headers IS NOT NULL`, saga).Scan(&headers).Error)
+			require.NotEmpty(t, headers, "the late write queued a row")
+			for _, h := range headers {
+				assert.JSONEq(t, `{"X-Correlation-ID":"`+corr+`"}`, h, "no user, the correlation id stays")
+			}
+			assert.Zero(t, countOf(t, db, `SELECT count(*) FROM outbox_events WHERE headers::text LIKE '%' || ? || '%'`, customer))
+			assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer), "no audit row names the customer")
+			assert.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'system.order-management' AND new_data->>'id' = ?`, id))
+		})
+	}
+}
+
+// The customer link a compensating cancel reads before its first write decides the audit identity: a
+// failed read fails the cancel.
+func TestCancelOrder_AFailedCustomerLookupIsReported(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	o := personalOrder("cust-" + uuid.NewString())
+	_, err := repo.CreateOrder(context.Background(), o, orderEvent)
+	require.NoError(t, err)
+	// The lookup scans a column, which runs as a row read; the table is known before the SQL is built.
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("fail:row:customer_id", func(tx *gorm.DB) {
+		if tx.Statement.Table == "product_orders" {
+			_ = tx.AddError(errInjected)
+		}
+	}))
+
+	err = repo.CancelOrder(context.Background(), o.ID, t0, cancelEvent(o.SagaID, o.ID))
+
+	require.ErrorIs(t, err, errInjected)
 }

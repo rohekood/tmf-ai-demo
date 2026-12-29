@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:10:20Z",
@@ -78,6 +78,12 @@
       "recorded_by": "task-worker",
       "decision": "The compose smoke built a unique RabbitMQ image (smokeerase-rabbitmq:1) instead of using tmf-rabbitmq:local, and tmf-postgres:local was reused unchanged with --no-build.",
       "rationale": "The broker topology is baked into the rabbitmq image from definitions.json, so the new queue exists only in an image built from this branch; building it under a unique tag leaves the shared local images alone. Everything was removed after the run (down -v, rmi)."
+    },
+    {
+      "timestamp": "2026-12-29T11:24:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Every write on an order whose customer_id is a tombstone (late create, hold review, fulfilment, installation, completion, both cancels) switches the transaction's app.current_user to system.order-management before its first write and queues its outbox row with the user headers dropped (correlation id kept). Done in one helper, quiet(), and the order is identified by the erased ledger (create) or the tombstone id on the row (the rest).",
+      "rationale": "The payload names only the tombstone, so no later erase delivery could scrub the user in the headers or audit.user_name. Rejected: stripping only the late create (the review named hold and fulfilment as well, and every path acts on an anonymised order); changing the general audit.user_name policy for non-late writes (pending owner contract decision); a DB trigger on tombstone ids (hides the rule from the code and the audit trigger runs before the row is known). Consequence: an operator's hold review of an anonymised order is audited as the system user, which loses the operator's name for that one decision; accepted because the order no longer has a person it can be attributed to and the reviewer asked for every late path."
     }
   ],
   "git": {

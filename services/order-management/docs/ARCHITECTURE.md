@@ -368,6 +368,11 @@ the audit copies of other data are kept 13 months.
   customer is still stored (the saga needs its reply and it is a legal record), but under its own tombstone id and with an anonymised cart; a
   termination is refused as `ErrProductNotFound` (404): the customer's products were erased with it. A fulfilment event for an anonymised
   order records the state without the reason.
+  Every write on an erased customer's order (the late create and hold, a review, a fulfilment or installation event, a completion, a cancel)
+  is made as the system: its `outbox_events.headers` carry the correlation id but no `user` / `X-User-ID`, and the transaction's
+  `app.current_user` is switched to `system.order-management` before the first write, so the audit row's `user_name` is the system user
+  and not the customer or the user the message was propagated from (`quiet` in `postgres_repo.go`). The payload names only the tombstone,
+  so no later erase delivery could scrub either record.
 * **Keys.** `ERASURE_REF_KEY` is required (`erasure.LoadConsumerKeys`): the service does not start without it unless `APP_ENV` is `dev`,
   `development`, `test` or `local` (a public development key and a warning); docker compose sets `APP_ENV=local`.
 
