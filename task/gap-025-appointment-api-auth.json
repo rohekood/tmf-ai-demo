@@ -76,7 +76,7 @@
       "rationale": "Evidence for the checklist; the smoke output is in .smoke/smoke.txt (not committed)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-api-auth",
     "pr_number": 826,

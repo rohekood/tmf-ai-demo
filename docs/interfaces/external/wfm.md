@@ -150,8 +150,9 @@ technician has started the visit, then `{"state": "completed"}` when it is done.
   sends.
 
 Availability is not pushed: the platform reads it with `Technicians` when it needs it.
-The endpoint is unauthenticated today (`gap-025-appointment-api-auth`); section 6 says how the
-provider will authenticate once it has authentication.
+The endpoint needs a bearer token of the platform's issuer carrying the scope `workorder:update:any`
+(`gap-025-appointment-api-auth`): no token or an invalid one is a 401, a token without the scope is a 403.
+Section 6 says how the provider authenticates.
 
 ## 3. Idempotency
 
@@ -244,10 +245,11 @@ configuration and the secret store (`docs/PRODUCTION_SECRETS.md`), is read at st
 it needs a restart or a reload the adapter documents. It is never logged. The service needs read
 access to technicians and write access to the work orders it dispatches, and nothing else.
 
-Inbound, the provider authenticates to the platform with a service credential once the appointment
-API is authenticated (`gap-025-appointment-api-auth`); until then the endpoint of section 2.6 is
-open like the rest of the service and must be reachable only from the provider's network. The
-provider may update only the state of work orders it was given.
+Inbound, the provider authenticates to the platform with a service credential: a client-credentials
+bearer token of the platform's issuer carrying `workorder:update:any` (`gap-025-appointment-api-auth`,
+`docs/architecture/API_AUTH.md`). Until the role model (`gap-010-jwt-roles-scopes-authorization`)
+grants that scope, an Auth0 administrator grants it to the provider's client by hand. The provider
+may update only the state of work orders it was given.
 
 The stand-in has no credential: it reads the service's own database.
 
