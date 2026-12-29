@@ -27,6 +27,15 @@ bff:
   env:
     # Paired with credit-check.enabled (see below): the pre-check needs a deployed Credit Check.
     creditPrecheckEnabled: false
+# Billing and Invoicing (TMF678): the bill run and the customer bills. It needs Rating, which has no
+# chart yet (gap-025-rating-chart), so it stays off: enabling it REQUIRES billing-invoicing.env.ratingUrl
+# (the rating release's Service), billing-invoicing.env.authIssuerUrl and authAudience (its API needs a
+# bearer token; the render fails without them), its own database (tmf_billing_invoicing_db and its role,
+# the BILLING_INVOICING_DB_URL secret key) and, until gap-025-invoicing-chart-broker lands, RABBITMQ_URL
+# through billing-invoicing.env.extra (the service does not start without it). Enable it in the
+# environment that provides these.
+billing-invoicing:
+  enabled: false
 # Credit Check needs its own database (the credit-history store), the CREDIT_CHECK_DB_URL secret key,
 # the ex.domain.sales exchange and the q.credit.rpc queue bindings (tmf-gitops) before it can run.
 # The BFF's checkout credit pre-check is ON by default in the bff chart (owner decision 2026-12-28)

@@ -1,7 +1,7 @@
 {
   "title": "Deploy Billing and Invoicing: Helm chart and umbrella wiring",
   "description": "services/billing-invoicing exists (gap-025-invoicing) and runs in docker-compose.yml (service billing-invoicing, port 8103), but there is no releases/charts/billing-invoicing and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL from the secret, RATING_URL pointing at the rating release's service, probes on /healthz and /readyz, dbPool values; the RabbitMQ settings are a separate task, gap-025-invoicing-chart-broker: since real-bill-issued-notification the service publishes evt.bill.issued and needs RABBITMQ_URL) and enable it in the umbrella (default false until Rating is deployed, gap-025-rating-chart). tmf-gitops work is on hold: record the items (database tmf_billing_invoicing_db and its role, the secret key), do not edit that repository. The broker items (scripts/rabbitmq/definitions.json now declares ex.domain.billing) are in gap-025-invoicing-chart-broker.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,22 +9,60 @@
   ],
   "checklist": [
     {
-      "step": "releases/charts/billing-invoicing modelled on the chart of another database-only or Postgres service; helm lint passes",
-      "done": false
+      "step": "releases/charts/billing-invoicing modelled on the chart of another database-only or Postgres service; helm lint passes (billing-invoicing chart, modelled on geo-address)",
+      "done": true
     },
     {
       "step": "tmf-platform umbrella: billing-invoicing dependency, default enabled false",
-      "done": false
+      "done": true
     },
     {
       "step": "tmf-gitops items listed (database and role, secret key) or a PR opened once gitops work resumes",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (helm lint)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T23:18:24Z",
+      "recorded_by": "task-worker",
+      "decision": "RABBITMQ_URL, BILLING_INVOICING_OUTBOX_RETENTION and the broker egress rule are not wired in this chart; env.extra and networkPolicy.egress.extra carry them until gap-025-invoicing-chart-broker.",
+      "rationale": "The task text assigns the RabbitMQ settings to that task. Rejected: wiring RABBITMQ_URL here, which would make the broker task's first checklist step a no-op and blur the split. Consequence recorded in values.yaml, the umbrella values and README: the service does not start without RABBITMQ_URL, so the chart is not deployable (and stays enabled: false) until the broker task lands. I added a checklist step to the broker task to add the broker egress rule to the NetworkPolicy."
+    },
+    {
+      "timestamp": "2026-12-29T23:18:24Z",
+      "recorded_by": "task-worker",
+      "decision": "RATING_URL is the value env.ratingUrl with no default, required by an umbrella guard when billing-invoicing.enabled=true.",
+      "rationale": "There is no rating chart (releases/charts has none; gap-025-rating-chart is open), so the Service name cannot be derived. Rejected: guessing http://<release>-rating:8080, which would be an invented name that may never match. The pod omits RATING_URL until set, like the AUTH_* values."
+    },
+    {
+      "timestamp": "2026-12-29T23:18:24Z",
+      "recorded_by": "task-worker",
+      "decision": "AUTH_ISSUER_URL and AUTH_AUDIENCE are wired (plus optional CUSTOMER_ID_CLAIM_KEY and APP_ENV) as in customer-engagement, and the umbrella auth guard is extended. Cross-checked after merging origin/main with PR #835 in it: cmd/server/main.go and pkg/apiauth read exactly DB_URL, RATING_URL, RABBITMQ_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE, CUSTOMER_ID_CLAIM_KEY, APP_ENV, HTTP_PORT, BILLING_INVOICING_OUTBOX_RETENTION and the DB_* pool variables (plus KUBERNETES_SERVICE_HOST, set by Kubernetes itself).",
+      "rationale": "The service refuses to start without the first two. Open follow-up gap-025-invoicing-rating-client-token will add RATING_CLIENT_ID/RATING_CLIENT_SECRET once Rating authenticates; that chart change belongs to that task."
+    },
+    {
+      "timestamp": "2026-12-29T23:18:24Z",
+      "recorded_by": "task-worker",
+      "decision": "NetworkPolicy: no default ingress peer; egress to DNS, Postgres 5432, rating (egress.rating, port 8080) and 443 (egress.auth, JWKS).",
+      "rationale": "No in-cluster HTTP caller exists; the bill run will be started by gap-025-invoicing-periodic-run (maybe a CronJob), which will name its pods under ingress.from. Rating's port defaults to 8080 and is a value, with `to` pinnable once the rating chart exists."
+    },
+    {
+      "timestamp": "2026-12-29T23:18:24Z",
+      "recorded_by": "task-worker",
+      "decision": "No mutual-exclusion guard with mock-billing; umbrella bumped 0.24.0 to 0.25.0 with billing-invoicing enabled: false.",
+      "rationale": "mock-billing is the stand-in that answers the payment RPCs (replaced by account-payment's saga consumer), not a bill source, and does not touch the bill run, so the two do not conflict. A default umbrella render equals origin/main's."
+    },
+    {
+      "timestamp": "2026-12-29T23:18:24Z",
+      "recorded_by": "task-worker",
+      "decision": "gitops items are tracked in raise-gitops-billing-invoicing-chart-items; tmf-gitops is not touched.",
+      "rationale": "Gitops work is on hold."
+    }
+  ],
+  "stage": "implementing"
 }

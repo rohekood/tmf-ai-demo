@@ -1,0 +1,183 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/rohekood/billing-invoicing
+  pullPolicy: IfNotPresent
+  tag: ""
+
+imagePullSecrets: []
+
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
+# The REST API (TMF678 /tmf-api/customerBillManagement/v4: the bill run, customerBill, creditNote)
+# and the probes share one port, service.port, which the container serves as HTTP_PORT. The API
+# needs a bearer token (env.authIssuerUrl and env.authAudience, REQUIRED; scopes bill:read for a
+# customer's own bills and credit notes, bill:read:any for an operator, billrun:create:any for
+# whoever starts a bill run, operators only). Keep the Service ClusterIP and expose it through no
+# ingress or gateway mapping. No in-cluster HTTP caller exists today: the periodic bill run
+# (gap-025-invoicing-periodic-run, maybe a CronJob) will be one; until then reach it by
+# port-forward, or list a peer under networkPolicy.ingress.from.
+#
+# Rating has no chart yet (gap-025-rating-chart), so env.ratingUrl has no default: set it to
+# the rating release's Service.
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+
+# Probes, on the same port:
+#   /healthz  liveness: 200 while the process answers. It checks no dependency, so a database
+#             outage never makes Kubernetes restart every pod.
+#   /readyz   readiness (and /health, the same): 200 only while the database answers, the RabbitMQ
+#             connection is open and the consumer runs; 503 takes the pod out of rotation. Until
+#             the broker settings (gap-025-invoicing-chart-broker) are set the service does not start.
+# The startupProbe holds liveness/readiness off until /healthz first answers: up to
+# failureThreshold x periodSeconds = 60 s for the database migrations. Within an enabled set,
+# set one probe to {} to omit it.
+probes:
+  enabled: true
+
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 5
+  failureThreshold: 2
+
+# DB_URL comes from the secret (BILLING_INVOICING_DB_URL of tmf-secrets; the database is
+# tmf_billing_invoicing_db, migrations run at start). The environment variables the service reads
+# are DB_URL, RATING_URL, RABBITMQ_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE (all required),
+# BILLING_INVOICING_OUTBOX_RETENTION, CUSTOMER_ID_CLAIM_KEY, APP_ENV, HTTP_PORT and the DB_* pool
+# variables (dbPool below). RABBITMQ_URL and BILLING_INVOICING_OUTBOX_RETENTION are NOT wired here:
+# the broker settings are the separate task gap-025-invoicing-chart-broker, and the service does not
+# start without RABBITMQ_URL (it dials the broker at start and publishes evt.bill.issued, and
+# consumes q.billing.invoicing). Until that task lands, supply RABBITMQ_URL through env.extra.
+env:
+  secretName: tmf-secrets
+  postgres:
+    secretName: ""
+    secretKey: BILLING_INVOICING_DB_URL
+  # RATING_URL: the base URL of the Rating service (an http(s) URL, e.g.
+  # http://<release>-rating:8080), whose appliedCustomerBillingRate API the bill run reads. There is
+  # no rating chart yet (gap-025-rating-chart): no default, to be set to that release's Service.
+  # REQUIRED: the umbrella refuses to render billing-invoicing.enabled=true while it is empty.
+  ratingUrl: ""
+  # AUTH_ISSUER_URL (the exact "iss" of the tokens, trailing slash included, e.g.
+  # https://<tenant>.eu.auth0.com/) and AUTH_AUDIENCE: the REST API validates the bearer token
+  # (signature from the issuer's JWKS, issuer, audience, expiry) against them. REQUIRED: the service
+  # does not start without them. Empty = not set in the pod. The tmf-platform umbrella refuses to
+  # render with billing-invoicing.enabled=true while either is empty. A plain-http issuer (the
+  # dev-auth one) is refused in Kubernetes.
+  authIssuerUrl: ""
+  authAudience: ""
+  # CUSTOMER_ID_CLAIM_KEY: the token claim carrying the customer id that bill:read is matched
+  # against (the billing account is the customer id). Empty = not set (service default).
+  customerIdClaimKey: ""
+  # APP_ENV, empty = not set in the pod. "production" (or "prod") makes the service refuse a
+  # plain-http token issuer.
+  appEnv: ""
+  # Extra container env (list of EnvVar).
+  extra: []
+
+# Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
+# maxOpenConns connections from this service, so keep the product below max_connections. The
+# pool needs at least 2 connections (lower values are ignored).
+dbPool:
+  maxOpenConns: 10
+  maxIdleConns: 5
+  connMaxLifetime: 30m
+  connMaxIdleTime: 5m
+
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# The service keeps no state in memory: bills, credit notes and the outbox live in PostgreSQL, a
+# bill run takes a per-account advisory lock and bills are unique per (account, period), so replicas
+# need no coordination (the migrations take a database lock at start).
+# Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
+# (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # Optional autoscaling/v2 behavior block (stabilization window, scale policies).
+  behavior: {}
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
+# any destination on those ports: Postgres runs outside the cluster in the GitOps deployment, so pin
+# it with ipBlock (or namespace/pod selectors for an in-cluster one), and pin rating to the rating
+# release's pods. Ports must match the URLs (DB_URL, RATING_URL). Egress to the broker is not here:
+# it comes with the broker settings (gap-025-invoicing-chart-broker); until then add it under
+# egress.extra. Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # Nothing is admitted by default and no peer is named: no in-cluster HTTP caller exists today
+    # (the bill run will be started by gap-025-invoicing-periodic-run, maybe a CronJob in this
+    # release). List a peer (that CronJob's pods, an operator tool, an ingress namespace) under `from`
+    # (list of NetworkPolicyPeer) to open service.port to it; with `from` empty the policy denies
+    # all ingress.
+    from: []
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    postgres:
+      to: []
+      ports: [5432]
+    # Rating's appliedCustomerBillingRate API (the port of env.ratingUrl). Pin `to` to the rating
+    # release's pods once the chart exists (gap-025-rating-chart).
+    rating:
+      to: []
+      ports: [8080]
+    # The issuer's JWKS (HTTPS, fetched to verify token signatures); Auth0 has no fixed IP.
+    auth:
+      to: []
+      ports: [443]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

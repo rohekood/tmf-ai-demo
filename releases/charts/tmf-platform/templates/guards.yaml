@@ -1,8 +1,9 @@
 {{- /*
   Render-time guards for settings that span subcharts. Renders no object.
-  Appointment's, Assurance's and Customer Engagement's REST APIs are authenticated: the services do not start without
+  Appointment's, Assurance's, Billing Invoicing's and Customer Engagement's REST APIs are authenticated: the services do not start without
   AUTH_ISSUER_URL and AUTH_AUDIENCE, so enabling any of them without them is refused here instead of
   crash-looping in the cluster.
+  Billing Invoicing also reads the charges from Rating (RATING_URL, no rating chart yet, so no default).
   Geo-address answers every query.gis.geography.check, like mock-gis, so the two are never enabled together;
   and it needs GEO_ADDRESS_ID_KEY from a Secret (geo-address.env.idKey.secretKey names the key; every
   replica shares it).
@@ -23,6 +24,16 @@
 {{- $env := (index .Values "customer-engagement").env | default dict }}
 {{- if not (and $env.authIssuerUrl $env.authAudience) }}
 {{- fail "customer-engagement.enabled=true needs customer-engagement.env.authIssuerUrl (the exact token issuer, trailing slash included) and customer-engagement.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
+{{- end }}
+{{- end }}
+
+{{- if index .Values "billing-invoicing" "enabled" }}
+{{- $env := (index .Values "billing-invoicing").env | default dict }}
+{{- if not (and $env.authIssuerUrl $env.authAudience) }}
+{{- fail "billing-invoicing.enabled=true needs billing-invoicing.env.authIssuerUrl (the exact token issuer, trailing slash included) and billing-invoicing.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
+{{- end }}
+{{- if not $env.ratingUrl }}
+{{- fail "billing-invoicing.enabled=true needs billing-invoicing.env.ratingUrl (the base URL of the rating release's Service, e.g. http://<release>-rating:8080): the bill run reads the charges from Rating and the service does not start without RATING_URL" }}
 {{- end }}
 {{- end }}
 

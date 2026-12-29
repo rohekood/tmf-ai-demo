@@ -99,7 +99,7 @@ spec:
 
 ## 4. Resources, autoscaling, disruption budgets and network policies (Helm charts)
 
-Every chart under `releases/charts/` (`account-payment`, `appointment`, `assurance`, `bff`, `credit-check`, `customer-engagement`, `customer-management`, `geo-address`, `self-service`,
+Every chart under `releases/charts/` (`account-payment`, `appointment`, `assurance`, `bff`, `billing-invoicing`, `credit-check`, `customer-engagement`, `customer-management`, `geo-address`, `self-service`,
 `party-management`, `pocv`, `pricing`, `product-catalog-management`, `product-configurator`, `qualification`,
 `quote`, `service-catalog`, `shopping-cart`, and the `mock-*` stand-ins) sets these in `values.yaml`; the
 umbrella `tmf-platform` passes them through under each alias key.
@@ -108,7 +108,7 @@ umbrella `tmf-platform` passes them through under each alias key.
 
 | Chart | cpu request | memory request | memory limit |
 |-------|-------------|----------------|--------------|
-| account-payment, bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pricing, pocv, credit-check, service-catalog, quote, appointment, assurance, customer-engagement, product-configurator, geo-address | 25m | 64Mi | 256Mi |
+| account-payment, bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pricing, pocv, credit-check, service-catalog, quote, appointment, assurance, customer-engagement, product-configurator, geo-address, billing-invoicing | 25m | 64Mi | 256Mi |
 | self-service (nginx) | 10m | 32Mi | 128Mi |
 | mock-* | 10m | 32Mi | 128Mi (unchanged) |
 
@@ -298,6 +298,7 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 | assurance | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`, bearer token required, ClusterIP and no ingress; no in-cluster HTTP caller, tickets come from broker events) | Postgres 5432, RabbitMQ 5672/5671 (consumes `q.assurance.service` and `q.assurance.order`, publishes the outbox), HTTPS 443 (issuer JWKS) |
 | customer-engagement | none by default; the bff pods of the release once `networkPolicy.ingress.bffPods` is set (opt-in, the BFF task sets it), plus any `networkPolicy.ingress.from` (REST APIs on `service.port`, bearer token required, ClusterIP and no ingress) | Postgres 5432, RabbitMQ 5672/5671 (consumes `q.customer.engagement` and `q.customer.engagement.bills`, RPC `query.customer.get`; publishes no events), HTTPS 443 (issuer JWKS) |
 | product-configurator | none by default; the shopping-cart pods of the release once `networkPolicy.ingress.cartPods` is set (opt-in; the cart's HTTP check via `CART_CONFIGURATOR_URL` is its only in-cluster caller), plus any `networkPolicy.ingress.from` (REST APIs on `service.port`, unauthenticated until `gap-025-configurator-api-auth`, ClusterIP and no ingress) | Postgres 5432, RabbitMQ 5672/5671 (catalog queries on `catalog_events` by request-reply; declares no queue, publishes no events) |
+| billing-invoicing | none by default and no named caller (the periodic bill run, `gap-025-invoicing-periodic-run`, will be one, maybe a CronJob; list it under `networkPolicy.ingress.from`; REST API on `service.port`, bearer token required, ClusterIP and no ingress) | Postgres 5432, Rating 8080 (`networkPolicy.egress.rating`, appliedCustomerBillingRate), HTTPS 443 (issuer JWKS); RabbitMQ egress comes with `gap-025-invoicing-chart-broker` (until then `networkPolicy.egress.extra`) |
 | geo-address | none by default and no named caller: qualification asks over RabbitMQ, so no in-cluster HTTP caller exists; any `networkPolicy.ingress.from` peer reaches `service.port` (REST APIs unauthenticated, ClusterIP and no ingress) | Postgres 5432, RabbitMQ 5672/5671 (consumes `q.geo.address.rpc` on `query.gis.geography.check`, replies over direct reply-to; publishes no events) |
 | account-payment | none until callers are listed (`networkPolicy.ingress.from`; REST APIs on `service.port`, unauthenticated, ClusterIP and no ingress) | Postgres 5432 and RabbitMQ 5672/5671 (consumes `evt.customer.created`; calls no service) |
 | qualification | none | Postgres 5432, RabbitMQ 5672/5671, Redis 6379 |
