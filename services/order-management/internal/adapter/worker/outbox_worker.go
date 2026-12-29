@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/adapter/repository"
 	"tmf/services/order-management/internal/core/domain"
@@ -69,6 +70,16 @@ func publishContext(ctx context.Context, stored []byte) context.Context {
 	return ctx
 }
 
+// exchangeFor is the exchange a topic is published to: the service's own, except the confirmation of an
+// erase, which goes to privacy.events (docs/interfaces/customer-erasure.json) where Customer
+// Management's completion ledger listens.
+func (w *OutboxWorker) exchangeFor(topic string) string {
+	if topic == erasure.ConfirmationRoutingKey {
+		return erasure.ConfirmationExchange
+	}
+	return w.exchangeName
+}
+
 // processEvents claims up to batchSize PENDING events (oldest first) with FOR UPDATE SKIP LOCKED
 // inside a transaction, publishes them and marks each published one PUBLISHED in that same
 // transaction. The row locks are held until the commit, so replicas polling the same table take
@@ -96,7 +107,7 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 				return nil
 			}
 			// Publish
-			if err := w.publisher.Publish(publishContext(ctx, evt.Headers), w.exchangeName, evt.Topic, json.RawMessage(evt.Payload)); err != nil {
+			if err := w.publisher.Publish(publishContext(ctx, evt.Headers), w.exchangeFor(evt.Topic), evt.Topic, json.RawMessage(evt.Payload)); err != nil {
 				slog.Error("Failed to publish event", "id", evt.ID, "error", err)
 				continue
 			}

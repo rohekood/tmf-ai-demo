@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"tmf/pkg/audituser"
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/core/domain"
 	"tmf/services/order-management/internal/core/ports"
@@ -20,10 +21,29 @@ import (
 // systemUser is the audit identity of a write that carries no user.
 var systemUser = audituser.SystemUser("order-management")
 
-type postgresRepo struct{ db *gorm.DB }
+type postgresRepo struct {
+	db *gorm.DB
+	// keys derive the customer_ref the tombstone ledger is keyed by; nil: no ledger check (the
+	// service always sets it, see WithErasureKeys).
+	keys *erasure.Keys
+}
+
+// Option configures the repository.
+type Option func(*postgresRepo)
+
+// WithErasureKeys makes every write that could recreate a customer's data check the tombstone ledger
+// first (docs/architecture/PERSONAL_DATA.md s.4.5): an order that arrives for an erased customer is
+// stored under a tombstone id of its own with an anonymised cart, and a termination for one is refused.
+func WithErasureKeys(keys *erasure.Keys) Option { return func(r *postgresRepo) { r.keys = keys } }
 
 // NewRepository returns the PostgreSQL repository.
-func NewRepository(db *gorm.DB) ports.Repository { return &postgresRepo{db: db} }
+func NewRepository(db *gorm.DB, opts ...Option) ports.Repository {
+	r := &postgresRepo{db: db}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
+}
 
 // withUser runs fn in a transaction whose first statement sets app.current_user, so the audit
 // trigger attributes the writes to the acting user (docs/architecture/POSTGRES_STANDARDS.md s.5).
@@ -35,6 +55,31 @@ func (r *postgresRepo) withUser(ctx context.Context, fn func(tx *gorm.DB) error)
 		}
 		return fn(tx)
 	})
+}
+
+// quiet makes the rest of a transaction a write of the system: it switches the audit identity of
+// the transaction to the service's system user and returns a ctx without the acting user, so the
+// outbox headers carry none either. It is used for a write that touches an erased customer's order
+// (a late create, a hold review, a fulfilment): the acting user there is the customer or was
+// propagated from the customer's message, and no later erase delivery would scrub it, because the
+// payload names only the tombstone (docs/architecture/PERSONAL_DATA.md s.4.5.3 and s.4.8). The
+// correlation id stays. Only statements run after the call are attributed to the system user, so it
+// is called before the first write of the transaction.
+func quiet(ctx context.Context, tx *gorm.DB, anonymous bool) (context.Context, error) {
+	if !anonymous {
+		return ctx, nil
+	}
+	if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", systemUser).Error; err != nil {
+		return ctx, err
+	}
+	return anonymousCtx(ctx), nil
+}
+
+// anonymousCtx returns ctx without the acting user, so the outbox headers built from it carry the
+// correlation id only.
+func anonymousCtx(ctx context.Context) context.Context {
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "")
+	return context.WithValue(ctx, rabbitmq.ContextKeyUser, "")
 }
 
 func toDomain(row OrderTable) domain.ProductOrder {
@@ -59,12 +104,26 @@ func toDomain(row OrderTable) domain.ProductOrder {
 }
 
 func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrder, created func(domain.ProductOrder) domain.OutboxEvent) (domain.ProductOrder, error) {
-	row := OrderTable{
-		ID: order.ID, SagaID: order.SagaID, CartID: order.CartID, CustomerID: order.CustomerID,
-		State: order.State, Cart: order.Cart, CreatedAt: order.CreatedAt, UpdatedAt: order.CreatedAt,
-	}
 	var stored OrderTable
 	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// A late create for an erased customer is still a legal record and the saga needs its reply,
+		// so the order is kept, but under a tombstone id and without the personal part of the cart.
+		erased, err := r.erased(tx, order.CustomerID)
+		if err != nil {
+			return err
+		}
+		if erased {
+			tombstone := erasure.NewTombstoneID()
+			order.CustomerID, order.Cart = tombstone, domain.AnonymiseCart(order.Cart, tombstone)
+		}
+		hctx, err := quiet(ctx, tx, erased)
+		if err != nil {
+			return err
+		}
+		row := OrderTable{
+			ID: order.ID, SagaID: order.SagaID, CartID: order.CartID, CustomerID: order.CustomerID,
+			State: order.State, Cart: order.Cart, CreatedAt: order.CreatedAt, UpdatedAt: order.CreatedAt,
+		}
 		// The unique saga_id makes the insert a no-op on a redelivery; the order that holds the
 		// saga is read back either way, and the reply is queued for it in this transaction.
 		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "saga_id"}}, DoNothing: true}).Create(&row).Error; err != nil {
@@ -98,7 +157,7 @@ func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrde
 		}
 		return tx.Create(&OutboxTable{
 			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
-			Headers: outboxHeaders(ctx),
+			Headers: outboxHeaders(hctx),
 		}).Error
 	})
 	if err != nil {
@@ -113,6 +172,14 @@ func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrde
 // primary key of product_terminations refuses a product that another order already ends.
 func (r *postgresRepo) CreateTermination(ctx context.Context, order domain.ProductOrder, products []domain.OwnedProduct, created func(domain.ProductOrder) domain.OutboxEvent) error {
 	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// Nothing is left of an erased customer to end: its products were erased with it.
+		erased, err := r.erased(tx, order.CustomerID)
+		if err != nil {
+			return err
+		}
+		if erased {
+			return fmt.Errorf("%w: the customer was erased", domain.ErrProductNotFound)
+		}
 		row := OrderTable{
 			ID: order.ID, SagaID: order.SagaID, CustomerID: order.CustomerID, State: order.State, Kind: order.Kind,
 			Cart: order.Cart, CreatedAt: order.CreatedAt, UpdatedAt: order.CreatedAt,
@@ -143,7 +210,7 @@ func (r *postgresRepo) CreateTermination(ctx context.Context, order domain.Produ
 			Headers: outboxHeaders(ctx),
 		}).Error
 	})
-	if errors.Is(err, domain.ErrNotTerminable) {
+	if errors.Is(err, domain.ErrNotTerminable) || errors.Is(err, domain.ErrProductNotFound) {
 		return err
 	}
 	if err != nil {
@@ -154,6 +221,17 @@ func (r *postgresRepo) CreateTermination(ctx context.Context, order domain.Produ
 
 func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, at time.Time, answer func(order domain.ProductOrder, result string) domain.OutboxEvent) error {
 	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// The customer link is read before the first write, so an order that was anonymised is
+		// cancelled as the system (see quiet). The read takes the row lock (as the erase does when it
+		// anonymises the order), so a cancel that races an erase waits for it and then sees the tombstone.
+		var customer string
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Model(&OrderTable{}).Select("customer_id").Where("id = ?", orderID).Limit(1).Scan(&customer).Error; err != nil {
+			return err
+		}
+		hctx, err := quiet(ctx, tx, erasure.IsTombstoneID(customer))
+		if err != nil {
+			return err
+		}
 		// One conditional UPDATE decides the outcome atomically, so two concurrent cancels of one
 		// order cannot both answer "cancelled".
 		// A rejected order is as final as a cancelled one: it is never moved to cancelled.
@@ -179,7 +257,7 @@ func (r *postgresRepo) CancelOrder(ctx context.Context, orderID string, at time.
 		evt := answer(toDomain(row), result)
 		return tx.Create(&OutboxTable{
 			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
-			Headers: outboxHeaders(ctx),
+			Headers: outboxHeaders(hctx),
 		}).Error
 	})
 	if err != nil {
@@ -197,7 +275,10 @@ func (r *postgresRepo) RequestCancel(ctx context.Context, orderID string, at tim
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", orderID).Error; err != nil {
 			return err
 		}
-		var err error
+		hctx, err := quiet(ctx, tx, erasure.IsTombstoneID(row.CustomerID))
+		if err != nil {
+			return err
+		}
 		if result, err = domain.RequestCancel(toDomain(row)); err != nil {
 			return err
 		}
@@ -211,7 +292,7 @@ func (r *postgresRepo) RequestCancel(ctx context.Context, orderID string, at tim
 		evt := answer(toDomain(row), result)
 		return tx.Create(&OutboxTable{
 			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
-			Headers: outboxHeaders(ctx),
+			Headers: outboxHeaders(hctx),
 		}).Error
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -235,6 +316,10 @@ func (r *postgresRepo) CompleteOrder(ctx context.Context, orderID string, at tim
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", orderID).Error; err != nil {
 			return err
 		}
+		hctx, err := quiet(ctx, tx, erasure.IsTombstoneID(row.CustomerID))
+		if err != nil {
+			return err
+		}
 		switch row.State {
 		case domain.StateCompleted:
 			result = domain.CompleteResultAlreadyCompleted
@@ -254,7 +339,7 @@ func (r *postgresRepo) CompleteOrder(ctx context.Context, orderID string, at tim
 		evt := completed(toDomain(row))
 		return tx.Create(&OutboxTable{
 			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
-			Headers: outboxHeaders(ctx),
+			Headers: outboxHeaders(hctx),
 		}).Error
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -274,6 +359,10 @@ func (r *postgresRepo) ReviewOrder(ctx context.Context, orderID, decision string
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", orderID).Error; err != nil {
 			return err
 		}
+		hctx, err := quiet(ctx, tx, erasure.IsTombstoneID(row.CustomerID))
+		if err != nil {
+			return err
+		}
 		state, result := domain.Review(row.State, decision)
 		if result == domain.ReviewResultApplied {
 			if err := tx.Model(&OrderTable{}).Where("id = ?", orderID).
@@ -285,7 +374,7 @@ func (r *postgresRepo) ReviewOrder(ctx context.Context, orderID, decision string
 		evt := answer(toDomain(row), result)
 		return tx.Create(&OutboxTable{
 			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
-			Headers: outboxHeaders(ctx),
+			Headers: outboxHeaders(hctx),
 		}).Error
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -306,7 +395,16 @@ func (r *postgresRepo) RecordFulfilment(ctx context.Context, cmd domain.Fulfilme
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", cmd.OrderID).Error; err != nil {
 			return err
 		}
+		hctx, err := quiet(ctx, tx, erasure.IsTombstoneID(row.CustomerID))
+		if err != nil {
+			return err
+		}
 		order := toDomain(row)
+		// The service order's failure reason is free text: an order that was anonymised does not get
+		// one back from an event that arrives after the erase.
+		if erasure.IsTombstoneID(row.CustomerID) {
+			cmd.Reason = ""
+		}
 		result = domain.ApplyFulfilment(order.Fulfilment, cmd)
 		if result != domain.FulfilmentApplied {
 			return nil
@@ -325,7 +423,7 @@ func (r *postgresRepo) RecordFulfilment(ctx context.Context, cmd domain.Fulfilme
 		evt := changed(order, previous)
 		return tx.Create(&OutboxTable{
 			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
-			Headers: outboxHeaders(ctx),
+			Headers: outboxHeaders(hctx),
 		}).Error
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -346,6 +444,10 @@ func (r *postgresRepo) RecordInstallation(ctx context.Context, cmd domain.Instal
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", cmd.OrderID).Error; err != nil {
 			return err
 		}
+		hctx, err := quiet(ctx, tx, erasure.IsTombstoneID(row.CustomerID))
+		if err != nil {
+			return err
+		}
 		order := toDomain(row)
 		state = order.State
 		result = domain.ApplyInstallation(order.Installation, cmd)
@@ -362,7 +464,7 @@ func (r *postgresRepo) RecordInstallation(ctx context.Context, cmd domain.Instal
 		evt := installed(order)
 		return tx.Create(&OutboxTable{
 			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,
-			Headers: outboxHeaders(ctx),
+			Headers: outboxHeaders(hctx),
 		}).Error
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {

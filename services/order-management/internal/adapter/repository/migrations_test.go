@@ -2,8 +2,11 @@ package repository_test
 
 import (
 	"net/url"
+	"os"
 	"strings"
 	"testing"
+
+	"tmf/pkg/erasure"
 
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
@@ -65,8 +68,8 @@ func TestMigration000004_DownThenUpRoundTrip(t *testing.T) {
 	}
 
 	require.NoError(t, m.Up())
-	require.EqualValues(t, 7, version())
-	require.NoError(t, m.Steps(-3), "000007, 000006 and 000005 down")
+	require.EqualValues(t, 9, version())
+	require.NoError(t, m.Steps(-5), "000009 to 000005 down")
 	require.EqualValues(t, 4, version())
 	want := indexDef()
 	assert.Contains(t, want, "(created_at)")
@@ -175,4 +178,74 @@ func TestMigration000007_DownThenUpRoundTrip(t *testing.T) {
 	var orders int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM product_orders`).Scan(&orders).Error)
 	assert.EqualValues(t, 1, orders)
+}
+
+// The erasure migrations are the kit's templates, rendered once and committed: a template change in
+// pkg/erasure that is not regenerated here would leave this service on the old SQL.
+func TestErasureMigrations_AreTheKitsTemplatesRendered(t *testing.T) {
+	dir := "../../../internal/infrastructure/postgres/migrations/"
+	read := func(name string) string {
+		b, err := os.ReadFile(dir + name)
+		require.NoError(t, err)
+		return string(b)
+	}
+	up, down := erasure.LedgerMigration()
+	assert.Equal(t, up, read("000008_erased_customers.up.sql"))
+	assert.Equal(t, down, read("000008_erased_customers.down.sql"))
+
+	auditUp, auditDown, err := erasure.AuditRedactMigration(erasure.AuditRedactConfig{
+		AppRole: "current_user",
+		Tables: []erasure.AuditTable{{Name: "product_orders", Keep: []string{
+			"id", "saga_id", "cart_id", "state", "kind", "created_at", "updated_at",
+			"fulfilment_service_order_id", "fulfilment_state", "fulfilment_at",
+			"installation_work_order_id", "installation_completed_at"}}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, auditUp, read("000009_audit_redact.up.sql"))
+	assert.Equal(t, auditDown, read("000009_audit_redact.down.sql"))
+}
+
+// The outbox status column has no CHECK constraint, so the terminal status the scrub writes (DEAD)
+// needs no status migration (erasure.OutboxStatusMigration is for services that constrain it).
+func TestOutboxStatus_IsUnconstrainedSoDeadNeedsNoMigration(t *testing.T) {
+	db := setupDB(t)
+	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid
+		WHERE r.relname = 'outbox_events' AND c.contype = 'c'`).Scan(&n).Error)
+	assert.Zero(t, n)
+	require.NoError(t, db.Exec(`INSERT INTO outbox_events (id, topic, payload, status) VALUES (gen_random_uuid(), 't', '{}', ?)`, erasure.TerminalOutboxStatus).Error)
+}
+
+// 000008 and 000009 go up and down: the ledger table and the redaction functions come and go, and the
+// audit schema the order table's trigger writes to stays.
+func TestMigrations000008And000009_DownThenUpRoundTrip(t *testing.T) {
+	url := freshDBURL(t, "migration_erasure")
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	db := openGorm(t, url)
+	count := func(q string) int64 {
+		var n int64
+		require.NoError(t, db.Raw(q).Scan(&n).Error)
+		return n
+	}
+	ledger := func() int64 {
+		return count(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'erased_customers'`)
+	}
+	redact := func() int64 {
+		return count(`SELECT count(*) FROM pg_proc WHERE proname IN ('redact_subject', 'redact_row')`)
+	}
+
+	require.NoError(t, m.Up())
+	assert.EqualValues(t, 1, ledger())
+	assert.EqualValues(t, 2, redact())
+
+	require.NoError(t, m.Steps(-2), "000009 and 000008 down")
+	assert.Zero(t, ledger())
+	assert.Zero(t, redact())
+	assert.EqualValues(t, 1, count(`SELECT count(*) FROM information_schema.tables WHERE table_schema = 'audit' AND table_name = 'logged_actions'`))
+
+	require.NoError(t, m.Steps(2), "both up again")
+	assert.EqualValues(t, 1, ledger())
+	assert.EqualValues(t, 2, redact())
 }

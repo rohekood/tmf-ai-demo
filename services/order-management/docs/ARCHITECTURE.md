@@ -23,6 +23,8 @@ ex.domain.order  cmd.order.management.hold    -> q.order.management  -> store Pr
                  evt.order.management.completed <- outbox {sagaId, orderId, cartId, customerId, items}
                  POST .../productOrder (action delete) -> store a termination order, completed (1.7)
                  evt.order.management.termination.requested <- outbox {sagaId, orderId, customerId, terminationDate, items}
+customer.events  evt.customer.deleted        -> q.order-management.customer.erasure -> erase the customer: anonymise the orders (1.8)
+privacy.events   evt.privacy.customer.erased <- outbox {customerRef, service, outcome, erasedAt, counts}  (consumed by Customer Management's completion ledger)
 ex.domain.service evt.service.order.state.changed -> q.order.management.fulfilment -> record the fulfilment on the ProductOrder (1.4)
                  evt.order.management.fulfilment.changed <- outbox {sagaId, orderId, serviceOrderId, fulfilmentState, fallout, ...}
 ```
@@ -336,6 +338,47 @@ collected at checkout, so it would leave collected money without a VAT invoice).
 (`409`, "has not reported yet"); follow-up `real-product-termination-without-fulfilment`. A product whose sale was `failed` is ended in
 Inventory and Billing, with no service to take down.
 
+### 1.8 Customer erasure (`evt.customer.deleted`, `real-gdpr-erasure-order-management`)
+The contract is `docs/architecture/PERSONAL_DATA.md` s.4 (event shapes: `docs/interfaces/customer-erasure.json`); the shared kit is
+`pkg/erasure`. Orders are legal records behind invoices and are **kept 7 years, anonymised, never deleted** (owner decision, EU/GDPR);
+the audit copies of other data are kept 13 months.
+
+* **Consumer.** `q.order-management.customer.erasure` is the service's own durable queue, bound to `customer.events` with
+  `evt.customer.deleted`, with `q.order-management.customer.erasure.dlx` and `.dlq` (`scripts/rabbitmq/definitions.json`, pinned by
+  `cmd/server/topology_test.go`). `erasure.Handler` parses the body: not an object, an id that is not a string, blank or over 255
+  characters is `rabbitmq.Permanent` (dead-lettered without retries); a database failure is retried and the message acknowledged only
+  after the commit.
+* **One transaction** (`repository.Eraser.EraseCustomer`, port `ports.CustomerEraser`), under a per-customer advisory lock. The erase is itself
+  audited as `system.order-management`: `app.current_user` is set to it as the first statement, whoever is in the request context (a
+  self-service deletion carries the customer's own id, and `audit.redact_subject` keeps `user_name`), and the confirmation row carries the correlation id and no user:
+  1. every `product_orders` row of the customer (purchases and terminations): `customer_id` becomes one fresh `erased-<uuid v4>` for
+     the run; `cart` is rewritten by `domain.AnonymiseCart`, a **whitelist** (cart id, status, version, totals and `cartTotalPrice`; per
+     item the offering, quantity, prices and, for a termination, the ended product id): the place, `productConfig`, notes and any field not
+     listed are dropped, the cart's `customerId` is the tombstone; `fulfilment_reason` (free text) is set to NULL. State, fulfilment state
+     and installation columns stay (not personal);
+  2. `audit.redact_subject` (migration 000009, rendered from the kit) redacts the audit rows of those orders in place, after the data
+     change, keeping only the whitelisted keys;
+  3. the outbox rows whose payload names the customer lose their `headers` (the acting user) and their payload (`{"redacted": true}`); a
+     row still PENDING moves to `DEAD`, which the relay never selects. `outbox_events.status` has no CHECK constraint, so no
+     `erasure.OutboxStatusMigration` is needed;
+  4. the tombstone `erased_customers(customer_ref)` (migration 000008), `customer_ref` = HMAC of the id with `ERASURE_REF_KEY`;
+  5. the confirmation `evt.privacy.customer.erased` as an outbox row. The relay publishes that topic to `privacy.events` (every other topic
+     to `ex.domain.order`). Outcome `erased` when any row changed, else `nothing_found`; counts per table.
+* **Idempotent.** A second delivery finds nothing (the ids are tombstones), changes nothing, adds no second tombstone and confirms again
+  (`nothing_found`). An unknown customer is `nothing_found` and still writes the tombstone.
+* **Late writes** (s.4.5). `CreateOrder` (create and hold) and `CreateTermination` check the ledger under the same lock. An order for an erased
+  customer is still stored (the saga needs its reply and it is a legal record), but under its own tombstone id and with an anonymised cart; a
+  termination is refused as `ErrProductNotFound` (404): the customer's products were erased with it. A fulfilment event for an anonymised
+  order records the state without the reason.
+  Every write on an erased customer's order (the late create and hold, a review, a fulfilment or installation event, a completion, a cancel)
+  is made as the system: its `outbox_events.headers` carry the correlation id but no `user` / `X-User-ID`, and the transaction's
+  `app.current_user` is switched to `system.order-management` before the first write, so the audit row's `user_name` is the system user
+  and not the customer or the user the message was propagated from (`quiet` in `postgres_repo.go`). A compensating cancel reads the order
+  `FOR UPDATE` before it decides, so one that races the erase waits for it and then sees the tombstone. The payload names only the tombstone,
+  so no later erase delivery could scrub either record.
+* **Keys.** `ERASURE_REF_KEY` is required (`erasure.LoadConsumerKeys`): the service does not start without it unless `APP_ENV` is `dev`,
+  `development`, `test` or `local` (a public development key and a warning); docker compose sets `APP_ENV=local`.
+
 ## 2. REST API
 `GET /tmf-api/productOrderingManagement/v4/productOrder` (`offset`, `limit` <= 500, newest first,
 `X-Result-Count`) and `GET .../productOrder/{id}`; unknown or non-UUID id is 404. Fields: `id`,
@@ -424,6 +467,7 @@ Not charged yet: the checkout saga's payment step still authorises the recurring
 ## 3. Operation
 * `PRODUCT_INVENTORY_URL`, `AUTH_TOKEN_URL`, `PRODUCT_INVENTORY_CLIENT_ID`, `PRODUCT_INVENTORY_CLIENT_SECRET` (s.2.2: the termination's
   ownership check; empty `PRODUCT_INVENTORY_URL` = termination off, the other three are required when it is set).
+* `ERASURE_REF_KEY` (hex, at least 32 bytes, the same value in every service that consumes `evt.customer.deleted`; required unless `APP_ENV` is `dev`, `development`, `test` or `local`, s.1.8; `docs/PRODUCTION_SECRETS.md`).
 * `DB_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required, s.2.2), `APP_ENV`, `CUSTOMER_ID_CLAIM_KEY`, `RABBITMQ_URL`, `ORDER_MANAGEMENT_OUTBOX_RETENTION` (Go duration, default
   `168h`, must be positive; an invalid value stops the service at start: how long a PUBLISHED outbox
   row is kept, s.1), `HTTP_PORT` (default 8080; the REST API and the probes

@@ -180,9 +180,9 @@ Does **not** consume the event.
 
 | Table | Personal data | Class | Retention today | Erase |
 |---|---|---|---|---|
-| `product_orders` (`order-management/000001_init_schema.up.sql:4`; fulfilment `000005_fulfilment.up.sql:4-8`) | `customer_id`, `cart` JSONB (the snapshot: items, product configuration, ids of the place), `fulfilment_reason` | D3 | none | anonymise: tombstone `customer_id`, strip place and free-text fields from `cart`; keep items and totals |
-| `outbox_events` (`:17`, payload and `headers`) | payload carries `customerId` | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:84`) | scrub |
-| `audit.logged_actions` | trigger `000002_add_audit.up.sql:62` (`product_orders` only) | D6 | none | redact |
+| `product_orders` (`order-management/000001_init_schema.up.sql:4`; fulfilment `000005_fulfilment.up.sql:4-8`) | `customer_id`, `cart` JSONB (the snapshot: items, product configuration, ids of the place), `fulfilment_reason` | D3 | none | anonymise: tombstone `customer_id`, strip place and free-text fields from `cart`; keep items and totals. **Done** (`real-gdpr-erasure-order-management`): `customer_id` becomes one `erased-<uuid>` per run; `cart` keeps only a whitelist (cart id, status, totals, `cartTotalPrice`, and per item offering, quantity, prices, and for a termination order the ended product ids; `productConfig`, notes and every other field are dropped); `fulfilment_reason` is set to NULL |
+| `outbox_events` (`:17`, payload and `headers`) | payload carries `customerId` | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:84`) | scrub. **Done**: `payload` becomes `{"redacted": true}` (a PENDING row becomes `DEAD`, never relayed; the column has no status constraint, so no status migration), `headers` (the acting user) is nulled; a late write on an erased customer's order is queued without user headers (the correlation id stays) |
+| `audit.logged_actions` | trigger `000002_add_audit.up.sql:62` (`product_orders` only) | D6 | none | redact. **Done**: `audit.redact_subject` (migration 000009) keeps `id`, `saga_id`, `cart_id`, `state`, `kind`, the timestamps and the fulfilment and installation ids and states; a late write on an erased customer's order is audited as `system.order-management`, never as the customer |
 | `quotes` (`quote/000001_init_schema.up.sql:19`) | `customer_id`, `items` JSONB, prices | D3 if accepted (`accepted_at`), else D2 | none | accepted: anonymise; others: delete |
 | `priced_carts` (`:3`) | `customer_id`, `items` | D2 | pruned 30 days after the last cart event (`PruneCartReplicas`, `internal/adapter/repository/postgres_repo.go:263`; default `cmd/server/main.go:52`) | delete now |
 | `cart_versions` (`000003_outbox_and_cart_versions.up.sql:18`) | cart id only | none | same pruner | nothing |
@@ -193,7 +193,7 @@ Does **not** consume the event.
 | `outbox_events` (`:24`; `headers` `000003_outbox_headers.up.sql:5`) | payload (the whole cart on `evt.cart.session.updated`) | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:66`) | scrub |
 | `audit.logged_actions` | triggers `000002_add_audit.up.sql:61-63` | D6 | none | redact |
 
-None of the three consumes the event.
+order-management consumes the event (`q.order-management.customer.erasure`, `real-gdpr-erasure-order-management`: s.4.6 to 4.10 as above; a create or a termination that arrives after the erase checks the tombstone ledger: the order is stored under a tombstone id of its own with an anonymised cart, the termination is refused as an unknown product, and a fulfilment event does not give an anonymised order its reason back; every write on an anonymised order stores its outbox row without user headers and runs its audit row as `system.order-management`). Quote and shopping-cart do not consume it yet.
 
 ### 3.8 qualification and geo-address (addresses)
 
@@ -445,6 +445,9 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   (`audit.redact_subject(...)`), because the application role has no privilege on the table and
   must not get one (`REVOKE ALL`, `customer-management/000002_add_audit_log.up.sql:3`). The function is created by a
   migration in each service from one template (`erasure.AuditRedactMigration` in `pkg/erasure`, section 4.13).
+* The erase transaction runs as the service's system user (`system.order-management`), never as the user in the request that triggered
+  it: a self-service deletion carries the customer's own id, and `user_name` is kept by the redaction, so the erase's own audit rows are
+  attributed to the system.
 * New audit rows for an erased customer's tombstoned rows carry no personal data, because the row
   no longer has any. Rows written by the erase itself are the whitelist projection too: the audit
   trigger copies the **old** row on UPDATE, so the redaction runs after the data change in the same
@@ -760,7 +763,7 @@ concurrent transactions.
 | credit-check | yes (3.4) | no | `real-gdpr-erasure-credit-check` |
 | customer-engagement | yes (3.5) | no | `real-gdpr-erasure-customer-engagement` |
 | appointment | yes (3.6) | no | `real-gdpr-erasure-appointment` |
-| order-management | yes (3.7) | no | `real-gdpr-erasure-order-management` |
+| order-management | yes (3.7) | yes: anonymises orders, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-order-management` |
 | quote | yes (3.7) | no | `real-gdpr-erasure-quote` |
 | shopping-cart | yes (3.7) | no | `real-gdpr-erasure-shopping-cart` |
 | qualification | yes (3.8) | no | `real-gdpr-erasure-qualification` |
