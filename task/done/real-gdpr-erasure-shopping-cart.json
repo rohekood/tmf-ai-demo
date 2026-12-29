@@ -103,5 +103,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full review: checks, shopping-cart coverage 100% with -race, standalone modules, helm, shellcheck, topology tests, merge-tree clean; compose smoke of the erase with user headers and late writes confirmed the four known leaks are closed; four mutations killed. Non-blocking findings tracked in real-gdpr-erasure-shopping-cart-followups (canonical uuid form of the customer id in the ledger ref; INFO customerId log accepted as a documented 30-day D8 exception; umbrella 0.17.0 collision with 822/823)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T15:22:03Z",
+    "verdict": "merge",
+    "notes": "Re-ran shopping-cart tests with -race (all packages pass, 100% coverage), gofmt and go vet clean, board validator clean, merge-tree against origin/main clean, only this task's own file moved plus a new followups file. Traced finding 1: the only publisher of cmd.cart.item.add is the BFF, which takes customerId from the customer-management reply for the verified token (a body customerId must equal it exactly, else 403); no other path supplies a customer id to Save, so ids are canonical by construction and the non-canonical uuid case is not exploitable today. Kit-wide canonicalisation stays a follow-up."
   }
 }
