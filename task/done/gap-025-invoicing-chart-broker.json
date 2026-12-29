@@ -71,5 +71,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "helm lint, scripts/check-helm-charts.sh and shellcheck pass. RABBITMQ_URL wired like customer-engagement/assurance (env.rabbitmq.secretName/secretKey, tmf-secrets/RABBITMQ_URL). Env names match services/billing-invoicing/cmd/server/main.go; nothing else read is missing. Umbrella default render byte-identical to origin/main; Chart.lock (incl. digest) reproduced by helm dependency build on a temp copy; tmf-platform 0.26.0 free. Board diff touches only this task and the new raise-gitops task. Gitops items accurate against scripts/rabbitmq/definitions.json. Smoke: template inspection with chart enabled/disabled (no runtime surface). Non-blocking findings filed in gap-025-invoicing-chart-broker-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T23:49:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint (billing-invoicing and umbrella) and scripts/check-helm-charts.sh: pass. Umbrella helm template (dependencies built on temp copies) default render byte-identical to origin/main; with billing-invoicing enabled, ratingUrl/authIssuerUrl/authAudience set and networkPolicy on, the Deployment has RABBITMQ_URL (tmf-secrets/RABBITMQ_URL) and BILLING_INVOICING_OUTBOX_RETENTION=168h and egress has 5672/5671. Env names match services/billing-invoicing/cmd/server/main.go; secret convention matches customer-engagement. Board diff edits only this task, its followups and the new raise-gitops task (no other checklist). Follow-up files committed and valid JSON. tmf-platform 0.26.0 is free (origin/main has 0.25.0). Read the full diff."
   }
 }
