@@ -1,0 +1,173 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/rohekood/assurance
+  pullPolicy: IfNotPresent
+  tag: ""
+
+imagePullSecrets: []
+
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
+# The TMF621 REST API (/tmf-api/troubleTicket/v4) and the probes share one port, service.port, which
+# the container serves as HTTP_PORT. The API needs an operator's bearer token (env.authIssuerUrl and
+# env.authAudience, REQUIRED; scopes troubleticket:read:any, :create:any, :update:any). Nothing in
+# the cluster calls it: tickets are opened from broker events. Keep the Service ClusterIP, expose
+# it through no ingress or gateway mapping, and reach it by port-forward or list an operator tool
+# under networkPolicy.ingress.from.
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+
+# Probes, on the same port:
+#   /healthz  liveness: 200 while the process answers. It checks no dependency, so a database
+#             outage never makes Kubernetes restart every pod.
+#   /readyz   readiness (and /health, the same): 200 only while the database answers; 503 takes the pod out of rotation.
+# The startupProbe holds liveness/readiness off until /healthz first answers: up to
+# failureThreshold x periodSeconds = 60 s for the database migrations. Within an enabled set,
+# set one probe to {} to omit it.
+probes:
+  enabled: true
+
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 5
+  failureThreshold: 2
+
+# DB_URL and RABBITMQ_URL come from the secret (ASSURANCE_DB_URL and RABBITMQ_URL of
+# tmf-secrets). The service consumes q.assurance.service (evt.service.order.state.changed from
+# ex.domain.service) and q.assurance.order (evt.order.management.held from ex.domain.order), each
+# with a dead-letter exchange and queue, and publishes evt.troubleticket.created, .resolved and
+# .sla.breached to ex.domain.assurance through its transactional outbox.
+env:
+  secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
+  postgres:
+    secretName: ""
+    secretKey: ASSURANCE_DB_URL
+  # AUTH_ISSUER_URL (the exact "iss" of the tokens, trailing slash included, e.g.
+  # https://<tenant>.eu.auth0.com/) and AUTH_AUDIENCE: the REST API validates the bearer token
+  # (signature from the issuer's JWKS, issuer, audience, expiry) against them; the BFF's Auth0
+  # tenant. REQUIRED: the service does not start without them, so it never serves unauthenticated.
+  # Empty = not set in the pod. The tmf-platform umbrella refuses to render with
+  # assurance.enabled=true while either is empty. A plain-http issuer (the dev-auth one) is
+  # refused in Kubernetes.
+  authIssuerUrl: ""
+  authAudience: ""
+  # APP_ENV, empty = not set in the pod. "production" (or "prod") makes the service refuse a
+  # plain-http token issuer (it is refused in Kubernetes anyway).
+  appEnv: ""
+  # ASSURANCE_SLA_RULES, empty = not set (the service's built-in rule table applies). Overrides the
+  # SLA due-date durations by severity and type, e.g. "major/*=2h,minor/creditReview=48h".
+  slaRules: ""
+  # ASSURANCE_SLA_INTERVAL, a Go duration: how often the SLA monitor looks for open tickets past
+  # their due date (service default 30s). Empty = not set.
+  slaInterval: ""
+  # ASSURANCE_OUTBOX_RETENTION, a Go duration: how long a PUBLISHED outbox row is kept before it is
+  # pruned (service default 168h, 7 days).
+  outboxRetention: "168h"
+  # Extra container env (list of EnvVar).
+  extra: []
+
+# Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
+# maxOpenConns connections from this service, so keep the product below max_connections. The
+# pool needs at least 2 connections (lower values are ignored).
+dbPool:
+  maxOpenConns: 10
+  maxIdleConns: 5
+  connMaxLifetime: 30m
+  connMaxIdleTime: 5m
+
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# The service keeps no state in memory: tickets live in PostgreSQL, the outbox relay claims rows with
+# FOR UPDATE SKIP LOCKED and the SLA monitor marks a ticket breached once in a transaction, so
+# replicas need no coordination (RabbitMQ spreads the queue messages across them).
+# Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
+# (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # Optional autoscaling/v2 behavior block (stabilization window, scale policies).
+  behavior: {}
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
+# any destination on those ports: the broker, Postgres and Redis run outside the cluster in the
+# GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for in-cluster ones).
+# Ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL). Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # Nothing is admitted by default: no service calls assurance over HTTP (tickets come from
+    # broker events, which are egress from the pod's side). List an operator tool or a
+    # namespace/pod of an operator ingress under `from` (list of NetworkPolicyPeer) to let it reach
+    # the API on service.port; with `from` empty the policy denies all ingress.
+    from: []
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    postgres:
+      to: []
+      ports: [5432]
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # The issuer's JWKS (HTTPS, fetched to verify token signatures); Auth0 has no fixed IP.
+    auth:
+      to: []
+      ports: [443]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

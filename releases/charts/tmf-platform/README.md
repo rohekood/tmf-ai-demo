@@ -5,6 +5,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 ## Included subcharts
 
 - appointment (disabled by default; needs appointment.env.authIssuerUrl and authAudience)
+- assurance (disabled by default; needs assurance.env.authIssuerUrl and authAudience)
 - bff
 - credit-check (disabled by default)
 - customer-management
@@ -35,6 +36,7 @@ helm upgrade --install tmf-platform releases/charts/tmf-platform \
 Each child chart is configured under its alias key in `values.yaml`:
 
 - `appointment`
+- `assurance`
 - `bff`
 - `credit-check`
 - `customer-management`

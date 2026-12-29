@@ -1,0 +1,79 @@
+{
+  "title": "Deploy Assurance: Helm chart, umbrella wiring and gitops items",
+  "description": "services/assurance exists (gap-025-assurance-sla-and-fallout) and runs in docker-compose.yml, but there is no releases/charts/assurance and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values, ASSURANCE_OUTBOX_RETENTION) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: the topic exchange ex.domain.assurance; the fanout exchanges q.assurance.service.dlx and q.assurance.order.dlx; the queues q.assurance.service and q.assurance.order (each with x-dead-letter-exchange its .dlx) and q.assurance.service.dlq and q.assurance.order.dlq; the bindings ex.domain.service -> q.assurance.service (evt.service.order.state.changed), ex.domain.order -> q.assurance.order (evt.order.management.held) and each .dlx -> .dlq (the topic exchanges ex.domain.service and ex.domain.order exist already); plus the database tmf_assurance_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-assurance-sla-and-fallout"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/assurance modelled on releases/charts/appointment (the newest chart; the task text said service-catalog); helm lint passes",
+      "done": true
+    },
+    {
+      "step": "tmf-platform umbrella: assurance dependency, default enabled false",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops items listed in task/raise-gitops-assurance-chart-items.json (three exchanges, four queues, five bindings, database and role, secret key, auth scopes, values); check-rabbitmq-gitops-sync.sh reports nothing for assurance (the run as a whole exits 1 on pre-existing drift of other services, and gitops has no assurance folder yet, so the reverse pass will only apply once it lands)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T22:34:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart modelled on releases/charts/appointment, not service-catalog.",
+      "rationale": "appointment is the newest chart (#830) and has the current conventions (auth env, secretKeyRef, probes, dbPool, HPA, PDB, opt-in NetworkPolicy, umbrella auth guard); service-catalog predates them."
+    },
+    {
+      "timestamp": "2026-12-29T22:34:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Env wired: DB_URL, RABBITMQ_URL (secretKeyRef, key ASSURANCE_DB_URL / RABBITMQ_URL), AUTH_ISSUER_URL, AUTH_AUDIENCE, APP_ENV, ASSURANCE_OUTBOX_RETENTION (default 168h), ASSURANCE_SLA_RULES, ASSURANCE_SLA_INTERVAL, HTTP_PORT and the DB_* pool.",
+      "rationale": "These are exactly the variables services/assurance/cmd/server/main.go reads. The task text mentions 'fallout settings', but the service has no fallout env var (grep of services/assurance finds none); the SLA settings are the only tunables beyond retention, so none was invented. APP_ENV is read by pkg/apiauth."
+    },
+    {
+      "timestamp": "2026-12-29T22:34:16Z",
+      "recorded_by": "task-worker",
+      "decision": "NetworkPolicy ingress admits nothing by default; networkPolicy.ingress.from (list of peers) opens service.port for an operator tool or ingress. No bffPods switch.",
+      "rationale": "No HTTP caller of assurance exists (tickets come from broker events, which need only egress), so the BFF rule appointment has would be a needless opening. Rendering no ingress rule with policyTypes Ingress denies all ingress; kubelet probes come from the node. Rejected: admitting the ingress-nginx namespace by default (the API is operator-only and must not be exposed)."
+    },
+    {
+      "timestamp": "2026-12-29T22:34:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella bumped 0.20.0 -> 0.21.0, assurance added with enabled: false, guards.yaml refuses assurance.enabled=true without env.authIssuerUrl and authAudience; Chart.lock regenerated on a temp copy and only Chart.lock copied back.",
+      "rationale": "Per the appointment convention; the service does not start without the auth settings, so the render fails instead of crash-looping."
+    },
+    {
+      "timestamp": "2026-12-29T22:34:16Z",
+      "recorded_by": "task-worker",
+      "decision": "scripts/check-rabbitmq-gitops-sync.sh against /workspaces/tmf-solution/tmf-gitops exits 1, with no assurance line in its 53 findings.",
+      "rationale": "The findings are pre-existing drift of other services (bff, customer-management, pocv, catalog, qualification, shopping-cart). gitops has no rabbitmq/assurance folder, so the assurance topology is listed in raise-gitops-assurance-chart-items, not checked. tmf-gitops was only read."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-assurance-chart",
+    "pr_number": 832,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/832",
+    "pushed_at": "2026-12-29T22:34:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T22:35:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/832",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Env vars match main.go and pkg/apiauth (no fallout env var exists; verified by grep, the SLA settings are the only extras). Probes /healthz and /readyz and port 8080 match main.go. No appointment/WFM/bff leftovers. Chart.lock identical after helm dependency build on a temp copy. Default umbrella render is byte-identical to main; enabling without auth values fails with the guard message. NetworkPolicy: no ingress by default, from opt-in, egress DNS/5432/5672,5671/443. Gitops items match definitions.json (3 exchanges, 4 queues, 5 bindings with the two existing topic exchanges) and db-init.sql. check-rabbitmq-gitops-sync.sh exits 1 with 53 findings on a main export, none for assurance: pre-existing. helm lint, scripts/check-helm-charts.sh and shellcheck pass. No Go code changed, so Go coverage not re-run. Smoke: chart-only, helm template inspection of enabled/disabled renders. Non-blocking findings in gap-025-assurance-chart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T22:37:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint (assurance, tmf-platform) and scripts/check-helm-charts.sh: OK. Umbrella helm template on a temp copy: default render byte-identical to origin/main; assurance.enabled=true without auth values fails with the guard message; enabled with issuer/audience and networkPolicy on renders Deployment, Service and NetworkPolicy (DNS, 5432, 5672/5671, 443; no ingress). Env var names cross-checked against services/assurance/cmd/server/main.go and pkg/apiauth. Both follow-up task files are tracked, open and well-formed; umbrella 0.21.0 is free (main is 0.20.0). Skimmed the full diff incl. docs/KUBERNETES.md and the check script. No Go code changed, so Go coverage not re-run."
+  }
+}

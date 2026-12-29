@@ -139,6 +139,12 @@ for c in */; do
     helm template r tmf-platform --set appointment.enabled=true --set appointment.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders appointment without env.authAudience"
     helm template r tmf-platform --set appointment.enabled=true --set appointment.env.authIssuerUrl=https://t.example/ --set appointment.env.authAudience=aud >"$tmp/umb.appt.yaml" || fail "tmf-platform does not render with appointment on"
     grep -q '^  name: .*appointment$' "$tmp/umb.appt.yaml" || fail "tmf-platform appointment on: no appointment workload rendered"
+    # assurance: same auth guard as appointment.
+    grep -q '^  name: .*assurance$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders assurance by default"
+    helm template r tmf-platform --set assurance.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders assurance without env.authIssuerUrl/authAudience"
+    helm template r tmf-platform --set assurance.enabled=true --set assurance.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders assurance without env.authAudience"
+    helm template r tmf-platform --set assurance.enabled=true --set assurance.env.authIssuerUrl=https://t.example/ --set assurance.env.authAudience=aud >"$tmp/umb.assur.yaml" || fail "tmf-platform does not render with assurance on"
+    grep -q '^  name: .*assurance$' "$tmp/umb.assur.yaml" || fail "tmf-platform assurance on: no assurance workload rendered"
     : >"$tmp/flags.yaml"
     for s in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue
@@ -147,6 +153,7 @@ for c in */; do
         # The bff may only autoscale with every replica receiving every event.
         [ "$s" = bff ] && echo "  env: {eventsQueueMode: exclusive}"
         # Appointment's API is authenticated: the umbrella refuses to render it without an issuer and audience.
+        [ "$s" = assurance ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         [ "$s" = appointment ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         case "$mocks" in *" $s "*) ;; *) echo "  podDisruptionBudget: {enabled: true}" ;; esac
       } >>"$tmp/flags.yaml"
@@ -171,6 +178,19 @@ for c in */; do
       *) [ "$(count HorizontalPodAutoscaler "$tmp/$c.all.yaml")" = 1 ] || fail "$c: no HPA"
          grep -q '^  replicas:' "$tmp/$c.all.yaml" && fail "$c: Deployment keeps replicas while the HPA is on" ;;
     esac
+    if [ "$c" = assurance ]; then
+      # No ingress peer by default: the policy denies all ingress, and an operator peer opens only service.port.
+      grep -q '^  ingress:' "$tmp/assurance.all.yaml" && fail "assurance networkPolicy admits ingress by default"
+      helm template r assurance --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/assurance.from.yaml" || fail "assurance networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/assurance.from.yaml" || fail "assurance networkPolicy.ingress.from renders no ingress rule"
+      grep -q 'name: AUTH_ISSUER_URL$' "$tmp/assurance.default.yaml" && fail "assurance default renders AUTH_ISSUER_URL"
+      helm template r assurance --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.slaRules='major/*=2h' --set env.slaInterval=1m >"$tmp/assurance.auth.yaml" || fail "assurance auth settings do not render"
+      [ "$(env_value "$tmp/assurance.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "assurance env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/assurance.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "assurance env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/assurance.auth.yaml" ASSURANCE_SLA_RULES)" = 'major/*=2h' ] || fail "assurance env.slaRules not rendered"
+      [ "$(env_value "$tmp/assurance.auth.yaml" ASSURANCE_SLA_INTERVAL)" = 1m ] || fail "assurance env.slaInterval not rendered"
+      [ "$(env_value "$tmp/assurance.default.yaml" ASSURANCE_OUTBOX_RETENTION)" = 168h ] || fail "assurance env.outboxRetention not rendered"
+    fi
     if [ "$c" = bff ]; then
       # Default is the shared durable queue (safe without declare rights): one replica only.
       [ "$(env_value "$tmp/bff.default.yaml" EVENTS_QUEUE_MODE)" = shared ] || fail "bff default is not EVENTS_QUEUE_MODE=shared"
