@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:10:20Z",
@@ -93,16 +93,16 @@
     "pushed_at": "2026-12-29T11:31:37Z"
   },
   "review": {
-    "reviewed_at": "2026-12-29T11:20:06Z",
+    "reviewed_at": "2026-12-29T14:07:19Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/820",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "A write that arrives after the erase re-persists the erased customer's real id. Compose smoke: after evt.customer.deleted{cust-alice}, a late cmd.order.management.create stored the order under a tombstone with an anonymised cart, but its outbox_events row has headers {\"user\":\"cust-alice\",\"X-User-ID\":\"cust-alice\"} (outboxHeaders(ctx), kept until PUBLISHED pruning after 7 days) and its audit row has user_name=cust-alice (withUser/audituser). The payload customerId is the tombstone, so a second delivery of the erase (nothing_found) never scrubs it. This contradicts PERSONAL_DATA.md 4.5.3 (must not recreate a row that carries the id), 4.8 (new audit rows carry no personal data) and the task's own decision that outbox headers are personal. Fix: when erased is true in CreateOrder, store the outbox row with no user headers (keep correlation id) and run the transaction's audit identity as systemUser (set app.current_user after the ledger check, or take the audit user from the ledger result); apply the same to the other late-write paths (hold). Add a test asserting headers and audit.user_name of the late order contain no real id.",
-        "file": "services/order-management/internal/adapter/repository/postgres_repo.go",
-        "line": 131
+        "summary": "The erase transaction runs under the context user. Eraser.EraseCustomer uses repo.withUser(ctx), which sets app.current_user to audituser.FromContext(ctx), so a self-service deletion carrying the customer's own id (X-User-ID) records that id in audit.user_name on the erase's own UPDATE rows. redact_subject keeps user_name. Compose smoke: after evt.customer.deleted with X-User-ID cust-alice, audit.logged_actions has user_name=cust-alice, action U on product_orders (written by the erase). The round-1 late-write fix is correct (late create audit row is system.order-management, outbox headers hold no user) but the erase itself was not covered. The existing tests hide it: seeded() and the erase tests use ctx user 'auth0|'+customer, never the bare customer id. Fix: run the erase under the system user (set app.current_user to systemUser as the first statement, e.g. withUser with a ctx stripped of the user keys, or the quiet helper before the first write) and add a test that puts the customer's own id in ctx (ContextKeyUserID and ContextKeyUser) and asserts no audit row written by the erase names it.",
+        "file": "services/order-management/internal/adapter/repository/erase.go",
+        "line": 82
       }
     ],
-    "notes": "Verified: format/vet/lint/build clean for order-management and pkg; go test -race all packages 100.0% statements; check-modules-standalone ok; merge-tree with origin/main clean; board rule ok (only this task's file edited, followups file new). Mutations all killed: whitelist (items and top level), late create ledger check, late termination refusal, advisory lock removed (concurrent test fails 3 of 3), always-erased outcome. Compose smoke (unique project rev820, unique images, no shared image rebuilt, down -v and rmi done): erase anonymised the order (cart kept only offering, quantity, unitPrice, totals; productConfig, notes, address, relatedParty, phone dropped), payload scrubbed, audit redacted with query nulled, tombstone written, confirmation reached privacy.events, malformed id dead-lettered permanently, unknown customer and second delivery give nothing_found. Compose APP_ENV=local default reaches no production path (no order-management Helm chart or other manifest). redact_subject grant to current_user is SECURITY DEFINER with fixed search_path and no dynamic SQL from input. shellcheck not installed here (PR touches no shell). Non-blocking items are in real-gdpr-erasure-order-management-followups."
+    "notes": "Round 1 verified: format/vet/lint/build clean; go test -race all order-management packages 100.0%; mutations of mine killed (drop header stripping; cancel never quiet). All repository write paths covered by quiet (create, hold review, fulfilment, installation, completion, both cancels); no other writers (outbox worker only sets status PUBLISHED; usecase layer has no writes). set_config precedes the first audited write on every path; the row-locking paths read the post-erase row after FOR UPDATE. Compose late-write smoke: late create stored under a tombstone, outbox headers NULL, audit user system.order-management. Non-blocking: CancelOrder reads customer_id without a lock, so a cancel racing an in-flight erase can still write as the customer (tracked in followups)."
   }
 }

@@ -25,7 +25,7 @@
       "done": false
     },
     {
-      "step": "audit.logged_actions.user_name is kept by the contract (PERSONAL_DATA.md 4.8) but for self-service writes it is the customer's own id (smoke: user_name=cust-alice survives the erase). Decide in the contract whether user_name is replaced by the tombstone (or a keyed hash) when it equals the erased subject, and change the kit's audit.redact_subject template for all services",
+      "step": "DECIDED 2026-12-29 (owner): pseudonymise. On erasure audit.logged_actions.user_name is replaced with the tombstone id where it equals the erased customer (staff names stay), for pre-erase writes by the customer too. Done as a separate kit/contract task: update PERSONAL_DATA.md 4.8 and the kit's audit.redact_subject template for all services, then pick up the change here",
       "done": false
     },
     {
@@ -38,6 +38,10 @@
     },
     {
       "step": "scripts/*.sh shellcheck could not run in the review environment (shellcheck not installed in the devcontainer): add it to the devcontainer so the shellcheck check runs",
+      "done": false
+    },
+    {
+      "step": "CancelOrder reads customer_id without a lock before quiet(): a cancel that races an in-flight erase can still write its audit row and outbox headers as the customer. Read it with FOR UPDATE (as the other paths do) and add a test",
       "done": false
     }
   ]
