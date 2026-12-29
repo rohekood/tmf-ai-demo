@@ -64,5 +64,11 @@
       "rationale": "Gitops work is on hold."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-chart",
+    "pr_number": 837,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/837",
+    "pushed_at": "2026-12-29T23:20:18Z"
+  }
 }
