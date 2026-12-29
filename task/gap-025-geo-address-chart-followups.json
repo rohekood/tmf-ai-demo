@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-chart review",
+  "description": "Non-blocking findings from the review of gap-025-geo-address-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/836).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-geo-address-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Fix raise-gitops-geo-address-chart-items: the tmf-gitops cluster values give each service its own secretName (customer-management-secrets, bff-secrets) rather than tmf-secrets, so the item should say geo-address.env.secretName must be set and hold GEO_ADDRESS_DB_URL, RABBITMQ_URL and GEO_ADDRESS_ID_KEY",
+      "done": false
+    },
+    {
+      "step": "Add to the same gitops task: the cluster services set env.extra RABBITMQ_PASSIVE_DECLARE=true (pkg/rabbitmq then only passively declares), so geo-address needs it too, and then ex.domain.market and q.geo.address.rpc must pre-exist",
+      "done": false
+    },
+    {
+      "step": "Correct the gitops task wording 'mock-gis.enabled=false ... remove the mock-gis release items': tmf-gitops clusters/dev has no mock-gis values today (umbrella default is false), so the item is just to keep it off",
+      "done": false
+    },
+    {
+      "step": "The all-charts-on umbrella render in scripts/check-helm-charts.sh no longer covers mock-gis pass-through (alias values, networkPolicy, autoscaling): add one umbrella render with mock-gis.enabled=true and the same flags so it stays covered",
+      "done": false
+    },
+    {
+      "step": "No CI workflow builds and publishes ghcr.io/rohekood/geo-address (the chart defaults to tag latest, and only some services have a workflow): confirm the image pipeline covers geo-address (and product-configurator) before gitops enables it, or add it to the release-pipeline task",
+      "done": false
+    }
+  ]
+}
