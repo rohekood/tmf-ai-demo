@@ -451,9 +451,9 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   since the trail of who did what stays. Because the redaction matches the id as the audit trigger
   recorded it, a service passes the same canonical id it passes to its other statements
   (`erasure.CanonicalCustomerID`, 4.13). **Until a service adopts it, that service keeps
-  `user_name`** in the rows it redacts: no service has adopted it yet (status per service in 5;
-  adoption is the follow-up task `real-gdpr-erasure-audit-user-pseudonymise-services`, a new
-  migration per service rendered with `PseudonymiseActor: true`).
+  `user_name`** in the rows it redacts. Adopted by customer-management, order-management,
+  product-inventory, quote and shopping-cart (status per service in 5; each by a new migration
+  rendered with `PseudonymiseActor: true`, task `real-gdpr-erasure-audit-user-pseudonymise-services`).
 * A row matched by `user_name` only (the actor is the customer, the data names another customer)
   has its **`query` cleared** too: the statement text can hold the subject's own bound values (a
   customer's email in an `INSERT`, say), and the row's data stays because it is another person's.
@@ -537,9 +537,9 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   `user` header (X-User-ID on the wire) is stripped from **every outbox row that names the customer**
   (`payload->>'id'`: `evt.customer.deleted` and the created, updated and stateChange rows, whatever their
   status or age) in the delete transaction, so a published `evt.customer.deleted` carries no user. The
-  customer's own earlier audit rows and the `user_name` of the changes the customer made keep the old
-  value until the service adopts the actor pseudonymisation (4.8, owner decision 2026-12-29, opt-in,
-  not yet adopted by customer-management; status in 5). Once adopted, `audit.redact_subject` finds them
+  customer's own earlier audit rows and the `user_name` of the changes the customer made become the
+  tombstone id (the actor pseudonymisation, 4.8, owner decision 2026-12-29, opt-in, adopted by
+  customer-management in migration 18; status in 5): `audit.redact_subject` finds them
   by `user_name` equal to the customer id, whatever the audit table, as long as `user_name` holds the
   customer id (a service whose self-service callers are recorded by a token subject that differs from
   the customer id, `real-auth0-customer-id-claim`, does not match).
@@ -856,11 +856,11 @@ service that has not adopted it keeps `user_name` in its audit rows. Status per 
 
 | Service | Adopted | Task |
 |---|---|---|
-| customer-management | no: keeps `user_name` | `real-gdpr-erasure-audit-user-pseudonymise-services` |
-| order-management | no: keeps `user_name` | same |
-| product-inventory | no: keeps `user_name` | same |
-| quote | no: keeps `user_name` | same |
-| shopping-cart | no: keeps `user_name` | same |
+| customer-management | yes: `user_name` equal to the customer becomes the tombstone | `real-gdpr-erasure-audit-user-pseudonymise-services` |
+| order-management | yes: `user_name` equal to the customer becomes the tombstone | `real-gdpr-erasure-audit-user-pseudonymise-services` |
+| product-inventory | yes: `user_name` equal to the customer becomes the tombstone | `real-gdpr-erasure-audit-user-pseudonymise-services` |
+| quote | yes: `user_name` equal to the customer becomes the tombstone | `real-gdpr-erasure-audit-user-pseudonymise-services` |
+| shopping-cart | yes: `user_name` equal to the customer becomes the tombstone | `real-gdpr-erasure-audit-user-pseudonymise-services` |
 | other services | not erasing yet; each adopts it with its own erasure task | |
 
 The subject access export task `real-gdpr-subject-access-export` depends on this inventory; it

@@ -622,3 +622,45 @@ func TestErasureStore_ScrubStatementMatchesTheCustomerPayloadsAndKeepsTheDeleted
 	assert.Contains(t, stmt, "routing_key = 'evt.customer.deleted'")
 	assert.Contains(t, stmt, "'DEAD'")
 }
+
+// The audit redaction pseudonymises the user_name of the customer's own self-service writes
+// (migration 000018, PERSONAL_DATA.md 4.8, owner decision 2026-12-29): a row written as the customer
+// names the tombstone id afterwards, a staff name stays. The near-miss actor differs only in case and
+// sits on a row found by its data: another user, so its name stays (an exact match, not lower()).
+func TestErasureStore_RedactAuditPseudonymisesTheCustomersOwnUserNameAndKeepsOthers(t *testing.T) {
+	db, tm, store := erasureEnv(t)
+	repo := NewCustomerRepository(db)
+	c := fullCustomer()
+	c.ID = "erase-me"
+	nearMiss := strings.ToUpper(c.ID)
+	require.NotEqual(t, c.ID, nearMiss)
+	as := func(user string) context.Context {
+		return context.WithValue(context.Background(), domain.UserContextKey, user)
+	}
+
+	require.NoError(t, tm.RunInTransaction(as(c.ID), func(ctx context.Context) error { return repo.CreateCustomer(ctx, c) }))
+	for _, actor := range []string{c.ID, "staff.bob", nearMiss} {
+		require.NoError(t, tm.RunInTransaction(as(actor), func(ctx context.Context) error {
+			return repo.PatchCustomer(ctx, c.ID, map[string]any{"name": "Renamed by " + actor})
+		}))
+	}
+	userNames := func() []string {
+		var users []string
+		require.NoError(t, db.Raw(`SELECT DISTINCT user_name FROM audit.logged_actions
+			WHERE table_name = 'customers' AND (new_data->>'id' = ? OR new_data->>'id' LIKE 'erased-%') ORDER BY user_name`, c.ID).Scan(&users).Error)
+		return users
+	}
+	require.Contains(t, userNames(), c.ID, "the fixture wrote rows as the customer")
+
+	tombstone := erasure.NewTombstoneID()
+	require.NoError(t, tm.RunInTransaction(as(SystemUser), func(ctx context.Context) error {
+		_, err := store.RedactAudit(ctx, c.ID, tombstone)
+		return err
+	}))
+
+	assert.ElementsMatch(t, []string{tombstone, "staff.bob", nearMiss}, userNames(),
+		"the customer's own writes name the tombstone; staff and the near-miss actor stay")
+	var named int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, c.ID).Scan(&named).Error)
+	assert.Zero(t, named)
+}
