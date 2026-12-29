@@ -97,5 +97,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted, no blocking findings. Ran: configured checks (fmt, vet, golangci-lint, helm lint, shellcheck, check-helm-charts, check-modules-standalone), quote module tests with -race (all pass, 100% statements, topology tests included), 8 mutations all killed, merge-tree clean against origin/main, and a compose smoke (erase with X-User-ID/user/Authorization = customer; broker confirmation carries only content_type; audit all system.quote and no customer id in data, query or logs; accepted quotes anonymised, others and priced carts deleted, PENDING outbox row DEAD, late cart dropped, late quote creation refused, other customer untouched). All four known leaks checked and absent. Non-blocking findings tracked in real-gdpr-erasure-quote-followups: umbrella 0.17.0 collides with #822, DEAD accepted-quote consequence to document (no charge: payment is taken after POCV starts the saga), audit-user wording."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T15:20:08Z",
+    "verdict": "merge",
+    "notes": "Re-ran quote module tests with -race -count=1 (all packages 100% statements, pass); read erase.go and the late-write guards (advisory lock + ledger check, FOR UPDATE quote lock, system user, bare-context confirmation publish); verified pocv quote handover starts a saga with no payment token and PAYMENT happens only inside it, so a DEAD evt.quote.accepted means no order and no charge; board validator clean; merge-tree against origin/main clean; only this task's own file moved plus the followups file added, no other existing task edited."
   }
 }
