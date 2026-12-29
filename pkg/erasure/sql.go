@@ -107,6 +107,12 @@ type AuditRedactConfig struct {
 	AppRole string
 	// Tables are the whitelists. A table not listed is matched by customer_id and keeps no key.
 	Tables []AuditTable
+	// PseudonymiseActor opts in to rewriting audit.user_name (PERSONAL_DATA.md 4.8): a user_name
+	// equal to the subject becomes the tombstone id, on every audit row. It is off by default and
+	// then the rendered migration is byte-identical to the one before the option existed, so a
+	// service that has applied that migration keeps matching the template. A service turns it on
+	// with a new migration that re-renders audit.redact_subject.
+	PseudonymiseActor bool
 }
 
 // AuditRedactMigration renders the migration that creates audit.redact_subject (SECURITY DEFINER,
@@ -139,7 +145,7 @@ func AuditRedactMigration(cfg AuditRedactConfig) (up, down string, err error) {
 		tables[t.Name] = map[string][]string{"id_keys": idKeys, "keep": keep}
 	}
 	cfgJSON, _ := json.Marshal(tables) // strings and slices only
-	up = render("audit_redact.up.sql.tmpl", map[string]string{"ConfigJSON": string(cfgJSON), "AppRole": cfg.AppRole})
+	up = render("audit_redact.up.sql.tmpl", map[string]any{"ConfigJSON": string(cfgJSON), "AppRole": cfg.AppRole, "PseudonymiseActor": cfg.PseudonymiseActor})
 	return up, readSQL("sql/audit_redact.down.sql"), nil
 }
 

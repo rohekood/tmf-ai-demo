@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,6 +31,25 @@ func testKeys(t *testing.T) *erasure.Keys {
 	k, err := erasure.LoadKeys(env(map[string]string{erasure.EnvRefKey: refKeyHex, erasure.EnvLedgerKey: ledgerKeyHex}))
 	require.NoError(t, err)
 	return k
+}
+
+// Existing ledgers: a ref written before the canonicalisation was the HMAC of the id as given, and
+// ids are generated canonical (uuid.NewString), so the canonical form gives the very same ref.
+func TestCustomerRefOfAUUIDIsCanonicalAndBackwardCompatible(t *testing.T) {
+	k := testKeys(t)
+	raw, _ := hex.DecodeString(refKeyHex)
+	legacy := func(id string) string {
+		m := hmac.New(sha256.New, raw)
+		m.Write([]byte(id))
+		return hex.EncodeToString(m.Sum(nil))
+	}
+	id := uuid.NewString()
+	assert.Equal(t, legacy(id), k.CustomerRef(id), "a canonical id: the ref an older service wrote")
+	for _, form := range []string{strings.ToUpper(id), "{" + id + "}", "urn:uuid:" + id, strings.ReplaceAll(id, "-", "")} {
+		assert.Equal(t, legacy(id), k.CustomerRef(form), form)
+	}
+	assert.Equal(t, legacy("Customer-1"), k.CustomerRef("Customer-1"), "a non-uuid id is as given, case kept")
+	assert.NotEqual(t, k.CustomerRef("customer-1"), k.CustomerRef("Customer-1"))
 }
 
 func TestCustomerRefIsTheHexHMACOfTheIDUnderTheRefKey(t *testing.T) {

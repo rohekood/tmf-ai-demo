@@ -92,12 +92,28 @@ func NewConfirmationPublisher(pub rabbitmq.Publisher) *ConfirmationPublisher {
 	return &ConfirmationPublisher{pub: pub}
 }
 
-// Publish sends c to ConfirmationExchange. It is mandatory: with no queue bound the broker returns
+// withoutIdentity returns ctx with the acting identity blanked, under every key pkg/rabbitmq turns
+// into a header (X-User-ID, user, Authorization). A confirmation names a service and a customer_ref,
+// never a user: a request context may hold the data subject's own id or token (a self-service
+// erasure), and the broker, its queues and its dead letters outlive the erase. The correlation id
+// and every other value stay.
+func withoutIdentity(ctx context.Context) context.Context {
+	for _, k := range []any{
+		rabbitmq.ContextKeyUserID, rabbitmq.ContextKeyUser,
+		rabbitmq.Key(rabbitmq.HeaderUserID), rabbitmq.Key(rabbitmq.HeaderUser), rabbitmq.Key(rabbitmq.HeaderAuthorization),
+	} {
+		ctx = context.WithValue(ctx, k, nil)
+	}
+	return ctx
+}
+
+// Publish sends c to ConfirmationExchange, with the identity headers stripped whatever ctx holds
+// (services need no confirmation context of their own). It is mandatory: with no queue bound the broker returns
 // the message and Publish fails (rabbitmq.ErrUnroutable), so a lost confirmation is retried by the
 // redelivery instead of silently dropped.
 func (p *ConfirmationPublisher) Publish(ctx context.Context, c Confirmation) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	return p.pub.Publish(rabbitmq.WithMandatory(ctx), ConfirmationExchange, ConfirmationRoutingKey, c)
+	return p.pub.Publish(rabbitmq.WithMandatory(withoutIdentity(ctx)), ConfirmationExchange, ConfirmationRoutingKey, c)
 }

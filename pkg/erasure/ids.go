@@ -47,3 +47,14 @@ func ValidateCustomerID(id string) error {
 	}
 	return nil
 }
+
+// CanonicalCustomerID returns the canonical form of a uuid customer id, lowercase and hyphenated
+// (uuid.Parse(id).String()), whatever form it arrived in (upper case, braced, urn:uuid:,
+// unhyphenated). An id that is not a uuid is returned as given. Existing ledgers stay valid: a
+// canonical id maps to itself, so every ref computed from one before this change is unchanged.
+func CanonicalCustomerID(id string) string {
+	if u, err := uuid.Parse(id); err == nil {
+		return u.String()
+	}
+	return id
+}

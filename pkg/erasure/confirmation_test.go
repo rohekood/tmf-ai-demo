@@ -20,9 +20,11 @@ type fakePublisher struct {
 	body          any
 	err           error
 	calls         int
+	ctx           context.Context
 }
 
-func (f *fakePublisher) Publish(_ context.Context, exchange, key string, body any) error {
+func (f *fakePublisher) Publish(ctx context.Context, exchange, key string, body any) error {
+	f.ctx = ctx
 	f.calls++
 	f.exchange, f.key, f.body = exchange, key, body
 	return f.err
@@ -96,4 +98,32 @@ func TestConfirmationPublisherRefusesAnInvalidConfirmation(t *testing.T) {
 	err := erasure.NewConfirmationPublisher(pub).Publish(context.Background(), erasure.Confirmation{})
 	assert.Error(t, err)
 	assert.Zero(t, pub.calls)
+}
+
+// The confirmation never carries the acting identity: the kit strips it, so a service cannot leak
+// it through pkg/rabbitmq (injectContextHeaders turns these context values into AMQP headers).
+
+func TestConfirmationPublisherStripsTheIdentityFromTheContext(t *testing.T) {
+	pub := &fakePublisher{}
+	c, err := erasure.NewConfirmation(testKeys(t), "quote", "customer-1", erasure.OutcomeErased, time.Now(), nil)
+	require.NoError(t, err)
+
+	ctx := context.Background()
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "customer-1")
+	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderUserID), "customer-1")
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUser, "customer-1")
+	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderUser), "customer-1")
+	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), "Bearer secret")
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, "corr-1")
+	require.NoError(t, erasure.NewConfirmationPublisher(pub).Publish(ctx, c))
+
+	for name, k := range map[string]any{
+		"typed user id": rabbitmq.ContextKeyUserID, "X-User-ID": rabbitmq.Key(rabbitmq.HeaderUserID),
+		"typed user": rabbitmq.ContextKeyUser, "user": rabbitmq.Key(rabbitmq.HeaderUser),
+		"Authorization": rabbitmq.Key(rabbitmq.HeaderAuthorization),
+	} {
+		v, _ := pub.ctx.Value(k).(string)
+		assert.Empty(t, v, name)
+	}
+	assert.Equal(t, "corr-1", pub.ctx.Value(rabbitmq.ContextKeyCorrelationID), "the correlation id is kept")
 }

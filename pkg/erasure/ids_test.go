@@ -43,3 +43,16 @@ func TestValidateCustomerID(t *testing.T) {
 	assert.ErrorContains(t, erasure.ValidateCustomerID(strings.Repeat("x", 256)), "256 characters, at most 255")
 	assert.ErrorContains(t, erasure.ValidateCustomerID(" "), "blank")
 }
+
+func TestCanonicalCustomerID(t *testing.T) {
+	const canon = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	for name, in := range map[string]string{
+		"canonical": canon, "upper case": "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE", "mixed": "aaaaAAAA-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+		"braced": "{" + canon + "}", "urn": "urn:uuid:" + canon, "unhyphenated": "aaaaaaaabbbb4ccc8dddeeeeeeeeeeee",
+	} {
+		assert.Equal(t, canon, erasure.CanonicalCustomerID(in), name)
+	}
+	for _, in := range []string{"customer-1", "Customer-1", "", " " + canon, canon + " ", "AAAAAAAA-BBBB-4CCC-8DDD", "cust_ABC"} {
+		assert.Equal(t, in, erasure.CanonicalCustomerID(in), "not a uuid: unchanged: %q", in)
+	}
+}

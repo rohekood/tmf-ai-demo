@@ -432,11 +432,33 @@ it is **deleted** when its period ends.
 nothing. The trail of **who did what and when** is wanted; the **content of the rows** is not.
 
 * Erasure **redacts in place** and never deletes: for every audit row of the customer, keep
-  `schema_name`, `table_name`, `user_name`, `action_tstamp_clk`, `transaction_id`, `action`; set
+  `schema_name`, `table_name`, `user_name` (unless the service has opted in to the actor
+  pseudonymisation below), `action_tstamp_clk`, `transaction_id`, `action`; set
   `original_data` and `new_data` to the projection of the row that keeps only the whitelisted
   non-personal keys of that table (ids, state, amounts, timestamps) with `customer_id` replaced by
   the service's tombstone id, and set `query` to null. A redacted row is marked with
   `"redacted": true`.
+* **`user_name` is pseudonymised where a service opts in** (owner decision 2026-12-29). The rule
+  is the kit's, and it is **opt-in**: the `PseudonymiseActor` field of `erasure.AuditRedactConfig` (default false,
+  which renders the migration byte-identical to the one every erasing service has already applied,
+  so their template-match tests are unchanged). For a service that has it on, every
+  `audit.logged_actions.user_name` **equal to the erased customer's id** becomes the tombstone id, in
+  every audit row of the service, also one whose data names another customer (such a row keeps its data
+  and loses only the actor name and the statement text). The customer's own self-service writes
+  carried the customer's id as `user_name`, so keeping it would leave the id in the audit trail of an
+  erased customer. The match is **exact** and case-sensitive (`user_name = subject`: no pattern, no
+  prefix, no case folding); the names of staff, admin and system users (`system.<service>`) are kept,
+  since the trail of who did what stays. Because the redaction matches the id as the audit trigger
+  recorded it, a service passes the same canonical id it passes to its other statements
+  (`erasure.CanonicalCustomerID`, 4.13). **Until a service adopts it, that service keeps
+  `user_name`** in the rows it redacts: no service has adopted it yet (status per service in 5;
+  adoption is the follow-up task `real-gdpr-erasure-audit-user-pseudonymise-services`, a new
+  migration per service rendered with `PseudonymiseActor: true`).
+* A row matched by `user_name` only (the actor is the customer, the data names another customer)
+  has its **`query` cleared** too: the statement text can hold the subject's own bound values (a
+  customer's email in an `INSERT`, say), and the row's data stays because it is another person's.
+  What else such a row keeps (other columns of the actor's statement) is the follow-up the reviewer
+  filed (`real-gdpr-erasure-audit-user-pseudonymise-followups`).
 * The audit rows of a customer are found by `original_data->>'customer_id'` or
   `new_data->>'customer_id'` (and `'id'` for the `customers` and `customer_tiers` rows); a
   service with only a person's id uses that column. **Rows of tables dropped since** (customer-management's
@@ -446,8 +468,9 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   must not get one (`REVOKE ALL`, `customer-management/000002_add_audit_log.up.sql:3`). The function is created by a
   migration in each service from one template (`erasure.AuditRedactMigration` in `pkg/erasure`, section 4.13).
 * The erase transaction runs as the service's system user (`system.<service>`, for example `system.order-management` or `system.shopping-cart`), never as the user in the request that triggered
-  it: a self-service deletion carries the customer's own id, and `user_name` is kept by the redaction, so the erase's own audit rows are
-  attributed to the system.
+  it: a self-service deletion carries the customer's own id, so the erase's own audit rows are
+  attributed to the system (a service that has opted in to the actor pseudonymisation would rewrite
+  one that was not; a service that has not would keep the customer's id as `user_name`).
 * New audit rows for an erased customer's tombstoned rows carry no personal data, because the row
   no longer has any. Rows written by the erase itself are the whitelist projection too: the audit
   trigger copies the **old** row on UPDATE, so the redaction runs after the data change in the same
@@ -515,7 +538,11 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   (`payload->>'id'`: `evt.customer.deleted` and the created, updated and stateChange rows, whatever their
   status or age) in the delete transaction, so a published `evt.customer.deleted` carries no user. The
   customer's own earlier audit rows and the `user_name` of the changes the customer made keep the old
-  value until the pseudonymisation task (owner decision 2026-12-29) rewrites them.
+  value until the service adopts the actor pseudonymisation (4.8, owner decision 2026-12-29, opt-in,
+  not yet adopted by customer-management; status in 5). Once adopted, `audit.redact_subject` finds them
+  by `user_name` equal to the customer id, whatever the audit table, as long as `user_name` holds the
+  customer id (a service whose self-service callers are recorded by a token subject that differs from
+  the customer id, `real-auth0-customer-id-claim`, does not match).
 * **One committed request per customer id, not per erasure.** A request is reused only while it is
   `committed`; a `deleted` one belongs to a customer that is gone, so a customer created again with the
   same id gets a new request, journal entry and delete (the unique index covers `committed` only).
@@ -718,11 +745,21 @@ err = c.Subscribe("evt.customer.deleted", erasure.Handler(svc.Erase))
 or over 255 characters, is `rabbitmq.Permanent` (dead-lettered without retries); any error `Erase`
 returns is retried; nil acknowledges, after the commit.
 
-**3. The erase** (`svc.Erase`): one transaction, idempotent.
+**3. The erase** (`svc.Erase`): one transaction, idempotent. **Canonical ids**: `Keys.CustomerRef`
+canonicalises a uuid id (`erasure.CanonicalCustomerID`: `uuid.Parse(id).String()`, lowercase and
+hyphenated, whatever the arrival form: upper case, braced, `urn:uuid:`, unhyphenated) before the HMAC,
+so one uuid has one ref and an uppercase id cannot pass the tombstone-ledger check; an id that is not
+a uuid is used as given. Existing ledgers stay valid for ids the platform generates (`uuid.NewString`,
+already canonical), whose refs written before map to themselves. **Exception**: customer-management
+accepts a client-supplied id (`payload.ID`), so a ref written from a non-canonical uuid before this
+change (upper case, braced, unhyphenated) would no longer match its ledger row. Erasure merged on
+2026-12-29 and no ledger holds production rows yet, so nothing is migrated; a ledger that did would
+need its refs recomputed from the canonical id. A service whose id column is a `uuid` passes the
+canonical id to its statements too (`erasure.CanonicalCustomerID`).
 
 ```go
 func (s *Svc) Erase(ctx context.Context, customerID string) error {
-    ref := s.keys.CustomerRef(customerID)               // hex HMAC, never the id
+    ref := s.keys.CustomerRef(customerID)               // hex HMAC, never the id; a uuid id is canonicalised first
     tombstone := erasure.NewTombstoneID()               // erased-<uuid v4>, once per transaction
     return s.inTx(ctx, func(tx *sql.Tx) error {
         counts := s.anonymiseAndDelete(tx, customerID, tombstone)       // the service's own tables (4.6)
@@ -739,7 +776,10 @@ func (s *Svc) Erase(ctx context.Context, customerID string) error {
 `scrubSQL` is rendered once at start-up with `erasure.OutboxScrubStatement(erasure.OutboxScrubConfig{Match:
 "payload->>'customer_id' = $1", Keep: "routing_key = 'evt.customer.deleted'"})`. A service without an
 outbox publishes the confirmation after the commit instead (and on every redelivery) with
-`erasure.NewConfirmationPublisher(publisher).Publish(ctx, c)`. The consumers of
+`erasure.NewConfirmationPublisher(publisher).Publish(ctx, c)`, which strips the identity itself: the
+context it publishes with holds no `X-User-ID`, `user` or `Authorization` (it keeps the correlation
+id), whatever the caller's context held, so the confirmation of a self-service erasure never carries
+the customer's id to the broker. A service with an outbox stores the confirmation without a user. The consumers of
 `evt.customer.created|updated|stateChange` run `erasure.LedgerCheckSQL` with the ref first and
 acknowledge without writing when it is true (4.5).
 
@@ -809,6 +849,19 @@ concurrent transactions.
 | service-activation | indirect place id (3.12) | no customer key | none: covered by geo-address erasure and outbox pruning |
 | recommendation, BFF, catalogues, resource-* | none (3.13) | n/a | none |
 | shared pieces | | | `real-gdpr-erasure-consumer-kit`, `real-gdpr-erasure-external-systems`, `real-gdpr-erasure-e2e` |
+
+**Actor pseudonymisation of `audit.user_name`** (4.8) is a kit opt-in
+(the `PseudonymiseActor` field), and the "redacts audit" above does not include it: a
+service that has not adopted it keeps `user_name` in its audit rows. Status per service:
+
+| Service | Adopted | Task |
+|---|---|---|
+| customer-management | no: keeps `user_name` | `real-gdpr-erasure-audit-user-pseudonymise-services` |
+| order-management | no: keeps `user_name` | same |
+| product-inventory | no: keeps `user_name` | same |
+| quote | no: keeps `user_name` | same |
+| shopping-cart | no: keeps `user_name` | same |
+| other services | not erasing yet; each adopts it with its own erasure task | |
 
 The subject access export task `real-gdpr-subject-access-export` depends on this inventory; it
 should reuse the same per-service table list.
