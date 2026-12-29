@@ -1,0 +1,80 @@
+{
+  "title": "Billing and Invoicing chart: broker wiring",
+  "description": "Follow-up of gap-025-invoicing-chart. Since real-bill-issued-notification (PR #802) services/billing-invoicing publishes evt.bill.issued through the transactional outbox to ex.domain.billing and refuses to start without RABBITMQ_URL, so a chart built without it crashes the pod. scripts/rabbitmq/definitions.json declares ex.domain.billing and the queue q.customer.engagement.bills with its dead-letter chain. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-invoicing-chart",
+    "real-bill-issued-notification"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/billing-invoicing sets RABBITMQ_URL (from the broker secret, as the other publishing services' charts do); helm lint and helm template pass and the rendered Deployment has the variable",
+      "done": true
+    },
+    {
+      "step": "The chart exposes BILLING_INVOICING_OUTBOX_RETENTION (default 168h) as a value and passes it to the container",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops items listed (not edited, work on hold) in the new task raise-gitops-billing-invoicing-broker-items: the ex.domain.billing exchange, the bills queue topology (with raise-gitops-customer-engagement-chart-items), the broker credential for billing-invoicing and RABBITMQ_PASSIVE_DECLARE",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T23:46:07Z",
+      "recorded_by": "task-worker",
+      "decision": "The NetworkPolicy egress to RabbitMQ (5672/5671) is added here and satisfies item 1 of gap-025-invoicing-chart-followups; that task's file is not edited.",
+      "rationale": "Board rule: never edit another task's checklist. The reviewer or orchestrator closes that item when this PR merges. Rejected: ticking the item in the followups file."
+    },
+    {
+      "timestamp": "2026-12-29T23:46:07Z",
+      "recorded_by": "task-worker",
+      "decision": "The gitops items go into a new task raise-gitops-billing-invoicing-broker-items, not into raise-gitops-billing-invoicing-chart-items.",
+      "rationale": "The existing task belongs to gap-025-invoicing-chart and its checklist is not this task's to extend. Rejected: appending items to it."
+    },
+    {
+      "timestamp": "2026-12-29T23:46:07Z",
+      "recorded_by": "task-worker",
+      "decision": "RABBITMQ_URL comes from env.rabbitmq.secretName/secretKey (default tmf-secrets, key RABBITMQ_URL) and is always rendered; BILLING_INVOICING_OUTBOX_RETENTION is env.outboxRetention (default 168h, rendered unless emptied).",
+      "rationale": "Same shape as customer-engagement and assurance. The default render of billing-invoicing now carries both variables, so the chart check no longer asserts RABBITMQ_URL is absent by default. RABBITMQ_PASSIVE_DECLARE is not a chart value (as in the siblings): it goes through env.extra, documented in values.yaml, and is a gitops item."
+    },
+    {
+      "timestamp": "2026-12-29T23:46:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Versions: billing-invoicing 0.1.0 -> 0.2.0 (new settings, minor), tmf-platform 0.25.0 -> 0.26.0; Chart.lock regenerated on a temp copy and only that file copied back.",
+      "rationale": "Convention in the git history: a chart change bumps the chart and the umbrella minor."
+    },
+    {
+      "timestamp": "2026-12-29T23:46:07Z",
+      "recorded_by": "task-worker",
+      "decision": "The new gitops task also lists the service's own consumer topology (q.billing.invoicing, .dlx, .dlq and the ex.domain.order termination binding), beyond the items named in the brief.",
+      "rationale": "The service consumes q.billing.invoicing and cannot be ready without it under passive declare. check-rabbitmq-gitops-sync.sh reports nothing for billing today only because billing-invoicing is not yet a deployed service in gitops."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-chart-broker",
+    "pr_number": 838,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/838",
+    "pushed_at": "2026-12-29T23:46:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T23:48:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/838",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "helm lint, scripts/check-helm-charts.sh and shellcheck pass. RABBITMQ_URL wired like customer-engagement/assurance (env.rabbitmq.secretName/secretKey, tmf-secrets/RABBITMQ_URL). Env names match services/billing-invoicing/cmd/server/main.go; nothing else read is missing. Umbrella default render byte-identical to origin/main; Chart.lock (incl. digest) reproduced by helm dependency build on a temp copy; tmf-platform 0.26.0 free. Board diff touches only this task and the new raise-gitops task. Gitops items accurate against scripts/rabbitmq/definitions.json. Smoke: template inspection with chart enabled/disabled (no runtime surface). Non-blocking findings filed in gap-025-invoicing-chart-broker-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T23:49:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint (billing-invoicing and umbrella) and scripts/check-helm-charts.sh: pass. Umbrella helm template (dependencies built on temp copies) default render byte-identical to origin/main; with billing-invoicing enabled, ratingUrl/authIssuerUrl/authAudience set and networkPolicy on, the Deployment has RABBITMQ_URL (tmf-secrets/RABBITMQ_URL) and BILLING_INVOICING_OUTBOX_RETENTION=168h and egress has 5672/5671. Env names match services/billing-invoicing/cmd/server/main.go; secret convention matches customer-engagement. Board diff edits only this task, its followups and the new raise-gitops task (no other checklist). Follow-up files committed and valid JSON. tmf-platform 0.26.0 is free (origin/main has 0.25.0). Read the full diff."
+  }
+}

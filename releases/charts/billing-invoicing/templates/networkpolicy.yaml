@@ -38,6 +38,15 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     - ports:
+        {{- range .Values.networkPolicy.egress.rabbitmq.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+      {{- with .Values.networkPolicy.egress.rabbitmq.to }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    - ports:
         {{- range .Values.networkPolicy.egress.rating.ports }}
         - protocol: TCP
           port: {{ . }}
