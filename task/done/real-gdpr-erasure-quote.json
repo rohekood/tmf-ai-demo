@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: quote erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P1. quote holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Quotes and priced carts are keyed by customer id. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/quote",
   "skill": "service-architecture-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T15:04:42Z",
@@ -91,5 +90,12 @@
     "pr_number": 823,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/823",
     "pushed_at": "2026-12-29T15:05:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T15:17:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/823",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted, no blocking findings. Ran: configured checks (fmt, vet, golangci-lint, helm lint, shellcheck, check-helm-charts, check-modules-standalone), quote module tests with -race (all pass, 100% statements, topology tests included), 8 mutations all killed, merge-tree clean against origin/main, and a compose smoke (erase with X-User-ID/user/Authorization = customer; broker confirmation carries only content_type; audit all system.quote and no customer id in data, query or logs; accepted quotes anonymised, others and priced carts deleted, PENDING outbox row DEAD, late cart dropped, late quote creation refused, other customer untouched). All four known leaks checked and absent. Non-blocking findings tracked in real-gdpr-erasure-quote-followups: umbrella 0.17.0 collides with #822, DEAD accepted-quote consequence to document (no charge: payment is taken after POCV starts the saga), audit-user wording."
   }
 }

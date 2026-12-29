@@ -27,6 +27,18 @@
     {
       "step": "An erased customer's pending evt.quote.accepted goes DEAD, so POCV never starts the order of a quote accepted just before the erase (PERSONAL_DATA.md 4.5.3 lets a saga finish first, but a quote has no saga yet). Add a runbook or operator query for accepted quotes of erased customers whose order was never started, or decide that the erase cancels the hand-over",
       "done": false
+    },
+    {
+      "step": "Umbrella tmf-platform 0.17.0 (this PR) collides with PR #822 (customer-management erasure), which also bumps tmf-platform to 0.17.0 and touches Chart.lock, docker-compose.yml and PERSONAL_DATA.md: whichever merges second must renumber (0.18.0), regenerate Chart.lock and resolve the PERSONAL_DATA.md rows",
+      "done": false
+    },
+    {
+      "step": "Document in services/quote/docs/ARCHITECTURE.md section 8 what a DEAD evt.quote.accepted means for the customer: the quote stays accepted (legal record) but POCV never receives it, so no order starts. No customer is charged, because POCV takes payment only inside the saga it starts from the event (a quote handover has no payment token); say so, and link it to the operator-query item above",
+      "done": false
+    },
+    {
+      "step": "services/quote/docs/ARCHITECTURE.md section 8 and PERSONAL_DATA.md say a self-service customer's id can be the audit user of a state change; the REST layer of quote never puts a user into the context (the smoke run showed every audit row as system.quote, even with X-User-ID set). Reword the late-write switch to quote as defence in depth for when REST identity is added",
+      "done": false
     }
   ]
 }
