@@ -115,5 +115,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 re-review. Blocker fixed: in a compose smoke with a customer who owned 2 products (erase published with X-User-ID, user and Authorization set to the customer), the confirmation on q.customer.management.erasure.confirmations had headers exactly {X-Correlation-ID}, outcome erased, counts products 2 and audit rows 4, and only the pseudonymous customerRef. Late create and late terminate were audited as system.product-inventory, late product stored under a tombstone owner, nothing in either DLQ, no errors in the service log; the only remaining occurrences of the customer id are user_name of the two pre-erase insert audit rows (owner decision 2026-12-29: separate kit task). Mutation: publishing with the inbound ctx fails TestEraseCustomer_ConfirmsWithoutTheInboundIdentity and TestRun_ErasesTheCustomerEndToEnd. gofmt, vet, build, golangci-lint, helm lint pass; shellcheck not installed (no scripts touched); product-inventory coverage -race 100% in every package; merge-tree against origin/main clean. Non-blocking, tracked in real-gdpr-erasure-product-inventory-followups: saga_id kept on the row and in late-write audit rows against the whitelist; shellcheck missing; kit should strip identity itself. Smoke cleaned up (down -v, images removed, go.work.sum reverted)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T14:39:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran product-inventory go test -race -count=1 (all packages ok, 100% coverage cached run), board validator clean (784 files), merge-tree against origin/main clean, task diff vs main touches only this task file (moved to done) and its followups file. Read erase/late-write code. saga_id: links only to pocv saga_instances, which pocv anonymises in its own erase; same indirect-identifier class as order_id, which is deliberately kept (retained order). The audit whitelist/doc statement that saga_id is dropped describes the redacted audit copy and is accurate; the row-level residual and late-write audit rows are tracked in real-gdpr-erasure-product-inventory-followups. Non-blocking."
   }
 }
