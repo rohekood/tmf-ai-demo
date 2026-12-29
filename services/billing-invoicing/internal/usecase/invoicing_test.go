@@ -483,3 +483,13 @@ func TestRunBill_AFailedBalanceReadFailsTheRun(t *testing.T) {
 
 	assert.EqualError(t, err, "balances failed")
 }
+
+func TestWithClock_TheServiceReadsTheTimeItIsGiven(t *testing.T) {
+	later := time.Date(2027, 3, 15, 10, 0, 0, 0, time.UTC)
+	svc := newService(&fakeSource{charges: []domain.RatedCharge{charge()}}, &fakeRepo{})
+
+	res, err := svc.WithClock(func() time.Time { return later }).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, "2027-03", res.Period, "the period of an empty request is the month of the clock")
+}

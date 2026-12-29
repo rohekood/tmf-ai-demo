@@ -1,0 +1,116 @@
+{
+  "title": "Follow-ups from real-product-termination-refund-policy",
+  "description": "Non-blocking findings of the review of real-product-termination-refund-policy (PR #809, https://github.com/rohekood/tmf-ai-demo/pull/809). Parent task: task/done/real-product-termination-refund-policy.json. See also real-product-termination-credit-followups (the worker's own known limits).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, docs",
+  "depends_on": [
+    "real-product-termination-refund-policy"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ANALYSIS.md still says the opposite of the built behaviour: row 72 (Product Ordering) ends 'no proration or refund' and row 85 (Billing Invoicing) says 'the period already started stays billed as paid at checkout, with no proration or refund (owner confirmation requested; real-product-termination-order)'. Update both rows to the pro-rata credit note, account credit carried to the next bill, creditBalance in evt.bill.issued and the white-box limit (Rating has no billing cycles)",
+      "done": true
+    },
+    {
+      "step": "Close two weak spots found by reviewer mutations that survive the 100% coverage: (1) creditTax rounding constant 1/2 -> 1/3 in services/billing-invoicing/internal/core/domain/credit.go is not killed, add a table case whose VAT fraction lies in [0.5, 0.667) (net x rate = x.6); (2) UnusedDays clamp 'case used < 0' -> 'used < -1' is not killed, add a termination two or more days before the period start",
+      "done": true
+    },
+    {
+      "step": "The carry of an account credit is proven at repository and use-case level and by mutations, but no test runs it end to end through cmd/server (real broker, database, clock) and none runs two bill runs of the same account concurrently against a real database. Add a cmd/server test: credit-only bill in period N, then a bill with charges in period N+1 takes it exactly once (carriedFrom/carriedTo, evt.bill.issued creditBalance), with concurrent runs. A compose smoke cannot do it today because a bill run refuses a period that has not begun",
+      "done": true
+    },
+    {
+      "step": "real-product-termination-credit-payout depends only on this task. Add depends_on real-gdpr-erasure-billing-invoicing (billing-invoicing must erase or anonymise credit notes and carried balances, and a balance owed to an erased customer needs a rule) and an account-closure task: none exists on the board, so create one (account closure with open account credit) or record the decision that closure is out of scope. The edit is to the payout task, which this PR adds [partly: the payout task's depends_on edit moved to real-product-termination-credit-payout-prerequisites; account closure answered 2026-12-29: out of scope, payout request-only plus automatic at erasure, applied in real-product-termination-credit-payout-prerequisites]",
+      "done": true
+    },
+    {
+      "step": "Customer Engagement dead-letters negative amounts and ignores creditBalance: gross and amountDue are clamped to 0.00 in evt.bill.issued (documented in docs/interfaces/billing-invoicing.json; there is no AsyncAPI file). The customer is told the amount due is 0.00 while the bill owes them money. Covered by the last item of real-product-termination-credit-payout; make sure it is scheduled together with the payout, and add a Customer Engagement contract test that an event with creditBalance > 0 is accepted [contract test added; scheduling with the payout recorded in real-product-termination-credit-payout-prerequisites]",
+      "done": true
+    },
+    {
+      "step": "PR description says the self-service task UI text was updated, but task/real-product-termination-self-service.json is unchanged (correct, it already described the pro-rata credit and the board rule forbids editing another task). Make sure that task's UI confirmation text states the credit as 'pro-rata credit, kept as account credit' when it is worked [the wording moved to real-product-termination-self-service-credit-text]",
+      "done": true
+    },
+    {
+      "step": "ui-lint and ui-build could not run in the review tree (node_modules not installed, no UI file changed in the PR); no action for this PR, noted so the check is not assumed green by the UI",
+      "done": true
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-28T13:34:38Z",
+      "raised_by": "task-worker",
+      "question": "Is account closure in scope: should a customer be able to close the account while it holds open account credit, with the credit refunded at closure (then an account-closure task is created and the payout depends on it), or is closure out of scope and the credit paid out only on the customer's request (or at erasure)?",
+      "context": "Checklist item 4 of this task. The owner decided on 2026-12-28 that a leftover negative balance is kept as account credit and refunded 'when the customer asks or leaves'. No account-closure task exists on the board. The rest of item 4 (depends_on for the payout task, erasure rule) is scheduled in real-product-termination-credit-payout-prerequisites, which waits for this answer.",
+      "answer": "Refund on request only. There will be no account-closure feature now. Open account credit is paid back when the customer asks for it, or automatically at GDPR erasure. Closure can be added later as its own task.",
+      "answered_at": "2026-12-29T10:30:44Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-28T13:34:38Z",
+      "recorded_by": "task-worker",
+      "decision": "The payout task's depends_on and the self-service UI wording are carried by two new tasks (real-product-termination-credit-payout-prerequisites, real-product-termination-self-service-credit-text), not edited in place.",
+      "rationale": "Board rule: a task never edits another task's checklist. Rejected: editing the payout and self-service files from here, which the review itself suggested for the payout task before the rule was applied."
+    },
+    {
+      "timestamp": "2026-12-28T13:34:38Z",
+      "recorded_by": "task-worker",
+      "decision": "The carry test moves the service clock through a clock seam (usecase.Service.WithClock, a package variable in cmd/server) instead of using the real time.",
+      "rationale": "A bill run refuses a period that has not begun and a credit is issued at handling time, so with the real clock a credit-only bill and a later period's bill cannot both exist in a test. Rejected: back-dating rows in the database (bypasses the code under test), and a compose smoke (cannot move time). The default stays time.Now."
+    },
+    {
+      "timestamp": "2026-12-28T13:34:38Z",
+      "recorded_by": "task-worker",
+      "decision": "The concurrent carry test races runs of two later periods (April and May), eight runs, and asserts the balance is taken by exactly one bill, once.",
+      "rationale": "Racing one period only proves the idempotence per period, already covered; two periods race for the same open balance, which is the case the advisory lock and the carried_to unique key must settle."
+    },
+    {
+      "timestamp": "2026-12-28T13:34:38Z",
+      "recorded_by": "task-worker",
+      "decision": "No UI change and no UI check run for the last item.",
+      "rationale": "No UI file changed in this task; the item only recorded that the earlier review could not run ui-lint and ui-build."
+    },
+    {
+      "timestamp": "2026-12-29T10:30:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner answer 'Refund on request only' applied: no account-closure task is created and none is a payout dependency; real-product-termination-credit-payout-prerequisites now depends on real-gdpr-erasure-billing-invoicing, describes a request-only payout plus automatic payout at erasure, and no longer waits for an answer.",
+      "rationale": "Owner answered 2026-12-29 via the orchestrator. Rejected: creating an account-closure task (owner said closure can be its own task later) and editing real-product-termination-credit-payout (exists on main, board rule); its changes are carried by the prerequisites task."
+    }
+  ],
+  "git": {
+    "branch": "task/real-product-termination-refund-policy-followups",
+    "pr_number": 812,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/812",
+    "pushed_at": "2026-12-28T13:37:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T10:42:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/812",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Payout task is not forced to wait for real-product-termination-credit-payout-prerequisites; tracked in the follow-ups task",
+        "file": "task/real-product-termination-credit-payout-prerequisites.json",
+        "line": 1
+      },
+      {
+        "summary": "Update-time carry guards (carried_to_bill_id IS NULL at update, RowsAffected check) survive the end-to-end test; the selection guard is killed; tracked",
+        "file": "services/billing-invoicing/internal/adapter/repository/invoicing_repo.go",
+        "line": 198
+      },
+      {
+        "summary": "Package-level clock var in cmd/server is race clean but blocks t.Parallel in tests using setClock; tracked",
+        "file": "services/billing-invoicing/cmd/server/main.go",
+        "line": 70
+      }
+    ],
+    "notes": "Coverage 100% with -race for billing-invoicing and customer-engagement; go-format, vet, golangci-lint, build pass; merge-tree with origin/main clean; no go.work.sum churn. Production uses time.Now (WithClock(clock), clock = time.Now). VAT 1/2->1/3 and used<0 -> used<-1 mutants killed by the new domain tests; selection-guard mutant killed by the concurrent test (500 on racing runs). ANALYSIS rows 72 and 85 match the code. No pre-existing task edited; new tasks well formed and reflect the owner answer. No visible surface (no UI or contract change), no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T10:45:17Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing with -race (all packages ok, 100% coverage) and customer-engagement (100%). Mutation check: forcing the update-time carry guards (RowsAffected checks at invoicing_repo.go:202 and :215) to never fail makes TestCreditBalance_IsOpenUntilALaterBillTakesItOverOnce and TestCreditNotes_AreAppliedByTheBillThatCarriesTheirLine fail, so the backstops are tested at repository level. Production clock is time.Now (cmd/server var, WithClock default). ANALYSIS.md rows consistent with owner answer (payout not built; no closure). New tasks match request-only plus erasure, no closure task. Board validator clean; merge-tree vs origin/main clean; only this task's own file moved."
+  }
+}

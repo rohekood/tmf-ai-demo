@@ -1,0 +1,33 @@
+{
+  "title": "Gate the account credit payout on GDPR erasure of billing-invoicing (payout is request-only, plus automatic at erasure)",
+  "description": "Priority: P3. Follow-up of real-product-termination-refund-policy-followups (review of PR #809). real-product-termination-credit-payout depends only on real-product-termination-refund-policy, but a payout must handle a customer who is erased: billing-invoicing must erase or anonymise credit notes and carried balances (real-gdpr-erasure-billing-invoicing), and the open account credit of an erased customer is paid back automatically at erasure (owner answer 2026-12-29). Owner decision 2026-12-29 on account closure: 'Refund on request only'. There is no account-closure feature now; open account credit is paid back when the customer asks for it, or automatically at GDPR erasure. Closure can be added later as its own task, so the payout has no account-closure dependency. The board rule forbids editing another task, so the payout task's depends_on and scope change are carried by this task.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "task board, services/billing-invoicing",
+  "depends_on": [
+    "real-product-termination-refund-policy",
+    "real-gdpr-erasure-billing-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "Record that real-product-termination-credit-payout also depends on real-gdpr-erasure-billing-invoicing (this task's own depends_on carries it; the payout task is not edited, it is scheduled after this task)",
+      "done": false
+    },
+    {
+      "step": "Record the rule for the open account credit of an erased customer: paid out automatically at erasure to the original payment method (owner answer 2026-12-29: request or erasure), as a decision",
+      "done": false
+    },
+    {
+      "step": "Account closure is out of scope (owner decision 2026-12-29, 'Refund on request only'): the payout is request-only plus automatic at erasure; record this as a decision. No account-closure task is created and none is a dependency",
+      "done": false
+    },
+    {
+      "step": "Confirm the last item of real-product-termination-credit-payout (Customer Engagement tells the customer the account credit, and clamped amounts on evt.bill.issued no longer say the amount due is 0.00 when the bill owes money) is scheduled with the payout, not after it, and that the contract test that an event with creditBalance is accepted still passes",
+      "done": false
+    },
+    {
+      "step": "harness:validate-task-board passes",
+      "done": false
+    }
+  ]
+}

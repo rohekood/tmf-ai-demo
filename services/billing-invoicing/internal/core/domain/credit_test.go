@@ -52,6 +52,8 @@ func TestUnusedDays_CountsWholeUTCDaysAndTheDayOfTheTerminationIsUsed(t *testing
 		{"ended at the end of the period", utc(2027, 1, 10, 0, 0), 0},
 		{"ended after the period", utc(2027, 3, 1, 0, 0), 0},
 		{"ended before the period began: all of it is unused", utc(2026, 12, 1, 0, 0), 31},
+		{"ended the day before the period began: all of it is unused", utc(2026, 12, 9, 12, 0), 31},
+		{"ended two days before the period began: still no more than the period", utc(2026, 12, 8, 12, 0), 31},
 		{"the date is the UTC one", time.Date(2026, 12, 20, 1, 0, 0, 0, plus2), 21},
 	} {
 		days, unused := domain.UnusedDays(start, end, c.at)
@@ -151,6 +153,30 @@ func TestSettleCredits_EndedOnTheDayOfTheChargeCreditsAllButThatDayAndATaxFreeCh
 	require.Len(t, notes, 1)
 	assert.Equal(t, int64(0), notes[0].Tax, "a real 0% rate credits no VAT")
 	assert.Equal(t, notes[0].Net, notes[0].Gross)
+}
+
+// The VAT is rounded half a cent up: a fraction in [0.5, 1) goes up, so 0.6 of a cent is a cent
+// and 0.4 is none (a rounding constant of a third would credit 0.6 as nothing).
+func TestSettleCredits_TheCreditedVATIsRoundedHalfACentUp(t *testing.T) {
+	for _, c := range []struct {
+		net, gross string
+		wantNet    int64
+		wantTax    int64
+	}{
+		{"0.03", "0.13", 3, 1},  // 3 x 0.2 = 0.6 cents
+		{"0.05", "0.15", 5, 1},  // exactly 1.0
+		{"0.08", "0.18", 8, 2},  // 1.6
+		{"0.12", "0.22", 12, 2}, // 2.4 rounds down
+		{"0.02", "0.12", 2, 0},  // 0.4 rounds down
+	} {
+		ch := rated(1)
+		ch.Net, ch.Tax, ch.Gross, ch.TaxRate = c.net, "0.10", c.gross, "0.2"
+		notes, _ := domain.SettleCredits("c1", []domain.RatedCharge{ch}, []domain.Termination{ended(utc(2026, 12, 10, 23, 0))}, now, newID())
+		require.Len(t, notes, 1, c.net)
+		// 30 of 31 days are unused: the net is the pro-rata, rounded half up.
+		assert.Equal(t, c.wantNet, notes[0].Net, c.net)
+		assert.Equal(t, c.wantTax, notes[0].Tax, "VAT of net %d at 20%%", notes[0].Net)
+	}
 }
 
 func TestSettleCredits_TheCreditedVATNeverExceedsTheChargesVAT(t *testing.T) {
