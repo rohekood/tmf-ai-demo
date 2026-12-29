@@ -2,7 +2,7 @@ apiVersion: v2
 name: tmf-platform
 description: Umbrella chart for deploying all TMF AI Demo application services
 type: application
-version: 0.20.0
+version: 0.21.0
 appVersion: "latest"
 
 dependencies:
@@ -16,6 +16,11 @@ dependencies:
     repository: file://../appointment
     alias: appointment
     condition: appointment.enabled
+  - name: assurance
+    version: ">=0.0.0-0"
+    repository: file://../assurance
+    alias: assurance
+    condition: assurance.enabled
   - name: bff
     version: ">=0.0.0-0"
     repository: file://../bff

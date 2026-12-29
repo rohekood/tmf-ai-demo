@@ -13,6 +13,15 @@ account-payment:
 # the APPOINTMENT_CLIENT_SECRET secret key). Enable it in the environment that provides them.
 appointment:
   enabled: false
+# Assurance (TMF621 trouble tickets) needs its own database (tmf_assurance_db and its role), the
+# ASSURANCE_DB_URL secret key, the ex.domain.assurance exchange and the q.assurance.service and
+# q.assurance.order queues with their dead-letter exchanges and queues and bindings (tmf-gitops),
+# and an Auth0 API with the scopes troubleticket:read:any, :create:any and :update:any before it can
+# run. Its API needs a bearer token: enabling it REQUIRES assurance.env.authIssuerUrl and
+# assurance.env.authAudience (the render fails without them). Enable it in the environment that
+# provides them.
+assurance:
+  enabled: false
 bff:
   enabled: true
   env:
