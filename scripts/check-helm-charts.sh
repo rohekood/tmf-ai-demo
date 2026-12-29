@@ -162,6 +162,14 @@ for c in */; do
     helm template r tmf-platform --set geo-address.enabled=true --set geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY >"$tmp/umb.geo.yaml" || fail "tmf-platform does not render with geo-address on"
     grep -q '^  name: .*geo-address$' "$tmp/umb.geo.yaml" || fail "tmf-platform geo-address on: no geo-address workload rendered"
     grep -q '^  name: .*mock-gis$' "$tmp/umb.geo.yaml" && fail "tmf-platform geo-address on renders mock-gis"
+    # billing-invoicing: off by default; enabling it needs the auth settings and env.ratingUrl (no rating chart yet).
+    grep -q '^  name: .*billing-invoicing$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders billing-invoicing by default"
+    helm template r tmf-platform --set billing-invoicing.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without settings"
+    helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without env.authAudience"
+    helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without env.authIssuerUrl"
+    helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without env.ratingUrl"
+    helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud >"$tmp/umb.bi.yaml" || fail "tmf-platform does not render with billing-invoicing on"
+    grep -q '^  name: .*billing-invoicing$' "$tmp/umb.bi.yaml" || fail "tmf-platform billing-invoicing on: no billing-invoicing workload rendered"
     : >"$tmp/flags.yaml"
     for s in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue
@@ -176,6 +184,8 @@ for c in */; do
         [ "$s" = assurance ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # geo-address: the umbrella refuses it without the id key secret.
         [ "$s" = geo-address ] && echo "  env: {idKey: {secretKey: GEO_ADDRESS_ID_KEY}}"
+        # billing-invoicing: the umbrella refuses it without an issuer, an audience and the rating URL.
+        [ "$s" = billing-invoicing ] && echo "  env: {ratingUrl: 'http://rating:8080', authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         [ "$s" = appointment ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         case "$mocks" in *" $s "*) ;; *) echo "  podDisruptionBudget: {enabled: true}" ;; esac
       } >>"$tmp/flags.yaml"
@@ -243,6 +253,25 @@ for c in */; do
       # The service reads DB_URL, RABBITMQ_URL, HTTP_PORT and the DB_* pool only: no auth env.
       grep -q 'name: AUTH_' "$tmp/product-configurator.default.yaml" && fail "product-configurator default renders AUTH_* env"
       grep -A5 'name: DB_URL$' "$tmp/product-configurator.default.yaml" | grep -q 'key: CONFIGURATOR_DB_URL$' || fail "product-configurator DB_URL is not from CONFIGURATOR_DB_URL"
+    fi
+    if [ "$c" = billing-invoicing ]; then
+      # No ingress peer by default (no in-cluster HTTP caller yet); a peer opens only service.port.
+      grep -q '^  ingress:' "$tmp/billing-invoicing.all.yaml" && fail "billing-invoicing networkPolicy admits ingress by default"
+      helm template r billing-invoicing --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/bi.from.yaml" || fail "billing-invoicing networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/bi.from.yaml" || fail "billing-invoicing networkPolicy.ingress.from renders no ingress rule"
+      # Egress: rating and the issuer's JWKS (443) next to DNS and Postgres.
+      for p in 8080 443 5432; do grep -q "port: $p\$" "$tmp/billing-invoicing.all.yaml" || fail "billing-invoicing networkPolicy egress lacks port $p"; done
+      # No setting is rendered until named; the broker settings belong to gap-025-invoicing-chart-broker.
+      for v in RATING_URL AUTH_ISSUER_URL AUTH_AUDIENCE CUSTOMER_ID_CLAIM_KEY APP_ENV RABBITMQ_URL; do
+        grep -q "name: $v\$" "$tmp/billing-invoicing.default.yaml" && fail "billing-invoicing default renders $v"
+      done
+      grep -A5 'name: DB_URL$' "$tmp/billing-invoicing.default.yaml" | grep -q 'key: BILLING_INVOICING_DB_URL$' || fail "billing-invoicing DB_URL is not from BILLING_INVOICING_DB_URL"
+      helm template r billing-invoicing --set env.ratingUrl=http://rating:8080 --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.customerIdClaimKey=https://c.example/cid --set env.appEnv=production >"$tmp/billing-invoicing.auth.yaml" || fail "billing-invoicing settings do not render"
+      [ "$(env_value "$tmp/billing-invoicing.auth.yaml" RATING_URL)" = http://rating:8080 ] || fail "billing-invoicing env.ratingUrl not rendered as RATING_URL"
+      [ "$(env_value "$tmp/billing-invoicing.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "billing-invoicing env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/billing-invoicing.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "billing-invoicing env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/billing-invoicing.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "billing-invoicing env.customerIdClaimKey not rendered"
+      [ "$(env_value "$tmp/billing-invoicing.auth.yaml" APP_ENV)" = production ] || fail "billing-invoicing env.appEnv not rendered as APP_ENV"
     fi
     if [ "$c" = geo-address ]; then
       # No ingress peer by default (qualification reaches it over RabbitMQ only); a peer opens only service.port.

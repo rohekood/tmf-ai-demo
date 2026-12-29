@@ -2,7 +2,7 @@ apiVersion: v2
 name: tmf-platform
 description: Umbrella chart for deploying all TMF AI Demo application services
 type: application
-version: 0.24.0
+version: 0.25.0
 appVersion: "latest"
 
 dependencies:
@@ -26,6 +26,11 @@ dependencies:
     repository: file://../bff
     alias: bff
     condition: bff.enabled
+  - name: billing-invoicing
+    version: ">=0.0.0-0"
+    repository: file://../billing-invoicing
+    alias: billing-invoicing
+    condition: billing-invoicing.enabled
   - name: credit-check
     version: ">=0.0.0-0"
     repository: file://../credit-check

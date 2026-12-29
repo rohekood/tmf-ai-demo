@@ -1,0 +1,6 @@
+apiVersion: v2
+name: billing-invoicing
+description: Billing and Invoicing (TMF678 Customer Bill Management), the bill run over the charges Rating recorded and the read API of the customer bills
+type: application
+version: 0.1.0
+appVersion: "latest"
