@@ -140,5 +140,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 1 re-review. All four findings closed: delete markers (List uses versions, any marker fails with ErrDeleteMarker; mutation-tested on SeaweedFS), ref key distinct from ledger and previous keys, dev keys fail closed behind an APP_ENV allowlist with slog warning, outbox migration split into Up/Validate/ValidateDown/Down with tested restore on real Postgres. Coverage 100% with -race on pkg/erasure, s3journal, pgtest; vet, lint, gofmt, check-modules-standalone, docs_test, board validator pass; merge-tree with origin/main clean. Mutations (allowlist, previous-key check, WithVersions, marker check) each killed. Two non-blocking follow-ups added to real-gdpr-erasure-consumer-kit-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T10:38:47Z",
+    "verdict": "merge",
+    "notes": "Re-read the four rework fixes against my requirements (delete markers via version listing failing on any marker; ref key != every ledger key; fail-closed dev allowlist with slog warning; outbox Up NOT VALID, separate Validate, Down restores previous constraint): each closes exactly. Re-ran -race pkg/erasure (100.0% coverage), s3journal and pgtest against real containers: all pass. Board validator clean (777 files). merge-tree vs origin/main clean. Only this task's own files changed on the board (plus its new followups file)."
   }
 }
