@@ -60,5 +60,11 @@
       "rationale": "Instructed not to edit releases/charts; another task owns them. The chart must set both variables before this image is deployed or the service refuses to start: gap-025-invoicing-chart / the umbrella task must add them."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-api-auth",
+    "pr_number": 835,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/835",
+    "pushed_at": "2026-12-29T22:56:37Z"
+  }
 }
