@@ -25,14 +25,7 @@
       "done": true
     }
   ],
-  "questions": [
-    {
-      "timestamp": "2026-12-29T23:41:50Z",
-      "raised_by": "task-worker",
-      "question": "May the leaked testcontainers on the host's Podman be removed (about 190 running postgres:15 / rabbitmq containers, most 2-9 days old, org.testcontainers=true) so integration tests and the compose smoke can start containers again?",
-      "context": "The kernel key quota of uid 1000 is exhausted (/proc/key-users 200/200, maxkeys 200); every new container fails with 'crun: create keyring: Disk quota exceeded'. All testcontainers-based suites of services/rating and services/billing-invoicing (cmd/server, repository, worker) and the compose smoke cannot run. Unit-level checks pass: both modules vet/lint/build clean, Rating handler, Billing ratingclient, usecase and domain at 100% coverage, 5 mutations of the Rating scope/ownership checks all killed. Not run: cmd/server suites (written, vet-clean), the module coverage run, the compose smoke with an operator bill run. Workers do not stop containers they did not start."
-    }
-  ],
+  "questions": [],
   "decisions": [
     {
       "timestamp": "2026-12-29T23:40:25Z",
@@ -75,6 +68,12 @@
       "recorded_by": "task-worker",
       "decision": "go.mod/go.sum of services/rating gain the two indirect modules pkg/apiauth needs (go-jwt-middleware/v2, go-jose.v2), copied from billing-invoicing's identical entries; go.work.sum untouched.",
       "rationale": "Same dependency set as every sibling service using pkg/apiauth."
+    },
+    {
+      "timestamp": "2026-12-29T23:44:19Z",
+      "recorded_by": "task-worker",
+      "decision": "environment: leaked testcontainers exhausted the key quota; cleared by the orchestrator 2026-12-29",
+      "rationale": "Not a product call: every container start failed with a keyring quota error until the orchestrator removed the leaked containers; tests were rerun afterwards."
     }
   ]
 }
