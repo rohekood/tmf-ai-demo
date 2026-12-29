@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: customer-management completes the publisher side (audit, outbox, ledger, party flow, runbook)",
   "description": "Priority: P1. Customer Management hard-deletes the customer and publishes evt.customer.deleted, but leaves the audit copies (including the dropped tax_exemptions) and the evt.customer.created|updated outbox payloads, never tracks whether the other services finished, deletes no customer when a party is deleted (handlePartyDeleted only closes it) and cannot replay erasures after a restore (the ledger is in the database a restore rolls back, so the replay record is a journal outside Postgres, PERSONAL_DATA.md 4.11). Evidence: services/customer-management/internal/transport/rabbitmq/handlers.go:444 and :569; docs/architecture/PERSONAL_DATA.md sections 3.1, 4.8 to 4.11. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/customer-management",
   "skill": "service-architecture-review",
@@ -12,31 +12,124 @@
   "checklist": [
     {
       "step": "HandleDeleteCustomer redacts the customer's audit.logged_actions rows (all tables including dropped ones) and scrubs its own evt.customer.created|updated outbox rows in the delete transaction",
-      "done": false
+      "done": true
     },
     {
       "step": "evt.party.deleted deletes the party's customers through the same path (publishing evt.customer.deleted) instead of only closing them",
-      "done": false
+      "done": true
     },
     {
       "step": "Completion ledger erasure_requests (customer_ref, encrypted id, requested_at, expected services from ERASURE_EXPECTED_SERVICES, confirmations) fed by evt.privacy.customer.erased; metric customer_erasures_pending and an alert after 72 hours (decided by the owner)",
-      "done": false
+      "done": true
     },
     {
       "step": "Erasure journal and replay after restore: after authentication, authorisation and the existence/eligibility checks pass, record the intent in erasure_requests (state committed, plus an outbox retry row) in one local transaction, then append the request entry (request_id, customer_ref, encrypted id, key_version, requested_at) to the journal BEFORE the delete transaction and fail the request when it cannot be written; a durable retry (outbox relay or worker over erasure_requests) drives the append and the delete to completion independent of the caller; a non-retryable refusal after the append appends a signed void entry and marks the request voided; an erasure-void operator command (named reason, second approver, append-only credential, audited) for mistaken entries; a replay command with its own read-only credential reads the void entries first, skips voided requests, re-deletes every other journaled customer that reappeared (a committed intent present and never confirmed is completed), restores the ledger row, republishes evt.customer.deleted and exits when every expected service has confirmed; if ERASURE_LEDGER_KEY is lost it falls back to matching the HMAC customer_ref against the restored customers and the per-service ledgers; tested with a real restore of the customer-management database from a dump taken before an erasure, a crash after the append, and a voided request; docs/BACKUP_RESTORE.md s.5 step 6 names the command and is kept in step",
-      "done": false
+      "done": true
     },
     {
       "step": "Runbook: queues and DLQs that can hold the customer's events, how to purge them, who answers the data subject; docs/interfaces/customer-erasure.json and service ARCHITECTURE.md updated",
-      "done": false
+      "done": true
     },
     {
       "step": "Check that customer ids created by callers cannot embed a direct identifier (see real-auth0-customer-id-claim) or document the rule",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Added Keys.SealID / OpenID to the shared kit (pkg/erasure/sealid.go) so the ledger row can store the id encrypted with the ledger key.",
+      "rationale": "The checklist requires an encrypted id in erasure_requests and the kit only sealed inside the journal writer. Rejected: storing the clear id (defeats the ledger) and re-deriving it from the journal at read time (the ledger must work when the journal is unreachable). The seal is bound to request id, ref and key version, like the journal's."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "The durable retry is a worker over the committed rows of erasure_requests (privacy.Service.Worker, ERASURE_RETRY_INTERVAL, default 30s), not an outbox retry row.",
+      "rationale": "PERSONAL_DATA.md 4.11 allows either. A retry row in the outbox would duplicate the state the ledger already holds and would itself need scrubbing for the customer id. Rejected: the outbox row. A failure that cannot succeed (customer gone) voids; a database, bucket or broker failure only retries and raises the overdue alert."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 16 grants audit.redact_subject to CURRENT_USER, not to the tmf_customer role.",
+      "rationale": "The service runs its migrations with its own DSN, so the migrating role is the app role; the tmf_customer role does not exist in compose or dev, and a literal role name would fail there. Rejected: a role literal with a conditional GRANT (two code paths to test)."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Included the outbox DEAD-status migration (14, 15) although the table had no status CHECK.",
+      "rationale": "The kit's scrub marks never-to-be-relayed rows DEAD; adding the CHECK (NOT VALID, then VALIDATE in a second migration) makes the four statuses explicit and keeps the relay from picking a scrubbed row. Rejected: scrubbing into FAILED, which the relay retries."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "No erased_customers tombstone ledger in customer-management.",
+      "rationale": "This service is the publisher: it consumes no customer replica events, an onboard of an erased id is a new customer, and only consumers need the tombstone check (PERSONAL_DATA.md 4.5)."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "The only eligibility rule is the existence check (unknown customer fails NOT_FOUND, writes nothing, no journal entry). Authentication and authorisation stay upstream (BFF and the JWT header).",
+      "rationale": "Customer-management holds no ownership data, so it cannot tell who may erase whom; it trusts its validated command like every other command. A rule that refuses an erasure belongs in privacy.Service.Record, before the intent. ErrNotFound at delete time (after the intent) is a non-retryable refusal that voids the request."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "evt.party.deleted records an intent for every customer of the party first, then processes each; a failure after the intent is left to the worker.",
+      "rationale": "A failed record returns an error so the event is redelivered and no customer is skipped; a failed process is retried durably and must not block the other customers or the event's acknowledgement."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Metrics are a scrape-time collector (customer_erasures_pending, customer_erasures_overdue, 72h). The alert is an opt-in PrometheusRule in the chart (prometheusRule.enabled, default off) on customer_erasures_overdue > 0.",
+      "rationale": "The repo has no alert infrastructure and tmf-gitops is on hold; the rule needs the Prometheus Operator CRDs, so it cannot be on by default. A scrape-time read cannot drift from the table, unlike counters updated in code paths. Rejected: gauges updated by the worker (stale after a crash). Enabling it in the cluster is a gitops follow-up."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Lost-key fallback (erasure-replay -ledger-key-lost) matches the journal's customer_ref against the restored customers only; void keys are honoured unsigned (conservative skip, listed for manual check); the ledger row gets placeholder id_encrypted and key_version.",
+      "rationale": "Without the ledger key nothing is decryptable or verifiable, but the ref is a deterministic HMAC, so a restored customer can still be matched. Skipping a possibly forged void is the cautious side only in the sense of not deleting on an unverified signal; the operator checks the listed voids. Customers erased before the backup are not in the restored database and are reached only through the other services' ledgers (the incident procedure rotates the key)."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "erasure-replay exits 3 when the journal holds rejected objects (bad signature, unknown key version) unless -accept-rejected; exit 1 for a service that never confirmed; a delete marker stops the replay.",
+      "rationale": "A restore must not reopen traffic on a journal that was partly ignored without a person looking. Rejected: exit 0 with only a log line."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Caller-chosen customer ids cannot be validated for identifiers; the rule is documented (opaque UUID or random token, never an e-mail, name, phone or national id) in ERASURE_RUNBOOK.md s.7 and ARCHITECTURE.md s.8, and the ledger, journal and confirmations hold only the HMAC and the encrypted id.",
+      "rationale": "The service cannot tell a pseudonym from a name. Rejected: a format check (breaks existing UUID-less ids and gives false assurance). The claim that carries the id into tokens is real-auth0-customer-id-claim, which must carry the opaque id."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "erasure-void: the second approver is a distinct named id (same id is refused) that the CLI does not authenticate; audit is the app.current_user trigger on erasure_requests (operator) plus the void_reason, voided_by and void_approved_by columns.",
+      "rationale": "The CLI runs under the operator's cluster access with the services' append-only credential; an authenticated approval flow needs an identity system this repo does not have. It is an operational two-person rule, recorded and audited, not a technical one."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "The Dockerfile now builds ./cmd/server (the package) instead of cmd/server/main.go, and also builds erasure-replay and erasure-void into /app.",
+      "rationale": "The single-file build failed once the server gained a second file (found by the compose smoke test). Rejected: keeping the erasure wiring in main.go."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Helm: APP_ENV defaults to empty (fails closed), expected services and retry interval are values, the ERASURE_* keys come from an existing Secret (customer-management-erasure) via secretKeyRef, never inline; chart 0.4.0 to 0.5.0, tmf-platform 0.16.0 to 0.17.0 with Chart.lock regenerated on a temp copy. Compose uses APP_ENV=local, a local SeaweedFS journal with an object-lock bucket created at start (weed shell s3.bucket.create -withLock), and one credential for append and read.",
+      "rationale": "Production keeps the append-only and read-only credentials separate (PRODUCTION_SECRETS.md); the single local credential is a dev convenience only. Rejected: a minio/mc init container (image not pullable) and inline dev keys in the chart."
+    },
+    {
+      "timestamp": "2026-12-29T11:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Leftover account credit refund is not built here.",
+      "rationale": "Owner decision (refund on request only) and the payout task owns it."
     }
   ]
 }

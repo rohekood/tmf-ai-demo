@@ -77,8 +77,8 @@ Each service's migrations live in one directory; `<service>/<file>` below is rel
 | `payment_methods` (`000006_add_missing_tmf_features.up.sql:15`) | `token`, `details` (JSONB) | D4 | stored payment methods | cascade, plus provider-side deletion (4.6) |
 | `market_segments` (`000006_add_missing_tmf_features.up.sql:30`) | segment of the customer | D2 | segmentation | cascade |
 | `customer_interactions` (`000006_add_missing_tmf_features.up.sql:39`) | `description` (free text), `agent_id` | D1 | contact history | cascade |
-| `outbox_events` (`000009_create_outbox_table.up.sql:1`; `headers` `000010_align_outbox_schema.up.sql:8`) | `payload` is the whole customer entity on `evt.customer.created` and `evt.customer.updated` (`handlers.go:267`, `:381`) | D7 | relay; PUBLISHED rows pruned after 7 days (`cmd/server/main.go:62`) | **not scrubbed by the handler**: PENDING, FAILED, DEAD and recent rows keep it (section 4.9) |
-| `audit.logged_actions` (`000002_add_audit_log.up.sql:5`) | `original_data`/`new_data` copy every row of the tables above, including the row deleted by `DeleteCustomer` | D6 | audit | **not touched by the handler** (section 4.8) |
+| `outbox_events` (`000009_create_outbox_table.up.sql:1`; `headers` `000010_align_outbox_schema.up.sql:8`) | `payload` is the whole customer entity on `evt.customer.created` and `evt.customer.updated` (`handlers.go:267`, `:381`) | D7 | relay; PUBLISHED rows pruned after 7 days (`cmd/server/main.go:62`) | scrubbed in the delete transaction by `payload->>'id'` (done by `real-gdpr-erasure-customer-management`, `ErasureStore.ScrubOutbox`, status `DEAD` added by migration 14 and 15) |
+| `audit.logged_actions` (`000002_add_audit_log.up.sql:5`) | `original_data`/`new_data` copy every row of the tables above, including the row deleted by `DeleteCustomer` | D6 | audit | redacted in the delete transaction by `audit.redact_subject` (migration 16, including the dropped tables; section 4.8) |
 
 Triggers: `000003_enable_auditing.up.sql:9` (the tables that existed then: `customers`,
 `customer_accounts`, `credit_profiles`, `contact_mediums`) and
@@ -87,7 +87,7 @@ audited, `:3`). `applied_billing_rates` and `tax_exemptions` were dropped
 (`000007_remove_applied_billing_rates.up.sql:1`, `000008_remove_tax_exemptions.up.sql:1`) but
 their audit copies, including `certificate_number`, are still in `audit.logged_actions`.
 
-Delete path today: `HandleDeleteCustomer` (`services/customer-management/internal/transport/rabbitmq/handlers.go:444`)
+Delete path as found when this inventory was written (the task `real-gdpr-erasure-customer-management` replaced it: `HandleDeleteCustomer` now records the intent, appends the journal entry and deletes through `internal/privacy`, and `handlePartyDeleted` erases the party's customers the same way, `services/customer-management/docs/ARCHITECTURE.md` section 8): `HandleDeleteCustomer` (`services/customer-management/internal/transport/rabbitmq/handlers.go:444`)
 runs `DeleteCustomer` (`.../infrastructure/postgres/customer_repository.go:138`, a hard delete whose
 `ON DELETE CASCADE` foreign keys remove every child row) and publishes `evt.customer.deleted`
 (`handlers.go:457`) in one transaction. The customer's own rows are therefore erased already.
@@ -466,7 +466,7 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   the id). Customer Management scrubs its own `evt.customer.created|updated` rows by
   `payload->>'id'`.
 * **Queues and DLQs**: messages already published carry the customer entity. They are not
-  rewritten. The erasure runbook (task `real-gdpr-erasure-customer-management`) lists the
+  rewritten. The erasure runbook ([`docs/ERASURE_RUNBOOK.md`](../ERASURE_RUNBOOK.md), task `real-gdpr-erasure-customer-management`) lists the
   queues that can hold `evt.customer.*` and `evt.*` with a customer id (`q.account.payment`,
   `q.credit.check...`, the party and pricing queues, all `q.*.dlq`) and **purges** the messages of
   that customer from the DLQs; the live queues are drained by consumption, and tombstone checks (4.5)

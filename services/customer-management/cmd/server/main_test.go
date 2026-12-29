@@ -105,7 +105,7 @@ func TestRun_DBError(t *testing.T) {
 	newListenerFn := func(*amqp.Connection) (commandListener, error) { return nil, nil }
 	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return nil, nil }
 
-	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
+	err := run(ctx, erasureTestEnv(envFn), dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
 		t.Fatal("expected error from invalid DB URL, got nil")
 	}
@@ -143,7 +143,7 @@ func TestRun_DBOpenError(t *testing.T) {
 	newListenerFn := func(*amqp.Connection) (commandListener, error) { return nil, nil }
 	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return nil, nil }
 
-	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
+	err := run(ctx, erasureTestEnv(envFn), dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
 		t.Fatal("expected error from DB dial, got nil")
 	}
@@ -189,7 +189,7 @@ func TestRun_RabbitError(t *testing.T) {
 	newListenerFn := func(*amqp.Connection) (commandListener, error) { return nil, nil }
 	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return nil, nil }
 
-	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
+	err := run(ctx, erasureTestEnv(envFn), dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
 		t.Fatal("expected error from RabbitMQ dial, got nil")
 	}
@@ -215,7 +215,7 @@ func TestRun_PublisherError(t *testing.T) {
 	newListenerFn := func(*amqp.Connection) (commandListener, error) { return nil, nil }
 	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return nil, nil }
 
-	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
+	err := run(ctx, erasureTestEnv(envFn), dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -242,7 +242,7 @@ func TestRun_ListenerError(t *testing.T) {
 	rpcConsumer := &mockConsumer{}
 	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return rpcConsumer, nil }
 
-	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
+	err := run(ctx, erasureTestEnv(envFn), dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -273,7 +273,7 @@ func TestRun_RpcConsumerError(t *testing.T) {
 		return nil, fmt.Errorf("mock rpc consumer error")
 	}
 
-	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
+	err := run(ctx, erasureTestEnv(envFn), dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -301,8 +301,8 @@ func TestRun_Success(t *testing.T) {
 		if k == "HTTP_PORT" {
 			return testHTTPPort
 		}
-		if k == "CUSTOMER_MANAGEMENT_OUTBOX_RETENTION" {
-			return f
+		if k == "CUSTOMER_MANAGEMENT_OUTBOX_RETENTION" || k == "APP_ENV" || strings.HasPrefix(k, "ERASURE_") {
+			return f // erasureTestEnv fills these
 		}
 		return "0"
 	}
@@ -317,7 +317,7 @@ func TestRun_Success(t *testing.T) {
 	}
 	newRpcConsumerFn := func(*amqp.Connection) (rabbitmq.Consumer, error) { return &mockConsumer{}, nil }
 
-	err := run(ctx, envFn, dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
+	err := run(ctx, erasureTestEnv(envFn), dbDialFn, rabbitDialFn, runMigrationsFn, newPublisherFn, newListenerFn, newRpcConsumerFn, logger)
 	if err != nil {
 		t.Errorf("expected no error, got %v", err)
 	}
@@ -405,5 +405,31 @@ func TestRun_RejectsInvalidHTTPPort(t *testing.T) {
 	}
 	if migrated {
 		t.Fatal("migrations ran before the port was validated")
+	}
+}
+
+// erasureTestEnv adds the erasure settings the service refuses to start without (keys under
+// APP_ENV=test, the expected services, the journal credential: the S3 client makes no request on
+// creation) to a test's environment, which wins where it sets the same variable.
+var erasureEnvDefaults = map[string]string{
+	"APP_ENV":                    "test",
+	"ERASURE_EXPECTED_SERVICES":  "account-payment",
+	"ERASURE_JOURNAL_ENDPOINT":   "127.0.0.1:1",
+	"ERASURE_JOURNAL_BUCKET":     "journal",
+	"ERASURE_JOURNAL_ACCESS_KEY": "append-only",
+	"ERASURE_JOURNAL_SECRET_KEY": "secret",
+	"ERASURE_JOURNAL_INSECURE":   "true",
+}
+
+func erasureTestEnv(base func(k, f string) string) func(k, f string) string {
+	defaults := erasureEnvDefaults
+	return func(k, f string) string {
+		if v := base(k, ""); v != "" {
+			return v
+		}
+		if d, ok := defaults[k]; ok {
+			return d
+		}
+		return base(k, f)
 	}
 }

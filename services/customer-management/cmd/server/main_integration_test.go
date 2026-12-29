@@ -204,6 +204,9 @@ func TestMain_StartsAndStopsOnSigterm(t *testing.T) {
 	t.Setenv("POSTGRES_URL", newDatabase(t))
 	t.Setenv("RABBITMQ_URL", rabbitURL)
 	t.Setenv("HTTP_PORT", testHTTPPort)
+	for k, v := range erasureEnvDefaults {
+		t.Setenv(k, v)
+	}
 
 	oldExit := osExit
 	t.Cleanup(func() { osExit = oldExit })
@@ -263,12 +266,12 @@ func (d *deps) port() string {
 
 func (d *deps) run(ctx context.Context) error {
 	return run(ctx,
-		func(k, f string) string {
+		erasureTestEnv(func(k, f string) string {
 			if v, ok := d.env[k]; ok {
 				return v
 			}
 			return f
-		},
+		}),
 		d.dbDial, d.rabbit, runMigrations, d.publisher, d.listener, d.consumer,
 		slog.New(slog.NewTextHandler(os.Stdout, nil)))
 }

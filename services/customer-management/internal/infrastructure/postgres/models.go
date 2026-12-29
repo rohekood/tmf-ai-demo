@@ -169,3 +169,28 @@ type outboxEventModel struct {
 }
 
 func (outboxEventModel) TableName() string { return "outbox_events" }
+
+// erasureRequestModel is a row of the erasure completion ledger (migration 000017). The services list
+// and the confirmations are jsonb.
+type erasureRequestModel struct {
+	RequestID        string `gorm:"primaryKey"`
+	CustomerRef      string
+	IDEncrypted      string
+	KeyVersion       string
+	State            string
+	RequestedBy      string
+	RequestedAt      time.Time
+	DeletedAt        *time.Time
+	CompletedAt      *time.Time
+	VoidedAt         *time.Time
+	VoidReason       *string
+	VoidedBy         *string
+	VoidApprovedBy   *string
+	ExpectedServices json.RawMessage `gorm:"type:jsonb"`
+	Confirmations    json.RawMessage `gorm:"type:jsonb"`
+	Attempts         int
+	LastAttemptAt    *time.Time
+	LastError        *string
+}
+
+func (erasureRequestModel) TableName() string { return "erasure_requests" }

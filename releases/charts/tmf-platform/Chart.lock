@@ -10,7 +10,7 @@ dependencies:
   version: 0.4.0
 - name: customer-management
   repository: file://../customer-management
-  version: 0.4.0
+  version: 0.5.0
 - name: self-service
   repository: file://../self-service
   version: 0.4.0
@@ -44,5 +44,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.4.0
-digest: sha256:353be40d1157e8b02c34ed94395e780fd87df8e413bb09a3b8b42cb942c6d039
-generated: "2026-12-28T12:05:54.434754699Z"
+digest: sha256:2f3940da8770fa1eeac38063e6f1143fc5ee1dd22635f9f1b345eb0c92c523cd
+generated: "2026-12-29T11:25:00.164043456Z"

@@ -46,6 +46,15 @@ spec:
       to:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+    - ports:
+        {{- range .Values.networkPolicy.egress.journal.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+      {{- with .Values.networkPolicy.egress.journal.to }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     {{- with .Values.networkPolicy.egress.extra }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
