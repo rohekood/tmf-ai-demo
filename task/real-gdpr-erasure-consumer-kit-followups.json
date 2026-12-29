@@ -39,6 +39,14 @@
     {
       "step": "Each service task that consumes the kit sets APP_ENV explicitly in its chart values and docker-compose entry (an allowlisted value such as local only for compose; a real environment name with real ERASURE_REF_KEY elsewhere): the kit now fails closed on an unset or unknown APP_ENV, and docker-compose.yml passes APP_ENV=${APP_ENV:-} (empty). The kit has no consumer yet, so nothing in compose or the charts needed a change in this PR",
       "done": false
+    },
+    {
+      "step": "s3journal.List: test the listing past one page (more than 1000 versions) against a real store, and decide whether a delete marker that an administrator has already superseded (marker version followed by a newer put) should still fail the replay or be reported only; today any marker under the prefix fails it (fail-closed, found in the round 1 re-review of real-gdpr-erasure-consumer-kit)",
+      "done": false
+    },
+    {
+      "step": "Add a pgtest case where the service's outbox status constraint was created NOT VALID or where Up runs on a table with a large row count is not needed; instead run OutboxStatusMigration Up and Validate from the service's real migration runner once the first service adopts it, to confirm the two files are applied as separate transactions (round 1 re-review)",
+      "done": false
     }
   ]
 }
