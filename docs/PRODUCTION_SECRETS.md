@@ -83,6 +83,14 @@ backups, one object per entry.
 | `ERASURE_JOURNAL_INSECURE` | `true` for plain HTTP; never in production |
 | `ERASURE_JOURNAL_RETENTION_DAYS` | optional per-object compliance lock set by the writer; leave unset and use the bucket's default retention (at least the backup retention plus 30 days and never under 90) so the append-only credential needs no retention permission |
 
+Customer-management only, not secrets (set in the chart's values or the environment):
+
+| Variable | Meaning |
+|---|---|
+| `APP_ENV` | `production` (or `staging`) in a real deployment. The dev keys are used only for `dev`, `development`, `test` or `local`. |
+| `ERASURE_EXPECTED_SERVICES` | **Required**, comma-separated: the services whose `evt.privacy.customer.erased` confirmation completes an erasure request (the `service` field of their confirmations, for example `account-payment,quote`). Empty or unset: the service does not start. Every consumer of `evt.customer.deleted` must be listed (PERSONAL_DATA.md section 5). |
+| `ERASURE_RETRY_INTERVAL` | optional Go duration, default `30s`: how often the retry worker finishes requests whose journal append or delete is still pending. |
+
 K8s Secret example (customer-management; the other consumers get only `ERASURE_REF_KEY`):
 
 ```yaml

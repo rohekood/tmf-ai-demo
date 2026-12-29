@@ -110,15 +110,74 @@ func TestHandleSearchCustomer_FireAndForgetDoesNotReply(t *testing.T) {
 	pub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-func TestHandleDeleteCustomer_EventPublishFailure(t *testing.T) {
-	h, repo, _, evt := newFlowHandlers()
-	repo.On("DeleteCustomer", mock.Anything, "c-1").Return(nil)
-	evt.On("Publish", mock.Anything, EvtCustomerDeleted, mock.Anything).Return(errors.New("outbox"))
+func TestHandleDeleteCustomer_RunsTheErasureAndReplies(t *testing.T) {
+	h, _, pub, _ := newFlowHandlers()
+	eraser := new(mockEraser)
+	h.WithEraser(eraser)
+	var actor string
+	eraser.On("Record", mock.Anything, "c-1", mock.Anything).Run(func(a mock.Arguments) { actor = a.String(2) }).Return("req-1", nil)
+	eraser.On("Process", mock.Anything, "req-1").Return(nil)
+	pub.On("Publish", mock.Anything, "", "reply", map[string]string{"status": "deleted"}).Return(nil)
+
+	err := h.HandleDeleteCustomer(context.Background(), amqp.Delivery{Body: []byte(`{"id":"c-1"}`), ReplyTo: "reply", Headers: amqp.Table{"user": "agent-7"}})
+
+	require.NoError(t, err)
+	assert.Equal(t, "agent-7", actor, "the requester is the acting user")
+	pub.AssertExpectations(t)
+
+	// Without a user the requester is the service itself.
+	eraser.On("Record", mock.Anything, "c-2", "system.customer-management").Return("req-2", nil)
+	eraser.On("Process", mock.Anything, "req-2").Return(nil)
+	require.NoError(t, h.HandleDeleteCustomer(context.Background(), amqp.Delivery{Body: []byte(`{"id":"c-2"}`)}))
+}
+
+func TestHandleDeleteCustomer_FailsWhenTheErasureFails(t *testing.T) {
+	h, _, pub, _ := newFlowHandlers()
+	eraser := new(mockEraser)
+	h.WithEraser(eraser)
+
+	eraser.On("Record", mock.Anything, "missing", mock.Anything).Return("", domain.ErrNotFound)
+	assert.ErrorIs(t, h.HandleDeleteCustomer(context.Background(), amqp.Delivery{Body: []byte(`{"id":"missing"}`)}), domain.ErrNotFound)
+
+	eraser.On("Record", mock.Anything, "c-1", mock.Anything).Return("req-1", nil)
+	eraser.On("Process", mock.Anything, "req-1").Return(errors.New("journal unreachable"))
+	err := h.HandleDeleteCustomer(context.Background(), amqp.Delivery{Body: []byte(`{"id":"c-1"}`), ReplyTo: "reply"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to delete customer")
+	pub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestErasureFailsClosedWhenNoEraserIsWired(t *testing.T) {
+	h, repo, _, _ := newFlowHandlers()
+	repo.On("SearchCustomers", mock.Anything, mock.Anything).Return([]domain.Customer{{ID: "c-1"}}, nil)
 
 	err := h.HandleDeleteCustomer(context.Background(), amqp.Delivery{Body: []byte(`{"id":"c-1"}`)})
+	assert.ErrorIs(t, err, errErasureUnavailable, "a delete that skipped the journal must never run")
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to publish delete event")
+	err = h.HandlePartyEvent(context.Background(), amqp.Delivery{RoutingKey: EvtPartyDeleted, Body: []byte(`{"id":"p-1"}`)})
+	assert.ErrorIs(t, err, errErasureUnavailable)
+
+	assert.ErrorIs(t, unavailableEraser{}.Process(context.Background(), "r"), errErasureUnavailable)
+}
+
+func TestPartyDeletedErasesEveryCustomerOfTheParty(t *testing.T) {
+	h, repo, _, _ := newFlowHandlers()
+	eraser := new(mockEraser)
+	h.WithEraser(eraser)
+	repo.On("SearchCustomers", mock.Anything, map[string]any{"party_id": "p-1"}).Return([]domain.Customer{{ID: "c-1"}, {ID: "c-2"}, {ID: "c-gone"}, {ID: "c-stuck"}}, nil)
+	eraser.On("Record", mock.Anything, "c-1", "system.customer-management").Return("r-1", nil)
+	eraser.On("Record", mock.Anything, "c-2", "system.customer-management").Return("r-2", nil)
+	eraser.On("Record", mock.Anything, "c-gone", mock.Anything).Return("", domain.ErrNotFound) // erased meanwhile
+	eraser.On("Record", mock.Anything, "c-stuck", mock.Anything).Return("r-stuck", nil)
+	eraser.On("Process", mock.Anything, "r-1").Return(nil)
+	eraser.On("Process", mock.Anything, "r-2").Return(nil)
+	eraser.On("Process", mock.Anything, "r-stuck").Return(errors.New("journal unreachable"))
+
+	err := h.HandlePartyEvent(context.Background(), amqp.Delivery{RoutingKey: EvtPartyDeleted, Body: []byte(`{"id":"p-1"}`)})
+
+	require.NoError(t, err, "a customer that fails now is finished by the erasure worker: the event is not retried for it")
+	eraser.AssertNumberOfCalls(t, "Process", 3)
+	repo.AssertNotCalled(t, "PatchCustomer", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestHandleLogInteraction_UsesProvidedInteractionDate(t *testing.T) {

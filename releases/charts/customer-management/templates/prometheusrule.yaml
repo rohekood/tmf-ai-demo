@@ -1,0 +1,25 @@
+{{- if .Values.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "customer-management.fullname" . }}-erasure
+  labels:
+    {{- include "customer-management.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ include "customer-management.fullname" . }}.erasure
+      rules:
+        - alert: CustomerErasureOverdue
+          # An erasure request is not complete 72 hours after it was made (decided 2026-12-28): a service did not
+          # confirm, or the journal / delete keeps failing. A data subject must be answered within one month.
+          expr: customer_erasures_overdue{namespace="{{ .Release.Namespace }}"} > 0
+          for: {{ .Values.prometheusRule.for }}
+          labels:
+            severity: {{ .Values.prometheusRule.severity }}
+          annotations:
+            summary: "GDPR erasure request not complete after 72 hours"
+            description: "{{ "{{ $value }}" }} erasure request(s) are overdue. See docs/ERASURE_RUNBOOK.md sections 2 and 3."
+{{- end }}

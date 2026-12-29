@@ -67,7 +67,7 @@ A create command's reply and its `{evt}` event are not the same snapshot, so con
 | :--- | :--- | :--- |
 | `cmd.customer.create` | `CustomerCreateEvent` | Request to onboard a new customer (linked to a Party). |
 | `cmd.customer.update` | `CustomerUpdateEvent` | Request to update customer attributes or preferences. |
-| `cmd.customer.delete` | `CustomerDeleteEvent` | Request to terminate/remove a customer record. |
+| `cmd.customer.delete` | `CustomerDeleteEvent` | Erase the customer (GDPR): existence check, intent in the completion ledger, entry in the erasure journal, hard delete, `evt.customer.deleted`. See section 8. |
 
 *   **Behavior**: The service acknowledges receipt immediately (ACK), but processing is asynchronous.
 *   **Outcome**: If successful, an event is emitted. If failed, a failure notification is published.
@@ -86,7 +86,8 @@ customer-management also consumes party events from the `tmf.events` exchange, t
 | Topic / Subject | Payload Schema | Behavior |
 | :--- | :--- | :--- |
 | `evt.party.updated` | `{id, type, ...}` | Refreshes the name of every customer linked to the party. |
-| `evt.party.deleted` | `{id}` | Closes every customer linked to the party (`status_reason` "Linked party was deleted"). |
+| `evt.party.deleted` | `{id}` | Erases every customer linked to the party through the same path as `cmd.customer.delete` (section 8): intent, journal entry, delete, `evt.customer.deleted`. It no longer only closes them. |
+| `evt.privacy.customer.erased` | `erasure.Confirmation` | From `privacy.events`, queue `q.customer.management.erasure.confirmations`: one service finished the erase of one customer. Feeds the completion ledger (section 8). |
 | `evt.party.deletion_initiated` | `{id}` | Answers with `cmd.party.cancel_deletion` when a customer of the party is active (any status except `Closed` and `Suspended`), else `cmd.party.finalize_deletion`, both published to the party command exchange `tmf.party`. party-management's pre-check applies the same rule; the single source is `testdata/customer-status/statuses.json`, read by a test in each service (customer-management's also fails when a `domain.CustomerStatus*` constant is missing from it). |
 
 ### 3.4 Queries (Async Request-Reply)
@@ -156,3 +157,48 @@ for key, value := range criteria {
 All database modifications MUST be traceable to a user identity.
 - **Identity Propagation**: User identity is extracted from RabbitMQ headers (`user` field) and injected into the Go `context`.
 - **Session Attribution**: The Repository layer MUST use `set_config('app.current_user', userID, true)` within the transaction to propagate the identity to the PostgreSQL session for audit triggers.
+
+## 8. GDPR erasure (publisher side)
+
+Contract: [`docs/architecture/PERSONAL_DATA.md`](../../../docs/architecture/PERSONAL_DATA.md) 4.8 to 4.11; runbook for operators:
+[`docs/ERASURE_RUNBOOK.md`](../../../docs/ERASURE_RUNBOOK.md); event shapes: [`docs/interfaces/customer-erasure.json`](../../../docs/interfaces/customer-erasure.json).
+The code is `internal/privacy` (the use case, on the shared kit `tmf/pkg/erasure`), `internal/infrastructure/postgres/erasure_store.go`
+(the ledger and the audit/outbox statements), `internal/wiring` (assembly) and the commands `cmd/erasure-replay` and `cmd/erasure-void`.
+
+**Request path** (`cmd.customer.delete`, or `evt.party.deleted` for each customer of the party). Authentication (the `Authorization`
+header, `JWTMiddleware`) and authorisation (the BFF decides who may delete whom; this service trusts its validated command, as for every
+other command) come first. Then:
+
+1. **Existence check.** An unknown customer fails with `NOT_FOUND` and writes nothing, in particular no journal entry, unless its delete already committed (a `deleted` or `completed` request exists for its `customer_ref`): then the repeated command, for example a redelivery after a lost reply, answers `deleted` with that request. No other eligibility rule exists today; a rule that
+   refuses an erasure belongs in `privacy.Service.Record`, before the intent.
+2. **Intent**, one local transaction: a row in `erasure_requests` (state `committed`: request id, `customer_ref`, the id encrypted
+   with the ledger key, the requester **kind** (`self`, `staff` or `system`, never an identifier: for a self-service erasure the acting user is the data subject), `expected_services`). A customer has at most one `committed` request (partial unique index), so a repeated command reuses it; a `deleted` request is not reused, so a customer created again under the same id is erased by a new request. Every write of the erase path runs as `system.customer-management` (the audit `user_name` never names the data subject).
+   There is no separate outbox retry row: the durable retry is a worker over the `committed` rows (below), which is the other option PERSONAL_DATA.md 4.11 item 2 allows.
+3. **Journal entry** (`erasure.Writer.AppendRequest`, confirmed, idempotent key `requests/<ref>/<request id>`) **before** the delete. If the bucket cannot be written the
+   request fails and the row stays `committed`, with `attempts` and `last_error` (no values, only causes).
+4. **Delete**, one transaction through `erasure.GuardedDelete` (row lock, re-reads the state, does nothing for `voided` or `deleted`):
+   `DeleteCustomer` (the children cascade), then `audit.redact_subject` (migration 16), then `evt.customer.deleted`, then the removal of the `user` header from every outbox row that names the customer (the new row included), then the scrub of the customer's `evt.customer.created|updated|stateChange` outbox rows (`payload->>'id'`; the row becomes the never-relayed `DEAD`
+   status, migrations 14 and 15), then state `deleted`. All or nothing.
+5. **Confirmations** (`evt.privacy.customer.erased`) are stored per service; when every service in `expected_services` confirmed, the request is `completed`.
+
+**Durable retry.** `privacy.Service.Worker` (started by `run`, every `ERASURE_RETRY_INTERVAL`, default 30 s) calls steps 3 and 4 for every `committed` row, so a caller that gives up, or a crash after the append, never leaves an orphan.
+A failure that will not go away (the customer was deleted by another request after the intent) appends a signed **void entry** and marks the request `voided` (`erasure.GuardedVoid`); a database, bucket or broker failure is never voided, it stays pending and raises the alert.
+The `erasure-void` command voids by hand (named reason, second approver, audited under the operator, refused once the delete committed).
+
+**Audit redaction (migration 16).** Generated from `erasure.AuditRedactMigration` (a test fails if the committed SQL drifts from the kit). Per table it keeps only non-personal keys (state, type, timestamps; no name, contact,
+address, token, free text, score or child id) and replaces the customer id by an `erased-<uuid>` tombstone; the tables dropped since (`tax_exemptions`, with its certificate number, and `applied_billing_rates`) are covered too. The function
+grants `EXECUTE` to `CURRENT_USER`, the role that runs the migrations and that the service connects as (a literal role name would break a database whose login is not that role, such as the local compose database).
+
+**Observability.** Gauges `customer_erasures_pending` and `customer_erasures_overdue` (open requests older than 72 hours) are read from the ledger at scrape time on `/metrics`; the alert is `customer_erasures_overdue > 0`.
+
+**Backup and restore.** The ledger is in the database a restore rolls back; the journal is not. A customer created again with the same id after the request (its `created_at` is later than the request's `requested_at`) is left alone by the replay, which logs an error for the operator. `erasure-replay` (separate read-only credential) re-erases every journaled, unvoided customer that reappeared, restores the ledger row, republishes
+`evt.customer.deleted` and exits when every expected service confirmed (BACKUP_RESTORE.md s.5 step 6).
+
+**Configuration (fail closed).** `APP_ENV` (the dev keys only for `dev`, `development`, `test`, `local`), `ERASURE_REF_KEY`, `ERASURE_LEDGER_KEY` (+ `_VERSION`, `_KEYS_PREVIOUS`), `ERASURE_JOURNAL_*` (append-only credential),
+`ERASURE_EXPECTED_SERVICES` (required: comma-separated service names, as they appear in the confirmations), `ERASURE_RETRY_INTERVAL` (optional). See `docs/PRODUCTION_SECRETS.md`. The service does not start without them.
+
+**Customer ids.** The id is chosen by the caller on `cmd.customer.onboard` (an id-less create derives a UUID from the message's correlation id; the BFF's self-provisioning sends a random UUID). The ledger, journal and confirmations never hold the clear id (HMAC `customer_ref` and an encrypted id), because a caller could embed a direct identifier in it. The rule, which this service cannot enforce beyond the 1 to 255 length check: **an id must be opaque (a UUID or random token), never an e-mail address, name, phone or national id, or anything derived from them.** Callers (BFF, integrations) own it; the identity-provider claim that carries the id is `real-auth0-customer-id-claim` and must carry the opaque id. See `docs/ERASURE_RUNBOOK.md` section 7.
+
+**Not here.** There is no tombstone ledger (`erased_customers`) in this service: it consumes no customer replica event, and an `onboard` of an id that was erased is a new customer. Provider-side deletion (identity provider, payment
+vault, notification provider, credit bureau) is a port operation of `real-gdpr-erasure-external-systems`; this service holds no vaulted token of its own beyond `payment_methods.token`, which the delete removes.
+The refund of leftover account credit (on request or at erasure) is the payout task's.

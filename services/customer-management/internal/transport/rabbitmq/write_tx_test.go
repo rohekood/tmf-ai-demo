@@ -59,12 +59,15 @@ func TestHandlers_WriteInsideATransaction(t *testing.T) {
 		assert.Equal(t, 2, tm.runs)
 	})
 
-	t.Run("party deleted closes each linked customer in its own transaction", func(t *testing.T) {
-		h, repo, tm := newHandlers()
+	t.Run("party deleted erases each linked customer through the eraser, not by a bare write", func(t *testing.T) {
+		h, repo, _ := newHandlers()
+		eraser := new(mockEraser)
+		h.WithEraser(eraser)
 		repo.On("SearchCustomers", mock.Anything, mock.Anything).Return([]domain.Customer{{ID: "c-1"}, {ID: "c-2"}}, nil)
-		seen := writesInTx(repo, "PatchCustomer", mock.Anything, mock.Anything, mock.Anything)
+		eraser.On("Record", mock.Anything, mock.Anything, mock.Anything).Return("r", nil)
+		eraser.On("Process", mock.Anything, "r").Return(nil)
 		require.NoError(t, h.HandlePartyEvent(ctx, amqp.Delivery{RoutingKey: EvtPartyDeleted, Body: []byte(`{"id":"p-1"}`)}))
-		assert.Equal(t, []bool{true, true}, *seen)
-		assert.Equal(t, 2, tm.runs)
+		eraser.AssertNumberOfCalls(t, "Record", 2)
+		repo.AssertNotCalled(t, "PatchCustomer", mock.Anything, mock.Anything, mock.Anything)
 	})
 }

@@ -50,6 +50,32 @@ spec:
               value: {{ .Values.dbPool.connMaxLifetime | quote }}
             - name: DB_CONN_MAX_IDLE_TIME
               value: {{ .Values.dbPool.connMaxIdleTime | quote }}
+            # GDPR erasure (docs/architecture/PERSONAL_DATA.md, docs/PRODUCTION_SECRETS.md). The service
+            # does not start without the keys and the journal credentials, and with APP_ENV unset or not
+            # an allowlisted development value it refuses the public development keys.
+            - name: APP_ENV
+              value: {{ .Values.erasure.appEnv | quote }}
+            - name: ERASURE_EXPECTED_SERVICES
+              value: {{ join "," .Values.erasure.expectedServices | quote }}
+            {{- with .Values.erasure.retryInterval }}
+            - name: ERASURE_RETRY_INTERVAL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- range $key := .Values.erasure.secret.requiredKeys }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.erasure.secret.name }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- range $key := .Values.erasure.secret.optionalKeys }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.erasure.secret.name }}
+                  key: {{ $key }}
+                  optional: true
+            {{- end }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
