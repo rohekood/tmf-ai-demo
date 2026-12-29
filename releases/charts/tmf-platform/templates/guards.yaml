@@ -1,0 +1,11 @@
+{{- /*
+  Render-time guards for settings that span subcharts. Renders no object.
+  Appointment's REST API is authenticated: the service does not start without AUTH_ISSUER_URL and
+  AUTH_AUDIENCE, so enabling it without them is refused here instead of crash-looping in the cluster.
+*/ -}}
+{{- if .Values.appointment.enabled }}
+{{- $env := .Values.appointment.env | default dict }}
+{{- if not (and $env.authIssuerUrl $env.authAudience) }}
+{{- fail "appointment.enabled=true needs appointment.env.authIssuerUrl (the exact token issuer, trailing slash included) and appointment.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
+{{- end }}
+{{- end }}

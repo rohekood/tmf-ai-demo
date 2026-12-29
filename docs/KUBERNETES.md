@@ -99,7 +99,7 @@ spec:
 
 ## 4. Resources, autoscaling, disruption budgets and network policies (Helm charts)
 
-Every chart under `releases/charts/` (`account-payment`, `bff`, `credit-check`, `customer-management`, `self-service`,
+Every chart under `releases/charts/` (`account-payment`, `appointment`, `bff`, `credit-check`, `customer-management`, `self-service`,
 `party-management`, `pocv`, `pricing`, `product-catalog-management`, `qualification`,
 `quote`, `service-catalog`, `shopping-cart`, and the `mock-*` stand-ins) sets these in `values.yaml`; the
 umbrella `tmf-platform` passes them through under each alias key.
@@ -108,7 +108,7 @@ umbrella `tmf-platform` passes them through under each alias key.
 
 | Chart | cpu request | memory request | memory limit |
 |-------|-------------|----------------|--------------|
-| account-payment, bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pricing, pocv, credit-check, service-catalog, quote | 25m | 64Mi | 256Mi |
+| account-payment, bff, customer-management, party-management, product-catalog-management, qualification, shopping-cart, pricing, pocv, credit-check, service-catalog, quote, appointment | 25m | 64Mi | 256Mi |
 | self-service (nginx) | 10m | 32Mi | 128Mi |
 | mock-* | 10m | 32Mi | 128Mi (unchanged) |
 
@@ -287,13 +287,14 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 
 | Chart | Ingress allowed | Egress allowed (besides DNS to kube-system) |
 |-------|-----------------|---------------------------------------------|
-| bff | self-service pods of the release, `ingress-nginx` namespace (port `service.port`) | RabbitMQ 5672/5671, HTTPS 443 (Auth0 JWKS) |
+| bff | self-service pods of the release, `ingress-nginx` namespace (port `service.port`) | RabbitMQ 5672/5671, HTTPS 443 (Auth0 JWKS), appointment 8080 when `env.appointment.url` is set |
 | self-service | `ingress-nginx` namespace (80) | bff pods of the release, 8080 |
 | customer-management, party-management | `ingress-nginx` namespace (`service.port`) | Postgres 5432, RabbitMQ 5672/5671 |
 | pocv, pricing, product-catalog-management, shopping-cart | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |
 | credit-check | none (answers commands over the broker) | Postgres 5432 (the credit-history store, read only), RabbitMQ 5672/5671 |
 | service-catalog | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`) | Postgres 5432, RabbitMQ 5672/5671 (publishes only) |
 | quote | none until callers are listed (`networkPolicy.ingress.from`; REST API on `service.port`, unauthenticated, ClusterIP and no ingress) | Postgres 5432, RabbitMQ 5672/5671 |
+| appointment | the bff pods of the release only (`networkPolicy.ingress.bffPods`; REST APIs on `service.port`, bearer token required, ClusterIP and no ingress) | Postgres 5432, RabbitMQ 5672/5671 (publishes only), HTTPS 443 (issuer JWKS) |
 | account-payment | none until callers are listed (`networkPolicy.ingress.from`; REST APIs on `service.port`, unauthenticated, ClusterIP and no ingress) | Postgres 5432 and RabbitMQ 5672/5671 (consumes `evt.customer.created`; calls no service) |
 | qualification | none | Postgres 5432, RabbitMQ 5672/5671, Redis 6379 |
 | mock-* | none | RabbitMQ 5672/5671 |

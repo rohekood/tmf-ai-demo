@@ -133,6 +133,12 @@ for c in */; do
     # The guard itself must catch the inconsistent combination.
     helm template r tmf-platform --set bff.env.creditPrecheckEnabled=true >"$tmp/umb.bad.yaml" || fail "tmf-platform does not render with the pre-check only"
     [ -n "$(precheck_without_credit_check "$tmp/umb.bad.yaml")" ] || fail "umbrella guard did not flag pre-check on without credit-check"
+    # appointment: off by default; enabling it without the auth settings must fail, with them it renders.
+    grep -q '^  name: .*appointment$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders appointment by default"
+    helm template r tmf-platform --set appointment.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders appointment without env.authIssuerUrl/authAudience"
+    helm template r tmf-platform --set appointment.enabled=true --set appointment.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders appointment without env.authAudience"
+    helm template r tmf-platform --set appointment.enabled=true --set appointment.env.authIssuerUrl=https://t.example/ --set appointment.env.authAudience=aud >"$tmp/umb.appt.yaml" || fail "tmf-platform does not render with appointment on"
+    grep -q '^  name: .*appointment$' "$tmp/umb.appt.yaml" || fail "tmf-platform appointment on: no appointment workload rendered"
     : >"$tmp/flags.yaml"
     for s in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue
@@ -140,6 +146,8 @@ for c in */; do
         case "$noscale" in *" $s "*) ;; *) echo "  autoscaling: {enabled: true}" ;; esac
         # The bff may only autoscale with every replica receiving every event.
         [ "$s" = bff ] && echo "  env: {eventsQueueMode: exclusive}"
+        # Appointment's API is authenticated: the umbrella refuses to render it without an issuer and audience.
+        [ "$s" = appointment ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         case "$mocks" in *" $s "*) ;; *) echo "  podDisruptionBudget: {enabled: true}" ;; esac
       } >>"$tmp/flags.yaml"
     done
@@ -200,6 +208,21 @@ for c in */; do
       [ "$(env_value "$tmp/bff.pay.yaml" PAYMENT_CAPTURE_PROVIDER)" = acme ] || fail "bff env.paymentCaptureProvider not rendered"
       [ "$(env_value "$tmp/bff.pay.yaml" PAYMENT_CAPTURE_PUBLISHABLE_KEY)" = pk_live_x ] || fail "bff env.paymentCapturePublishableKey not rendered"
       [ "$(env_value "$tmp/bff.pay.yaml" PAYMENT_CAPTURE_ALLOW_MOCK)" = true ] || fail "bff env.paymentCaptureAllowMock not rendered"
+    fi
+    if [ "$c" = appointment ]; then
+      # The BFF-only ingress rule, and the auth settings forwarded when set (not set when empty).
+      grep -q 'app.kubernetes.io/name: bff' "$tmp/appointment.all.yaml" || fail "appointment networkPolicy does not admit the bff pods"
+      grep -q 'name: AUTH_ISSUER_URL$' "$tmp/appointment.default.yaml" && fail "appointment default renders AUTH_ISSUER_URL"
+      helm template r appointment --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud >"$tmp/appointment.auth.yaml" || fail "appointment auth settings do not render"
+      [ "$(env_value "$tmp/appointment.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "appointment env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/appointment.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "appointment env.authAudience not rendered as AUTH_AUDIENCE"
+    fi
+    if [ "$c" = bff ]; then
+      grep -q 'name: APPOINTMENT_' "$tmp/bff.default.yaml" && fail "bff default renders APPOINTMENT_*"
+      helm template r bff --set env.appointment.url=http://a:8080 >/dev/null 2>&1 && fail "bff renders APPOINTMENT_URL without a clientId"
+      helm template r bff --set env.appointment.url=http://a:8080 --set env.appointment.clientId=bff >"$tmp/bff.appt.yaml" || fail "bff appointment settings do not render"
+      for v in APPOINTMENT_URL APPOINTMENT_CLIENT_ID APPOINTMENT_CLIENT_SECRET; do grep -q "name: $v\$" "$tmp/bff.appt.yaml" || fail "bff does not render $v"; done
+      grep -A4 'name: APPOINTMENT_CLIENT_SECRET' "$tmp/bff.appt.yaml" | grep -q secretKeyRef || fail "bff APPOINTMENT_CLIENT_SECRET is not from a secret"
     fi
     missing=$(containers_missing_resources "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"
     [ -z "$missing" ] || fail "$c: $missing"
