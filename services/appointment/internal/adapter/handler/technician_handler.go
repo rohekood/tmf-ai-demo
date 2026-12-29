@@ -10,14 +10,24 @@ import (
 
 // The technician resource is an extension, not TMF: TMF697 has no technician (a work order only
 // carries a relatedParty of role technician) and TMF646 has no shift or area model. It is the admin
-// API of the availability data slot search reads. It is unauthenticated, like the rest of the
-// service, until gap-025-appointment-api-auth.
+// API of the availability data slot search reads. Every operation needs the operator scope
+// technician:manage:any: it decides who is offered to a customer, so no customer or service reads or
+// changes it.
 
 func (h *Handler) registerTechnicians(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+TechnicianPath, h.listTechnicians)
-	mux.HandleFunc("POST "+TechnicianPath, h.createTechnician)
-	mux.HandleFunc("GET "+TechnicianPath+"/{id}", h.getTechnician)
-	mux.HandleFunc("PUT "+TechnicianPath+"/{id}", h.putTechnician)
+	h.route(mux, "GET "+TechnicianPath, h.technicianAdmin(h.listTechnicians))
+	h.route(mux, "POST "+TechnicianPath, h.technicianAdmin(h.createTechnician))
+	h.route(mux, "GET "+TechnicianPath+"/{id}", h.technicianAdmin(h.getTechnician))
+	h.route(mux, "PUT "+TechnicianPath+"/{id}", h.technicianAdmin(h.putTechnician))
+}
+
+// technicianAdmin lets fn run only for a token that holds the technician admin scope.
+func (h *Handler) technicianAdmin(fn http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := access(w, r, ScopeTechnicianManageAny, ""); ok {
+			fn(w, r)
+		}
+	}
 }
 
 // shiftDTO is one weekly window: dayOfWeek monday to sunday, times HH:MM in UTC.

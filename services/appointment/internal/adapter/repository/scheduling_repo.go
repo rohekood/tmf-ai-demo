@@ -213,7 +213,7 @@ func (r *Repo) GetAppointment(ctx context.Context, id string) (*domain.Appointme
 // ListAppointments returns one page, newest slot first, and the number of matches.
 func (r *Repo) ListAppointments(ctx context.Context, f ports.AppointmentFilter) ([]*domain.Appointment, int, error) {
 	query := GetTx(ctx, r.db).Model(&AppointmentModel{})
-	for column, value := range map[string]string{"order_id": f.OrderID, "status": f.Status} {
+	for column, value := range map[string]string{"order_id": f.OrderID, "status": f.Status, "customer_id": f.CustomerID} {
 		if value != "" {
 			query = query.Where("appointments."+column+" = ?", value)
 		}

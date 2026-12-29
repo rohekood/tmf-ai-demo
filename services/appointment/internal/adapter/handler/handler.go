@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/appointment/internal/core/domain"
 	"tmf/services/appointment/internal/core/ports"
@@ -39,32 +40,115 @@ const (
 	maxLimit     = 500
 )
 
-// Handler serves the three resources.
+// The scopes the API checks (docs/architecture/API_AUTH.md). A plain scope is a customer's: it needs
+// the customer claim and reaches the customer's own appointments only. A ...:any scope is the
+// operator's, the field role's or a calling service's and reaches every record. An operation with
+// only an :any scope has no customer variant.
+const (
+	// ScopeRead and ScopeReadAny read appointments and search the free time slots.
+	ScopeRead    = "appointment:read"
+	ScopeReadAny = "appointment:read:any"
+	// ScopeUpdate and ScopeUpdateAny cancel and reschedule an appointment.
+	ScopeUpdate    = "appointment:update"
+	ScopeUpdateAny = "appointment:update:any"
+	// ScopeCreateAny books an appointment. A customer books through the BFF, which checks that the
+	// order is the customer's: this service cannot, so a customer token never books directly.
+	ScopeCreateAny = "appointment:create:any"
+	// ScopeWorkOrderReadAny reads work orders: the field job of a technician, never a customer's.
+	ScopeWorkOrderReadAny = "workorder:read:any"
+	// ScopeWorkOrderUpdateAny moves or reassigns a work order: held by the operator and field roles.
+	ScopeWorkOrderUpdateAny = "workorder:update:any"
+	// ScopeTechnicianManageAny reads and changes the technicians, their shifts and areas (operator).
+	ScopeTechnicianManageAny = "technician:manage:any"
+)
+
+// CustomerFilter is the TMF query parameter that lists one customer's appointments.
+const CustomerFilter = "relatedParty.id"
+
+// Handler serves the resources. Every request needs a valid bearer token (a 401 otherwise, also for
+// an unknown path) and the scope of its operation (a 403 otherwise); a customer token reaches its
+// own appointments only, and another customer's appointment answers the same 404 as an unknown id,
+// so the API does not reveal which ids exist.
 type Handler struct {
-	svc ports.Scheduling
-	now func() time.Time
+	svc  ports.Scheduling
+	auth apiauth.Authenticator
+	now  func() time.Time
 }
 
-// New returns a Handler over svc.
-func New(svc ports.Scheduling) *Handler { return &Handler{svc: svc, now: time.Now} }
+// New returns a Handler over svc that accepts the tokens auth accepts.
+func New(svc ports.Scheduling, auth apiauth.Authenticator) *Handler {
+	return &Handler{svc: svc, auth: auth, now: time.Now}
+}
 
-// Register mounts the routes and a JSON 404 for every other path on mux.
+// Register mounts the routes and a JSON 404 for every other path on mux, each behind the token
+// check, so no route is reachable without a token. The caller's identity (the token's subject,
+// never a header the caller sent) is the audit user of what the request changes.
 func (h *Handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("POST "+SearchPath, h.search)
-	mux.HandleFunc("POST "+AppointmentPath, h.book)
-	mux.HandleFunc("GET "+AppointmentPath, h.listAppointments)
-	mux.HandleFunc("GET "+AppointmentPath+"/{id}", h.getAppointment)
-	mux.HandleFunc("PATCH "+AppointmentPath+"/{id}", h.patchAppointment)
-	mux.HandleFunc("GET "+WorkOrderPath, h.listWorkOrders)
-	mux.HandleFunc("GET "+WorkOrderPath+"/{id}", h.getWorkOrder)
-	mux.HandleFunc("PATCH "+WorkOrderPath+"/{id}", h.patchWorkOrder)
+	h.route(mux, "POST "+SearchPath, h.search)
+	h.route(mux, "POST "+AppointmentPath, h.book)
+	h.route(mux, "GET "+AppointmentPath, h.listAppointments)
+	h.route(mux, "GET "+AppointmentPath+"/{id}", h.getAppointment)
+	h.route(mux, "PATCH "+AppointmentPath+"/{id}", h.patchAppointment)
+	h.route(mux, "GET "+WorkOrderPath, h.listWorkOrders)
+	h.route(mux, "GET "+WorkOrderPath+"/{id}", h.getWorkOrder)
+	h.route(mux, "PATCH "+WorkOrderPath+"/{id}", h.patchWorkOrder)
 	h.registerTechnicians(mux)
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+	h.route(mux, "/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
 }
 
+// route mounts fn on pattern behind the token check and the audit identity.
+func (h *Handler) route(mux *http.ServeMux, pattern string, fn http.HandlerFunc) {
+	mux.Handle(pattern, apiauth.Middleware(h.auth)(identity(fn)))
+}
+
+// identity puts the authenticated caller on the context as the audit user.
+func identity(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		if p, _ := apiauth.PrincipalFrom(ctx); p.Subject != "" {
+			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, p.Subject)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// reach is what the caller's token lets it touch. all is true for an operator, the field role or
+// a service; otherwise the caller is a customer and owner is the customer id its appointments are
+// limited to.
+type reach struct {
+	all   bool
+	owner string
+}
+
+// owns reports whether the caller may touch an appointment of customerID (a customer caller always
+// has an owner, so an appointment without a customer is nobody's).
+func (r reach) owns(customerID string) bool { return r.all || customerID == r.owner }
+
+// access decides what the caller may do. anyScope is the scope that reaches every record, ownScope
+// the customer's (empty when the operation has none). ok is false when the caller lacks the scope
+// (a 403 was written), also for a customer token that carries no customer, which owns nothing.
+func access(w http.ResponseWriter, r *http.Request, anyScope, ownScope string) (reach, bool) {
+	p, _ := apiauth.PrincipalFrom(r.Context())
+	if p.HasScope(anyScope) {
+		return reach{all: true}, true
+	}
+	if ownScope != "" && p.HasScope(ownScope) && p.CustomerID != "" {
+		return reach{owner: p.CustomerID}, true
+	}
+	need, msg := anyScope, "the token does not allow this: it needs the "+anyScope+" scope"
+	if ownScope != "" {
+		need, msg = ownScope, "the token does not allow this: it needs the "+ownScope+" scope and a customer, or "+anyScope
+	}
+	forbidden(w, need, msg)
+	return reach{}, false
+}
+
 func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
+	if _, ok := access(w, r, ScopeReadAny, ScopeRead); !ok {
+		return
+	}
 	var in searchDTO
 	if !decodeBody(w, r, &in) {
 		return
@@ -83,6 +167,9 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) book(w http.ResponseWriter, r *http.Request) {
+	if _, ok := access(w, r, ScopeCreateAny, ""); !ok {
+		return
+	}
 	var in appointmentDTO
 	if !decodeBody(w, r, &in) {
 		return
@@ -105,17 +192,26 @@ func (h *Handler) book(w http.ResponseWriter, r *http.Request) {
 // {"validFor":{...}} (optionally with a relatedParty of role technician). Anything else, or both
 // together, is a 400.
 func (h *Handler) patchAppointment(w http.ResponseWriter, r *http.Request) {
+	rc, ok := access(w, r, ScopeUpdateAny, ScopeUpdate)
+	if !ok {
+		return
+	}
 	if !isPatchMediaType(r.Header.Get("Content-Type")) {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupportedMediaType",
 			"Content-Type must be application/merge-patch+json or application/json")
 		return
 	}
 	id, ok := pathID(w, r)
-	if !ok {
+	if !ok || !h.ownedAppointment(w, r, rc, id) {
 		return
 	}
 	var in appointmentPatchDTO
 	if !decodeBody(w, r, &in) {
+		return
+	}
+	if !rc.all && namesTechnician(in.RelatedParty) {
+		// Choosing the technician is the operator's; a customer takes the first free one.
+		forbidden(w, ScopeUpdateAny, "the token does not allow choosing a technician: it needs the "+ScopeUpdateAny+" scope")
 		return
 	}
 	var (
@@ -149,28 +245,75 @@ func (h *Handler) patchAppointment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fromAppointment(a))
 }
 
+// ownedAppointment reports whether the caller may change the appointment id. An operator's
+// reach is every appointment, so it is not read first; a customer's is read, and one that is not the
+// customer's, or does not exist, is a 404 (written here).
+func (h *Handler) ownedAppointment(w http.ResponseWriter, r *http.Request, rc reach, id string) bool {
+	if rc.all {
+		return true
+	}
+	_, ok := h.readAppointment(w, r, rc, id)
+	return ok
+}
+
+// readAppointment returns the appointment id when the caller may touch it; otherwise it has
+// written the answer (404 for an unknown one and for another customer's).
+func (h *Handler) readAppointment(w http.ResponseWriter, r *http.Request, rc reach, id string) (*domain.Appointment, bool) {
+	a, err := h.svc.GetAppointment(r.Context(), id)
+	if err == nil && !rc.owns(a.CustomerID) {
+		err = domain.ErrNotFound
+	}
+	if err != nil {
+		writeFailure(w, err)
+		return nil, false
+	}
+	return a, true
+}
+
 func (h *Handler) getAppointment(w http.ResponseWriter, r *http.Request) {
+	rc, ok := access(w, r, ScopeReadAny, ScopeRead)
+	if !ok {
+		return
+	}
 	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	a, err := h.svc.GetAppointment(r.Context(), id)
-	if err != nil {
-		writeFailure(w, err)
+	a, ok := h.readAppointment(w, r, rc, id)
+	if !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, fromAppointment(a))
 }
 
 func (h *Handler) listAppointments(w http.ResponseWriter, r *http.Request) {
+	rc, ok := access(w, r, ScopeReadAny, ScopeRead)
+	if !ok {
+		return
+	}
 	q := r.URL.Query()
+	// A present but empty relatedParty.id is refused rather than read as "every customer".
+	customer := q.Get(CustomerFilter)
+	if q.Has(CustomerFilter) && customer == "" {
+		writeError(w, http.StatusBadRequest, "badRequest", CustomerFilter+" must not be empty")
+		return
+	}
+	if !rc.all {
+		// A customer lists its own appointments, the filter may be left out; naming another
+		// customer is refused (whether or not that customer has any), not an empty page.
+		if customer != "" && customer != rc.owner {
+			forbidden(w, ScopeReadAny, "the token does not allow listing another customer's appointments")
+			return
+		}
+		customer = rc.owner
+	}
 	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
 	if !ok {
 		writeBadPaging(w)
 		return
 	}
 	items, total, err := h.svc.ListAppointments(r.Context(), ports.AppointmentFilter{
-		OrderID: q.Get("relatedEntity.id"), Status: q.Get("status"), Offset: offset, Limit: limit,
+		OrderID: q.Get("relatedEntity.id"), Status: q.Get("status"), CustomerID: customer, Offset: offset, Limit: limit,
 	})
 	if err != nil {
 		writeFailure(w, err)
@@ -184,6 +327,9 @@ func (h *Handler) listAppointments(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getWorkOrder(w http.ResponseWriter, r *http.Request) {
+	if _, ok := access(w, r, ScopeWorkOrderReadAny, ""); !ok {
+		return
+	}
 	id, ok := pathID(w, r)
 	if !ok {
 		return
@@ -197,6 +343,9 @@ func (h *Handler) getWorkOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listWorkOrders(w http.ResponseWriter, r *http.Request) {
+	if _, ok := access(w, r, ScopeWorkOrderReadAny, ""); !ok {
+		return
+	}
 	q := r.URL.Query()
 	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
 	if !ok {
@@ -230,6 +379,11 @@ func (h *Handler) listWorkOrders(w http.ResponseWriter, r *http.Request) {
 // technician together, a relatedParty without a technician, more than one technician entry and
 // any entry whose role is not technician are a 400.
 func (h *Handler) patchWorkOrder(w http.ResponseWriter, r *http.Request) {
+	// Only the operator and the field role move a work order: no customer variant, and the check
+	// comes before anything about the request is looked at.
+	if _, ok := access(w, r, ScopeWorkOrderUpdateAny, ""); !ok {
+		return
+	}
 	if !isPatchMediaType(r.Header.Get("Content-Type")) {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupportedMediaType",
 			"Content-Type must be application/merge-patch+json or application/json")
@@ -283,6 +437,22 @@ func (h *Handler) patchWorkOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, fromWorkOrder(wo))
+}
+
+// namesTechnician reports whether the entries include one with the technician role.
+func namesTechnician(parties []refDTO) bool {
+	for _, p := range parties {
+		if p.Role == roleTechnician {
+			return true
+		}
+	}
+	return false
+}
+
+// forbidden answers 403 with the scope that would have allowed the call.
+func forbidden(w http.ResponseWriter, scope, message string) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+scope+`"`)
+	writeError(w, http.StatusForbidden, "forbidden", message)
 }
 
 // isCanonicalUUID reports whether s is a UUID in its canonical form: 36 characters, lower-case
@@ -404,21 +574,18 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
-// Middleware carries the request's identity into its context and logs it. X-Correlation-ID is
-// echoed (or generated when absent) and X-User-ID is the acting user the audit trigger records;
-// the probe paths are not logged.
+// Middleware carries the request's correlation id into its context and logs the request.
+// X-Correlation-ID is echoed (or generated when absent); the probe paths are not logged. The
+// acting user the audit trigger records is not taken from here: it is the subject of the verified
+// token (see Handler.Register), never a header the caller sent.
 func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		correlationID := r.Header.Get(rabbitmq.HeaderCorrelationID)
 		if correlationID == "" {
 			correlationID = uuid.NewString()
 		}
-		user := r.Header.Get(rabbitmq.HeaderUserID)
 		w.Header().Set(rabbitmq.HeaderCorrelationID, correlationID)
 		ctx := context.WithValue(r.Context(), rabbitmq.ContextKeyCorrelationID, correlationID)
-		if user != "" {
-			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, user)
-		}
 
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
@@ -429,7 +596,7 @@ func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
 			return
 		}
 		logger.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
-			"duration_ms", time.Since(start).Milliseconds(), "correlation_id", correlationID, "user", user)
+			"duration_ms", time.Since(start).Milliseconds(), "correlation_id", correlationID)
 	})
 }
 

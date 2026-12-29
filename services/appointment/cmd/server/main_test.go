@@ -24,11 +24,29 @@ import (
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/appointment/internal/adapter/httpserver"
 )
+
+// testIssuer is the token issuer the service under test trusts, started by TestMain.
+var testIssuer *apiauthtest.Issuer
+
+// allScopes is every scope the API checks: the operator's token.
+var allScopes = []string{
+	"appointment:read:any", "appointment:create:any", "appointment:update:any",
+	"workorder:read:any", "workorder:update:any", "technician:manage:any",
+}
+
+// token mints a token of the test issuer.
+func token(sub, customer string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Customer: customer, Scopes: scopes})
+}
+
+// operatorToken is the token the helpers send unless a test says otherwise.
+func operatorToken() string { return token("test-operator", "", allScopes...) }
 
 // adminURL is the test Postgres (database admin_db), set by TestMain.
 var adminURL string
@@ -113,6 +131,9 @@ func runTests(m *testing.M) int {
 	// HTTP_PORT=0 is never valid configuration, so tests ask for a kernel-assigned port with the
 	// sentinel value, which the listen seam turns into port 0.
 	defaultPort = porttest.Sentinel
+	var stopIssuer func()
+	testIssuer, stopIssuer = apiauthtest.Start()
+	defer stopIssuer()
 	realListen := listen
 	listen = func(addr string, h http.Handler) (*httpserver.Server, error) {
 		return realListen(porttest.Rewrite(addr), h)
@@ -139,8 +160,21 @@ func newDatabase(t *testing.T) string {
 	return strings.Replace(adminURL, "/admin_db?", "/"+name+"?", 1)
 }
 
+// envOf is the environment of a run: vars, with the test issuer and audience unless vars sets
+// them (an empty value included, to start a run without auth configuration).
 func envOf(vars map[string]string) func(string) string {
-	return func(k string) string { return vars[k] }
+	return func(k string) string {
+		if v, ok := vars[k]; ok {
+			return v
+		}
+		switch k {
+		case "AUTH_ISSUER_URL":
+			return testIssuer.URL
+		case "AUTH_AUDIENCE":
+			return apiauthtest.Audience
+		}
+		return ""
+	}
 }
 
 // startRun runs the service in the background on a fresh database and returns the address it
@@ -202,8 +236,14 @@ func callAs(t *testing.T, method, url, body string, headers map[string]string) (
 	t.Helper()
 	req, err := http.NewRequest(method, url, strings.NewReader(body))
 	require.NoError(t, err)
+	// The operator's token unless the test sends its own Authorization (empty: none).
+	if _, own := headers["Authorization"]; !own {
+		req.Header.Set("Authorization", "Bearer "+operatorToken())
+	}
 	for k, v := range headers {
-		req.Header.Set(k, v)
+		if v != "" {
+			req.Header.Set(k, v)
+		}
 	}
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
@@ -266,7 +306,7 @@ func TestRun_ServesTheAPIAndTheProbesOverTheMigratedDatabase(t *testing.T) {
 }
 
 // Booking and completing over REST reach the broker: the relay publishes the outbox rows to
-// ex.domain.workforce with the caller's user and correlation id.
+// ex.domain.workforce with the caller's user (the token's subject) and correlation id.
 func TestRun_PublishesTheEventsOfRESTWrites(t *testing.T) {
 	addr, stop, done, fake := startRun(t)
 	defer func() {
@@ -311,7 +351,7 @@ func TestRun_PublishesTheEventsOfRESTWrites(t *testing.T) {
 	for i, key := range []string{"evt.appointment.booked", "evt.workorder.created", "evt.workorder.completed"} {
 		assert.Equal(t, "ex.domain.workforce", got[i].Exchange)
 		assert.Equal(t, key, got[i].Key)
-		assert.Equal(t, "alice", got[i].User)
+		assert.Equal(t, "test-operator", got[i].User, "the audit user is the token's subject, not the X-User-ID header")
 		assert.Equal(t, "corr-42", got[i].Correlation)
 	}
 	assert.Contains(t, got[2].Body, workOrderID)
@@ -471,6 +511,8 @@ func TestMain_StopsOnSIGINT(t *testing.T) {
 	useFakePublisher(t)
 	t.Setenv("DB_URL", newDatabase(t))
 	t.Setenv("RABBITMQ_URL", brokerURL)
+	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
+	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 	// Interrupt once the server is listening: main has installed its signal handler by then, so
 	// the signal cancels its context instead of killing the test process.
 	orig := listen
