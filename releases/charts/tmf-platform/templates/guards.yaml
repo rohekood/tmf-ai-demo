@@ -1,6 +1,6 @@
 {{- /*
   Render-time guards for settings that span subcharts. Renders no object.
-  Appointment's, Assurance's, Billing Invoicing's and Customer Engagement's REST APIs are authenticated: the services do not start without
+  Appointment's, Assurance's, Billing Invoicing's, Customer Engagement's and Order Management's REST APIs are authenticated: the services do not start without
   AUTH_ISSUER_URL and AUTH_AUDIENCE, so enabling any of them without them is refused here instead of
   crash-looping in the cluster.
   Billing Invoicing also reads the charges from Rating (RATING_URL, no rating chart yet, so no default).
@@ -34,6 +34,17 @@
 {{- end }}
 {{- if not $env.ratingUrl }}
 {{- fail "billing-invoicing.enabled=true needs billing-invoicing.env.ratingUrl (the base URL of the rating release's Service, e.g. http://<release>-rating:8080): the bill run reads the charges from Rating and the service does not start without RATING_URL" }}
+{{- end }}
+{{- end }}
+
+{{- if index .Values "order-management" "enabled" }}
+{{- $env := (index .Values "order-management").env | default dict }}
+{{- if not (and $env.authIssuerUrl $env.authAudience) }}
+{{- fail "order-management.enabled=true needs order-management.env.authIssuerUrl (the exact token issuer, trailing slash included) and order-management.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
+{{- end }}
+{{- $pi := $env.productInventory | default dict }}
+{{- if and $pi.url (not (and $pi.tokenUrl $pi.clientId)) }}
+{{- fail "order-management.env.productInventory.url is set but not tokenUrl and clientId: Product Inventory only answers a bearer token, so the service does not start without AUTH_TOKEN_URL and PRODUCT_INVENTORY_CLIENT_ID" }}
 {{- end }}
 {{- end }}
 

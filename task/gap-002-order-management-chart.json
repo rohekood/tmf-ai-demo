@@ -1,7 +1,7 @@
 {
   "title": "Deploy Order Management: Helm chart, umbrella wiring and gitops items",
   "description": "services/order-management exists (gap-002-order-management-step) and runs in docker-compose.yml, but there is no releases/charts/order-management and the tmf-platform umbrella does not know it, so no cluster runs it and a deployed checkout saga cannot reach COMPLETED. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_order_management_db database and role, ORDER_MANAGEMENT_DB_URL in tmf-secrets, RabbitMQ topology q.order.management with q.order.management.dlx and q.order.management.dlq, binding ex.domain.order cmd.order.management.create, as in scripts/rabbitmq/definitions.json). The BFF/UI access to orders (GET /api/orders, order screen) and authentication of the read API are separate follow-ups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -10,19 +10,19 @@
   "checklist": [
     {
       "step": "releases/charts/order-management (Deployment, Service, probes, dbPool values, secret refs) modelled on releases/charts/pricing; helm lint passes",
-      "done": false
+      "done": true
     },
     {
-      "step": "tmf-platform umbrella: order-management dependency, default enabled false until the gitops items exist",
-      "done": false
+      "step": "tmf-platform umbrella (0.27.0): order-management dependency, default enabled false until the gitops items exist; guards.yaml refuses it without env.authIssuerUrl and authAudience; Chart.lock regenerated",
+      "done": true
     },
     {
-      "step": "Open a PR on the tmf-gitops board for: tmf_order_management_db database and role, ORDER_MANAGEMENT_DB_URL in tmf-secrets, the RabbitMQ topology above (q.order.management with q.order.management.dlx and q.order.management.dlq, bindings ex.domain.order cmd.order.management.create AND cmd.order.management.cancel, as in scripts/rabbitmq/definitions.json; without the cancel binding a cancel in the cluster is discarded by pocv's '#' queue), order-management.enabled=true, network policy egress if enabled AND the binding ex.domain.order evt.order.saga.status.changed on q.order.management (gap-025-product-inventory-order-completed-event): without it the order never completes and Product Inventory gets no products",
-      "done": false
+      "step": "The tmf-gitops items (database and role, ORDER_MANAGEMENT_DB_URL, RabbitMQ topology q.order.management with .dlx and .dlq and the bindings cmd.order.management.create, .cancel and evt.order.saga.status.changed, order-management.enabled=true, network policy egress) are listed in the new task raise-gitops-order-management-chart-items (gitops is on hold, so no tmf-gitops PR is opened here)",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
-      "done": false
+      "step": "harness:run-checks passes (helm lint, scripts/check-helm-charts.sh); the tmf-gitops PR link lives on raise-gitops-order-management-chart-items; close when this PR is merged",
+      "done": true
     }
   ],
   "questions": [],
@@ -44,6 +44,31 @@
       "recorded_by": "task-worker",
       "decision": "Amended the tmf-gitops checklist item to include the evt.order.saga.status.changed binding on q.order.management (gap-025-product-inventory-order-completed-event).",
       "rationale": "Order Management completes orders from the saga's COMPLETED status; the binding is in scripts/rabbitmq/definitions.json and must be in the cluster topology as well. Additive text edit on another open task."
+    },
+    {
+      "timestamp": "2026-12-29T23:54:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Reworded the tmf-gitops checklist step to point at the new task raise-gitops-order-management-chart-items instead of opening a tmf-gitops PR.",
+      "rationale": "tmf-gitops work is on hold by owner decision and this board must not edit that repository; the same split was used for billing-invoicing, geo-address and customer-engagement. The new task lists the wider set found in scripts/rabbitmq/definitions.json (hold and review bindings, the fulfilment, workforce-completed and erasure queues) and ERASURE_REF_KEY."
+    },
+    {
+      "timestamp": "2026-12-29T23:54:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart env covers every variable main.go and its packages read: DB_URL, RABBITMQ_URL and ERASURE_REF_KEY as secretKeyRefs, AUTH_ISSUER_URL, AUTH_AUDIENCE, CUSTOMER_ID_CLAIM_KEY, APP_ENV, ORDER_MANAGEMENT_OUTBOX_RETENTION (default 168h, always rendered), PRODUCT_INVENTORY_URL, AUTH_TOKEN_URL, PRODUCT_INVENTORY_CLIENT_ID, PRODUCT_INVENTORY_CLIENT_SECRET (secretKeyRef, optional), HTTP_PORT and DB_*.",
+      "rationale": "The service uses LoadConsumerKeys, so only ERASURE_REF_KEY is needed (no ledger keys): it is a secret, so a secretKeyRef as in shopping-cart, always rendered, and APP_ENV stays unset by default so a production deployment fails closed without the real key. The outbox pruner interval is not configurable in code, so no variable for it. The Product Inventory variables default to empty (no chart yet; the API then answers 501 to a termination) and the umbrella guard requires tokenUrl and clientId whenever url is set. Rejected: a default PRODUCT_INVENTORY_URL pointing at a Service that does not exist."
+    },
+    {
+      "timestamp": "2026-12-29T23:54:18Z",
+      "recorded_by": "task-worker",
+      "decision": "NetworkPolicy: opt-in bffPods ingress peer (as customer-engagement), egress to DNS, Postgres, RabbitMQ, Product Inventory 8080 and 443.",
+      "rationale": "The BFF is the only in-cluster HTTP caller (grep of services, pkg, compose and charts: only services/self-service/bff reads ORDER_MANAGEMENT_URL; pocv drives the saga over RabbitMQ). 443 covers both the JWKS and the token endpoint of the Product Inventory credential."
+    },
+    {
+      "timestamp": "2026-12-29T23:54:18Z",
+      "recorded_by": "task-worker",
+      "decision": "The BFF chart wiring (ORDER_MANAGEMENT_URL, client credentials, bff egress to order-management) is left to gap-008-bff-order-read-chart-wiring.",
+      "rationale": "It spans the bff deployment, secrets and its network policy, which is a separate review surface and already owns the task; not trivially satisfied here. bffPods defaults to false until that task sets it."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

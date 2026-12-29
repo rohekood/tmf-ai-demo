@@ -15,6 +15,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - self-service
 - mock-billing (disabled by default)
 - mock-gis (disabled by default)
+- order-management (disabled by default; needs order-management.env.authIssuerUrl and authAudience)
 - party-management
 - pocv
 - pricing (disabled by default)
@@ -50,6 +51,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `self-service`
 - `mock-billing`
 - `mock-gis`
+- `order-management`
 - `party-management`
 - `pocv`
 - `pricing`
