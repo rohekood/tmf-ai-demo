@@ -24,6 +24,23 @@ env:
     secretName: ""
     domainKey: AUTH0_DOMAIN
     audienceKey: AUTH0_AUDIENCE
+  # Appointment Management (installation slots on the order confirmation page; /api/me/orders/{id}/appointment[/slots]).
+  # Off while url is empty: no APPOINTMENT_* variable is set and the routes are not registered.
+  # With url set, the BFF calls Appointment as itself (OAuth2 client credentials at the issuer's
+  # token endpoint, derived from the Auth0 domain; scopes appointment:read:any and
+  # appointment:create:any) and refuses to start without the client id. Appointment answers a bearer
+  # token only, so the client secret MUST be set too (the secret key below must exist).
+  # The routes also need ORDER_MANAGEMENT_URL (the ownership check), which this chart does not wire
+  # yet: set it, with ORDER_MANAGEMENT_CLIENT_ID/_SECRET, through env.extra.
+  #   url: APPOINTMENT_URL, e.g. http://<release>-appointment:8080 (the appointment chart's Service).
+  #   clientId: APPOINTMENT_CLIENT_ID, the Auth0 machine-to-machine application's id (not secret).
+  #   secretName, clientSecretKey: the Secret key holding APPOINTMENT_CLIENT_SECRET (secretName
+  #     empty = env.secretName, tmf-secrets).
+  appointment:
+    url: ""
+    clientId: ""
+    secretName: ""
+    clientSecretKey: APPOINTMENT_CLIENT_SECRET
   extra: []
   # How the bff receives the events it pushes to /ws/events (EVENTS_QUEUE_MODE).
   #   shared (default): consume the one durable queue q.bff.events that the broker topology
@@ -201,6 +218,12 @@ networkPolicy:
     auth0:
       to: []
       ports: [443]
+    # Appointment Management (env.appointment.url), rendered only when that is set. Empty `to`
+    # selects the appointment pods of the same release (chart name appointment); use ipBlock or
+    # selectors if it runs elsewhere. Ports must match the URL.
+    appointment:
+      to: []
+      ports: [8080]
     # Extra raw egress rules (list of NetworkPolicyEgressRule).
     extra: []
 

@@ -4,7 +4,7 @@ How a backend service authenticates and authorizes its REST API. First adopter: 
 (`services/order-management/docs/ARCHITECTURE.md` s.2.2); second: Product Inventory
 (`services/product-inventory/docs/ARCHITECTURE.md` s.2); third: Credit Check's admin API of the credit
 exemptions (`services/credit-check/docs/ARCHITECTURE.md` s.2c); fourth: Appointment, the whole API including the technician admin API
-(`services/appointment/docs/ARCHITECTURE.md` s.2). The other services' API-auth tasks
+(`services/appointment/docs/ARCHITECTURE.md` s.2); fifth: Customer Engagement's read APIs (`services/customer-engagement/docs/ARCHITECTURE.md` s.5.1). The other services' API-auth tasks
 (`gap-025-*-api-auth`, `gap-010-backend-scope-enforcement`) adopt the same package
 and the same claim and scope conventions instead of writing their own.
 
@@ -21,7 +21,7 @@ and the same claim and scope conventions instead of writing their own.
   (`apiauth.PrincipalFrom`). Mount it in front of the router so unknown paths are covered too, and leave the probes outside it.
 * The service decides what a scope allows. A handler that finds no principal sees an empty one, which has no scope: it fails closed.
 * **Calling service:** `apiauth.ClientCredentials` is the OAuth2 client-credentials token source (cached, refreshed 30 s before
-  expiry). The BFF uses it for Order Management (`order:read:any` to read, and a separate token of `order:cancel:any` to cancel the caller's own order after its own ownership check) and Product Inventory (`product:read:any`); Recommendation
+  expiry). The BFF uses it for Order Management (`order:read:any` to read, and a separate token of `order:cancel:any` to cancel the caller's own order after its own ownership check) Product Inventory (`product:read:any`) and Appointment (`appointment:read:any` and `appointment:create:any`, one token, after its own order-owner check); Recommendation
   uses it for Product Inventory, and Order Management for Product Inventory too (`product:read:any`, the ownership check of a product termination). The local issuer accepts the same form request (`grant_type=client_credentials`,
   `client_id`, `scope`, `audience`) and signs a token whose `sub` is the client id.
 * **Tests:** `pkg/apiauth/apiauthtest` is an in-process issuer (discovery, JWKS, token endpoint) that mints tokens with any subject,
@@ -50,6 +50,12 @@ and the same claim and scope conventions instead of writing their own.
   read and cancel any order, so any BFF compromise reads and cancels every order. Use a dedicated M2M application whose only scopes are `order:read:any` and `order:cancel:any`,
   rotate its secret regularly and after any suspected leak, and restrict traffic to order-management with a network policy so only
   the BFF can reach it.
+* **Blast radius of the BFF's `appointment:read:any` and `appointment:create:any` credential.** Appointment cannot check that an order named in a
+  booking is the customer's, so the BFF does (the order must be the caller's, read from Order Management, before it searches, reads or books) and then calls as
+  itself. A BFF compromise therefore reads every appointment and books for any customer and order. Use a dedicated M2M application whose only
+  scopes are those two (never `appointment:update:any`, `workorder:*` or `technician:manage:any`), rotate its secret like the others, and restrict
+  traffic to appointment with a network policy so only the BFF reaches it. The BFF refuses to start with `APPOINTMENT_URL` set and no `APPOINTMENT_CLIENT_ID`
+  (`APPOINTMENT_CLIENT_SECRET` may be empty only for the dev issuer); a token failure answers the browser a generic `502`.
 * **Blast radius of the `product:read:any` credentials.** The BFF's and Recommendation's credentials for Product Inventory can read
   any customer's products. Use one dedicated M2M application per calling service whose only scope is `product:read:any` (a leak of
   one is then revoked without touching the other), rotate the secrets like the Order Management one, and restrict traffic to
@@ -65,8 +71,10 @@ and the same claim and scope conventions instead of writing their own.
 * The identity provider does not emit the customer claim yet (`real-auth0-customer-id-claim`); the role model that grants scopes is
   `gap-010-jwt-roles-scopes-authorization`.
 * The JWKS is cached for five minutes; there is no token revocation list (tokens are short-lived).
-* Order Management, Product Inventory, Appointment and Credit Check (its admin API only; the credit check itself is a broker command) have adopted it; the other services are open until their own tasks land.
+* Order Management, Product Inventory, Appointment, Assurance, Customer Engagement and Credit Check (its admin API only; the credit check itself is a broker command) have adopted it; the other services are open until their own tasks land.
 * **Appointment's scopes and ownership.** Customer scopes `appointment:read` and `appointment:update` reach only the appointments whose `relatedParty` of role `customer` is the token's customer claim; `appointment:read:any`, `appointment:update:any` and `appointment:create:any` (booking, a calling service's) reach every record. Work orders need `workorder:read:any` and `workorder:update:any`, the technician admin API `technician:manage:any`. A foreign customer's appointment, one without a customer and an unknown id are all `404`; a list filtered on another customer's `relatedParty.id` is `403` and an empty filter value is `400`. The audit user is the token's subject (`sub`, or the client id of a service), never `X-User-ID`, which Appointment ignores.
+* **Assurance's scopes.** Operators only, no customer variant (a trouble ticket has no customer ownership to match): `troubleticket:read:any` (list, get), `troubleticket:create:any` (open a ticket by hand), `troubleticket:update:any` (PATCH a status; resolving publishes `evt.troubleticket.resolved`, so grant it to named operators, never to a customer-facing credential). Every path but the probes needs a token (an unknown path is `401`); a missing scope is `403` before the id or body is read. The audit user is the token's `sub`, never `X-User-ID`, which Assurance ignores. No service calls the API today.
+* **Customer Engagement's scopes and ownership.** Customer scopes `communication:read` (messages) and `loyalty:read` (loyalty accounts and the points ledger) reach only the records of the token's customer claim; `communication:read:any` and `loyalty:read:any` (operators, a calling service) reach every customer. A list filtered (`receiver.id`, `relatedParty.id`) on another customer is `403`, an empty filter value is `400`, and a customer may leave the filter out (it reads its own); another customer's record, and one without a customer, are `404` like an unknown id. An operator still names the customer. Every path but the probes needs a token; the scope is checked before the query or id is read. The API is read-only, so there is no audit user; `X-User-ID` is not read. No service calls the API today (`gap-025-customer-engagement-bff-ui` adds the BFF).
 * **The role that carries `credit-exemption:manage:any` is not defined yet** (`gap-010-jwt-roles-scopes-authorization` defines the role model): until then an Auth0 administrator grants the permission to the operators' role by hand. An exemption approves a customer without any credit scoring, so keep the role to the few people who may decide that, and review `audit.logged_actions` (`table_name = 'credit_exemptions'`, `user_name` is the operator) with the role.
 * Gaps in `pkg/apiauth` itself (clock-skew and concurrency tests, the token source's mutex held during the token request) are
   tracked in `real-order-management-api-auth-followups`, not here.

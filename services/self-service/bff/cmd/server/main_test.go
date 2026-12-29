@@ -488,3 +488,11 @@ func TestRun_RejectsInvalidRateLimitConfig(t *testing.T) {
 		t.Fatalf("run() = %v, want a startup error naming RATE_LIMIT_USER_RPS", err)
 	}
 }
+
+// The BFF's Appointment credential carries the read and create scopes and nothing wider: a leak
+// must not reach the update, work order or technician APIs (docs/architecture/API_AUTH.md).
+func TestAppointmentScopeIsReadAndCreateOnly(t *testing.T) {
+	if got := strings.Fields(appointmentScope); len(got) != 2 || got[0] != "appointment:read:any" || got[1] != "appointment:create:any" {
+		t.Errorf("appointmentScope = %q, want exactly appointment:read:any and appointment:create:any", appointmentScope)
+	}
+}

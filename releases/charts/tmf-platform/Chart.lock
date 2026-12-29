@@ -2,12 +2,21 @@ dependencies:
 - name: account-payment
   repository: file://../account-payment
   version: 0.4.0
+- name: appointment
+  repository: file://../appointment
+  version: 0.1.0
+- name: assurance
+  repository: file://../assurance
+  version: 0.1.0
 - name: bff
   repository: file://../bff
-  version: 0.7.0
+  version: 0.8.0
 - name: credit-check
   repository: file://../credit-check
   version: 0.4.0
+- name: customer-engagement
+  repository: file://../customer-engagement
+  version: 0.1.0
 - name: customer-management
   repository: file://../customer-management
   version: 0.5.0
@@ -32,6 +41,9 @@ dependencies:
 - name: product-catalog-management
   repository: file://../product-catalog-management
   version: 0.4.0
+- name: product-configurator
+  repository: file://../product-configurator
+  version: 0.1.0
 - name: qualification
   repository: file://../qualification
   version: 0.4.0
@@ -44,5 +56,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.5.0
-digest: sha256:349956fd1df69f7695d3dc50af098a85b4180ebf847cb0a84a72b4d2ec611a8e
-generated: "2026-12-29T15:31:34.174087717Z"
+digest: sha256:5abde95063cfc704ede0d82f55cccb9b0af6932c760dce777becd0daa8192800
+generated: "2026-12-29T22:48:27.934798928Z"

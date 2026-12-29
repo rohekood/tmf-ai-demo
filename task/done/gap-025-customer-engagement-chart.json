@@ -1,0 +1,97 @@
+{
+  "title": "Deploy Customer Engagement: Helm chart, umbrella wiring and gitops items",
+  "description": "services/customer-engagement exists (gap-025-customer-engagement) and runs in docker-compose.yml, but there is no releases/charts/customer-engagement and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: queue q.customer.engagement (x-dead-letter-exchange q.customer.engagement.dlx), the fanout exchange q.customer.engagement.dlx, queue q.customer.engagement.dlq, the bindings ex.domain.order -> q.customer.engagement for evt.order.management.created and evt.order.management.completed and q.customer.engagement.dlx -> q.customer.engagement.dlq; plus the database tmf_customer_engagement_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-customer-engagement"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/customer-engagement modelled on releases/charts/assurance and appointment (env, secretKeyRef DB_URL/RABBITMQ_URL, probes on /healthz and /readyz, dbPool, HPA, PDB, opt-in NetworkPolicy); helm lint passes",
+      "done": true
+    },
+    {
+      "step": "Every env var the service reads is wired by its exact name: DB_URL, RABBITMQ_URL, HTTP_PORT, DB_* pool, AUTH_ISSUER_URL, AUTH_AUDIENCE, CUSTOMER_ID_CLAIM_KEY, APP_ENV, LOYALTY_POINTS_EXPIRY_DAYS, LOYALTY_POINT_VALUE, LOYALTY_REDEEM_MAX_SHARE (the service has no outbox, so no retention variable)",
+      "done": true
+    },
+    {
+      "step": "tmf-platform umbrella: customer-engagement dependency (version 0.22.0, Chart.lock), default enabled false, auth guard in templates/guards.yaml, README and docs/KUBERNETES.md; a default render equals main's",
+      "done": true
+    },
+    {
+      "step": "scripts/check-helm-charts.sh covers customer-engagement (default off, guard, env, no ingress by default, bffPods) and passes; shellcheck clean",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops items listed in task/raise-gitops-customer-engagement-chart-items.json (gitops is on hold, repository untouched): topology (two queues with dead-letter chains, six bindings, RPC binding), database and role, secret key, auth scopes, values, channel config; check-rabbitmq-gitops-sync.sh to run once they exist",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (helm-lint, shellcheck; no Go change)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T22:41:49Z",
+      "recorded_by": "task-worker",
+      "decision": "NetworkPolicy ingress: nothing admitted by default, with an opt-in networkPolicy.ingress.bffPods (default false) that selects the release's bff pods, plus a free-form ingress.from.",
+      "rationale": "The only intended reader is the BFF, which gap-025-customer-engagement-bff-ui has not built yet, so no caller exists today: bffPods true by default (as appointment, whose BFF caller exists) would admit a peer for a call nothing makes; assurance-style 'from only' would make the BFF task add template code. The opt-in switch keeps the default closed and lets the BFF task flip one value. Rejected: bffPods true now."
+    },
+    {
+      "timestamp": "2026-12-29T22:41:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Wired CUSTOMER_ID_CLAIM_KEY (env.customerIdClaimKey, empty = not set) and the three LOYALTY_* variables (env.loyalty.*, empty = service default); no outbox retention variable.",
+      "rationale": "pkg/apiauth reads CUSTOMER_ID_CLAIM_KEY and main.go reads the LOYALTY_* names; the service publishes nothing and has no outbox (ARCHITECTURE.md), so the assurance outboxRetention was dropped rather than invented. Defaults stay unset in the pod so the service defaults (0 days, 0.01, 0.5) remain the single source."
+    },
+    {
+      "timestamp": "2026-12-29T22:41:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Auth wired from PR #831 (merged into main before this push): AUTH_ISSUER_URL and AUTH_AUDIENCE required, umbrella guard extended, scopes communication:read[:any] and loyalty:read[:any] listed for gitops.",
+      "rationale": "Cross-checked against #831's main.go diff (apiauth.FromEnv; probes /healthz, /readyz, /health stay open, so the probe paths are unchanged). Rejected waiting for the merge: the chart is useful and guarded either way, and a service without the auth change simply ignores the two variables."
+    },
+    {
+      "timestamp": "2026-12-29T22:41:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Secret key CUSTOMER_ENGAGEMENT_DB_URL for the database URL.",
+      "rationale": "Follows the ASSURANCE_DB_URL convention (<SERVICE>_DB_URL in tmf-secrets); listed for gitops."
+    },
+    {
+      "timestamp": "2026-12-29T22:41:49Z",
+      "recorded_by": "task-worker",
+      "decision": "The gitops topology lists the current definitions.json (q.customer.engagement with five bindings, q.customer.engagement.bills bound to ex.domain.billing, both dead-letter chains), not the three-binding list in this task's original description.",
+      "rationale": "The description predates the held, cancelled and reviewed bindings and the bills queue (ARCHITECTURE.md s.8 says so); check-rabbitmq-gitops-sync.sh compares against definitions.json."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-chart",
+    "pr_number": 833,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/833",
+    "pushed_at": "2026-12-29T22:42:25Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T22:43:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/833",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: RABBITMQ_PASSIVE_DECLARE not mentioned in values or gitops item (tracked in gap-025-customer-engagement-chart-followups)"
+      },
+      {
+        "summary": "Non-blocking: gitops item mentions a DB role that db-init.sql does not define (tracked)"
+      },
+      {
+        "summary": "Non-blocking: binding count wording (tracked)"
+      }
+    ],
+    "notes": "No Go change, so tests/coverage unchanged. helm lint, scripts/check-helm-charts.sh and shellcheck pass. Default umbrella render is byte-identical to main; Chart.lock matches helm dependency build; guard fails without auth values; env names match main.go and pkg/apiauth; no outbox confirmed; probes/port correct; NetworkPolicy bff selector matches bff pod labels; gitops items match definitions.json and db-init.sql. Smoke: helm template enabled and disabled."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T22:44:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint and scripts/check-helm-charts.sh (pass). Umbrella helm template: default render identical to origin/main; enabled without auth fails with the guard message; enabled with auth values, networkPolicy on and bffPods true renders the policy selecting bff pods. Env names (DB_URL, RABBITMQ_URL, HTTP_PORT, LOYALTY_*, AUTH_*, CUSTOMER_ID_CLAIM_KEY) match main.go and pkg/apiauth. Follow-up task files exist and validate (board validator clean). Umbrella 0.22.0 free (main is 0.21.0). Diff skimmed; no Go change."
+  }
+}

@@ -1,0 +1,180 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/rohekood/appointment
+  pullPolicy: IfNotPresent
+  tag: ""
+
+imagePullSecrets: []
+
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
+# The TMF646 (/tmf-api/appointment/v4) and TMF697 (/tmf-api/workOrderManagement/v4) REST APIs and
+# the probes share one port, service.port, which the container serves as HTTP_PORT. The APIs need a
+# bearer token (env.authIssuerUrl and env.authAudience, REQUIRED), and the only intended caller is
+# the self-service BFF: keep the Service ClusterIP, expose it through no ingress or gateway mapping,
+# and enable networkPolicy so only the BFF pods reach it.
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+
+# Probes, on the same port:
+#   /healthz  liveness: 200 while the process answers. It checks no dependency, so a database
+#             outage never makes Kubernetes restart every pod.
+#   /readyz   readiness (and /health, the same): 200 only while the database answers; 503 takes the pod out of rotation.
+# The startupProbe holds liveness/readiness off until /healthz first answers: up to
+# failureThreshold x periodSeconds = 60 s for the database migrations. Within an enabled set,
+# set one probe to {} to omit it.
+probes:
+  enabled: true
+
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 5
+  failureThreshold: 2
+
+# DB_URL and RABBITMQ_URL come from the secret (APPOINTMENT_DB_URL and RABBITMQ_URL of
+# tmf-secrets). The service publishes evt.appointment.booked, evt.workorder.created and
+# evt.workorder.completed to ex.domain.workforce through its transactional outbox
+# (q.workforce.completed, bound to the completion event, is consumed by Order Management). It
+# consumes no queue itself.
+env:
+  secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
+  postgres:
+    secretName: ""
+    secretKey: APPOINTMENT_DB_URL
+  # AUTH_ISSUER_URL (the exact "iss" of the tokens, trailing slash included, e.g.
+  # https://<tenant>.eu.auth0.com/) and AUTH_AUDIENCE: the REST API validates the bearer token
+  # (signature from the issuer's JWKS, issuer, audience, expiry) against them; the BFF's Auth0
+  # tenant. REQUIRED: the service does not start without them, so it never serves unauthenticated.
+  # Empty = not set in the pod. The tmf-platform umbrella refuses to render with
+  # appointment.enabled=true while either is empty. A plain-http issuer (the dev-auth one) is
+  # refused in Kubernetes.
+  authIssuerUrl: ""
+  authAudience: ""
+  # APP_ENV, empty = not set in the pod. "production" (or "prod") makes the service refuse the
+  # stand-in workforce system and the stand-in crew seed (below) unless explicitly allowed.
+  appEnv: ""
+  # The field workforce system (WFM, docs/interfaces/external/wfm.md). Each is empty by default and
+  # then NOT set in the pod (the service defaults apply). The stand-in (the service's own
+  # technician tables) is the only adapter, a test double.
+  #   wfmProvider: APPOINTMENT_WFM_PROVIDER, the adapter name; only "standin" exists today.
+  #   wfmAllowStandin: APPOINTMENT_WFM_ALLOW_STANDIN; "true" lets the stand-in run under
+  #     APP_ENV=production (a warning is logged at every start).
+  #   wfmTimeout: APPOINTMENT_WFM_TIMEOUT, a Go duration bounding each workforce call made inside a
+  #     transaction (service default 5s).
+  #   outboxRetention: APPOINTMENT_OUTBOX_RETENTION, how long a PUBLISHED outbox row is kept before
+  #     it is pruned, a Go duration (service default 168h, 7 days).
+  # The stand-in's test settings (APPOINTMENT_STANDIN_SEED_CREW, APPOINTMENT_STANDIN_CLOCK_OFFSET)
+  # have no value here: they are refused in production and belong in extra of a staging deployment.
+  wfmProvider: ""
+  wfmAllowStandin: ""
+  wfmTimeout: ""
+  outboxRetention: "168h"
+  # Extra container env (list of EnvVar).
+  extra: []
+
+# Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
+# maxOpenConns connections from this service, so keep the product below max_connections. The
+# pool needs at least 2 connections (lower values are ignored).
+dbPool:
+  maxOpenConns: 10
+  maxIdleConns: 5
+  connMaxLifetime: 30m
+  connMaxIdleTime: 5m
+
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# The service keeps no state in memory: requests read or write PostgreSQL (a technician is never
+# booked twice in a slot, enforced by the database) and the outbox relay claims rows with FOR
+# UPDATE SKIP LOCKED, so replicas need no coordination.
+# Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
+# (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # Optional autoscaling/v2 behavior block (stabilization window, scale policies).
+  behavior: {}
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
+# any destination on those ports: the broker, Postgres and Redis run outside the cluster in the
+# GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for in-cluster ones).
+# Ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL). Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # Only the self-service BFF pods of the same release (its APPOINTMENT_URL points here) may reach
+    # the API. Nothing else (no ingress controller, no other service) is allowed unless added to
+    # `from`. Set bffPods to false to rely on `from` alone.
+    bffPods: true
+    # Other peers (list of NetworkPolicyPeer), appended after the BFF pods.
+    from: []
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    postgres:
+      to: []
+      ports: [5432]
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # The issuer's JWKS (HTTPS, fetched to verify token signatures); Auth0 has no fixed IP.
+    auth:
+      to: []
+      ports: [443]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/apiauth"
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/assurance/internal/adapter/handler"
 	"tmf/services/assurance/internal/core/domain"
@@ -48,15 +51,19 @@ type fakeSvc struct {
 	gotID     string
 	gotFilter domain.TicketFilter
 	opened    int
+	// gotUser is the audit user the context of the last call carried.
+	gotUser any
 }
 
-func (f *fakeSvc) OpenTicket(_ context.Context, r domain.TicketRequest) (domain.Ticket, bool, error) {
+func (f *fakeSvc) OpenTicket(ctx context.Context, r domain.TicketRequest) (domain.Ticket, bool, error) {
+	f.gotUser = ctx.Value(rabbitmq.ContextKeyUserID)
 	f.gotReq = r
 	f.opened++
 	return f.ticket, f.created, f.err
 }
 
-func (f *fakeSvc) Transition(_ context.Context, r domain.TransitionRequest) (domain.Ticket, error) {
+func (f *fakeSvc) Transition(ctx context.Context, r domain.TransitionRequest) (domain.Ticket, error) {
+	f.gotUser = ctx.Value(rabbitmq.ContextKeyUserID)
 	f.gotTrans = r
 	return f.ticket, f.err
 }
@@ -71,14 +78,48 @@ func (f *fakeSvc) ListTickets(_ context.Context, fl domain.TicketFilter) ([]doma
 	return []domain.Ticket{f.ticket}, 42, f.err
 }
 
+// testIssuer is the token issuer the handlers under test trust, started by TestMain.
+var testIssuer *apiauthtest.Issuer
+
+func TestMain(m *testing.M) {
+	var stop func()
+	testIssuer, stop = apiauthtest.Start()
+	code := m.Run()
+	stop()
+	os.Exit(code)
+}
+
+// token mints a token of the test issuer.
+func token(sub string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Scopes: scopes})
+}
+
+// operatorToken holds every scope the API checks: the token the helpers send unless a test says otherwise.
+func operatorToken() string {
+	return token("test-operator", handler.ScopeRead, handler.ScopeCreate, handler.ScopeUpdate)
+}
+
 func serve(svc *fakeSvc) http.Handler {
+	authn, err := apiauth.New(testIssuer.Config())
+	if err != nil {
+		panic(err)
+	}
 	mux := http.NewServeMux()
-	handler.NewREST(svc).Register(mux)
+	handler.NewREST(svc, authn).Register(mux)
 	return mux
 }
 
+// call is callAs the operator.
 func call(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	return callAs(h, operatorToken(), method, path, body)
+}
+
+// callAs sends the request with the bearer token tok (none when empty).
+func callAs(h http.Handler, tok, method, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
@@ -225,6 +266,22 @@ func TestUnknownPathIsAJSON404(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `"code":"notFound"`)
 }
 
+func TestTheAuditUserIsTheTokenSubject(t *testing.T) {
+	svc := &fakeSvc{ticket: sampleTicket()}
+	h := serve(svc)
+
+	rec := callAs(h, token("auth0|op-7", handler.ScopeCreate), http.MethodPost, handler.TicketPath, `{"name":"x"}`)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	assert.Equal(t, "auth0|op-7", svc.gotUser)
+
+	// X-User-ID names nobody: the subject stays the audit user.
+	req := httptest.NewRequest(http.MethodPatch, handler.TicketPath+"/"+ticketID, strings.NewReader(`{"status":"inProgress"}`))
+	req.Header.Set("Authorization", "Bearer "+token("svc-client", handler.ScopeUpdate))
+	req.Header.Set(rabbitmq.HeaderUserID, "mallory")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	assert.Equal(t, "svc-client", svc.gotUser)
+}
+
 func TestEvents_ServiceOrderStateChanged(t *testing.T) {
 	failed := `{"serviceOrder":{"id":"so-1","externalId":"po-1","orderId":"","sagaId":"saga-1","customerId":"cust-1","state":"failed","reason":"no capacity"}}`
 	svc := &fakeSvc{}
@@ -286,7 +343,7 @@ func TestEvents_OrderHeld(t *testing.T) {
 	assert.Contains(t, svc.gotReq.Description, "LOW_SCORE, NEW_CUSTOMER")
 }
 
-func TestMiddleware_CarriesTheIdentityAndLogsTheRequest(t *testing.T) {
+func TestMiddleware_CarriesTheCorrelationAndLogsTheRequest(t *testing.T) {
 	var logs bytes.Buffer
 	var gotCtx context.Context
 	h := handler.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -296,15 +353,15 @@ func TestMiddleware_CarriesTheIdentityAndLogsTheRequest(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/x?secret=1", nil)
 	req.Header.Set(rabbitmq.HeaderCorrelationID, "corr-1")
-	req.Header.Set(rabbitmq.HeaderUserID, "alice")
+	req.Header.Set(rabbitmq.HeaderUserID, "alice") // a header the caller sets names nobody
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 
 	assert.Equal(t, "corr-1", rec.Header().Get(rabbitmq.HeaderCorrelationID))
 	assert.Equal(t, "corr-1", gotCtx.Value(rabbitmq.ContextKeyCorrelationID))
-	assert.Equal(t, "alice", gotCtx.Value(rabbitmq.ContextKeyUserID))
+	assert.Nil(t, gotCtx.Value(rabbitmq.ContextKeyUserID), "X-User-ID is ignored")
 	assert.Contains(t, logs.String(), `"status":418`)
-	assert.Contains(t, logs.String(), `"user":"alice"`)
+	assert.NotContains(t, logs.String(), "alice")
 	assert.NotContains(t, logs.String(), "secret", "only the path is logged")
 
 	// Without headers a correlation id is generated and no user is carried; probes are not logged.
@@ -312,7 +369,6 @@ func TestMiddleware_CarriesTheIdentityAndLogsTheRequest(t *testing.T) {
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	assert.Len(t, rec.Header().Get(rabbitmq.HeaderCorrelationID), 36)
-	assert.Nil(t, gotCtx.Value(rabbitmq.ContextKeyUserID))
 	assert.Empty(t, logs.String())
 }
 
@@ -322,7 +378,9 @@ func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestWriteJSON_ALostClientIsOnlyLogged(t *testing.T) {
 	rec := httptest.NewRecorder()
-	serve(&fakeSvc{ticket: sampleTicket()}).ServeHTTP(brokenWriter{rec}, httptest.NewRequest(http.MethodGet, handler.TicketPath, nil))
+	req := httptest.NewRequest(http.MethodGet, handler.TicketPath, nil)
+	req.Header.Set("Authorization", "Bearer "+operatorToken())
+	serve(&fakeSvc{ticket: sampleTicket()}).ServeHTTP(brokenWriter{rec}, req)
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 }

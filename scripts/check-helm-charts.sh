@@ -133,6 +133,28 @@ for c in */; do
     # The guard itself must catch the inconsistent combination.
     helm template r tmf-platform --set bff.env.creditPrecheckEnabled=true >"$tmp/umb.bad.yaml" || fail "tmf-platform does not render with the pre-check only"
     [ -n "$(precheck_without_credit_check "$tmp/umb.bad.yaml")" ] || fail "umbrella guard did not flag pre-check on without credit-check"
+    # appointment: off by default; enabling it without the auth settings must fail, with them it renders.
+    grep -q '^  name: .*appointment$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders appointment by default"
+    helm template r tmf-platform --set appointment.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders appointment without env.authIssuerUrl/authAudience"
+    helm template r tmf-platform --set appointment.enabled=true --set appointment.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders appointment without env.authAudience"
+    helm template r tmf-platform --set appointment.enabled=true --set appointment.env.authIssuerUrl=https://t.example/ --set appointment.env.authAudience=aud >"$tmp/umb.appt.yaml" || fail "tmf-platform does not render with appointment on"
+    grep -q '^  name: .*appointment$' "$tmp/umb.appt.yaml" || fail "tmf-platform appointment on: no appointment workload rendered"
+    # assurance: same auth guard as appointment.
+    grep -q '^  name: .*assurance$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders assurance by default"
+    helm template r tmf-platform --set assurance.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders assurance without env.authIssuerUrl/authAudience"
+    helm template r tmf-platform --set assurance.enabled=true --set assurance.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders assurance without env.authAudience"
+    helm template r tmf-platform --set assurance.enabled=true --set assurance.env.authIssuerUrl=https://t.example/ --set assurance.env.authAudience=aud >"$tmp/umb.assur.yaml" || fail "tmf-platform does not render with assurance on"
+    grep -q '^  name: .*assurance$' "$tmp/umb.assur.yaml" || fail "tmf-platform assurance on: no assurance workload rendered"
+    # customer-engagement: same auth guard as appointment and assurance.
+    grep -q '^  name: .*customer-engagement$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders customer-engagement by default"
+    helm template r tmf-platform --set customer-engagement.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders customer-engagement without env.authIssuerUrl/authAudience"
+    helm template r tmf-platform --set customer-engagement.enabled=true --set customer-engagement.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders customer-engagement without env.authAudience"
+    helm template r tmf-platform --set customer-engagement.enabled=true --set customer-engagement.env.authIssuerUrl=https://t.example/ --set customer-engagement.env.authAudience=aud >"$tmp/umb.ce.yaml" || fail "tmf-platform does not render with customer-engagement on"
+    grep -q '^  name: .*customer-engagement$' "$tmp/umb.ce.yaml" || fail "tmf-platform customer-engagement on: no customer-engagement workload rendered"
+    # product-configurator: off by default, no auth guard (its API has no authentication yet), renders when enabled.
+    grep -q '^  name: .*product-configurator$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders product-configurator by default"
+    helm template r tmf-platform --set product-configurator.enabled=true >"$tmp/umb.pc.yaml" || fail "tmf-platform does not render with product-configurator on"
+    grep -q '^  name: .*product-configurator$' "$tmp/umb.pc.yaml" || fail "tmf-platform product-configurator on: no product-configurator workload rendered"
     : >"$tmp/flags.yaml"
     for s in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue
@@ -140,6 +162,10 @@ for c in */; do
         case "$noscale" in *" $s "*) ;; *) echo "  autoscaling: {enabled: true}" ;; esac
         # The bff may only autoscale with every replica receiving every event.
         [ "$s" = bff ] && echo "  env: {eventsQueueMode: exclusive}"
+        # The authenticated APIs (appointment, assurance, customer-engagement): the umbrella refuses to render them without an issuer and audience.
+        [ "$s" = customer-engagement ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        [ "$s" = assurance ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        [ "$s" = appointment ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         case "$mocks" in *" $s "*) ;; *) echo "  podDisruptionBudget: {enabled: true}" ;; esac
       } >>"$tmp/flags.yaml"
     done
@@ -163,6 +189,50 @@ for c in */; do
       *) [ "$(count HorizontalPodAutoscaler "$tmp/$c.all.yaml")" = 1 ] || fail "$c: no HPA"
          grep -q '^  replicas:' "$tmp/$c.all.yaml" && fail "$c: Deployment keeps replicas while the HPA is on" ;;
     esac
+    if [ "$c" = assurance ]; then
+      # No ingress peer by default: the policy denies all ingress, and an operator peer opens only service.port.
+      grep -q '^  ingress:' "$tmp/assurance.all.yaml" && fail "assurance networkPolicy admits ingress by default"
+      helm template r assurance --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/assurance.from.yaml" || fail "assurance networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/assurance.from.yaml" || fail "assurance networkPolicy.ingress.from renders no ingress rule"
+      grep -q 'name: AUTH_ISSUER_URL$' "$tmp/assurance.default.yaml" && fail "assurance default renders AUTH_ISSUER_URL"
+      helm template r assurance --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.slaRules='major/*=2h' --set env.slaInterval=1m >"$tmp/assurance.auth.yaml" || fail "assurance auth settings do not render"
+      [ "$(env_value "$tmp/assurance.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "assurance env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/assurance.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "assurance env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/assurance.auth.yaml" ASSURANCE_SLA_RULES)" = 'major/*=2h' ] || fail "assurance env.slaRules not rendered"
+      [ "$(env_value "$tmp/assurance.auth.yaml" ASSURANCE_SLA_INTERVAL)" = 1m ] || fail "assurance env.slaInterval not rendered"
+      [ "$(env_value "$tmp/assurance.default.yaml" ASSURANCE_OUTBOX_RETENTION)" = 168h ] || fail "assurance env.outboxRetention not rendered"
+    fi
+    if [ "$c" = customer-engagement ]; then
+      # No ingress peer by default (the BFF peer is opt-in: bffPods); a peer opens only service.port.
+      grep -q '^  ingress:' "$tmp/customer-engagement.all.yaml" && fail "customer-engagement networkPolicy admits ingress by default"
+      helm template r customer-engagement --set networkPolicy.enabled=true --set networkPolicy.ingress.bffPods=true >"$tmp/ce.bff.yaml" || fail "customer-engagement networkPolicy.ingress.bffPods does not render"
+      grep -q '^  ingress:' "$tmp/ce.bff.yaml" || fail "customer-engagement bffPods renders no ingress rule"
+      grep -q 'app.kubernetes.io/name: bff$' "$tmp/ce.bff.yaml" || fail "customer-engagement bffPods does not select the bff pods"
+      helm template r customer-engagement --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/ce.from.yaml" || fail "customer-engagement networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/ce.from.yaml" || fail "customer-engagement networkPolicy.ingress.from renders no ingress rule"
+      for v in AUTH_ISSUER_URL CUSTOMER_ID_CLAIM_KEY LOYALTY_POINTS_EXPIRY_DAYS LOYALTY_POINT_VALUE LOYALTY_REDEEM_MAX_SHARE; do
+        grep -q "name: $v\$" "$tmp/customer-engagement.default.yaml" && fail "customer-engagement default renders $v"
+      done
+      helm template r customer-engagement --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.customerIdClaimKey=https://c.example/cid --set env.loyalty.pointsExpiryDays=365 --set env.loyalty.pointValue=0.02 --set env.loyalty.redeemMaxShare=0.25 >"$tmp/customer-engagement.auth.yaml" || fail "customer-engagement settings do not render"
+      [ "$(env_value "$tmp/customer-engagement.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "customer-engagement env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/customer-engagement.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "customer-engagement env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/customer-engagement.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "customer-engagement env.customerIdClaimKey not rendered"
+      [ "$(env_value "$tmp/customer-engagement.auth.yaml" LOYALTY_POINTS_EXPIRY_DAYS)" = 365 ] || fail "customer-engagement env.loyalty.pointsExpiryDays not rendered"
+      [ "$(env_value "$tmp/customer-engagement.auth.yaml" LOYALTY_POINT_VALUE)" = 0.02 ] || fail "customer-engagement env.loyalty.pointValue not rendered"
+      [ "$(env_value "$tmp/customer-engagement.auth.yaml" LOYALTY_REDEEM_MAX_SHARE)" = 0.25 ] || fail "customer-engagement env.loyalty.redeemMaxShare not rendered"
+    fi
+    if [ "$c" = product-configurator ]; then
+      # No ingress peer by default (the cart peer is opt-in: cartPods); a peer opens only service.port.
+      grep -q '^  ingress:' "$tmp/product-configurator.all.yaml" && fail "product-configurator networkPolicy admits ingress by default"
+      helm template r product-configurator --set networkPolicy.enabled=true --set networkPolicy.ingress.cartPods=true >"$tmp/pc.cart.yaml" || fail "product-configurator networkPolicy.ingress.cartPods does not render"
+      grep -q '^  ingress:' "$tmp/pc.cart.yaml" || fail "product-configurator cartPods renders no ingress rule"
+      grep -q 'app.kubernetes.io/name: shopping-cart$' "$tmp/pc.cart.yaml" || fail "product-configurator cartPods does not select the shopping-cart pods"
+      helm template r product-configurator --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/pc.from.yaml" || fail "product-configurator networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/pc.from.yaml" || fail "product-configurator networkPolicy.ingress.from renders no ingress rule"
+      # The service reads DB_URL, RABBITMQ_URL, HTTP_PORT and the DB_* pool only: no auth env.
+      grep -q 'name: AUTH_' "$tmp/product-configurator.default.yaml" && fail "product-configurator default renders AUTH_* env"
+      grep -A5 'name: DB_URL$' "$tmp/product-configurator.default.yaml" | grep -q 'key: CONFIGURATOR_DB_URL$' || fail "product-configurator DB_URL is not from CONFIGURATOR_DB_URL"
+    fi
     if [ "$c" = bff ]; then
       # Default is the shared durable queue (safe without declare rights): one replica only.
       [ "$(env_value "$tmp/bff.default.yaml" EVENTS_QUEUE_MODE)" = shared ] || fail "bff default is not EVENTS_QUEUE_MODE=shared"
@@ -200,6 +270,21 @@ for c in */; do
       [ "$(env_value "$tmp/bff.pay.yaml" PAYMENT_CAPTURE_PROVIDER)" = acme ] || fail "bff env.paymentCaptureProvider not rendered"
       [ "$(env_value "$tmp/bff.pay.yaml" PAYMENT_CAPTURE_PUBLISHABLE_KEY)" = pk_live_x ] || fail "bff env.paymentCapturePublishableKey not rendered"
       [ "$(env_value "$tmp/bff.pay.yaml" PAYMENT_CAPTURE_ALLOW_MOCK)" = true ] || fail "bff env.paymentCaptureAllowMock not rendered"
+    fi
+    if [ "$c" = appointment ]; then
+      # The BFF-only ingress rule, and the auth settings forwarded when set (not set when empty).
+      grep -q 'app.kubernetes.io/name: bff' "$tmp/appointment.all.yaml" || fail "appointment networkPolicy does not admit the bff pods"
+      grep -q 'name: AUTH_ISSUER_URL$' "$tmp/appointment.default.yaml" && fail "appointment default renders AUTH_ISSUER_URL"
+      helm template r appointment --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud >"$tmp/appointment.auth.yaml" || fail "appointment auth settings do not render"
+      [ "$(env_value "$tmp/appointment.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "appointment env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/appointment.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "appointment env.authAudience not rendered as AUTH_AUDIENCE"
+    fi
+    if [ "$c" = bff ]; then
+      grep -q 'name: APPOINTMENT_' "$tmp/bff.default.yaml" && fail "bff default renders APPOINTMENT_*"
+      helm template r bff --set env.appointment.url=http://a:8080 >/dev/null 2>&1 && fail "bff renders APPOINTMENT_URL without a clientId"
+      helm template r bff --set env.appointment.url=http://a:8080 --set env.appointment.clientId=bff >"$tmp/bff.appt.yaml" || fail "bff appointment settings do not render"
+      for v in APPOINTMENT_URL APPOINTMENT_CLIENT_ID APPOINTMENT_CLIENT_SECRET; do grep -q "name: $v\$" "$tmp/bff.appt.yaml" || fail "bff does not render $v"; done
+      grep -A4 'name: APPOINTMENT_CLIENT_SECRET' "$tmp/bff.appt.yaml" | grep -q secretKeyRef || fail "bff APPOINTMENT_CLIENT_SECRET is not from a secret"
     fi
     missing=$(containers_missing_resources "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"
     [ -z "$missing" ] || fail "$c: $missing"

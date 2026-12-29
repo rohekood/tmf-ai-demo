@@ -2,7 +2,7 @@ apiVersion: v2
 name: tmf-platform
 description: Umbrella chart for deploying all TMF AI Demo application services
 type: application
-version: 0.19.0
+version: 0.23.0
 appVersion: "latest"
 
 dependencies:
@@ -11,6 +11,16 @@ dependencies:
     repository: file://../account-payment
     alias: account-payment
     condition: account-payment.enabled
+  - name: appointment
+    version: ">=0.0.0-0"
+    repository: file://../appointment
+    alias: appointment
+    condition: appointment.enabled
+  - name: assurance
+    version: ">=0.0.0-0"
+    repository: file://../assurance
+    alias: assurance
+    condition: assurance.enabled
   - name: bff
     version: ">=0.0.0-0"
     repository: file://../bff
@@ -21,6 +31,11 @@ dependencies:
     repository: file://../credit-check
     alias: credit-check
     condition: credit-check.enabled
+  - name: customer-engagement
+    version: ">=0.0.0-0"
+    repository: file://../customer-engagement
+    alias: customer-engagement
+    condition: customer-engagement.enabled
   - name: customer-management
     version: ">=0.0.0-0"
     repository: file://../customer-management
@@ -61,6 +76,11 @@ dependencies:
     repository: file://../product-catalog-management
     alias: product-catalog-management
     condition: product-catalog-management.enabled
+  - name: product-configurator
+    version: ">=0.0.0-0"
+    repository: file://../product-configurator
+    alias: product-configurator
+    condition: product-configurator.enabled
   - name: qualification
     version: ">=0.0.0-0"
     repository: file://../qualification

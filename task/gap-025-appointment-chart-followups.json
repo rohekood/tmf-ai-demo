@@ -1,0 +1,30 @@
+{
+  "title": "Follow-ups from gap-025-appointment-chart review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/830).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-appointment-chart"
+  ],
+  "checklist": [
+    {
+      "step": "No CI workflow builds and publishes ghcr.io/rohekood/appointment (.github/workflows has per-service CI only for some services), so the chart cannot be enabled with a real image. Add an appointment-ci.yml using _service-ci-template.yml (.github/workflows/ is a human-merge path) or a shared publish job",
+      "done": false
+    },
+    {
+      "step": "The BFF appointment routes need ORDER_MANAGEMENT_URL and ORDER_MANAGEMENT_CLIENT_ID/_SECRET, which the bff chart does not wire (left to env.extra; acceptable, it is already tracked by gap-008-bff-order-read-chart-wiring). When that task lands, make sure it covers the appointment routes' dependence on it, and that bff networkPolicy gets an egress rule to Order Management: today only bff.networkPolicy.egress.extra can open it, and with the policy on and the URL set through env.extra the call is silently blocked. Also add that egress (networkPolicy.egress.extra) to the bff item in raise-gitops-appointment-chart-items",
+      "done": false
+    },
+    {
+      "step": "Add a consistency guard to the tmf-platform umbrella (templates/guards.yaml): bff.env.appointment.url set while appointment.enabled=false (BFF routes would call a service that is not deployed), and appointment.enabled=true with bff.env.appointment.url empty (the service is deployed but nothing reaches it); today only the auth values are guarded",
+      "done": false
+    },
+    {
+      "step": "bff networkPolicy.egress.appointment.ports defaults to [8080] separately from appointment.service.port; in the umbrella a changed appointment.service.port silently diverges from the bff egress rule. Document it in the umbrella values.yaml, or have the umbrella guard compare them",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

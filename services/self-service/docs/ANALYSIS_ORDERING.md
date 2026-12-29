@@ -1285,6 +1285,6 @@ focuses it, and leaves the order as it is.
 `OrderConfirmationPage` renders `InstallationStep`: an optional card "Schedule your installation" (city and postcode of the area, the free
 slots grouped by UTC day as radio buttons, "Book selected slot"), replaced by "Installation booked" once the order has an appointment. The
 BFF routes (`POST /api/me/orders/{id}/appointment/slots`, `GET` and `POST .../appointment`, registered when `APPOINTMENT_URL` and
-`ORDER_MANAGEMENT_URL` are set; compose sets both) check that the order's customer relatedParty is the caller's (404 otherwise; Order Management is read with the BFF's own service credential, `ORDER_MANAGEMENT_CLIENT_ID`/`_SECRET`, scope `order:read:any`), refuse
+`ORDER_MANAGEMENT_URL` are set; compose sets both) check that the order's customer relatedParty is the caller's (404 otherwise; Order Management is read with the BFF's own service credential, `ORDER_MANAGEMENT_CLIENT_ID`/`_SECRET`, scope `order:read:any`), call Appointment Management as the BFF itself (it answers a bearer token only: `APPOINTMENT_CLIENT_ID`/`_SECRET` at `AUTH_TOKEN_URL`, scopes `appointment:read:any appointment:create:any`; startup fails when `APPOINTMENT_URL` is set without the id; a token failure is a generic 502), refuse
 orders whose state takes no installation (409), answer 409 for a taken slot or an order that has an appointment already, and reply with the
 slot and status only (no technician, no place). The area is never logged. Times are UTC, as the appointment service has no time zone model.

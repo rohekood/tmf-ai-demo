@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
@@ -35,7 +36,29 @@ import (
 var (
 	testDBURL     string
 	testRabbitURL string
+	// testIssuer is the token issuer the service under test trusts, started by runTests.
+	testIssuer *apiauthtest.Issuer
 )
+
+// token mints a token of the test issuer.
+func token(sub string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Scopes: scopes})
+}
+
+// operatorToken holds every scope the API checks: the token apiGet sends.
+func operatorToken() string {
+	return token("test-operator", "communication:read:any", "loyalty:read:any")
+}
+
+// apiGet is GET url as the operator.
+func apiGet(url string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+operatorToken())
+	return http.DefaultClient.Do(req)
+}
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -99,6 +122,10 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 	defer stop()
+
+	var stopIssuer func()
+	testIssuer, stopIssuer = apiauthtest.Start()
+	defer stopIssuer()
 
 	defaultPort = testProbePort
 	listen = kernelAssignedPort(listen)
@@ -214,6 +241,10 @@ func testEnv(k string) string {
 		return testDBURL
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	case "AUTH_ISSUER_URL":
+		return testIssuer.URL
+	case "AUTH_AUDIENCE":
+		return apiauthtest.Audience
 	}
 	return ""
 }
@@ -420,6 +451,8 @@ func TestRun_ServesProbesAndShutsDown(t *testing.T) {
 func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("DB_URL", newDatabase(t, "engagement_main"))
 	t.Setenv("RABBITMQ_URL", testRabbitURL)
+	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
+	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 	t.Setenv("HTTP_PORT", testProbePort)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
@@ -479,7 +512,7 @@ func TestRun_EndToEnd(t *testing.T) {
 		},
 	}
 	getJSON := func(path string, out any) http.Header {
-		resp, err := http.Get(base + path)
+		resp, err := apiGet(base + path)
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -706,7 +739,7 @@ func TestRun_PointsBasisFollowsTheCustomerType(t *testing.T) {
 	defer func() { _ = pub.Close() }()
 
 	get := func(path string, out any) {
-		resp, err := http.Get(base + path)
+		resp, err := apiGet(base + path)
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -947,7 +980,7 @@ func TestRun_EndToEnd_BillIssuedNotifiesOncePerBill(t *testing.T) {
 		require.NoError(t, pub.Publish(context.Background(), "ex.domain.billing", prabbit.EvtBillIssued, payload))
 	}
 	messages := func() []map[string]any {
-		resp, err := http.Get(base + "/tmf-api/communicationManagement/v4/communicationMessage?receiver.id=" + customer)
+		resp, err := apiGet(base + "/tmf-api/communicationManagement/v4/communicationMessage?receiver.id=" + customer)
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
 		var out []map[string]any

@@ -1,0 +1,186 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/rohekood/customer-engagement
+  pullPolicy: IfNotPresent
+  tag: ""
+
+imagePullSecrets: []
+
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
+# The read APIs (TMF681 /tmf-api/communicationManagement/v4, TMF658 /tmf-api/loyaltyManagement/v4)
+# and the probes share one port, service.port, which the container serves as HTTP_PORT. The API
+# needs a bearer token (env.authIssuerUrl and env.authAudience, REQUIRED; scopes communication:read
+# and loyalty:read for a customer's own records, communication:read:any and loyalty:read:any for an
+# operator or a calling service). The reader is the self-service BFF (gap-025-customer-engagement-bff-ui).
+# Keep the Service ClusterIP and expose it through no ingress or gateway mapping; until the BFF
+# reads it, reach it by port-forward.
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+
+# Probes, on the same port:
+#   /healthz  liveness: 200 while the process answers. It checks no dependency, so a database
+#             outage never makes Kubernetes restart every pod.
+#   /readyz   readiness (and /health, the same): 200 only while the database answers; 503 takes the pod out of rotation.
+# The startupProbe holds liveness/readiness off until /healthz first answers: up to
+# failureThreshold x periodSeconds = 60 s for the database migrations. Within an enabled set,
+# set one probe to {} to omit it.
+probes:
+  enabled: true
+
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 5
+  failureThreshold: 2
+
+# DB_URL and RABBITMQ_URL come from the secret (CUSTOMER_ENGAGEMENT_DB_URL and RABBITMQ_URL of
+# tmf-secrets). The service consumes q.customer.engagement (evt.order.management.created,
+# .completed, .held, .cancelled and .reviewed from ex.domain.order) and q.customer.engagement.bills
+# (evt.bill.issued from ex.domain.billing), each with a dead-letter exchange and queue, and asks
+# Customer Management for the customer's type by RPC (query.customer.get on customer.events). It
+# publishes no events (no outbox). Notifications go through the mock log channel: no e-mail or SMS
+# provider is configured by this chart.
+env:
+  secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
+  postgres:
+    secretName: ""
+    secretKey: CUSTOMER_ENGAGEMENT_DB_URL
+  # AUTH_ISSUER_URL (the exact "iss" of the tokens, trailing slash included, e.g.
+  # https://<tenant>.eu.auth0.com/) and AUTH_AUDIENCE: the REST API validates the bearer token
+  # (signature from the issuer's JWKS, issuer, audience, expiry) against them; the BFF's Auth0
+  # tenant. REQUIRED: the service does not start without them, so it never serves unauthenticated.
+  # Empty = not set in the pod. The tmf-platform umbrella refuses to render with
+  # customer-engagement.enabled=true while either is empty. A plain-http issuer (the dev-auth one)
+  # is refused in Kubernetes.
+  authIssuerUrl: ""
+  authAudience: ""
+  # CUSTOMER_ID_CLAIM_KEY: the token claim carrying the customer id that customer scopes are
+  # matched against. Empty = not set (service default https://tmf.rohekood.com/customer_id).
+  customerIdClaimKey: ""
+  # APP_ENV, empty = not set in the pod. "production" (or "prod") makes the service refuse a
+  # plain-http token issuer (it is refused in Kubernetes anyway).
+  appEnv: ""
+  # The loyalty points rules, all optional: empty = not set in the pod (the service defaults apply).
+  # A bad value stops the service from starting.
+  loyalty:
+    # LOYALTY_POINTS_EXPIRY_DAYS: days after which unspent points expire, an integer 0-3650
+    # (service default 0: never). Any value above 0 starts the hourly expiry sweep. Leave it empty for the default.
+    pointsExpiryDays: ""
+    # LOYALTY_POINT_VALUE: what one point is worth as a checkout discount in the order's currency,
+    # a decimal above 0 and up to 1000 with at most six places (service default 0.01).
+    pointValue: ""
+    # LOYALTY_REDEEM_MAX_SHARE: the largest share of an order points may pay for, a decimal above 0
+    # and up to 1 with at most four places (service default 0.5).
+    redeemMaxShare: ""
+  # Extra container env (list of EnvVar).
+  extra: []
+
+# Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
+# maxOpenConns connections from this service, so keep the product below max_connections. The
+# pool needs at least 2 connections (lower values are ignored).
+dbPool:
+  maxOpenConns: 10
+  maxIdleConns: 5
+  connMaxLifetime: 30m
+  connMaxIdleTime: 5m
+
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# The service keeps no state in memory: messages, loyalty accounts and the points ledger live in
+# PostgreSQL (accruals are idempotent per order, row-locked per account), so replicas need no
+# coordination (RabbitMQ spreads the queue messages across them). With
+# env.loyalty.pointsExpiryDays set every replica runs the expiry sweep; it is idempotent.
+# Each replica opens up to dbPool.maxOpenConns Postgres connections: keep maxReplicas x maxOpenConns
+# (summed over all services) below Postgres max_connections. See docs/KUBERNETES.md (HPA and PDB).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # Optional autoscaling/v2 behavior block (stabilization window, scale policies).
+  behavior: {}
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` lists peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
+# any destination on those ports: the broker, Postgres and Redis run outside the cluster in the
+# GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for in-cluster ones).
+# Ports must match the URLs in the secrets (DB_URL, RABBITMQ_URL). Kubelet probes come from
+# the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
+# peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # Nothing is admitted by default: the only reader will be the self-service BFF
+    # (gap-025-customer-engagement-bff-ui, not built yet), and no pod calls this service today. Once
+    # the BFF is configured to call this service, set bffPods to true (that task does) so the
+    # release's bff pods may reach the API on service.port. Other peers (an operator tool, a
+    # namespace/pod of an operator ingress) go under `from` (list of NetworkPolicyPeer); with
+    # bffPods false and `from` empty the policy denies all ingress.
+    bffPods: false
+    from: []
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    postgres:
+      to: []
+      ports: [5432]
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # The issuer's JWKS (HTTPS, fetched to verify token signatures); Auth0 has no fixed IP.
+    auth:
+      to: []
+      ports: [443]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

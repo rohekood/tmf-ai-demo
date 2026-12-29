@@ -64,6 +64,11 @@ const orderManagementCancelScope = "order:cancel:any"
 // scoping itself).
 const productInventoryScope = "product:read:any"
 
+// appointmentScope are the operator scopes of Appointment Management's API that the BFF's service
+// credential is granted: read (slot search, listing an order's appointment) and create (booking).
+// The BFF checks the order is the caller's before either (the service cannot).
+const appointmentScope = "appointment:read:any appointment:create:any"
+
 const eventsMessageTimeout = 30 * time.Second
 
 // eventsConnectionName is the connection_name the broker UI shows for the events
@@ -253,6 +258,12 @@ func run() error {
 		Audience: cfg.Auth0Audience, Scope: orderManagementCancelScope,
 	})
 	handler.EnableAppointment(cfg.AppointmentURL)
+	// Appointment Management answers a bearer token only: the BFF books as itself after its own
+	// order-owner check.
+	handler.SetAppointmentTokenSource(&apiauth.ClientCredentials{
+		TokenURL: cfg.TokenURL(), ClientID: cfg.AppointmentClientID, ClientSecret: cfg.AppointmentClientSecret,
+		Audience: cfg.Auth0Audience, Scope: appointmentScope,
+	})
 	handler.RegisterRoutes(mux)
 
 	// 9. Construct Middleware Chain

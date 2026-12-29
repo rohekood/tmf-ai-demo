@@ -4,6 +4,24 @@
 # (gap-025-account-payment-api-auth): enable it in the environment that provides them.
 account-payment:
   enabled: false
+# Appointment Management and Work Order Management need their own database (tmf_appointment_db and its
+# role), the APPOINTMENT_DB_URL secret key, the ex.domain.workforce exchange with the
+# q.workforce.completed queue (tmf-gitops) and an Auth0 API with the BFF's machine-to-machine client
+# (scopes appointment:read:any, appointment:create:any) before it can run. Its API needs a bearer
+# token: enabling it REQUIRES appointment.env.authIssuerUrl and appointment.env.authAudience (the
+# render fails without them), and the BFF reaches it through bff.env.appointment (url, clientId and
+# the APPOINTMENT_CLIENT_SECRET secret key). Enable it in the environment that provides them.
+appointment:
+  enabled: false
+# Assurance (TMF621 trouble tickets) needs its own database (tmf_assurance_db and its role), the
+# ASSURANCE_DB_URL secret key, the ex.domain.assurance exchange and the q.assurance.service and
+# q.assurance.order queues with their dead-letter exchanges and queues and bindings (tmf-gitops),
+# and an Auth0 API with the scopes troubleticket:read:any, :create:any and :update:any before it can
+# run. Its API needs a bearer token: enabling it REQUIRES assurance.env.authIssuerUrl and
+# assurance.env.authAudience (the render fails without them). Enable it in the environment that
+# provides them.
+assurance:
+  enabled: false
 bff:
   enabled: true
   env:
@@ -20,6 +38,16 @@ bff:
 # Setting creditPrecheckEnabled=false with credit-check on is a valid explicit opt-out.
 # scripts/check-helm-charts.sh fails when the BFF has the pre-check on with no credit-check rendered.
 credit-check:
+  enabled: false
+# Customer Engagement (TMF681 communications and TMF658 loyalty) needs its own database
+# (tmf_customer_engagement_db and its role), the CUSTOMER_ENGAGEMENT_DB_URL secret key, the
+# q.customer.engagement and q.customer.engagement.bills queues with their dead-letter exchanges,
+# queues and bindings (tmf-gitops), Customer Management answering query.customer.get, and an Auth0
+# API with the scopes communication:read[:any] and loyalty:read[:any] before it can run. Its API
+# needs a bearer token: enabling it REQUIRES customer-engagement.env.authIssuerUrl and
+# customer-engagement.env.authAudience (the render fails without them). Notifications go through
+# the mock log channel only. Enable it in the environment that provides all of this.
+customer-engagement:
   enabled: false
 customer-management:
   enabled: true
@@ -41,6 +69,13 @@ pricing:
   enabled: false
 product-catalog-management:
   enabled: true
+# The Product Configurator (TMF C027 configuration check and policy repository) needs its own
+# database (tmf_configurator_db and its role), the CONFIGURATOR_DB_URL secret key and RabbitMQ
+# permissions for the catalog queries on catalog_events (tmf-gitops) before it can run, and its APIs
+# have no authentication yet (gap-025-configurator-api-auth): enable it in the environment that
+# provides them. The shopping cart reaches it by CART_CONFIGURATOR_URL (not wired by the chart yet).
+product-configurator:
+  enabled: false
 qualification:
   enabled: true
 # Quote needs its own database, the QUOTE_DB_URL and ERASURE_REF_KEY secret keys and the q.quote.* queue bindings

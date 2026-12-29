@@ -141,6 +141,8 @@ the database pool are closed.
   rules) would need the event and is not in this slice.
 * **TMF644 subset**: no `validFor`, `policyRule` conditions/actions grammar, `policyType`,
   `relatedParty` or `If-Match` versioning; the rule vocabulary above is the extension.
-* **Helm chart and cluster deployment are split** to `gap-025-configurator-chart` (tmf-gitops is on
-  hold; items to record there: RabbitMQ user permission to publish to `catalog_events` and use
-  direct reply-to, a `tmf_configurator_db` database and credentials).
+* **Helm chart and cluster deployment are split**: the chart is `releases/charts/product-configurator`
+  (`gap-025-configurator-chart`; umbrella `product-configurator.enabled` false by default). The
+  cluster items live in tmf-gitops (on hold, tracked by `raise-gitops-product-configurator-chart-items`):
+  RabbitMQ user permission to publish to `catalog_events` and use direct reply-to, a
+  `tmf_configurator_db` database and credentials.

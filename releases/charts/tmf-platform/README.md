@@ -4,8 +4,11 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 
 ## Included subcharts
 
+- appointment (disabled by default; needs appointment.env.authIssuerUrl and authAudience)
+- assurance (disabled by default; needs assurance.env.authIssuerUrl and authAudience)
 - bff
 - credit-check (disabled by default)
+- customer-engagement (disabled by default; needs customer-engagement.env.authIssuerUrl and authAudience)
 - customer-management
 - self-service
 - mock-billing (disabled by default)
@@ -14,6 +17,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - pocv
 - pricing (disabled by default)
 - product-catalog-management
+- product-configurator (disabled by default)
 - qualification
 - quote (disabled by default)
 - service-catalog (disabled by default)
@@ -33,8 +37,11 @@ helm upgrade --install tmf-platform releases/charts/tmf-platform \
 
 Each child chart is configured under its alias key in `values.yaml`:
 
+- `appointment`
+- `assurance`
 - `bff`
 - `credit-check`
+- `customer-engagement`
 - `customer-management`
 - `self-service`
 - `mock-billing`
@@ -43,6 +50,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `pocv`
 - `pricing`
 - `product-catalog-management`
+- `product-configurator`
 - `qualification`
 - `quote`
 - `service-catalog`
