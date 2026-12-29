@@ -1,7 +1,7 @@
 {
   "title": "Deploy Billing and Invoicing: Helm chart and umbrella wiring",
   "description": "services/billing-invoicing exists (gap-025-invoicing) and runs in docker-compose.yml (service billing-invoicing, port 8103), but there is no releases/charts/billing-invoicing and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL from the secret, RATING_URL pointing at the rating release's service, probes on /healthz and /readyz, dbPool values; the RabbitMQ settings are a separate task, gap-025-invoicing-chart-broker: since real-bill-issued-notification the service publishes evt.bill.issued and needs RABBITMQ_URL) and enable it in the umbrella (default false until Rating is deployed, gap-025-rating-chart). tmf-gitops work is on hold: record the items (database tmf_billing_invoicing_db and its role, the secret key), do not edit that repository. The broker items (scripts/rabbitmq/definitions.json now declares ex.domain.billing) are in gap-025-invoicing-chart-broker.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -64,7 +64,6 @@
       "rationale": "Gitops work is on hold."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-chart",
     "pr_number": 837,
@@ -72,16 +71,10 @@
     "pushed_at": "2026-12-29T23:20:18Z"
   },
   "review": {
-    "reviewed_at": "2026-12-29T23:25:25Z",
+    "reviewed_at": "2026-12-29T23:37:59Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/837",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Board rule violated: this PR edits the checklist of another task (adds a broker egress step to gap-025-invoicing-chart-broker). Revert task/gap-025-invoicing-chart-broker.json to origin/main; the step is now tracked in gap-025-invoicing-chart-followups. Also fix the decision text in this task that says a checklist step was added to the broker task, and the values.yaml/docs wording is fine to keep.",
-        "file": "task/gap-025-invoicing-chart-broker.json",
-        "line": 20
-      }
-    ],
-    "notes": "Everything else verified: helm lint, scripts/check-helm-charts.sh and shellcheck pass; default umbrella render is byte-identical to origin/main (empty diff); Chart.lock matches a fresh helm dependency build; the three guards fire with their own messages; env names match main.go and apiauth; probes (/healthz, /readyz) and port match the handler; egress covers DNS, 5432, 8080, 443; DB name matches scripts/db-init.sql; mock-billing reasoning holds (it consumes payment RPCs, not q.billing.invoicing). Without RABBITMQ_URL the service refuses to start (main.go), and the chart/umbrella/values state this honestly. Non-blocking items are in gap-025-invoicing-chart-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. The blocking finding is fixed: the diff against origin/main touches only this task's file, the new gap-025-invoicing-chart-followups and raise-gitops-billing-invoicing-chart-items; the broker task diff is empty; the decision text now says the broker egress rule is item 1 of the follow-ups task. Re-verified: helm lint, scripts/check-helm-charts.sh and shellcheck pass; the default umbrella render is identical to origin/main (734 lines each, empty diff); the guards fire with messages naming the missing setting; Chart.lock is unchanged by a fresh helm dependency build; umbrella 0.25.0 is free (main is 0.24.0, no tag). No new findings; non-blocking items remain in gap-025-invoicing-chart-followups."
   }
 }
