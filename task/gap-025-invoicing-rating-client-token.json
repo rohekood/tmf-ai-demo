@@ -1,0 +1,27 @@
+{
+  "title": "Give Billing and Invoicing a client-credentials token for Rating's charge API",
+  "description": "services/billing-invoicing reads the charges of a billing account from Rating's appliedCustomerBillingRate API (internal/adapter/ratingclient) with no credential. When gap-025-rating-api-auth lands, Rating refuses unauthenticated calls and every bill run answers 502 chargesUnavailable. Give the client an apiauth.ClientCredentials token source (scope as Rating defines it, likely a charge:read:any) configured by RATING_CLIENT_ID/RATING_CLIENT_SECRET (and the issuer), as the BFF does for Appointment, and document the credential's blast radius in docs/architecture/API_AUTH.md. Also add the env to compose and the chart.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-rating-api-auth",
+    "gap-025-invoicing-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: the rating client sends a bearer token; a token failure is chargesUnavailable and nothing is billed",
+      "done": false
+    },
+    {
+      "step": "Configuration (client id/secret) in main, compose and the Helm chart; service docs and API_AUTH.md updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; every Go file touched at 100% statement coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

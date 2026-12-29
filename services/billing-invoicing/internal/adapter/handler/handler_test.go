@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/apiauth"
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/billing-invoicing/internal/adapter/handler"
 	"tmf/services/billing-invoicing/internal/core/domain"
@@ -48,9 +51,18 @@ type fakeSvc struct {
 	gotPer   string
 	gotOff   int
 	gotLim   int
+	calls    int
+	gotUser  any
 }
 
-func (f *fakeSvc) RunBill(_ context.Context, acct, per string) (domain.BillRunResult, error) {
+// saw records that the use case was reached and the audit user of its context.
+func (f *fakeSvc) saw(ctx context.Context) {
+	f.calls++
+	f.gotUser = ctx.Value(rabbitmq.ContextKeyUserID)
+}
+
+func (f *fakeSvc) RunBill(ctx context.Context, acct, per string) (domain.BillRunResult, error) {
+	f.saw(ctx)
 	f.gotAcct, f.gotPer = acct, per
 	return f.run, f.err
 }
@@ -58,16 +70,22 @@ func (f *fakeSvc) ProductsTerminated(_ context.Context, e domain.TerminationEven
 	f.gotEvent = e
 	return f.err
 }
-func (f *fakeSvc) GetBill(context.Context, string) (domain.Bill, error) { return f.get, f.err }
-func (f *fakeSvc) ListBills(_ context.Context, acct string, off, lim int) ([]domain.Bill, int64, error) {
+func (f *fakeSvc) GetBill(ctx context.Context, _ string) (domain.Bill, error) {
+	f.saw(ctx)
+	return f.get, f.err
+}
+func (f *fakeSvc) ListBills(ctx context.Context, acct string, off, lim int) ([]domain.Bill, int64, error) {
+	f.saw(ctx)
 	f.gotAcct, f.gotOff, f.gotLim = acct, off, lim
 	return f.list, 42, f.err
 }
 
-func (f *fakeSvc) GetCreditNote(context.Context, string) (domain.CreditNote, error) {
+func (f *fakeSvc) GetCreditNote(ctx context.Context, _ string) (domain.CreditNote, error) {
+	f.saw(ctx)
 	return f.credit, f.err
 }
-func (f *fakeSvc) ListCreditNotes(_ context.Context, acct string, off, lim int) ([]domain.CreditNote, int64, error) {
+func (f *fakeSvc) ListCreditNotes(ctx context.Context, acct string, off, lim int) ([]domain.CreditNote, int64, error) {
+	f.saw(ctx)
 	f.gotAcct, f.gotOff, f.gotLim = acct, off, lim
 	return f.credits, 5, f.err
 }
@@ -82,14 +100,54 @@ func creditNote() domain.CreditNote {
 	}
 }
 
+// testIssuer is the token issuer the handlers under test trust, started by TestMain.
+var testIssuer *apiauthtest.Issuer
+
+func TestMain(m *testing.M) {
+	var stop func()
+	testIssuer, stop = apiauthtest.Start()
+	code := m.Run()
+	stop()
+	os.Exit(code)
+}
+
+// token mints a token of the test issuer for a caller without a customer.
+func token(sub string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Scopes: scopes})
+}
+
+// customerToken mints the token of customer: the customer claim and the given scopes.
+func customerToken(customer string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: "auth0|" + customer, Scopes: scopes, Customer: customer})
+}
+
+// operatorToken holds every scope the API checks: the token do sends.
+func operatorToken() string {
+	return token("test-operator", handler.ScopeBillReadAny, handler.ScopeBillRunCreateAny)
+}
+
 func serve(svc *fakeSvc) http.Handler {
+	authn, err := apiauth.New(testIssuer.Config())
+	if err != nil {
+		panic(err)
+	}
 	api := http.NewServeMux()
-	handler.NewREST(svc).Register(api)
+	handler.NewREST(svc, authn).Register(api)
 	return api
 }
 
+// do is doAs the operator.
 func do(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	return doAs(h, operatorToken(), method, path, body)
+}
+
+// doAs sends the request with the bearer token tok (none when empty), and a forged X-User-ID.
+func doAs(h http.Handler, tok, method, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	req.Header.Set("X-User-ID", "mallory")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec

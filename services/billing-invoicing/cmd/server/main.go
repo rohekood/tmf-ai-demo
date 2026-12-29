@@ -19,6 +19,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 	gormPostgres "gorm.io/driver/postgres"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
 	"tmf/pkg/health"
@@ -94,6 +95,7 @@ func main() {
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
 // DB_URL, RATING_URL (the base URL of the Rating service) and RABBITMQ_URL (all required),
+// AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see pkg/apiauth: a service without them does not start),
 // HTTP_PORT (default 8080), BILLING_INVOICING_OUTBOX_RETENTION (how long published outbox rows are
 // kept, default 168h) and the DB_* pool settings of pkg/dbpool. A bill run never waits for the
 // broker: the relay publishes its events afterwards, and the consumer of the termination event
@@ -113,6 +115,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	rabbitURL := getEnv("RABBITMQ_URL")
 	if rabbitURL == "" {
 		return errors.New("RABBITMQ_URL environment variable is required")
+	}
+	// The REST API accepts only the tokens of the configured issuer and audience: without them the
+	// service does not start, so it can never serve its API unauthenticated.
+	authn, err := apiauth.FromEnv(getEnv)
+	if err != nil {
+		return err
 	}
 	if u, err := url.Parse(ratingURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return errors.New("RATING_URL must be an http(s) URL")
@@ -178,14 +186,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = sup.Close() }()
 
-	// One HTTP server: the API under /tmf-api/, the probes everywhere else (/healthz is liveness,
-	// /readyz and /health report the database, the broker connection and the consumer).
-	root := http.NewServeMux()
-	api := http.NewServeMux()
-	handler.NewREST(uc).Register(api)
-	root.Handle("/tmf-api/", api)
-	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
-	srv, err := listen(":"+port, handler.Middleware(root, logger))
+	// One HTTP server on one mux: the probes (/healthz is liveness, /readyz and /health report the
+	// database, the broker connection and the consumer) are the only open paths; every other path,
+	// the API under /tmf-api/ and an unknown one alike, is behind the token check (a 401 without a
+	// valid token, so an unknown path is not a map of the API).
+	mux := http.NewServeMux()
+	handler.NewREST(uc, authn).Register(mux)
+	probes := health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler()
+	for _, p := range []string{"GET /healthz", "GET /readyz", "GET /health"} {
+		mux.Handle(p, probes)
+	}
+	srv, err := listen(":"+port, handler.Middleware(mux, logger))
 	if err != nil {
 		return fmt.Errorf("failed to start http server: %w", err)
 	}

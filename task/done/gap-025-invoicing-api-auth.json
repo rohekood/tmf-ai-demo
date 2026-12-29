@@ -1,0 +1,81 @@
+{
+  "title": "Authenticate the bill read API and the bill run of Billing and Invoicing",
+  "description": "The TMF678 customerBill read endpoints and the billRun operation of services/billing-invoicing are unauthenticated and take the billing account from the query string or body (billingAccount.id), like the other first-slice services. Add authentication and authorisation: a customer reads only their own bills, and the bill run (which creates bills) is an operator-only operation. Follow gap-025-rating-api-auth, gap-025-account-payment-api-auth and gap-010-jwt-roles-scopes-authorization.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": true
+    },
+    {
+      "step": "Failing tests first: a customer cannot read another account's bill or run a bill run; an operator can",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; every Go file touched at 100% statement coverage",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T22:56:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Mechanism: pkg/apiauth bearer JWT on every path but exact GET probes; scopes bill:read (customer, own account), bill:read:any (operators/services), billrun:create:any (bill run, operators only, no customer variant). Credit notes share the bill scopes.",
+      "rationale": "Same pattern as customer-engagement (#831), assurance (#829) and appointment (#826). A credit note is part of the same billing-account-owned statement of account, so a second scope pair adds nothing; rejected a separate creditnote:read pair. The bill run follows the admin-style :any-only convention because it makes bills and publishes evt.bill.issued, which notifies the customer."
+    },
+    {
+      "timestamp": "2026-12-29T22:56:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Ownership: a bill or credit note belongs to the token's customer when its billingAccountId equals the customer claim.",
+      "rationale": "Rating and Billing name the one billing account of a customer by the customer id (billingAccount.id is the customer id), so no lookup is needed. Account Payment's TMF666 account has its own uuid, but Billing never uses it (payment allocation, gap-025-invoicing-payment-allocation, will need the mapping). Foreign bill by id is the same 404 as an unknown id, a foreign filter is 403, an empty filter is 400, an omitted filter reads the customer's own, as in #831 and API_AUTH.md."
+    },
+    {
+      "timestamp": "2026-12-29T22:56:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit user = token subject, set by an identity middleware (rabbitmq.ContextKeyUserID); X-User-ID is ignored. The termination consumer keeps the event's user.",
+      "rationale": "The only API write is the bill run (bills, bill_lines, credit_notes audited, outbox X-User-ID header); it previously wrote the system user. Rejected reading X-User-ID."
+    },
+    {
+      "timestamp": "2026-12-29T22:56:07Z",
+      "recorded_by": "task-worker",
+      "decision": "No internal caller of customerBill, creditNote or billRun exists (grepped BFF/self-service, pocv, other services, e2e, scripts, compose, charts): nothing is broken. docs/interfaces/billing-invoicing.json holds events only, so it is unchanged.",
+      "rationale": "The periodic scheduler (gap-025-invoicing-periodic-run, open) must obtain a billrun:create:any client-credentials token when built; noted in ARCHITECTURE.md s.5 and API_AUTH.md."
+    },
+    {
+      "timestamp": "2026-12-29T22:56:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Billing's outbound call to Rating's charge API stays unauthenticated here; follow-up task gap-025-invoicing-rating-client-token filed (depends on gap-025-rating-api-auth).",
+      "rationale": "Rating's api-auth is a separate open task; Billing cannot get a token for a scope that does not exist yet. Without the follow-up, merging rating-api-auth would break the bill run."
+    },
+    {
+      "timestamp": "2026-12-29T22:56:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart/umbrella env (AUTH_ISSUER_URL, AUTH_AUDIENCE for billing-invoicing) not touched.",
+      "rationale": "Instructed not to edit releases/charts; another task owns them. The chart must set both variables before this image is deployed or the service refuses to start: gap-025-invoicing-chart / the umbrella task must add them."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-api-auth",
+    "pr_number": 835,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/835",
+    "pushed_at": "2026-12-29T22:56:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T23:04:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/835",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Checks pass (fmt, vet, lint, build, helm). billing-invoicing go test -race all packages 100% statements. Four mutations (drop owner check on credit note by id, drop foreign-filter 403, let bill:read start a bill run, accept a customer token without customer claim) all killed by handler tests. Compose smoke (unique project, unique images, down -v and images removed): 401 without/with bad token incl. unknown path, probes open (POST on probe 401); customer own list/by id 200, foreign filter 403 (also repeated filter foreign-first, percent-encoded name, case variant of value), foreign bill/credit note by id 404 same as unknown, empty filter 400, repeated own-first returns own only, alternative param names and case-variant names ignored (own records only), customer and read-only operator bill run 403 before the body is parsed, operator bill run 201 then 200 alreadyBilled, audit user_name and outbox X-User-ID are the token sub (spoofed X-User-ID ignored). Ownership checked: Rating charges, evt.bill.issued (customerId == billingAccountId) and billing docs all name the billing account by customer id. No internal caller exists; no billing-invoicing chart exists yet so nothing deployed breaks (chart must add AUTH_ISSUER_URL/AUTH_AUDIENCE, tracked in the decision). go.mod/go.sum match the sibling services; go.work.sum clean. Non-blocking findings filed in gap-025-invoicing-api-auth-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T23:09:11Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing go test -race -count=1 (all packages 100% statements), gofmt, go vet, golangci-lint, build: pass. Read handler.go/main.go diff: scope check (access/runBill) runs before query, id or body parse on every route; ownership via billingAccountId == customer claim on lists (403 foreign, 400 empty) and by-id (404 foreign); every non-probe path incl. unknown is behind the token. Rating charge DTO sets billingAccount.id = CustomerID, consistent. evt.bill.issued X-User-ID = operator token sub (staff identity, bill run operator-only): not the customer, acceptable under the GDPR header rule; documented follow-up in gap-025-invoicing-api-auth-followups (also optional guard against customer claim on billrun scope). Follow-up task files present and valid. .smoke/rev/results.txt spot-checked: 401s, own/foreign 200/403/404, bill run 403 before body, operator 201/200. go.work.sum clean."
+  }
+}

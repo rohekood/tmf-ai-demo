@@ -28,6 +28,7 @@ import (
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
 	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
@@ -35,6 +36,19 @@ import (
 )
 
 var testDBURL string
+
+// testIssuer is the token issuer the service under test trusts, started by runTests.
+var testIssuer *apiauthtest.Issuer
+
+// token mints a token of the test issuer.
+func token(sub, customer string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Customer: customer, Scopes: scopes})
+}
+
+// operatorToken holds every scope the API checks: the token the helpers send.
+func operatorToken() string {
+	return token("test-operator", "", "bill:read:any", "billrun:create:any")
+}
 
 // brokerURL is the RABBITMQ_URL the tests pass: the test broker, which the consumer connects to;
 // newPublisher is replaced by a recording fake (see runTests), so the relay never publishes to it.
@@ -122,6 +136,10 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 
+	var stopIssuer func()
+	testIssuer, stopIssuer = apiauthtest.Start()
+	defer stopIssuer()
+
 	defaultPort = testProbePort
 	listen = kernelAssignedPort(listen)
 	realNewPublisher = newPublisher
@@ -177,7 +195,8 @@ func waitStatus(t *testing.T, port, path string, want int) {
 }
 
 func envWith(overrides map[string]string) func(string) string {
-	base := map[string]string{"DB_URL": testDBURL, "RATING_URL": "http://rating.invalid:8080", "RABBITMQ_URL": brokerURL}
+	base := map[string]string{"DB_URL": testDBURL, "RATING_URL": "http://rating.invalid:8080", "RABBITMQ_URL": brokerURL,
+		"AUTH_ISSUER_URL": testIssuer.URL, "AUTH_AUDIENCE": apiauthtest.Audience}
 	return func(k string) string {
 		if v, ok := overrides[k]; ok {
 			return v
@@ -318,6 +337,8 @@ func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("DB_URL", newDatabase(t, "inv_main"))
 	t.Setenv("RATING_URL", "http://rating.invalid:8080")
 	t.Setenv("RABBITMQ_URL", brokerURL)
+	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
+	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 	t.Setenv("HTTP_PORT", testProbePort)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
@@ -387,8 +408,18 @@ type api struct {
 
 func (a api) do(method, path, body string) (int, http.Header, []byte) {
 	a.t.Helper()
+	return a.doAs(operatorToken(), method, path, body)
+}
+
+// doAs sends the request with the bearer token tok (none when empty), and a forged X-User-ID.
+func (a api) doAs(tok, method, path, body string) (int, http.Header, []byte) {
+	a.t.Helper()
 	req, err := http.NewRequest(method, a.base+path, strings.NewReader(body))
 	require.NoError(a.t, err)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	req.Header.Set("X-User-ID", "mallory")
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(a.t, err)
 	defer func() { _ = resp.Body.Close() }()
