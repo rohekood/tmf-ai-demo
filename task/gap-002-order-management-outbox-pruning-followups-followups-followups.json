@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T15:24:52Z",
@@ -37,5 +37,11 @@
       "decision": "Did not migrate other services' integer env parsing; listed them in a followups task instead (customer-engagement LOYALTY_POINTS_EXPIRY_DAYS, bff ratelimit BURST and MAX_KEYS, recommendation CATALOG_CACHE_TTL).",
       "rationale": "Task scope was kept tight; the remaining call sites live in services outside this change and some (ratelimit) aggregate errors rather than return the first."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-002-order-management-outbox-pruning-followups-followups-followups",
+    "pr_number": 825,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/825",
+    "pushed_at": "2026-12-29T15:36:15Z"
+  }
 }
