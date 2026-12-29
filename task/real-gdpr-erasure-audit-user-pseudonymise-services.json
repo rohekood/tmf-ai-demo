@@ -34,7 +34,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T23:47:54Z",
@@ -60,5 +60,11 @@
       "decision": "Reworded the stale 'redact_subject keeps audit.user_name' comments in order-management, quote and shopping-cart erase code and tests; shopping-cart's EraseCustomer canonicalises the id (erasure.CanonicalCustomerID) before every statement.",
       "rationale": "With the opt-in the sentence is false; the real reason for running as the system is that the customer's id must not name the erase's own rows. Canonicalisation covers the checklist's canonical-form item; tested with an upper-case uuid."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-user-pseudonymise-services",
+    "pr_number": 840,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/840",
+    "pushed_at": "2026-12-29T23:51:23Z"
+  }
 }
