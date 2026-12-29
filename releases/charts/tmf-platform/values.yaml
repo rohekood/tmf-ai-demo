@@ -31,9 +31,9 @@ bff:
 # chart yet (gap-025-rating-chart), so it stays off: enabling it REQUIRES billing-invoicing.env.ratingUrl
 # (the rating release's Service), billing-invoicing.env.authIssuerUrl and authAudience (its API needs a
 # bearer token; the render fails without them), its own database (tmf_billing_invoicing_db and its role,
-# the BILLING_INVOICING_DB_URL secret key) and, until gap-025-invoicing-chart-broker lands, RABBITMQ_URL
-# through billing-invoicing.env.extra (the service does not start without it). Enable it in the
-# environment that provides these.
+# the BILLING_INVOICING_DB_URL secret key) and the broker (the RABBITMQ_URL secret key, the
+# ex.domain.billing exchange and the q.billing.invoicing queue; the service does not start without
+# the broker). Enable it in the environment that provides these.
 billing-invoicing:
   enabled: false
 # Credit Check needs its own database (the credit-history store), the CREDIT_CHECK_DB_URL secret key,

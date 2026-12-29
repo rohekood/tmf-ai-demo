@@ -259,13 +259,17 @@ for c in */; do
       grep -q '^  ingress:' "$tmp/billing-invoicing.all.yaml" && fail "billing-invoicing networkPolicy admits ingress by default"
       helm template r billing-invoicing --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/bi.from.yaml" || fail "billing-invoicing networkPolicy.ingress.from does not render"
       grep -q '^  ingress:' "$tmp/bi.from.yaml" || fail "billing-invoicing networkPolicy.ingress.from renders no ingress rule"
-      # Egress: rating and the issuer's JWKS (443) next to DNS and Postgres.
-      for p in 8080 443 5432; do grep -q "port: $p\$" "$tmp/billing-invoicing.all.yaml" || fail "billing-invoicing networkPolicy egress lacks port $p"; done
-      # No setting is rendered until named; the broker settings belong to gap-025-invoicing-chart-broker.
-      for v in RATING_URL AUTH_ISSUER_URL AUTH_AUDIENCE CUSTOMER_ID_CLAIM_KEY APP_ENV RABBITMQ_URL; do
+      # Egress: the broker (5672/5671), rating and the issuer's JWKS (443) next to DNS and Postgres.
+      for p in 8080 443 5432 5672 5671; do grep -q "port: $p\$" "$tmp/billing-invoicing.all.yaml" || fail "billing-invoicing networkPolicy egress lacks port $p"; done
+      # No setting is rendered until named (RABBITMQ_URL and the outbox retention always are).
+      for v in RATING_URL AUTH_ISSUER_URL AUTH_AUDIENCE CUSTOMER_ID_CLAIM_KEY APP_ENV; do
         grep -q "name: $v\$" "$tmp/billing-invoicing.default.yaml" && fail "billing-invoicing default renders $v"
       done
       grep -A5 'name: DB_URL$' "$tmp/billing-invoicing.default.yaml" | grep -q 'key: BILLING_INVOICING_DB_URL$' || fail "billing-invoicing DB_URL is not from BILLING_INVOICING_DB_URL"
+      grep -A5 'name: RABBITMQ_URL$' "$tmp/billing-invoicing.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "billing-invoicing RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      [ "$(env_value "$tmp/billing-invoicing.default.yaml" BILLING_INVOICING_OUTBOX_RETENTION)" = 168h ] || fail "billing-invoicing env.outboxRetention not rendered as BILLING_INVOICING_OUTBOX_RETENTION (168h)"
+      helm template r billing-invoicing --set env.outboxRetention=24h >"$tmp/bi.ret.yaml" || fail "billing-invoicing env.outboxRetention does not render"
+      [ "$(env_value "$tmp/bi.ret.yaml" BILLING_INVOICING_OUTBOX_RETENTION)" = 24h ] || fail "billing-invoicing env.outboxRetention override not rendered"
       helm template r billing-invoicing --set env.ratingUrl=http://rating:8080 --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.customerIdClaimKey=https://c.example/cid --set env.appEnv=production >"$tmp/billing-invoicing.auth.yaml" || fail "billing-invoicing settings do not render"
       [ "$(env_value "$tmp/billing-invoicing.auth.yaml" RATING_URL)" = http://rating:8080 ] || fail "billing-invoicing env.ratingUrl not rendered as RATING_URL"
       [ "$(env_value "$tmp/billing-invoicing.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "billing-invoicing env.authIssuerUrl not rendered as AUTH_ISSUER_URL"

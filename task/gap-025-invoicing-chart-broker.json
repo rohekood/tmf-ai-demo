@@ -1,7 +1,7 @@
 {
   "title": "Billing and Invoicing chart: broker wiring",
   "description": "Follow-up of gap-025-invoicing-chart. Since real-bill-issued-notification (PR #802) services/billing-invoicing publishes evt.bill.issued through the transactional outbox to ex.domain.billing and refuses to start without RABBITMQ_URL, so a chart built without it crashes the pod. scripts/rabbitmq/definitions.json declares ex.domain.billing and the queue q.customer.engagement.bills with its dead-letter chain. tmf-gitops work is on hold: record the items, do not edit that repository.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -11,21 +11,53 @@
   "checklist": [
     {
       "step": "releases/charts/billing-invoicing sets RABBITMQ_URL (from the broker secret, as the other publishing services' charts do); helm lint and helm template pass and the rendered Deployment has the variable",
-      "done": false
+      "done": true
     },
     {
       "step": "The chart exposes BILLING_INVOICING_OUTBOX_RETENTION (default 168h) as a value and passes it to the container",
-      "done": false
+      "done": true
     },
     {
-      "step": "tmf-gitops items listed (not edited, work on hold): the mirror of the ex.domain.billing topology (exchange, and with gap-025-customer-engagement-chart the bills queue, .dlx, .dlq and bindings) so scripts/check-rabbitmq-gitops-sync.sh stays clean, and the broker credential for billing-invoicing",
-      "done": false
+      "step": "tmf-gitops items listed (not edited, work on hold) in the new task raise-gitops-billing-invoicing-broker-items: the ex.domain.billing exchange, the bills queue topology (with raise-gitops-customer-engagement-chart-items), the broker credential for billing-invoicing and RABBITMQ_PASSIVE_DECLARE",
+      "done": true
     },
     {
       "step": "harness:run-checks passes (helm lint)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T23:46:07Z",
+      "recorded_by": "task-worker",
+      "decision": "The NetworkPolicy egress to RabbitMQ (5672/5671) is added here and satisfies item 1 of gap-025-invoicing-chart-followups; that task's file is not edited.",
+      "rationale": "Board rule: never edit another task's checklist. The reviewer or orchestrator closes that item when this PR merges. Rejected: ticking the item in the followups file."
+    },
+    {
+      "timestamp": "2026-12-29T23:46:07Z",
+      "recorded_by": "task-worker",
+      "decision": "The gitops items go into a new task raise-gitops-billing-invoicing-broker-items, not into raise-gitops-billing-invoicing-chart-items.",
+      "rationale": "The existing task belongs to gap-025-invoicing-chart and its checklist is not this task's to extend. Rejected: appending items to it."
+    },
+    {
+      "timestamp": "2026-12-29T23:46:07Z",
+      "recorded_by": "task-worker",
+      "decision": "RABBITMQ_URL comes from env.rabbitmq.secretName/secretKey (default tmf-secrets, key RABBITMQ_URL) and is always rendered; BILLING_INVOICING_OUTBOX_RETENTION is env.outboxRetention (default 168h, rendered unless emptied).",
+      "rationale": "Same shape as customer-engagement and assurance. The default render of billing-invoicing now carries both variables, so the chart check no longer asserts RABBITMQ_URL is absent by default. RABBITMQ_PASSIVE_DECLARE is not a chart value (as in the siblings): it goes through env.extra, documented in values.yaml, and is a gitops item."
+    },
+    {
+      "timestamp": "2026-12-29T23:46:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Versions: billing-invoicing 0.1.0 -> 0.2.0 (new settings, minor), tmf-platform 0.25.0 -> 0.26.0; Chart.lock regenerated on a temp copy and only that file copied back.",
+      "rationale": "Convention in the git history: a chart change bumps the chart and the umbrella minor."
+    },
+    {
+      "timestamp": "2026-12-29T23:46:07Z",
+      "recorded_by": "task-worker",
+      "decision": "The new gitops task also lists the service's own consumer topology (q.billing.invoicing, .dlx, .dlq and the ex.domain.order termination binding), beyond the items named in the brief.",
+      "rationale": "The service consumes q.billing.invoicing and cannot be ready without it under passive declare. check-rabbitmq-gitops-sync.sh reports nothing for billing today only because billing-invoicing is not yet a deployed service in gitops."
+    }
+  ],
+  "stage": "implementing"
 }

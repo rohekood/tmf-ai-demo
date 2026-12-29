@@ -31,8 +31,7 @@ service:
 #   /healthz  liveness: 200 while the process answers. It checks no dependency, so a database
 #             outage never makes Kubernetes restart every pod.
 #   /readyz   readiness (and /health, the same): 200 only while the database answers, the RabbitMQ
-#             connection is open and the consumer runs; 503 takes the pod out of rotation. Until
-#             the broker settings (gap-025-invoicing-chart-broker) are set the service does not start.
+#             connection is open and the consumer runs; 503 takes the pod out of rotation.
 # The startupProbe holds liveness/readiness off until /healthz first answers: up to
 # failureThreshold x periodSeconds = 60 s for the database migrations. Within an enabled set,
 # set one probe to {} to omit it.
@@ -60,16 +59,20 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 2
 
-# DB_URL comes from the secret (BILLING_INVOICING_DB_URL of tmf-secrets; the database is
-# tmf_billing_invoicing_db, migrations run at start). The environment variables the service reads
-# are DB_URL, RATING_URL, RABBITMQ_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE (all required),
-# BILLING_INVOICING_OUTBOX_RETENTION, CUSTOMER_ID_CLAIM_KEY, APP_ENV, HTTP_PORT and the DB_* pool
-# variables (dbPool below). RABBITMQ_URL and BILLING_INVOICING_OUTBOX_RETENTION are NOT wired here:
-# the broker settings are the separate task gap-025-invoicing-chart-broker, and the service does not
-# start without RABBITMQ_URL (it dials the broker at start and publishes evt.bill.issued, and
-# consumes q.billing.invoicing). Until that task lands, supply RABBITMQ_URL through env.extra.
+# DB_URL and RABBITMQ_URL come from the secret (BILLING_INVOICING_DB_URL and RABBITMQ_URL of
+# tmf-secrets; the database is tmf_billing_invoicing_db, migrations run at start). The environment
+# variables the service reads are DB_URL, RATING_URL, RABBITMQ_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE
+# (all required), BILLING_INVOICING_OUTBOX_RETENTION, CUSTOMER_ID_CLAIM_KEY, APP_ENV, HTTP_PORT and
+# the DB_* pool variables (dbPool below). The service dials the broker at start (it does not start
+# without RABBITMQ_URL), publishes evt.bill.issued through the transactional outbox to
+# ex.domain.billing and consumes q.billing.invoicing. The broker topology is provisioned externally
+# (GitOps): set RABBITMQ_PASSIVE_DECLARE=true under env.extra there, so the consumer only checks
+# that its queue exists.
 env:
   secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
   postgres:
     secretName: ""
     secretKey: BILLING_INVOICING_DB_URL
@@ -92,6 +95,9 @@ env:
   # APP_ENV, empty = not set in the pod. "production" (or "prod") makes the service refuse a
   # plain-http token issuer.
   appEnv: ""
+  # BILLING_INVOICING_OUTBOX_RETENTION, a Go duration: how long a PUBLISHED outbox row is kept
+  # before it is pruned (service default 168h, 7 days). Empty = not set (the service default).
+  outboxRetention: "168h"
   # Extra container env (list of EnvVar).
   extra: []
 
@@ -143,9 +149,8 @@ podDisruptionBudget:
 # egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means
 # any destination on those ports: Postgres runs outside the cluster in the GitOps deployment, so pin
 # it with ipBlock (or namespace/pod selectors for an in-cluster one), and pin rating to the rating
-# release's pods. Ports must match the URLs (DB_URL, RATING_URL). Egress to the broker is not here:
-# it comes with the broker settings (gap-025-invoicing-chart-broker); until then add it under
-# egress.extra. Kubelet probes come from
+# release's pods, and the broker likewise (it runs outside the cluster in the GitOps deployment).
+# Ports must match the URLs (DB_URL, RATING_URL, RABBITMQ_URL). Kubelet probes come from
 # the node and are not blocked by CNIs that exempt host traffic; if yours does not, add an ingress
 # peer for the node CIDR.
 networkPolicy:
@@ -166,6 +171,9 @@ networkPolicy:
     postgres:
       to: []
       ports: [5432]
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
     # Rating's appliedCustomerBillingRate API (the port of env.ratingUrl). Pin `to` to the rating
     # release's pods once the chart exists (gap-025-rating-chart).
     rating:
