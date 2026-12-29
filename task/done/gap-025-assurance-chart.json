@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Env vars match main.go and pkg/apiauth (no fallout env var exists; verified by grep, the SLA settings are the only extras). Probes /healthz and /readyz and port 8080 match main.go. No appointment/WFM/bff leftovers. Chart.lock identical after helm dependency build on a temp copy. Default umbrella render is byte-identical to main; enabling without auth values fails with the guard message. NetworkPolicy: no ingress by default, from opt-in, egress DNS/5432/5672,5671/443. Gitops items match definitions.json (3 exchanges, 4 queues, 5 bindings with the two existing topic exchanges) and db-init.sql. check-rabbitmq-gitops-sync.sh exits 1 with 53 findings on a main export, none for assurance: pre-existing. helm lint, scripts/check-helm-charts.sh and shellcheck pass. No Go code changed, so Go coverage not re-run. Smoke: chart-only, helm template inspection of enabled/disabled renders. Non-blocking findings in gap-025-assurance-chart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T22:37:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint (assurance, tmf-platform) and scripts/check-helm-charts.sh: OK. Umbrella helm template on a temp copy: default render byte-identical to origin/main; assurance.enabled=true without auth values fails with the guard message; enabled with issuer/audience and networkPolicy on renders Deployment, Service and NetworkPolicy (DNS, 5432, 5672/5671, 443; no ingress). Env var names cross-checked against services/assurance/cmd/server/main.go and pkg/apiauth. Both follow-up task files are tracked, open and well-formed; umbrella 0.21.0 is free (main is 0.20.0). Skimmed the full diff incl. docs/KUBERNETES.md and the check script. No Go code changed, so Go coverage not re-run."
   }
 }
