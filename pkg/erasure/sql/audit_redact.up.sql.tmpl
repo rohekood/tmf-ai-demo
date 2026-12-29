@@ -1,12 +1,13 @@
 -- Audit redaction (PERSONAL_DATA.md 4.8): audit.logged_actions copies every row, so an erase that
 -- leaves the audit copies erases nothing. audit.redact_subject redacts in place and never deletes:
--- it keeps schema_name, table_name, action_tstamp_clk, transaction_id and action, sets
+-- it keeps schema_name, table_name, user_name, action_tstamp_clk, transaction_id and action, sets
 -- original_data and new_data to the projection of the row that keeps only the whitelisted keys of
 -- its table with the subject replaced by the tombstone id, marks the row "redacted": true and nulls
--- query. It pseudonymises user_name too: a user_name equal to the subject (an exact, case-sensitive
--- match: the customer's own self-service writes) becomes the tombstone id, on every audit row, also
--- one whose data names another customer (that row keeps its data and loses only the actor name and
--- the statement text); a staff, admin or system user_name is kept. It is SECURITY DEFINER because the application role has no privilege on the audit table and
+-- query.{{if .PseudonymiseActor}} PseudonymiseActor is on for this service: it also pseudonymises user_name (so it
+-- does not keep it). A user_name equal to the subject (an exact,
+-- case-sensitive match: the customer's own self-service writes) becomes the tombstone id, on every
+-- audit row, also one whose data names another customer (that row keeps its data and loses only the
+-- actor name and the statement text); a staff, admin or system user_name is kept.{{end}} It is SECURITY DEFINER because the application role has no privilege on the audit table and
 -- must not get one. Run it AFTER the data change of the erase transaction: the audit trigger copies
 -- the old row on UPDATE.
 --
@@ -46,22 +47,33 @@ BEGIN
     WITH hit AS (
         SELECT a.ctid AS rid,
                COALESCE(v_tables -> a.table_name -> 'keep', '[]'::jsonb) AS keep,
-               COALESCE(v_tables -> a.table_name -> 'id_keys', v_default_id_keys) AS id_keys,
+               COALESCE(v_tables -> a.table_name -> 'id_keys', v_default_id_keys) AS id_keys{{if .PseudonymiseActor}},
                EXISTS (
                    SELECT 1
                    FROM jsonb_array_elements_text(COALESCE(v_tables -> a.table_name -> 'id_keys', v_default_id_keys)) AS k(name)
                    WHERE a.original_data ->> k.name = p_subject OR a.new_data ->> k.name = p_subject) AS by_data
+        FROM audit.logged_actions AS a{{else}}
         FROM audit.logged_actions AS a
+        WHERE EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements_text(COALESCE(v_tables -> a.table_name -> 'id_keys', v_default_id_keys)) AS k(name)
+            WHERE a.original_data ->> k.name = p_subject OR a.new_data ->> k.name = p_subject){{end}}
     )
     UPDATE audit.logged_actions AS a
-    SET original_data = CASE WHEN a.original_data IS NULL OR NOT hit.by_data THEN a.original_data
+{{if .PseudonymiseActor}}    SET original_data = CASE WHEN a.original_data IS NULL OR NOT hit.by_data THEN a.original_data
                              ELSE audit.redact_row(a.original_data, hit.keep, hit.id_keys, p_subject, p_tombstone) END,
         new_data      = CASE WHEN a.new_data IS NULL OR NOT hit.by_data THEN a.new_data
                              ELSE audit.redact_row(a.new_data, hit.keep, hit.id_keys, p_subject, p_tombstone) END,
         user_name     = CASE WHEN a.user_name = p_subject THEN p_tombstone ELSE a.user_name END,
         query         = NULL
     FROM hit
-    WHERE a.ctid = hit.rid AND (hit.by_data OR a.user_name = p_subject);
+    WHERE a.ctid = hit.rid AND (hit.by_data OR a.user_name = p_subject);{{else}}    SET original_data = CASE WHEN a.original_data IS NULL THEN NULL
+                             ELSE audit.redact_row(a.original_data, hit.keep, hit.id_keys, p_subject, p_tombstone) END,
+        new_data      = CASE WHEN a.new_data IS NULL THEN NULL
+                             ELSE audit.redact_row(a.new_data, hit.keep, hit.id_keys, p_subject, p_tombstone) END,
+        query         = NULL
+    FROM hit
+    WHERE a.ctid = hit.rid;{{end}}
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     RETURN v_rows;
 END

@@ -111,9 +111,18 @@ func TestAuditRedactMigrationRendersTheWhitelistAndTheGrant(t *testing.T) {
 	assert.Contains(t, up, "GRANT USAGE ON SCHEMA audit TO tmf_quote;")
 	assert.Contains(t, up, "REVOKE ALL ON FUNCTION audit.redact_subject(text, text) FROM PUBLIC;")
 	assert.Contains(t, down, "DROP FUNCTION IF EXISTS audit.redact_subject(text, text);")
-	assert.Contains(t, up, "user_name     = CASE WHEN a.user_name = p_subject THEN p_tombstone ELSE a.user_name END",
-		"user_name is pseudonymised on an exact match only (no LIKE, no lower())")
-	assert.NotContains(t, up, "LIKE a.user_name")
+	assert.NotContains(t, up, "user_name     =", "the default rendering leaves user_name alone")
+	assert.NotContains(t, up, "by_data")
+	assert.NotContains(t, up, "PseudonymiseActor")
+
+	// The opt-in rewrites user_name on an exact match only (no LIKE, no lower()).
+	optIn, optInDown, err := erasure.AuditRedactMigration(erasure.AuditRedactConfig{AppRole: "tmf_quote", PseudonymiseActor: true})
+	require.NoError(t, err)
+	assert.Contains(t, optIn, "user_name     = CASE WHEN a.user_name = p_subject THEN p_tombstone ELSE a.user_name END")
+	assert.Contains(t, optIn, "PseudonymiseActor is on")
+	assert.NotContains(t, optIn, "LIKE a.user_name")
+	assert.Equal(t, down, optInDown)
+	assert.NotEqual(t, up, optIn)
 
 	up, _, err = erasure.AuditRedactMigration(erasure.AuditRedactConfig{AppRole: "tmf_quote"})
 	require.NoError(t, err)

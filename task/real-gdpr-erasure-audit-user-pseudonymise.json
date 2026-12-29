@@ -2,7 +2,7 @@
   "title": "GDPR erasure: pseudonymise audit.user_name of the erased customer, kit strips confirmation identity, canonical uuid ids",
   "description": "Priority: P1. Owner decision 2026-12-29 (\"Pseudonymise it\"): when a customer is erased, every audit.logged_actions.user_name equal to the erased customer's id becomes the tombstone id; staff, admin and system user names stay. Why: reviews found that a customer's own id survives erasure in the audit trail of their self-service writes (PERSONAL_DATA.md 4.8 says user_name is kept). This task is the kit and contract level: (1) the audit.redact_subject template in pkg/erasure rewrites user_name on an exact match; (2) PERSONAL_DATA.md 4.8 and related lines say so; (3) the kit's ConfirmationPublisher strips X-User-ID, user and Authorization itself, so a service cannot leak them through pkg/rabbitmq injectContextHeaders (today each service strips them by hand: product-inventory confirmationContext, shopping-cart confirmationContext); (4) erasure.Keys.CustomerRef canonicalises uuid ids (uuid.Parse(id).String(), lowercase hyphenated) before the HMAC, because an uppercase id bypassed the tombstone ledger (shopping-cart review smoke on PR 824); non-uuid ids stay as given. Leak classes found in reviews: an erase auditing under the context user, late writes, confirmation headers, ids in logs; reference implementations: order-management quiet() and anonymousCtx, product-inventory actAsSystem and confirmationContext, customer-management privacy package. Already-erasing services (order-management, product-inventory, quote, shopping-cart, customer-management) have migrations rendered from the old template; picking up the new one is a separate migration per service, tracked in a follow-up task (see decisions). Resolves items of the followups tasks of order-management, product-inventory, quote, shopping-cart and customer-management (listed in decisions).",
   "status": "inprogress",
-  "stage": "needs_work",
+  "stage": "in_review",
   "milestone": "M5",
   "area": "pkg/, scripts/rabbitmq, docs",
   "skill": "service-architecture-review",
@@ -80,6 +80,12 @@
       "recorded_by": "task-worker",
       "decision": "The service docs that say audit.redact_subject keeps user_name (order-management, quote, shopping-cart ARCHITECTURE.md) are left as they are.",
       "rationale": "They describe the migration each service has deployed today, which still keeps user_name until its follow-up migration lands; the follow-up task lists updating them with each service."
+    },
+    {
+      "timestamp": "2026-12-29T16:18:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: the actor pseudonymisation is opt-in in the kit (erasure.AuditRedactConfig.PseudonymiseActor, default false). The template renders byte-identical to the old one when off, so the five services' template-match tests pass unchanged; the real-Postgres test uses the opt-in. PERSONAL_DATA.md 4.8/4.10/5 state it as the kit's opt-in rule with a per-service adoption status (none adopted, they keep user_name); 4.8 gives the rationale for clearing query on user_name-only matches; 4.13 states the client-supplied-id exception to the canonicalisation. The follow-up task real-gdpr-erasure-audit-user-pseudonymise-services now says each service opts in with a new migration.",
+      "rationale": "Rejected: versioning the template and repinning five services here (a five-service PR, which the follow-up exists to avoid) and keeping the rewrite always on (breaks CI on merge and would change applied migrations' meaning). Rejected: a separate second template file (duplicates the shared SQL); a conditional in one template keeps one source. Ticked the followups file item on the query rationale; left the kept-data item and the ledger check open."
     }
   ],
   "git": {

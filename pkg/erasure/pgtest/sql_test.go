@@ -232,7 +232,9 @@ func TestAuditRedactAfterTheDataChangeCoversTheTriggerRows(t *testing.T) {
 
 func TestAuditRedactSubjectPseudonymisesTheCustomersOwnUserName(t *testing.T) {
 	db, app := auditFixture(t, "audit4")
-	up, _, err := erasure.AuditRedactMigration(auditConfig("audit4_app"))
+	cfg := auditConfig("audit4_app")
+	cfg.PseudonymiseActor = true
+	up, _, err := erasure.AuditRedactMigration(cfg)
 	require.NoError(t, err)
 	mustExec(t, db, up)
 
