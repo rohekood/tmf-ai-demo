@@ -375,7 +375,7 @@ credit-check keeps the earliest date), so a late update **recreates** the row an
    `hex(HMAC-SHA-256(customerId, ERASURE_REF_KEY))`, not the id: customer ids are chosen by the caller
    on create (`handlers.go:181-183` derives one only when none is given), so they may embed
    something identifying and the ledger must not become a list of them. The key is a deployment
-   secret (to be added to `docs/PRODUCTION_SECRETS.md` by the kit task). The tombstone is written
+   secret (`ERASURE_REF_KEY`, documented in `docs/PRODUCTION_SECRETS.md`; the kit's `erasure.LoadConsumerKeys` refuses to start without it unless `APP_ENV` is `dev`, `development`, `test` or `local`, and logs a warning when it falls back to the public dev key; unset or unknown `APP_ENV` fails closed). The tombstone is written
    only by an erase that ran; a journal entry (4.11) is not a tombstone and is never a reason for a
    consumer to reject an event, so an intent that is still pending or was voided blocks nothing.
 2. **Consumers of `evt.customer.created|updated|stateChange` check the ledger first** (pricing,
@@ -444,7 +444,7 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
 * The redaction runs as a `SECURITY DEFINER` function in the `audit` schema
   (`audit.redact_subject(...)`), because the application role has no privilege on the table and
   must not get one (`REVOKE ALL`, `customer-management/000002_add_audit_log.up.sql:3`). The function is created by a
-  migration in each service from one template (task `real-gdpr-erasure-consumer-kit`).
+  migration in each service from one template (`erasure.AuditRedactMigration` in `pkg/erasure`, section 4.13).
 * New audit rows for an erased customer's tombstoned rows carry no personal data, because the row
   no longer has any. Rows written by the erase itself are the whitelist projection too: the audit
   trigger copies the **old** row on UPDATE, so the redaction runs after the data change in the same
@@ -462,7 +462,7 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   service's relay already has it (for example appointment, assurance, billing-invoicing, pocv,
   service-ordering), **added where missing** (customer-management, shopping-cart, quote and others
   have only `PENDING`, `PUBLISHED`, `FAILED` as a status value);
-  `real-gdpr-erasure-consumer-kit` defines it and its migration snippet. The `evt.customer.deleted` row itself is never scrubbed (it carries only
+  the kit defines it: it is `DEAD` everywhere (`erasure.TerminalOutboxStatus`), added where missing by `erasure.OutboxStatusMigration`, and `erasure.OutboxScrubStatement` uses it (section 4.13). The `evt.customer.deleted` row itself is never scrubbed (it carries only
   the id). Customer Management scrubs its own `evt.customer.created|updated` rows by
   `payload->>'id'`.
 * **Queues and DLQs**: messages already published carry the customer entity. They are not
@@ -485,7 +485,10 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   is configuration (`ERASURE_EXPECTED_SERVICES`) so a missing consumer is visible. A customer is
   **complete** when every expected service has confirmed. A row is created (state `committed`) only
   after authentication, authorisation and eligibility pass, is the durable retry record of the
-  erasure journal's committed intent (4.11 item 2), and ends `completed` or `voided`.
+  erasure journal's committed intent (4.11 item 2). Its states are `committed` (created),
+  `deleted` (set by the transaction that deletes the customer), `completed` (every expected service
+  confirmed) and `voided` (cancelled before any delete); `erasure.GuardedDelete` and
+  `erasure.GuardedVoid` enforce the transitions (4.11 item 2).
 * **Reporting**: metric `customer_erasures_pending` and an alert when a request is not complete
   after **72 hours** (decided 2026-12-28; a data subject must be answered within one month at the
   latest), plus a read-only query by `customer_ref` for the operator who answers the data subject.
@@ -506,7 +509,9 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
      durable storage that a restore does not touch and that is copied off the Postgres host. Customer
      Management appends one **request entry** per erasure request: `request_id`, `customer_ref` (4.5),
      the customer id **encrypted** with `ERASURE_LEDGER_KEY` (a key held outside the database and
-     outside the journal), `key_version`, `requested_at`. Entries are never updated or deleted before
+     outside the journal), `key_version`, `requested_at`, and a `signature`: an HMAC under the same
+     key over every other field, so an object planted by anyone who holds the append-only credential
+     is recognisable (`erasure.Writer.AppendRequest`). Entries are never updated or deleted before
      the ledger retention of 4.5 ends (backup retention + 30 days, at least 90). Store (decided by the
      owner on 2026-12-28): a versioned, write-once (object lock) bucket next to the off-host backups,
      one object per entry (key `requests/<customer_ref>/<request_id>`, so a retried append is
@@ -527,6 +532,10 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
        the erasure. The append is idempotent (fixed object key), so retrying it is safe. A restore
        that rolls back the intent row loses the retry row but not the journal entry, which is then
        completed by replay (item 4).
+     * **Re-read before the delete (the void-versus-retry race).** The durable retry runs the delete
+       through `erasure.GuardedDelete`: in one transaction it re-reads the `erasure_requests` state
+       under its row lock (`SELECT ... FOR UPDATE`), does nothing when the request is `voided` (or
+       already `deleted`), and otherwise deletes and sets `deleted` in the same transaction.
      * **Non-retryable refusal after the append.** If the delete is refused for a reason that will not
        go away (for example the customer was meanwhile found not eligible), the service appends a
        **void entry** (next point) and marks the request `voided`. Transient failures (database,
@@ -543,7 +552,10 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
        ids only) and to the completion ledger. Recommendation (not an owner decision): operators
        use the command rather than a bucket console, so every void is signed and audited; a void is
        itself immutable and is never undone, a wrongly voided request is re-issued as a new request
-       with a new `request_id`.
+       with a new `request_id`. The command runs through `erasure.GuardedVoid`, which takes the same
+       row lock and **refuses once the delete has committed** (state past `committed`:
+       `ErrDeleteCommitted`), so a late void cannot make replay skip a customer that was erased and
+       later restored.
   3. **Append first, then delete.** The entry is written and confirmed **before** the delete
      transaction runs. Rejected: writing the entry to a table and shipping it asynchronously, which
      leaves a window in which the erasure exists only in the database a restore rolls back. An
@@ -553,7 +565,11 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
      (`docs/BACKUP_RESTORE.md` s.5, step 6). The replay takes **every request entry still inside the
      retention, not only those newer than the backup**: backups are taken database by database,
      one database may be restored alone, and an entry costs one idempotent erase, so no restore-time
-     comparison is needed. First it reads the void entries and **skips every voided request**. For
+     comparison is needed. First it reads the void entries and **skips every voided request**. Replay **ignores and alerts
+     on** any object under `requests/` or `voids/` whose signature is missing or invalid, whose
+     `key_version` it does not know, or whose object key does not match its `request_id` and
+     `customer_ref` (`erasure.Reader.Replay`): a planted request erases nobody, and a foreign or
+     unsigned void suppresses nothing. For
      each remaining entry Customer Management deletes the customer if the restored database has it
      again, restores the ledger row, and publishes `evt.customer.deleted`, so every
      consumer re-erases, re-writes its tombstone and confirms, and the external providers are asked
@@ -571,8 +587,16 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
      * **Two credentials.** The runtime credential of the services can **append** (create objects
        under `requests/` and `voids/`) and cannot read, overwrite or delete, so a compromised service
        cannot read or alter the journal. The **replay command** uses a separate **read-only
-       credential** that can list and read the bucket and write nothing; it is issued to the operator
+       credential** that can list (object versions) and read the bucket and write nothing; it is issued to the operator
        for a restore and revoked afterwards (recommendation: short-lived, issued per restore).
+     * **Delete markers.** Object lock does not stop `DeleteObject` from adding a delete marker on a
+       versioned bucket: the locked version stays but a plain listing no longer shows the entry, and
+       a restore would then not re-erase that customer. The replay therefore lists **object
+       versions** and **fails** (and logs each marker at error level) on a delete marker under
+       `requests/` or `voids/` (`s3journal.ErrDeleteMarker`); without markers the current version of
+       a key is its latest non-marker version. An operator investigates and removes the marker as
+       the bucket's administrator before the replay is run again. Tested against SeaweedFS, which
+       implements `ListObjectVersions` and delete markers.
      * **`ERASURE_LEDGER_KEY` custody.** A key outside the database and outside the bucket, in the
        deployment's secret store, readable by Customer Management (to encrypt ids) and by the replay
        command (to decrypt), with an offline escrow copy held separately from the backups. Rotation
@@ -608,6 +632,120 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
 An erase that cannot complete is never silently dropped: it is retried, then dead-lettered into
 `q.<service>.customer.erasure.dlq`, which pages (DLQ depth alert) and shows as pending in 4.10.
 Replaying a dead letter is safe because the erase is idempotent.
+
+### 4.13 Reference example: how a service wires the kit
+
+The kit is `pkg/erasure` (module `tmf/pkg`); its journal adapter is `pkg/erasure/s3journal`, a module
+of its own (`tmf/pkg/erasure/s3journal`) because the S3 client is a heavy dependency that must not be a
+requirement of `tmf/pkg`, which every service has in its module graph: only customer-management and the
+replay command require it. The real-Postgres tests of the SQL templates are likewise in the module
+`pkg/erasure/pgtest`. The kit owns no table or queue of a service. A service does these things, in this order; every call below exists
+and is tested.
+
+**1. Migrations** (one per service, rendered from the kit's templates, so every service has the same
+SQL): the tombstone ledger, the audit redaction function, and, only when the service's relay has no
+`DEAD` status, the terminal outbox status.
+
+```go
+up, down := erasure.LedgerMigration()                       // erased_customers (4.5)
+auditUp, auditDown, err := erasure.AuditRedactMigration(erasure.AuditRedactConfig{
+    AppRole: "tmf_quote",                                   // the role the service connects as
+    Tables: []erasure.AuditTable{
+        {Name: "quotes", Keep: []string{"id", "state", "total"}},          // customer_id is the default id key
+        {Name: "customers", IDKeys: []string{"id"}, Keep: []string{"state"}},
+        {Name: "tax_exemptions", IDKeys: []string{"customer_id"}},          // a table dropped since: matched by name
+    },
+})
+status, err := erasure.OutboxStatusMigration(erasure.OutboxStatusConfig{ // only where DEAD is missing
+    Statuses:           []string{"PENDING", "PUBLISHED", "FAILED", "DEAD"},
+    PreviousStatuses:   []string{"PENDING", "PUBLISHED", "FAILED"}, // what the down migration restores
+    ExistingConstraint: "outbox_events_status_check",               // the service's real name (default <table>_<column>_check)
+})
+```
+
+The rendered text is written into the service's `migrations/` as ordinary numbered files (generated
+once, reviewed, committed). The relay of a service that adds `DEAD` keeps selecting only `PENDING`
+and `FAILED`. The status migration is **two migrations**: `status.Up` drops the service's existing
+status CHECK (by `ExistingConstraint`: the service task looks the name up in `pg_constraint`, because
+a differently named constraint would otherwise survive and still reject `DEAD`) and adds the new one
+`NOT VALID`, which scans nothing; `status.Validate` is a second migration file that validates the old
+rows in a transaction of its own, so the table lock of the add is not held through the scan. Roll back
+with `status.ValidateDown` then `status.Down`, which restores `ExistingConstraint` with
+`PreviousStatuses` (and fails while a `DEAD` row exists: move those rows first).
+
+**2. Start-up**: load the keys, failing closed without them, then build the consumer.
+
+```go
+keys, err := erasure.LoadConsumerKeys(os.Getenv) // ERASURE_REF_KEY (docs/PRODUCTION_SECRETS.md)
+if err != nil { return err }                     // no key and APP_ENV not dev|development|test|local (unset too): does not start
+// customer-management and the replay command load erasure.LoadKeys instead: ERASURE_REF_KEY and ERASURE_LEDGER_KEY
+c, err := rabbitmq.NewConsumer(url, "customer.events", "q.quote.customer.erasure")
+err = c.Subscribe("evt.customer.deleted", erasure.Handler(svc.Erase))
+```
+
+`erasure.Handler` parses the body (`{"id": ...}`): a malformed body, an id that is not a string, blank
+or over 255 characters, is `rabbitmq.Permanent` (dead-lettered without retries); any error `Erase`
+returns is retried; nil acknowledges, after the commit.
+
+**3. The erase** (`svc.Erase`): one transaction, idempotent.
+
+```go
+func (s *Svc) Erase(ctx context.Context, customerID string) error {
+    ref := s.keys.CustomerRef(customerID)               // hex HMAC, never the id
+    tombstone := erasure.NewTombstoneID()               // erased-<uuid v4>, once per transaction
+    return s.inTx(ctx, func(tx *sql.Tx) error {
+        counts := s.anonymiseAndDelete(tx, customerID, tombstone)       // the service's own tables (4.6)
+        tx.ExecContext(ctx, erasure.AuditRedactSQL, customerID, tombstone) // after the data change (4.8)
+        tx.ExecContext(ctx, scrubSQL, customerID, erasure.IntervalArg(s.outboxRetention)) // (4.9)
+        tx.ExecContext(ctx, erasure.LedgerInsertSQL, ref)               // the tombstone (4.5)
+        c, _ := erasure.NewConfirmation(s.keys, "quote", customerID, outcome, time.Now(), counts)
+        payload, _ := c.Payload()                                       // the outbox row of the confirmation (4.10)
+        return s.insertOutbox(tx, erasure.ConfirmationExchange, erasure.ConfirmationRoutingKey, payload)
+    })
+}
+```
+
+`scrubSQL` is rendered once at start-up with `erasure.OutboxScrubStatement(erasure.OutboxScrubConfig{Match:
+"payload->>'customer_id' = $1", Keep: "routing_key = 'evt.customer.deleted'"})`. A service without an
+outbox publishes the confirmation after the commit instead (and on every redelivery) with
+`erasure.NewConfirmationPublisher(publisher).Publish(ctx, c)`. The consumers of
+`evt.customer.created|updated|stateChange` run `erasure.LedgerCheckSQL` with the ref first and
+acknowledge without writing when it is true (4.5).
+
+**4. Customer Management only: the journal and the guard.** The runtime credential appends, never
+reads; the replay command holds the read-only one.
+
+```go
+store, _ := s3journal.New(cfg)                          // cfg from s3journal.ConfigFromEnv: the append-only credential
+w := erasure.NewWriter(keys, store)
+// (a) intent transaction -> erasure_requests row `committed` + retry row in the outbox
+// (b) append, confirmed, before the delete; an error fails the request (it is retried)
+_, err := w.AppendRequest(ctx, requestID, customerID)
+// (c) the delete, driven by the durable retry: re-reads the state under the row lock
+err = erasure.GuardedDelete(ctx, txRunner, requestID, func(ctx context.Context) error { return s.deleteCustomer(ctx, customerID) })
+// errors.Is(err, erasure.ErrRequestVoided) / ErrAlreadyDeleted: do nothing and acknowledge
+// the void command, or a refusal that will not go away:
+err = erasure.GuardedVoid(ctx, txRunner, requestID, func(ctx context.Context) error {
+    _, err := w.AppendVoid(ctx, requestID, ref, "customer not eligible", "customer-management")
+    return err
+})   // errors.Is(err, erasure.ErrDeleteCommitted): refused, the customer is already erased
+```
+
+The replay command (separate read-only credential, `s3journal.New(readOnlyCfg)`):
+
+```go
+set, err := erasure.NewReader(keys, store, alert).Replay(ctx)
+// set.Requests: erase each (decrypted CustomerID), set.Voided: skip, set.Rejected: already alerted
+// A delete marker under requests/ or voids/ (an admin DeleteObject hides an entry even under object
+// lock) makes Replay fail with s3journal.ErrDeleteMarker: it never proceeds on a journal with a hidden entry.
+```
+
+**What the kit tests.** The SQL templates run against real Postgres (a `SECURITY DEFINER` function
+called by a role with no privilege on the audit table, the real audit trigger's rows, the scrub of
+every outbox status), the confirmation against a real RabbitMQ and `definitions.json`, the journal
+adapter against a real S3-compatible server with object lock (SeaweedFS in the tests; MinIO is the
+usual choice but is not pullable without credentials), and the void-versus-retry race with
+concurrent transactions.
 
 ## 5. Coverage and follow-up tasks
 

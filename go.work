@@ -2,6 +2,8 @@ go 1.26.2
 
 use (
 	./pkg
+	./pkg/erasure/pgtest
+	./pkg/erasure/s3journal
 	./services/account-payment
 	./services/agreement
 	./services/appointment

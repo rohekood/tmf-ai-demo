@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-consumer-kit review",
+  "description": "Non-blocking findings from the review of PR #811 (https://github.com/rohekood/tmf-ai-demo/pull/811), parent task real-gdpr-erasure-consumer-kit.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "pkg/, scripts/rabbitmq, docs",
+  "depends_on": [
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "Run the s3journal tests against MinIO (RELEASE with conditional writes) once an image is pullable (docker.io and quay.io minio were denied/unauthorized in review), and against AWS S3 or a compatible store if production uses it; the adapter is proven on SeaweedFS only. Check on AWS: a racing If-None-Match put can answer 409 ConditionalRequestConflict, which PutIfAbsent returns as an error (safe, the append is retried) but is not tested; the per-request retention path (ERASURE_JOURNAL_RETENTION_DAYS) needs s3:PutObjectRetention and a Content-MD5 or checksum header on AWS, so document it as untested or drop it in favour of the bucket default",
+      "done": false
+    },
+    {
+      "step": "s3journal.List and Get read current versions only: on a versioned bucket a DeleteObject by an administrator adds a delete marker and the entry silently disappears from replay although the locked version remains. Make the reader list versions (ListObjectVersions), alert on delete markers under requests/ and voids/, and read the last non-marker version; add a test",
+      "done": true
+    },
+    {
+      "step": "erasure.LoadKeys accepts ERASURE_REF_KEY equal to ERASURE_LEDGER_KEY, which defeats the key separation the design relies on (HMAC(ref key, id) would equal the derived journal subkeys for crafted ids); reject equal keys (and equal to a previous ledger key) and test it",
+      "done": true
+    },
+    {
+      "step": "Production detection depends on APP_ENV being set: a production deployment that forgets it silently uses the public development keys, and Keys.Insecure() is only a getter, while docs/PRODUCTION_SECRETS.md says 'the service logs that the keys are insecure'. Log a warning from LoadKeys/LoadConsumerKeys (or provide a helper) when a dev key is in use, and make the service tasks assert APP_ENV in their chart values",
+      "done": true
+    },
+    {
+      "step": "OutboxStatusMigration: the down migration only drops the check constraint and does not restore the service's previous one; the up migration drops only the default-named <table>_<column>_check, so a differently named existing CHECK still rejects DEAD; the ADD and VALIDATE run in one migration transaction, so the ACCESS EXCLUSIVE lock is held during the validating scan. Document these in the snippet header and have each service task check its constraint name (or split VALIDATE into its own migration)",
+      "done": true
+    },
+    {
+      "step": "GuardedDelete's del closure and GuardedVoid's appendVoid receive only ctx, while the text says del works on the same transaction: state in the TxRunner/StateTx docs and in PERSONAL_DATA.md 4.13 that InTx must carry the transaction in the ctx it passes to fn (or change the closure to receive the tx), and test it with a real database transaction in pgtest",
+      "done": false
+    },
+    {
+      "step": "When tmf-gitops work resumes, mirror privacy.events, q.customer.management.erasure.confirmations, its DLX and DLQ (scripts/check-rabbitmq-gitops-sync.sh reports the existing drift; this PR adds more)",
+      "done": false
+    },
+    {
+      "step": "Each service task that consumes the kit sets APP_ENV explicitly in its chart values and docker-compose entry (an allowlisted value such as local only for compose; a real environment name with real ERASURE_REF_KEY elsewhere): the kit now fails closed on an unset or unknown APP_ENV, and docker-compose.yml passes APP_ENV=${APP_ENV:-} (empty). The kit has no consumer yet, so nothing in compose or the charts needed a change in this PR",
+      "done": false
+    },
+    {
+      "step": "s3journal.List: test the listing past one page (more than 1000 versions) against a real store, and decide whether a delete marker that an administrator has already superseded (marker version followed by a newer put) should still fail the replay or be reported only; today any marker under the prefix fails it (fail-closed, found in the round 1 re-review of real-gdpr-erasure-consumer-kit)",
+      "done": false
+    },
+    {
+      "step": "Add a pgtest case where the service's outbox status constraint was created NOT VALID or where Up runs on a table with a large row count is not needed; instead run OutboxStatusMigration Up and Validate from the service's real migration runner once the first service adopts it, to confirm the two files are applied as separate transactions (round 1 re-review)",
+      "done": false
+    }
+  ]
+}

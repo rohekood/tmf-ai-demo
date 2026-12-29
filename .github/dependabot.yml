@@ -47,6 +47,16 @@ updates:
       interval: weekly
 
   - package-ecosystem: gomod
+    directory: /pkg/erasure/s3journal
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /pkg/erasure/pgtest
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
     directory: /tests/e2e
     schedule:
       interval: weekly

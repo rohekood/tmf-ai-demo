@@ -605,6 +605,24 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "privacy.events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.customer.management.erasure.confirmations.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -1453,6 +1471,22 @@
     },
     {
       "name": "q.billing.invoicing.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.customer.management.erasure.confirmations",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.customer.management.erasure.confirmations.dlx"
+      }
+    },
+    {
+      "name": "q.customer.management.erasure.confirmations.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2722,6 +2756,22 @@
       "destination": "q.billing.invoicing",
       "destination_type": "queue",
       "routing_key": "evt.order.management.termination.requested",
+      "arguments": {}
+    },
+    {
+      "source": "privacy.events",
+      "vhost": "/",
+      "destination": "q.customer.management.erasure.confirmations",
+      "destination_type": "queue",
+      "routing_key": "evt.privacy.customer.erased",
+      "arguments": {}
+    },
+    {
+      "source": "q.customer.management.erasure.confirmations.dlx",
+      "vhost": "/",
+      "destination": "q.customer.management.erasure.confirmations.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
       "arguments": {}
     }
   ]
