@@ -1,7 +1,7 @@
 {
   "title": "Give Billing and Invoicing a client-credentials token for Rating's charge API",
   "description": "services/billing-invoicing reads the charges of a billing account from Rating's appliedCustomerBillingRate API (internal/adapter/ratingclient) with no credential. When gap-025-rating-api-auth lands, Rating refuses unauthenticated calls and every bill run answers 502 chargesUnavailable. Give the client an apiauth.ClientCredentials token source (scope as Rating defines it, likely a charge:read:any) configured by RATING_CLIENT_ID/RATING_CLIENT_SECRET (and the issuer), as the BFF does for Appointment, and document the credential's blast radius in docs/architecture/API_AUTH.md. Also add the env to compose and the chart.",
-  "status": "open",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -30,5 +30,12 @@
       "decision": "Done inside gap-025-rating-api-auth (PR for that task): ratingclient TokenSource, apiauth.ClientCredentials with scope charge:read:any, RATING_CLIENT_ID/RATING_CLIENT_SECRET/AUTH_TOKEN_URL in main and compose, tests (bearer sent; token failure = chargesUnavailable, nothing billed), docs incl. blast radius in API_AUTH.md. The Helm chart part is gap-025-rating-api-auth-chart-env.",
       "rationale": "Rating's auth could not merge without it (every bill run would answer 502), so the caller fix shipped in the same PR; this task is left for the reviewer to close once that PR is merged."
     }
-  ]
+  ],
+  "review": {
+    "reviewed_at": "2026-12-29T23:57:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/839",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Delivered in PR #839 at the orchestrator's direction. Verified against the checklist: tests prove the bearer on every page and that a token failure is chargesUnavailable with nothing billed (and the mutation of sending it on the first page only is killed); AUTH_TOKEN_URL, RATING_CLIENT_ID (and AUTH_AUDIENCE) are required by main before the DB opens, with compose env and service docs, API_AUTH.md blast radius, LOCAL_TOKEN_ISSUER.md updated; checks pass and every touched Go file is at 100%. The Helm chart part of the original description moved to gap-025-rating-api-auth-chart-env."
+  }
 }

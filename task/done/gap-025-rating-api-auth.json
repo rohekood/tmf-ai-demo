@@ -1,7 +1,7 @@
 {
   "title": "Authenticate the charge read API of Rating",
   "description": "The TMF678 appliedCustomerBillingRate read endpoints of services/rating are unauthenticated and take the customer id from the query string (billingAccount.id), like the other first-slice services. Add authentication and authorisation so a customer reads only their own charges and an operator role may read any, following gap-025-customer-engagement-api-auth, gap-025-account-payment-api-auth and gap-010-jwt-roles-scopes-authorization.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/rating",
   "depends_on": [
@@ -76,11 +76,17 @@
       "rationale": "Not a product call: every container start failed with a keyring quota error until the orchestrator removed the leaked containers; tests were rerun afterwards."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-api-auth",
     "pr_number": 839,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/839",
     "pushed_at": "2026-12-29T23:50:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T23:57:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/839",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Checks pass (gofmt, vet, build, golangci-lint 0 issues on rating, billing-invoicing, pkg). go test -race -p 1 -timeout 9m for services/rating and services/billing-invoicing: every package 100% statements. Three mutations killed (drop the by-id ownership 404, accept charge:read without the customer claim, send the bearer on the first page only). Compose smoke (project g025ratrev, own images, down -v and images removed): no token, forged token, unknown path and POST on a probe all 401; the three probes open; customer own list/none/by-id 200; foreign filter 403 (also foreign-first repeated, percent-encoded name, fields/limit), another customer's charge by id 404 same as unknown, empty filter 400, own-first repeated, case-variant and alternative names ignored (own charges only); no-scope and no-claim tokens 403 before limit=abc is parsed; operator any account 200, no filter 400; Billing bill run without token 401, operator bill run 201 through the Rating token; with the issuer stopped the cached token kept the run working (cache confirmed); no secret in logs. Only caller of Rating's HTTP API is billing-invoicing (grepped). Chart gap: the billing-invoicing and rating charts do not set AUTH_* / RATING_CLIENT_*, but they are not in the umbrella dependencies and gitops is on hold, so compose is the only deployment and the gap is tracked in gap-025-rating-api-auth-chart-env (non-blocking). go.mod/go.sum add only go-jwt-middleware/v2 and go-jose.v2 (as the siblings), go.work.sum clean. Non-blocking findings in gap-025-rating-api-auth-followups."
   }
 }
