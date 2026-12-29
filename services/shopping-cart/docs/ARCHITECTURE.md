@@ -29,6 +29,7 @@ The service consumes commands via RabbitMQ (from BFF or Pricing Service).
 | `cmd.cart.item.remove` | `RemoveCartItemCmd` | BFF | Remove an item. An RPC: replies when committed (also for an already-removed item), or `NOT_FOUND` for an unknown cart (acked after that reply, not dead-lettered: the caller already has its answer; only a reply that fails to publish is retried); needs a `replyTo`. `query.cart.get` for an unknown cart still replies `null` (not NOT_FOUND): the UI stores the cartId before the async add creates the cart and reads `null` as an empty cart. |
 | `cmd.cart.price.update` | `UpdateCartPriceCmd` | Pricing Svc | Apply calculated prices to items/total. |
 | `cmd.cart.session.checkout` | `CheckoutCartCmd` | BFF | Finalize and trigger Order Saga. |
+| `evt.customer.deleted` | `{id}` ([`docs/interfaces/customer-erasure.json`](../../../docs/interfaces/customer-erasure.json)) | Customer Management | Erases the customer: deletes their carts, redacts the audit copies, scrubs the outbox (see "Customer erasure" below). Own durable queue `q.shopping-cart.customer.erasure` on `customer.events`. |
 
 ### 2.2 Egress (Events)
 The service emits events to broadcast state changes.
@@ -41,6 +42,7 @@ The service emits events to broadcast state changes.
 | `evt.cart.session.checkout_initiated` | `CartCheckoutNotification` | Handover to POCV Saga. |
 | `evt.cart.session.deleted` | `CartDeleteNotification` | Cart emptied/expired. |
 | `evt.cart.item.add_failed` | `{eventType, cartId, offeringId, quantity, reason, message, failedAt}` ([`docs/interfaces/shopping-cart.json`](../../../docs/interfaces/shopping-cart.json)) | A `cmd.cart.item.add` was dead-lettered after the BFF had answered 202. Addressed to the command's user (see below). |
+| `evt.privacy.customer.erased` | `{customerRef, service, outcome, erasedAt, counts}` ([`docs/interfaces/customer-erasure.json`](../../../docs/interfaces/customer-erasure.json)) | Confirmation of one erase, through the outbox to `privacy.events`. Carries the HMAC of the customer id, never the id, and the correlation id as its only header. |
 
 #### Add failure event
 `cmd.cart.item.add` is fire-and-forget, so a failure after the BFF's 202 would leave the item silently missing. The command consumer (`q.cart.commands`) is built with `rabbitmq.WithDeadLetterHook`: when it dead-letters a message (a permanent error at once, a transient one after its retries) the hook (`internal/adapter/handler/add_failure_hook.go`) turns an add command into `evt.cart.item.add_failed` with a `reason` (`PRICE_NOT_SYNCED`, `QUALIFICATION_SESSION_EXPIRED`, `QUALIFICATION_UNAVAILABLE`, `OFFERING_NOT_QUALIFIED`, `OFFERING_NOT_ELIGIBLE`, `CONFIGURATION_INVALID`, `CONFIGURATOR_UNAVAILABLE`, or `ADD_FAILED`). The event is written to the outbox (`outbox_events`, no cart row changes) with the headers of the consumed command (`X-User-ID`, `user`, `X-Correlation-ID`), so the relay publishes it as that user's event; the BFF's `/ws/events` hub delivers it only to that user's connections. It is best effort: a failed write is logged and the message is dead-lettered anyway. The event is late by the retry time (about 3.5s for `ErrPriceNotSynced`).
@@ -51,7 +53,7 @@ The service emits events to broadcast state changes.
 *   **Response**: `Cart` JSON.
 
 ### 2.4 Broker connection loss
-The three consumers (`q.cart.commands`, `q.cart.catalog.sync`, `q.cart.rpc.v2`) run under `rabbitmq.Supervise` on one named connection (`tmf-shopping-cart`): when the broker drops it they are rebuilt on a fresh connection with exponential backoff, so the process never stays up without consumers. The publisher (`tmf-shopping-cart-publisher`) and the qualification RPC client redial on their own. `TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss` proves it against a broker that is told to `close_all_connections`.
+The four consumers (`q.cart.commands`, `q.cart.catalog.sync`, `q.cart.rpc.v2`, `q.shopping-cart.customer.erasure`) run under `rabbitmq.Supervise` on one named connection (`tmf-shopping-cart`): when the broker drops it they are rebuilt on a fresh connection with exponential backoff, so the process never stays up without consumers. The publisher (`tmf-shopping-cart-publisher`) and the qualification RPC client redial on their own. `TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss` proves it against a broker that is told to `close_all_connections`.
 
 ## 3. Internal Architecture (Hexagonal)
 
@@ -83,7 +85,7 @@ internal/
 | Column | Type | Notes |
 | :--- | :--- | :--- |
 | `id` | UUID | PK |
-| `customer_id` | UUID | Nullable (Guest) |
+| `customer_id` | UUID | Nullable (Guest). Personal data (D2): the cart is deleted when the customer is erased (see "Customer erasure") |
 | `status` | VARCHAR | Active, Pricing, CheckedOut |
 | `version` | INT | For Optimistic Locking |
 | `total_price_amount` | DECIMAL | GROSS (net + VAT): what the customer pays and what the order saga authorizes |
@@ -98,7 +100,7 @@ internal/
 | `cart_id` | UUID | FK -> carts |
 | `offering_id` | UUID | Reference to Catalog |
 | `quantity` | INT | |
-| `product_config` | JSONB | Selected characteristics |
+| `product_config` | JSONB | Selected characteristics. May carry a place id: personal data (D2), deleted with the cart; the audit copies never keep it |
 | `item_price` | JSONB | Cached price details |
 | `tax_rate` | DECIMAL(7,4) NULL | Migration 000006. The VAT rate Pricing answered for the recurring unit price; NULL = unknown (priced before the migration, or Pricing sent none), a real 0% is 0. Emitted as `itemPrice[recurring].taxRate`, omitted when NULL |
 
@@ -111,6 +113,58 @@ The nullable JSONB `headers` column (migration `000003_outbox_headers`) holds th
 *   `Save` writes a JSON object with only the keys `user` and `X-User-ID` (the acting user: the consumed `X-User-ID`, else the `user` context value) and `X-Correlation-ID` (of the message being handled). Keys without a value are omitted, and the column is `NULL` when the request had neither a user nor a correlation id (and for rows written before the migration).
 *   The caller's `Authorization` bearer token is never stored (the row sits at rest in the database), nor any claims or scopes.
 *   The `OutboxWorker` re-attaches exactly those three keys to the context it publishes with, so `pkg/rabbitmq` puts them on the relayed message; any other stored key, in particular an `Authorization`, is ignored. Consumers of `evt.cart.*` events must therefore not require an `Authorization` header.
+
+### 4.4 Customer erasure (`evt.customer.deleted`, `real-gdpr-erasure-shopping-cart`)
+The contract is `docs/architecture/PERSONAL_DATA.md` s.4 (event shapes: `docs/interfaces/customer-erasure.json`); the shared kit is
+`pkg/erasure`. A cart is operational data with no retention duty (class D2), so it is **deleted**, never anonymised: the legal record of what
+was sold is the product order (order-management), not the cart.
+
+*   **Consumer.** `q.shopping-cart.customer.erasure` is the service's own durable queue, bound to `customer.events` with `evt.customer.deleted`,
+    with `q.shopping-cart.customer.erasure.dlx` and `.dlq` (`scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`).
+    `erasure.Handler` parses the body: not an object, an id that is not a string, blank or over 255 characters is `rabbitmq.Permanent`
+    (dead-lettered without retries); a database failure is retried and the message acknowledged only after the commit.
+*   **One transaction** (`repository.Eraser.EraseCustomer`, port `ports.CustomerEraser`), under a per-customer advisory lock. The erase is
+    itself audited as `system.shopping-cart`: `app.current_user` is set to it as the first statement, whoever is in the request context (a
+    self-service deletion carries the customer's own id, and `audit.redact_subject` keeps `user_name`). Then:
+    1.  the customer's `carts` and their `cart_items` are deleted (matched on `customer_id::text`, so an id that is not a uuid is
+        `nothing_found`, not an error);
+    2.  `audit.redact_subject` (migration 000009, rendered from the kit) redacts the audit rows in place, after the data change (the trigger
+        copied the deleted rows). `carts` rows are found by `customer_id` and keep ids, status, totals, currency and timestamps; `cart_items`
+        has no customer column, so its rows are found by the id of their cart (the function runs once per deleted cart with the same
+        tombstone) and keep ids, offering, quantity, prices and timestamps; `cart_id` becomes the tombstone and `product_config` is dropped.
+        A new column of either table is dropped from the audit copy until it is listed
+        (`TestErasureAuditWhitelist_CoversEveryColumnOrDropsItOnPurpose`);
+    3.  the outbox rows lose their personal data: a row whose payload names the customer (the whole cart on `evt.cart.session.updated` and
+        `.priced`) loses its `headers` and its payload (`{"redacted": true}`), a row still PENDING moves to `DEAD`, which the relay never
+        selects (`outbox_events.status` has no CHECK constraint, so no `erasure.OutboxStatusMigration`); a row addressed to the customer by
+        header only (an `evt.cart.item.add_failed` of a command they sent: its payload has a cart id and an offering id, no customer) loses
+        its headers and, when still waiting, becomes `DEAD`: nobody is left to tell. PUBLISHED rows older than the pruner's retention are
+        the pruner's, but their headers go too;
+    4.  the tombstone `erased_customers(customer_ref)` (migration 000008), `customer_ref` = HMAC of the id with `ERASURE_REF_KEY`;
+    5.  the confirmation `evt.privacy.customer.erased` as an outbox row with the correlation id as its only header. The relay publishes that
+        topic to `privacy.events`, and publishes it with the stored correlation id only (`confirmationContext`): even a row with user keys
+        in its headers goes out without them. Outcome `erased` when any row changed, else `nothing_found`; counts per table (`carts`,
+        `cart_items`, `audit.logged_actions`, `outbox_events`).
+*   **Idempotent.** A second delivery finds nothing, adds no second tombstone and confirms again (`nothing_found`). An unknown customer is
+    `nothing_found` and still writes the tombstone.
+*   **Late writes** (s.4.5). Every cart write (`Save`, which `AddItem`, `RemoveItem` and `UpdatePrice` end in) checks the ledger inside its
+    transaction, **after** taking the customer's advisory lock (the two-key form `pg_advisory_xact_lock(0x47445052, hashtext(ref))`: the
+    single-key form belongs to the cart locks), so a write that read the ledger before the erase committed cannot commit its cart after the
+    erase looked for the customer's carts, and an erase waits for a write in flight and then deletes what it stored. The locks of the cart's
+    customer and of the acting user are taken in the order of their refs. Then:
+    *   the cart's **customer** was erased: nothing is stored and no event queued, and the command is acknowledged (`cmd.cart.item.add` for an
+        erased customer is dropped, not dead-lettered: there is nobody to report it to);
+    *   the **acting user** (X-User-ID, else `user`) was erased, for a cart that is not theirs or has no customer: the write goes ahead as the
+        system. The transaction's `app.current_user` is switched to `system.shopping-cart` before the first write and the outbox row is
+        stored without `user` / `X-User-ID` (the correlation id stays), so neither the audit row nor the row's headers name the customer;
+    *   an `evt.cart.item.add_failed` addressed to an erased user (the dead-letter hook, `eventStore.SaveEvents`) is not stored.
+    The `user_name` of audit rows written **before** the erase is the kit's pseudonymisation task, not this service's.
+*   **Not kept, and what is.** Nothing of the customer's cart is kept. Kept: the `erased_customers` ledger (HMAC only), the redacted audit
+    rows (ids, status, totals, timestamps, a tombstone id, `user_name` until the kit task), the `evt.privacy.customer.erased` outbox row and
+    its published copy.
+*   **Keys.** `ERASURE_REF_KEY` is required (`erasure.LoadConsumerKeys`): the service does not start without it unless `APP_ENV` is `dev`,
+    `development`, `test` or `local` (a public development key and a warning); docker compose sets `APP_ENV=local`, the Helm chart reads the
+    key from the Secret (`env.erasure`) and sets `APP_ENV` only when `env.appEnv` is given.
 
 ## 5. Technology Stack
 *   **Language**: Go 1.24+

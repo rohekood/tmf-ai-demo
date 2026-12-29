@@ -188,3 +188,12 @@ type CartRepository interface {
 	GetPrice(ctx context.Context, offeringID string) (*domain.ProductPrice, error)
 	UpsertPrice(ctx context.Context, price *domain.ProductPrice) error
 }
+
+// CustomerEraser erases one customer from the service's data (docs/architecture/PERSONAL_DATA.md
+// s.4): it deletes the customer's carts and their items, redacts the audit copies, scrubs the outbox
+// rows that name the customer, writes the tombstone and queues the confirmation, all in one
+// transaction. It is idempotent: a customer already erased, or unknown, is a success. An error is a
+// storage failure and is retried.
+type CustomerEraser interface {
+	EraseCustomer(ctx context.Context, customerID string) error
+}

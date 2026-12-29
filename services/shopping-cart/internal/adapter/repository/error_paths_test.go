@@ -38,6 +38,8 @@ func failWhen(t *testing.T, db *gorm.DB, kind, table string) {
 		err = db.Callback().Delete().Before("gorm:delete").Register("fail:delete:"+table, fn)
 	case "raw":
 		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+table, fn)
+	case "row": // Raw(...).Scan(...) reads rows back through the row callbacks
+		err = db.Callback().Row().Before("gorm:row").Register("fail:row:"+table, fn)
 	default:
 		t.Fatalf("unknown kind %q", kind)
 	}

@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: shopping-cart erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P1. shopping-cart holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Carts are keyed by customer id and nothing ever deletes them. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/shopping-cart",
   "skill": "service-architecture-review",
@@ -12,27 +12,84 @@
   "checklist": [
     {
       "step": "shopping-cart consumes evt.customer.deleted from its own durable queue q.shopping-cart.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
-      "done": false
+      "done": true
     },
     {
       "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: carts and cart_items deleted for the customer; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
-      "done": false
+      "done": true
     },
     {
       "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
-      "done": false
+      "done": true
     },
     {
       "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated in the same PR: services/shopping-cart/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the shopping-cart rows of docs/architecture/PERSONAL_DATA.md",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T15:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Carts and cart_items are deleted, not anonymised. The audit copies are redacted with a whitelist (cart_items found by the id of their cart, one audit.redact_subject call per deleted cart with the run's tombstone), the cart-updated and cart-priced outbox rows are scrubbed, and no cart data is kept.",
+      "rationale": "Carts are D2 operational data with no retention duty (PERSONAL_DATA.md 3.7 and 4.6); the legal record of a sale is the product order in order-management. cart_items has no customer column, so the kit's customer_id match cannot find its audit rows (they carry product_config, which may hold a place id): giving cart_items the id key cart_id and calling the function per cart id with the same tombstone reuses the kit unchanged. Rejected: keeping a tombstone cart (nothing needs it), deleting the cart_items audit rows (the contract redacts in place and never deletes), a kit change (shared, other tasks in flight)."
+    },
+    {
+      "timestamp": "2026-12-29T15:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The ledger check lives in the repository's Save and in the event store, not in the use cases, and takes the customer's advisory lock first. A cart whose customer was erased is dropped (nothing stored, no event queued, the command acknowledged); a write whose acting user (X-User-ID or user) was erased, for a cart that is not theirs, runs as system.shopping-cart with no user headers; an add_failed event addressed to an erased user is not stored.",
+      "rationale": "Every cart write ends in Save (AddItem, RemoveItem and UpdatePrice), so one choke point covers them all, including a cart-pricing answer that races the erase (an upsert would otherwise recreate the deleted cart row from a Get that happened before the erase). Under the lock the erase and a write serialise either way (tests: write waits for the lock and sees the tombstone; erase waits for a write in flight; 12 rounds of 4 writes racing an erase leave no cart). Rejected: checking in the use case before the cart lock (a window between the check and the write), dead-lettering a late add (the dead-letter hook would then publish a failure event with the customer's headers), anonymising the late cart (no duty to keep it, and a customer-less cart under a tombstone has no use)."
+    },
+    {
+      "timestamp": "2026-12-29T15:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The customer advisory lock uses the two-key form pg_advisory_xact_lock(0x47445052, hashtext(customer_ref)); locks of the cart's customer and of the acting user are taken in ascending ref order.",
+      "rationale": "The cart locks own the single-key form hashtextextended(cartId, 0) (key-space note in postgres_repo.go), so a customer lock in that form could collide with a cart lock. Sorting the refs avoids a deadlock between two writes that each name two customers. A write for a live customer acting as another live user still takes two locks; accepted."
+    },
+    {
+      "timestamp": "2026-12-29T15:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The erase runs as the system audit user and queues its confirmation without user headers: set_config('app.current_user','system.shopping-cart') is the first statement, whoever is in the request context, and the confirmation row is built from a context stripped of X-User-ID and user (anonymousCtx). The relay publishes evt.privacy.customer.erased with a context that holds only the stored X-Correlation-ID (confirmationContext), so a stored row with user keys, or the publisher's copy of Authorization, can never reach the message.",
+      "rationale": "A self-service deletion carries the customer's own id in the context, and audit.redact_subject keeps user_name, so the erase would otherwise write audit rows and an outbox row naming the customer. Two layers, because the stored headers are the only input of the relay and pkg/rabbitmq's injectContextHeaders copies X-User-ID, user and Authorization from whatever context it gets. Each layer has a test and was mutation-checked (erase identity, late-write switch, header strip in the row and in the relay)."
+    },
+    {
+      "timestamp": "2026-12-29T15:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The outbox scrub has two steps: rows whose payload names the customer lose headers and payload (kit statement; PENDING becomes DEAD), and rows addressed to the customer by header only (evt.cart.item.add_failed has a cart id and an offering id, no customer) lose headers and, when waiting, become DEAD.",
+      "rationale": "The kit's Match is payload based, which would leave the acting user's id in the headers column of the add_failed rows, and the contract's point of scrubbing headers is exactly that. A waiting add_failed for an erased user has nobody left to reach, so it is parked as DEAD instead of relayed without an address. Counts include both."
+    },
+    {
+      "timestamp": "2026-12-29T15:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No erasure.OutboxStatusMigration: outbox_events.status has no CHECK constraint, so DEAD is already storable (TestOutboxStatus_IsUnconstrainedSoDeadNeedsNoMigration). The audit migration grants EXECUTE to current_user, as order-management's does. Migrations 000008 and 000009 are the kit's templates rendered once; a test compares the files with a fresh render, and another lists every column of carts and cart_items against the whitelist so a new column must be classified.",
+      "rationale": "A constraint added only to be dropped again would be churn and a table lock; current_user is the role the service migrates and runs as. The column test is the guard that makes the whitelist safe against a later migration adding a personal column to an audited table."
+    },
+    {
+      "timestamp": "2026-12-29T15:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The erase matches carts on customer_id::text, not customer_id. An id from Customer Management that is not a uuid is nothing_found, not a failure.",
+      "rationale": "carts.customer_id is a uuid column and a customer id is chosen by the caller (PERSONAL_DATA.md 4.5); a plain equality fails with invalid input syntax for type uuid and a message that names the id, which the retries would log and the DLQ would keep. The cart table has no index on customer_id, so nothing is lost by the cast."
+    },
+    {
+      "timestamp": "2026-12-29T15:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Helm: shopping-cart chart 0.4.0 to 0.5.0 reads ERASURE_REF_KEY from the Secret (env.erasure, default secret tmf-secrets, key ERASURE_REF_KEY, always set) and sets APP_ENV only when env.appEnv is given; umbrella 0.16.0 to 0.17.0 with Chart.lock regenerated on a temp copy. docker-compose sets APP_ENV=${APP_ENV:-local}.",
+      "rationale": "The service refuses to start without the key outside dev environments, so the chart must always wire it; the same pattern as the other consumers' appEnv. Rejected: defaulting APP_ENV in the chart (a production pod would silently run on the public development key). PR 822 bumps the umbrella to 0.17.0 as well, so a conflict is expected and the catch-up is the later PR's."
+    },
+    {
+      "timestamp": "2026-12-29T15:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The existing INFO log of HandleAddItem that includes customerId, and WithUser's audit fallback \"system\" (not system.shopping-cart), are left as they are and listed in the follow-up task.",
+      "rationale": "Ids in logs are allowed by PERSONAL_DATA.md 4.11 (30 days, no direct identifiers); the fallback name is existing behaviour that tests pin. Changing either here would widen a GDPR task into unrelated behaviour. Writes made on behalf of an erased user use the full system.shopping-cart name."
     }
   ]
 }

@@ -40,6 +40,11 @@ spec:
                 secretKeyRef:
                   name: {{ default .Values.env.secretName .Values.env.rabbitmq.secretName }}
                   key: {{ .Values.env.rabbitmq.secretKey }}
+            - name: ERASURE_REF_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default .Values.env.secretName .Values.env.erasure.secretName }}
+                  key: {{ .Values.env.erasure.secretKey }}
             - name: DB_MAX_OPEN_CONNS
               value: {{ .Values.dbPool.maxOpenConns | quote }}
             - name: DB_MAX_IDLE_CONNS
@@ -52,6 +57,10 @@ spec:
               value: {{ .Values.health.port | quote }}
             - name: CART_PRICING_SOURCE
               value: {{ .Values.env.pricingSource | default "inline" | quote }}
+            {{- with .Values.env.appEnv }}
+            - name: APP_ENV
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
