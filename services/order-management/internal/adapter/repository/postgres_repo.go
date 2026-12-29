@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"tmf/pkg/audituser"
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/order-management/internal/core/domain"
 	"tmf/services/order-management/internal/core/ports"
@@ -20,10 +21,29 @@ import (
 // systemUser is the audit identity of a write that carries no user.
 var systemUser = audituser.SystemUser("order-management")
 
-type postgresRepo struct{ db *gorm.DB }
+type postgresRepo struct {
+	db *gorm.DB
+	// keys derive the customer_ref the tombstone ledger is keyed by; nil: no ledger check (the
+	// service always sets it, see WithErasureKeys).
+	keys *erasure.Keys
+}
+
+// Option configures the repository.
+type Option func(*postgresRepo)
+
+// WithErasureKeys makes every write that could recreate a customer's data check the tombstone ledger
+// first (docs/architecture/PERSONAL_DATA.md s.4.5): an order that arrives for an erased customer is
+// stored under a tombstone id of its own with an anonymised cart, and a termination for one is refused.
+func WithErasureKeys(keys *erasure.Keys) Option { return func(r *postgresRepo) { r.keys = keys } }
 
 // NewRepository returns the PostgreSQL repository.
-func NewRepository(db *gorm.DB) ports.Repository { return &postgresRepo{db: db} }
+func NewRepository(db *gorm.DB, opts ...Option) ports.Repository {
+	r := &postgresRepo{db: db}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
+}
 
 // withUser runs fn in a transaction whose first statement sets app.current_user, so the audit
 // trigger attributes the writes to the acting user (docs/architecture/POSTGRES_STANDARDS.md s.5).
@@ -59,12 +79,22 @@ func toDomain(row OrderTable) domain.ProductOrder {
 }
 
 func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrder, created func(domain.ProductOrder) domain.OutboxEvent) (domain.ProductOrder, error) {
-	row := OrderTable{
-		ID: order.ID, SagaID: order.SagaID, CartID: order.CartID, CustomerID: order.CustomerID,
-		State: order.State, Cart: order.Cart, CreatedAt: order.CreatedAt, UpdatedAt: order.CreatedAt,
-	}
 	var stored OrderTable
 	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// A late create for an erased customer is still a legal record and the saga needs its reply,
+		// so the order is kept, but under a tombstone id and without the personal part of the cart.
+		erased, err := r.erased(tx, order.CustomerID)
+		if err != nil {
+			return err
+		}
+		if erased {
+			tombstone := erasure.NewTombstoneID()
+			order.CustomerID, order.Cart = tombstone, domain.AnonymiseCart(order.Cart, tombstone)
+		}
+		row := OrderTable{
+			ID: order.ID, SagaID: order.SagaID, CartID: order.CartID, CustomerID: order.CustomerID,
+			State: order.State, Cart: order.Cart, CreatedAt: order.CreatedAt, UpdatedAt: order.CreatedAt,
+		}
 		// The unique saga_id makes the insert a no-op on a redelivery; the order that holds the
 		// saga is read back either way, and the reply is queued for it in this transaction.
 		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "saga_id"}}, DoNothing: true}).Create(&row).Error; err != nil {
@@ -113,6 +143,14 @@ func (r *postgresRepo) CreateOrder(ctx context.Context, order domain.ProductOrde
 // primary key of product_terminations refuses a product that another order already ends.
 func (r *postgresRepo) CreateTermination(ctx context.Context, order domain.ProductOrder, products []domain.OwnedProduct, created func(domain.ProductOrder) domain.OutboxEvent) error {
 	err := r.withUser(ctx, func(tx *gorm.DB) error {
+		// Nothing is left of an erased customer to end: its products were erased with it.
+		erased, err := r.erased(tx, order.CustomerID)
+		if err != nil {
+			return err
+		}
+		if erased {
+			return fmt.Errorf("%w: the customer was erased", domain.ErrProductNotFound)
+		}
 		row := OrderTable{
 			ID: order.ID, SagaID: order.SagaID, CustomerID: order.CustomerID, State: order.State, Kind: order.Kind,
 			Cart: order.Cart, CreatedAt: order.CreatedAt, UpdatedAt: order.CreatedAt,
@@ -143,7 +181,7 @@ func (r *postgresRepo) CreateTermination(ctx context.Context, order domain.Produ
 			Headers: outboxHeaders(ctx),
 		}).Error
 	})
-	if errors.Is(err, domain.ErrNotTerminable) {
+	if errors.Is(err, domain.ErrNotTerminable) || errors.Is(err, domain.ErrProductNotFound) {
 		return err
 	}
 	if err != nil {
@@ -307,6 +345,11 @@ func (r *postgresRepo) RecordFulfilment(ctx context.Context, cmd domain.Fulfilme
 			return err
 		}
 		order := toDomain(row)
+		// The service order's failure reason is free text: an order that was anonymised does not get
+		// one back from an event that arrives after the erase.
+		if erasure.IsTombstoneID(row.CustomerID) {
+			cmd.Reason = ""
+		}
 		result = domain.ApplyFulfilment(order.Fulfilment, cmd)
 		if result != domain.FulfilmentApplied {
 			return nil

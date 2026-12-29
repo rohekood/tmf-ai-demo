@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq/topologytest"
 )
 
@@ -28,17 +29,24 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, testEnv) }()
 
-	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(4, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.order.management", "q.order.management.fulfilment", "q.workforce.completed")
+	topologytest.AssertConsumes(t, &rec, "q.order.management", "q.order.management.fulfilment", "q.workforce.completed", "q.order-management.customer.erasure")
 	// The completed field work orders (ex.domain.workforce) feed the one queue Order Management consumes
 	// (the installation visit of the product order), and nothing else is bound to the event yet.
 	assert.Equal(t, []string{"q.workforce.completed"}, topologytest.Routes(t, "ex.domain.workforce", "evt.workorder.completed"))
 	// The state changes of Service Ordering (ex.domain.service) feed the fulfilment queue, Assurance's own
 	// queue (it opens a fallout ticket for a failed service order) and Service Inventory's, and nothing else.
 	assert.Equal(t, []string{"q.assurance.service", "q.order.management.fulfilment", "q.service.inventory"}, topologytest.Routes(t, "ex.domain.service", "evt.service.order.state.changed"))
+	// evt.customer.deleted reaches Order Management's own erasure queue (with its dead-letter chain), and
+	// the confirmation it publishes reaches Customer Management's completion ledger.
+	assert.Contains(t, topologytest.Routes(t, "customer.events", "evt.customer.deleted"), "q.order-management.customer.erasure")
+	assert.Equal(t, []string{"q.customer.management.erasure.confirmations"}, topologytest.Routes(t, erasure.ConfirmationExchange, erasure.ConfirmationRoutingKey))
+	topologytest.AssertDefinitions(t, "q.order-management.customer.erasure")
+	assert.Equal(t, "customer.events", customerExchange)
+	assert.Equal(t, "evt.customer.deleted", evtCustomerDeleted)
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone

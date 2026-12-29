@@ -80,6 +80,15 @@ type ProductDirectory interface {
 	Product(ctx context.Context, id string) (domain.OwnedProduct, error)
 }
 
+// CustomerEraser erases one customer from the service's data (docs/architecture/PERSONAL_DATA.md
+// s.4): it anonymises the customer's product orders (legal records, kept for their period), redacts
+// the audit copies, scrubs the outbox rows that name the customer, writes the tombstone and queues the
+// confirmation, all in one transaction. It is idempotent: a customer already erased, or unknown, is a
+// success. An error is a storage failure and is retried.
+type CustomerEraser interface {
+	EraseCustomer(ctx context.Context, customerID string) error
+}
+
 // OrderUseCase is the primary port.
 type OrderUseCase interface {
 	// CreateOrder handles cmd.order.management.create: it stores the order and queues

@@ -1,0 +1,420 @@
+package repository_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	gormPostgres "gorm.io/driver/postgres"
+	"gorm.io/gorm"
+
+	"tmf/pkg/erasure"
+	"tmf/pkg/rabbitmq"
+	"tmf/services/order-management/internal/adapter/repository"
+	"tmf/services/order-management/internal/core/domain"
+	"tmf/services/order-management/internal/core/ports"
+)
+
+const retention = 7 * 24 * time.Hour
+
+var (
+	keysOnce sync.Once
+	keys     *erasure.Keys
+)
+
+// testKeys are the public development keys (APP_ENV=test), loaded once: the loader warns each time.
+func testKeys(t *testing.T) *erasure.Keys {
+	t.Helper()
+	keysOnce.Do(func() {
+		var err error
+		keys, err = erasure.LoadConsumerKeys(func(k string) string {
+			if k == erasure.EnvAppEnv {
+				return "test"
+			}
+			return ""
+		})
+		require.NoError(t, err)
+	})
+	return keys
+}
+
+// failRow fails every statement that reads rows back (Raw(...).Scan) and touches needle.
+func failRow(t *testing.T, db *gorm.DB, needle string) {
+	t.Helper()
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("fail:row:"+needle, func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), needle) {
+			_ = tx.AddError(errInjected)
+		}
+	}))
+}
+
+func newEraser(t *testing.T, db *gorm.DB) *repository.Eraser {
+	t.Helper()
+	return repository.NewEraser(db, testKeys(t), retention)
+}
+
+// An order of customer with a cart that carries the place, a note and the product configuration.
+func personalOrder(customer string) domain.ProductOrder {
+	saga := uuid.NewString()
+	return domain.NewOrder(domain.CreateCommand{
+		SagaID: saga, CartID: "cart-" + saga, CustomerID: customer,
+		Cart: []byte(`{"id":"cart-` + saga + `","customerId":"` + customer + `","status":"Closed","totalPriceAmount":49.9,"totalPriceCurrency":"EUR",` +
+			`"note":"leave it at the back door","address":{"street":"Main Street 1"},` +
+			`"items":[{"id":"i1","offeringId":"o1","quantity":2,"unitAmount":24.95,"currency":"EUR","productConfig":{"placeId":"geo-9"}}]}`),
+	}, t0)
+}
+
+func orderEvent(o domain.ProductOrder) domain.OutboxEvent {
+	payload, _ := json.Marshal(map[string]string{"sagaId": o.SagaID, "orderId": o.ID, "customerId": o.CustomerID})
+	return domain.OutboxEvent{ID: uuid.NewString(), Topic: rabbitmq.EvtOrderManagementCreated, Payload: payload, Status: domain.OutboxStatusPending, CreatedAt: time.Now().UTC()}
+}
+
+type storedRow struct {
+	CustomerID       string
+	Cart             string
+	FulfilmentReason *string
+}
+
+func readOrder(t *testing.T, db *gorm.DB, id string) storedRow {
+	t.Helper()
+	var r storedRow
+	require.NoError(t, db.Raw(`SELECT customer_id, cart::text AS cart, fulfilment_reason FROM product_orders WHERE id = ?`, id).Scan(&r).Error)
+	return r
+}
+
+func confirmations(t *testing.T, db *gorm.DB, ref string) []erasure.Confirmation {
+	t.Helper()
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("topic = ? AND payload->>'customerRef' = ?", erasure.ConfirmationRoutingKey, ref).Order("created_at, id").Find(&rows).Error)
+	var out []erasure.Confirmation
+	for _, r := range rows {
+		var c erasure.Confirmation
+		require.NoError(t, json.Unmarshal(r.Payload, &c))
+		out = append(out, c)
+	}
+	return out
+}
+
+// seeded stores two orders of the customer (one with a fulfilment failure reason and a published
+// reply that carries the acting user) and one of another customer.
+func seeded(t *testing.T, db *gorm.DB, repo ports.Repository, customer string) (mine []domain.ProductOrder, other domain.ProductOrder) {
+	t.Helper()
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|"+customer)
+	for range 2 {
+		o := personalOrder(customer)
+		_, err := repo.CreateOrder(ctx, o, orderEvent)
+		require.NoError(t, err)
+		mine = append(mine, o)
+	}
+	require.NoError(t, db.Exec(`UPDATE product_orders SET fulfilment_service_order_id = gen_random_uuid(), fulfilment_state = 'failed',
+		fulfilment_reason = 'no capacity at Main Street 1', fulfilment_at = now() WHERE id = ?`, mine[0].ID).Error)
+	require.NoError(t, db.Exec(`UPDATE outbox_events SET status = 'PUBLISHED' WHERE payload->>'sagaId' = ?`, mine[1].SagaID).Error)
+	other = personalOrder("other-" + uuid.NewString())
+	_, err := repo.CreateOrder(ctx, other, orderEvent)
+	require.NoError(t, err)
+	return mine, other
+}
+
+func TestEraseCustomer_AnonymisesTheOrdersRedactsTheAuditScrubsTheOutboxAndConfirms(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	customer := "cust-" + uuid.NewString()
+	mine, other := seeded(t, db, repo, customer)
+	otherBefore := readOrder(t, db, other.ID)
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+
+	// The orders stay, under one tombstone id of this run; items and totals stay, the rest is gone.
+	a, b := readOrder(t, db, mine[0].ID), readOrder(t, db, mine[1].ID)
+	assert.True(t, erasure.IsTombstoneID(a.CustomerID), a.CustomerID)
+	assert.Equal(t, a.CustomerID, b.CustomerID)
+	for _, r := range []storedRow{a, b} {
+		for _, gone := range []string{customer, "back door", "Main Street", "geo-9", "productConfig"} {
+			assert.NotContains(t, r.Cart, gone)
+		}
+		assert.Contains(t, r.Cart, `"offeringId": "o1"`)
+		assert.Contains(t, r.Cart, `"totalPriceAmount": 49.9`)
+	}
+	assert.Nil(t, a.FulfilmentReason)
+	var state string
+	require.NoError(t, db.Raw(`SELECT fulfilment_state FROM product_orders WHERE id = ?`, mine[0].ID).Scan(&state).Error)
+	assert.Equal(t, "failed", state, "the fulfilment itself is not personal and stays")
+	assert.Equal(t, otherBefore, readOrder(t, db, other.ID), "another customer's order is untouched")
+
+	// No audit copy of the customer is left, and the trail of who did what is.
+	var leaked int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE table_name = 'product_orders'
+		AND coalesce(new_data, original_data)->>'id' IN (?, ?)
+		AND (original_data::text LIKE ? OR new_data::text LIKE ? OR original_data::text LIKE '%Main Street%' OR new_data::text LIKE '%Main Street%'
+		     OR original_data::text LIKE '%no capacity%' OR new_data::text LIKE '%no capacity%')`,
+		mine[0].ID, mine[1].ID, "%"+customer+"%", "%"+customer+"%").Scan(&leaked).Error)
+	assert.Zero(t, leaked)
+	var redacted int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE table_name = 'product_orders'
+		AND coalesce(new_data, original_data)->>'id' = ? AND coalesce(new_data, original_data)->>'redacted' = 'true' AND query IS NULL AND user_name = ?`,
+		mine[0].ID, "auth0|"+customer).Scan(&redacted).Error)
+	assert.Positive(t, redacted)
+
+	// The outbox rows that name the customer lose their payload and headers; a pending one is never relayed.
+	var rows []repository.OutboxTable
+	require.NoError(t, db.Where("payload->>'redacted' = 'true' AND topic = ?", rabbitmq.EvtOrderManagementCreated).Find(&rows).Error)
+	for _, r := range rows {
+		assert.Nil(t, r.Headers)
+	}
+	var pending int64
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("status = 'PENDING' AND payload->>'customerId' = ?", customer).Count(&pending).Error)
+	assert.Zero(t, pending)
+	var dead, published int64
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("status = 'DEAD' AND payload->>'redacted' = 'true'").Count(&dead).Error)
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("status = 'PUBLISHED' AND payload->>'redacted' = 'true'").Count(&published).Error)
+	assert.NotZero(t, dead)
+	assert.NotZero(t, published)
+	var otherPayload string
+	require.NoError(t, db.Raw(`SELECT payload::text FROM outbox_events WHERE payload->>'sagaId' = ?`, other.SagaID).Scan(&otherPayload).Error)
+	assert.Contains(t, otherPayload, other.CustomerID)
+
+	// The tombstone and the confirmation, which carry the HMAC and never the id.
+	ref := testKeys(t).CustomerRef(customer)
+	var ledger bool
+	require.NoError(t, db.Raw(erasure.LedgerCheckSQL, ref).Scan(&ledger).Error)
+	assert.True(t, ledger)
+	got := confirmations(t, db, ref)
+	require.Len(t, got, 1)
+	assert.Equal(t, "order-management", got[0].Service)
+	assert.Equal(t, erasure.OutcomeErased, got[0].Outcome)
+	assert.EqualValues(t, 2, got[0].Counts["product_orders"])
+	assert.Positive(t, got[0].Counts["audit.logged_actions"])
+	assert.Positive(t, got[0].Counts["outbox_events"])
+	var raw string
+	require.NoError(t, db.Raw(`SELECT payload::text FROM outbox_events WHERE topic = ? AND payload->>'customerRef' = ?`, erasure.ConfirmationRoutingKey, ref).Scan(&raw).Error)
+	assert.NotContains(t, raw, customer)
+	var status string
+	require.NoError(t, db.Raw(`SELECT status FROM outbox_events WHERE topic = ? AND payload->>'customerRef' = ?`, erasure.ConfirmationRoutingKey, ref).Scan(&status).Error)
+	assert.Equal(t, domain.OutboxStatusPending, status, "the relay publishes it")
+}
+
+func TestEraseCustomer_ASecondDeliveryChangesNothingAndConfirmsAgain(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	customer := "cust-" + uuid.NewString()
+	mine, _ := seeded(t, db, repo, customer)
+	eraser := newEraser(t, db)
+	require.NoError(t, eraser.EraseCustomer(context.Background(), customer))
+	first := readOrder(t, db, mine[0].ID)
+
+	require.NoError(t, eraser.EraseCustomer(context.Background(), customer))
+
+	assert.Equal(t, first, readOrder(t, db, mine[0].ID), "no second tombstone id")
+	got := confirmations(t, db, testKeys(t).CustomerRef(customer))
+	require.Len(t, got, 2)
+	assert.Equal(t, erasure.OutcomeErased, got[0].Outcome)
+	assert.Equal(t, erasure.OutcomeNothingFound, got[1].Outcome)
+	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM erased_customers WHERE customer_ref = ?`, testKeys(t).CustomerRef(customer)).Scan(&n).Error)
+	assert.EqualValues(t, 1, n)
+}
+
+func TestEraseCustomer_AnUnknownCustomerIsNothingFoundAndStillWritesTheTombstone(t *testing.T) {
+	db := setupDB(t)
+	customer := "never-ordered-" + uuid.NewString()
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+
+	got := confirmations(t, db, testKeys(t).CustomerRef(customer))
+	require.Len(t, got, 1)
+	assert.Equal(t, erasure.OutcomeNothingFound, got[0].Outcome)
+	var ledger bool
+	require.NoError(t, db.Raw(erasure.LedgerCheckSQL, testKeys(t).CustomerRef(customer)).Scan(&ledger).Error)
+	assert.True(t, ledger)
+}
+
+func TestEraseCustomer_FailureLeavesTheCustomerWhole(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, needle string
+	}{
+		{"user setting", "raw", "set_config"},
+		{"customer lock", "raw", "pg_advisory_xact_lock"},
+		{"orders read", "query", "product_orders"},
+		{"order update", "update", "product_orders"},
+		{"audit redaction", "row", "audit.redact_subject"},
+		{"headers", "raw", "SET headers"},
+		{"outbox scrub", "raw", "redacted"},
+		{"tombstone", "raw", "INSERT INTO erased_customers"},
+		{"confirmation", "create", "outbox_events"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+			customer := "cust-" + uuid.NewString()
+			mine, _ := seeded(t, db, repo, customer)
+			if tc.kind == "row" {
+				failRow(t, db, tc.needle)
+			} else {
+				failWhen(t, db, tc.kind, tc.needle)
+			}
+
+			err := newEraser(t, db).EraseCustomer(context.Background(), customer)
+
+			require.ErrorIs(t, err, errInjected)
+			clean, err := gorm.Open(gormPostgres.Open(strings.TrimSpace(dbURL)), &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := clean.DB()
+			require.NoError(t, err)
+			defer func() { _ = sqlDB.Close() }()
+			assert.Equal(t, customer, readOrder(t, clean, mine[0].ID).CustomerID, "rolled back")
+			assert.Empty(t, confirmations(t, clean, testKeys(t).CustomerRef(customer)))
+			var ledger bool
+			require.NoError(t, clean.Raw(erasure.LedgerCheckSQL, testKeys(t).CustomerRef(customer)).Scan(&ledger).Error)
+			assert.False(t, ledger)
+		})
+	}
+}
+
+// A create that arrives after the erase (the saga was still running) keeps the order, as a legal
+// record, under a tombstone id of its own and without the personal part of the cart.
+func TestCreateOrder_AfterTheEraseStoresATombstonedAnonymisedOrder(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	customer := "cust-" + uuid.NewString()
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+	late := personalOrder(customer)
+
+	got, err := repo.CreateOrder(context.Background(), late, orderEvent)
+
+	require.NoError(t, err)
+	assert.True(t, erasure.IsTombstoneID(got.CustomerID), got.CustomerID)
+	stored := readOrder(t, db, late.ID)
+	assert.Equal(t, got.CustomerID, stored.CustomerID)
+	for _, gone := range []string{customer, "back door", "Main Street", "geo-9"} {
+		assert.NotContains(t, stored.Cart, gone)
+	}
+	assert.Contains(t, stored.Cart, `"offeringId": "o1"`)
+	var payload string
+	require.NoError(t, db.Raw(`SELECT payload::text FROM outbox_events WHERE payload->>'sagaId' = ?`, late.SagaID).Scan(&payload).Error)
+	assert.NotContains(t, payload, customer, "the reply names the tombstone")
+	assert.Contains(t, payload, got.CustomerID)
+}
+
+func TestCreateOrder_WithoutACustomerOrWithoutKeysChecksNoLedger(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	o := personalOrder("")
+	got, err := repo.CreateOrder(context.Background(), o, orderEvent)
+	require.NoError(t, err)
+	assert.Empty(t, got.CustomerID)
+
+	customer := "cust-" + uuid.NewString()
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+	plain := repository.NewRepository(db)
+	kept := personalOrder(customer)
+	got, err = plain.CreateOrder(context.Background(), kept, orderEvent)
+	require.NoError(t, err)
+	assert.Equal(t, customer, got.CustomerID, "no keys: no ledger check")
+}
+
+func TestCreateTermination_AfterTheEraseIsRefusedAndStoresNothing(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	customer := "cust-" + uuid.NewString()
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+	order := domain.NewTerminationOrder(domain.Termination{CustomerID: customer}, t0)
+
+	err := repo.CreateTermination(context.Background(), order, nil, terminationEvent)
+
+	require.ErrorIs(t, err, domain.ErrProductNotFound)
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM product_orders WHERE id = ?`, order.ID))
+}
+
+func TestCreateTermination_ALedgerFailureIsReported(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	failRow(t, db, "erased_customers")
+	order := domain.NewTerminationOrder(domain.Termination{CustomerID: "cust-" + uuid.NewString()}, t0)
+
+	err := repo.CreateTermination(context.Background(), order, nil, terminationEvent)
+
+	require.ErrorIs(t, err, errInjected)
+}
+
+// An event that arrives after the erase does not give the anonymised order its free text back.
+func TestRecordFulfilment_ForAnAnonymisedOrderDropsTheReason(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	customer := "cust-" + uuid.NewString()
+	o := personalOrder(customer)
+	_, err := repo.CreateOrder(context.Background(), o, orderEvent)
+	require.NoError(t, err)
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+	cmd := fulfilCmd(o, uuid.NewString(), "failed", t0)
+	cmd.Reason = "no capacity at Main Street 1"
+
+	result, err := repo.RecordFulfilment(context.Background(), cmd, t0, fulfilChanged)
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.FulfilmentApplied, result)
+	stored, err := repo.GetOrder(context.Background(), o.ID)
+	require.NoError(t, err)
+	assert.Empty(t, stored.Fulfilment.Reason)
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM outbox_events WHERE payload::text LIKE '%Main Street%'`))
+}
+
+// An erase and a create of the same customer take turns, so the order that commits second sees the
+// other: no order under the real id survives the erase.
+func TestEraseCustomer_ConcurrentCreatesNeverLeaveAnOrderUnderTheRealId(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	customer := "cust-" + uuid.NewString()
+	eraser := newEraser(t, db)
+	done := make(chan error, 9)
+	for range 8 {
+		go func() {
+			_, err := repo.CreateOrder(context.Background(), personalOrder(customer), orderEvent)
+			done <- err
+		}()
+	}
+	go func() { done <- eraser.EraseCustomer(context.Background(), customer) }()
+	for range 9 {
+		require.NoError(t, <-done)
+	}
+
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM product_orders WHERE customer_id = ?`, customer))
+}
+
+// A blank id cannot be confirmed (the consumer wrapper never passes one): the erase is refused whole.
+func TestEraseCustomer_ABlankIdIsRefusedAndChangesNothing(t *testing.T) {
+	db := setupDB(t)
+
+	err := newEraser(t, db).EraseCustomer(context.Background(), " ")
+
+	require.ErrorIs(t, err, erasure.ErrInvalidCustomerID)
+	var ledger bool
+	require.NoError(t, db.Raw(erasure.LedgerCheckSQL, testKeys(t).CustomerRef(" ")).Scan(&ledger).Error)
+	assert.False(t, ledger)
+}
+
+func TestCreateOrder_ALedgerLockFailureIsReportedAndStoresNothing(t *testing.T) {
+	for _, needle := range []string{"pg_advisory_xact_lock", "erased_customers"} {
+		t.Run(needle, func(t *testing.T) {
+			db := setupDB(t)
+			if needle == "erased_customers" {
+				failRow(t, db, needle)
+			} else {
+				failWhen(t, db, "raw", needle)
+			}
+			repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+			order := personalOrder("cust-" + uuid.NewString())
+
+			_, err := repo.CreateOrder(context.Background(), order, orderEvent)
+
+			require.ErrorIs(t, err, errInjected)
+			assert.Contains(t, err.Error(), "db create order failed")
+			assert.Zero(t, countOf(t, db, `SELECT count(*) FROM product_orders WHERE id = ?`, order.ID))
+		})
+	}
+}

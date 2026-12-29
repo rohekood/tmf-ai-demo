@@ -346,6 +346,15 @@
       "arguments": {}
     },
     {
+      "name": "q.order-management.customer.erasure.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.service.inventory.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1007,6 +1016,22 @@
     },
     {
       "name": "q.order.management.fulfilment.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.order-management.customer.erasure",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.order-management.customer.erasure.dlx"
+      }
+    },
+    {
+      "name": "q.order-management.customer.erasure.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2106,6 +2131,22 @@
       "source": "q.order.management.fulfilment.dlx",
       "vhost": "/",
       "destination": "q.order.management.fulfilment.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.order-management.customer.erasure",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.deleted",
+      "arguments": {}
+    },
+    {
+      "source": "q.order-management.customer.erasure.dlx",
+      "vhost": "/",
+      "destination": "q.order-management.customer.erasure.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}
