@@ -141,7 +141,12 @@ func RequesterKind(actor, customerID string) string {
 // through the guard, which re-reads the state under the row lock. It is driven by the caller and again
 // by the retry worker, so an error is only a reason to retry later, except a refusal that will not go
 // away, which voids the request. A request already deleted, completed or voided is a success.
+//
+// Every write of Process, the failed-attempt record included, runs as the service's system user
+// whoever asked: the context's user may be the data subject, whose id must not be written into an
+// audit row of the erasure. The switch is the first statement, before any step that can write.
 func (s *Service) Process(ctx context.Context, requestID string) error {
+	ctx = withUser(ctx, s.cfg.SystemUser)
 	req, err := s.store.Get(ctx, requestID)
 	if err != nil {
 		return err
@@ -156,9 +161,6 @@ func (s *Service) Process(ctx context.Context, requestID string) error {
 	if _, err := s.journal.AppendRequest(ctx, req.RequestID, customerID); err != nil {
 		return s.attemptFailed(ctx, req, err)
 	}
-	// The erase runs as the service's system user whoever asked: the context's user may be the data
-	// subject, whose id must not be written into the audit rows of the erasure.
-	ctx = withUser(ctx, s.cfg.SystemUser)
 	err = kit.GuardedDelete(ctx, s.runner, req.RequestID, func(ctx context.Context) error {
 		return s.erase(ctx, customerID)
 	})

@@ -39,7 +39,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:46:23Z",
@@ -154,6 +154,12 @@
       "recorded_by": "task-worker",
       "decision": "Rework 1: the pre-existing 'record not found' error log of CustomerRepository.GetCustomer (every NotFound existence check, now also the redelivered-delete path) is left alone.",
       "rationale": "It is repo-wide behaviour outside this task; Restore's own lookup was fixed with Find and Limit(1)."
+    },
+    {
+      "timestamp": "2026-12-29T15:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Round 2: privacy.Process now sets the system user as its first statement (before store.Get, OpenID, the journal append and attemptFailed), instead of after the journal step. Entry points audited for the audit user: Record/RecordIntent (withUser first, before GetCustomer/FindErased/the tx); Process (fixed); retry worker RunPending (only reads Runnable, then calls Process); Void (store.Get is a read, voidRequest sets the operator before GuardedVoid, so the void write is audited as the operator by design); voidRefused (called from Process, system user); attemptFailed (only called from Process, now system); ReplayRequest (withUser ReplayUser before the tx; SealID writes nothing); ReplayWithoutLedgerKey (reads only, writes through ReplayRequest); Confirm/ConfirmationHandler (withUser first); evt.party.deleted fan-out handlePartyDeleted (SearchCustomers is a read, then Record and Process which both set the system user); HandleDeleteCustomer (Record then Process); handlePartyUpdated/patchCustomer are not erasure writes and keep the acting user by design. Nothing else writes erasure_requests or audited tables on behalf of a delete.",
+      "rationale": "Setting the user once at the top of Process closes the class: every later step, including future ones, inherits it. I rejected also forcing the user inside attemptFailed: it would make moving the switch an equivalent mutant no test could kill. Tests (TestAFailedAttemptNeverRunsAsTheDataSubject) put the customer's id in the context and cover a journal append failure, an OpenID failure and a party fan-out partial failure plus worker convergence, asserting every transaction user is the system user and none names the customer; moving the switch back below the journal step fails all three subtests. Compose smoke: journal stopped, self-service delete as the customer, journal restarted, worker converged; every audit row is system.customer-management (the one customers I row is my SQL seed, user postgres) and no audit row names the customer."
     }
   ],
   "git": {

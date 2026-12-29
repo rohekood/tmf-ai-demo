@@ -496,3 +496,67 @@ func TestConfirmationHandlerDeadLettersAMalformedBodyAndRetriesAStoreFailure(t *
 	require.EqualError(t, err, "db down")
 	assert.False(t, isPermanent(err), "a database failure is retried")
 }
+
+// assertNoTransactionNamesTheCustomer fails when any transaction the fakes saw was audited as the
+// customer: the audit trigger writes the transaction's user into every row.
+func assertNoTransactionNamesTheCustomer(t *testing.T, r *rig, customerIDs ...string) {
+	t.Helper()
+	users := append(append([]any{}, r.tm.users...), r.runner.users...)
+	require.NotEmpty(t, users)
+	for _, u := range users {
+		for _, c := range customerIDs {
+			assert.NotEqual(t, c, u, "an audit row would name the customer")
+		}
+		assert.Equal(t, "system.customer-management", u)
+	}
+}
+
+func TestAFailedAttemptNeverRunsAsTheDataSubject(t *testing.T) {
+	own := func(id string) context.Context { return context.WithValue(ctx, domain.UserContextKey, id) }
+
+	t.Run("journal append failure", func(t *testing.T) {
+		r := newRig(t)
+		id, err := r.svc.Record(own("cust-1"), "cust-1", "cust-1")
+		require.NoError(t, err)
+		r.journal.appendErr = errors.New("bucket unreachable")
+		require.Error(t, r.svc.Process(own("cust-1"), id))
+		require.Len(t, r.store.attempts, 1, "the failed attempt is recorded")
+		assertNoTransactionNamesTheCustomer(t, r, "cust-1")
+	})
+
+	t.Run("ledger id does not open", func(t *testing.T) {
+		r := newRig(t)
+		id, err := r.svc.Record(own("cust-1"), "cust-1", "cust-1")
+		require.NoError(t, err)
+		r.store.rows[id].IDEncrypted = "garbage"
+		require.ErrorContains(t, r.svc.Process(own("cust-1"), id), "does not open")
+		require.Len(t, r.store.attempts, 1)
+		assertNoTransactionNamesTheCustomer(t, r, "cust-1")
+	})
+
+	t.Run("party fan-out with a partial failure", func(t *testing.T) {
+		r := newRig(t)
+		r.repo.customers["cust-2"] = true
+		// The party event of a self-service delete carries the customer's own id as its user.
+		ctxParty := own("cust-1")
+		var ids []string
+		for _, c := range []string{"cust-1", "cust-2"} {
+			id, err := r.svc.Record(ctxParty, c, "cust-1")
+			require.NoError(t, err)
+			ids = append(ids, id)
+		}
+		r.journal.failFor = "cust-2"
+		require.NoError(t, r.svc.Process(ctxParty, ids[0]))
+		require.Error(t, r.svc.Process(ctxParty, ids[1]))
+		assert.Equal(t, []string{"cust-1"}, r.repo.deleted)
+		require.Len(t, r.store.attempts, 1)
+		assertNoTransactionNamesTheCustomer(t, r, "cust-1", "cust-2")
+
+		// The worker converges the rest, still as the system user.
+		r.journal.failFor = ""
+		_, err := r.svc.RunPending(own("cust-2"))
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{"cust-1", "cust-2"}, r.repo.deleted)
+		assertNoTransactionNamesTheCustomer(t, r, "cust-1", "cust-2")
+	})
+}

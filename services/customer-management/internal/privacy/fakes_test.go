@@ -42,6 +42,7 @@ type memJournal struct {
 	mu        sync.Mutex
 	objects   map[string][]byte
 	appendErr error
+	failFor   string // a customer id whose append fails, the others succeed
 	voidErr   error
 	writer    *kit.Writer
 }
@@ -91,6 +92,9 @@ func (j *memJournal) Get(_ context.Context, key string) ([]byte, error) {
 }
 
 func (j *memJournal) AppendRequest(ctx context.Context, requestID, customerID string) (kit.RequestEntry, error) {
+	if j.failFor != "" && j.failFor == customerID {
+		return kit.RequestEntry{}, errors.New("bucket unreachable for " + customerID)
+	}
 	return j.writer.AppendRequest(ctx, requestID, customerID)
 }
 
