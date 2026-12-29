@@ -140,7 +140,25 @@ resource). The body is strict: an unknown field is a 400.
     (`GET billingAccount?relatedParty.id=`; payments are listed by `payment?account.id=<uuid>`): follow-up
     `gap-025-invoicing-payment-allocation`.
 
-## 5. API (unauthenticated until `gap-025-invoicing-api-auth`)
+## 5. API (bearer token, `gap-025-invoicing-api-auth`)
+Every path but the probes (`GET /healthz`, `/readyz`, `/health`) needs a valid bearer JWT (`pkg/apiauth`, see
+`docs/architecture/API_AUTH.md`); an unknown path is a `401` too. The service does not start without `AUTH_ISSUER_URL` and
+`AUTH_AUDIENCE` (checked before the database is opened). The scope is checked before the query string, the id or the body is read.
+
+| Scope | Allows |
+| --- | --- |
+| `bill:read` | a customer's own bills and credit notes: the token needs the customer claim, and the billing account is the one whose id is that customer id (section 2: one account per customer, `billingAccount.id` is the customer id, as in Rating) |
+| `bill:read:any` | the bills and credit notes of every billing account (operators, a calling service) |
+| `billrun:create:any` | the bill run: operators only, no customer variant. A bill run makes bills and publishes `evt.bill.issued`, which tells the customer, so grant it to named operators or the scheduler of `gap-025-invoicing-periodic-run`, never to a customer-facing credential |
+
+Ownership: a customer lists its own account's records (the `billingAccount.id` filter may be left out), naming another account is
+`403` whether or not it has records, an empty `billingAccount.id=` is `400` (never "everyone"). A bill or credit note by id of another
+account answers the same `404` as an unknown id. An operator names the account (the use case refuses a missing one with `400`). A
+missing scope (or a customer token without the customer claim) is `403` with `error="insufficient_scope"`. The audit user (the
+`audit.logged_actions` rows of a bill run and the `X-User-ID` of its `evt.bill.issued`) is the token's subject, never a header the
+caller sent; the termination consumer's writes keep the event's user. Nothing in the stack calls the API today (the BFF and the periodic
+run, `gap-025-invoicing-periodic-run`, would use client-credentials tokens).
+
 | Method and path | Answer |
 | --- | --- |
 | `POST .../customerBillManagement/v4/billRun` | `{billingAccount, period, state, customerBill[], heldCharge[], @type: "BillRun"}`; 201 when it created bills, 200 otherwise; 400 invalid body, account id (1-128 chars) or period; 502 `chargesUnavailable` |
@@ -172,11 +190,11 @@ table without the audit trigger, on purpose (transient relay bookkeeping, the bi
 audited on its own table).
 
 ## 7. Operation
-Environment: `DB_URL`, `RATING_URL` (an http(s) URL) and `RABBITMQ_URL` (all required), `HTTP_PORT`
+Environment: `DB_URL`, `RATING_URL` (an http(s) URL), `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (all required; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
 (default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
 `pkg/dbpool`. Compose: service `billing-invoicing`, port
 8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).
-The consumer needs the queue `q.billing.invoicing` and its binding (`scripts/rabbitmq/definitions.json`). Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL` and `RABBITMQ_URL`; the
+The consumer needs the queue `q.billing.invoicing` and its binding (`scripts/rabbitmq/definitions.json`). Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE`; the
 broker topology of section 8, an exchange, a queue with its dead-letter chain and a binding, must be
 provisioned in tmf-gitops too, as the queue is declared passively in production).
 

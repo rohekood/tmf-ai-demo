@@ -733,8 +733,10 @@ services:
     #   GET  http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/customerBill/{id}
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_billing_invoicing_db by hand on an existing
-    # one). The API, the bill run included, is unauthenticated, like the other first-slice domain
-    # services (follow-up: gap-025-invoicing-api-auth).
+    # one). The API needs a bearer token (scopes bill:read for a customer's own bills,
+    # bill:read:any and billrun:create:any for an operator, see
+    # services/billing-invoicing/docs/ARCHITECTURE.md s.5): with --profile dev-auth mint one at
+    # http://localhost:9000/token; nothing calls it from the stack.
     build:
       context: .
       dockerfile: services/billing-invoicing/Dockerfile
@@ -746,6 +748,11 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_billing_invoicing_db?sslmode=disable
       - RATING_URL=http://rating:8080
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      # The REST API validates the bearer token (signature from the issuer's JWKS, issuer, audience,
+      # expiry) and the service does not start without these two. For dev-auth runs
+      # AUTH_ISSUER_URL=http://token-issuer:9000/ (refused when APP_ENV=production or in Kubernetes).
+      - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/}
+      - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
     depends_on:
       postgres:
         condition: service_healthy
