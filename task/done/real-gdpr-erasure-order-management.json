@@ -1,0 +1,112 @@
+{
+  "title": "GDPR erasure: order-management erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P1. order-management holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Product orders are legal records behind invoices (D3) and carry the cart snapshot. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/order-management",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "order-management consumes evt.customer.deleted from its own durable queue q.order-management.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: product_orders: customer_id tombstoned and the place and free-text fields stripped from the cart JSON (items and totals kept for the legal period); fulfilment_reason cleared; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/order-management/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the order-management rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T11:10:20Z",
+      "recorded_by": "task-worker",
+      "decision": "No erasure.OutboxStatusMigration: outbox_events.status has no CHECK constraint in this service, so the terminal status DEAD is already storable. A test (TestOutboxStatus_IsUnconstrainedSoDeadNeedsNoMigration) asserts there is no CHECK on the table and that a DEAD row can be inserted.",
+      "rationale": "The kit says the status migration is only for services whose relay lacks DEAD behind a constraint; adding a constraint just to remove it would be churn and a table lock. If someone adds a CHECK later the test fails and points at the kit's migration."
+    },
+    {
+      "timestamp": "2026-12-29T11:10:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit redaction migration grants EXECUTE to current_user (AppRole \"current_user\"), not to a named role. Migrations 000008 (erased_customers) and 000009 (audit.redact_subject) are the kit's templates rendered once and committed; a test compares the files with a fresh render so a template change cannot be forgotten.",
+      "rationale": "The service migrates with the same DB_URL credentials it runs with, so current_user is exactly the role that needs the grant, in compose (postgres) and in any deployment, and the migration does not fail on a role name that does not exist. Rejected: hard-coding postgres (wrong outside compose) or tmf_order_management (a role no environment defines; the Helm chart does not exist yet)."
+    },
+    {
+      "timestamp": "2026-12-29T11:10:20Z",
+      "recorded_by": "task-worker",
+      "decision": "domain.AnonymiseCart is a whitelist: the cart keeps id, status, version, totals, cartTotalPrice, terminationDate and, per item, offering, quantity, prices, action and the original order ids plus the ended product id; productConfig, notes, addresses and every unlisted key are dropped, and the cart's customerId becomes the tombstone.",
+      "rationale": "productConfig is map[string]string with arbitrary keys (a place id or a comment can be in it), and the stored document is whatever the cart or the termination request sent, so a blacklist would leak the next new field. Items and totals (what the invoice rests on) stay for the 7-year period as the owner decided. Rejected: keeping productConfig minus known place keys, which cannot be proven complete."
+    },
+    {
+      "timestamp": "2026-12-29T11:10:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The eraser is a port (ports.CustomerEraser) implemented by repository.Eraser and wired straight into erasure.Handler in main, with no use-case pass-through. A create or hold that arrives after the erase is stored as a legal record under its own tombstone id with an anonymised cart (the saga still needs its reply); a termination after the erase is refused as domain.ErrProductNotFound (404); a fulfilment event for an anonymised order stores no reason. All of this is checked under a per-customer pg_advisory_xact_lock shared with the erase transaction.",
+      "rationale": "A use case that only forwards the call adds nothing to test. Section 4.5 item 3 says a legal record is stored with a tombstone and anything else dropped: the order is legal, a termination of products that were erased with the customer has nothing to end. The advisory lock closes the race where a create read the ledger before the erase committed and inserted after the erase looked for the customer's orders; a concurrent test (8 creates against one erase) shows no row left under the real id."
+    },
+    {
+      "timestamp": "2026-12-29T11:10:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The confirmation is written to the service's own outbox (topic evt.privacy.customer.erased) in the erase transaction and the relay publishes that one topic to privacy.events (OutboxWorker.exchangeFor), everything else still to ex.domain.order. Outcome is erased when any order, audit or outbox row changed, else nothing_found; the tombstone is written in both cases. Besides the kit's payload scrub, the erase also nulls outbox_events.headers of the customer's rows (the acting user's identity), by one extra statement before the scrub.",
+      "rationale": "Section 4.10 requires the outbox for a service that has one. The kit's scrub statement replaces the payload only, but the inventory lists headers (user, X-User-ID) as personal; a row that is later pruned or kept 7 days should not keep the acting subject. Rejected: a second outbox table or exchange column (migration and relay change for one topic)."
+    },
+    {
+      "timestamp": "2026-12-29T11:10:20Z",
+      "recorded_by": "task-worker",
+      "decision": "No Helm change: releases/charts has no order-management chart (task gap-002-order-management-chart). docker-compose sets APP_ENV=${APP_ENV:-local} and passes ERASURE_REF_KEY for the service; a real deployment must set both (docs/PRODUCTION_SECRETS.md). The tmf-gitops topology mirror and the chart values are recorded as follow-ups, not done here (gitops is on hold).",
+      "rationale": "There is nothing to bump or regenerate in a chart that does not exist; the follow-up task carries the two items so the chart, when it is made, does not miss them. The service refuses to start without the key outside the dev allowlist, so a forgotten value fails loudly rather than silently using the public key."
+    },
+    {
+      "timestamp": "2026-12-29T11:10:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The compose smoke built a unique RabbitMQ image (smokeerase-rabbitmq:1) instead of using tmf-rabbitmq:local, and tmf-postgres:local was reused unchanged with --no-build.",
+      "rationale": "The broker topology is baked into the rabbitmq image from definitions.json, so the new queue exists only in an image built from this branch; building it under a unique tag leaves the shared local images alone. Everything was removed after the run (down -v, rmi)."
+    },
+    {
+      "timestamp": "2026-12-29T11:24:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Every write on an order whose customer_id is a tombstone (late create, hold review, fulfilment, installation, completion, both cancels) switches the transaction's app.current_user to system.order-management before its first write and queues its outbox row with the user headers dropped (correlation id kept). Done in one helper, quiet(), and the order is identified by the erased ledger (create) or the tombstone id on the row (the rest).",
+      "rationale": "The payload names only the tombstone, so no later erase delivery could scrub the user in the headers or audit.user_name. Rejected: stripping only the late create (the review named hold and fulfilment as well, and every path acts on an anonymised order); changing the general audit.user_name policy for non-late writes (pending owner contract decision); a DB trigger on tombstone ids (hides the rule from the code and the audit trigger runs before the row is known). Consequence: an operator's hold review of an anonymised order is audited as the system user, which loses the operator's name for that one decision; accepted because the order no longer has a person it can be attributed to and the reviewer asked for every late path."
+    },
+    {
+      "timestamp": "2026-12-29T14:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "EraseCustomer no longer uses withUser: its own transaction sets app.current_user to system.order-management as the first statement, whatever user is in the context. CancelOrder reads customer_id with FOR UPDATE (the row lock the erase takes when it anonymises the order). Sweep of every writer in order-management: (1) CreateOrder (consumer create and hold): erased() takes the per-customer advisory lock and checks the ledger, quiet() before first write; (2) CreateTermination: erased() first, refuses an erased customer before any write; product_terminations has no customer column; (3) CancelOrder (saga compensation): now row-locked, quiet() on tombstone; (4) RequestCancel, CompleteOrder, ReviewOrder, RecordFulfilment, RecordInstallation: row FOR UPDATE then quiet() on tombstone; (5) EraseCustomer: system user first; (6) outbox worker: only SELECT FOR UPDATE SKIP LOCKED and UPDATE status on outbox_events, which is not audited (migration 000002 note), and rows naming an erased customer are DEAD and headers NULL so never relayed with a user; (7) PruneOutbox: deletes PUBLISHED outbox rows, not audited, no user; (8) usecase layer and handlers write nothing themselves; the REST and AMQP handlers only call the repository methods above. No other transaction writes product_orders. The erase confirmation evt.privacy.customer.erased is queued with headers built from a ctx stripped of the user keys (anonymousCtx, shared with quiet()), so it carries the correlation id only; asserted in the unit test and in the compose smoke (headers {\"X-Correlation-ID\": ...}).",
+      "rationale": "The reviewer reproduced X-User-ID cust-alice surviving as audit.user_name on the erase's own UPDATE rows; tests used auth0|<id> and so missed it. Rejected: stripping the user keys from the ctx and keeping withUser (the system user is then implicit, a later change to FromContext defaults would silently reopen it) and an advisory lock in CancelOrder (it would need the customer id before it is read, which is what the lock is for; the row lock is the one the erase already takes and the other paths use). Mutation checks: using the context user in the erase fails TestEraseCustomer_RunsAsTheSystemWhoeverIsInTheContext; dropping the FOR UPDATE fails TestCancelOrder_RacingAnEraseIsAWriteOfTheSystem. Pre-erase audit rows written by the customer keep user_name (owner decision 2026-12-29: pseudonymise, tracked in the followups file as a kit/contract task)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-order-management",
+    "pr_number": 820,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/820",
+    "pushed_at": "2026-12-29T11:31:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T14:35:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/820",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 (b0bdf14f): the blocker is fixed. EraseCustomer sets app.current_user to system.order-management as its first statement; the confirmation outbox headers come from anonymousCtx (correlation id only). Checks: gofmt, vet, golangci-lint, build, helm lint clean (shellcheck not installed, tracked in followups; UI untouched). go test -race with coverage on order-management: every package 100.0%. Merge-tree against origin/main: clean. My mutations killed: confirm(ctx) instead of anonymousCtx fails TestEraseCustomer_RunsAsTheSystemWhoeverIsInTheContext; dropping the set_config fails that test and TestEraseCustomer_FailureLeavesTheCustomerWhole. Sweep checked against the code: every writer uses quiet() or the system user, 8 row locks, outbox worker only reads the stored headers allow-list and its own context holds no identity (injectContextHeaders reads the worker ctx, which has no user), the only Publish call is the worker. Compose smoke (unique project, images and volumes, removed afterwards): erase with X-User-ID cust-alice, then a late create and cancels of both orders. All audit rows after the erase are system.order-management (the pre-erase insert is svc-seed; pre-erase user_name is the owner-decided separate kit task); no cust-alice anywhere in audit or product_orders; outbox confirmation headers {X-Correlation-ID} only; the confirmation read from q.customer.management.erasure.confirmations on privacy.events carries headers {X-Correlation-ID} only, no X-User-ID/user/Authorization; cancelled and late-created outbox rows have NULL headers. No new non-blocking findings; existing followups task unchanged."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-29T14:38:29Z",
+    "verdict": "merge",
+    "notes": "Re-ran order-management go test -race -count=1 with coverage (all packages 100.0%), gofmt and vet clean, board validator clean (784 files), merge-tree against origin/main clean, only this task's own file moved off task/. Read EraseCustomer (system user set first, confirmation from anonymousCtx), quiet(), AnonymiseCart whitelist (cart, productConfig, notes, relatedParty dropped; fulfilment_reason nulled). The WARN log of the free-text fulfilment reason (usecase/order.go:213) is keyed by order id only, is service-ordering text and is already tracked in the followups task, so not blocking. Pending outbox rows moving to DEAD is the kit's documented scrub semantics (PERSONAL_DATA.md 4.9)."
+  }
+}

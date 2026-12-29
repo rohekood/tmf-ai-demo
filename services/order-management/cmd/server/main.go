@@ -13,6 +13,7 @@ import (
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
@@ -60,6 +61,16 @@ const (
 	workforceExchange       = "ex.domain.workforce"
 	workforceCompletedQueue = "q.workforce.completed"
 	evtWorkOrderCompleted   = "evt.workorder.completed"
+)
+
+// The queue that carries Customer Management's evt.customer.deleted: Order Management's own durable
+// queue (a queue per service, so one service's failure never blocks another's erasure), with its
+// dead-letter exchange and DLQ, provisioned in scripts/rabbitmq/definitions.json
+// (docs/architecture/PERSONAL_DATA.md s.4.3).
+const (
+	customerExchange   = "customer.events"
+	erasureQueue       = "q.order-management.customer.erasure"
+	evtCustomerDeleted = "evt.customer.deleted"
 )
 
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
@@ -134,6 +145,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	// The erasure keys: without ERASURE_REF_KEY the service does not start, unless APP_ENV is one of
+	// dev, development, test or local (then the public development key is used and a warning logged).
+	erasureKeys, err := erasure.LoadConsumerKeys(getEnv)
+	if err != nil {
+		return err
+	}
+
 	products, err := productDirectory(getEnv)
 	if err != nil {
 		return err
@@ -168,7 +186,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = pub.Close() }()
 
 	// 5. Layers
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(erasureKeys))
+	eraser := repository.NewEraser(db, erasureKeys, outboxRetention)
 	var ucOpts []usecase.Option
 	if products != nil {
 		ucOpts = append(ucOpts, usecase.WithProductDirectory(products))
@@ -230,6 +249,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		// The completed work orders of Appointment and Work Force Management: the installation visit.
 		if err := listen(workforceExchange, workforceCompletedQueue,
 			route{evtWorkOrderCompleted, h.HandleWorkOrderCompleted}); err != nil {
+			return nil, err
+		}
+		// evt.customer.deleted: erase the customer's orders (anonymise), audit rows and outbox rows in one
+		// transaction. A malformed body is dead-lettered without retries, a database failure is retried.
+		if err := listen(customerExchange, erasureQueue,
+			route{evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)}); err != nil {
 			return nil, err
 		}
 		return stop, nil

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/services/order-management/internal/adapter/repository"
 	"tmf/services/order-management/internal/adapter/worker"
 
@@ -306,4 +307,27 @@ func TestOutboxWorker_ProcessEvents_DBFailures(t *testing.T) {
 		require.NoError(t, setupDB(t).Model(&repository.OutboxTable{}).Where("id = ?", evtID).Select("status").Scan(&status).Error)
 		assert.Equal(t, "PENDING", status)
 	})
+}
+
+// The confirmation of an erase is published to privacy.events, everything else to the service's exchange.
+func TestOutboxWorker_PublishesTheErasureConfirmationToPrivacyEvents(t *testing.T) {
+	db := setupDB(t)
+	pub := new(MockPublisher)
+	pub.On("Publish", mock.Anything, erasure.ConfirmationExchange, erasure.ConfirmationRoutingKey, mock.Anything).Return(nil)
+	pub.On("Publish", mock.Anything, "ex.test", mock.Anything, mock.Anything).Return(nil).Maybe()
+	w := worker.NewOutboxWorker(db, pub, "ex.test")
+	id := uuid.NewString()
+	require.NoError(t, db.Create(&repository.OutboxTable{
+		ID: id, Topic: erasure.ConfirmationRoutingKey, Payload: []byte(`{"customerRef":"r","service":"order-management","outcome":"erased","erasedAt":"2026-12-29T10:00:00Z"}`),
+		Status: "PENDING", CreatedAt: time.Now().UTC(),
+	}).Error)
+
+	for i := 0; i < 5; i++ {
+		w.ProcessEvents(context.Background())
+	}
+
+	var status string
+	require.NoError(t, db.Model(&repository.OutboxTable{}).Where("id = ?", id).Select("status").Scan(&status).Error)
+	assert.Equal(t, "PUBLISHED", status)
+	pub.AssertCalled(t, "Publish", mock.Anything, erasure.ConfirmationExchange, erasure.ConfirmationRoutingKey, mock.Anything)
 }

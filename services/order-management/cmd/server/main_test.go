@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"tmf/pkg/apiauth/apiauthtest"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
@@ -290,6 +291,7 @@ func TestMain_Signal(t *testing.T) {
 	_ = os.Setenv("RABBITMQ_URL", testRabbitURL)
 	_ = os.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
 	_ = os.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
+	_ = os.Setenv("APP_ENV", "test")
 
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -312,13 +314,15 @@ func testEnv(k string) string {
 	return authEnv(k)
 }
 
-// authEnv is the auth configuration every run needs: the test issuer and its audience.
+// authEnv is the configuration every run needs: the test issuer and its audience, and APP_ENV=test.
 func authEnv(k string) string {
 	switch k {
 	case "AUTH_ISSUER_URL":
 		return testIssuer.URL
 	case "AUTH_AUDIENCE":
 		return apiauthtest.Audience
+	case "APP_ENV":
+		return "test" // the public development erasure key: ERASURE_REF_KEY is unset
 	}
 	return ""
 }
@@ -455,13 +459,31 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.workforce.completed")
 	})
 
-	for i, key := range []string{prabbit.CmdOrderManagementCreate, prabbit.CmdOrderManagementCancel, prabbit.CmdOrderManagementHold, prabbit.CmdOrderManagementReview, prabbit.EvtOrderSagaStatusChanged, "evt.service.order.state.changed", "evt.workorder.completed"} {
+	t.Run("create erasure consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.order-management.customer.erasure" {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.order-management.customer.erasure")
+	})
+
+	for i, key := range []string{prabbit.CmdOrderManagementCreate, prabbit.CmdOrderManagementCancel, prabbit.CmdOrderManagementHold, prabbit.CmdOrderManagementReview, prabbit.EvtOrderSagaStatusChanged, "evt.service.order.state.changed", "evt.workorder.completed", "evt.customer.deleted"} {
 		queue := "q.order.management"
 		switch i {
 		case 5:
 			queue = "q.order.management.fulfilment"
 		case 6:
 			queue = "q.workforce.completed"
+		case 7:
+			queue = "q.order-management.customer.erasure"
 		}
 		t.Run("subscribe "+key, func(t *testing.T) {
 			calls, failOn := 0, i+1
@@ -1700,4 +1722,148 @@ func TestRun_RefusesToStartWithAProductInventoryAndNoServiceCredential(t *testin
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "AUTH_TOKEN_URL")
 	assert.NotContains(t, err.Error(), "database", "refused before any connection")
+}
+
+// Without ERASURE_REF_KEY the service does not start (outside APP_ENV dev, development, test, local),
+// and it refuses before it touches the database or the broker.
+func TestRun_RefusesToStartWithoutTheErasureKey(t *testing.T) {
+	for _, appEnv := range []string{"", "staging", "preprod"} {
+		t.Run("APP_ENV="+appEnv, func(t *testing.T) {
+			err := run(context.Background(), func(k string) string {
+				switch k {
+				case "DB_URL":
+					return "postgres://unreachable.invalid/db"
+				case "APP_ENV":
+					return appEnv
+				}
+				return authEnv(k)
+			})
+
+			require.ErrorIs(t, err, erasure.ErrKeysMissing)
+			assert.Contains(t, err.Error(), "ERASURE_REF_KEY")
+		})
+	}
+}
+
+// TestRun_ErasesACustomerEndToEnd drives the erasure through the real wiring: an order of a customer
+// is created, evt.customer.deleted is published to customer.events, and the order is anonymised, the
+// audit copy redacted, the reply scrubbed from the outbox and evt.privacy.customer.erased published
+// to privacy.events (with the HMAC and never the id), once per delivery. A malformed body is
+// dead-lettered without a confirmation.
+func TestRun_ErasesACustomerEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "order_erase_e2e")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	for _, x := range []string{"ex.domain.order", "customer.events", erasure.ConfirmationExchange} {
+		require.NoError(t, ch.ExchangeDeclare(x, "topic", true, false, false, false, nil))
+	}
+	created, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(created.Name, prabbit.EvtOrderManagementCreated, "ex.domain.order", false, nil))
+	createdMsgs, err := ch.Consume(created.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+	confirmations, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(confirmations.Name, erasure.ConfirmationRoutingKey, erasure.ConfirmationExchange, false, nil))
+	confirmed, err := ch.Consume(confirmations.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+
+	customer := "cust-" + uuid.NewString()
+	sagaID := uuid.NewString()
+	cmd := map[string]any{"sagaId": sagaID, "cartId": uuid.NewString(), "customerId": customer, "note": "back door",
+		"items": []map[string]any{{"offeringId": "off-1", "quantity": 2, "productConfig": map[string]string{"placeId": "geo-1"}}}}
+	pubCtx := context.Background()
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	timeout := time.After(30 * time.Second)
+	_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCreate, cmd)
+	var orderID string
+	for orderID == "" {
+		select {
+		case <-tick.C:
+			_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementCreate, cmd)
+		case d := <-createdMsgs:
+			var evt struct {
+				OrderID string `json:"orderId"`
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			orderID = evt.OrderID
+		case <-timeout:
+			t.Fatal("the service did not answer with evt.order.management.created")
+		}
+	}
+
+	// The queue exists once the service runs: a malformed body first (dead-lettered, no confirmation),
+	// then the event, twice (a redelivery).
+	require.NoError(t, pub.Publish(pubCtx, "customer.events", "evt.customer.deleted", map[string]any{"id": 7}))
+	for range 2 {
+		require.NoError(t, pub.Publish(pubCtx, "customer.events", "evt.customer.deleted", map[string]string{"id": customer}))
+	}
+	ref := mustKeys(t).CustomerRef(customer)
+	var outcomes []erasure.Outcome
+	for len(outcomes) < 2 {
+		select {
+		case d := <-confirmed:
+			assert.NotContains(t, string(d.Body), customer, "the confirmation never carries the id")
+			var c erasure.Confirmation
+			require.NoError(t, json.Unmarshal(d.Body, &c))
+			assert.Equal(t, ref, c.CustomerRef)
+			assert.Equal(t, "order-management", c.Service)
+			outcomes = append(outcomes, c.Outcome)
+		case <-time.After(30 * time.Second):
+			t.Fatalf("confirmations so far: %v", outcomes)
+		}
+	}
+	assert.Equal(t, []erasure.Outcome{erasure.OutcomeErased, erasure.OutcomeNothingFound}, outcomes)
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	var stored struct{ CustomerID, Cart string }
+	require.NoError(t, db.Raw(`SELECT customer_id, cart::text AS cart FROM product_orders WHERE id = ?`, orderID).Scan(&stored).Error)
+	assert.True(t, erasure.IsTombstoneID(stored.CustomerID), stored.CustomerID)
+	assert.NotContains(t, stored.Cart, "back door")
+	assert.NotContains(t, stored.Cart, "geo-1")
+	assert.Contains(t, stored.Cart, "off-1")
+	var leaked int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE original_data::text LIKE ? OR new_data::text LIKE ?`, "%"+customer+"%", "%"+customer+"%").Scan(&leaked).Error)
+	assert.Zero(t, leaked)
+	require.NoError(t, db.Raw(`SELECT count(*) FROM outbox_events WHERE payload::text LIKE ?`, "%"+customer+"%").Scan(&leaked).Error)
+	assert.Zero(t, leaked)
+}
+
+func mustKeys(t *testing.T) *erasure.Keys {
+	t.Helper()
+	keys, err := erasure.LoadConsumerKeys(testEnv)
+	require.NoError(t, err)
+	return keys
 }
