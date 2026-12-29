@@ -86,6 +86,14 @@ type Config struct {
 	// empty: off). The BFF offers a customer the free installation slots and books one for their own
 	// order from it (the order confirmation page); it needs OrderManagementURL for the ownership check.
 	AppointmentURL string
+	// AppointmentClientID and AppointmentClientSecret are the BFF's service credential for
+	// Appointment Management's API (APPOINTMENT_CLIENT_ID / _SECRET): the OAuth2 client-credentials
+	// grant of the issuer, for the scopes appointment:read:any and appointment:create:any. The id is
+	// required whenever AppointmentURL is set (Validate); the secret may be empty only for the
+	// unauthenticated local issuer (Auth0 refuses the grant without it, which the BFF reports as a
+	// 502 on the appointment routes).
+	AppointmentClientID     string
+	AppointmentClientSecret string
 	// Payment says how the shop's browser captures a payment method (PAYMENT_CAPTURE_*); see
 	// PaymentCapture. The mock capture is refused in production unless allowed.
 	Payment PaymentCapture
@@ -115,6 +123,8 @@ func Load() *Config {
 	cfg.OrderManagementClientID = getEnv("ORDER_MANAGEMENT_CLIENT_ID", "")
 	cfg.OrderManagementClientSecret = getEnv("ORDER_MANAGEMENT_CLIENT_SECRET", "")
 	cfg.AppointmentURL = strings.TrimRight(getEnv("APPOINTMENT_URL", ""), "/")
+	cfg.AppointmentClientID = getEnv("APPOINTMENT_CLIENT_ID", "")
+	cfg.AppointmentClientSecret = getEnv("APPOINTMENT_CLIENT_SECRET", "")
 	if cfg.EventsQueueMode == "" {
 		cfg.EventsQueueMode = EventsQueueShared
 	}
@@ -162,6 +172,9 @@ func (c *Config) validate(lookup func(string) (string, bool)) error {
 	}
 	if c.OrderManagementURL != "" && c.OrderManagementClientID == "" {
 		return errors.New("ORDER_MANAGEMENT_CLIENT_ID is required when ORDER_MANAGEMENT_URL is set: Order Management only answers a bearer token")
+	}
+	if c.AppointmentURL != "" && c.AppointmentClientID == "" {
+		return errors.New("APPOINTMENT_CLIENT_ID is required when APPOINTMENT_URL is set: Appointment Management only answers a bearer token")
 	}
 	if c.rateLimitErr != nil {
 		return fmt.Errorf("invalid rate limit configuration: %w", c.rateLimitErr)

@@ -36,13 +36,15 @@ var orderStatesThatTakeAnInstallation = map[string]bool{"acknowledged": true, "i
 // MeAppointmentHandler serves the caller's installation appointment of one of their own product
 // orders (/api/me/orders/{id}/appointment[/slots]).
 //
-// Appointment Management has no authentication of its own: it trusts the cluster network. This
-// handler is the enforcement point: the order is first read from Order Management and only an
+// Appointment Management answers a bearer token only (appointment:read:any to search and read,
+// appointment:create:any to book) and cannot check that an order named in a booking is the
+// customer's: the BFF calls it as itself with its own service credential (SetTokenSource), never
+// with the caller's token, and is the enforcement point: the order is first read from Order Management and only an
 // order whose customer is the caller's (the customer resolved from the verified email claim, never
 // from the request) is served; another customer's order, an unowned one and an unknown id all
 // answer the same 404. The booking carries the caller's customer id and the order id, so an
 // appointment is always tied to the order it was booked for. Appointment Management must stay
-// reachable only from inside the cluster / compose network.
+// reachable only from the BFF (a network policy), as the credential is broad.
 //
 // The caller's city and postcode (the area a technician must cover) pass to the appointment
 // service and nowhere else: they are never logged. The reply to the browser carries the slot and
@@ -51,6 +53,7 @@ type MeAppointmentHandler struct {
 	orders  *MeOrderHandler
 	baseURL string
 	client  *http.Client
+	tokens  TokenSource
 }
 
 // NewMeAppointmentHandler returns a MeAppointmentHandler over the order handler (which reads and
@@ -58,6 +61,10 @@ type MeAppointmentHandler struct {
 func NewMeAppointmentHandler(orders *MeOrderHandler) *MeAppointmentHandler {
 	return &MeAppointmentHandler{orders: orders, client: &http.Client{}}
 }
+
+// SetTokenSource sets the service credential presented to Appointment Management; without one the
+// calls carry no Authorization header (the service then refuses them).
+func (h *MeAppointmentHandler) SetTokenSource(ts TokenSource) { h.tokens = ts }
 
 // Enable sets Appointment Management's base URL; empty leaves the routes off.
 func (h *MeAppointmentHandler) Enable(baseURL string) { h.baseURL = baseURL }
@@ -338,6 +345,13 @@ func (h *MeAppointmentHandler) call(ctx context.Context, method, pathAndQuery st
 	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if h.tokens != nil {
+		token, err := h.tokens.Token(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := h.client.Do(req)
 	if err != nil {
