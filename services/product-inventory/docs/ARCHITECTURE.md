@@ -84,7 +84,7 @@ confirmation is retried, and the message is acknowledged only after the commit.
   `nothing_found` and also enters the ledger, so a late event cannot bring it back.
 * **Audit** (migration `000007`, rendered by `erasure.AuditRedactMigration`, pinned byte for byte by `erase_test.go`): rows of `products` naming the customer are redacted in place and
   keep only `id, order_id, order_item_id, offering_id, quantity, status` and the timestamps; `saga_id` and the customer id are dropped (the id becomes the tombstone), `query` is nulled,
-  who and when stay. The function is granted to `CURRENT_USER`, the role that runs the migrations and connects as the service.
+  when stays, and so does who unless it is the customer: migration `000008` (the kit's `PseudonymiseActor` opt-in, owner decision 2026-12-29) replaces a `user_name` equal to the customer's id (exact match) with the tombstone id; staff and system names stay. The function is granted to `CURRENT_USER`, the role that runs the migrations and connects as the service.
 * **No outbox** (the service publishes no domain events), so there is nothing to scrub (section 4.9) and the confirmation `evt.privacy.customer.erased` (`customerRef`, never the id;
   `outcome` `erased` or `nothing_found`; `counts` `products` and `audit.logged_actions`) is published **directly through `erasure.ConfirmationPublisher` after the commit and again on every redelivery**
   (mandatory: with no queue bound the publish fails and the event is retried). A failed publish is returned, so the message is retried and the erase (idempotent) runs again.
