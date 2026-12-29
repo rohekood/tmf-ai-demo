@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-002-order-management-chart review",
+  "description": "Non-blocking findings from the review of task gap-002-order-management-chart (PR #841, https://github.com/rohekood/tmf-ai-demo/pull/841).",
+  "status": "open",
+  "milestone": "M2",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-002-order-management-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/README.md lists order-management before geo-address, breaking the alphabetical order of the chart list: move it after mock-* / in order with the other entries.",
+      "done": false
+    },
+    {
+      "step": "The umbrella guard checks that productInventory.url needs tokenUrl and clientId, but not the reverse (tokenUrl or clientId or clientSecret set without url is silently ignored by the service). Decide whether to warn or fail, and cover it in scripts/check-helm-charts.sh.",
+      "done": false
+    },
+    {
+      "step": "networkPolicy.egress.auth and productInventory default to port 443 and 8080 to any destination (to: []); once gap-025-product-inventory-chart exists, set a default productInventory.to selector for its pod labels and add a check-helm-charts.sh assertion.",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

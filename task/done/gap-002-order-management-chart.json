@@ -1,7 +1,7 @@
 {
   "title": "Deploy Order Management: Helm chart, umbrella wiring and gitops items",
   "description": "services/order-management exists (gap-002-order-management-step) and runs in docker-compose.yml, but there is no releases/charts/order-management and the tmf-platform umbrella does not know it, so no cluster runs it and a deployed checkout saga cannot reach COMPLETED. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_order_management_db database and role, ORDER_MANAGEMENT_DB_URL in tmf-secrets, RabbitMQ topology q.order.management with q.order.management.dlx and q.order.management.dlq, binding ex.domain.order cmd.order.management.create, as in scripts/rabbitmq/definitions.json). The BFF/UI access to orders (GET /api/orders, order screen) and authentication of the read API are separate follow-ups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -70,11 +70,17 @@
       "rationale": "It spans the bff deployment, secrets and its network policy, which is a separate review surface and already owns the task; not trivially satisfied here. bffPods defaults to false until that task sets it."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-002-order-management-chart",
     "pr_number": 841,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/841",
     "pushed_at": "2026-12-29T23:54:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T23:56:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/841",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Chart-only change, no Go code touched. helm lint, scripts/check-helm-charts.sh, shellcheck v0.10.0 pass. Umbrella default render byte-identical to origin/main; Chart.lock identical to a fresh helm dependency build; 0.27.0 unused; diff of task/ touches only this task and the new raise-gitops task. Env vars cross-checked against main.go, pkg/apiauth, pkg/erasure, pkg/dbpool, pkg/envconfig: complete (the service uses LoadConsumerKeys, ERASURE_REF_KEY only; the outbox pruner interval is not configurable). ERASURE_REF_KEY is a secretKeyRef; missing key makes the pod fail with CreateContainerConfigError, so no extra guard is needed. Secrets only via secretKeyRef; no billing-invoicing/RATING leftovers. NetworkPolicy bffPods selector matches bff selectorLabels. Gitops items match definitions.json and db-init.sql. Smoke run: template inspection with the chart on and off (no visible UI surface). Non-blocking findings in gap-002-order-management-chart-followups."
   }
 }
