@@ -77,18 +77,11 @@ jobs:
         run: |
           SERVICE_NAME="${{ inputs.service_name }}"
           SERVICE_PATH="${{ inputs.service_path }}"
-          cat > "${SERVICE_PATH}/.releaserc.json" << EOF
-          {
-            "branches": ["main"],
-            "tagFormat": "${SERVICE_NAME}-v\${version}",
-            "extends": "semantic-release-monorepo",
-            "plugins": [
-              "@semantic-release/commit-analyzer",
-              "@semantic-release/release-notes-generator",
-              "@semantic-release/github"
-            ]
-          }
-          EOF
+          jq --arg tag "${SERVICE_NAME}-v\${version}" \
+            '. + {tagFormat: $tag, extends: "semantic-release-monorepo"}' \
+            "${GITHUB_WORKSPACE}/.github/semantic-release/base.json" \
+            > "${SERVICE_PATH}/.releaserc.json"
+          cat "${SERVICE_PATH}/.releaserc.json"
 
       - name: Check if already tagged at this commit
         id: tag_check

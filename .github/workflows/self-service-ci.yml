@@ -3,6 +3,13 @@ name: Demo UI CI/CD
 
 'on':
   workflow_dispatch:
+    inputs:
+      force_release:
+        description: >-
+          Cut a patch release (tag and images) from the selected main commit even when semantic-release
+          finds nothing to release
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -44,17 +51,9 @@ jobs:
         if: github.ref == 'refs/heads/main'
         shell: bash
         run: |
-          cat > .releaserc.json << 'EOF'
-          {
-            "branches": ["main"],
-            "tagFormat": "self-service-v${version}",
-            "plugins": [
-              "@semantic-release/commit-analyzer",
-              "@semantic-release/release-notes-generator",
-              "@semantic-release/github"
-            ]
-          }
-          EOF
+          jq '. + {tagFormat: "self-service-v${version}"}' \
+            .github/semantic-release/base.json > .releaserc.json
+          cat .releaserc.json
 
       - name: Semantic Release
         id: semantic
@@ -62,6 +61,25 @@ jobs:
         uses: cycjimmy/semantic-release-action@v8
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Force patch release
+        id: force_release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.force_release && steps.semantic.outputs.new_release_published != 'true'
+        shell: bash
+        run: |
+          HEAD_TAG=$(git tag -l "self-service-v[0-9]*" --points-at HEAD | sort -V | tail -n1)
+          if [ -n "$HEAD_TAG" ]; then
+            echo "HEAD already tagged as ${HEAD_TAG}, reusing it."
+            echo "tag=${HEAD_TAG}" >> "$GITHUB_OUTPUT"
+          else
+            LATEST_TAG=$(git tag -l "self-service-v[0-9]*" | sort -V | tail -n1)
+            VERSION="${LATEST_TAG#self-service-v}"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "${VERSION:-0.0.0}"
+            NEW_TAG="self-service-v${MAJOR}.${MINOR}.$((PATCH + 1))"
+            git tag "$NEW_TAG"
+            git push origin "$NEW_TAG"
+            echo "tag=${NEW_TAG}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Compute Dev Tag
         id: dev_tag
@@ -81,6 +99,9 @@ jobs:
           if [ "${{ github.ref }}" == "refs/heads/main" ]; then
             if [ "${{ steps.semantic.outputs.new_release_published }}" == "true" ]; then
               echo "next_tag=self-service-v${{ steps.semantic.outputs.new_release_version }}" >> "$GITHUB_OUTPUT"
+              echo "is_release=true" >> "$GITHUB_OUTPUT"
+            elif [ -n "${{ steps.force_release.outputs.tag }}" ]; then
+              echo "next_tag=${{ steps.force_release.outputs.tag }}" >> "$GITHUB_OUTPUT"
               echo "is_release=true" >> "$GITHUB_OUTPUT"
             else
               echo "No releasable commits found. Skipping Docker build."
