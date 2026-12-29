@@ -1,7 +1,7 @@
 {{- /*
   Render-time guards for settings that span subcharts. Renders no object.
-  Appointment's and Assurance's REST APIs are authenticated: the services do not start without
-  AUTH_ISSUER_URL and AUTH_AUDIENCE, so enabling either without them is refused here instead of
+  Appointment's, Assurance's and Customer Engagement's REST APIs are authenticated: the services do not start without
+  AUTH_ISSUER_URL and AUTH_AUDIENCE, so enabling any of them without them is refused here instead of
   crash-looping in the cluster.
 */ -}}
 {{- if .Values.appointment.enabled }}
@@ -14,5 +14,11 @@
 {{- $env := .Values.assurance.env | default dict }}
 {{- if not (and $env.authIssuerUrl $env.authAudience) }}
 {{- fail "assurance.enabled=true needs assurance.env.authIssuerUrl (the exact token issuer, trailing slash included) and assurance.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
+{{- end }}
+{{- end }}
+{{- if index .Values "customer-engagement" "enabled" }}
+{{- $env := (index .Values "customer-engagement").env | default dict }}
+{{- if not (and $env.authIssuerUrl $env.authAudience) }}
+{{- fail "customer-engagement.enabled=true needs customer-engagement.env.authIssuerUrl (the exact token issuer, trailing slash included) and customer-engagement.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
 {{- end }}
 {{- end }}

@@ -39,6 +39,16 @@ bff:
 # scripts/check-helm-charts.sh fails when the BFF has the pre-check on with no credit-check rendered.
 credit-check:
   enabled: false
+# Customer Engagement (TMF681 communications and TMF658 loyalty) needs its own database
+# (tmf_customer_engagement_db and its role), the CUSTOMER_ENGAGEMENT_DB_URL secret key, the
+# q.customer.engagement and q.customer.engagement.bills queues with their dead-letter exchanges,
+# queues and bindings (tmf-gitops), Customer Management answering query.customer.get, and an Auth0
+# API with the scopes communication:read[:any] and loyalty:read[:any] before it can run. Its API
+# needs a bearer token: enabling it REQUIRES customer-engagement.env.authIssuerUrl and
+# customer-engagement.env.authAudience (the render fails without them). Notifications go through
+# the mock log channel only. Enable it in the environment that provides all of this.
+customer-engagement:
+  enabled: false
 customer-management:
   enabled: true
 self-service:
