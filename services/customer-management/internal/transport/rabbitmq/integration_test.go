@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"testing"
 	"time"
+	kit "tmf/pkg/erasure"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-management/internal/domain"
@@ -523,7 +524,8 @@ func TestUseCase_SearchCustomers(t *testing.T) {
 func TestUseCase_DeleteCustomer(t *testing.T) {
 	resetCustomers(t)
 	ctx := context.Background()
-	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
+	eraser, journal := realEraser(t)
+	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher).WithEraser(eraser)
 
 	// Setup
 	custID := "cust-del-1"
@@ -546,6 +548,15 @@ func TestUseCase_DeleteCustomer(t *testing.T) {
 	_, err = sharedRepo.GetCustomer(ctx, custID)
 	assert.Error(t, err)
 	assert.Equal(t, domain.ErrNotFound, err)
+	assert.Len(t, journal.keysWithPrefix(kit.RequestPrefix), 1, "the request is in the erasure journal")
+	var deletedEvents int64
+	require.NoError(t, sharedDB.Raw(`SELECT count(*) FROM outbox_events WHERE routing_key = ? AND payload->>'id' = ?`, EvtCustomerDeleted, custID).Scan(&deletedEvents).Error)
+	assert.GreaterOrEqual(t, deletedEvents, int64(1), "evt.customer.deleted is published through the outbox")
+
+	// An unknown customer writes no journal entry.
+	err = handlers.HandleDeleteCustomer(ctx, amqp.Delivery{Body: []byte(`{"id":"no-such-customer"}`)})
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Len(t, journal.keysWithPrefix(kit.RequestPrefix), 1, "a request that fails the existence check is never journaled")
 }
 
 // 6. Party Events Use Cases
@@ -589,7 +600,8 @@ func TestUseCase_PartyEvent_Update(t *testing.T) {
 func TestUseCase_PartyEvent_Delete(t *testing.T) {
 	resetCustomers(t)
 	ctx := context.Background()
-	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher)
+	eraser, journal := realEraser(t)
+	handlers := NewHandlers(sharedRepo, sharedPublisher, sharedTM, sharedEventPublisher).WithEraser(eraser)
 
 	// Setup
 	custID := "cust-pe-del-1"
@@ -607,11 +619,13 @@ func TestUseCase_PartyEvent_Delete(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Verify Customer Closed
-	closed, err := sharedRepo.GetCustomer(ctx, custID)
-	require.NoError(t, err)
-	assert.Equal(t, domain.CustomerStatusClosed, closed.Status)
-	assert.Contains(t, closed.StatusReason, "Linked party was deleted")
+	// The customer is erased, not closed: deleted, journaled, and evt.customer.deleted is on its way.
+	_, err = sharedRepo.GetCustomer(ctx, custID)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Len(t, journal.keysWithPrefix(kit.RequestPrefix), 1)
+	var deletedEvents int64
+	require.NoError(t, sharedDB.Raw(`SELECT count(*) FROM outbox_events WHERE routing_key = ? AND payload->>'id' = ?`, EvtCustomerDeleted, custID).Scan(&deletedEvents).Error)
+	assert.GreaterOrEqual(t, deletedEvents, int64(1))
 }
 
 // 7. Audit Logging Use Case

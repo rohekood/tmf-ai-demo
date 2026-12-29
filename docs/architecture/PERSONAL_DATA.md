@@ -77,8 +77,8 @@ Each service's migrations live in one directory; `<service>/<file>` below is rel
 | `payment_methods` (`000006_add_missing_tmf_features.up.sql:15`) | `token`, `details` (JSONB) | D4 | stored payment methods | cascade, plus provider-side deletion (4.6) |
 | `market_segments` (`000006_add_missing_tmf_features.up.sql:30`) | segment of the customer | D2 | segmentation | cascade |
 | `customer_interactions` (`000006_add_missing_tmf_features.up.sql:39`) | `description` (free text), `agent_id` | D1 | contact history | cascade |
-| `outbox_events` (`000009_create_outbox_table.up.sql:1`; `headers` `000010_align_outbox_schema.up.sql:8`) | `payload` is the whole customer entity on `evt.customer.created` and `evt.customer.updated` (`handlers.go:267`, `:381`) | D7 | relay; PUBLISHED rows pruned after 7 days (`cmd/server/main.go:62`) | **not scrubbed by the handler**: PENDING, FAILED, DEAD and recent rows keep it (section 4.9) |
-| `audit.logged_actions` (`000002_add_audit_log.up.sql:5`) | `original_data`/`new_data` copy every row of the tables above, including the row deleted by `DeleteCustomer` | D6 | audit | **not touched by the handler** (section 4.8) |
+| `outbox_events` (`000009_create_outbox_table.up.sql:1`; `headers` `000010_align_outbox_schema.up.sql:8`) | `payload` is the whole customer entity on `evt.customer.created` and `evt.customer.updated` (`handlers.go:267`, `:381`) | D7 | relay; PUBLISHED rows pruned after 7 days (`cmd/server/main.go:62`) | scrubbed in the delete transaction by `payload->>'id'` (done by `real-gdpr-erasure-customer-management`, `ErasureStore.ScrubOutbox`, status `DEAD` added by migration 14 and 15) |
+| `audit.logged_actions` (`000002_add_audit_log.up.sql:5`) | `original_data`/`new_data` copy every row of the tables above, including the row deleted by `DeleteCustomer` | D6 | audit | redacted in the delete transaction by `audit.redact_subject` (migration 16, including the dropped tables; section 4.8) |
 
 Triggers: `000003_enable_auditing.up.sql:9` (the tables that existed then: `customers`,
 `customer_accounts`, `credit_profiles`, `contact_mediums`) and
@@ -87,7 +87,7 @@ audited, `:3`). `applied_billing_rates` and `tax_exemptions` were dropped
 (`000007_remove_applied_billing_rates.up.sql:1`, `000008_remove_tax_exemptions.up.sql:1`) but
 their audit copies, including `certificate_number`, are still in `audit.logged_actions`.
 
-Delete path today: `HandleDeleteCustomer` (`services/customer-management/internal/transport/rabbitmq/handlers.go:444`)
+Delete path as found when this inventory was written (the task `real-gdpr-erasure-customer-management` replaced it: `HandleDeleteCustomer` now records the intent, appends the journal entry and deletes through `internal/privacy`, and `handlePartyDeleted` erases the party's customers the same way, `services/customer-management/docs/ARCHITECTURE.md` section 8): `HandleDeleteCustomer` (`services/customer-management/internal/transport/rabbitmq/handlers.go:444`)
 runs `DeleteCustomer` (`.../infrastructure/postgres/customer_repository.go:138`, a hard delete whose
 `ON DELETE CASCADE` foreign keys remove every child row) and publishes `evt.customer.deleted`
 (`handlers.go:457`) in one transaction. The customer's own rows are therefore erased already.
@@ -305,7 +305,7 @@ The browser holds the access token and nothing else of the platform's data.
 
 `evt.customer.deleted` is published by Customer Management **through its transactional outbox in
 the same transaction as the delete** (`handlers.go:452-459`), body `{"id": "<customer id>"}`
-(`DeleteCustomerPayload`, `handlers.go:156`; the outbox adds the `user` header only). The relay
+(`DeleteCustomerPayload`, `handlers.go:156`; the outbox adds the `user` header only, which the erase strips: see 4.10). The relay
 publishes to the topic exchange `customer.events` (`outbox_worker.go`, `EventsExchange`) at least
 once, oldest first, in batches (`outbox_repo.go:41`). `scripts/rabbitmq/definitions.json:2179`
 binds `q.account.payment` to it; `evt.customer.#` is also forwarded to `tmf.events`
@@ -469,7 +469,7 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   the id). Customer Management scrubs its own `evt.customer.created|updated` rows by
   `payload->>'id'`.
 * **Queues and DLQs**: messages already published carry the customer entity. They are not
-  rewritten. The erasure runbook (task `real-gdpr-erasure-customer-management`) lists the
+  rewritten. The erasure runbook ([`docs/ERASURE_RUNBOOK.md`](../ERASURE_RUNBOOK.md), task `real-gdpr-erasure-customer-management`) lists the
   queues that can hold `evt.customer.*` and `evt.*` with a customer id (`q.account.payment`,
   `q.credit.check...`, the party and pricing queues, all `q.*.dlq`) and **purges** the messages of
   that customer from the DLQs; the live queues are drained by consumption, and tombstone checks (4.5)
@@ -498,6 +498,29 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   A service whose queue is dead-lettered is the usual reason: the DLQ depth alert
   (`gap-006-dlq-operability-and-topology`) is the first signal.
 * The ledger holds the HMAC and the encrypted id (4.11), never the clear id; it is kept as long as the tombstone ledger (4.5).
+* **`requested_by` is the KIND of requester, never an identifier**: `self` (the acting user is the
+  customer), `staff` (any other authenticated user) or `system` (a service: a party deletion event,
+  the replay). For a self-service erasure the acting user is the data subject's own identifier, and the
+  ledger is kept, restored from backups and copied into `audit.logged_actions`, where
+  `audit.redact_subject` does not reach (the table holds `customer_ref`, not the customer id). A column
+  constraint accepts only the three kinds. The token subject of a self-service caller differs from the
+  customer id, so such a request reads `staff`: the column is no evidence of who asked. `voided_by` and
+  `void_approved_by` hold the operator ids of the `erasure-void` command (staff, never the subject;
+  an automatic void records `system.customer-management`).
+* **The erase runs as the system user.** Every write of the erase path (the intent, the attempts, the
+  delete transaction with its state changes; the replay command runs as `erasure-replay`) is audited as
+  `system.customer-management`, whatever user the command carried, so `audit.logged_actions.user_name`
+  of the erasure's rows (the `erasure_requests` rows too) never names the data subject. The
+  `user` header (X-User-ID on the wire) is stripped from **every outbox row that names the customer**
+  (`payload->>'id'`: `evt.customer.deleted` and the created, updated and stateChange rows, whatever their
+  status or age) in the delete transaction, so a published `evt.customer.deleted` carries no user. The
+  customer's own earlier audit rows and the `user_name` of the changes the customer made keep the old
+  value until the pseudonymisation task (owner decision 2026-12-29) rewrites them.
+* **One committed request per customer id, not per erasure.** A request is reused only while it is
+  `committed`; a `deleted` one belongs to a customer that is gone, so a customer created again with the
+  same id gets a new request, journal entry and delete (the unique index covers `committed` only).
+  A `cmd.customer.delete` redelivered after the delete committed (the customer no longer exists, a
+  `deleted` or `completed` request does) answers with that request, so the reply is `deleted` again.
 
 ### 4.11 Backups, logs, external systems
 
@@ -578,6 +601,11 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
      consumer re-erases, re-writes its tombstone and confirms, and the external providers are asked
      again (a provider answering `nothing_found` is a success). The command exits when the ledger shows
      every expected service confirmed for every replayed entry; only then is traffic opened.
+     * **A customer created again after the request** (same id, `created_at` later than the entry's
+       `requested_at`) is a new person's record, not the erased one: replay leaves it alone, restores
+       nothing, publishes nothing and logs an error naming the request for the operator. Without the
+       ledger key (`-ledger-key-lost`) the request time is unknown and every present customer matching
+       the ref is erased.
      * **An unvoided entry whose customer is present and was never confirmed erased** (the request
        crashed after the append, or the restored database predates the retry) is **completed** by
        replay, not skipped. Reasoning: the entry was only written after authentication,

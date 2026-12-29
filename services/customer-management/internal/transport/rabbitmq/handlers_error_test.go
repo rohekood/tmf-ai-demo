@@ -26,7 +26,8 @@ func TestHandlers_ErrorPaths(t *testing.T) {
 	mockTM := &mockTransactionManager{}
 	mockEvtPub := new(mockEventPublisher)
 
-	h := NewHandlers(mockRepo, mockPub, mockTM, mockEvtPub)
+	eraser := new(mockEraser)
+	h := NewHandlers(mockRepo, mockPub, mockTM, mockEvtPub).WithEraser(eraser)
 	ctx := context.Background()
 
 	// 1. Invalid JSON
@@ -58,17 +59,17 @@ func TestHandlers_ErrorPaths(t *testing.T) {
 	mockRepo.On("SearchCustomers", mock.Anything, mock.Anything).Return([]domain.Customer(nil), errors.New("db error")).Once()
 	assert.Error(t, h.handlePartyDeleted(ctx, PartyEventPayload{}))
 
-	// 4b. handlePartyDeleted Repo Error (Patch fails)
+	// 4b. handlePartyDeleted: the intent of a customer cannot be recorded
 	mockRepo.On("SearchCustomers", mock.Anything, mock.Anything).Return([]domain.Customer{{ID: "cust-1"}}, nil).Once()
-	mockRepo.On("PatchCustomer", mock.Anything, "cust-1", mock.Anything).Return(errors.New("patch error")).Once()
-	_ = h.handlePartyDeleted(ctx, PartyEventPayload{ID: "party-1"})
+	eraser.On("Record", mock.Anything, "cust-1", mock.Anything).Return("", errors.New("ledger down")).Once()
+	assert.Error(t, h.handlePartyDeleted(ctx, PartyEventPayload{ID: "party-1"}))
 
 	// 5. handlePartyDeletionInitiated Repo Error
 	mockRepo.On("SearchCustomers", mock.Anything, mock.Anything).Return([]domain.Customer(nil), errors.New("db error")).Once()
 	assert.Error(t, h.handlePartyDeletionInitiated(ctx, PartyEventPayload{ID: "party-1"}))
 
-	// 6. DeleteCustomer Repo Error
-	mockRepo.On("DeleteCustomer", mock.Anything, mock.Anything).Return(errors.New("db error")).Once()
+	// 6. The erasure of a customer fails
+	eraser.On("Record", mock.Anything, "c-1", mock.Anything).Return("", errors.New("db error")).Once()
 	assert.Error(t, h.HandleDeleteCustomer(ctx, amqp.Delivery{Body: []byte(`{"id": "c-1"}`)}))
 
 	// 7. UpdateCustomer Repo Error
@@ -88,4 +89,16 @@ type mockTransactionManager struct{}
 
 func (m *mockTransactionManager) RunInTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
 	return fn(ctx)
+}
+
+// mockEraser is the Eraser of the handlers: the erasure service has its own tests.
+type mockEraser struct{ mock.Mock }
+
+func (m *mockEraser) Record(ctx context.Context, customerID, requestedBy string) (string, error) {
+	args := m.Called(ctx, customerID, requestedBy)
+	return args.String(0), args.Error(1)
+}
+
+func (m *mockEraser) Process(ctx context.Context, requestID string) error {
+	return m.Called(ctx, requestID).Error(0)
 }

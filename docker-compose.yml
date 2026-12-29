@@ -216,11 +216,44 @@ services:
       - POSTGRES_URL=postgres://postgres:password@postgres:5432/tmf_customer_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - RABBITMQ_AUTO_DECLARE=true
+      # GDPR erasure (docs/architecture/PERSONAL_DATA.md, docs/ERASURE_RUNBOOK.md). Local development only:
+      # APP_ENV=local allows the public development keys (any other value requires real ERASURE_REF_KEY
+      # and ERASURE_LEDGER_KEY); the journal is the local erasure-journal below, not a write-once bucket
+      # next to off-host backups, and uses one credential for append and read.
+      - APP_ENV=${APP_ENV:-local}
+      - ERASURE_EXPECTED_SERVICES=${ERASURE_EXPECTED_SERVICES:-account-payment}
+      - ERASURE_JOURNAL_ENDPOINT=erasure-journal:8333
+      - ERASURE_JOURNAL_BUCKET=tmf-erasure-journal
+      - ERASURE_JOURNAL_ACCESS_KEY=local-journal
+      - ERASURE_JOURNAL_SECRET_KEY=local-journal-secret
+      - ERASURE_JOURNAL_INSECURE=true
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      erasure-journal:
+        condition: service_started
+
+  # Local stand-in for the write-once erasure journal bucket (S3 API with object lock, SeaweedFS,
+  # Apache-2.0). It creates the object-lock bucket at start (an existing one is left as it is). Data is
+  # in the named volume: `down -v` forgets it, which production never does.
+  erasure-journal:
+    image: chrislusf/seaweedfs:4.59
+    container_name: tmf-erasure-journal
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        weed mini -dir=/data &
+        until echo "s3.bucket.list" | weed shell >/dev/null 2>&1; do sleep 2; done
+        echo "s3.bucket.create -name tmf-erasure-journal -withLock" | weed shell || true
+        wait
+    environment:
+      - AWS_ACCESS_KEY_ID=local-journal
+      - AWS_SECRET_ACCESS_KEY=local-journal-secret
+    volumes:
+      - erasure-journal-data:/data
 
   party-management:
     build:
@@ -1212,3 +1245,4 @@ services:
 volumes:
   rabbitmq_data:
   postgres_data:
+  erasure-journal-data:

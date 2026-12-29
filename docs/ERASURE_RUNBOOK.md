@@ -1,0 +1,161 @@
+# GDPR erasure runbook (operators)
+
+Task `real-gdpr-erasure-customer-management`. Contract: [architecture/PERSONAL_DATA.md](architecture/PERSONAL_DATA.md)
+(sections 4.8 to 4.11). Keys and credentials: [PRODUCTION_SECRETS.md](PRODUCTION_SECRETS.md). Restore:
+[BACKUP_RESTORE.md](BACKUP_RESTORE.md) step 6. Service design: `services/customer-management/docs/ARCHITECTURE.md` s.8.
+
+This is the page for the person who answers a data subject's erasure request and for the on-call
+engineer who gets the alert. Nothing here is automatic except what the service does by itself (the
+retry, the confirmations, the gauges).
+
+## 1. Who answers the data subject
+
+* **Owner of the answer: the data-protection contact of the operating company** (the controller). They
+  receive the request, verify the identity of the requester, and decide that it is an erasure.
+  The platform does not authenticate a requester by itself: it erases what an authenticated,
+  authorised caller asks for (a customer for their own account through the self-service BFF, an
+  agent through the BFF's agent endpoints, or the deletion of a party).
+* **The statutory clock is one month** from the request (GDPR Art. 12(3)). The platform alerts at **72 hours**
+  so there is time to fix a stuck service.
+* The answer to the data subject is allowed when the request is `completed` (every expected service
+  confirmed). Records the law makes the company keep (invoices, payments, orders and agreements for 7 years,
+  anonymised; credit rows under open arrears or a recent default) are named in the answer
+  (PERSONAL_DATA.md 4.7). Leftover account credit is refunded on request or at erasure by the payout
+  task, not here.
+* `erasure_requests.requested_by` is the kind of requester (`self`, `staff`, `system`), never an identifier, and every
+  audit row of the erasure is attributed to `system.customer-management`: the ledger does not say who asked, so keep the
+  data subject's request and its identity check in the data-protection contact's own records. `voided_by` is the operator
+  of an `erasure-void` (staff).
+* Look a request up by `customer_ref` (the HMAC the data subject's id maps to; the clear id is never in the
+  ledger). The operator who knows the customer id computes the ref with the same key the service uses
+  (`erasure.Keys.CustomerRef`, `ERASURE_REF_KEY`), then:
+
+```sql
+-- read-only: one request, which services confirmed and which are missing
+SELECT request_id, state, requested_at, deleted_at, completed_at, attempts, last_error,
+       expected_services, confirmations, void_reason
+FROM erasure_requests WHERE customer_ref = '<hex ref>' ORDER BY requested_at DESC;
+
+-- everything not complete, oldest first (the rows behind the customer_erasures_pending gauge)
+SELECT request_id, customer_ref, state, requested_at, attempts, last_error,
+       (SELECT jsonb_agg(s) FROM jsonb_array_elements_text(expected_services) s
+         WHERE NOT confirmations ? s) AS missing_services
+FROM erasure_requests WHERE state IN ('committed', 'deleted') ORDER BY requested_at;
+```
+
+## 2. The states and what pending means
+
+| State | Meaning | If it stays |
+|---|---|---|
+| `committed` | the intent is recorded; the journal entry and the delete have not both succeeded | the **retry worker** (every `ERASURE_RETRY_INTERVAL`, default 30 s) retries it; `last_error` says why (journal bucket unreachable, database). Fix the cause, the worker finishes it. |
+| `deleted` | the customer is deleted and `evt.customer.deleted` is in the outbox | waiting for the other services' confirmations: see section 3 |
+| `completed` | every expected service confirmed | done |
+| `voided` | cancelled before the delete (a signed void entry is in the journal) | done; re-issue as a new request if it was a mistake |
+
+Metrics (`/metrics` of customer-management): `customer_erasures_pending` (open requests) and
+`customer_erasures_overdue` (open requests older than 72 hours). **Alert: `customer_erasures_overdue > 0`**
+(for example a Prometheus rule `expr: customer_erasures_overdue > 0`, `for: 15m`, severity page). The
+chart can render it (`prometheusRule.enabled`, needs the Prometheus Operator CRDs). The DLQ depth alert
+(`gap-006-dlq-operability-and-topology`) is the first signal when a service's queue is dead-lettered.
+
+## 3. A service did not confirm
+
+1. Find the missing service in the query above (`missing_services`).
+2. Look at its queue `q.<service>.customer.erasure` and `q.<service>.customer.erasure.dlq` in the RabbitMQ
+   management UI. A message in the DLQ is a body the service refused (not a JSON object, an id that is
+   not a string, blank or over 255 characters) or an erase that failed after the retries.
+3. Fix the cause (a migration not applied, a database down), then **replay the dead letter**: shovel or
+   move the message from the DLQ back to the queue. It is safe: the erase is idempotent and the service
+   confirms again.
+4. A service that is not deployed yet can never confirm: take it out of `ERASURE_EXPECTED_SERVICES` only
+   when it holds no personal data (PERSONAL_DATA.md section 5 lists who must consume), never to silence the alert.
+
+The consumers of the confirmations run in customer-management: its queue
+`q.customer.management.erasure.confirmations` and `.dlq` belong to the same checklist. A confirmation in that DLQ is a
+body that is not a valid confirmation (`erasure.Confirmation`): the sender is a bug to fix.
+
+## 4. Queues and DLQs that can hold the customer's events
+
+Messages already published are not rewritten. They carry the customer entity (`evt.customer.created`,
+`evt.customer.updated`, `evt.customer.stateChange`) or only the id (`evt.customer.deleted`). The live queues are
+drained by consumption and the tombstone checks of every service make a late message harmless
+(PERSONAL_DATA.md 4.5). **What must be purged by hand are the DLQs**: they keep a message until an operator
+removes it.
+
+| Queue (and its DLQ) | Holds | Exchange and key |
+|---|---|---|
+| `q.account.payment` (`.dlq`) | customer created, updated, stateChange, deleted | `customer.events` |
+| `q.credit.customer` (`.dlq`) | customer created, updated | `customer.events` |
+| `q.pricing.customer.sync` (`.dlq`) | customer created, updated | `tmf.events` |
+| `party.events` (`customer.dlq` for commands) | customer created | `tmf.events` |
+| `customer.events` (queue; `tmf.dlx` then `customer.dlq`) | party events (`evt.party.*`), not customer data | `tmf.events` |
+| `q.<service>.customer.erasure` and `.dlq` (each consumer of the erasure) | customer deleted (the id) | `customer.events` |
+| `q.customer.management.erasure.confirmations` and `.dlq` | confirmations (the HMAC ref, never the id) | `privacy.events` |
+| `q.bff.events`, `q.pocv.saga` and other `evt.#` consumers | order events that name the customer id | `catalog_events`, `ex.domain.order` |
+
+How to purge the customer's messages from a DLQ (a message names the customer by id inside the body):
+
+1. In the RabbitMQ management UI open the DLQ, **Get messages** with *Ack mode: Nack message requeue true*,
+   and look for the customer id in the payload. (`rabbitmqadmin get queue=<dlq> count=100 ackmode=ack_requeue_true`
+   prints them for a script.)
+2. Remove exactly those messages. The management UI cannot delete one message: **move the
+   queue's other messages** to a holding queue with the shovel plugin, purge the DLQ, then shovel the
+   others back (or, for a DLQ that only holds this customer's messages, **Purge Messages**).
+3. Do this after the request is `completed`, not before: a message purged while a service has not yet
+   erased is a service that never sees the id, and `evt.customer.deleted` is the only thing that
+   makes it erase.
+4. Record in the ticket which queues were checked and how many messages were removed.
+
+## 5. Void a mistaken request
+
+Only a request still in `committed` can be voided (the delete has not run). The command appends a signed
+void entry to the journal (so a replay after a restore skips the request), marks the row `voided` and audits the
+operator. It needs a named reason (no personal data in it) and a **second approver**:
+
+```sh
+erasure-void -request-id <request id> -reason "<reason>" -operator <your id> -approver <second person's id>
+```
+
+It runs in the customer-management image (`/app/erasure-void`) with the service's environment: the
+**append-only** journal credential and the ledger key. It refuses once the delete has committed
+(`the delete of request ... already committed`): a late void could make a replay skip a customer that was erased and later
+restored. A void is immutable and is never undone: if it was wrong, make a new erasure request.
+
+## 6. After a restore
+
+See [BACKUP_RESTORE.md](BACKUP_RESTORE.md) step 6. In short, with ingress and the BFF closed and the services started:
+
+```sh
+# the READ-ONLY journal credential (ERASURE_JOURNAL_ACCESS_KEY / _SECRET_KEY), issued per restore
+erasure-replay -wait 30m
+```
+
+The command reads the journal, skips voided requests, re-erases every other journaled customer that came back,
+restores the ledger rows, publishes `evt.customer.deleted` through the outbox (the running service relays it) and waits
+until every expected service confirmed. **Exit 0: open traffic.** Exit 1: a service did not confirm, or the replay failed:
+use section 3, run it again (it is idempotent). Exit 3: the journal holds objects that were ignored (a bad signature, an unknown
+`key_version`, a key that does not match): the error log names each one; investigate (a planted or foreign object, a rotated-out key), then
+run again with `-accept-rejected`.
+
+A customer created again with the same id after the erasure request is **not** deleted by the replay: the command logs an
+error (`erasure replay skipped: the customer was created again`) with the request id and `customer_ref`. Check that the record
+is a new person's, not the erased one restored; if it is the erased person's, erase it with a new `cmd.customer.delete`.
+
+A **delete marker** in the bucket stops the replay (`erasure journal: delete marker found`): someone deleted an entry. Investigate
+who, remove the marker as the bucket's administrator, run again.
+
+If `ERASURE_LEDGER_KEY` is lost this is an incident (PERSONAL_DATA.md 4.11 item 5). `erasure-replay -ledger-key-lost` matches the
+journal's customer_ref against the restored customers (needs only `ERASURE_REF_KEY`), re-erases the matches and lists the voided requests it skipped
+without being able to verify the void (check them by hand). It cannot reach a customer that was erased before the backup and is
+therefore not in the restored database; those come back only through the other services' ledgers. Then rotate the key.
+
+## 7. Customer ids
+
+A customer id is chosen by the caller on create (an id-less create derives a UUID from the message's
+correlation id; the BFF's self-provisioning uses a random UUID). The ledger, the journal and the confirmations hold the
+HMAC and the encrypted id, never the clear id, **because an id supplied by a caller could embed something identifying**. The rule for
+callers (BFF, integrations, scripts that create customers): **a customer id must be opaque: a UUID or a random token,
+never an e-mail address, a name, a phone number, a national id or anything derived from them**. The id is still in the
+operational databases, the broker and the logs while the customer exists. The service does not
+validate the content of an id (it cannot tell a pseudonym from a name), only its length (1 to 255, as the kit requires).
+The Auth0 claim that carries the id to a token is the task `real-auth0-customer-id-claim`: it must carry the opaque id, never the e-mail.

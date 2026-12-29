@@ -91,16 +91,20 @@ off-host copy, then an alert if the run fails or the newest backup is older than
    backup at the current version is a no-op (`no change`).
 6. **Replay the erasure journal before opening traffic.** A restore brings erased customers back and
    rolls back the ledgers that record the erasures, so every erasure made after the backup is missing
-   from the restored databases. Keep ingress and the BFF closed, then run the replay command of
-   customer-management (task `real-gdpr-erasure-customer-management`) against the **erasure journal**,
-   a write-once (object lock) bucket next to the off-host backups, outside Postgres and untouched by the restore
-   ([architecture/PERSONAL_DATA.md](architecture/PERSONAL_DATA.md) section 4.11). The command uses the
-   separate **read-only replay credential** (the services' append-only credential cannot read) and
-   `ERASURE_LEDGER_KEY`. It first reads the **void entries** and skips every voided request, then
+   from the restored databases. Keep ingress and the BFF closed, then run the command **`erasure-replay`**
+   (in the customer-management image, `/app/erasure-replay`; runbook: [ERASURE_RUNBOOK.md](ERASURE_RUNBOOK.md) s.6)
+   against the **erasure journal**, a write-once (object lock) bucket next to the off-host backups, outside Postgres and untouched by the
+   restore ([architecture/PERSONAL_DATA.md](architecture/PERSONAL_DATA.md) section 4.11). It needs `POSTGRES_URL` of the
+   restored customer database, the separate **read-only replay credential** (`ERASURE_JOURNAL_*`; the services'
+   append-only credential cannot read), `ERASURE_LEDGER_KEY`, `ERASURE_REF_KEY` and `ERASURE_EXPECTED_SERVICES`.
+   The customer-management service must be running (step 5): it relays the `evt.customer.deleted` events the command
+   writes to its outbox. The command first reads the **void entries** and skips every voided request, then
    re-deletes every other journaled customer that reappeared, including one whose request was
-   journaled but never confirmed (a committed intent is completed, not skipped), republishes
-   `evt.customer.deleted` and returns when every expected service has confirmed. Only then open
-   traffic. Without the journal, erasures after the newest backup cannot be replayed: see section
+   journaled but never confirmed (a committed intent is completed, not skipped), restores the completion-ledger row, and
+   returns (`-wait`, default 30 minutes) when every expected service has confirmed. **Exit 0: open
+   traffic.** Exit 1: a service did not confirm in time, or the replay failed (idempotent: run it again). Exit 3: the journal
+   holds objects it ignored (bad signature, unknown key version): investigate, then `-accept-rejected`. A delete marker in the bucket
+   stops it. If `ERASURE_LEDGER_KEY` is lost: `-ledger-key-lost` (incident, see the runbook). Without the journal, erasures after the newest backup cannot be replayed: see section
    4.11, item 6. PITR is not required for this.
 
 ## 6. Verification after a restore

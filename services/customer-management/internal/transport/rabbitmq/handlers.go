@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -18,6 +19,26 @@ type PartyChecker interface {
 	CheckParty(ctx context.Context, partyID string) error
 }
 
+// Eraser carries out erasure requests (internal/privacy.Service): Record writes the durable intent
+// after the existence check and returns the request id, Process appends the request to the erasure
+// journal and deletes the customer. Process is retried by a worker independent of the caller.
+type Eraser interface {
+	Record(ctx context.Context, customerID, requestedBy string) (requestID string, err error)
+	Process(ctx context.Context, requestID string) error
+}
+
+// errErasureUnavailable is what an erasure fails with while no Eraser is wired: it must fail, never
+// fall back to a delete that skips the journal and the audit redaction.
+var errErasureUnavailable = errors.New("erasure is not configured")
+
+type unavailableEraser struct{}
+
+func (unavailableEraser) Record(context.Context, string, string) (string, error) {
+	return "", errErasureUnavailable
+}
+
+func (unavailableEraser) Process(context.Context, string) error { return errErasureUnavailable }
+
 // Handlers manages command and query handling
 type Handlers struct {
 	repo           domain.Repository
@@ -25,6 +46,7 @@ type Handlers struct {
 	tm             domain.TransactionManager
 	eventPublisher domain.EventPublisher
 	partyChecker   PartyChecker
+	eraser         Eraser
 }
 
 func NewHandlers(repo domain.Repository, publisher rabbitmq.Publisher, tm domain.TransactionManager, eventPublisher domain.EventPublisher) *Handlers {
@@ -33,12 +55,19 @@ func NewHandlers(repo domain.Repository, publisher rabbitmq.Publisher, tm domain
 		publisher:      publisher,
 		tm:             tm,
 		eventPublisher: eventPublisher,
+		eraser:         unavailableEraser{},
 	}
 }
 
 // WithPartyChecker injects the optional party checker dependency.
 func (h *Handlers) WithPartyChecker(c PartyChecker) *Handlers {
 	h.partyChecker = c
+	return h
+}
+
+// WithEraser injects the erasure service that cmd.customer.delete and a party deletion run through.
+func (h *Handlers) WithEraser(e Eraser) *Handlers {
+	h.eraser = e
 	return h
 }
 
@@ -448,19 +477,16 @@ func (h *Handlers) HandleDeleteCustomer(ctx context.Context, d amqp.Delivery) er
 		return fmt.Errorf("failed to unmarshal payload: %w", err)
 	}
 
-	err := h.tm.RunInTransaction(ctx, func(ctx context.Context) error {
-		if err := h.repo.DeleteCustomer(ctx, payload.ID); err != nil {
-			return fmt.Errorf("failed to delete customer: %w", err)
-		}
-
-		// Publish event
-		if err := h.eventPublisher.Publish(ctx, EvtCustomerDeleted, payload); err != nil {
-			return fmt.Errorf("failed to publish delete event: %w", err)
-		}
-		return nil
-	})
+	// Authentication (the Authorization header, JWTMiddleware) and authorisation happened before this
+	// handler; the erasure then follows PERSONAL_DATA.md 4.11: existence check, intent in the ledger,
+	// journal entry, delete. A failure after the intent is retried by the erasure worker, and a repeated
+	// command reuses the open request.
+	requestID, err := h.eraser.Record(ctx, payload.ID, h.actor(ctx))
 	if err != nil {
 		return err
+	}
+	if err := h.eraser.Process(ctx, requestID); err != nil {
+		return fmt.Errorf("failed to delete customer: %w", err)
 	}
 
 	return h.replyTo(ctx, d, map[string]string{"status": "deleted"})
@@ -566,19 +592,32 @@ func (h *Handlers) handlePartyUpdated(ctx context.Context, p PartyEventPayload) 
 	return nil
 }
 
+// handlePartyDeleted erases every customer of the deleted party through the same path as
+// cmd.customer.delete (intent, journal entry, delete, evt.customer.deleted): a person's erasure is
+// the deletion of the party and of its customers (PERSONAL_DATA.md 4.2). The intents are recorded
+// first; a customer whose erase then fails is left to the erasure worker, which finishes it, so the
+// event is not retried for it. Failing to find the customers or to record an intent fails the event.
 func (h *Handlers) handlePartyDeleted(ctx context.Context, p PartyEventPayload) error {
 	customers, err := h.repo.SearchCustomers(ctx, map[string]any{"party_id": p.ID})
 	if err != nil {
 		return err
 	}
 
+	actor := h.actor(ctx)
+	requests := make([]string, 0, len(customers))
 	for _, cust := range customers {
-		updates := map[string]any{
-			"status":        domain.CustomerStatusClosed,
-			"status_reason": "Linked party was deleted",
+		id, err := h.eraser.Record(ctx, cust.ID, actor)
+		if errors.Is(err, domain.ErrNotFound) {
+			continue // erased meanwhile
 		}
-		if err := h.patchCustomer(ctx, cust.ID, updates); err != nil {
-			slog.Error("failed to close customer on party deletion", "customer_id", cust.ID, "error", err)
+		if err != nil {
+			return fmt.Errorf("failed to record the erasure of a customer of party %s: %w", p.ID, err)
+		}
+		requests = append(requests, id)
+	}
+	for _, id := range requests {
+		if err := h.eraser.Process(ctx, id); err != nil {
+			slog.Error("failed to erase a customer of a deleted party now, the erasure worker retries it", "party_id", p.ID, "request_id", id, "error", err)
 		}
 	}
 	return nil
@@ -631,6 +670,14 @@ func (h *Handlers) patchCustomer(ctx context.Context, id string, updates map[str
 	return h.tm.RunInTransaction(ctx, func(ctx context.Context) error {
 		return h.repo.PatchCustomer(ctx, id, updates)
 	})
+}
+
+// actor is the identity recorded as the requester of an erasure: the acting user, else the service.
+func (h *Handlers) actor(ctx context.Context) string {
+	if user, ok := ctx.Value(domain.UserContextKey).(string); ok && user != "" {
+		return user
+	}
+	return audituser.SystemUser("customer-management")
 }
 
 func (h *Handlers) extractUser(ctx context.Context, d amqp.Delivery) context.Context {

@@ -20,12 +20,15 @@ import (
 	"tmf/services/customer-management/internal/infrastructure/postgres"
 	infraRabbit "tmf/services/customer-management/internal/infrastructure/rabbitmq"
 	"tmf/services/customer-management/internal/infrastructure/telemetry"
+	"tmf/services/customer-management/internal/privacy"
 	transportHttp "tmf/services/customer-management/internal/transport/http"
 	transportRabbit "tmf/services/customer-management/internal/transport/rabbitmq"
+	"tmf/services/customer-management/internal/wiring"
 
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
+	"github.com/prometheus/client_golang/prometheus"
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	gormPostgres "gorm.io/driver/postgres"
@@ -156,6 +159,13 @@ func run(ctx context.Context,
 		return err
 	}
 
+	// The erasure keys, the journal credentials and the expected services: the service does not start
+	// without them (PERSONAL_DATA.md 4.5, 4.10, 4.11).
+	erasureCfg, err := loadErasureSettings(getEnvFn)
+	if err != nil {
+		return err
+	}
+
 	// 1. Database Migrations
 	if err := runMigrationsFn(dbURL); err != nil {
 		return err
@@ -170,6 +180,15 @@ func run(ctx context.Context,
 	tm := postgres.NewTransactionManager(db)
 	outboxRepo := postgres.NewOutboxRepository(db)
 	eventPublisher := postgres.NewOutboxPublisher(outboxRepo)
+	erasure := wiring.NewErasure(db, erasureCfg.keys, erasureCfg.journal, erasureCfg.expected, retention)
+	erasures, erasureStore := erasure.Service, erasure.Store
+	// The gauges read the ledger at scrape time; a second run in one process (tests) replaces them.
+	erasureCollector := privacy.NewCollector(erasureStore, privacy.DefaultReportAfter)
+	if err := prometheus.Register(erasureCollector); err != nil {
+		slog.Warn("could not register the erasure gauges", "error", err)
+	} else {
+		defer prometheus.Unregister(erasureCollector)
+	}
 
 	// 3. RabbitMQ: the first connection is dialled here so a broker that is down at startup fails
 	// the process; after that the supervisor owns it (step 4.2).
@@ -194,7 +213,7 @@ func run(ctx context.Context,
 	outboxWorker := postgres.NewOutboxWorker(outboxRepo, publisher, slog.Default())
 
 	// 4. Handlers & Listener
-	handlers := transportRabbit.NewHandlers(repo, publisher, tm, eventPublisher)
+	handlers := transportRabbit.NewHandlers(repo, publisher, tm, eventPublisher).WithEraser(erasures)
 
 	// Wire party checker for onboarding validation.
 	partyRPCClient, err := rabbitmq.NewRPCClient(rabbitURL, rabbitmq.WithConnectionName(partyRPCConnectionName), rabbitmq.WithLogger(logger))
@@ -222,10 +241,16 @@ func run(ctx context.Context,
 			_ = rpcConsumer.Close()
 			return nil, fmt.Errorf("failed to bind RPC handlers: %w", err)
 		}
+		confirmations, err := newConfirmationConsumer(conn, erasures.ConfirmationHandler())
+		if err != nil {
+			_ = rpcConsumer.Close()
+			return nil, fmt.Errorf("failed to create erasure confirmation consumer: %w", err)
+		}
 		// The listener is created last, after every step that can fail, so a failed setup never
 		// drops one (it has no Close). Only the RPC consumer needs releasing then.
 		listener, err := newListenerFn(conn)
 		if err != nil {
+			_ = confirmations.Close()
 			_ = rpcConsumer.Close()
 			return nil, fmt.Errorf("failed to create listener: %w", err)
 		}
@@ -242,7 +267,10 @@ func run(ctx context.Context,
 				fail(err)
 			}()
 		}
-		return func() { _ = rpcConsumer.Close() }, nil
+		return func() {
+			_ = confirmations.Close()
+			_ = rpcConsumer.Close()
+		}, nil
 	}
 	sup, err := rabbitmq.Supervise(conn, func() (*amqp.Connection, error) { return rabbitDialFn(rabbitURL) }, setup,
 		rabbitmq.WithSuperviseRetryDelay(rabbitRetryDelay))
@@ -261,7 +289,7 @@ func run(ctx context.Context,
 	// run must not return before the outbox worker goroutine has logged its stop and
 	// exited: main exits right after run, which would cut the goroutine (and its log
 	// line) off.
-	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
+	outboxDone, prunerDone, erasureDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(outboxDone)
 		outboxWorker.Start(workerCtx)
@@ -269,6 +297,11 @@ func run(ctx context.Context,
 	go func() {
 		defer close(prunerDone)
 		runOutboxPruner(workerCtx, outbox.NewPruner(outboxRepo, retention, outboxPruneInterval))
+	}()
+	// The durable retry of the erasure requests (journal append and delete), independent of the callers.
+	go func() {
+		defer close(erasureDone)
+		erasures.Worker(workerCtx, erasureCfg.retryInterval)
 	}()
 	defer func() {
 		workerCancel()
@@ -281,6 +314,7 @@ func run(ctx context.Context,
 		}
 		// The pruner's only blocking call is a statement bound to workerCtx, so it ends at once.
 		<-prunerDone
+		<-erasureDone
 	}()
 	defer outboxWorker.Stop()
 

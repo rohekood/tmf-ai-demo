@@ -31,6 +31,43 @@ env:
     - name: CUSTOMER_MANAGEMENT_OUTBOX_RETENTION
       value: "168h"
 
+# GDPR erasure (docs/architecture/PERSONAL_DATA.md, docs/ERASURE_RUNBOOK.md). The secrets come from an
+# existing Secret (docs/PRODUCTION_SECRETS.md has its shape), never from values. The service fails
+# closed: without the keys and the journal credentials it does not start.
+erasure:
+  # MUST be set per environment: "production" or "staging" for real keys. The public development keys are only
+  # accepted for dev, development, test or local; empty or any other value means real keys are required.
+  appEnv: ""
+  # Services whose evt.privacy.customer.erased confirmation completes an erasure request (the `service`
+  # field of their confirmations). Add each service when it starts to confirm (real-gdpr-erasure-* tasks);
+  # a listed service that never confirms keeps every request pending and raises the 72 hour alert.
+  expectedServices:
+    - account-payment
+  # Go duration; empty = service default (30s): how often the retry worker finishes pending requests.
+  retryInterval: ""
+  secret:
+    name: customer-management-erasure
+    # Key names in the Secret, and the environment variables they set.
+    requiredKeys:
+      - ERASURE_REF_KEY
+      - ERASURE_LEDGER_KEY
+      - ERASURE_JOURNAL_ENDPOINT
+      - ERASURE_JOURNAL_BUCKET
+      - ERASURE_JOURNAL_ACCESS_KEY   # the APPEND-ONLY credential
+      - ERASURE_JOURNAL_SECRET_KEY
+    optionalKeys:
+      - ERASURE_LEDGER_KEY_VERSION
+      - ERASURE_LEDGER_KEYS_PREVIOUS
+      - ERASURE_JOURNAL_REGION
+
+# Alert on an erasure request not complete after 72 hours (customer_erasures_overdue > 0). Needs the
+# Prometheus Operator CRDs, so it is off by default.
+prometheusRule:
+  enabled: false
+  for: 15m
+  severity: page
+  labels: {}
+
 # Database connection pool, per pod (DB_* env, pkg/dbpool). Postgres sees replicaCount x
 # maxOpenConns connections from this service, so keep the product below max_connections. The
 # outbox relay holds one connection for its whole claim-publish-mark transaction: maxOpenConns
@@ -111,6 +148,10 @@ networkPolicy:
     rabbitmq:
       to: []
       ports: [5672, 5671]
+    # The erasure journal bucket (S3 API): the service appends to it on every erasure.
+    journal:
+      to: []
+      ports: [443]
     # Extra raw egress rules (list of NetworkPolicyEgressRule).
     extra: []
 

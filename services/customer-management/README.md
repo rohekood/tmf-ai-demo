@@ -28,6 +28,12 @@ It is crucial to distinguish between a **Party** and a **Customer**:
     - Update Credit Profile.
 - **Note**: Changes to name or contact info should be done via Party Management, not here.
 
+### 5. Erase a Customer (GDPR)
+**Goal**: Remove a customer and every trace of their personal data, on a data subject's request or when their party is deleted.
+- **Input**: `cmd.customer.delete` `{"id"}`, or `evt.party.deleted` (every customer of the party).
+- **Output**: the customer is deleted, its audit copies are redacted, its own outbox payloads are scrubbed and `evt.customer.deleted` tells every other service to erase. The request is tracked until every expected service confirmed.
+- **Where**: `internal/privacy`, `docs/ARCHITECTURE.md` section 8, operator runbook `docs/ERASURE_RUNBOOK.md`. Commands in the image: `erasure-replay` (after a restore) and `erasure-void`.
+
 ### 4. Find Customers
 **Goal**: Search for customers based on criteria.
 - **Criteria**: Name (via Party), ID, Status.
@@ -43,6 +49,7 @@ This service is built using Go and follows a hexagonal architecture pattern.
     - `internal/domain`: Core entities and repository interfaces.
     - `internal/infrastructure/postgres`: GORM repository implementations and SQL migrations.
     - `internal/transport/rabbitmq`: Message consumers (Listener) and producers (Publisher).
+    - `internal/privacy`: the erasure use case (completion ledger, journal, retry worker, confirmations, replay), `internal/wiring`: its assembly; `cmd/erasure-replay`, `cmd/erasure-void`: operator commands.
 
 ## Messaging Specification
 
@@ -63,7 +70,9 @@ The outbox relay publishes the events below to `customer.events` (also forwarded
 | Customer Created | `evt.customer.created` | Emitted after successful onboarding. |
 | Customer Updated | `evt.customer.updated` | Emitted after any profile change. |
 | State Change | `evt.customer.stateChange` | Emitted when customer status changes. |
-| Party Sync | Subscribes to `evt.party.*` | Reacts to identity changes in TMF632. |
+| Customer Deleted | `evt.customer.deleted` | Emitted when a customer is erased: every service erases that customer (PERSONAL_DATA.md section 4). |
+| Party Sync | Subscribes to `evt.party.*` | Reacts to identity changes in TMF632 (a deleted party erases its customers). |
+| Erasure confirmations | Subscribes to `evt.privacy.customer.erased` | Completion ledger of the erasures (`privacy.events`). |
 
 ## Getting Started
 
