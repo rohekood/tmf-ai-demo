@@ -19,6 +19,14 @@
     {
       "step": "recommendation CATALOG_CACHE_TTL is parsed with time.ParseDuration; decide whether to use envconfig.PositiveDuration or NonNegativeDuration",
       "done": false
+    },
+    {
+      "step": "services/pocv testcontainers suites (internal/adapter/handler TestSagaRetryDLQ_*, cmd/mock-billing TestRun_*) failed with 60-90s container-start timeouts when run in parallel at host load average ~14 (different tests each run), and passed with -p 1; decide whether to raise the container startup timeout or share one container per package so the coverage gate is not load-sensitive",
+      "done": false
+    },
+    {
+      "step": "pkg/envconfig IntAtLeast message for min 0 reads 'want an integer of at least 0'; consider 'a non-negative integer' wording when min is 0 (cosmetic)",
+      "done": false
     }
   ]
 }
