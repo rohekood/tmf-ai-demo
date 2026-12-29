@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: order-management erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P1. order-management holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Product orders are legal records behind invoices (D3) and carry the cart snapshot. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/order-management",
   "skill": "service-architecture-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T11:10:20Z",
@@ -99,16 +98,10 @@
     "pushed_at": "2026-12-29T11:31:37Z"
   },
   "review": {
-    "reviewed_at": "2026-12-29T14:07:19Z",
+    "reviewed_at": "2026-12-29T14:35:38Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/820",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The erase transaction runs under the context user. Eraser.EraseCustomer uses repo.withUser(ctx), which sets app.current_user to audituser.FromContext(ctx), so a self-service deletion carrying the customer's own id (X-User-ID) records that id in audit.user_name on the erase's own UPDATE rows. redact_subject keeps user_name. Compose smoke: after evt.customer.deleted with X-User-ID cust-alice, audit.logged_actions has user_name=cust-alice, action U on product_orders (written by the erase). The round-1 late-write fix is correct (late create audit row is system.order-management, outbox headers hold no user) but the erase itself was not covered. The existing tests hide it: seeded() and the erase tests use ctx user 'auth0|'+customer, never the bare customer id. Fix: run the erase under the system user (set app.current_user to systemUser as the first statement, e.g. withUser with a ctx stripped of the user keys, or the quiet helper before the first write) and add a test that puts the customer's own id in ctx (ContextKeyUserID and ContextKeyUser) and asserts no audit row written by the erase names it.",
-        "file": "services/order-management/internal/adapter/repository/erase.go",
-        "line": 82
-      }
-    ],
-    "notes": "Round 1 verified: format/vet/lint/build clean; go test -race all order-management packages 100.0%; mutations of mine killed (drop header stripping; cancel never quiet). All repository write paths covered by quiet (create, hold review, fulfilment, installation, completion, both cancels); no other writers (outbox worker only sets status PUBLISHED; usecase layer has no writes). set_config precedes the first audited write on every path; the row-locking paths read the post-erase row after FOR UPDATE. Compose late-write smoke: late create stored under a tombstone, outbox headers NULL, audit user system.order-management. Non-blocking: CancelOrder reads customer_id without a lock, so a cancel racing an in-flight erase can still write as the customer (tracked in followups)."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 (b0bdf14f): the blocker is fixed. EraseCustomer sets app.current_user to system.order-management as its first statement; the confirmation outbox headers come from anonymousCtx (correlation id only). Checks: gofmt, vet, golangci-lint, build, helm lint clean (shellcheck not installed, tracked in followups; UI untouched). go test -race with coverage on order-management: every package 100.0%. Merge-tree against origin/main: clean. My mutations killed: confirm(ctx) instead of anonymousCtx fails TestEraseCustomer_RunsAsTheSystemWhoeverIsInTheContext; dropping the set_config fails that test and TestEraseCustomer_FailureLeavesTheCustomerWhole. Sweep checked against the code: every writer uses quiet() or the system user, 8 row locks, outbox worker only reads the stored headers allow-list and its own context holds no identity (injectContextHeaders reads the worker ctx, which has no user), the only Publish call is the worker. Compose smoke (unique project, images and volumes, removed afterwards): erase with X-User-ID cust-alice, then a late create and cancels of both orders. All audit rows after the erase are system.order-management (the pre-erase insert is svc-seed; pre-erase user_name is the owner-decided separate kit task); no cust-alice anywhere in audit or product_orders; outbox confirmation headers {X-Correlation-ID} only; the confirmation read from q.customer.management.erasure.confirmations on privacy.events carries headers {X-Correlation-ID} only, no X-User-ID/user/Authorization; cancelled and late-created outbox rows have NULL headers. No new non-blocking findings; existing followups task unchanged."
   }
 }
