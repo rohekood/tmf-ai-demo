@@ -24,7 +24,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "questions": [],
   "decisions": [
     {
@@ -70,11 +70,17 @@
       "rationale": "Chart convention. Default render of the umbrella verified identical to origin/main."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-configurator-chart",
     "pr_number": 834,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/834",
     "pushed_at": "2026-12-29T22:50:02Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T22:51:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/834",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Env vars (DB_URL from CONFIGURATOR_DB_URL, RABBITMQ_URL, HTTP_PORT, DB_* pool) match cmd/server/main.go and pkg/dbpool; probes /healthz and /readyz on the one port match main.go; migrations ship in the image at ./internal/infrastructure/postgres/migrations (WORKDIR /app). No template leftovers (no AUTH/LOYALTY/bffPods/443). cartPods selector matches the rendered shopping-cart labels (name shopping-cart, instance release). Umbrella: Chart.lock identical to a helm dependency build, default umbrella render byte-identical to origin/main, enabled render includes the workload. helm lint, scripts/check-helm-charts.sh and shellcheck pass; no Go files changed. Template inspection (enabled/disabled, netpol, hpa, pdb) was the smoke run. Non-blocking findings (notably the cart's own egress NetworkPolicy blocks the configurator) are tracked in gap-025-configurator-chart-followups."
   }
 }
