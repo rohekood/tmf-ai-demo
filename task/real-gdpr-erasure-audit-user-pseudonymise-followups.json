@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-audit-user-pseudonymise review",
+  "description": "Non-blocking findings from the review of PR 827 (task real-gdpr-erasure-audit-user-pseudonymise).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "pkg/, scripts/rabbitmq, docs",
+  "depends_on": [
+    "real-gdpr-erasure-audit-user-pseudonymise"
+  ],
+  "checklist": [
+    {
+      "step": "Rows matched only by user_name keep original_data/new_data untouched. Such data may hold the subject's own personal data in another form (an email or name written by the customer into another customer's row, or a non-whitelisted key); PERSONAL_DATA.md 4.8 states no rule for it. Decide: project such rows through the whitelist too (without id replacement), or document why the kept data is safe; add a real-Postgres test with an email in such a row.",
+      "done": false
+    },
+    {
+      "step": "CanonicalCustomerID backward compatibility: customer-management accepts a client-supplied customer id (handlers.go payload.ID, newIDIfEmpty keeps it as given), so a ledger ref written before this PR from a non-canonical uuid form (uppercase, braced) no longer matches. State this exception in PERSONAL_DATA.md 4.13 (it now says refs map to themselves) and check each service's ledger for such refs, or confirm the id column is uuid-typed everywhere.",
+      "done": false
+    },
+    {
+      "step": "Clearing query on user_name-only matches is correct (the statement text can hold the subject's bound values); record it as a one-line rationale in 4.8 instead of only in the decision.",
+      "done": false
+    }
+  ]
+}

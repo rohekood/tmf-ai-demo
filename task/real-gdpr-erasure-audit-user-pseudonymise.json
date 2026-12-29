@@ -2,7 +2,7 @@
   "title": "GDPR erasure: pseudonymise audit.user_name of the erased customer, kit strips confirmation identity, canonical uuid ids",
   "description": "Priority: P1. Owner decision 2026-12-29 (\"Pseudonymise it\"): when a customer is erased, every audit.logged_actions.user_name equal to the erased customer's id becomes the tombstone id; staff, admin and system user names stay. Why: reviews found that a customer's own id survives erasure in the audit trail of their self-service writes (PERSONAL_DATA.md 4.8 says user_name is kept). This task is the kit and contract level: (1) the audit.redact_subject template in pkg/erasure rewrites user_name on an exact match; (2) PERSONAL_DATA.md 4.8 and related lines say so; (3) the kit's ConfirmationPublisher strips X-User-ID, user and Authorization itself, so a service cannot leak them through pkg/rabbitmq injectContextHeaders (today each service strips them by hand: product-inventory confirmationContext, shopping-cart confirmationContext); (4) erasure.Keys.CustomerRef canonicalises uuid ids (uuid.Parse(id).String(), lowercase hyphenated) before the HMAC, because an uppercase id bypassed the tombstone ledger (shopping-cart review smoke on PR 824); non-uuid ids stay as given. Leak classes found in reviews: an erase auditing under the context user, late writes, confirmation headers, ids in logs; reference implementations: order-management quiet() and anonymousCtx, product-inventory actAsSystem and confirmationContext, customer-management privacy package. Already-erasing services (order-management, product-inventory, quote, shopping-cart, customer-management) have migrations rendered from the old template; picking up the new one is a separate migration per service, tracked in a follow-up task (see decisions). Resolves items of the followups tasks of order-management, product-inventory, quote, shopping-cart and customer-management (listed in decisions).",
   "status": "inprogress",
-  "stage": "in_review",
+  "stage": "needs_work",
   "milestone": "M5",
   "area": "pkg/, scripts/rabbitmq, docs",
   "skill": "service-architecture-review",
@@ -87,5 +87,23 @@
     "pr_number": 827,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/827",
     "pushed_at": "2026-12-29T15:55:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T16:08:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/827",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Template-match tests of all five erasing services fail: the kit template changed with no versioning and no service repin (product-inventory TestMigrations000006And000007AreTheKitsTemplates, order-management/shopping-cart/quote TestErasureMigrations_AreTheKitsTemplatesRendered, customer-management TestErasureMigrationsAreTheKitsRenderedTemplates). Version the template or migrate the services.",
+        "file": "pkg/erasure/sql/audit_redact.up.sql.tmpl",
+        "line": 1
+      },
+      {
+        "summary": "PERSONAL_DATA.md 4.8/4.10 and the section 5 table state user_name pseudonymisation and audit redaction as live behaviour, but no service runs the new function. Add a per-service status note and say services keep user_name until they adopt the template.",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 440
+      }
+    ],
+    "notes": "Non-blocking findings are in task/real-gdpr-erasure-audit-user-pseudonymise-followups.json."
   }
 }
