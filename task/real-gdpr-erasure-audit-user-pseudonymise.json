@@ -2,7 +2,7 @@
   "title": "GDPR erasure: pseudonymise audit.user_name of the erased customer, kit strips confirmation identity, canonical uuid ids",
   "description": "Priority: P1. Owner decision 2026-12-29 (\"Pseudonymise it\"): when a customer is erased, every audit.logged_actions.user_name equal to the erased customer's id becomes the tombstone id; staff, admin and system user names stay. Why: reviews found that a customer's own id survives erasure in the audit trail of their self-service writes (PERSONAL_DATA.md 4.8 says user_name is kept). This task is the kit and contract level: (1) the audit.redact_subject template in pkg/erasure rewrites user_name on an exact match; (2) PERSONAL_DATA.md 4.8 and related lines say so; (3) the kit's ConfirmationPublisher strips X-User-ID, user and Authorization itself, so a service cannot leak them through pkg/rabbitmq injectContextHeaders (today each service strips them by hand: product-inventory confirmationContext, shopping-cart confirmationContext); (4) erasure.Keys.CustomerRef canonicalises uuid ids (uuid.Parse(id).String(), lowercase hyphenated) before the HMAC, because an uppercase id bypassed the tombstone ledger (shopping-cart review smoke on PR 824); non-uuid ids stay as given. Leak classes found in reviews: an erase auditing under the context user, late writes, confirmation headers, ids in logs; reference implementations: order-management quiet() and anonymousCtx, product-inventory actAsSystem and confirmationContext, customer-management privacy package. Already-erasing services (order-management, product-inventory, quote, shopping-cart, customer-management) have migrations rendered from the old template; picking up the new one is a separate migration per service, tracked in a follow-up task (see decisions). Resolves items of the followups tasks of order-management, product-inventory, quote, shopping-cart and customer-management (listed in decisions).",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
   "milestone": "M5",
   "area": "pkg/, scripts/rabbitmq, docs",
   "skill": "service-architecture-review",
@@ -81,5 +81,11 @@
       "decision": "The service docs that say audit.redact_subject keeps user_name (order-management, quote, shopping-cart ARCHITECTURE.md) are left as they are.",
       "rationale": "They describe the migration each service has deployed today, which still keeps user_name until its follow-up migration lands; the follow-up task lists updating them with each service."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-user-pseudonymise",
+    "pr_number": 827,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/827",
+    "pushed_at": "2026-12-29T15:55:39Z"
+  }
 }
