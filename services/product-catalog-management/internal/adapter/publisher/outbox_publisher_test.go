@@ -3,8 +3,8 @@ package publisher_test
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"testing"
+	"tmf/pkg/contract"
 	"tmf/services/product-catalog-management/internal/adapter/publisher"
 	"tmf/services/product-catalog-management/internal/adapter/repository"
 	"tmf/services/product-catalog-management/internal/core/domain"
@@ -136,8 +136,7 @@ func TestOutboxPublisher_Events(t *testing.T) {
 // (testdata/contracts/catalog/offering.created.json): if this payload changes, the cart's
 // test fails too.
 func TestOutboxPublisher_OfferingPayloadMatchesContractFixture(t *testing.T) {
-	fixture, err := os.ReadFile("../../../../../testdata/contracts/catalog/offering.created.json")
-	assert.NoError(t, err)
+	fixture := contract.Fixture(t, "catalog/offering.created.json")
 
 	var event domain.ProductOfferingCreatedEvent
 	assert.NoError(t, json.Unmarshal(fixture, &event))
