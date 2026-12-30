@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-payment-allocation-followups review",
   "description": "Non-blocking findings from the review of PR #872 (https://github.com/rohekood/tmf-ai-demo/pull/872) of gap-025-invoicing-payment-allocation-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing, docs/interfaces",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "docs/interfaces/billing-invoicing.json documents only paymentAllocation among the HTTP operations; the billRun answer (customerBill[], heldCharge[], and the new writtenOff[] with bill, payment, orderId, amount) is described only in services/billing-invoicing/docs/ARCHITECTURE.md. Add a POST billRun entry with its response, including writtenOff[]",
-      "done": false
+      "done": true
     },
     {
       "step": "RunBill logs the checkout write-off at warn only when the run created the bill (State == RunCreated), but no test asserts that a re-run (RunExisting) does not log it again: a mutation of the condition to true survives. Add a log-capturing test for both runs",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T13:27:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Also documented GET customerBill, customerBill/{id}, creditNote and creditNote/{id} in docs/interfaces/billing-invoicing.json; the re-run state in the test is RunAlreadyBilled (the task text said RunExisting, which does not exist).",
+      "rationale": "These were the other HTTP operations missing from the interface doc; documenting them now is small and avoids a further follow-up task. The test uses a slog default captured in a buffer; mutating the condition to true was run and the new test fails (killed)."
     }
   ]
 }

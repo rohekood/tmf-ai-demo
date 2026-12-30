@@ -1,8 +1,10 @@
 package usecase
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -601,6 +603,30 @@ func TestRunBill_ReportsTheCentsWrittenOffAsCheckoutRounding(t *testing.T) {
 	res3, err := newServiceFull(&fakeSource{charges: []domain.RatedCharge{charge()}}, &fakeRepo{}, &fakePub{}, exact).RunBill(context.Background(), "c1", "")
 	require.NoError(t, err)
 	assert.Empty(t, res3.WrittenOff)
+}
+
+// The write-off is logged at warn once, by the run that made the bill: a re-run that finds the
+// bill reports it in its answer but does not log it again.
+func TestRunBill_LogsTheWriteOffOnlyWhenTheRunCreatedTheBill(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	const msg = "cents written off as checkout rounding"
+	pay := &fakePayments{payments: []domain.Payment{{ID: "pay-1", CorrelatorID: "saga-1", Status: domain.PaymentDone, Currency: "EUR", Amount: 1199}}}
+
+	res, err := newServiceFull(&fakeSource{charges: []domain.RatedCharge{charge()}}, &fakeRepo{}, &fakePub{}, pay).RunBill(context.Background(), "c1", "")
+	require.NoError(t, err)
+	require.Equal(t, domain.RunCreated, res.State)
+	assert.Equal(t, 1, bytes.Count(buf.Bytes(), []byte(msg)), "the run that made the bill logs the write-off once")
+	assert.Contains(t, buf.String(), "level=WARN")
+
+	buf.Reset()
+	again, err := newServiceFull(&fakeSource{charges: []domain.RatedCharge{charge()}}, &fakeRepo{existing: res.Bills}, &fakePub{}, pay).RunBill(context.Background(), "c1", "")
+	require.NoError(t, err)
+	require.Equal(t, domain.RunAlreadyBilled, again.State)
+	require.NotEmpty(t, again.WrittenOff)
+	assert.NotContains(t, buf.String(), msg, "a re-run does not log the write-off again")
 }
 
 // An allocation used up what the payment had, the cents it left with the payment included: a
