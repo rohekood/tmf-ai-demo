@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T18:36:41Z",
@@ -41,5 +41,11 @@
       "decision": "The rendezvous now ends when a pg_locks probe (advisory lock, not granted) shows a blocked backend, with a 15s upper bound, instead of a fixed 750ms timeout. The new cancellation test holds the completion's uncommitted insert until the cancellation is blocked or finished, which makes the outcome deterministic.",
       "rationale": "Rejected shortening the sleep: still timing-based. Mutation-checked: removing the lock in ReleaseResources fails the test (reserved), removing the sort fails the order test."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-inventory-lifecycle-followups",
+    "pr_number": 924,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/924",
+    "pushed_at": "2026-12-30T18:37:18Z"
+  }
 }
