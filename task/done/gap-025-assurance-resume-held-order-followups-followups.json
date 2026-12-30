@@ -48,5 +48,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Assurance tests (-race, -p 1) pass, golangci-lint 0 issues, JSON valid, merge-tree clean. Diff is doc JSON plus a comment-only re-wrap of Transition in domain.go. Held-event doc verified against order-management HandleTicketResolved and domain.Transition. Item 1 is covered by raise-gitops-order-management-dlq-alert (detailed-metrics scrape and prometheusRule.enabled both listed). No smoke surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:57:36Z",
+    "verdict": "merge",
+    "notes": "Re-ran assurance go test -p 1 ./... (all ok, TESTCONTAINERS_HOST_OVERRIDE set), go vet, gofmt clean; diff stat has no strays; Go diff is comment re-wrap only; doc JSON valid; held-event wording checked against domain.Transition (approved/rejected, other codes ErrInvalidRequest) and order-management HandleTicketResolved; item 1 target task file exists; board validation clean; merge-tree clean. No smoke surface."
   }
 }
