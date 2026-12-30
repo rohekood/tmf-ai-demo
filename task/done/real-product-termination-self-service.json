@@ -1,7 +1,7 @@
 {
   "title": "Self-service: end a product (BFF route and UI screen)",
   "description": "Priority: P2. Follow-up of real-product-termination-order, which added the backend and API only: POST /tmf-api/productOrderingManagement/v4/productOrder with action delete (scopes order:create / order:create:any, services/order-management/docs/ARCHITECTURE.md s.1.7). A customer still has no way to end a product in the UI. Left out of that task on purpose because the BFF and UI were being changed by another open PR (#800): start this one after it has merged. The owner decided a pro-rata credit for the unused days on the next bill (2026-12-28); it is built by real-product-termination-refund-policy, which this task depends on.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -26,7 +26,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T12:17:00Z",
@@ -70,5 +69,12 @@
     "pr_number": 870,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/870",
     "pushed_at": "2026-12-30T12:40:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T12:56:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/870",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: BFF module tests -race -p 1 (all packages ok at 100% statements except internal/config TestHelmChartsNeverEnableLocalIssuer, pre-existing on main), UI coverage gate 100%, yarn lint and build clean, helm lint bff and tmf-platform ok (values comments only, no bump needed). Ownership is checked in Product Inventory (relatedParty filter) before the order:create:any call; foreign/unknown/no-customer product is one 404, ended product a 409 with a fixed text, OM text never relayed; the token is a separate client-credentials token and used only by this route; the BFF API is bearer-token only so CSRF does not apply (same as cancel). Compose smoke (dev-auth, own project, torn down): ordered Fiber Internet 500, End product dialog, 'being ended' notice, row Terminated; refusals: stranger 404, random id 404, ended product 409, bad id 400, no token 401. billing-invoicing wrote the credit note (30 of 31 days, 3589 minor) within a second of the termination (the worker's empty credit_notes was a timing/inspection miss); it is applied only on a bill run, which is on demand only today. The dialog does not imply immediacy, but its 'next bill' and 'ask for a refund' depend on unbuilt pieces: tracked in real-product-termination-self-service-followups. AUTH_TOKEN_URL for Order Management to Product Inventory is an existing documented compose variable (defaults to Auth0), and the chart requires it when the product inventory url is set: not a repo gap."
   }
 }
