@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. Items 1,4 verified satisfied on main (resume implemented; no stale present-tense comments; assurance.json states resolutionCode drives review). Item 2 meets 'or restrict it (add a note...)'; ARCHITECTURE.md s.5 note. Item 3 e2e log ok 116.892s. 000007 backfill sentence matches migrations 000006/000007. go vet clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:18:02Z",
+    "verdict": "merge",
+    "notes": "Re-ran tests/e2e on PR head 268c79bf (merge-base 1e623213) with TESTCONTAINERS_HOST_OVERRIDE: ok 109.4s. Docs-only diff read; s.5 note matches domain.go:246/278 (verbatim, truncated to 2000); 000007 backfill sentence matches migrations 000006 down/000007 up. Item 1 (assurance.json resolutionCode drives review) and item 4 (no stale present-tense comments) confirmed on main. Review comment exists on PR. No stray files; merge-tree clean."
   }
 }
