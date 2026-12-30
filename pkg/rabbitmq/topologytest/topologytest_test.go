@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"tmf/pkg/rabbitmq"
 )
 
 // fakeTB collects failures instead of failing the real test.
@@ -114,7 +116,8 @@ func TestAssertDefinitionsAt_Violations(t *testing.T) {
 		{"not durable", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":false,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}},{"name":"q.a.dlq","durable":true}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "must be durable"},
 		{"dlq not durable", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}},{"name":"q.a.dlq","durable":false}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "must be durable"},
 		{"wrong dlx", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"tmf.dlx"}},{"name":"q.a.dlq","durable":true}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "x-dead-letter-exchange = tmf.dlx"},
-		{"extra args", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx","x-max-length":5}},{"name":"q.a.dlq","durable":true}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "unexpected extra arguments"},
+		{"extra args", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx","x-max-length":5}},{"name":"q.a.dlq","durable":true}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "but the consumer declares"},
+		{"dlq extra args", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}},{"name":"q.a.dlq","durable":true,"arguments":{"x-max-length":5}}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, `"q.a.dlq": arguments`},
 		{"dlx not fanout", `{"exchanges":[{"name":"q.a.dlx","type":"topic","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}},{"name":"q.a.dlq","durable":true}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "must be a durable fanout"},
 		{"dlx not durable", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":false}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}},{"name":"q.a.dlq","durable":true}],"bindings":[{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]}`, "must be a durable fanout"},
 		{"missing dlq", `{"exchanges":[{"name":"q.a.dlx","type":"fanout","durable":true}],"queues":[{"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx"}}]}`, `dead-letter queue "q.a.dlq" missing`},
@@ -123,7 +126,7 @@ func TestAssertDefinitionsAt_Violations(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tb := &fakeTB{}
-			assertDefinitionsAt(tb, writeDefs(t, tc.defs), []string{"q.a"})
+			assertDefinitionsAt(tb, writeDefs(t, tc.defs), []string{"q.a"}, nil)
 			if !strings.Contains(tb.joined(), tc.want) {
 				t.Errorf("errors %q do not contain %q", tb.joined(), tc.want)
 			}
@@ -133,12 +136,12 @@ func TestAssertDefinitionsAt_Violations(t *testing.T) {
 
 func TestAssertDefinitionsAt_UnreadableDefinitionsAreFatal(t *testing.T) {
 	missing := &fakeTB{}
-	assertDefinitionsAt(missing, filepath.Join(t.TempDir(), "nope.json"), []string{"q.a"})
+	assertDefinitionsAt(missing, filepath.Join(t.TempDir(), "nope.json"), []string{"q.a"}, nil)
 	if !missing.fatal {
 		t.Error("a missing definitions file must be fatal")
 	}
 	bad := &fakeTB{}
-	assertDefinitionsAt(bad, writeDefs(t, "{"), []string{"q.a"})
+	assertDefinitionsAt(bad, writeDefs(t, "{"), []string{"q.a"}, nil)
 	if !bad.fatal || !strings.Contains(bad.joined(), "parse") {
 		t.Errorf("malformed definitions must be fatal: %s", bad.joined())
 	}
@@ -202,5 +205,58 @@ func TestRoutes_RealFile(t *testing.T) {
 	got := Routes(t, "tmf.events", "evt.party.deletion_initiated")
 	if !slices.Contains(got, "customer.events") {
 		t.Errorf("routes = %v, want customer.events among them", got)
+	}
+}
+
+const ttlDefs = `{
+ "exchanges": [{"name":"q.a.dlx","type":"fanout","durable":true}],
+ "queues": [
+  {"name":"q.a","durable":true,"arguments":{"x-dead-letter-exchange":"q.a.dlx","x-message-ttl":15000}},
+  {"name":"q.a.dlq","durable":true,"arguments":{"x-max-length":1000}}
+ ],
+ "bindings": [{"source":"q.a.dlx","destination":"q.a.dlq","destination_type":"queue"}]
+}`
+
+func TestAssertConsumesAt_ComparesTheArgumentsTheOptionsDeclare(t *testing.T) {
+	path := writeDefs(t, ttlDefs)
+	withOpts := func() *Recorder {
+		var r Recorder
+		r.Record("q.a", rabbitmq.WithQueueMessageTTL(15*time.Second), rabbitmq.WithDeadLetterQueueMaxLength(1000))
+		return &r
+	}
+
+	ok := &fakeTB{}
+	assertConsumesAt(ok, path, withOpts(), []string{"q.a"})
+	if len(ok.errors) != 0 {
+		t.Errorf("definitions matching the options failed: %s", ok.joined())
+	}
+
+	// Through the constructor seam signature too.
+	var viaSeam Recorder
+	if _, err := viaSeam.NewConsumerWithConnection(nil, "ex", "q.a", rabbitmq.WithQueueMessageTTL(15*time.Second), rabbitmq.WithDeadLetterQueueMaxLength(1000)); err != nil {
+		t.Fatal(err)
+	}
+	seam := &fakeTB{}
+	assertConsumesAt(seam, path, &viaSeam, []string{"q.a"})
+	if len(seam.errors) != 0 {
+		t.Errorf("options given to the seam were not recorded: %s", seam.joined())
+	}
+
+	// The definitions carry a TTL the consumer does not declare: 406 at start.
+	var bare Recorder
+	bare.Record("q.a")
+	drift := &fakeTB{}
+	assertConsumesAt(drift, path, &bare, []string{"q.a"})
+	if !strings.Contains(drift.joined(), `queue "q.a": arguments`) || !strings.Contains(drift.joined(), `"q.a.dlq": arguments`) {
+		t.Errorf("a consumer without the options must fail against definitions that carry the arguments: %s", drift.joined())
+	}
+
+	// The consumer declares another TTL than the definitions hold.
+	var other Recorder
+	other.Record("q.a", rabbitmq.WithQueueMessageTTL(time.Second), rabbitmq.WithDeadLetterQueueMaxLength(1000))
+	wrong := &fakeTB{}
+	assertConsumesAt(wrong, path, &other, []string{"q.a"})
+	if !strings.Contains(wrong.joined(), `queue "q.a": arguments`) {
+		t.Errorf("a different TTL must fail: %s", wrong.joined())
 	}
 }

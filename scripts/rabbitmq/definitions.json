@@ -1033,7 +1033,8 @@
       "durable": true,
       "auto_delete": false,
       "arguments": {
-        "x-dead-letter-exchange": "q.geo.address.rpc.dlx"
+        "x-dead-letter-exchange": "q.geo.address.rpc.dlx",
+        "x-message-ttl": 15000
       }
     },
     {
@@ -1041,7 +1042,9 @@
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
-      "arguments": {}
+      "arguments": {
+        "x-max-length": 1000
+      }
     },
     {
       "name": "q.order.management",

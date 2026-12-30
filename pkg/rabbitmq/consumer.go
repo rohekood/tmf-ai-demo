@@ -111,6 +111,58 @@ func WithDeadLetterHook(h DeadLetterHook) ConsumerOption {
 	return func(c *rabbitConsumer) { c.deadLetterHook = h }
 }
 
+// WithQueueMessageTTL sets x-message-ttl on the queue the consumer declares: a message nobody took
+// within d is dropped from the queue (dead-lettered, so it lands in the DLQ; bound the DLQ with
+// WithDeadLetterQueueMaxLength). For RPC queues whose callers time out, so a backlog built while
+// the consumer was down is not answered after nobody waits for it. Not hot-applicable: RabbitMQ
+// refuses to redeclare an existing queue with other arguments, so changing it on a live queue means
+// deleting and recreating the queue, and the broker definitions must carry the same value
+// (topologytest checks both). d is rounded up to whole milliseconds; d <= 0 sets nothing.
+func WithQueueMessageTTL(d time.Duration) ConsumerOption {
+	return func(c *rabbitConsumer) {
+		if d > 0 {
+			c.queueTTL = d
+		}
+	}
+}
+
+// WithDeadLetterQueueMaxLength sets x-max-length on the "<queue>.dlq" the consumer declares, so a
+// flood of dead letters (for example expired RPC queries) keeps the newest n and drops the oldest
+// instead of growing without bound. n <= 0 sets nothing. Same redeclare caveat as WithQueueMessageTTL.
+func WithDeadLetterQueueMaxLength(n int) ConsumerOption {
+	return func(c *rabbitConsumer) {
+		if n > 0 {
+			c.dlqMaxLength = n
+		}
+	}
+}
+
+// QueueArguments returns the arguments a consumer built for queue with opts declares on the queue
+// (dead-letter exchange included) and on its dead-letter queue. The broker definitions must hold
+// exactly these; topologytest compares them.
+func QueueArguments(queue string, opts ...ConsumerOption) (queueArgs, dlqArgs amqp.Table) {
+	c := &rabbitConsumer{dlxName: queue + DeadLetterExchangeSuffix}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c.queueArguments(), c.dlqArguments()
+}
+
+func (c *rabbitConsumer) queueArguments() amqp.Table {
+	args := amqp.Table{"x-dead-letter-exchange": c.dlxName}
+	if c.queueTTL > 0 {
+		args["x-message-ttl"] = int64((c.queueTTL + time.Millisecond - 1) / time.Millisecond)
+	}
+	return args
+}
+
+func (c *rabbitConsumer) dlqArguments() amqp.Table {
+	if c.dlqMaxLength <= 0 {
+		return nil
+	}
+	return amqp.Table{"x-max-length": int64(c.dlqMaxLength)}
+}
+
 // ErrPermanent marks an error that retrying cannot fix. Handlers wrap with Permanent.
 var ErrPermanent = errors.New("permanent error")
 
@@ -168,6 +220,8 @@ type rabbitConsumer struct {
 	retryBackoff time.Duration
 	dlxName      string
 	prefetch     int
+	queueTTL     time.Duration
+	dlqMaxLength int
 
 	deadLetterHook DeadLetterHook
 	qos            func(prefetch int) error             // channel.Qos; replaceable in tests
@@ -262,13 +316,14 @@ func newConsumer(conn *amqp.Connection, exchangeName, queueName string, ownsConn
 }
 
 // declareWithDeadLetter declares the dead-letter exchange, the DLQ and its binding,
-// then the queue itself with x-dead-letter-exchange pointing at the DLX.
+// then the queue itself with x-dead-letter-exchange pointing at the DLX (and the arguments the
+// options add, see QueueArguments).
 func (c *rabbitConsumer) declareWithDeadLetter(queueName string) (amqp.Queue, error) {
 	dlq := queueName + DeadLetterQueueSuffix
 	steps := []func() error{
 		func() error { return c.channel.ExchangeDeclare(c.dlxName, "fanout", true, false, false, false, nil) },
 		func() error {
-			_, err := c.channel.QueueDeclare(dlq, true, false, false, false, nil)
+			_, err := c.channel.QueueDeclare(dlq, true, false, false, false, c.dlqArguments())
 			return err
 		},
 		func() error { return c.channel.QueueBind(dlq, "", c.dlxName, false, nil) },
@@ -278,7 +333,7 @@ func (c *rabbitConsumer) declareWithDeadLetter(queueName string) (amqp.Queue, er
 			return amqp.Queue{}, fmt.Errorf("dead-letter topology: %w", err)
 		}
 	}
-	return c.channel.QueueDeclare(queueName, true, false, false, false, amqp.Table{"x-dead-letter-exchange": c.dlxName})
+	return c.channel.QueueDeclare(queueName, true, false, false, false, c.queueArguments())
 }
 
 // startConsuming sets the prefetch and opens the delivery stream. Callers hold c.mu.

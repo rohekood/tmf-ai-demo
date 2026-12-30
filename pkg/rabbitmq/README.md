@@ -66,6 +66,12 @@ For queue `Q` the consumer declares (non-passive mode, i.e. local/dev):
 2. queue `Q.dlq` (durable) bound to `Q.dlx`,
 3. queue `Q` (durable) with argument `x-dead-letter-exchange=Q.dlx`.
 
+Two options add queue arguments: `WithQueueMessageTTL(d)` puts `x-message-ttl` on `Q` (for RPC queues whose
+callers time out; expired messages are dead-lettered) and `WithDeadLetterQueueMaxLength(n)` puts
+`x-max-length` on `Q.dlq` (keeps the newest n). `QueueArguments(Q, opts...)` reports what a consumer declares;
+`topologytest` compares it with `definitions.json`. Changing them on an existing queue means deleting and
+recreating it (RabbitMQ refuses the redeclare).
+
 With `RABBITMQ_PASSIVE_DECLARE=true` (production) nothing is declared: the queue is only checked for
 existence, so the topology must be provisioned externally with exactly those names and arguments.
 
@@ -135,7 +141,7 @@ its test swaps the constructor seam it already has (`newConsumerFunc` and the li
 The queues are recorded from the real constructor calls, so call sites may use helpers, constants or config.
 `AssertConsumes` fails when the recorded queues differ from the listed ones (a consumer added or dropped without
 updating the test) and when a queue is missing from `scripts/rabbitmq/definitions.json`, is not durable, lacks the
-`x-dead-letter-exchange=<queue>.dlx` argument (or has other arguments), or lacks its `.dlx` fanout exchange, `.dlq` queue or binding.
+`x-dead-letter-exchange=<queue>.dlx` argument (or has arguments other than the ones the recorded consumer options declare, on the queue or its `.dlq`), or lacks its `.dlx` fanout exchange, `.dlq` queue or binding.
 `TestEveryServiceConsumerGoesThroughARecordedSeam` fails when a service source file other than the known seams
 references `rabbitmq.NewConsumer(WithConnection)`, so a consumer cannot be built around the recorded seam. A new
 consuming service therefore needs a constructor seam, a topology test and an entry in that test's `recordedSeams`.

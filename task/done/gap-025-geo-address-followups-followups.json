@@ -1,0 +1,71 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-followups review",
+  "description": "Non-blocking findings from the review of PR #725 (gap-025-geo-address-followups) that stay out of it: chart key handling and the guard restart-loop backlog. The compose dev key, id version prefix and length cap were folded into the parent task; the equality leak is already documented.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Geo-address Helm chart (gap-025-geo-address-chart; no chart exists yet): require GEO_ADDRESS_ID_KEY from a Secret (fail the render if empty), run replicas that share it; consider refusing to start without a key when APP_ENV=production. (The compose dev default moved into gap-025-geo-address-followups.)",
+      "done": true
+    },
+    {
+      "step": "Restart loop backlog: while geo-address is down because mock-gis runs (restart loop), q.geo.address.rpc keeps receiving every query.gis.geography.check copy and nothing consumes it; the queue has no x-message-ttl/max-length (scripts/rabbitmq/definitions.json), so stale queries pile up and are answered in a burst when the guard clears. Add a TTL (RPC callers time out anyway) or purge, keeping the gitops definitions in sync (scripts/check-rabbitmq-gitops-sync.sh), and document the backlog in services/geo-address/docs/ARCHITECTURE.md",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T20:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: no geo-address chart change and no chart version bump; the requirement is documented in docs/PRODUCTION_SECRETS.md.",
+      "rationale": "The chart already reads GEO_ADDRESS_ID_KEY only through a secretKeyRef (env.idKey) and the tmf-platform umbrella already fails the render when geo-address.env.idKey.secretKey is empty (guards.yaml, covered by check-helm-charts.sh), replicas share the one Secret value. Making the standalone chart fail on empty would contradict scripts/check-helm-charts.sh (which asserts the default standalone render has no key and which this task may not touch) and the standalone chart is not deployed on its own. Chart version unchanged, so nothing to rebase on the umbrella version."
+    },
+    {
+      "timestamp": "2026-12-30T20:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The service does not refuse to start without GEO_ADDRESS_ID_KEY outside dev APP_ENV (no erasure-kit style fail-closed).",
+      "rationale": "The key only opens legacy sealed ids (new ids are random and sealed with nothing); without it those ids are simply unknown. It protects no live data and the codec is to be removed by gap-025-geo-address-legacy-id-retire, so a start refusal would only turn a harmless gap into an outage and add code that task deletes. Rejected: mirroring erasure.LoadKeys, which guards keys whose absence would write unprotected personal data. The render-time requirement in the umbrella is the enforcement, documented in PRODUCTION_SECRETS.md."
+    },
+    {
+      "timestamp": "2026-12-30T20:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: x-message-ttl 15000 on q.geo.address.rpc, x-max-length 1000 on q.geo.address.rpc.dlq, no max-length on the main queue.",
+      "rationale": "Qualification's caller timeout is 10 s (check_eligibility), 15 s adds slack. Expired messages are dead-lettered, so without a bound the DLQ would absorb the same backlog; drop-head max-length on the DLQ keeps the newest 1000. A max-length on the main queue is redundant with the TTL and would drop live queries under a burst. Rejected: purge on start (loses queries racing the start, needs broker permissions) and a per-message expiration from the publisher (the publisher is the shared RPC client; the queue is the consumer's contract)."
+    },
+    {
+      "timestamp": "2026-12-30T20:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Queue arguments come from new pkg/rabbitmq consumer options (WithQueueMessageTTL, WithDeadLetterQueueMaxLength, QueueArguments), and topologytest compares the recorded options with definitions.json.",
+      "rationale": "The consumer declares the queue itself with only the DLX argument and the topology test required exactly one argument, so TTL in definitions.json alone would make every non-passive start fail with 406. Deriving the expected arguments from the recorded consumer options keeps one source and checks every service, not just geo-address."
+    },
+    {
+      "timestamp": "2026-12-30T20:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration is delete and recreate, documented in services/geo-address/docs/ARCHITECTURE.md and tracked by raise-gitops-geo-address-rpc-queue-ttl; the Secret and values by raise-gitops-geo-address-id-key-secret.",
+      "rationale": "RabbitMQ refuses redeclaring with other arguments and the queued content is worthless, so a delete is safe; no gitops change here as instructed."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-geo-address-followups-followups",
+    "pr_number": 930,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/930",
+    "pushed_at": "2026-12-30T20:37:02Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T21:08:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/930",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests, 100% coverage (pkg/rabbitmq, topologytest, geo-address), all service topology tests, lint, vet, gofmt, standalone modules, helm charts pass; mutation (DLQ args dropped from declare) killed by the broker integration test. Non-blocking findings tracked in gap-025-geo-address-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T22:12:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran pkg/rabbitmq (+rabbittest, topologytest) and services/geo-address with -race -p 1: all pass, 100.0% per package; topology tests of quote, rating, qualification, agreement, pricing pass; gofmt, go vet, golangci-lint clean; check-modules-standalone exit 0; check-helm-charts OK; merge-tree vs origin/main clean. Skimmed full diff. Mutation: removed WithQueueMessageTTL from geo-address consumer options: cmd/server tests FAIL (topology compare); restored. The RABBITMQ_PASSIVE_DECLARE / queues-first gap in raise-gitops-geo-address-rpc-queue-ttl is incomplete (not wrong: its migration step already orders queues before starting geo-address; ARCHITECTURE.md documents passive mode) and is tracked with an owner in gap-025-geo-address-followups-followups-followups, nothing deploys geo-address today: acceptable as follow-up."
+  }
+}

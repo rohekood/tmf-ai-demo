@@ -243,6 +243,29 @@ A broker error during the check is not a conflict (it is retried), but a check t
 at start fails the start. Other providers (a future gazetteer service) must use the same
 convention or be added to the guard.
 
+**The RPC queue does not keep a backlog.** While no replica consumes `q.geo.address.rpc` (the guard
+restart loop next to mock-gis, a deploy, an outage) the queue stays bound to `query.gis.geography.check`
+and receives every copy of every query. Qualification gives up after 10 s, so an answer sent later
+reaches nobody, and without a bound the replicas would work through the whole pile in a burst when
+they return. The queue therefore carries `x-message-ttl: 15000` (the caller's 10 s plus slack): a
+query nobody took in 15 s expires. Expired messages are dead-lettered, so `q.geo.address.rpc.dlq`
+carries `x-max-length: 1000` and keeps the newest 1000 instead of growing. Both are declared by the
+consumer (`rabbitmq.WithQueueMessageTTL`, `rabbitmq.WithDeadLetterQueueMaxLength`; constants
+`rpcQueueTTL` and `rpcDLQMaxLength` in `cmd/server/main.go`) and must be the same in
+`scripts/rabbitmq/definitions.json` and in the GitOps `Queue` objects; `cmd/server/topology_test.go`
+compares the first two. If qualification's timeout grows past 10 s, raise the TTL with it.
+
+*Migrating an existing queue.* Queue arguments are not hot-applicable: RabbitMQ answers
+`406 PRECONDITION_FAILED` when a queue is redeclared with other arguments, so a replica of this
+version cannot declare (non-passive mode: compose, dev) a `q.geo.address.rpc` or `.dlq` created without them (compose: stale
+`rabbitmq_data` volume, `docker compose down -v`; or delete the two queues in the management UI).
+Order for a live broker: (1) stop or scale down every geo-address replica, (2) delete
+`q.geo.address.rpc` and `q.geo.address.rpc.dlq` (queries and dead letters in them are worthless
+by now; with `RABBITMQ_PASSIVE_DECLARE=true` the queue is only checked, so step 3 is what creates
+it), (3) apply the new definitions (GitOps `Queue` objects with the arguments), (4) start the
+replicas. Queries published between 2 and 3 are lost (nothing is bound); qualification
+times out and answers "not eligible" for that window, as it does while the service is down today.
+
 ## 4. Layout and configuration
 Hexagonal: `internal/core/domain` (rules), `internal/core/ports`, `internal/usecase`,
 `internal/adapter/handler` (HTTP and RPC), `internal/adapter/gis` (the stand-in for `ports.GIS`),
