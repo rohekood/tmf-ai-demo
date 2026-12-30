@@ -50,5 +50,11 @@
       "rationale": "Chart convention; a default umbrella render differs from main only in the bff chart version label."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-bff-order-read-chart-wiring",
+    "pr_number": 842,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/842",
+    "pushed_at": "2026-12-30T00:02:40Z"
+  }
 }
