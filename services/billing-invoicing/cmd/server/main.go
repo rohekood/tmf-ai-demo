@@ -92,10 +92,29 @@ func main() {
 	}
 }
 
+// ratingScope is the scope Rating needs to read the charges of any billing account.
+const ratingScope = "charge:read:any"
+
+// ratingCredential is the client-credentials token source for Rating's charge API, built from the
+// environment; a missing token URL, audience or client id is an error.
+func ratingCredential(getEnv func(string) string) (*apiauth.ClientCredentials, error) {
+	for _, k := range []string{"AUTH_TOKEN_URL", "AUTH_AUDIENCE", "RATING_CLIENT_ID"} {
+		if getEnv(k) == "" {
+			return nil, fmt.Errorf("%s environment variable is required: Rating only answers a bearer token", k)
+		}
+	}
+	return &apiauth.ClientCredentials{
+		TokenURL: getEnv("AUTH_TOKEN_URL"), Audience: getEnv("AUTH_AUDIENCE"), Scope: ratingScope,
+		ClientID: getEnv("RATING_CLIENT_ID"), ClientSecret: getEnv("RATING_CLIENT_SECRET"),
+	}, nil
+}
+
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
 // DB_URL, RATING_URL (the base URL of the Rating service) and RABBITMQ_URL (all required),
 // AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see pkg/apiauth: a service without them does not start),
+// AUTH_TOKEN_URL (the issuer's token endpoint) and RATING_CLIENT_ID, RATING_CLIENT_SECRET (the credential it reads
+// Rating's charges with; the secret is empty for the dev-auth issuer),
 // HTTP_PORT (default 8080), BILLING_INVOICING_OUTBOX_RETENTION (how long published outbox rows are
 // kept, default 168h) and the DB_* pool settings of pkg/dbpool. A bill run never waits for the
 // broker: the relay publishes its events afterwards, and the consumer of the termination event
@@ -119,6 +138,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// The REST API accepts only the tokens of the configured issuer and audience: without them the
 	// service does not start, so it can never serve its API unauthenticated.
 	authn, err := apiauth.FromEnv(getEnv)
+	if err != nil {
+		return err
+	}
+	// Rating answers a bearer token only: the service reads its charges as itself, so a bill run
+	// never runs without a credential (it would answer chargesUnavailable every time).
+	ratingTokens, err := ratingCredential(getEnv)
 	if err != nil {
 		return err
 	}
@@ -157,7 +182,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout),
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout, ratingTokens),
 		publisher.NewOutboxPublisher()).WithClock(clock)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the

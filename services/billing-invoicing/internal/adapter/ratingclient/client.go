@@ -27,18 +27,26 @@ const (
 	maxBody = 16 << 20
 )
 
+// TokenSource supplies the access token the service presents to Rating as itself (OAuth2 client
+// credentials, scope charge:read:any): Rating answers a bearer token only.
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
+}
+
 // Client implements ports.ChargeSource over Rating's HTTP API.
 type Client struct {
-	base string
-	http *http.Client
+	base   string
+	http   *http.Client
+	tokens TokenSource
 }
 
 var _ ports.ChargeSource = (*Client)(nil)
 
 // New returns a client of the Rating service at base (a URL without a trailing path), with a
-// timeout for each request.
-func New(base string, timeout time.Duration) *Client {
-	return &Client{base: base, http: &http.Client{Timeout: timeout}}
+// timeout for each request, that presents the token tokens supplies. A token that cannot be had
+// fails the read (ErrChargesUnavailable) before any request is sent, so nothing is billed.
+func New(base string, timeout time.Duration, tokens TokenSource) *Client {
+	return &Client{base: base, http: &http.Client{Timeout: timeout}, tokens: tokens}
 }
 
 type money struct {
@@ -118,6 +126,11 @@ func (c *Client) page(ctx context.Context, billingAccountID string, offset int) 
 	if err != nil {
 		return nil, 0, err
 	}
+	tok, err := c.tokens.Token(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("no token for rating: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
 	if id, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok {
 		req.Header.Set(rabbitmq.HeaderCorrelationID, id)
 	}

@@ -2,6 +2,7 @@ package ratingclient_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -24,11 +25,59 @@ const full = `{"id":"%s","type":"oneTime","date":"2026-12-10T08:00:00Z","isBille
 "characteristic":[{"name":"orderId","value":"o1"},{"name":"itemId","value":"i1"},{"name":"offeringId","value":"off-1"},
 {"name":"quantity","value":"2"},{"name":"unitAmount","value":"99.00"}]}`
 
+// tokens is a TokenSource that answers a fixed token or error and counts its calls.
+type tokens struct {
+	token string
+	err   error
+	calls int
+}
+
+func (s *tokens) Token(context.Context) (string, error) {
+	s.calls++
+	return s.token, s.err
+}
+
 func client(t *testing.T, h http.HandlerFunc) *ratingclient.Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return ratingclient.New(srv.URL, 2*time.Second)
+	return ratingclient.New(srv.URL, 2*time.Second, &tokens{token: "tok"})
+}
+
+func TestCharges_SendsTheBearerTokenOnEveryPage(t *testing.T) {
+	var auth []string
+	src := &tokens{token: "service-token"}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		w.Header().Set("X-Total-Count", "2")
+		if r.URL.Query().Get("offset") == "0" {
+			_, _ = fmt.Fprintf(w, "[%s]", fmt.Sprintf(full, "a"))
+			return
+		}
+		_, _ = fmt.Fprintf(w, "[%s]", fmt.Sprintf(full, "b"))
+	}))
+	defer srv.Close()
+
+	got, err := ratingclient.New(srv.URL, 2*time.Second, src).Charges(context.Background(), "c1")
+
+	require.NoError(t, err)
+	assert.Len(t, got, 2)
+	assert.Equal(t, []string{"Bearer service-token", "Bearer service-token"}, auth)
+}
+
+func TestCharges_ATokenFailureIsChargesUnavailableAndRatingIsNeverCalled(t *testing.T) {
+	reached := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached++ }))
+	defer srv.Close()
+	src := &tokens{err: errors.New("token endpoint answered 503")}
+
+	got, err := ratingclient.New(srv.URL, 2*time.Second, src).Charges(context.Background(), "c1")
+
+	assert.Nil(t, got)
+	assert.ErrorIs(t, err, domain.ErrChargesUnavailable)
+	assert.ErrorContains(t, err, "token endpoint answered 503")
+	assert.Equal(t, 1, src.calls)
+	assert.Zero(t, reached, "no request without a credential")
 }
 
 func TestCharges_ReadsEveryPageOfTheBillingAccount(t *testing.T) {
@@ -107,11 +156,11 @@ func TestCharges_Failures(t *testing.T) {
 		srv := httptest.NewServer(http.NotFoundHandler())
 		url := srv.URL
 		srv.Close()
-		_, err := ratingclient.New(url, time.Second).Charges(context.Background(), "c1")
+		_, err := ratingclient.New(url, time.Second, &tokens{token: "tok"}).Charges(context.Background(), "c1")
 		assert.ErrorIs(t, err, domain.ErrChargesUnavailable)
 	})
 	t.Run("bad base url", func(t *testing.T) {
-		_, err := ratingclient.New("http://bad host", time.Second).Charges(context.Background(), "c1")
+		_, err := ratingclient.New("http://bad host", time.Second, &tokens{token: "tok"}).Charges(context.Background(), "c1")
 		assert.ErrorIs(t, err, domain.ErrChargesUnavailable)
 	})
 }

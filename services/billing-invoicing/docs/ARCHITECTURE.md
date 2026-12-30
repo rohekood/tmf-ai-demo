@@ -25,6 +25,11 @@ Rating publishes no event (its charge-created event is `gap-025-rating-charge-cr
 exposes the charges over `GET /tmf-api/customerBillManagement/v4/appliedCustomerBillingRate?billingAccount.id=`.
 A bill run is **pulled**: it reads that API (`RATING_URL`, paged 500 at a time, up to 100,000 charges per
 account) when an operator asks for a bill, and bills the charges that are on no bill yet.
+Rating answers a bearer token only (`gap-025-rating-api-auth`): the client (`internal/adapter/ratingclient`) presents the
+OAuth2 client-credentials token of the service itself, scope `charge:read:any`, from `pkg/apiauth.ClientCredentials`
+(`AUTH_TOKEN_URL`, `AUTH_AUDIENCE`, `RATING_CLIENT_ID`, `RATING_CLIENT_SECRET`; the token is cached until shortly before it
+expires). A token that cannot be had fails the read as `chargesUnavailable` (`502`) before any request to Rating is sent, so nothing
+is billed. The service does not start without the token URL and the client id.
 
 * Rejected: implementing the event in Rating now. A bill run is not driven by a charge (a bill is
   made once per period, over all of its charges), so an event per charge only fills a second table
@@ -190,11 +195,11 @@ table without the audit trigger, on purpose (transient relay bookkeeping, the bi
 audited on its own table).
 
 ## 7. Operation
-Environment: `DB_URL`, `RATING_URL` (an http(s) URL), `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (all required; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
+Environment: `DB_URL`, `RATING_URL` (an http(s) URL), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
 (default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
 `pkg/dbpool`. Compose: service `billing-invoicing`, port
 8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).
-The consumer needs the queue `q.billing.invoicing` and its binding (`scripts/rabbitmq/definitions.json`). Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE`; the
+The consumer needs the queue `q.billing.invoicing` and its binding (`scripts/rabbitmq/definitions.json`). Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL`, `RATING_CLIENT_ID` and `RATING_CLIENT_SECRET`; the
 broker topology of section 8, an exchange, a queue with its dead-letter chain and a binding, must be
 provisioned in tmf-gitops too, as the queue is declared passively in production).
 

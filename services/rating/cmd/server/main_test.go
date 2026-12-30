@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
@@ -33,7 +34,17 @@ import (
 var (
 	testDBURL     string
 	testRabbitURL string
+	// testIssuer is the token issuer the service under test trusts, started by runTests.
+	testIssuer *apiauthtest.Issuer
 )
+
+// token mints a token of the test issuer: the customer claim and the scopes given.
+func token(sub, customer string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Customer: customer, Scopes: scopes})
+}
+
+// operatorToken holds the scope the API checks for every account: the token the helpers send.
+func operatorToken() string { return token("test-operator", "", "charge:read:any") }
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -43,6 +54,10 @@ func TestMain(m *testing.M) {
 // so one that already started is cleaned up even when the other fails to start.
 func runTests(m *testing.M) int {
 	ctx := context.Background()
+
+	var stopIssuer func()
+	testIssuer, stopIssuer = apiauthtest.Start()
+	defer stopIssuer()
 
 	pgContainer, err := postgres.Run(ctx,
 		"postgres:15",
@@ -146,6 +161,10 @@ func testEnv(k string) string {
 		return testDBURL
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	case "AUTH_ISSUER_URL":
+		return testIssuer.URL
+	case "AUTH_AUDIENCE":
+		return apiauthtest.Audience
 	}
 	return ""
 }
@@ -295,6 +314,8 @@ func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("DB_URL", newDatabase(t, "rating_main"))
 	t.Setenv("RABBITMQ_URL", testRabbitURL)
 	t.Setenv("HTTP_PORT", testProbePort)
+	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
+	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
 		if p, err := os.FindProcess(os.Getpid()); err == nil {
@@ -353,7 +374,10 @@ func TestRun_EndToEnd(t *testing.T) {
 		},
 	}
 	getJSON := func(path string, out any) http.Header {
-		resp, err := http.Get(base + path)
+		req, err := http.NewRequest(http.MethodGet, base+path, nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+operatorToken())
+		resp, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)

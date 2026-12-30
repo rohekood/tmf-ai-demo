@@ -135,3 +135,61 @@ func TestRun_AuthenticatesAndAuthorisesTheAPI(t *testing.T) {
 	code, _, _ = a.doAs(token("auth0|c2", "c2", "bill:read"), http.MethodGet, c2Bill, "")
 	assert.Equal(t, http.StatusOK, code, "its owner reads it")
 }
+
+func TestRun_RefusesToStartWithoutARatingCredential(t *testing.T) {
+	for _, k := range []string{"AUTH_TOKEN_URL", "RATING_CLIENT_ID"} {
+		// A database that cannot be reached: the refusal must come before it is opened.
+		err := run(context.Background(), envWith(map[string]string{
+			k: "", "DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable"}))
+		require.Error(t, err, k)
+		assert.ErrorContains(t, err, k+" environment variable is required", k)
+		assert.NotContains(t, err.Error(), "connect", "refused before the database is opened")
+	}
+}
+
+// A bill run reads Rating's charges as itself: it fetches a token with the read-any scope and the
+// client id from the issuer and sends it (the Rating stand-in answers 401 to anything else).
+func TestRun_ABillRunReadsRatingWithItsClientCredentialsToken(t *testing.T) {
+	now := time.Now().UTC()
+	rating := &fakeRating{charges: map[string][]map[string]any{
+		"c1": {ratedCharge("recurring", now.Add(-time.Minute), 10, 2, 0.2, "o1", "i1")},
+	}}
+	rs := httptest.NewServer(rating)
+	defer rs.Close()
+	a := startService(t, rs.URL)
+
+	code, run := a.run("c1", "")
+
+	require.Equal(t, http.StatusCreated, code, run)
+	assert.Zero(t, rating.refused)
+	calls, scope := testIssuer.Calls()
+	assert.Positive(t, calls, "the token came from the issuer")
+	assert.Equal(t, "charge:read:any", scope)
+}
+
+// A token that cannot be had is a charge source that is unavailable: the run answers 502 and bills
+// nothing, and Rating is never called without a credential.
+func TestRun_ATokenFailureBillsNothing(t *testing.T) {
+	now := time.Now().UTC()
+	rating := &fakeRating{charges: map[string][]map[string]any{
+		"c1": {ratedCharge("recurring", now.Add(-time.Minute), 10, 2, 0.2, "o1", "i1")},
+	}}
+	rs := httptest.NewServer(rating)
+	defer rs.Close()
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer broken.Close()
+	dbURL := newDatabase(t, "inv_tokenfail")
+	a := startServiceWith(t, dbURL, map[string]string{"RATING_URL": rs.URL, "AUTH_TOKEN_URL": broken.URL})
+
+	code, _, raw := a.do(http.MethodPost, billRunPath, `{"billingAccount":{"id":"c1"}}`)
+
+	assert.Equal(t, http.StatusBadGateway, code, string(raw))
+	assert.Contains(t, string(raw), "chargesUnavailable")
+	code, _, raw = a.do(http.MethodGet, billPath+"?billingAccount.id=c1", "")
+	require.Equal(t, http.StatusOK, code)
+	assert.JSONEq(t, "[]", string(raw), "nothing was billed")
+	assert.Zero(t, rating.refused, "Rating was never called without a token")
+	assert.Equal(t, 0, rating.calls)
+}

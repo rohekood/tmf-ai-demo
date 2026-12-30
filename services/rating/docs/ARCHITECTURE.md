@@ -6,8 +6,8 @@ Rating turns what a customer ordered into **charge records on the customer's bil
 on `gap-025-order-to-cash-scope`). This is the **first slice**: the recurring and one-time charges
 of a completed order. **Usage rating (TMF635) is a later split** (`gap-025-rating-usage`).
 
-Northbound: a read-only REST API (TMF678 `appliedCustomerBillingRate`), unauthenticated until
-`gap-025-rating-api-auth`. Southbound: nothing. The service publishes no events (so it has no
+Northbound: a read-only REST API (TMF678 `appliedCustomerBillingRate`) behind a bearer token
+(`gap-025-rating-api-auth`, section 4). Southbound: nothing. The service publishes no events (so it has no
 outbox, see the decisions below), calls no other service and keeps no replica.
 
 ```
@@ -72,12 +72,27 @@ Read-only, on the same port as the probes (`HTTP_PORT`, default 8080):
   newest first, `X-Total-Count`; `billingAccount.id` is required (1-128 characters).
 * `GET .../appliedCustomerBillingRate/{id}`.
 
-Amounts are TMF `Money` (`{"unit":"EUR","value":119.98}`, always two decimals). **Authentication is
-missing, like the other first-slice services**: the customer id comes from the query string. It is
-`gap-025-rating-api-auth` (follows `gap-025-customer-engagement-api-auth`).
+Amounts are TMF `Money` (`{"unit":"EUR","value":119.98}`, always two decimals).
+
+**Authentication** (`pkg/apiauth`, `docs/architecture/API_AUTH.md`). Every path but the probes
+(`GET /healthz`, `/readyz`, `/health`) needs a valid bearer JWT; an unknown path is a `401` too, so it is not a map of the API.
+The service does not start without `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (checked before the database is opened). The scope
+is checked before the query string or the id is read.
+
+| Scope | Allows |
+| --- | --- |
+| `charge:read` | a customer's own charges: the token needs the customer claim, and the billing account is the one whose id is that customer id (one account per customer) |
+| `charge:read:any` | the charges of every billing account: operators and calling services. Billing and Invoicing holds a client-credentials token with it to read the account it bills, so that credential can read every customer's charges: keep its secret to that service |
+
+Ownership: a customer lists its own account (the `billingAccount.id` filter may be left out); naming another account is `403`
+whether or not it has charges, an empty `billingAccount.id=` is `400` (never "everyone"). A charge by id of another account answers
+the same `404` as an unknown id. An operator names the account (the use case refuses a missing one with `400`). A missing scope (or
+a customer token without the customer claim) is `403` with `error="insufficient_scope"`. The API only reads, so it writes no audit
+row; the order consumer's writes keep their own audit user (`system.rating`) and `X-User-ID` is ignored.
 
 ## 5. Operations
-* Configuration: `DB_URL` and `RABBITMQ_URL` (required), `HTTP_PORT`, the `DB_*` pool settings.
+* Configuration: `DB_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (all required; for dev-auth runs
+  `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`, the `DB_*` pool settings.
 * `/healthz` liveness, `/readyz` and `/health` report the database, the broker connection and the
   consumer. Shutdown on SIGTERM stops the consumer, then the HTTP server, then the pool.
 * Migrations are embedded (`internal/adapter/repository/migrations`): 000001 `charges`, 000002 the

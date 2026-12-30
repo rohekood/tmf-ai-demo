@@ -1,0 +1,32 @@
+{
+  "title": "Chart and gitops env for the authenticated Rating API and Billing's Rating credential",
+  "description": "gap-025-rating-api-auth makes Rating refuse requests without a bearer token and start only with AUTH_ISSUER_URL and AUTH_AUDIENCE, and makes Billing and Invoicing read Rating with a client-credentials token (AUTH_TOKEN_URL, RATING_CLIENT_ID, RATING_CLIENT_SECRET, scope charge:read:any, see docs/architecture/API_AUTH.md). The Helm charts and the umbrella (edited by gap-025-invoicing-chart and gap-025-rating-chart at the time) were not touched. Add the settings so a deployment of either service starts and a bill run works.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-rating-api-auth",
+    "gap-025-invoicing-chart",
+    "gap-025-rating-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/rating: AUTH_ISSUER_URL and AUTH_AUDIENCE values (https issuer; the service refuses a plain-http one in Kubernetes) wired into the deployment; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "releases/charts/billing-invoicing: AUTH_TOKEN_URL, RATING_CLIENT_ID and RATING_CLIENT_SECRET (secret reference, never a plain value) next to AUTH_ISSUER_URL/AUTH_AUDIENCE; umbrella values consistent",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items recorded (gitops work is on hold): the Auth0 machine-to-machine application for Billing with only charge:read:any on the platform API, and the secret key holding its client secret",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

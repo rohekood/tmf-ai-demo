@@ -1,0 +1,97 @@
+{
+  "title": "Authenticate the charge read API of Rating",
+  "description": "The TMF678 appliedCustomerBillingRate read endpoints of services/rating are unauthenticated and take the customer id from the query string (billingAccount.id), like the other first-slice services. Add authentication and authorisation so a customer reads only their own charges and an operator role may read any, following gap-025-customer-engagement-api-auth, gap-025-account-payment-api-auth and gap-010-jwt-roles-scopes-authorization.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-rating"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": true
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused (a customer asking for another customer's billingAccount.id included), 100% coverage of touched files (Rating handler and run tests; Billing ratingclient and run tests)",
+      "done": true
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T23:40:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Mechanism: pkg/apiauth bearer JWT on every path but the exact GET probes (/healthz, /readyz, /health); scopes charge:read (customer, own billing account = customer claim) and charge:read:any (operators and calling services). Foreign filter 403, empty filter 400, omitted filter reads own, foreign charge by id 404 like an unknown id; scope checked before query or id is read; no scope or a customer scope without the claim is 403.",
+      "rationale": "Same pattern and semantics as billing-invoicing (#835), customer-engagement (#831) and assurance (#829). Rejected a separate role-less 'internal' scope for Billing: charge:read:any is the existing convention for a calling service."
+    },
+    {
+      "timestamp": "2026-12-29T23:40:25Z",
+      "recorded_by": "task-worker",
+      "decision": "No audit-user work in Rating: the REST API is read-only, so nothing in a request writes audit rows; Middleware is unchanged apart from its comment, and X-User-ID was never read. The order consumer keeps its own audit user.",
+      "rationale": "The brief says 'wherever the service writes audit': Rating's only writes come from the broker consumer, whose audit identity is not the HTTP caller's."
+    },
+    {
+      "timestamp": "2026-12-29T23:40:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The internal caller (billing-invoicing ratingclient) is fixed in this PR, not in a follow-up: ratingclient.New takes a required TokenSource (apiauth.ClientCredentials built in main from AUTH_TOKEN_URL, AUTH_AUDIENCE, RATING_CLIENT_ID, RATING_CLIENT_SECRET, scope charge:read:any), sends the bearer on every page, and a token failure is ErrChargesUnavailable (502 chargesUnavailable, nothing billed) before any request to Rating. Billing refuses to start without AUTH_TOKEN_URL and RATING_CLIENT_ID (before the DB opens).",
+      "rationale": "Merging Rating's auth alone would make every bill run answer 502. Same shape as the BFF's appointment token source (#828) and Order Management's Product Inventory client. Rejected an optional token source (nil = no credential): it would let a misconfigured Billing start and fail every run at runtime. The secret may be empty because the dev-auth issuer takes any client id."
+    },
+    {
+      "timestamp": "2026-12-29T23:40:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Grepped the repo (BFF/self-service, ui, pocv, e2e, scripts, compose, charts, other services) for appliedCustomerBillingRate, RATING_URL, rating:8080, port 8098: the only caller of Rating's HTTP API is billing-invoicing's ratingclient. Nothing else needed a fix.",
+      "rationale": "No follow-up task needed for other callers."
+    },
+    {
+      "timestamp": "2026-12-29T23:40:25Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-025-invoicing-rating-client-token: its code, compose, tests and docs are done here (checklist ticked, decision recorded on that task); it stays on the board for the reviewer to close (a worker never closes a task). Its Helm chart item moved to the new follow-up gap-025-rating-api-auth-chart-env.",
+      "rationale": "The brief said not to touch releases/charts (gap-025-invoicing-chart is editing them)."
+    },
+    {
+      "timestamp": "2026-12-29T23:40:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart/umbrella env NOT touched. Needed: rating chart AUTH_ISSUER_URL and AUTH_AUDIENCE (the service no longer starts without them); billing-invoicing chart AUTH_TOKEN_URL, RATING_CLIENT_ID and RATING_CLIENT_SECRET (from a secret) in addition to the AUTH_ISSUER_URL/AUTH_AUDIENCE of #835. Filed as gap-025-rating-api-auth-chart-env.",
+      "rationale": "Another task owns releases/charts; the umbrella deploys both charts default-disabled today, so main's compose is the only deployment affected."
+    },
+    {
+      "timestamp": "2026-12-29T23:40:25Z",
+      "recorded_by": "task-worker",
+      "decision": "go.mod/go.sum of services/rating gain the two indirect modules pkg/apiauth needs (go-jwt-middleware/v2, go-jose.v2), copied from billing-invoicing's identical entries; go.work.sum untouched.",
+      "rationale": "Same dependency set as every sibling service using pkg/apiauth."
+    },
+    {
+      "timestamp": "2026-12-29T23:44:19Z",
+      "recorded_by": "task-worker",
+      "decision": "environment: leaked testcontainers exhausted the key quota; cleared by the orchestrator 2026-12-29",
+      "rationale": "Not a product call: every container start failed with a keyring quota error until the orchestrator removed the leaked containers; tests were rerun afterwards."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-rating-api-auth",
+    "pr_number": 839,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/839",
+    "pushed_at": "2026-12-29T23:50:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-29T23:57:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/839",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Checks pass (gofmt, vet, build, golangci-lint 0 issues on rating, billing-invoicing, pkg). go test -race -p 1 -timeout 9m for services/rating and services/billing-invoicing: every package 100% statements. Three mutations killed (drop the by-id ownership 404, accept charge:read without the customer claim, send the bearer on the first page only). Compose smoke (project g025ratrev, own images, down -v and images removed): no token, forged token, unknown path and POST on a probe all 401; the three probes open; customer own list/none/by-id 200; foreign filter 403 (also foreign-first repeated, percent-encoded name, fields/limit), another customer's charge by id 404 same as unknown, empty filter 400, own-first repeated, case-variant and alternative names ignored (own charges only); no-scope and no-claim tokens 403 before limit=abc is parsed; operator any account 200, no filter 400; Billing bill run without token 401, operator bill run 201 through the Rating token; with the issuer stopped the cached token kept the run working (cache confirmed); no secret in logs. Only caller of Rating's HTTP API is billing-invoicing (grepped). Chart gap: the billing-invoicing and rating charts do not set AUTH_* / RATING_CLIENT_*, but they are not in the umbrella dependencies and gitops is on hold, so compose is the only deployment and the gap is tracked in gap-025-rating-api-auth-chart-env (non-blocking). go.mod/go.sum add only go-jwt-middleware/v2 and go-jose.v2 (as the siblings), go.work.sum clean. Non-blocking findings in gap-025-rating-api-auth-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:03:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran gofmt, go vet, go build, golangci-lint (all modules, 0 issues) and helm lint (all charts); shellcheck is not installed here, no scripts touched. go test -race -p 1 -count=1 -timeout 9m for services/rating and services/billing-invoicing: every package 100.0% statements. Skimmed the diff: every Rating route (list, by-id, unknown path) is behind apiauth.Middleware; access() checks scope and customer claim before the query is parsed (403 before limit is read); list filter refuses another account (403) and empty value (400); by-id compares charge.CustomerID with the caller and answers the same 404 as unknown; Billing client takes the token inside page(), so every page carries the bearer and a token failure wraps ErrChargesUnavailable before any request, billing nothing. main requires AUTH_TOKEN_URL, AUTH_AUDIENCE, RATING_CLIENT_ID. Ran TestACustomerReadsItsOwnChargesOnly alone: pass. Board validator: 811 files, no violations; only the two closed tasks, the two new follow-ups and the two removed open files changed in task/. Chart env gap: the review's claim that the billing-invoicing chart is not in the umbrella is wrong (on main it is a disabled-by-default dependency since #837/#838); the chart sets no AUTH_TOKEN_URL/RATING_CLIENT_* env (only env.extra could carry them), so enabling it after this merges would crash the pod. Judged acceptable as gap-025-rating-api-auth-chart-env: the dependency is disabled by default, billing-invoicing.env.ratingUrl already has no default and Rating has no chart (gap-025-rating-chart open), so enabling it already needs hand-supplied settings, and gitops is on hold. The follow-up should add a required guard in the umbrella/chart for authTokenUrl and ratingClientId when billing-invoicing is enabled, as the other required env has. No go.work.sum churn; no testcontainers leaked by this run."
+  }
+}
