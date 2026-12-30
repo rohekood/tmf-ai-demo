@@ -34,5 +34,11 @@
       "rationale": "The 'inert until' premise no longer holds, so the test is named for the remaining no-customer case rather than the removed dependency. Rejected: swallowing ErrNotFound elsewhere (CreateMessage/MarkMessageSent), which would hide real problems."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-followups-followups",
+    "pr_number": 915,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/915",
+    "pushed_at": "2026-12-30T17:32:07Z"
+  }
 }
