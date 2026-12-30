@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-payment-allocation-followups review",
   "description": "Non-blocking findings from the review of PR #872 (https://github.com/rohekood/tmf-ai-demo/pull/872) of gap-025-invoicing-payment-allocation-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing, docs/interfaces",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T13:27:43Z",
@@ -31,5 +30,12 @@
     "pr_number": 876,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/876",
     "pushed_at": "2026-12-30T13:27:54Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T13:30:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/876",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Doc entries match handler.go/dto.go/domain (scopes, status codes, error codes, paging, held reasons, writtenOff shape). Mutation State==RunCreated -> true re-run: new test fails (killed). billing-invoicing tests -race at 100% in every package, golangci-lint 0 issues, JSON parses. No visible surface (docs and test only)."
   }
 }
