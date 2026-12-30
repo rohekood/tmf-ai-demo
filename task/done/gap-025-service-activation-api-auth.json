@@ -1,0 +1,67 @@
+{
+  "title": "Authenticate the Service Activation read API",
+  "description": "The TMF640 monitor and TMF653 serviceTest read API of services/service-activation is unauthenticated: it exposes configuration references and failure reasons of every service order. cmd/server/main.go carries a TODO(gap-025-service-activation-api-auth) at the route mount. Add authentication and authorisation (operators only), following gap-025-service-inventory-api-auth, gap-025-service-ordering-api-auth and gap-025-resource-allocation-api-auth, and remove the TODO.",
+  "area": "services/service-activation",
+  "depends_on": [
+    "gap-025-service-activation-and-test"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": true
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
+      "done": true
+    },
+    {
+      "step": "Service docs, docs/interfaces/service-activation.json and docs/ANALYSIS.md row updated; the TODO removed",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T10:55:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Two operator-only :any scopes: serviceactivation:read:any (TMF640 monitor) and servicetest:read:any (TMF653 serviceTest); no customer variant.",
+      "rationale": "An activation carries the configuration reference and failure reason of a service order item, with no customer ownership to match. Rejected: one shared scope (the two resources are separate TMF APIs and a test-only reader should not see configuration references); customer scope (nothing to match)."
+    },
+    {
+      "timestamp": "2026-12-30T10:55:20Z",
+      "recorded_by": "task-worker",
+      "decision": "X-User-ID dropped from the HTTP middleware; no identity middleware added.",
+      "rationale": "The API only reads, so there is no audit row to attribute; commands from the broker are recorded as the system user. Rejected: setting the token sub on the context anyway (dead code, uncoverable by a meaningful test)."
+    },
+    {
+      "timestamp": "2026-12-30T10:55:20Z",
+      "recorded_by": "task-worker",
+      "decision": "No internal HTTP caller exists, so no apiauth.ClientCredentials wiring; chart env filed as gap-025-service-activation-api-auth-chart-env.",
+      "rationale": "Grep over services, BFF, pkg, tests/e2e, charts and compose found no HTTP use of service-activation (fulfilment is RabbitMQ). Charts not edited because another task is editing releases/charts."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-activation-api-auth",
+    "pr_number": 859,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/859",
+    "pushed_at": "2026-12-30T10:57:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T10:58:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/859",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Module tests with -race: all packages 100%. vet, golangci-lint, gofmt, build, helm lint clean. Mutations (scope check dropped; catch-all left open; extra open /metrics probe) each fail the tests. Fail-fast before DB open, exact GET probes only, catch-all 401, 403 before parsing, X-User-ID dropped (read-only, no HTTP audit writes) confirmed. No HTTP caller of service-activation found outside its own module and compose. Chart env tracked in gap-025-service-activation-api-auth-chart-env. Compose smoke not re-run: the cmd/server test drives the real service over HTTP."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T11:01:17Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-activation module tests with -race -p 1 (all packages 100%), go vet, golangci-lint, gofmt clean. Read the diff (rest.go, main.go, compose): AuthFromEnv before DB open, exact GET probes only, catch-all 401, scope check before parsing, X-User-ID dropped. Mutation (scope check disabled) fails handler tests. No HTTP caller of the API outside the module; no service-activation Helm chart exists on origin/main (only task gap-025-service-activation-chart), so the chart-env follow-up suffices; compose carries AUTH_* env."
+  }
+}

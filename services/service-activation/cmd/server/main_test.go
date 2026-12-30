@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
 	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
@@ -34,7 +35,19 @@ import (
 var (
 	testDBURL     string
 	testRabbitURL string
+	// testIssuer is the token issuer the service under test trusts, started by TestMain.
+	testIssuer *apiauthtest.Issuer
 )
+
+// allScopes are the scopes of the API; operatorToken holds all of them.
+var allScopes = []string{"serviceactivation:read:any", "servicetest:read:any"}
+
+// token mints a token of sub with the scopes given.
+func token(sub string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Scopes: scopes})
+}
+
+func operatorToken() string { return token("test-operator", allScopes...) }
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -43,6 +56,10 @@ func TestMain(m *testing.M) {
 // runTests starts the containers and runs the tests. The containers are terminated by defers,
 // so one that already started is cleaned up even when the other fails to start.
 func runTests(m *testing.M) int {
+	var stopIssuer func()
+	testIssuer, stopIssuer = apiauthtest.Start()
+	defer stopIssuer()
+
 	ctx := context.Background()
 
 	pgContainer, err := postgres.Run(ctx,
@@ -147,6 +164,10 @@ func testEnv(k string) string {
 		return testDBURL
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	case "AUTH_ISSUER_URL":
+		return testIssuer.URL
+	case "AUTH_AUDIENCE":
+		return apiauthtest.Audience
 	}
 	return ""
 }
@@ -310,6 +331,8 @@ func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("DB_URL", newDatabase(t, "activation_main"))
 	t.Setenv("RABBITMQ_URL", testRabbitURL)
 	t.Setenv("HTTP_PORT", testProbePort)
+	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
+	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
 		if p, err := os.FindProcess(os.Getpid()); err == nil {
@@ -509,7 +532,7 @@ func TestRun_EndToEnd(t *testing.T) {
 	}
 	getJSON := func(path string, out any) {
 		t.Helper()
-		resp, err := http.Get(base + path)
+		resp, err := get(base+path, operatorToken())
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -679,4 +702,16 @@ func TestRun_DeactivatesAnActivatedServiceEndToEnd(t *testing.T) {
 	key, evt = next()
 	assert.Equal(t, "evt.service.deactivation.failed", key)
 	assert.Equal(t, "no activation nothing to take down", evt["reason"])
+}
+
+// get reads url with the bearer token tok (none when empty).
+func get(url, tok string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	return http.DefaultClient.Do(req)
 }

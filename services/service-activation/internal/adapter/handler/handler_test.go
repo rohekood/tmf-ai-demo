@@ -90,13 +90,23 @@ func TestHandleCreate_Failures(t *testing.T) {
 
 func serve(uc *fakeUC) http.Handler {
 	mux := http.NewServeMux()
-	handler.NewREST(uc).Register(mux)
+	handler.NewREST(uc, testIssuerAuth()).Register(mux)
 	return mux
 }
 
+// call reads path as an operator holding every scope of the API.
 func call(h http.Handler, path string) *httptest.ResponseRecorder {
+	return callAs(h, allScopesToken(), path)
+}
+
+// callAs reads path with the bearer token tok (none when empty).
+func callAs(h http.Handler, tok, path string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	h.ServeHTTP(rec, req)
 	return rec
 }
 
@@ -202,7 +212,7 @@ func TestWriteJSON_LogsAClientThatWentAway(t *testing.T) {
 	defer slog.SetDefault(old)
 
 	serve(&fakeUC{list: []domain.Activation{{ID: id1}}}).ServeHTTP(&brokenWriter{header: http.Header{}},
-		httptest.NewRequest(http.MethodGet, handler.MonitorPath, nil))
+		authedRequest(handler.MonitorPath))
 
 	assert.Contains(t, buf.String(), "failed to write the response")
 }
@@ -217,7 +227,7 @@ func TestMiddleware(t *testing.T) {
 		w.WriteHeader(http.StatusTeapot)
 	}), logger)
 
-	t.Run("a request keeps its correlation id and user and is logged", func(t *testing.T) {
+	t.Run("a request keeps its correlation id, ignores X-User-ID and is logged", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/tmf-api/x", nil)
 		req.Header.Set(rabbitmq.HeaderCorrelationID, "corr-1")
@@ -225,11 +235,11 @@ func TestMiddleware(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		assert.Equal(t, "corr-1", rec.Header().Get(rabbitmq.HeaderCorrelationID))
 		assert.Equal(t, "corr-1", seenCorrelation)
-		assert.Equal(t, "alice", seenUser)
+		assert.Nil(t, seenUser, "who acts is not taken from a header")
 		assert.Contains(t, logs.String(), `"status":418`)
-		assert.Contains(t, logs.String(), `"user":"alice"`)
+		assert.NotContains(t, logs.String(), "alice")
 	})
-	t.Run("a request without them gets a correlation id and no user", func(t *testing.T) {
+	t.Run("a request without one gets a correlation id", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tmf-api/x", nil))
 		assert.NotEmpty(t, rec.Header().Get(rabbitmq.HeaderCorrelationID))

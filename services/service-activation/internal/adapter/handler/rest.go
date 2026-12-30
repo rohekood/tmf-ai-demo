@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/service-activation/internal/core/domain"
 	"tmf/services/service-activation/internal/core/ports"
@@ -22,26 +23,57 @@ const (
 	// ServiceTestPath is the TMF653 serviceTest collection: the post-activation test of each activation.
 	ServiceTestPath = "/tmf-api/serviceTest/v1/serviceTest"
 
+	// The scopes of the API (docs/architecture/API_AUTH.md). There is no customer variant: an
+	// activation belongs to fulfilment (it carries the network configuration reference and the
+	// failure reason of a service order item), not to a customer, so both are :any scopes for
+	// operators. No service holds either: fulfilment talks to this service over RabbitMQ.
+	ScopeMonitorRead     = "serviceactivation:read:any"
+	ScopeServiceTestRead = "servicetest:read:any"
+
 	defaultLimit = 100
 	maxLimit     = 500
 )
 
 // REST serves the read API. Activations are created by the command from the broker, never through
 // this API.
-type REST struct{ uc ports.Activation }
+type REST struct {
+	uc   ports.Activation
+	auth apiauth.Authenticator
+}
 
-// NewREST returns the REST handler over uc.
-func NewREST(uc ports.Activation) *REST { return &REST{uc: uc} }
+// NewREST returns the REST handler over uc that accepts the tokens auth accepts.
+func NewREST(uc ports.Activation, auth apiauth.Authenticator) *REST {
+	return &REST{uc: uc, auth: auth}
+}
 
-// Register mounts the routes and a JSON 404 for every other path on mux.
+// Register mounts the routes and a JSON 404 for every other path on mux, each behind the token
+// check, so no path is reachable without a token (an unknown one is a 401, not a 404). A caller
+// without the route's scope is refused (403) before its path or query string is looked at.
 func (h *REST) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+MonitorPath, h.list(monitorOf))
-	mux.HandleFunc("GET "+MonitorPath+"/{id}", h.get(monitorOf))
-	mux.HandleFunc("GET "+ServiceTestPath, h.list(testOf))
-	mux.HandleFunc("GET "+ServiceTestPath+"/{id}", h.get(testOf))
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+	h.route(mux, "GET "+MonitorPath, ScopeMonitorRead, h.list(monitorOf))
+	h.route(mux, "GET "+MonitorPath+"/{id}", ScopeMonitorRead, h.get(monitorOf))
+	h.route(mux, "GET "+ServiceTestPath, ScopeServiceTestRead, h.list(testOf))
+	h.route(mux, "GET "+ServiceTestPath+"/{id}", ScopeServiceTestRead, h.get(testOf))
+	mux.Handle("/", apiauth.Middleware(h.auth)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
-	})
+	})))
+}
+
+// route mounts fn on pattern behind the token check and the scope check, in that order.
+func (h *REST) route(mux *http.ServeMux, pattern, scope string, fn http.HandlerFunc) {
+	mux.Handle(pattern, apiauth.Middleware(h.auth)(requireScope(scope, fn)))
+}
+
+// requireScope answers 403 insufficient_scope unless the token holds scope.
+func requireScope(scope string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(scope) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+scope+`"`)
+			writeError(w, http.StatusForbidden, "forbidden", "the token does not allow this: it needs the "+scope+" scope")
+			return
+		}
+		next(w, r)
+	}
 }
 
 type serviceRef struct {
@@ -213,20 +245,17 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
-// Middleware carries the correlation id and the acting user of a request in its context (the audit
-// trigger and the outbox use them), echoes the correlation id and logs the request.
+// Middleware carries the correlation id of a request in its context (the outbox uses it), echoes it
+// and logs the request. The API only reads, so there is no acting user to record, and X-User-ID is
+// ignored.
 func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		correlationID := r.Header.Get(rabbitmq.HeaderCorrelationID)
 		if correlationID == "" {
 			correlationID = uuid.NewString()
 		}
-		user := r.Header.Get(rabbitmq.HeaderUserID)
 		w.Header().Set(rabbitmq.HeaderCorrelationID, correlationID)
 		ctx := context.WithValue(r.Context(), rabbitmq.ContextKeyCorrelationID, correlationID)
-		if user != "" {
-			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, user)
-		}
 
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
@@ -237,7 +266,7 @@ func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
 			return
 		}
 		logger.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
-			"duration_ms", time.Since(start).Milliseconds(), "correlation_id", correlationID, "user", user)
+			"duration_ms", time.Since(start).Milliseconds(), "correlation_id", correlationID)
 	})
 }
 
