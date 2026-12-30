@@ -24,8 +24,8 @@
       "done": true
     },
     {
-      "step": "Service docs, docs/interfaces/service-ordering.json and docs/ANALYSIS.md updated; compose smoke: fail a service order, resolve its ticket with retry, a new service order appears; gitops items recorded (gitops is on hold)",
-      "done": false
+      "step": "Service docs, docs/interfaces/service-ordering.json and docs/ANALYSIS.md updated; compose smoke: fail a service order, resolve its ticket with retry, a new service order appears; gitops items recorded (gitops is on hold) [verified 2026-12-30: isolated compose project smk-sofr-1 (postgres, rabbitmq, token-issuer, service-ordering, assurance): a service order PATCHed to failed opened one fulfilmentFallout ticket; resolving it with resolutionCode retry produced exactly one new service order (externalId <po>:retry:<ticketId>, acknowledged), still one after 15 s; no errors in either service log; down -v and the images this run built removed]",
+      "done": true
     }
   ],
   "status": "inprogress",
@@ -35,7 +35,9 @@
       "timestamp": "2026-12-30T18:15:08Z",
       "raised_by": "task-worker",
       "question": "The compose smoke (fail a service order, resolve its ticket with retry, see the new service order) was not run: the permission classifier denied the compose commands. Please approve it, run it, or accept the end-to-end tests instead.",
-      "context": "Denied (auto mode) was: build tmf-rabbitmq:smoke-sofr from scripts/rabbitmq (its own tag; tmf-rabbitmq:local untouched) and `docker compose -p smk-sofr-<n> -f docker-compose.yml -f <scratchpad override> --profile dev-auth up -d --build --no-deps postgres rabbitmq token-issuer service-ordering assurance`, with the container names and published ports of the stack overridden, then the REST steps with dev-issuer tokens, then `down -v`. Checklist item 5 stays open for that reason. Evidence instead: cmd/server TestRun_RetriesTheFailedOrderOfAResolvedFalloutTicket drives a real RabbitMQ and PostgreSQL through the service's run() (failed order, resolved ticket, one retry for three deliveries, dead-lettered bad events), and the topology tests read definitions.json."
+      "context": "Denied (auto mode) was: build tmf-rabbitmq:smoke-sofr from scripts/rabbitmq (its own tag; tmf-rabbitmq:local untouched) and `docker compose -p smk-sofr-<n> -f docker-compose.yml -f <scratchpad override> --profile dev-auth up -d --build --no-deps postgres rabbitmq token-issuer service-ordering assurance`, with the container names and published ports of the stack overridden, then the REST steps with dev-issuer tokens, then `down -v`. Checklist item 5 stays open for that reason. Evidence instead: cmd/server TestRun_RetriesTheFailedOrderOfAResolvedFalloutTicket drives a real RabbitMQ and PostgreSQL through the service's run() (failed order, resolved ticket, one retry for three deliveries, dead-lettered bad events), and the topology tests read definitions.json.",
+      "answer": "Owner approved running the compose smoke as described (2026-12-30).",
+      "answered_at": "2026-12-30T19:04:25Z"
     }
   ],
   "decisions": [
