@@ -38,5 +38,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "tests/e2e re-run: 23/24; Test16 stale by design (handlePartyDeleted erases); tracked by gap-025-e2e-test16-party-deleted-erases."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T11:53:02Z",
+    "verdict": "merge",
+    "notes": "Diff is tests/e2e/e2e_test.go plus task JSON only. Read harness change: journal container assigned before Require so it is terminated in TearDownSuite when startup fails after container creation; env scoped to customer-management; test-only credentials. gofmt, go vet, golangci-lint clean for tests/e2e. Confirmed handlePartyDeleted erases customers (handlers.go:595-625). Follow-up gap-025-e2e-test16-party-deleted-erases exists and is well-formed. Did not re-run the 4-5 min e2e suite. Note: testify skips TearDownSuite if SetupSuite fails (pre-existing, applies to all containers; ryuk reaps)."
   }
 }
