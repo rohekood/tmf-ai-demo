@@ -38,5 +38,11 @@
       "rationale": "Patch bumps: validation and a documented value only; default and dev renders differ from main only in version labels (verified by diff)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-bff-order-read-chart-wiring-followups",
+    "pr_number": 847,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/847",
+    "pushed_at": "2026-12-30T00:46:00Z"
+  }
 }
