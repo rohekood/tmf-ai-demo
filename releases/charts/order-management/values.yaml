@@ -65,7 +65,8 @@ readinessProbe:
 # DB_* pool variables (dbPool below). The service consumes q.order.management (cmd.order.management.
 # create, .cancel, .hold and .review and evt.order.saga.status.changed from ex.domain.order),
 # q.order.management.fulfilment (evt.service.order.state.changed from ex.domain.service),
-# q.workforce.completed (evt.workorder.completed from ex.domain.workforce) and
+# q.workforce.completed (evt.workorder.completed from ex.domain.workforce), q.order.management.assurance
+# (evt.troubleticket.resolved from ex.domain.assurance) and
 # q.order-management.customer.erasure (evt.customer.deleted from customer.events), each with a
 # dead-letter exchange and queue, and publishes evt.order.management.* through the transactional
 # outbox to ex.domain.order. The broker topology is provisioned externally (GitOps): set
@@ -215,6 +216,21 @@ networkPolicy:
       ports: [443]
     # Extra raw egress rules (list of NetworkPolicyEgressRule).
     extra: []
+
+# Alert on a message in q.order.management.assurance.dlq (an evt.troubleticket.resolved that could not be
+# applied: the order it names stays held with nobody told; runbook: services/order-management/docs/
+# ARCHITECTURE.md section 1.3.2, fallback tool scripts/review-held-order.sh). Needs the Prometheus
+# Operator CRDs and a scrape of the RabbitMQ Prometheus plugin's per-queue metrics (its /metrics/detailed
+# endpoint with queue_coarse_metrics, or per-object metrics for the metric you set), so it is off by
+# default. The rule is not limited to this namespace: the broker usually runs in another one.
+prometheusRule:
+  enabled: false
+  for: 5m
+  severity: page
+  labels: {}
+  dlq:
+    metric: rabbitmq_detailed_queue_messages_ready
+    assuranceQueue: q.order.management.assurance.dlq
 
 nodeSelector: {}
 tolerations: []

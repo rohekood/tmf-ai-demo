@@ -2,5 +2,5 @@ apiVersion: v2
 name: order-management
 description: Order Management (TMF622 Product Ordering), stores the product orders of the checkout saga, completes them and serves their read and cancel API
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "latest"

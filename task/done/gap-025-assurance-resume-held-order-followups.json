@@ -1,0 +1,63 @@
+{
+  "title": "Follow-ups from gap-025-assurance-resume-held-order review",
+  "description": "Non-blocking findings from the review of PR #880 (https://github.com/rohekood/tmf-ai-demo/pull/880), task gap-025-assurance-resume-held-order.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/order-management, services/assurance",
+  "depends_on": [
+    "gap-025-assurance-resume-held-order"
+  ],
+  "checklist": [
+    {
+      "step": "Nothing watches q.order.management.assurance.dlq: an unknown or malformed orderId on an orderHeld ticket is dead-lettered and the order (if any) stays held with nobody told. Add DLQ depth alerting for the new queue (or the dlq family) and mention the operator fallback scripts/review-held-order.sh in the order-management runbook section",
+      "done": true
+    },
+    {
+      "step": "An orderHeld ticket resolved with a resolutionCode that is not approved or rejected (typo, case) is only a warn log in Order Management; the operator gets no signal that the order stays held. Consider validating resolutionCode for orderHeld tickets in Assurance (reject at PATCH) or surfacing it on the ticket",
+      "done": true
+    },
+    {
+      "step": "Audit trail across systems: the order-side review is attributed to system.order-management and the human is only on the Assurance ticket (audit user = token subject). Verify and document that the ticket id in the review reason reaches the order's audit record / evt.order.management.reviewed, so an auditor can go from an approved credit review to the approving operator; if it does not, carry it",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T14:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "DLQ alert: a PrometheusRule OrderManagementAssuranceDlqNotEmpty in the order-management chart (prometheusRule.enabled, off by default, like customer-management's erasure rule), on rabbitmq_detailed_queue_messages_ready{queue=q.order.management.assurance.dlq} > 0 for 5m, with a runbook (order-management ARCHITECTURE s.1.3.2) that points at scripts/review-held-order.sh. Chart order-management 0.1.0 -> 0.2.0, umbrella 0.43.0 -> 0.44.0, Chart.lock regenerated on a temp copy.",
+      "rationale": "The repo's only alert pattern is a chart PrometheusRule. Alerting on the one queue rather than the whole dlq family keeps the rule precise and the runbook specific; the metric name and queue are values so a differently scraped broker can adapt. Rejected: a generic rule over every *.dlq (needs the metric's queue label convention and each queue's runbook, and gitops owns the broker topology); a namespace filter (the broker is usually in another namespace). The scrape of the RabbitMQ plugin's per-queue metrics is gitops, not done here (raise-gitops-* follow-up, tmf-gitops untouched)."
+    },
+    {
+      "timestamp": "2026-12-30T14:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "An orderHeld ticket resolved with a resolutionCode other than exactly approved or rejected is refused in Assurance: domain.Ticket.Transition returns ErrInvalidRequest (400 invalidBody naming both codes), the ticket stays unchanged and nothing is published. Order Management keeps its warn-and-ignore as the defence for tickets resolved earlier.",
+      "rationale": "The operator is at the PATCH and can fix it immediately; a warn log in Order Management reaches nobody. Case-sensitive on purpose: Order Management compares exactly, so accepting Approved would still leave the order held. Rejected: only surfacing it on the ticket after the fact (the event would already be published); normalising case in Assurance (silently changes what the operator wrote and the consumer contract is the exact token). The check sits after the idempotent and state-machine checks, so a repeated resolution is still a no-op and a closed ticket is still 409."
+    },
+    {
+      "timestamp": "2026-12-30T14:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The ticket id does reach the order side: it is the reason 'assurance ticket <id>' of evt.order.management.reviewed (outbox payload). Documented in order-management ARCHITECTURE s.1.3.1 and docs/interfaces/order-management.json; the integration test now asserts the exact reason per answer. The audit.logged_actions row of the order is NOT extended with the reason.",
+      "rationale": "That table is a row-change trigger on product_orders, which stores no review reason; carrying it needs a new column, a migration and erasure-redaction handling, to repeat what the outbox event and the Assurance ticket (searchable by orderId) already hold. Not simple, so not widened; revisit if an auditor must start from audit.logged_actions alone."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-assurance-resume-held-order-followups",
+    "pr_number": 884,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/884",
+    "pushed_at": "2026-12-30T14:20:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:38:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/884",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after catch-up rebase: merge-tree with origin/main clean; range-diff vs reviewed commit shows only the rebase, the new task raise-gitops-order-management-dlq-alert and the ARCHITECTURE 1.3.2 link; helm lint --strict (umbrella on dependency-built temp copy) OK; check-helm-charts OK; default render identical to origin/main; board validates; assurance and order-management tests pass (-race -p 1). Non-blocking findings are in gap-025-assurance-resume-held-order-followups-followups. PR #885 (0.43.2) will conflict on tmf-platform Chart.yaml version line; whichever merges second must rebase."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:46:51Z",
+    "verdict": "merge",
+    "notes": "Re-ran assurance and order-management tests (-race -p 1, 100% coverage all packages), golangci-lint both (0 issues), helm lint --strict umbrella on dependency-built temp copy, check-helm-charts.sh OK, rendered PrometheusRule with enabled=true. diff --stat shows no stray files, merge-tree clean. Mutation (drop rejected from allowed resolution codes) killed by TestTicket_Transition_CreditReviewNeedsAReviewDecision. Decisions and follow-up tasks present."
+  }
+}

@@ -38,7 +38,7 @@
       "POST /tmf-api/troubleTicket/v4/troubleTicket": "{name, description?, severity?, ticketType?, orderId?, serviceOrderId?, sagaId?, customerId?}",
       "GET /tmf-api/troubleTicket/v4/troubleTicket": "?status=&source=&orderId=&serviceOrderId=&customerId=&offset=&limit=, X-Total-Count",
       "GET /tmf-api/troubleTicket/v4/troubleTicket/{id}": "one ticket",
-      "PATCH /tmf-api/troubleTicket/v4/troubleTicket/{id}": "{status: inProgress | resolved | closed | cancelled, statusChangeReason?, resolution? (required for resolved), resolutionCode?}"
+      "PATCH /tmf-api/troubleTicket/v4/troubleTicket/{id}": "{status: inProgress | resolved | closed | cancelled, statusChangeReason?, resolution? (required for resolved), resolutionCode? (free token, at most 64 characters; for a ticket with source orderHeld, resolving requires exactly approved or rejected: any other code is a 400 invalidBody naming both and the ticket is unchanged)}"
     }
   }
 }
