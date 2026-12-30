@@ -68,9 +68,12 @@ type Repository interface {
 	AllocatedPayments(ctx context.Context, paymentIDs []string) ([]domain.Allocation, error)
 	// AllocateToBill stores a later payment's allocation (the allocation's Kind is AllocBill) and
 	// adds its amount to the bill's paid amount and moves the bill's state, in the transaction of
-	// the context. It is idempotent per payment: it returns false, changing nothing, when the payment
-	// is already allocated.
-	AllocateToBill(ctx context.Context, a domain.Allocation) (bool, error)
+	// the context. When the named bill's credit balance was already carried to a later bill, the
+	// payment goes to the bill that holds that credit now (the end of the carry chain), so the
+	// money is never stranded on a bill nothing reads any more; it returns the allocation as stored
+	// (its BillID is that bill). It is idempotent per payment: it returns false, changing nothing,
+	// when the payment is already allocated.
+	AllocateToBill(ctx context.Context, a domain.Allocation) (domain.Allocation, bool, error)
 	// ListBills returns the billing account's bills, newest first, and their total.
 	ListBills(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.Bill, int64, error)
 }

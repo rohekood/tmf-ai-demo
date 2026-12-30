@@ -137,7 +137,17 @@ type billRunDTO struct {
 	State          string    `json:"state"`
 	CustomerBill   []billDTO `json:"customerBill"`
 	HeldCharge     []heldDTO `json:"heldCharge"`
-	AtType         string    `json:"@type"`
+	// WrittenOff lists the cents the bills wrote off because a checkout payment was a few cents
+	// short of the lines it paid (rounding): the bill treats those lines as paid in full.
+	WrittenOff []writeOffDTO `json:"writtenOff"`
+	AtType     string        `json:"@type"`
+}
+
+type writeOffDTO struct {
+	Bill    ref    `json:"bill"`
+	Payment ref    `json:"payment"`
+	OrderID string `json:"orderId"`
+	Amount  money  `json:"amount"`
 }
 
 // decimal formats an amount in cents as a decimal with two fraction digits (negative for a credit).
@@ -216,9 +226,16 @@ func fromRun(accountID string, r domain.BillRunResult) billRunDTO {
 	for i, h := range r.Held {
 		held[i] = heldDTO{ID: h.ChargeID, Reason: h.Reason}
 	}
+	written := make([]writeOffDTO, len(r.WrittenOff))
+	for i, w := range r.WrittenOff {
+		written[i] = writeOffDTO{
+			Bill: ref{ID: w.BillID, ReferredType: "CustomerBill"}, Payment: ref{ID: w.PaymentID, ReferredType: "Payment"},
+			OrderID: w.OrderID, Amount: decimal(w.Amount, w.Currency),
+		}
+	}
 	return billRunDTO{
 		BillingAccount: ref{ID: accountID, ReferredType: "BillingAccount"}, Period: r.Period, State: r.State,
-		CustomerBill: bills, HeldCharge: held, AtType: "BillRun",
+		CustomerBill: bills, HeldCharge: held, WrittenOff: written, AtType: "BillRun",
 	}
 }
 

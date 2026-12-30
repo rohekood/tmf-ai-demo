@@ -264,25 +264,36 @@ func (r *Repo) AllocatedPayments(ctx context.Context, paymentIDs []string) ([]do
 }
 
 // AllocateToBill stores the allocation of a later payment and applies it to the bill under the
-// bill's row lock: its paid amount grows by the payment and its state follows from what is due. The
-// unique index on the payment makes it idempotent: an allocation that already exists changes
+// bill's row lock: its paid amount grows by the payment and its state follows from what is due. A
+// bill whose credit balance was carried on takes nothing: the payment goes to the bill holding the
+// credit (see ports.Repository). The unique index on the payment makes it idempotent: an allocation that already exists changes
 // nothing and answers false.
-func (r *Repo) AllocateToBill(ctx context.Context, a domain.Allocation) (bool, error) {
+func (r *Repo) AllocateToBill(ctx context.Context, a domain.Allocation) (domain.Allocation, bool, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
-		return false, err
+		return domain.Allocation{}, false, err
 	}
 	var b BillModel
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&b, "id = ?", a.BillID).Error; err != nil {
-		return false, err
+		return domain.Allocation{}, false, err
 	}
+	// A bill whose credit balance a later bill took over no longer holds that money: the payment
+	// follows the credit to the bill that has it now (the carries are one line, never a cycle).
+	for b.CarriedToBillID != nil {
+		next := *b.CarriedToBillID
+		b = BillModel{}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&b, "id = ?", next).Error; err != nil {
+			return domain.Allocation{}, false, err
+		}
+	}
+	a.BillID = b.ID
 	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(ptr(allocationModel(a, b.BillingAccountID)))
 	if res.Error != nil || res.RowsAffected == 0 {
-		return false, res.Error
+		return domain.Allocation{}, false, res.Error
 	}
 	b.PaidMinor += a.Amount
 	state := domain.BillState(b.toDomain(nil))
-	return true, tx.Model(&BillModel{}).Where("id = ?", b.ID).Updates(map[string]any{"paid_minor": b.PaidMinor, "state": state}).Error
+	return a, true, tx.Model(&BillModel{}).Where("id = ?", b.ID).Updates(map[string]any{"paid_minor": b.PaidMinor, "state": state}).Error
 }
 
 // GetBill returns one bill with its lines or domain.ErrNotFound.

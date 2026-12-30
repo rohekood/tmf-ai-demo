@@ -173,7 +173,8 @@ func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 
 func TestRunBill_CreatedAnswers201WithTheBillAndItsVATLines(t *testing.T) {
 	svc := &fakeSvc{run: domain.BillRunResult{Period: "2026-12", State: domain.RunCreated, Bills: []domain.Bill{bill()},
-		Held: []domain.HeldCharge{{ChargeID: "ch9", Reason: domain.HeldTaxRateUnknown}}}}
+		Held:       []domain.HeldCharge{{ChargeID: "ch9", Reason: domain.HeldTaxRateUnknown}},
+		WrittenOff: []domain.WriteOff{{BillID: "b1", PaymentID: "pay-1", OrderID: "o1", Currency: "EUR", Amount: 2}}}}
 
 	rec := do(serve(svc), http.MethodPost, handler.BillRunPath, `{"billingAccount":{"id":"c1"},"period":"2026-12"}`)
 
@@ -185,6 +186,10 @@ func TestRunBill_CreatedAnswers201WithTheBillAndItsVATLines(t *testing.T) {
 	assert.Equal(t, "2026-12", run["period"])
 	assert.Equal(t, "BillRun", run["@type"])
 	assert.Equal(t, []any{map[string]any{"id": "ch9", "reason": "taxRateUnknown"}}, run["heldCharge"])
+	assert.Equal(t, []any{map[string]any{
+		"bill": map[string]any{"id": "b1", "@referredType": "CustomerBill"}, "payment": map[string]any{"id": "pay-1", "@referredType": "Payment"},
+		"orderId": "o1", "amount": map[string]any{"unit": "EUR", "value": 0.02},
+	}}, run["writtenOff"], "the cents a bill wrote off as checkout rounding are reported")
 
 	b := run["customerBill"].([]any)[0].(map[string]any)
 	assert.Equal(t, "CustomerBill", b["@type"])
@@ -228,6 +233,7 @@ func TestRunBill_OtherOutcomesAnswer200(t *testing.T) {
 		assert.Equal(t, state, run["state"])
 		assert.Equal(t, []any{}, run["customerBill"], "an empty list, not null")
 		assert.Equal(t, []any{}, run["heldCharge"])
+		assert.Equal(t, []any{}, run["writtenOff"])
 	}
 }
 

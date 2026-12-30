@@ -22,6 +22,8 @@ const (
 	accountPath = "/tmf-api/accountManagement/v4/billingAccount"
 	paymentPath = "/tmf-api/paymentManagement/v4/payment"
 	pageSize    = 500
+	// maxAccounts is the page of accounts read for a customer (Account Payment's maximum page).
+	maxAccounts = 500
 	// maxPayments bounds how many payments of one account a run reads: a run holds them in memory,
 	// and a bound turns a runaway pagination into an error.
 	maxPayments = 100_000
@@ -77,9 +79,12 @@ func (p paymentJSON) toDomain() (domain.Payment, error) {
 	return out, nil
 }
 
-// Payments finds the billing account of the customer (Account Payment's TMF666 account, which has
-// its own uuid and names the customer as its related party), then reads every payment of that
-// account. A customer without an account has no payments.
+// Payments finds the billing accounts of the customer (Account Payment's TMF666 accounts, which
+// have their own uuid and name the customer as their related party), then reads every payment of
+// each of them. Account Payment keeps one account per customer today (customer_id is unique), but
+// the lookup is by related party and answers a list: every account it lists is read, so a second
+// account would never have its payments ignored (charges held, later payments never allocated). A
+// customer without an account has no payments.
 func (c *Client) Payments(ctx context.Context, customerID string) ([]domain.Payment, error) {
 	out, err := c.payments(ctx, customerID)
 	if err != nil {
@@ -92,33 +97,34 @@ func (c *Client) payments(ctx context.Context, customerID string) ([]domain.Paym
 	var accounts []struct {
 		ID string `json:"id"`
 	}
-	if err := c.get(ctx, accountPath, url.Values{"relatedParty.id": {customerID}, "limit": {"1"}}, &accounts); err != nil {
+	if err := c.get(ctx, accountPath, url.Values{"relatedParty.id": {customerID}, "limit": {strconv.Itoa(maxAccounts)}}, &accounts); err != nil {
 		return nil, err
 	}
-	if len(accounts) == 0 {
-		return nil, nil
-	}
 	var out []domain.Payment
-	for {
-		var page []paymentJSON
-		q := url.Values{"account.id": {accounts[0].ID}, "offset": {strconv.Itoa(len(out))}, "limit": {strconv.Itoa(pageSize)}}
-		if err := c.get(ctx, paymentPath, q, &page); err != nil {
-			return nil, err
-		}
-		for _, p := range page {
-			d, err := p.toDomain()
-			if err != nil {
+	for _, a := range accounts {
+		for read := 0; ; {
+			var page []paymentJSON
+			q := url.Values{"account.id": {a.ID}, "offset": {strconv.Itoa(read)}, "limit": {strconv.Itoa(pageSize)}}
+			if err := c.get(ctx, paymentPath, q, &page); err != nil {
 				return nil, err
 			}
-			out = append(out, d)
-		}
-		if len(page) < pageSize {
-			return out, nil
-		}
-		if len(out) >= maxPayments {
-			return nil, fmt.Errorf("more than %d payments", maxPayments)
+			for _, p := range page {
+				d, err := p.toDomain()
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, d)
+			}
+			read += len(page)
+			if len(page) < pageSize {
+				break
+			}
+			if len(out) >= maxPayments {
+				return nil, fmt.Errorf("more than %d payments", maxPayments)
+			}
 		}
 	}
+	return out, nil
 }
 
 // get reads a JSON list from path into v.

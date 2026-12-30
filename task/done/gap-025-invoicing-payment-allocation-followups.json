@@ -1,0 +1,78 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-payment-allocation review",
+  "description": "Non-blocking findings from the review of PR #869 (https://github.com/rohekood/tmf-ai-demo/pull/869) of gap-025-invoicing-payment-allocation.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/account-payment",
+  "depends_on": [
+    "gap-025-invoicing-payment-allocation"
+  ],
+  "checklist": [
+    {
+      "step": "A later payment naming a bill whose negative balance was already carried to a later bill (bills.carried_to_bill_id set) grows paid_minor but the extra credit is never carried or offered for refund (OpenCreditBalances and the carry both skip carried bills). Decide and handle it (e.g. allocate the excess to the bill that took over the credit, or record it as a new credit balance), with a test",
+      "done": true
+    },
+    {
+      "step": "Within the rounding tolerance a checkout allocation stores amount_minor = the payment's remaining amount while the lines' prepaid total is the lines' gross, so the sum of allocation amounts can differ from bills.prepaid_minor by the rounding cents (negative rounding case). Make amount_minor = what was taken off the bill and keep the cents in rounding_minor only, or document the invariant, with a test",
+      "done": true
+    },
+    {
+      "step": "paymentclient reads only the first billing account of relatedParty.id=<customer> (limit=1); a customer with more than one account has the payments of the others ignored (charges held, later payments never allocated). Decide whether a customer can have several accounts; if so read them all",
+      "done": true
+    },
+    {
+      "step": "The cent tolerance is one cent per recurring line of the order in the bill, so an order with many lines can be written off by many cents; consider capping it (e.g. at the cart's rounding bound) and report the write-off in the bill-run result",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T13:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "A payment naming a bill whose credit was carried on is allocated to the bill at the end of the carry chain (AllocateToBill follows carried_to_bill_id under row locks); the allocation records that bill.",
+      "rationale": "That bill holds the credit now, so the extra money joins its credit balance and is carried or refunded with it. Rejected: raising the carried bill's own paid_minor (OpenCreditBalances and the carry skip it, so still stranded) and a separate credit-balance record (a second mechanism)."
+    },
+    {
+      "timestamp": "2026-12-30T13:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Checkout allocation amount_minor is what the bill took (lines' gross); rounding_minor holds the cents; a payment is used up by amount - rounding (Allocation.Consumed). Migration 000009 rewrites earlier rows (amount += rounding).",
+      "rationale": "Makes sum(amount_minor) equal bills.prepaid_minor. Rejected: just documenting the gap (the books would not reconcile) and consuming only amount (the cent of a negative rounding would prepay the order's next bill)."
+    },
+    {
+      "timestamp": "2026-12-30T13:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Tolerance is RoundingBound: (k+1)/2 cents per VAT rate of k recurring lines of the order in the bill, summed over rates; the write-off is reported as writtenOff[] in the bill run answer (also on a re-run, derived from the stored allocations) and logged at warn when the run makes the bill.",
+      "rationale": "Each line is off by at most half a cent and the cart by half a cent, so this is the provable bound; the old one cent per line let many-line orders be written off by many cents. Rejected: a flat constant (arbitrary) and a stored write-off table (derivable from allocations)."
+    },
+    {
+      "timestamp": "2026-12-30T13:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "paymentclient reads every billing account the related-party lookup lists (one page of 500) and all their payments, not limit=1. Account Payment has a unique customer_id today (one account per customer), documented in ARCHITECTURE.md s.2.",
+      "rationale": "The question has a database answer, so no owner question is needed. Reading all is cheap and loses nothing if the constraint is ever relaxed. Rejected: keeping limit=1 (silent loss) and erroring on two accounts (a billing outage for readable money)."
+    },
+    {
+      "timestamp": "2026-12-30T13:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed services/billing-invoicing/go.sum ordering (gopkg.in/check.v1 line) so scripts/check-modules-standalone.sh passes (go mod tidy -diff); go mod tidy itself rewrites nothing because only the order differed, so the line was moved by hand. go.work.sum untouched.",
+      "rationale": "Coordinator-requested extra item; the check failed on main for this module."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-allocation-followups",
+    "pr_number": 872,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/872",
+    "pushed_at": "2026-12-30T13:08:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T13:12:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/872",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review. Tests (-race -p 1, all billing-invoicing packages) pass, 100.0 percent coverage in every package; golangci-lint 0 issues, gofmt/vet clean; scripts/check-modules-standalone.sh passes (go.sum reorder only; go.work.sum not in the PR and the tree is clean). Money: tolerance case stores Amount=gross, Rounding=gross-remaining, Consumed=Amount-Rounding=remaining (correct for negative rounding too); migration 000009 (amount+=rounding on kind='checkout' rows with rounding<>0) is exact because the old code stored remaining and rounding=gross-remaining, so the result is the gross (>0, satisfies the CHECK); only checkout rows carry rounding; versioned migration runs once, down reverses exactly, test covers it. RoundingBound (k+1)/2 per rate matches Pricing (tax = round2(net of a rate x rate) once per rate over the cart) vs Rating per-line rounding. Carry chain: carries only go from an older bill to a bill created in the same transaction, so no cycles; lock order is always old to new, the bill run updates the old row after inserting the new one, so no deadlock; under READ COMMITTED a waiting AllocateToBill re-reads the updated row and follows the chain. One account per customer verified: account-payment 000001 has UNIQUE (customer_id). writtenOff on re-run derives from stored allocations (tested). Mutation spot-checks: 6 of 7 killed (RoundingBound, Consumed, Amount=gross, chain loop, BillID rewrite, paging offset); survivor is the warn-log condition (follow-up). No smoke run: no new UI; API change covered by cmd/server integration test (writtenOff). Non-blocking findings tracked in gap-025-invoicing-payment-allocation-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T13:15:58Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing tests (-race -p 1, all packages) 100.0% coverage everywhere; golangci-lint 0 issues; check-modules-standalone passes. Read migration 000009 against 000008 schema and #869 code: only the tolerance checkout case sets rounding (old Amount=remaining, Rounding=gross-remaining), so amount+=rounding gives gross (>0, CHECK holds), down exact inverse, non-checkout rows untouched. Carry chain lock order old->new, new row inserted before old updated, no cycle. Own mutations (tolerance bound <, (k+1)/2 -> k/2, WriteOffs Rounding!=0) all killed. Follow-ups (billRun doc, untested warn log) are non-blocking and tracked in the -followups task."
+  }
+}
