@@ -351,6 +351,48 @@ func (s *Service) GetMessage(ctx context.Context, id string) (domain.Message, er
 	return s.repo.GetMessage(ctx, id)
 }
 
+// Resend sends a failed or initial message once more, as the operator's action. The message row is
+// locked for the whole step (lock, send, settle in one transaction), so a second resend either
+// finds the row held (domain.ErrResendInProgress) or, once the first committed, finds the message
+// completed and changes nothing. Its failed-send count is reset: a success leaves 0, a refusal
+// leaves the message failed with the one refusal counted. A message completed already is returned
+// as it is, sent by no one.
+func (s *Service) Resend(ctx context.Context, id string) (domain.Message, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return domain.Message{}, domain.ErrNotFound
+	}
+	var out domain.Message
+	var refused bool
+	if err := s.tm.Run(ctx, func(ctx context.Context) error {
+		m, err := s.repo.LockMessageForResend(ctx, id)
+		if err != nil {
+			return err
+		}
+		out = m
+		if m.State == domain.StateCompleted {
+			return nil
+		}
+		if s.channel.Send(ctx, m) != nil {
+			// The cause is not logged: a real channel's error may carry the contact it resolved.
+			refused = true
+			out.State, out.Attempts = domain.StateFailed, 1
+			return s.repo.FailResend(ctx, id)
+		}
+		at := s.now().UTC()
+		out.State, out.Attempts, out.SendTime = domain.StateCompleted, 0, &at
+		return s.repo.CompleteResend(ctx, id, at)
+	}); err != nil {
+		return domain.Message{}, err
+	}
+	if refused {
+		refKey, refID := out.Ref()
+		slog.ErrorContext(ctx, "resend refused by the channel, the message stays failed",
+			"messageId", id, "type", out.Type, refKey, refID)
+		return out, domain.ErrSendFailed
+	}
+	return out, nil
+}
+
 func (s *Service) ListMessages(ctx context.Context, customerID string, offset, limit int) ([]domain.Message, int64, error) {
 	if !domain.ValidCustomerID(customerID) {
 		return nil, 0, domain.ErrInvalidRequest

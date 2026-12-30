@@ -88,6 +88,54 @@ func (r *Repo) RecordSendFailure(ctx context.Context, id string, ceiling int) (s
 	return m.State, nil
 }
 
+// LockMessageForResend takes the message's row lock until the transaction ends. A row another
+// transaction holds is skipped, not waited for, and then told apart from an unknown id by a plain
+// read (which a lock does not block): the first is domain.ErrResendInProgress, the second
+// domain.ErrNotFound.
+func (r *Repo) LockMessageForResend(ctx context.Context, id string) (domain.Message, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return domain.Message{}, err
+	}
+	var m MessageModel
+	err = tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate, Options: clause.LockingOptionsSkipLocked}).
+		First(&m, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		var held int64
+		if err := tx.Model(&MessageModel{}).Where("id = ?", id).Count(&held).Error; err != nil {
+			return domain.Message{}, err
+		}
+		if held == 0 {
+			return domain.Message{}, domain.ErrNotFound
+		}
+		return domain.Message{}, domain.ErrResendInProgress
+	}
+	if err != nil {
+		return domain.Message{}, err
+	}
+	return m.toDomain(), nil
+}
+
+// CompleteResend moves the message to completed at sentAt and resets its failed-send count.
+func (r *Repo) CompleteResend(ctx context.Context, id string, sentAt time.Time) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.Model(&MessageModel{}).Where("id = ?", id).
+		Updates(map[string]any{"state": domain.StateCompleted, "send_time": sentAt, "attempts": 0}).Error
+}
+
+// FailResend leaves the message failed, its count reset to the one refusal of the resend.
+func (r *Repo) FailResend(ctx context.Context, id string) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.Model(&MessageModel{}).Where("id = ?", id).
+		Updates(map[string]any{"state": domain.StateFailed, "attempts": 1}).Error
+}
+
 // OrderCustomer returns the customer of any message stored for the order, "" when there is none.
 func (r *Repo) OrderCustomer(ctx context.Context, orderID string) (string, error) {
 	var ids []string

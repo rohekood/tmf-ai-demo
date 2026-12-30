@@ -1,5 +1,5 @@
 // Package handler is the northbound adapters: the REST API (TMF681 communicationMessage and TMF658
-// loyaltyAccount, read-only) and the handlers of the order events the service consumes.
+// loyaltyAccount, read-only but for the operator's message resend) and the handlers of the order events the service consumes.
 package handler
 
 import (
@@ -43,9 +43,12 @@ const (
 	// ScopeLoyaltyRead and ScopeLoyaltyReadAny read the loyalty accounts and the points ledger (TMF658).
 	ScopeLoyaltyRead    = "loyalty:read"
 	ScopeLoyaltyReadAny = "loyalty:read:any"
+	// ScopeMessageResendAny re-sends a failed or initial message of any customer through the
+	// channel: operators only, there is no customer variant. It is the one write on this API.
+	ScopeMessageResendAny = "communication:resend:any"
 )
 
-// REST serves the read APIs. Every request needs a valid bearer token (a 401 otherwise, also for an
+// REST serves the read APIs and the operator's resend. Every request needs a valid bearer token (a 401 otherwise, also for an
 // unknown path) and the scope of its operation (a 403 otherwise); a customer token reaches its own
 // records only, and another customer's record answers the same 404 as an unknown id, so the API
 // does not reveal which ids exist. The scope is checked before the query string or the id is read.
@@ -64,6 +67,7 @@ func NewREST(svc ports.Engagement, auth apiauth.Authenticator) *REST {
 func (h *REST) Register(mux *http.ServeMux) {
 	h.route(mux, "GET "+MessagePath, h.listMessages)
 	h.route(mux, "GET "+MessagePath+"/{id}", h.getMessage)
+	h.route(mux, "POST "+MessagePath+"/{id}/resend", h.resendMessage)
 	h.route(mux, "GET "+AccountPath, h.listAccounts)
 	h.route(mux, "GET "+AccountPath+"/{id}", h.getAccount)
 	h.route(mux, "GET "+TransactionPath, h.listTransactions)
@@ -166,6 +170,29 @@ func (h *REST) getMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fromMessage(m))
 }
 
+// resendMessage is the operator's re-send of a failed or initial message (POST .../{id}/resend, no
+// body). Only ScopeMessageResendAny allows it (403 otherwise, checked before the id is read). It answers 200 with the
+// message as it is afterwards: completed once sent, and also when it already was completed (the
+// repeat sends nothing); 404 for an unknown id, 409 while another resend holds the message, 502
+// when the channel refuses it (the message stays failed). The operator's token subject is the
+// audit user of the change and is logged with the message id.
+func (h *REST) resendMessage(w http.ResponseWriter, r *http.Request) {
+	p, _ := apiauth.PrincipalFrom(r.Context())
+	if !p.HasScope(ScopeMessageResendAny) {
+		forbidden(w, ScopeMessageResendAny, "the token does not allow this: it needs the "+ScopeMessageResendAny+" scope")
+		return
+	}
+	ctx := context.WithValue(r.Context(), rabbitmq.ContextKeyUserID, p.Subject)
+	id := r.PathValue("id")
+	m, err := h.svc.Resend(ctx, id)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	slog.WarnContext(ctx, "message resend requested by an operator", "messageId", id, "actor", p.Subject, "state", m.State)
+	writeJSON(w, http.StatusOK, fromMessage(m))
+}
+
 func (h *REST) listAccounts(w http.ResponseWriter, r *http.Request) {
 	rc, ok := access(w, r, ScopeLoyaltyReadAny, ScopeLoyaltyRead)
 	if !ok {
@@ -263,6 +290,10 @@ func writeFailure(w http.ResponseWriter, err error) {
 			"a customer id (receiver.id for messages, relatedParty.id for accounts) of 1-128 characters is required")
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+	case errors.Is(err, domain.ErrResendInProgress):
+		writeError(w, http.StatusConflict, "conflict", "another resend of the message is in progress")
+	case errors.Is(err, domain.ErrSendFailed):
+		writeError(w, http.StatusBadGateway, "sendFailed", "the channel refused the message; it stays failed")
 	default:
 		slog.Error("customer engagement request failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internalError", "internal error")
