@@ -48,5 +48,11 @@
       "rationale": "docs/interfaces holds RabbitMQ message contracts (*.json) and external provider notes; no service has a REST contract file there (checked), so adding one would break the pattern and duplicate the endpoint table. The ARCHITECTURE.md section 1c now states this."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-partial-validation-followups",
+    "pr_number": 917,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/917",
+    "pushed_at": "2026-12-30T17:43:42Z"
+  }
 }
