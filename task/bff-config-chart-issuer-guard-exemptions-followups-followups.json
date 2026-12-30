@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T13:43:46Z",
@@ -25,5 +25,11 @@
       "decision": "Used host-only fixture https://t.auth0.com} as the passing flow-separator case, scan only .yaml/.yml (case-insensitive) outside templates",
       "rationale": "A path-ful https URL with a trailing brace still parses, so the [^,}#\\s]* -> [^#\\s]* mutation survived; a host-only URL makes the brace an invalid host char and kills it. Rejected an allowlist-free skip of *.md/*.txt only: an extension allowlist is stricter against README/NOTES/other prose."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-config-chart-issuer-guard-exemptions-followups-followups",
+    "pr_number": 879,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/879",
+    "pushed_at": "2026-12-30T13:44:05Z"
+  }
 }
