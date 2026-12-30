@@ -84,16 +84,17 @@ ticket with order context, resolution, the notification (`evt.troubleticket.reso
 the doc's severity "High" is the TMF621 value `major` here (`critical` above it); the process
 resumption and the TMF681 customer notice are consumers of the event (section 3 and
 `gap-025-assurance-resume-failed-service-order`; the customer notice has no task yet and is a
-natural consumer in customer-engagement, to be added with the resume consumers). Only the held order's
-credit review consumer exists (Order Management); the retry and the customer notice do not.
+natural consumer in customer-engagement, to be added with the resume consumers). The held order's
+credit review consumer (Order Management) and the failed service order's retry (Service Ordering) exist; the customer notice does not.
 
 ## 3. "Resolution resumes the process" (decision: the designed target)
 **Current behaviour: resolving a ticket publishes `evt.troubleticket.resolved`. Order Management
 consumes it for a held order's ticket (`gap-025-assurance-resume-held-order`): `resolutionCode` `approved` or
 `rejected` applies the credit review, any other code leaves the order held (the operator can still decide it
-with `scripts/review-held-order.sh` / `cmd.order.management.review`). Nothing consumes it for a failed service
-order, which is not retried.** The rest of this section is the design; the failed service order retry is
-still a follow-up consumer.
+with `scripts/review-held-order.sh` / `cmd.order.management.review`). Service Ordering consumes it for a failed
+service order's ticket (`gap-025-assurance-resume-failed-service-order`, from `q.service.ordering.assurance`):
+`resolutionCode` exactly `retry` places a new service order with the failed one's items, once per ticket; any
+other code retries nothing.** The rest of this section is the design.
 
 **This service publishes the signal; the services that own each process consume it.** Resolving a
 ticket (PATCH `status: resolved` with `resolution` and optional `resolutionCode`) writes
@@ -104,7 +105,7 @@ on the lock in `pg_stat_activity`). What "resume" means depends on the source:
 
 | Source | Resuming means | Owner | Delivered here |
 | --- | --- | --- | --- |
-| `serviceOrderFailed` | a **retry**: a new service order for the same product order (Service Ordering is idempotent per `externalId`, and a failed order is final, so the retry needs a new `externalId` and the items of the failed one) | Service Ordering | event only, nothing consumes it yet: no retry happens today; planned consumer `gap-025-assurance-resume-failed-service-order` |
+| `serviceOrderFailed` | a **retry**: a new service order for the same product order (Service Ordering is idempotent per `externalId`, and a failed order is final, so the retry needs a new `externalId` and the items of the failed one) | Service Ordering | consumed by Service Ordering from `q.service.ordering.assurance` (`gap-025-assurance-resume-failed-service-order`): `resolutionCode` `retry` places a new service order under `externalId` `<orderId>:retry:<ticketId>` (idempotent per ticket, `orderId` carries the product order for Order Management); any other code resumes nothing (the code is free text here, so `retry` must be written exactly) |
 | `orderHeld` | the **credit review decision**: `cmd.order.management.review` `approved` or `rejected`, taken from `resolutionCode` | Order Management (the review path stays there) | consumed by Order Management from `q.order.management.assurance` (`gap-025-assurance-resume-held-order`): `resolutionCode` `approved` or `rejected` applies the review once (idempotent per order; an order already reviewed or cancelled is a no-op). Any other code is refused here (see below), so it cannot leave the order held |
 | `manual` | nothing | none | none |
 

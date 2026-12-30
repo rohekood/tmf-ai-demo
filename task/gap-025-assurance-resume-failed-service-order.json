@@ -9,27 +9,78 @@
   "checklist": [
     {
       "step": "Decide and record the retry externalId scheme and how Order Management follows the retry",
-      "done": false
+      "done": true
     },
     {
       "step": "Queue q.service.ordering.assurance with dead-letter exchange and queue bound to ex.domain.assurance evt.troubleticket.resolved; topology test reads definitions.json; services/assurance topology test (nothing bound to the ticket events yet) updated",
-      "done": false
+      "done": true
     },
     {
       "step": "Consumer: a resolved serviceOrderFailed ticket with resolutionCode retry places one new service order with the failed order's items, idempotent per ticket; other tickets and codes change nothing; invalid events are dead-lettered",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first, 100% coverage of touched files, mutation-proven guards",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs, docs/interfaces/service-ordering.json and docs/ANALYSIS.md updated; compose smoke: fail a service order, resolve its ticket with retry, a new service order appears; gitops items recorded (gitops is on hold)",
       "done": false
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
-  "questions": [],
-  "decisions": []
+  "questions": [
+    {
+      "timestamp": "2026-12-30T18:15:08Z",
+      "raised_by": "task-worker",
+      "question": "The compose smoke (fail a service order, resolve its ticket with retry, see the new service order) was not run: the permission classifier denied the compose commands. Please approve it, run it, or accept the end-to-end tests instead.",
+      "context": "Denied (auto mode) was: build tmf-rabbitmq:smoke-sofr from scripts/rabbitmq (its own tag; tmf-rabbitmq:local untouched) and `docker compose -p smk-sofr-<n> -f docker-compose.yml -f <scratchpad override> --profile dev-auth up -d --build --no-deps postgres rabbitmq token-issuer service-ordering assurance`, with the container names and published ports of the stack overridden, then the REST steps with dev-issuer tokens, then `down -v`. Checklist item 5 stays open for that reason. Evidence instead: cmd/server TestRun_RetriesTheFailedOrderOfAResolvedFalloutTicket drives a real RabbitMQ and PostgreSQL through the service's run() (failed order, resolved ticket, one retry for three deliveries, dead-lettered bad events), and the topology tests read definitions.json."
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T18:15:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry externalId = <productOrderId>:retry:<ticketId>, orderId = the product order id; productOrderId is the failed order's orderId, else its externalId.",
+      "rationale": "A failed order is final and externalId is unique, so the retry needs its own; deriving it from the ticket makes a redelivery or concurrent delivery find the order the first one stored (unique key plus the existing advisory lock of CreateOrder; proven against PostgreSQL with six concurrent deliveries held at a gate). Rejected: a counter suffix (two replicas race, a redelivery advances it), a random id (not idempotent), a suffix on the failed order's externalId (a retry of a retry would grow a chain). The id may reach 128 characters only for a product order id of 79 or fewer; longer is dead-lettered as an invalid request."
+    },
+    {
+      "timestamp": "2026-12-30T18:15:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Order Management follows the retry by reading serviceOrder.orderId (else externalId) as the product order, and its ordering rule accepts a newer service order's events when the recorded fulfilment failed.",
+      "rationale": "order-management consumed evt.service.order.state.changed with externalId = product order id (UUID-validated, unknown product order dead-lettered) and ignored every other service order id as stale, so a retry would have been dead-lettered or invisible and the fallout never cleared. Decomposition already sets orderId = externalId, Service Inventory and Assurance already read orderId, so the change is two small edits (handler, ApplyFulfilment) with tests. The supersede rule needs the date (c.At after the recorded At): without it the failed order's own events delivered again after a second failure would regress the fulfilment (mutation-checked). Rejected: a new event or field only for retries (larger contract), ranking by creation time (not in the payload), keeping the first service order (retry invisible)."
+    },
+    {
+      "timestamp": "2026-12-30T18:15:08Z",
+      "recorded_by": "task-worker",
+      "decision": "The retry is automatic once the ticket is resolved with resolutionCode exactly retry; no confirmation step and no limit beyond one operator resolution per attempt.",
+      "rationale": "The task text defines resolutionCode retry as the operator's decision, and each failed retry opens a new ticket (source key serviceOrder:<id>) the operator must resolve again, so retries are operator-paced. Codes are free text in Assurance, so Retry or retry  with a space is not a retry (like the review codes). No product question remained that the docs leave open."
+    },
+    {
+      "timestamp": "2026-12-30T18:15:08Z",
+      "recorded_by": "task-worker",
+      "decision": "The cancel of a product order now also cancels the retries of a failed order and is recorded even when the order is final; a retry is not placed for a cancelled product order.",
+      "rationale": "CancelForProductOrder looked up only the service order whose externalId is the product order id, found it failed (final) and stopped, so a retry (another externalId) would have kept running for a cancelled product, and a ticket resolved after the cancel would have started one. RetryFailedOrder takes the same product order advisory lock as the cancel, so they take turns (deterministic gate test and a 5-iteration race test; mutation-checked). The record is cancelled_product_orders, which CreateOrder consults only for the exact externalId, so it changes nothing for an existing order. Rejected: ignoring it (a live fulfilment for a cancelled order)."
+    },
+    {
+      "timestamp": "2026-12-30T18:15:08Z",
+      "recorded_by": "task-worker",
+      "decision": "The failed order's items, saga and customer ids are copied as is; no personal data is added, and the write is audited as the system.",
+      "rationale": "services/service-ordering has no erasure consumer or rules today (grep: no erasure/tombstone code); customerId is the same opaque id the failed order holds and characteristics are service parameters, so the retry creates no new category of personal data. The event's X-User-ID (the operator) is replaced by the system user as Order Management does for the credit review, so the audit trail carries no staff name. If Service Ordering later gets an erasure consumer, a retry order is found by the same customer_id column."
+    },
+    {
+      "timestamp": "2026-12-30T18:15:08Z",
+      "recorded_by": "task-worker",
+      "decision": "No HTTP caller: the retry arrives as an event and uses the use case directly, so no client-credentials token or scope is needed.",
+      "rationale": "gap-025-service-ordering-api-auth-followups asks the retry task to decide whether the first HTTP caller gets serviceorder:read:any; none exists, because the consumer is in-process. Rejected: Assurance calling POST serviceOrder (a synchronous dependency and a new token identity). That follow-up item stays open for a future caller; this task does not edit it."
+    },
+    {
+      "timestamp": "2026-12-30T18:15:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Termination of a product whose failed order was retried is left as a known limitation, filed as gap-025-service-ordering-termination-after-retry; gitops items recorded as raise-gitops-service-ordering-assurance-queue.",
+      "rationale": "Termination resolves targets by externalId in a separate use case; widening it would put two flows in one PR. tmf-gitops is on hold, so the queue topology is only recorded. No chart change: the queue names are constants in cmd/server/main.go and the chart has no queue configuration, so no chart or umbrella version bump (origin/main umbrella stays 0.50.0)."
+    }
+  ],
+  "stage": "implementing"
 }

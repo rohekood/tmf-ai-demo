@@ -133,8 +133,10 @@ func TestDefinitionsBindTheAssuranceFlow(t *testing.T) {
 // The relay publishes the ticket events to ex.domain.assurance without a mandatory flag, so an event
 // nobody consumes is dropped by the broker: a consumer binds its own queue there together with its
 // queue definition. Today that is Order Management's q.order.management.assurance (the resolved
-// credit review ticket of a held order decides the review), bound to evt.troubleticket.resolved
-// only; the created and sla.breached events have no consumer, and a new consumer is added here.
+// credit review ticket of a held order decides the review) and Service Ordering's
+// q.service.ordering.assurance (the resolved fallout ticket of a failed service order retries it),
+// each bound to evt.troubleticket.resolved only; the created and sla.breached events have no
+// consumer, and a new consumer is added here.
 func TestDefinitionsBindTheTicketEventsToTheirConsumersOnly(t *testing.T) {
 	fed := map[string]bool{}
 	for _, b := range loadDefinitions(t).Bindings {
@@ -142,6 +144,9 @@ func TestDefinitionsBindTheTicketEventsToTheirConsumersOnly(t *testing.T) {
 			fed[b.Destination+" : "+b.Key] = true
 		}
 	}
-	assert.Equal(t, map[string]bool{"q.order.management.assurance : evt.troubleticket.resolved": true}, fed,
+	assert.Equal(t, map[string]bool{
+		"q.order.management.assurance : evt.troubleticket.resolved": true,
+		"q.service.ordering.assurance : evt.troubleticket.resolved": true,
+	}, fed,
 		"a consumer of the ticket events is bound to %s: add it to this test", assuranceExchange)
 }

@@ -208,3 +208,50 @@ func TestCancelAndCreate_FailuresAreReturnedAndTheEventIsRetried(t *testing.T) {
 		})
 	}
 }
+
+func TestCancelForProductOrder_CancelsTheRetryOfAFailedOrderToo(t *testing.T) {
+	s, failed := failedOrder(t)
+	require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID}))
+	retry, _ := retryOf(s.repo, retryTicket)
+	require.Equal(t, domain.StateInProgress, retry.State)
+	s.pub.events, s.pub.commands = nil, nil
+
+	require.NoError(t, s.svc.CancelForProductOrder(context.Background(), "ord-1"))
+
+	assert.Equal(t, domain.StateFailed, s.repo.orders[failed.ID].State, "the failed order is final")
+	assert.Equal(t, domain.StateCancelled, s.repo.orders[retry.ID].State, "the retry is the product order's live fulfilment")
+	assert.Equal(t, domain.CancellationReasonProductOrder, s.repo.orders[retry.ID].CancellationReason)
+	assert.NotEmpty(t, cancels(s.pub), "its resources are given back")
+	assert.Contains(t, s.repo.cancelled, "ord-1", "a retry placed later is not started for a cancelled product order")
+}
+
+func TestCancelForProductOrder_ARetryThatIsFinalStaysAsItIs(t *testing.T) {
+	s, failed := failedOrder(t)
+	require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID}))
+	retry, _ := retryOf(s.repo, retryTicket)
+	retry.State = domain.StateCompleted
+	s.repo.orders[retry.ID] = retry
+
+	require.NoError(t, s.svc.CancelForProductOrder(context.Background(), "ord-1"))
+
+	assert.Equal(t, domain.StateCompleted, s.repo.orders[retry.ID].State)
+}
+
+func TestCancelForProductOrder_RetryFailuresAreReturnedSoTheEventIsRetried(t *testing.T) {
+	t.Run("list", func(t *testing.T) {
+		s, _ := failedOrder(t)
+		s.repo.lsErr = errBoom
+		assert.ErrorIs(t, s.svc.CancelForProductOrder(context.Background(), "ord-1"), errBoom)
+	})
+	t.Run("record", func(t *testing.T) {
+		s, _ := failedOrder(t)
+		s.repo.recordErr = errBoom
+		assert.ErrorIs(t, s.svc.CancelForProductOrder(context.Background(), "ord-1"), errBoom)
+	})
+	t.Run("transition", func(t *testing.T) {
+		s, failed := failedOrder(t)
+		require.NoError(t, s.svc.RetryFailedOrder(context.Background(), domain.RetryCommand{TicketID: retryTicket, ServiceOrderID: failed.ID}))
+		s.pub.err = errBoom
+		assert.ErrorIs(t, s.svc.CancelForProductOrder(context.Background(), "ord-1"), errBoom)
+	})
+}

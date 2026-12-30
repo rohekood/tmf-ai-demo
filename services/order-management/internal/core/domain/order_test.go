@@ -170,6 +170,38 @@ func TestApplyFulfilment(t *testing.T) {
 	}
 }
 
+// A retry of a failed service order (Service Ordering places a new service order for the product order
+// when the fallout ticket is resolved with retry) supersedes the failed one: its events, which are
+// newer, replace the recorded failure, while the events of the superseded order (a redelivery, one
+// that arrives late) never replace the retry's.
+func TestApplyFulfilment_ARetrySupersedesAFailedServiceOrder(t *testing.T) {
+	first, retry, second := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	at := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	failed := &domain.Fulfilment{ServiceOrderID: first, State: domain.FulfilmentFailed, At: at}
+	cmd := func(so, state string, at time.Time) domain.FulfilmentCommand {
+		return domain.FulfilmentCommand{ServiceOrderID: so, State: state, At: at}
+	}
+	later := at.Add(time.Hour)
+
+	for _, state := range []string{"acknowledged", "inProgress", "completed", "failed", "cancelled"} {
+		assert.Equal(t, domain.FulfilmentApplied, domain.ApplyFulfilment(failed, cmd(retry, state, later)), "the retry's %s replaces the failure", state)
+	}
+	assert.Equal(t, domain.FulfilmentStale, domain.ApplyFulfilment(failed, cmd(retry, "acknowledged", at)), "not newer than the failure: not a retry")
+	assert.Equal(t, domain.FulfilmentStale, domain.ApplyFulfilment(failed, cmd(retry, "acknowledged", at.Add(-time.Hour))))
+
+	// The retry fails too and the first order's failed event is delivered again: the newest stands.
+	retryFailed := &domain.Fulfilment{ServiceOrderID: retry, State: domain.FulfilmentFailed, At: later}
+	assert.Equal(t, domain.FulfilmentStale, domain.ApplyFulfilment(retryFailed, cmd(first, "failed", at)))
+	assert.Equal(t, domain.FulfilmentStale, domain.ApplyFulfilment(retryFailed, cmd(first, "inProgress", at)))
+	assert.Equal(t, domain.FulfilmentApplied, domain.ApplyFulfilment(retryFailed, cmd(second, "acknowledged", later.Add(time.Hour))), "a second retry")
+
+	// Only a failure is superseded: another order never replaces a completed, cancelled or running one.
+	for _, state := range []string{"acknowledged", "inProgress", "completed", "cancelled"} {
+		current := &domain.Fulfilment{ServiceOrderID: first, State: state, At: at}
+		assert.Equal(t, domain.FulfilmentStale, domain.ApplyFulfilment(current, cmd(retry, "acknowledged", later)), state)
+	}
+}
+
 func TestRequestCancel_OnlyACompletedOrderWithoutACompletedServiceOrderIsCancelled(t *testing.T) {
 	fulfilmentIn := func(state string) *domain.Fulfilment {
 		return &domain.Fulfilment{ServiceOrderID: uuid.NewString(), State: state}

@@ -251,13 +251,18 @@ func (r *fakeRepo) SaveTransition(_ context.Context, o domain.Order) error {
 	return nil
 }
 
-func (r *fakeRepo) ListOrders(context.Context, domain.OrderFilter) ([]domain.Order, int64, error) {
+func (r *fakeRepo) ListOrders(_ context.Context, f domain.OrderFilter) ([]domain.Order, int64, error) {
 	if r.lsErr != nil {
 		return nil, 0, r.lsErr
 	}
 	var out []domain.Order
 	for _, o := range r.orders {
-		out = append(out, o)
+		if f.OrderID == "" || o.OrderID == f.OrderID {
+			out = append(out, o)
+		}
+	}
+	if f.OrderID != "" {
+		return out, int64(len(out)), nil
 	}
 	return out, 7, nil
 }

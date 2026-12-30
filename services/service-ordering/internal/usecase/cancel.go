@@ -26,7 +26,9 @@ const CancelledButFinalMessage = "product order cancelled but its service order 
 // and before order decomposition's cmd.service.order.create is handled. An id no service order has
 // yet is therefore recorded (RecordProductCancel) in the same transaction, and CreateOrder
 // cancels the order it then stores. The external id's advisory lock makes the lookup and the record
-// atomic against a create in another transaction, which has no row to wait on.
+// atomic against a create in another transaction, which has no row to wait on. The retries of a
+// failed order (retry.go) are cancelled with it, and the cancel is recorded for a final order too, so
+// a fallout ticket resolved after the cancel retries nothing.
 func (s *Service) CancelForProductOrder(ctx context.Context, productOrderID string) error {
 	req := domain.TransitionRequest{
 		Order: domain.OrderRef{ExternalID: productOrderID}, To: domain.StateCancelled, Reason: domain.CancellationReasonProductOrder,
@@ -50,7 +52,12 @@ func (s *Service) CancelForProductOrder(ctx context.Context, productOrderID stri
 				return findErr
 			}
 			slog.WarnContext(ctx, CancelledButFinalMessage, "orderId", productOrderID, "serviceOrderId", final.ID, "state", final.State)
-			return nil
+			// A retry of a failed order is live although the order itself is final, and none is placed
+			// for a cancelled product order: the cancel is recorded for it (a ticket resolved later).
+			if err := s.repo.RecordProductCancel(ctx, productOrderID, s.now()); err != nil {
+				return err
+			}
+			return s.cancelRetries(ctx, productOrderID)
 		}
 		return err
 	})

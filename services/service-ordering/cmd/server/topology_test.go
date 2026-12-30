@@ -28,11 +28,14 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "ordering_topology")})) }()
 
-	require.True(t, rec.Await(4, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(5, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.service.ordering", "q.service.ordering.resource", "q.service.ordering.activation", "q.service.ordering.cancel")
+	topologytest.AssertConsumes(t, &rec, "q.service.ordering", "q.service.ordering.resource", "q.service.ordering.activation", "q.service.ordering.cancel", "q.service.ordering.assurance")
+	// The resolved tickets of Assurance (ex.domain.assurance) feed this queue, with its dead-letter chain.
+	topologytest.AssertDefinitions(t, "q.service.ordering.assurance")
+	assert.Contains(t, topologytest.Routes(t, "ex.domain.assurance", "evt.troubleticket.resolved"), "q.service.ordering.assurance")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -321,4 +324,70 @@ func TestDefinitionsBindTheActivationResults(t *testing.T) {
 		}
 	}
 	assert.Equal(t, map[string]string{activationResultQueue + ".dlx": "fanout"}, found, "declared exactly once")
+}
+
+// The resolved tickets of Assurance arrive on a queue of their own, bound to evt.troubleticket.resolved
+// and nothing else on ex.domain.assurance (the created and sla.breached events have no use here); like
+// the others it dead-letters to its own exchange and queue, so an event that can never be processed is kept.
+func TestDefinitionsBindTheResolvedTickets(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name       string `json:"name"`
+			Type       string `json:"type"`
+			Durable    bool   `json:"durable"`
+			AutoDelete bool   `json:"auto_delete"`
+		} `json:"exchanges"`
+		Queues []struct {
+			Name       string         `json:"name"`
+			Durable    bool           `json:"durable"`
+			AutoDelete bool           `json:"auto_delete"`
+			Arguments  map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source          string `json:"source"`
+			Destination     string `json:"destination"`
+			DestinationType string `json:"destination_type"`
+			Key             string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	assert.Equal(t, "q.service.ordering.assurance", assuranceQueue)
+	assert.Equal(t, "ex.domain.assurance", assuranceExchange)
+	fed := map[string]bool{}
+	dead := false
+	for _, b := range defs.Bindings {
+		if b.Destination == assuranceQueue {
+			assert.Equal(t, "queue", b.DestinationType)
+			fed[b.Source+" : "+b.Key] = true
+		}
+		dead = dead || (b.Source == assuranceQueue+".dlx" && b.Destination == assuranceQueue+".dlq" && b.Key == "" && b.DestinationType == "queue")
+	}
+	assert.Equal(t, map[string]bool{"ex.domain.assurance : evt.troubleticket.resolved": true}, fed)
+	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
+
+	queues := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		queues[q.Name] = q.Arguments
+		if q.Name == assuranceQueue || q.Name == assuranceQueue+".dlq" {
+			assert.True(t, q.Durable, q.Name)
+			assert.False(t, q.AutoDelete, q.Name)
+		}
+	}
+	require.Contains(t, queues, assuranceQueue)
+	assert.Equal(t, assuranceQueue+".dlx", queues[assuranceQueue]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, assuranceQueue+".dlq")
+
+	found := map[string]string{}
+	for _, e := range defs.Exchanges {
+		if e.Name == assuranceQueue+".dlx" || e.Name == assuranceExchange {
+			found[e.Name] += e.Type
+			assert.True(t, e.Durable, e.Name)
+			assert.False(t, e.AutoDelete, e.Name)
+		}
+	}
+	assert.Equal(t, map[string]string{assuranceQueue + ".dlx": "fanout", assuranceExchange: "topic"}, found,
+		"both exchanges are declared exactly once")
 }

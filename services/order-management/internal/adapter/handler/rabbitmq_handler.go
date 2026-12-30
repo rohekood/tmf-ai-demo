@@ -125,8 +125,8 @@ func (h *OrderHandler) HandleSagaStatusChanged(ctx context.Context, payload []by
 const sagaStatusCompleted = "COMPLETED"
 
 // HandleServiceOrderStateChanged handles evt.service.order.state.changed (docs/interfaces/service-ordering.json,
-// published by Service Ordering to ex.domain.service): the state of the service order whose
-// externalId is the product order id. A payload that can never be processed (not JSON, ids that are not
+// published by Service Ordering to ex.domain.service): the state of the service order of a product
+// order (its orderId, else its externalId, is the product order id). A payload that can never be processed (not JSON, ids that are not
 // UUIDs, an unknown state, no orderDate, a product order this service does not know) is dead-lettered;
 // any other failure is returned so the message is redelivered (recording is idempotent).
 func (h *OrderHandler) HandleServiceOrderStateChanged(ctx context.Context, payload []byte) error {
@@ -134,6 +134,7 @@ func (h *OrderHandler) HandleServiceOrderStateChanged(ctx context.Context, paylo
 		ServiceOrder struct {
 			ID                 string     `json:"id"`
 			ExternalID         string     `json:"externalId"`
+			OrderID            string     `json:"orderId"`
 			State              string     `json:"state"`
 			Reason             string     `json:"reason"`
 			CancellationReason string     `json:"cancellationReason"`
@@ -158,8 +159,15 @@ func (h *OrderHandler) HandleServiceOrderStateChanged(ctx context.Context, paylo
 	if reason == "" {
 		reason = so.CancellationReason
 	}
+	// The product order is the service order's orderId; an order without one (REST, or an older
+	// event) is the product order's own, and its externalId is the product order id. A retry of a
+	// failed service order has an externalId of its own (<orderId>:retry:<ticketId>).
+	productOrderID := so.OrderID
+	if productOrderID == "" {
+		productOrderID = so.ExternalID
+	}
 	err := h.uc.RecordFulfilment(ctx, domain.FulfilmentCommand{
-		ServiceOrderID: so.ID, OrderID: so.ExternalID, State: so.State, Reason: reason, At: at,
+		ServiceOrderID: so.ID, OrderID: productOrderID, State: so.State, Reason: reason, At: at,
 	})
 	if errors.Is(err, domain.ErrInvalidCommand) || errors.Is(err, domain.ErrNotFound) {
 		return rabbitmq.Permanent(err)

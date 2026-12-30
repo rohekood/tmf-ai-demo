@@ -306,7 +306,7 @@ func fulfilmentRank(state string) int {
 // FulfilmentCommand is evt.service.order.state.changed: one state of a service order.
 type FulfilmentCommand struct {
 	ServiceOrderID string
-	// OrderID is the service order's externalId: the product order id.
+	// OrderID is the product order id: the service order's orderId, else its externalId.
 	OrderID string
 	State   string
 	Reason  string
@@ -344,6 +344,13 @@ func ApplyFulfilment(current *Fulfilment, c FulfilmentCommand) string {
 	case current == nil:
 		return FulfilmentApplied
 	case current.ServiceOrderID != c.ServiceOrderID:
+		// Another service order replaces only a failed one, and only a newer one: Service Ordering
+		// places a retry for the product order (a new service order, its own externalId) when the
+		// fallout ticket is resolved with retry. The date tells it from the events of the failed order
+		// (or of an earlier retry) delivered again or late, which are not newer than what is recorded.
+		if current.State == FulfilmentFailed && c.At.After(current.At) {
+			return FulfilmentApplied
+		}
 		return FulfilmentStale
 	case current.State == c.State:
 		return FulfilmentDuplicate

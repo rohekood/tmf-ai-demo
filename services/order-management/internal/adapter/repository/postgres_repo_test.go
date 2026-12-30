@@ -921,6 +921,33 @@ func TestRecordFulfilment_RedeliveryAndOutOfOrderEventsChangeAndQueueNothing(t *
 	assert.Len(t, fulfilments(t, db, order.SagaID), 2, "one notification per recorded state")
 }
 
+// A failed service order is final, and the retry Service Ordering places when the fallout ticket is
+// resolved is a new service order of the same product order: its (newer) states replace the failure
+// and are announced, while the failed order's own events delivered again change nothing.
+func TestRecordFulfilment_ARetryOfAFailedServiceOrderReplacesTheFailure(t *testing.T) {
+	db := setupDB(t)
+	repo, order := storedOrder(t, db)
+	first, retry := uuid.NewString(), uuid.NewString()
+	record := func(so, state string, at time.Time) string {
+		result, err := repo.RecordFulfilment(context.Background(), fulfilCmd(order, so, state, at), t0, fulfilChanged)
+		require.NoError(t, err)
+		return result
+	}
+	assert.Equal(t, domain.FulfilmentApplied, record(first, "acknowledged", t0))
+	assert.Equal(t, domain.FulfilmentApplied, record(first, "failed", t0.Add(time.Minute)))
+
+	assert.Equal(t, domain.FulfilmentApplied, record(retry, "acknowledged", t0.Add(time.Hour)), "the retry is newer")
+	assert.Equal(t, domain.FulfilmentStale, record(first, "failed", t0.Add(time.Minute)), "the first order's event delivered again")
+	assert.Equal(t, domain.FulfilmentApplied, record(retry, "completed", t0.Add(2*time.Hour)))
+
+	stored, err := repo.GetOrder(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, retry, stored.Fulfilment.ServiceOrderID)
+	assert.Equal(t, domain.FulfilmentCompleted, stored.Fulfilment.State)
+	assert.False(t, stored.Fulfilment.Fallout(), "the fallout is over")
+	assert.Len(t, fulfilments(t, db, order.SagaID), 4, "acknowledged, failed, the retry's acknowledged and completed")
+}
+
 func TestRecordFulfilment_AnOrderWithoutAReportHasNoFulfilmentAndAnUnknownOrderIsNotFound(t *testing.T) {
 	db := setupDB(t)
 	repo, order := storedOrder(t, db)

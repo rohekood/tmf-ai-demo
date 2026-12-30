@@ -1,0 +1,29 @@
+{
+  "title": "Service Ordering: terminate a product whose failed service order was retried",
+  "description": "gap-025-assurance-resume-failed-service-order places a retry of a failed service order under externalId <orderId>:retry:<ticketId> (orderId = the product order id). The termination of a product (a service order of delete items, 'Termination' in services/service-ordering/docs/ARCHITECTURE.md) resolves its targets against the service order whose externalId is terminates.orderId, which is the failed original, not its (possibly completed) retry: it treats the original as 'failed: nothing to undo' and skips the items, so the services the retry created are not deactivated and their resources are not released. Resolve the target to the product order's live fulfilment: the newest non-failed service order with that orderId (the retry), falling back to the original.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-assurance-resume-failed-service-order"
+  ],
+  "checklist": [
+    {
+      "step": "Failing test first: a product order whose service order failed and whose retry completed (activations completed) is terminated: the delete order deactivates the retry's items and releases its resources, once (idempotent per delete order); a product whose retry also failed, or was cancelled, skips the items as an original that failed does today",
+      "done": false
+    },
+    {
+      "step": "Target resolution looks up the service orders by orderId (ListOrders OrderID filter or a repository query) and picks the retry; Service Inventory's terminates.orderId lookup (product order id and item id on the service, set from serviceOrder.orderId) is checked against a retried product and fixed if it does not match; docs/interfaces/service-ordering.json, services/service-ordering/docs/ARCHITECTURE.md 'Termination' and 'Retry of a failed order' updated (remove the known limitation); 100% coverage of touched files",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T18:14:47Z",
+      "recorded_by": "task-worker",
+      "decision": "Filed as a follow-up instead of changing termination in the retry task.",
+      "rationale": "The retry task already changes the ordering rule of Order Management and the cancel of Service Ordering; termination resolves targets by externalId in a separate, larger use case (activation state, deactivation commands), so widening it would make one PR cover two flows. Recorded as a known limitation in the Service Ordering ARCHITECTURE."
+    }
+  ]
+}

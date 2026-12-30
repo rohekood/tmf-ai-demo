@@ -1,5 +1,6 @@
 // Command server runs the Service Ordering service: TMF641 service orders with their state machine,
-// as REST and as the command from RabbitMQ that the order decomposition publishes, with the probes
+// as REST and as the command from RabbitMQ that the order decomposition publishes (and the resolved
+// fallout tickets of Assurance, which retry a failed order), with the probes
 // on one port and the relay that publishes its transactional outbox.
 package main
 
@@ -59,6 +60,11 @@ const (
 	// cancelQueue the queue this service consumes it from (scripts/rabbitmq/definitions.json).
 	orderExchange = "ex.domain.order"
 	cancelQueue   = "q.service.ordering.cancel"
+	// assuranceExchange is where Assurance publishes evt.troubleticket.resolved, and assuranceQueue
+	// the queue this service consumes it from (scripts/rabbitmq/definitions.json): a resolved fallout
+	// ticket with resolutionCode retry places a new service order for the failed one.
+	assuranceExchange = "ex.domain.assurance"
+	assuranceQueue    = "q.service.ordering.assurance"
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -245,7 +251,29 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", cancelQueue, domain.EvtOrderManagementCancelled, err)
 		}
-		return func() { _ = cancels.Close(); _ = results.Close(); _ = answers.Close(); _ = c.Close() }, nil
+		tickets, err := newConsumerFunc(conn, assuranceExchange, assuranceQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = cancels.Close()
+			_ = results.Close()
+			_ = answers.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", assuranceQueue, err)
+		}
+		if err := tickets.Subscribe(domain.EvtTroubleTicketResolved, events.HandleTicketResolved); err != nil {
+			_ = tickets.Close()
+			_ = cancels.Close()
+			_ = results.Close()
+			_ = answers.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", assuranceQueue, domain.EvtTroubleTicketResolved, err)
+		}
+		return func() {
+			_ = tickets.Close()
+			_ = cancels.Close()
+			_ = results.Close()
+			_ = answers.Close()
+			_ = c.Close()
+		}, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

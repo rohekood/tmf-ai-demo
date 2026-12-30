@@ -333,6 +333,37 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.service.ordering.cancel")
 	})
 
+	t.Run("create ticket consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(conn *amqp.Connection, ex, queue string, opts ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.service.ordering.assurance" {
+				return nil, errors.New("channel refused")
+			}
+			return orig(conn, ex, queue, opts...)
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.service.ordering.assurance")
+	})
+
+	t.Run("subscribe to the resolved tickets", func(t *testing.T) {
+		// After the command, the two answers, the four results and the cancel.
+		calls, failOn := 0, 9
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.service.ordering.assurance to evt.troubleticket.resolved")
+	})
+
 	t.Run("subscribe to the product order cancel", func(t *testing.T) {
 		// Subscribes are counted across the consumers: the command, the two answers, the four
 		// activation and deactivation results, then the cancel.
@@ -717,7 +748,7 @@ func purgeSharedQueues(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		for _, name := range []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.resource.dlq", "q.service.ordering.cancel", "q.service.ordering.cancel.dlq", "q.service.ordering.activation", "q.service.ordering.activation.dlq"} {
+		for _, name := range []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.resource.dlq", "q.service.ordering.cancel", "q.service.ordering.cancel.dlq", "q.service.ordering.activation", "q.service.ordering.activation.dlq", "q.service.ordering.assurance", "q.service.ordering.assurance.dlq"} {
 			ch, err := conn.Channel()
 			if err != nil {
 				return
@@ -1185,4 +1216,100 @@ func TestRun_CancelsTheServiceOrderOfACancelledProductOrder(t *testing.T) {
 	var cancelledEvents int64
 	require.NoError(t, db.Raw("SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.service.order.state.changed' AND payload->'serviceOrder'->>'state' = 'cancelled'").Scan(&cancelledEvents).Error)
 	assert.EqualValues(t, 1, cancelledEvents)
+}
+
+// TestRun_RetriesTheFailedOrderOfAResolvedFalloutTicket runs the consumer of evt.troubleticket.resolved
+// through a real broker: a serviceOrderFailed ticket resolved with retry places one new service order
+// for the product order (<orderId>:retry:<ticketId>, the failed order's items, fulfilment started), however
+// many times the event is delivered; another ticket, another code and another service order change
+// nothing, and an event that cannot be processed is dead-lettered.
+func TestRun_RetriesTheFailedOrderOfAResolvedFalloutTicket(t *testing.T) {
+	dbURL := newDatabase(t, "ordering_retry")
+	purgeSharedQueues(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	defer func() { _ = ch.Close() }()
+	require.Eventually(t, func() bool { return exchangeExists(conn, "ex.domain.resource") }, 30*time.Second, 100*time.Millisecond)
+	// The test plays Assurance: its exchange is not declared by the service.
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.assurance", "topic", true, false, false, false, nil))
+
+	productOrder := uuid.NewString()
+	body, err := json.Marshal(map[string]any{"externalId": productOrder, "orderId": productOrder, "sagaId": "saga-1", "customerId": "cust-1",
+		"serviceOrderItem": []map[string]any{{"id": "i1.2", "action": "add", "productOrderItemId": "i1",
+			"service": map[string]any{"serviceSpecification": map[string]any{"id": "RFS_GPON", "@referredType": "ResourceFacingServiceSpecification"}}}}})
+	require.NoError(t, err)
+	publishRouted(t, conn, "ex.domain.service", "cmd.service.order.create", body)
+	var failedID string
+	require.Eventually(t, func() bool {
+		return db.Raw("SELECT id FROM service_orders WHERE external_id = ?", productOrder).Scan(&failedID).Error == nil && failedID != ""
+	}, 30*time.Second, 100*time.Millisecond)
+	answer, err := json.Marshal(map[string]any{"resourceOrder": map[string]any{"id": uuid.NewString(), "externalId": failedID + ":i1.2", "reason": "no port"}})
+	require.NoError(t, err)
+	publishRouted(t, conn, "ex.domain.resource", "evt.resource.order.failed", answer)
+	require.Eventually(t, func() bool {
+		var s string
+		return db.Raw("SELECT state FROM service_orders WHERE id = ?", failedID).Scan(&s).Error == nil && s == "failed"
+	}, 30*time.Second, 50*time.Millisecond)
+
+	ticket := uuid.NewString()
+	resolved := func(id, source, code, serviceOrderID string) []byte {
+		b, err := json.Marshal(map[string]any{"troubleTicket": map[string]any{"id": id, "source": source, "status": "resolved",
+			"resolutionCode": code, "orderId": productOrder, "serviceOrderId": serviceOrderID}})
+		require.NoError(t, err)
+		return b
+	}
+	publish := func(b []byte) { publishRouted(t, conn, "ex.domain.assurance", "evt.troubleticket.resolved", b) }
+	// Not a retry: another source, another code, a service order that did not fail (the failed one's
+	// ticket is the only one that retries). Then the retry, delivered three times, two at once.
+	publish(resolved(uuid.NewString(), "orderHeld", "retry", failedID))
+	publish(resolved(uuid.NewString(), "serviceOrderFailed", "fixed-by-hand", failedID))
+	publish(resolved(uuid.NewString(), "manual", "retry", failedID))
+	for range 3 {
+		publish(resolved(ticket, "serviceOrderFailed", "retry", failedID))
+	}
+	// The malformed event comes last: once it is dead-lettered the events before it were handled.
+	publish([]byte("not json"))
+	publish(resolved(uuid.NewString(), "serviceOrderFailed", "retry", uuid.NewString()))
+	require.Eventually(t, func() bool {
+		dlq, err := ch.QueueDeclarePassive("q.service.ordering.assurance.dlq", true, false, false, false, nil)
+		return err == nil && dlq.Messages == 2
+	}, 60*time.Second, 200*time.Millisecond, "a malformed event and one for an unknown service order are dead-lettered")
+
+	var orders []struct{ ExternalID, OrderID, SagaID, CustomerID, State string }
+	require.NoError(t, db.Raw("SELECT external_id, order_id, saga_id, customer_id, state FROM service_orders ORDER BY created_at").Scan(&orders).Error)
+	require.Len(t, orders, 2, "the failed order and one retry, whatever the deliveries")
+	assert.Equal(t, "failed", orders[0].State)
+	assert.Equal(t, productOrder+":retry:"+ticket, orders[1].ExternalID)
+	assert.Equal(t, productOrder, orders[1].OrderID, "Order Management reads orderId")
+	assert.Equal(t, "saga-1", orders[1].SagaID)
+	assert.Equal(t, "cust-1", orders[1].CustomerID)
+	assert.Equal(t, "inProgress", orders[1].State, "its fulfilment started")
+	var items int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM service_order_items i JOIN service_orders o ON o.id = i.service_order_id WHERE o.external_id = ? AND i.specification_id = 'RFS_GPON' AND i.item_id = 'i1.2'",
+		productOrder+":retry:"+ticket).Scan(&items).Error)
+	assert.EqualValues(t, 1, items, "the items of the failed order")
+	var announced int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.service.order.state.changed' AND payload->'serviceOrder'->>'externalId' = ? AND payload->'serviceOrder'->>'state' = 'acknowledged'",
+		productOrder+":retry:"+ticket).Scan(&announced).Error)
+	assert.EqualValues(t, 1, announced, "announced once")
+	var requests int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM outbox_events WHERE routing_key = 'cmd.resource.order.create'").Scan(&requests).Error)
+	assert.EqualValues(t, 2, requests, "one resource order for the failed order and one for the retry")
 }
