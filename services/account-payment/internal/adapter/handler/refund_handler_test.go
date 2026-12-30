@@ -22,7 +22,6 @@ const refundPath = PaymentPath + "/p1/refund"
 // refundFixture is the refund route over a stub use case, a recording publisher and a test issuer.
 type refundFixture struct {
 	stub *stub
-	out  *recordingReplier
 	iss  *apiauthtest.Issuer
 	auth apiauth.Authenticator
 }
@@ -37,7 +36,7 @@ func newRefundFixture(t *testing.T) *refundFixture {
 	iss := apiauthtest.New(t)
 	auth, err := apiauth.New(iss.Config())
 	require.NoError(t, err)
-	return &refundFixture{stub: s, out: &recordingReplier{}, iss: iss, auth: auth}
+	return &refundFixture{stub: s, iss: iss, auth: auth}
 }
 
 func (f *refundFixture) do(t *testing.T, token, method, target, body string) *httptest.ResponseRecorder {
@@ -47,7 +46,7 @@ func (f *refundFixture) do(t *testing.T, token, method, target, body string) *ht
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	rec := httptest.NewRecorder()
-	NewRestHandler(f.stub, WithOperatorRefund(f.auth, f.out)).Handler().ServeHTTP(rec, req)
+	NewRestHandler(f.stub, WithOperatorRefund(f.auth)).Handler().ServeHTTP(rec, req)
 	return rec
 }
 
@@ -80,10 +79,9 @@ func TestRefundRequiresAValidTokenWithTheScope(t *testing.T) {
 		assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `scope="`+ScopeRefundAny+`"`)
 	}
 	assert.Empty(t, f.stub.gotRefundID, "the use case was never called")
-	assert.Empty(t, f.out.out, "nothing was published")
 }
 
-func TestRefundGivesThePaymentBackAndAnnouncesIt(t *testing.T) {
+func TestRefundGivesThePaymentBack(t *testing.T) {
 	f := newRefundFixture(t)
 	rec := f.do(t, f.operator(), http.MethodPost, refundPath, `{"reason":" customer paid twice "}`)
 
@@ -93,30 +91,15 @@ func TestRefundGivesThePaymentBackAndAnnouncesIt(t *testing.T) {
 	m := decodeMap(t, rec)
 	assert.Equal(t, "refunded", m["status"])
 	assert.Empty(t, rec.Header().Get(ReplayedHeader))
-	assert.Equal(t, []published{{"ex.domain.order", "evt.payment.refunded", map[string]any{
-		"paymentId": "p1", "billingAccountId": accountID, "customerId": "cust-1", "billId": "bill-1", "result": "refunded",
-		"amount": map[string]string{"value": "12.50", "currency": "EUR"}, "reference": "rf-1",
-	}}}, f.out.out)
 }
 
-func TestRefundRepeatedIsAnsweredAgainAndAnnouncedAgain(t *testing.T) {
+func TestRefundRepeatedIsAnsweredAgain(t *testing.T) {
 	f := newRefundFixture(t)
 	f.stub.refund.Outcome = domain.BillAlreadyRefunded
 	rec := f.do(t, f.operator(), http.MethodPost, refundPath, `{"reason":"retry"}`)
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "true", rec.Header().Get(ReplayedHeader))
-	require.Len(t, f.out.out, 1, "re-announced: the first notice may have failed")
-	assert.Equal(t, "already_refunded", f.out.out[0].body.(map[string]any)["result"])
-}
-
-func TestRefundNoticeFailureIsABadGatewayAndRepeatable(t *testing.T) {
-	f := newRefundFixture(t)
-	f.out.err = errors.New("broker down")
-	rec := f.do(t, f.operator(), http.MethodPost, refundPath, `{"reason":"x"}`)
-
-	assert.Equal(t, http.StatusBadGateway, rec.Code)
-	assert.Equal(t, "noticeNotPublished", decodeMap(t, rec)["code"])
 }
 
 func TestRefundRefusals(t *testing.T) {
@@ -144,7 +127,6 @@ func TestRefundRefusals(t *testing.T) {
 			rec := f.do(t, f.operator(), http.MethodPost, refundPath, tc.body)
 			assert.Equal(t, tc.status, rec.Code, rec.Body.String())
 			assert.Equal(t, tc.code, decodeMap(t, rec)["code"])
-			assert.Empty(t, f.out.out, "nothing is announced for a refusal")
 		})
 	}
 }

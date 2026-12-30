@@ -12,11 +12,14 @@ import (
 
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/envconfig"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
+	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/account-payment/internal/adapter/handler"
 	"tmf/services/account-payment/internal/adapter/repository"
+	"tmf/services/account-payment/internal/adapter/worker"
 	"tmf/services/account-payment/internal/usecase"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -67,6 +70,17 @@ var (
 	}
 )
 
+// defaultOutboxRetention is how long a published outbox row is kept, unless
+// ACCOUNT_PAYMENT_OUTBOX_RETENTION says otherwise.
+const defaultOutboxRetention = 7 * 24 * time.Hour
+
+// runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test can
+// observe it. outboxPruneInterval is how often it looks, a variable so a test can shorten it.
+var (
+	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
+	outboxPruneInterval = time.Hour
+)
+
 // defaultHealthPort is the HTTP server's port unless HTTP_PORT says otherwise; a variable so
 // tests can point it at their sentinel port.
 var defaultHealthPort = "8080"
@@ -114,6 +128,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	retention, err := envconfig.PositiveDuration("ACCOUNT_PAYMENT_OUTBOX_RETENTION", getEnv("ACCOUNT_PAYMENT_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
+	if err != nil {
+		return err
+	}
+
 	// 2. Database connection
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
@@ -143,7 +162,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	uc := usecase.New(repository.NewRepository(db), gw, usecase.WithGatewayTimeout(gwTimeout))
 	events := handler.NewEventHandler(uc)
 
-	// The publisher announces the operator's refund (evt.payment.refunded) and, with the saga's
+	// The publisher relays the outbox (the operator's evt.payment.refunded) and, with the saga's
 	// payment step on, answers its commands: it is needed either way.
 	publisher, err := newPublisher(rabbitURL)
 	if err != nil {
@@ -217,13 +236,28 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// (/healthz is liveness, /readyz and /health report the database and the supervisor's current
 	// broker connection).
 	root := http.NewServeMux()
-	root.Handle("/tmf-api/", handler.NewRestHandler(uc, handler.WithOperatorRefund(authn, publisher)).Handler())
+	root.Handle("/tmf-api/", handler.NewRestHandler(uc, handler.WithOperatorRefund(authn)).Handler())
 	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	server, err := listenProbes(":"+port, root)
 	if err != nil {
 		return fmt.Errorf("failed to start http server: %w", err)
 	}
 	defer server.Close()
+
+	// The relay publishes the transactional outbox (evt.payment.refunded of the operator's refund)
+	// and the pruner deletes what it published long ago. Run waits for both before returning, so no
+	// tick runs against the pool or the publisher closed by the defers above.
+	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
+	outboxWorker := worker.NewOutboxWorker(db, publisher, handler.SagaExchange)
+	go func() {
+		defer close(outboxDone)
+		outboxWorker.Start(ctx)
+	}()
+	go func() {
+		defer close(prunerDone)
+		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
+	}()
+	defer func() { <-outboxDone; <-prunerDone }()
 
 	slog.Info("Account Payment Service Started")
 	<-ctx.Done()

@@ -114,7 +114,11 @@ noscale="$mocks"
 for c in */; do
   c=${c%/}
   helm lint "$c" >/dev/null || fail "helm lint $c"
-  helm template r "$c" >"$tmp/$c.default.yaml" || fail "helm template $c (defaults)"
+  # Charts that refuse to render without settings the service cannot start without: the defaults
+  # render with those settings (and the refusal itself is checked below).
+  dargs=()
+  [ "$c" = account-payment ] && dargs=(--set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud)
+  helm template r "$c" "${dargs[@]}" >"$tmp/$c.default.yaml" || fail "helm template $c (defaults)"
   for k in NetworkPolicy HorizontalPodAutoscaler PodDisruptionBudget; do
     [ "$(count $k "$tmp/$c.default.yaml")" = 0 ] || fail "$c renders $k by default"
   done
@@ -434,6 +438,7 @@ for c in */; do
     printf 'networkPolicy: {enabled: true}\n' >"$tmp/flags.yaml"
     case "$noscale" in *" $c "*) ;; *) printf 'autoscaling: {enabled: true}\n' >>"$tmp/flags.yaml" ;; esac
     [ "$c" = bff ] && printf 'env: {eventsQueueMode: exclusive}\n' >>"$tmp/flags.yaml"
+    [ "$c" = account-payment ] && printf "env: {authIssuerUrl: 'https://t.example/', authAudience: aud}\n" >>"$tmp/flags.yaml"
     case "$mocks" in *" $c "*) ;; *) printf 'podDisruptionBudget: {enabled: true}\n' >>"$tmp/flags.yaml" ;; esac
     args=(-f "$tmp/flags.yaml")
   fi
@@ -513,7 +518,15 @@ for c in */; do
       helm template r account-payment --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud >"$tmp/ap.auth.yaml" || fail "account-payment auth settings do not render"
       [ "$(env_value "$tmp/ap.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "account-payment env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
       [ "$(env_value "$tmp/ap.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "account-payment env.authAudience not rendered as AUTH_AUDIENCE"
-      grep -q "name: AUTH_ISSUER_URL\$" "$tmp/account-payment.default.yaml" && fail "account-payment default renders AUTH_ISSUER_URL"
+      # Standalone, the chart refuses to render without them: the pod would exit at start (the service
+      # refuses to start without a token issuer and audience), so it never gets that far.
+      helm template r account-payment >/dev/null 2>&1 && fail "account-payment renders without env.authIssuerUrl and env.authAudience"
+      helm template r account-payment --set env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "account-payment renders without env.authAudience"
+      helm template r account-payment --set env.authAudience=aud >/dev/null 2>&1 && fail "account-payment renders without env.authIssuerUrl"
+      refusal=$(helm template r account-payment 2>&1 || true)
+      case "$refusal" in *"env.authIssuerUrl is required"*) ;; *) fail "account-payment refusal does not name env.authIssuerUrl" ;; esac
+      refusal=$(helm template r account-payment --set env.authIssuerUrl=https://t.example/ 2>&1 || true)
+      case "$refusal" in *"env.authAudience is required"*) ;; *) fail "account-payment refusal does not name env.authAudience" ;; esac
       grep -q "port: 443\$" "$tmp/account-payment.all.yaml" || fail "account-payment networkPolicy egress lacks the issuer's port 443"
     fi
     if [ "$c" = billing-invoicing ]; then

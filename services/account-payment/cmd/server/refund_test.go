@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,7 +19,25 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/pkg/apiauth/apiauthtest"
+	"tmf/pkg/outbox"
+	"tmf/pkg/rabbitmq"
 )
+
+// brokerDown is a publisher whose broker is unreachable while down is set: it fails every publish
+// of evt.payment.refunded, as a broker that is briefly unavailable does, and counts the failures.
+type brokerDown struct {
+	rabbitmq.Publisher
+	down     atomic.Bool
+	failures atomic.Int32
+}
+
+func (b *brokerDown) Publish(ctx context.Context, exchange, key string, body any) error {
+	if b.down.Load() && key == "evt.payment.refunded" {
+		b.failures.Add(1)
+		return errors.New("broker unavailable")
+	}
+	return b.Publisher.Publish(ctx, exchange, key, body)
+}
 
 func TestRun_RefusesToStartWithoutAuthConfiguration(t *testing.T) {
 	for name, vars := range map[string]map[string]string{
@@ -210,4 +230,81 @@ func callAs(t *testing.T, token, method, url, body string) (int, http.Header, ma
 	var out map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return resp.StatusCode, resp.Header, out
+}
+
+// The loss of the notice is recoverable without an operator retry: with the broker unavailable the
+// refund is stored and answered 200 (not 502), the event waits in the outbox, and the relay
+// delivers it once the broker is back. A repeat of the request is answered and announced again;
+// both notices carry the same payment, so a consumer that tolerates a duplicate is told once more.
+func TestRun_RefundNoticeSurvivesAnUnavailableBroker(t *testing.T) {
+	flaky := &brokerDown{}
+	flaky.down.Store(true)
+	oldNew := newPublisher
+	newPublisher = func(url string) (rabbitmq.Publisher, error) {
+		p, err := oldNew(url)
+		flaky.Publisher = p
+		return flaky, err
+	}
+	t.Cleanup(func() { newPublisher = oldNew })
+	pruned := make(chan struct{}, 1)
+	oldPrune := runOutboxPruner
+	runOutboxPruner = func(ctx context.Context, p *outbox.Pruner) {
+		select {
+		case pruned <- struct{}{}:
+		default:
+		}
+		oldPrune(ctx, p)
+	}
+	t.Cleanup(func() { runOutboxPruner = oldPrune })
+
+	port := boundPort(t)
+	dbURL := newDatabase(t, "refundoutbox")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL})) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + port()
+	events := refundEvents(t)
+
+	customer, billID := uuid.NewString(), uuid.NewString()
+	code, _, acc := call(t, http.MethodPost, base+"/tmf-api/accountManagement/v4/billingAccount", `{"relatedParty":[{"id":"`+customer+`","role":"customer"}]}`)
+	require.Equal(t, http.StatusCreated, code)
+	code, _, p := call(t, http.MethodPost, base+"/tmf-api/paymentManagement/v4/payment",
+		`{"amount":{"unit":"EUR","value":19.99},"account":{"id":"`+acc["id"].(string)+`"},"paymentMethod":{"id":"pm-1"},"paymentItem":[{"item":{"id":"`+billID+`","@referredType":"CustomerBill"}}]}`,
+		"Idempotency-Key", "bill-1")
+	require.Equal(t, http.StatusCreated, code)
+	operator := testIssuer.Token(apiauthtest.Claims{Sub: "operator-7", Scopes: []string{"payment:refund:any"}})
+
+	code, _, got := callAs(t, operator, http.MethodPost, base+"/tmf-api/paymentManagement/v4/payment/"+p["id"].(string)+"/refund", `{"reason":"paid twice"}`)
+	require.Equal(t, http.StatusOK, code, "the refund is stored, so it is answered ok whatever the broker does")
+	assert.Equal(t, "refunded", got["status"])
+
+	require.Eventually(t, func() bool { return flaky.failures.Load() >= 1 }, 30*time.Second, 50*time.Millisecond, "the relay tried")
+	select {
+	case m := <-events:
+		t.Fatalf("delivered while the broker was down: %v", m)
+	default:
+	}
+
+	flaky.down.Store(false)
+	m := await(t, events)
+	assert.Equal(t, p["id"], m["paymentId"])
+	assert.Equal(t, customer, m["customerId"])
+	assert.Equal(t, acc["id"], m["billingAccountId"])
+	assert.Equal(t, "refunded", m["result"])
+	select {
+	case <-pruned:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the outbox pruner did not start")
+	}
+}
+
+func TestRun_RejectsAnInvalidOutboxRetentionBeforeConnecting(t *testing.T) {
+	err := run(context.Background(), envWith(map[string]string{
+		"ACCOUNT_PAYMENT_OUTBOX_RETENTION": "soon", "DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable",
+	}))
+	require.ErrorContains(t, err, "ACCOUNT_PAYMENT_OUTBOX_RETENTION")
 }

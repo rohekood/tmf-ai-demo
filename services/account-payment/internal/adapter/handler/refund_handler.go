@@ -21,21 +21,20 @@ const ScopeRefundAny = "payment:refund:any"
 // maxReasonLen bounds the operator's reason, which is logged with the actor.
 const maxReasonLen = 255
 
-// operatorRefund is what the refund route needs beyond the use case: who may call it and where
-// the notice goes.
+// operatorRefund is what the refund route needs beyond the use case: who may call it.
 type operatorRefund struct {
 	auth apiauth.Authenticator
-	out  Replier
 }
 
 // WithOperatorRefund adds POST .../payment/{id}/refund, the operator's refund of a payment that
 // names a customer bill: every request needs a valid bearer token of auth (401) carrying
-// ScopeRefundAny (403, checked before the id or body is read), and the refund is announced on out
-// as evt.payment.refunded, which carries the billing account so Billing and Invoicing reverses the
-// allocation at once. The rest of the API stays as open as it was
+// ScopeRefundAny (403, checked before the id or body is read). The use case stores the refund and
+// its notice, evt.payment.refunded (which carries the billing account so Billing and Invoicing
+// reverses the allocation at once), in one transaction (the outbox) and the service's relay
+// publishes it, so this route publishes nothing itself. The rest of the API stays as open as it was
 // (gap-025-account-payment-api-auth).
-func WithOperatorRefund(auth apiauth.Authenticator, out Replier) RestOption {
-	return func(h *RestHandler) { h.refund = &operatorRefund{auth: auth, out: out} }
+func WithOperatorRefund(auth apiauth.Authenticator) RestOption {
+	return func(h *RestHandler) { h.refund = &operatorRefund{auth: auth} }
 }
 
 func (o *operatorRefund) handler(uc ports.UseCase) http.Handler {
@@ -50,11 +49,12 @@ func (o *operatorRefund) handler(uc ports.UseCase) http.Handler {
 	}))
 }
 
-// refund gives the payment back as actor and announces it. The body is {"reason": "<why>"}, required:
+// refund gives the payment back as actor; its notice is stored with it. The body is {"reason": "<why>"}, required:
 // it is logged with the actor, whose subject is also the audit user of the change (the audit trigger
 // reads it from the context, the way a message's X-User-ID is carried). A repeat of a refund that
-// was made answers 200 with the stored refund and announces it again, so an operator whose notice
-// failed (502) repeats the request and Billing is told; consumers tolerate the duplicate.
+// was made answers 200 with the stored refund and stores the notice again (consumers tolerate the
+// duplicate). Once the refund is stored the answer is 200: the notice cannot be lost with the
+// broker down, the relay delivers it later.
 func (o *operatorRefund) refund(w http.ResponseWriter, r *http.Request, uc ports.UseCase, actor string) {
 	var body struct {
 		Reason string `json:"reason"`
@@ -79,12 +79,6 @@ func (o *operatorRefund) refund(w http.ResponseWriter, r *http.Request, uc ports
 	}
 	slog.WarnContext(ctx, "bill payment refunded by an operator", "paymentId", res.Payment.ID, "billingAccountId", res.Payment.AccountID,
 		"billId", res.Payment.BillID, "actor", actor, "reason", reason, "result", res.Outcome)
-	if err := o.out.Publish(ctx, SagaExchange, rabbitmq.EvtPaymentRefunded, refundedEvent(res.Payment, res.Outcome, res.CustomerID)); err != nil {
-		slog.ErrorContext(ctx, "refund stored but evt.payment.refunded was not published", "paymentId", res.Payment.ID, "error", err)
-		writeError(w, http.StatusBadGateway, "noticeNotPublished",
-			"the payment was refunded but the notice to Billing was not published: repeat the request")
-		return
-	}
 	if res.Outcome == domain.BillAlreadyRefunded {
 		w.Header().Set(ReplayedHeader, "true")
 	}

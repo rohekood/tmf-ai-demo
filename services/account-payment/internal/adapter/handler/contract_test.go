@@ -53,7 +53,7 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 	}
 	refund := doc["POST "+PaymentPath+"/{id}/refund"].Description
 	for _, decision := range []string{ScopeRefundAny, "401", "403", "insufficient_scope", "audit user", "refund-<payment id>", "notBillPayment", "notRefundable",
-		"refundDeclined", "noticeNotPublished", "evt.payment.refunded", "billingAccountId", "customerId", "Idempotent-Replayed"} {
+		"refundDeclined", "transactional outbox", "outbox_events", "evt.payment.refunded", "billingAccountId", "customerId", "Idempotent-Replayed"} {
 		assert.Contains(t, refund, decision, "the operator refund's decisions are documented")
 	}
 	assert.Contains(t, doc["GET "+AccountPath].Description, CustomerFilter)

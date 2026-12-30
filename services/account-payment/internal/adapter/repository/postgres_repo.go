@@ -3,11 +3,13 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"tmf/pkg/audituser"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/account-payment/internal/core/domain"
 	"tmf/services/account-payment/internal/core/ports"
 
@@ -348,4 +350,31 @@ func (r *postgresRepo) IsVoided(ctx context.Context, key string) (bool, error) {
 		return false, fmt.Errorf("db check void failed: %w", err)
 	}
 	return n > 0, nil
+}
+
+// SaveOutboxEvent writes the event as a PENDING outbox row on the lock transaction in ctx, so it
+// commits or rolls back with the change it announces; without one it fails with
+// ports.ErrNoTransaction, because a row on the bare pool could outlive a rollback of that change
+// (or be missing after its commit). Only the acting user and the correlation id are stored: the
+// caller's credentials never are (a token at rest in outbox_events could be replayed by anyone with
+// database access while it is valid). The relay re-attaches them as X-User-ID and X-Correlation-ID.
+func (r *postgresRepo) SaveOutboxEvent(ctx context.Context, routingKey string, event any) error {
+	if _, ok := ctx.Value(txKey{}).(*gorm.DB); !ok {
+		return ports.ErrNoTransaction
+	}
+	// A body of plain strings and maps: marshalling cannot fail.
+	payload, _ := json.Marshal(event)
+	headers := map[string]string{}
+	if user := audituser.FromContext(ctx, ""); user != "" {
+		headers[rabbitmq.HeaderUserID] = user
+	}
+	if id, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok && id != "" {
+		headers[rabbitmq.HeaderCorrelationID] = id
+	}
+	storedHeaders, _ := json.Marshal(headers)
+	row := OutboxEventModel{RoutingKey: routingKey, Payload: payload, Headers: storedHeaders, Status: StatusPending}
+	if err := r.conn(ctx).Create(&row).Error; err != nil {
+		return fmt.Errorf("db save outbox event failed: %w", err)
+	}
+	return nil
 }

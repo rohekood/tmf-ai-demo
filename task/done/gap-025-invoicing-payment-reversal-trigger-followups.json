@@ -1,0 +1,75 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-payment-reversal-trigger review",
+  "description": "Non-blocking findings of the review of PR #905 (https://github.com/rohekood/tmf-ai-demo/pull/905), task gap-025-invoicing-payment-reversal-trigger.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/account-payment, releases/charts",
+  "depends_on": [
+    "gap-025-invoicing-payment-reversal-trigger"
+  ],
+  "checklist": [
+    {
+      "step": "Make the loss of evt.payment.refunded after a stored operator refund recoverable without an operator retry: today the notice is published directly (no outbox) and a publish failure answers 502 'repeat the request'; if nobody repeats it, Billing reverses only at the next bill run. Decide: transactional outbox in Account Payment (as Billing has) or accept and document the fallback; add a test of the chosen path",
+      "done": true
+    },
+    {
+      "step": "The account-payment chart alone (not via the tmf-platform umbrella) has no guard: rendering and deploying it with env.authIssuerUrl/authAudience empty gives a pod that exits at start (the service refuses to start without them). Add a `required`/fail in the account-payment chart's deployment template (or document it as umbrella-only) and cover it in scripts/check-helm-charts.sh",
+      "done": true
+    },
+    {
+      "step": "Chart version catch-up: PR #904 also bumps tmf-platform to 0.46.0; whichever of #904 and #905 merges second must rebase and bump the umbrella again (0.47.0) and refresh Chart.lock",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:09:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: a transactional outbox in Account Payment (migration 000007 outbox_events, Repository.SaveOutboxEvent written on the payment lock's transaction together with the refund, relay in internal/adapter/worker, pkg/outbox Pruner, ACCOUNT_PAYMENT_OUTBOX_RETENTION default 168h). The route answers 200 once the refund is stored; the 502 noticeNotPublished is gone. The ARCHITECTURE.md section 5 'No outbox' decision is superseded for the operator refund notice (section 3a records the new decision).",
+      "rationale": "Rejected: accepting and documenting the next-bill-run fallback (money moves, the invoice stays paid, nothing alerts anyone) and publishing after commit (same loss window). The relay is a copy of billing-invoicing's, as order-management/assurance/billing each keep their own; pkg/outbox only holds the shared pruner, so moving the relay there would be a refactor of other services outside this task."
+    },
+    {
+      "timestamp": "2026-12-30T17:09:30Z",
+      "recorded_by": "task-worker",
+      "decision": "A repeat of the operator's refund of an already refunded payment stores the notice again (still result already_refunded).",
+      "rationale": "Keeps the documented repair for a notice lost before the outbox existed and costs one duplicate per deliberate repeat, which Billing's idempotent reversal tolerates. Rejected: no notice on a repeat, which would leave a pre-outbox lost notice unrecoverable."
+    },
+    {
+      "timestamp": "2026-12-30T17:09:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The order-cancel evt.payment.refunded stays published directly by the handler, not moved onto the outbox.",
+      "rationale": "A failed publish there fails the consumed message, so the broker's redelivery re-runs the idempotent use case and republishes: the loss is already recoverable without an operator. Moving it would push the outcome-to-event mapping (refunded or voided) into the use case for no gain. Recorded in ARCHITECTURE.md section 5."
+    },
+    {
+      "timestamp": "2026-12-30T17:09:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: the account-payment chart renders AUTH_ISSUER_URL and AUTH_AUDIENCE with `required`, so rendering it standalone with either empty fails; chart 0.5.0 -> 0.6.0, tmf-platform 0.47.0 -> 0.48.0 with Chart.lock regenerated on a temp copy. scripts/check-helm-charts.sh now renders the account-payment defaults with the two settings and asserts the refusals (each missing one, and the message naming the setting).",
+      "rationale": "origin/main is at tmf-platform 0.47.0 (PR #904 merged before this branch was rebased) and no other open PR bumps the umbrella, so 0.48.0 is above it. The default umbrella render is identical to origin/main's (account-payment is disabled by default). helm lint of the chart only warns on required values (helm 4), so the harness helm-lint check still passes without a change to .claude/harness.json."
+    },
+    {
+      "timestamp": "2026-12-30T17:09:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (umbrella catch-up vs PR #904) is covered by #904's own catch-up; this task does not bump the umbrella for it.",
+      "rationale": "Instructed by the orchestrator. #904 has since merged at 0.47.0, and the only bump here is the one item 2 needs (0.48.0)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-reversal-trigger-followups",
+    "pr_number": 910,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/910",
+    "pushed_at": "2026-12-30T17:10:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:15:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/910",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran account-payment tests (-race -p 1, testcontainers): all packages 100.0% incl. cmd/server; gofmt, go vet, golangci-lint (account-payment) clean; check-modules-standalone and check-helm-charts OK (shellcheck not installed, not run); helm lint --strict on dependency-built umbrella copy clean; default and tmf-gitops dev umbrella renders identical to origin/main apart from chart version labels (account-payment not enabled in either); merge-tree clean. Mutation: removing the ErrNoTransaction guard in SaveOutboxEvent fails the repository tests. Outbox row is written on the lock transaction with the refund (tested commit and abort); relay is a byte-for-byte copy of billing-invoicing's apart from the repository import; billing-invoicing's HandlePaymentRefunded re-reads and reconciles allocations, so a repeat notice does no double reversal. Callers: no BFF/self-service code uses the refund route. Non-blocking nits tracked in the follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:19:09Z",
+    "verdict": "merge",
+    "notes": "Re-ran account-payment tests (-race -p 1, testcontainers): all packages 100.0%; golangci-lint 0 issues, gofmt/vet clean; check-helm-charts OK; helm lint --strict on dependency-built umbrella copy clean; merge-tree with origin/main clean, umbrella 0.48.0 above origin/main 0.47.0. Read the diff: refund and SaveOutboxEvent share the payment-lock tx (ErrNoTransaction guard); relay claims with FOR UPDATE SKIP LOCKED; billing-invoicing HandlePaymentRefunded only runs the idempotent AllocatePayments, so a re-announce cannot double-reverse; migration 000007 only adds/drops outbox_events. Mutations caught: relay treating failed publish as published (3 worker tests fail), outbox write on the pool instead of the tx (repository test fails). No caller of the refund route relies on the 502."
+  }
+}

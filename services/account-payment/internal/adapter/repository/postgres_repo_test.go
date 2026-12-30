@@ -12,6 +12,7 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/account-payment/internal/adapter/repository"
 	"tmf/services/account-payment/internal/core/domain"
+	"tmf/services/account-payment/internal/core/ports"
 	"tmf/services/account-payment/internal/usecase"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -1052,4 +1053,134 @@ func TestRefundPaymentLeavesDeclinedAndVoidedPaymentsAlone(t *testing.T) {
 	assert.False(t, changed)
 	got, _ := repo.GetPayment(ctx, voided.ID)
 	assert.Equal(t, domain.PaymentVoided, got.Status)
+}
+
+// outboxRows are the outbox rows with the routing key (the database is shared by the tests), oldest first.
+func outboxRows(t *testing.T, db *gorm.DB, key string) []repository.OutboxEventModel {
+	t.Helper()
+	var rows []repository.OutboxEventModel
+	require.NoError(t, db.Where("routing_key = ?", key).Order("created_at, id").Find(&rows).Error)
+	return rows
+}
+
+func TestSaveOutboxEventRefusesToWriteOutsideTheLockTransaction(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+
+	err := repo.SaveOutboxEvent(context.Background(), "evt.payment.refunded", map[string]string{"a": "b"})
+
+	assert.ErrorIs(t, err, ports.ErrNoTransaction)
+	assert.Empty(t, outboxRows(t, db, "evt.payment.refunded.nowhere"))
+}
+
+// The event commits with the refund and rolls back with it: when the transaction aborts after both
+// were written neither stays, so a notice never announces a refund that is not stored.
+func TestSaveOutboxEventCommitsAndRollsBackWithTheRefund(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	acc := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, acc))
+	committed := newPayment(acc.ID, "commit-"+uuid.NewString(), 1250, t0)
+	aborted := newPayment(acc.ID, "abort-"+uuid.NewString(), 1250, t0)
+	for _, p := range []domain.Payment{committed, aborted} {
+		_, _, err := repo.SavePayment(ctx, p)
+		require.NoError(t, err)
+	}
+	ctx = context.WithValue(context.WithValue(ctx, rabbitmq.ContextKeyUserID, "operator-7"), rabbitmq.ContextKeyCorrelationID, "corr-1")
+	ctx = context.WithValue(ctx, rabbitmq.Key("Authorization"), "Bearer secret")
+
+	refundAndAnnounce := func(p domain.Payment, key string) error {
+		return repo.WithPaymentLock(ctx, acc.ID, p.IdempotencyKey, func(ctx context.Context) error {
+			if _, err := repo.RefundPayment(ctx, p.ID, "rf", t0); err != nil {
+				return err
+			}
+			return repo.SaveOutboxEvent(ctx, key, map[string]string{"paymentId": p.ID})
+		})
+	}
+	key := "evt.refund.atomic." + uuid.NewString()
+	require.NoError(t, refundAndAnnounce(committed, key))
+	// A routing key over the column's 255 characters is a real database error: it aborts the
+	// transaction, which takes the refund written just before it along.
+	err := refundAndAnnounce(aborted, strings.Repeat("k", 300))
+	require.Error(t, err)
+
+	rows := outboxRows(t, db, key)
+	require.Len(t, rows, 1)
+	assert.Equal(t, repository.StatusPending, rows[0].Status)
+	assert.JSONEq(t, `{"paymentId":"`+committed.ID+`"}`, string(rows[0].Payload))
+	assert.JSONEq(t, `{"X-User-ID":"operator-7","X-Correlation-ID":"corr-1"}`, string(rows[0].Headers),
+		"the identity and the trace, never the caller's credentials")
+	got, err := repo.GetPayment(context.Background(), aborted.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.PaymentDone, got.Status, "the refund of the aborted transaction is gone too")
+}
+
+func TestSaveOutboxEventWithoutIdentityStoresEmptyHeaders(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	key := "evt.bare." + uuid.NewString()
+	require.NoError(t, repo.WithPaymentLock(context.Background(), "a", "k", func(ctx context.Context) error {
+		return repo.SaveOutboxEvent(ctx, key, map[string]string{})
+	}))
+	rows := outboxRows(t, db, key)
+	require.Len(t, rows, 1)
+	assert.JSONEq(t, `{}`, string(rows[0].Headers))
+}
+
+func TestSaveOutboxEventReportsAFailedInsert(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	failWhen(t, db, "create", "outbox_events")
+
+	err := repo.WithPaymentLock(context.Background(), "a", "k", func(ctx context.Context) error {
+		return repo.SaveOutboxEvent(ctx, "evt.x", map[string]string{})
+	})
+
+	assert.ErrorIs(t, err, errInjected)
+	assert.ErrorContains(t, err, "db save outbox event failed")
+}
+
+func TestOutboxEventModelDefaultsTheIDAndStatusOfANewRow(t *testing.T) {
+	db := setupDB(t)
+
+	row := repository.OutboxEventModel{RoutingKey: "evt.model.default", Payload: []byte(`{}`)}
+	require.NoError(t, db.Create(&row).Error)
+	assert.Len(t, row.ID, 36, "a generated UUID")
+	assert.Equal(t, repository.StatusPending, row.Status)
+
+	id := uuid.NewString()
+	kept := repository.OutboxEventModel{ID: id, RoutingKey: "evt.model.kept", Payload: []byte(`{}`), Status: repository.StatusFailed}
+	require.NoError(t, db.Create(&kept).Error)
+	assert.Equal(t, id, kept.ID)
+	assert.Equal(t, repository.StatusFailed, kept.Status)
+	assert.Equal(t, "outbox_events", kept.TableName())
+
+	bad := db.Exec(`INSERT INTO outbox_events (id, routing_key, payload, status) VALUES (gen_random_uuid(), 'k', '{}', 'WEIRD')`)
+	assert.ErrorContains(t, bad.Error, "outbox_events_status_check")
+	var audited int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE table_name = 'outbox_events'`).Scan(&audited).Error)
+	assert.Zero(t, audited, "outbox_events carries no audit trigger")
+}
+
+// The outbox migration reverses cleanly and applies again: down drops the table (and its indexes),
+// up restores it with its undelivered-rows and published-rows indexes.
+func TestOutboxMigrationGoesDownAndUpAgain(t *testing.T) {
+	db := setupDB(t)
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", strings.TrimSpace(dbURL))
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	exists := func() bool {
+		var n int64
+		require.NoError(t, db.Raw(`SELECT count(*) FROM pg_indexes WHERE tablename = 'outbox_events' AND indexname IN ('idx_outbox_events_undelivered', 'idx_outbox_published')`).Scan(&n).Error)
+		return n == 2
+	}
+	require.True(t, exists())
+
+	require.NoError(t, m.Steps(-1))
+	assert.False(t, db.Migrator().HasTable("outbox_events"))
+	assert.True(t, db.Migrator().HasTable("payments"), "only the outbox goes")
+
+	require.NoError(t, m.Steps(1))
+	assert.True(t, exists())
 }

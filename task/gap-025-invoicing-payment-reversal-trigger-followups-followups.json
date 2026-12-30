@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-payment-reversal-trigger-followups review",
+  "description": "Non-blocking findings of the review of PR #910 (https://github.com/rohekood/tmf-ai-demo/pull/910), task gap-025-invoicing-payment-reversal-trigger-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/account-payment, releases/charts",
+  "depends_on": [
+    "gap-025-invoicing-payment-reversal-trigger-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Give the account-payment chart a named knob for ACCOUNT_PAYMENT_OUTBOX_RETENTION (outboxRetention, default 168h, as billing-invoicing's chart has) or document it next to env.extra in values.yaml; today the variable is only in ARCHITECTURE.md and main.go, so an operator of the chart has no hint it exists. Cover it in scripts/check-helm-charts.sh",
+      "done": false
+    },
+    {
+      "step": "Fix the copied header comment of services/account-payment/internal/infrastructure/postgres/migrations/000007_outbox_events.up.sql: it still says 'every bill a bill run makes writes its evt.bill.issued here' (billing-invoicing's text); it should name the operator refund's evt.payment.refunded",
+      "done": false
+    }
+  ]
+}

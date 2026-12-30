@@ -17,8 +17,9 @@ service since `gap-025-account-payment-saga-payment-step` (section 5): it consum
 the cancelled order's payment back (section 5, "Order cancelled").
 
 The service **consumes** `evt.customer.*` (section 1) and the saga's payment commands (section 5),
-and publishes only the saga's replies and the refund notice, so it has supervised consumers (`pkg/rabbitmq`, as
-`services/agreement`), a publisher, no outbox (section 5 says why), and two queues with their
+and publishes the saga's replies directly and the operator's refund notice through a transactional outbox
+(section 3a), so it has supervised consumers (`pkg/rabbitmq`, as `services/agreement`), a publisher, an
+outbox relay (`internal/adapter/worker`) with the shared pruner (`pkg/outbox`), and two queues with their
 dead-letter chains in `scripts/rabbitmq/definitions.json`.
 
 ## 1. Billing accounts
@@ -127,7 +128,7 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   checkout payments do), echoed as `paymentItem`, and added to the request fingerprint **only when present**, so every stored payment still replays
   with the same hash. Account Payment does not call Billing and does not check the bill exists: Billing reads the payments (pull,
   `services/billing-invoicing/docs/ARCHITECTURE.md` s.2) and allocates the captured ones that name a bill (s.4a). Rejected: a payment event
-  (no consumer needs to be told, and Account Payment has no outbox), and a bill id on the account (a payment, not the account, pays a bill).
+  (no consumer needs to be told; a later notice, `evt.payment.refunded`, exists only for refunds, section 3a), and a bill id on the account (a payment, not the account, pays a bill).
 * **Status**: `done` (captured), `declined`, `voided` (a captured payment the saga undid, section 5) or `refunded` (a captured payment given back in full because its order was cancelled, section 5; `refunded_at` and `refund_reference` are stored);
   a decline is a stored result (201, `statusReason`), not an HTTP error. `authorizationCode` is the
   gateway's reference.
@@ -223,10 +224,13 @@ topology carries the queue.
   `IdempotencyKeyReused`. A zero amount is a free cart: authorised (`free-<sagaId>`) with no payment row
   and no account needed, as `mock-billing` did. Only a failure to produce an answer (database, gateway
   down, broker) is an error and is retried; a command with no usable `sagaId` is dead-lettered.
-* **No outbox (decision).** The payment is stored before the reply is published; a reply that fails
+* **No outbox for the saga's replies (decision; the operator's refund notice has one since
+  `gap-025-invoicing-payment-reversal-trigger-followups`, section 3a, which supersedes the blanket "no outbox"
+  decision recorded here before).** The payment is stored before the reply is published; a reply that fails
   makes the command retry (3 times with backoff, then the DLQ) and the retry re-answers from the
-  stored payment. An outbox would add a table and a relay for a state the payment row already is.
-  Rejected: the outbox, because the command's own idempotency gives the same guarantee.
+  stored payment. An outbox would add a relay for a state the payment row already is.
+  Rejected: the outbox for these replies, because the command's own idempotency gives the same guarantee. That
+  guarantee does not exist for the operator's refund, which has no message to redeliver (section 3a).
 * **Void.** `cmd.payment.void {sagaId, reason}` records the saga id in `payment_voids` and then, for
   every payment stored under that key, asks the gateway to `Void` the reference and moves the payment
   `done -> voided` (one conditional UPDATE). The result is `voided`, `already_voided` (a repeat; nothing
@@ -277,9 +281,12 @@ topology carries the queue.
   example beyond the capture) is `domain.ErrRefundDeclined`: logged at Error and dead-lettered to
   `q.account.payment.saga.dlq` for an operator, the payment stays `done`; a gateway that does not
   answer, answers after `GATEWAY_TIMEOUT` or a storage failure is retried (3 times with backoff, then
-  the DLQ), with the transaction rolled back. **No outbox**, as for the replies above: the refund is
-  stored before the event is published, and a failed publish retries the whole event, which finds the
-  stored refund and publishes again, so a consumer of `evt.payment.refunded` must tolerate a duplicate.
+  the DLQ), with the transaction rolled back. **No outbox for this path** (kept on purpose, see
+  section 3a for the one that has it): the refund is stored before the event is published, and a failed publish
+  retries the whole message, which finds the stored refund and publishes again, so a consumer of
+  `evt.payment.refunded` must tolerate a duplicate. Moving it onto the outbox was considered and left: the broker's own
+  redelivery of `evt.order.management.cancelled` already makes the loss recoverable without anyone, and the handler's
+  answer shape (refunded or voided by outcome) would have to move into the use case for no gain.
   Billing and Invoicing consumes `evt.payment.refunded` (section 3a); a customer notice is a follow-up. The cluster does
   not run this path until `sagaPayment.enabled` is on and the tmf-gitops topology carries the queue
   and this binding (tmf-gitops is on hold). Not done: a cancellation fee, and the pro-rata credit for
@@ -296,7 +303,7 @@ topology carries the queue.
 ## 3. Interfaces
 Contract: `docs/interfaces/account-payment.json` (pinned by
 `internal/adapter/handler/contract_test.go`). Errors are `{code, reason}`: 400 `badRequest`, 404
-`notFound`, 409 `accountExists` / `notRefundable`, 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused` / `notBillPayment` / `refundDeclined`, 500 `internalError`, 502 `noticeNotPublished`.
+`notFound`, 409 `accountExists` / `notRefundable`, 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused` / `notBillPayment` / `refundDeclined`, 500 `internalError`.
 
 **Authentication: one route only.** The operator's refund of a bill payment (section 3a) is behind a bearer token
 (`pkg/apiauth`, scope `payment:refund:any`); the rest of the API is open, as below, until `gap-025-account-payment-api-auth`.
@@ -334,17 +341,29 @@ on an order cancel) and so that Billing and Invoicing can notice it (`docs/inter
   refund (`Idempotent-Replayed: true`); a declined or voided one is 409 `notRefundable`; a gateway refusal is 422 `refundDeclined` (Error log,
   the payment stays `done`); a gateway that does not answer stores nothing and a repeat asks again with the same key. Void and refund are not
   the operator's choice: as for the cancel, a captured payment is refunded.
-* **The notice.** `evt.payment.refunded {paymentId, billingAccountId, customerId, billId, result, amount, reference}` on `ex.domain.order`,
-  published by the handler after the use case, with no outbox (as for the saga's replies). `billingAccountId` is this service's account;
+* **The notice (transactional outbox, decision `gap-025-invoicing-payment-reversal-trigger-followups`).**
+  `evt.payment.refunded {paymentId, billingAccountId, customerId, billId, result, amount, reference}` on `ex.domain.order`.
+  The use case writes it to `outbox_events` (migration 000007, `Repository.SaveOutboxEvent`) on the transaction of the payment lock that
+  also stores the refund, so the two commit or roll back together; the service's relay (`internal/adapter/worker`, a copy of the
+  pattern of `services/billing-invoicing`: `FOR UPDATE SKIP LOCKED` batches, retry with backoff up to 8 attempts, then `DEAD`, reported
+  at Error) publishes it, and the shared `pkg/outbox` pruner deletes the published rows older than
+  `ACCOUNT_PAYMENT_OUTBOX_RETENTION` (default 168h). The route answers 200 as soon as the refund is stored: a broker that is down
+  then delays the notice, it does not lose it and does not need an operator to repeat the request. Delivery is at least once and
+  a repeat of the request stores the notice again, so consumers tolerate a duplicate (Billing's allocation reversal is idempotent).
+  Only the acting user and the correlation id are stored as headers, never the bearer token. This **supersedes the earlier decision**
+  here that the notice be published by the handler without an outbox (a failed publish answered 502 `noticeNotPublished` and
+  Billing then reversed only at the next bill run unless an operator repeated the request). Rejected: accepting that fallback
+  (money moved, the invoice stays paid until the next run, nothing alerts anyone); publishing from the use case after commit
+  (the same loss window). `billingAccountId` is this service's account;
   **`customerId` is the key Billing and Invoicing names the same account by** (its billing account id is the customer id), so that is what its
-  consumer calls `AllocatePayments` with. When the publish fails the answer is 502 `noticeNotPublished` although the money is back; repeating
-  the request is safe and announces again. The order cancel's `evt.payment.refunded` now carries `billingAccountId` and (copied from the order
+  consumer calls `AllocatePayments` with. The order cancel's `evt.payment.refunded` now carries `billingAccountId` and (copied from the order
   event, when present) `customerId` too. `evt.payment.voided` is not changed: nothing voids a bill payment (the saga's void is by saga id and a
   checkout payment's), so there is no account to name.
 * **Tests.** Use case with a fake repository (`usecase/refund_test.go`), the route with a test issuer (`handler/refund_handler_test.go`:
   401/403 before anything is read, the audit subject, the notice, every refusal), and the real service on PostgreSQL and RabbitMQ
   (`cmd/server/refund_test.go`: eight concurrent refunds refund once and announce eight times, the audit user is the operator's, the notice
-  names the account). Deployment: chart `env.authIssuerUrl`/`env.authAudience` (required by the umbrella guard), compose `AUTH_ISSUER_URL` and
+  names the account; with the broker unavailable the refund is answered 200 and the notice is delivered once it is back), the repository's
+  atomicity of refund and notice (`repository/postgres_repo_test.go`) and the relay (`worker/outbox_worker_test.go`). Deployment: chart `env.authIssuerUrl`/`env.authAudience` (required by the umbrella guard), compose `AUTH_ISSUER_URL` and
   `AUTH_AUDIENCE`; the broker binding on Billing's queue is in `scripts/rabbitmq/definitions.json` and its gitops mirror is
   `raise-gitops-payment-refund-notice-items`.
 
@@ -357,7 +376,8 @@ on an order cancel) and so that Billing and Invoicing can notice it (`docs/inter
   `ACCOUNT_PAYMENT_PORT` (default 8089; 8088 is the demo UI).
 * `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (both required, `pkg/apiauth`; a plain-http issuer is refused in Kubernetes and with `APP_ENV=production`;
   `CUSTOMER_ID_CLAIM_KEY` is not used) validate the token of the operator's refund route. The publisher is created at start whether or not
-  the saga consumer is on, because the refund notice needs it.
+  the saga consumer is on, because the outbox relay and the saga's replies need it.
+* `ACCOUNT_PAYMENT_OUTBOX_RETENTION` (default `168h`): how long the relay's published outbox rows are kept before the hourly pruner deletes them.
 * `SAGA_PAYMENT_CONSUMER` (default on; `false` turns the saga's payment consumer and publisher off).
 * `GATEWAY_TIMEOUT` (default `10s`): the deadline of each gateway call, a Go duration above 0 and below
   30s; anything else stops the start.
