@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -46,11 +46,17 @@
       "rationale": "Same as assurance: a caller-supplied header must never name the audit user. The broker consumers keep the system user (no HTTP token)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-ordering-api-auth",
     "pr_number": 844,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/844",
     "pushed_at": "2026-12-30T00:13:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:18:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/844",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review: service-ordering coverage 100% (-race -p 1), gofmt/vet/golangci-lint/build clean, go mod tidy clean, go.work.sum untouched. Mutations (cancel route scope swapped, list route without scope check, catch-all without token check, X-User-ID as audit user) all killed by tests. Compose smoke (dev-auth issuer, curl container): probes 200 open; no token and unknown path 401; customer token 403; fulfilment client create/patch/cancel OK and 403 on read; operator list/get 200; scope 403 before id/body; audit.logged_actions user_name is the token sub (fulfilment-client, upd-only), never the X-User-ID mallory sent. No untokenised HTTP caller of service-ordering exists anywhere in the repo (grep of services, bff, ui, e2e, scripts, compose, charts: comments and docs only); broker consumers do not pass through the HTTP middleware and keep the system user. Non-blocking findings filed in gap-025-service-ordering-api-auth-followups (chart env AUTH_ISSUER_URL/AUTH_AUDIENCE for gap-025-service-ordering-chart, PATCH state=cancelled bypasses the cancel scope, idempotent POST returns the stored order to a create-only holder, fulfilment read access for the future Assurance caller)."
   }
 }
