@@ -64,8 +64,11 @@
       "rationale": "Queues must match definitions.json and the consumers; tmf-gitops is on hold and this board must not edit it."
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "git": {
-    "branch": "task/gap-025-recommendation-chart"
+    "branch": "task/gap-025-recommendation-chart",
+    "pr_number": 865,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/865",
+    "pushed_at": "2026-12-30T11:42:18Z"
   }
 }
