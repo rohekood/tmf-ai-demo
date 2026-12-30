@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T11:15:30Z",
@@ -47,5 +47,11 @@
       "decision": "Rewrapped the compose resource-allocation comment, the run() doc comment and the e2e issuer comment at about 100 columns; comment-only changes.",
       "rationale": "Required by checklist item 3."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-api-auth-followups",
+    "pr_number": 862,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/862",
+    "pushed_at": "2026-12-30T11:15:37Z"
+  }
 }
