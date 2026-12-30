@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T15:16:35Z",
@@ -29,5 +29,11 @@
       "decision": "Item 3 done as both a doc note in ARCHITECTURE.md and a usecase test (in-lock re-check calls the checker with inLock=true; a no-verdict there is retryable, not permanent, nothing saved).",
       "rationale": "A test pins the behaviour better than a note alone. Half-open test uses a fixed clock and a server holding the probe, rather than sleeps; verified it fails with the openUntil extension removed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-cart-calls-configurator-followups-followups",
+    "pr_number": 895,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/895",
+    "pushed_at": "2026-12-30T15:16:47Z"
+  }
 }
