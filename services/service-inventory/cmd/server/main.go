@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
@@ -76,7 +77,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
-	// 1. Config
+	// 1. Config. AUTH_ISSUER_URL and AUTH_AUDIENCE are required too (see pkg/apiauth).
 	rabbitURL := getEnv("RABBITMQ_URL")
 	if rabbitURL == "" {
 		rabbitURL = "amqp://guest:guest@localhost:5672/"
@@ -84,6 +85,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
 		return fmt.Errorf("DB_URL environment variable is required")
+	}
+	// The REST API accepts only the tokens of the configured issuer and audience: without them the
+	// service does not start, so it can never serve its API unauthenticated. Checked before the
+	// database is opened.
+	authn, err := apiauth.FromEnv(getEnv)
+	if err != nil {
+		return err
 	}
 	// The port must be an integer in 1-65535: 0 would let the kernel pick a port nothing can
 	// probe. Tests that need a kernel-assigned port rewrite the address in the listenProbes seam.
@@ -154,15 +162,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = sup.Close() }()
 
-	// One HTTP server: the TMF638 read API under /tmf-api/, the probes everywhere else
-	// (/healthz is liveness, /readyz and /health report the database and the supervisor's current
-	// broker connection).
-	root := http.NewServeMux()
-	// TODO(gap-025-service-inventory-api-auth): the read API is unauthenticated, like the other
-	// first-slice domain services; reach it only from inside the network until that task lands.
-	root.Handle("/tmf-api/", handler.NewRestHandler(uc).Handler())
-	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
-	probes, err := listenProbes(":"+port, root)
+	// One HTTP server on one mux: the probes (/healthz is liveness, /readyz and /health report the
+	// database and the supervisor's current broker connection) are the only open paths; every other
+	// path, the TMF638 read API and an unknown one alike, is behind the token check (a 401 without a
+	// valid token, so an unknown path is not a map of the API).
+	mux := http.NewServeMux()
+	handler.NewRestHandler(uc, authn).Register(mux)
+	probeHandler := health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler()
+	for _, p := range []string{"GET /healthz", "GET /readyz", "GET /health"} {
+		mux.Handle(p, probeHandler)
+	}
+	probes, err := listenProbes(":"+port, mux)
 	if err != nil {
 		return fmt.Errorf("failed to start http server: %w", err)
 	}

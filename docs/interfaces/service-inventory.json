@@ -13,7 +13,7 @@
     }
   },
   "GET /tmf-api/serviceInventory/v4/service": {
-    "description": "TMF638 Service collection (read only; there is no POST: services exist only as the result of a completed service order). Newest first; offset (>= 0), limit (1-500, default 100), X-Total-Count (every match) and X-Result-Count (this page) headers. relatedParty.id=<customerId> lists one customer's services; state=<state> keeps one TMF638 state (feasibilityChecked, designed, reserved, inactive, active, terminated; anything else, an empty value included, is 400); the filters combine. An empty relatedParty.id is 400, never 'everybody'. Unauthenticated until gap-025-service-inventory-api-auth.",
+    "description": "TMF638 Service collection (read only; there is no POST: services exist only as the result of a completed service order). Newest first; offset (>= 0), limit (1-500, default 100), X-Total-Count (every match) and X-Result-Count (this page) headers. relatedParty.id=<customerId> lists one customer's services; state=<state> keeps one TMF638 state (feasibilityChecked, designed, reserved, inactive, active, terminated; anything else, an empty value included, is 400); the filters combine. An empty relatedParty.id is 400, never 'everybody'. Needs a bearer token: scope service:read (a customer's own services; relatedParty.id may be left out or name the customer, another customer is 403) or service:read:any (operators, any customer, filter optional); 401 without a valid token, 403 without the scope.",
     "response": {
       "id": "uuid",
       "href": "string",
@@ -26,6 +26,6 @@
     }
   },
   "GET /tmf-api/serviceInventory/v4/service/{id}": {
-    "description": "One service; an unknown or non-UUID id is 404 {code, reason}. With relatedParty.id=<customerId> a service of another customer (or of none) is 404 too."
+    "description": "One service; an unknown or non-UUID id is 404 {code, reason}. Needs a bearer token: service:read reaches the customer's own services only (another customer's, or one without a customer, is 404 too), service:read:any any service; 401 without a valid token, 403 without the scope."
   }
 }

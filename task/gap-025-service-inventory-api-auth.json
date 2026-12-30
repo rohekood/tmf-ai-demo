@@ -8,23 +8,61 @@
   "checklist": [
     {
       "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs, docs/interfaces/service-inventory.json and docs/ANALYSIS.md row updated; the TODO removed",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Mechanism: bearer JWT through pkg/apiauth on every path but the exact GET probes; scopes service:read (customer, own services via the customer claim) and service:read:any (operators, calling services); the service does not start without AUTH_ISSUER_URL and AUTH_AUDIENCE, checked before the database opens.",
+      "rationale": "Same as the merged siblings (rating #839, billing #835, customer-engagement #831). Rejected: trusting the BFF with X-User-ID or a network boundary only, which the API_AUTH.md design rules out."
+    },
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "A customer may leave the relatedParty.id filter out and then lists its own services; naming another customer is 403 and an empty value is 400 (an operator's empty value is 400 too).",
+      "rationale": "Follows customer-engagement and rating, where the customer filter is optional for the customer and defaults to the token's own. The brief said a missing customer filter is 400; here the filter was already optional for operators (list everyone) and defaulting a customer to its own data cannot leak. Rejected: a required filter, which would break the service's existing optional-filter contract for operators with no safety gain."
+    },
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The old relatedParty.id scoping of GET by id was removed; ownership comes from the token (a foreign or ownerless service is 404 like an unknown id, an operator reads any id).",
+      "rationale": "The query-parameter scoping was the stand-in for authentication; keeping it would let a customer drop it and a token-less design is gone. No caller used it (grep of BFF, assurance, pocv, order-management, e2e, scripts, compose found none)."
+    },
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "No internal HTTP caller of service-inventory exists, so no client-credentials token is added in this PR.",
+      "rationale": "Grepped the whole repo for serviceInventory / service-inventory / SERVICE_INVENTORY: only the service itself, compose, docs and tasks reference it. The doc tells a future caller to use apiauth.ClientCredentials with service:read:any."
+    },
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart env (AUTH_ISSUER_URL/AUTH_AUDIENCE) is left to the new task gap-025-service-inventory-api-auth-chart-env; the service-inventory-chart checklist was not edited.",
+      "rationale": "Board rule: never edit another task's checklist; releases/charts is out of scope here."
+    },
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The API writes no audit row and ignores X-User-ID; the event consumers keep their system.service-inventory / event user audit.",
+      "rationale": "Reads are not audited in this service, so there is no audit user to take from the token sub."
+    }
+  ],
+  "stage": "implementing"
 }

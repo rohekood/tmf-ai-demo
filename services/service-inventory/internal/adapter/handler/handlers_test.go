@@ -170,8 +170,18 @@ func TestHandleProductOrderCancelled_ErrorClassification(t *testing.T) {
 
 func get(t *testing.T, h http.Handler, path string) (*http.Response, string) {
 	t.Helper()
+	return getAs(t, h, operatorToken(), path)
+}
+
+// getAs sends a GET with the bearer token tok (none when empty).
+func getAs(t *testing.T, h http.Handler, tok, path string) (*http.Response, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	h.ServeHTTP(rec, req)
 	body, err := io.ReadAll(rec.Result().Body)
 	require.NoError(t, err)
 	return rec.Result(), string(body)
@@ -184,7 +194,7 @@ func TestRest_GetServiceIsTMF638(t *testing.T) {
 		SpecificationID: "CFS_HSI", State: domain.StateActive, CreatedAt: created,
 	}}
 
-	resp, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/s1")
+	resp, body := get(t, serve(uc), handler.BasePath+"/s1")
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
@@ -196,14 +206,14 @@ func TestRest_GetServiceIsTMF638(t *testing.T) {
 func TestRest_GetServiceWithoutCustomerOrSpecification(t *testing.T) {
 	uc := &fakeUC{service: domain.Service{ID: "s1", State: "active"}}
 
-	_, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"/s1")
+	_, body := get(t, serve(uc), handler.BasePath+"/s1")
 
 	assert.NotContains(t, body, "relatedParty")
 	assert.NotContains(t, body, "serviceSpecification")
 }
 
 func TestRest_GetServiceFailures(t *testing.T) {
-	h := func(err error) http.Handler { return handler.NewRestHandler(&fakeUC{err: err}).Handler() }
+	h := func(err error) http.Handler { return serve(&fakeUC{err: err}) }
 
 	resp, body := get(t, h(domain.ErrNotFound), handler.BasePath+"/s1")
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
@@ -216,7 +226,7 @@ func TestRest_GetServiceFailures(t *testing.T) {
 
 func TestRest_ListServicesPagesFiltersAndCounts(t *testing.T) {
 	uc := &fakeUC{list: []domain.Service{{ID: "a"}, {ID: "b"}}, total: 7}
-	h := handler.NewRestHandler(uc).Handler()
+	h := serve(uc)
 
 	resp, body := get(t, h, handler.BasePath)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -236,42 +246,21 @@ func TestRest_ListServicesPagesFiltersAndCounts(t *testing.T) {
 	assert.Equal(t, domain.Filter{State: "terminated"}, uc.filter, "the state filter alone")
 }
 
-func TestRest_GetServiceScopedToACustomer(t *testing.T) {
-	uc := &fakeUC{service: domain.Service{ID: "s1", CustomerID: "u1", State: "active"}}
-	h := handler.NewRestHandler(uc).Handler()
-
-	resp, body := get(t, h, handler.BasePath+"/s1?relatedParty.id=u1")
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Contains(t, body, `"id":"s1"`)
-
-	resp, body = get(t, h, handler.BasePath+"/s1?relatedParty.id=other")
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
-	assert.JSONEq(t, `{"code":"notFound","reason":"service not found"}`, body)
-
-	uc.service.CustomerID = ""
-	resp, _ = get(t, h, handler.BasePath+"/s1?relatedParty.id=u1")
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
-
-	resp, _ = get(t, h, handler.BasePath+"/s1?relatedParty.id=")
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-}
-
-func TestRest_GetServiceScopeKeepsAnUnderlyingError(t *testing.T) {
-	h := handler.NewRestHandler(&fakeUC{err: errors.New("db")}).Handler()
-	resp, _ := get(t, h, handler.BasePath+"/s1?relatedParty.id=u1")
+func TestRest_GetServiceKeepsAnUnderlyingError(t *testing.T) {
+	resp, _ := get(t, serve(&fakeUC{err: errors.New("db")}), handler.BasePath+"/s1")
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 }
 
 func TestRest_ListServicesRefusesAnEmptyCustomerFilter(t *testing.T) {
 	uc := &fakeUC{list: []domain.Service{{ID: "a", CustomerID: "other"}}}
-	resp, body := get(t, handler.NewRestHandler(uc).Handler(), handler.BasePath+"?relatedParty.id=")
+	resp, body := get(t, serve(uc), handler.BasePath+"?relatedParty.id=")
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	assert.NotContains(t, body, `"id":"a"`)
 }
 
 func TestRest_ListServicesRefusesAnUnknownOrEmptyState(t *testing.T) {
 	uc := &fakeUC{list: []domain.Service{{ID: "a"}}}
-	h := handler.NewRestHandler(uc).Handler()
+	h := serve(uc)
 	for _, q := range []string{"state=", "state=Active", "state=completed"} {
 		resp, body := get(t, h, handler.BasePath+"?"+q)
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, q)
@@ -280,7 +269,7 @@ func TestRest_ListServicesRefusesAnUnknownOrEmptyState(t *testing.T) {
 }
 
 func TestRest_ListServicesRejectsBadPaging(t *testing.T) {
-	h := handler.NewRestHandler(&fakeUC{}).Handler()
+	h := serve(&fakeUC{})
 	for _, q := range []string{"offset=-1", "offset=x", "limit=0", "limit=501", "limit=x"} {
 		resp, _ := get(t, h, handler.BasePath+"?"+q)
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, q)
@@ -290,12 +279,12 @@ func TestRest_ListServicesRejectsBadPaging(t *testing.T) {
 }
 
 func TestRest_ListServicesFailure(t *testing.T) {
-	resp, _ := get(t, handler.NewRestHandler(&fakeUC{listErr: errors.New("x")}).Handler(), handler.BasePath)
+	resp, _ := get(t, serve(&fakeUC{listErr: errors.New("x")}), handler.BasePath)
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 }
 
 func TestRest_UnknownPathIsAJSON404(t *testing.T) {
-	resp, body := get(t, handler.NewRestHandler(&fakeUC{}).Handler(), "/nope")
+	resp, body := get(t, serve(&fakeUC{}), "/nope")
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 	assert.JSONEq(t, `{"code":"notFound","reason":"no such resource"}`, body)
 }
@@ -307,10 +296,10 @@ func (w *failingWriter) WriteHeader(int)           {}
 func (w *failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
 
 func TestRest_ABrokenConnectionIsLoggedNotFatal(t *testing.T) {
-	h := handler.NewRestHandler(&fakeUC{}).Handler()
-	assert.NotPanics(t, func() {
-		h.ServeHTTP(&failingWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, handler.BasePath, nil))
-	})
+	h := serve(&fakeUC{})
+	req := httptest.NewRequest(http.MethodGet, handler.BasePath, nil)
+	req.Header.Set("Authorization", "Bearer "+operatorToken())
+	assert.NotPanics(t, func() { h.ServeHTTP(&failingWriter{header: http.Header{}}, req) })
 }
 
 func TestHandleStateChanged_ADeleteItemCarriesTheItemItTerminates(t *testing.T) {
