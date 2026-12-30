@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-configurator-and-policy review",
   "description": "Non-blocking findings from the review of gap-025-configurator-and-policy (PR https://github.com/rohekood/tmf-ai-demo/pull/766).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/product-configurator",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T15:41:59Z",
@@ -37,5 +36,12 @@
     "pr_number": 900,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/900",
     "pushed_at": "2026-12-30T15:43:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T15:45:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/900",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (-race -p 1) pass, 100% coverage on all product-configurator packages, golangci-lint/vet/gofmt clean, check-modules-standalone OK, merge-tree clean. Mutations (case-sensitive self-ref compare, skipping unknown-reference check, dropping warnings from Create) all killed by tests. No other callers of ports.Policies outside the service. No new env var: catalog uses the existing RABBITMQ_URL client, so no chart change needed. Non-blocking findings tracked in gap-025-configurator-and-policy-followups-followups."
   }
 }
