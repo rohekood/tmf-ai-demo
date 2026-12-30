@@ -178,6 +178,16 @@ product-inventory:
 # first consumer): enable it in the environment that provides them.
 service-catalog:
   enabled: false
+# Service Ordering (TMF641 service order): consumes the decomposed service orders of Order
+# Decomposition (cmd.service.order.create) and drives them through fulfilment. It stays off until the
+# deployment provides what it needs: enabling it REQUIRES service-ordering.env.authIssuerUrl and
+# authAudience (its API needs a bearer token; the render fails without them), its own database
+# (tmf_service_ordering_db and its role, the SERVICE_ORDERING_DB_URL secret key), the RABBITMQ_URL
+# secret key and the broker topology (q.service.ordering, .resource, .activation and .cancel, each
+# with its .dlx and .dlq, tmf-gitops). It has no ingress and no in-cluster HTTP caller: with its
+# networkPolicy on, list a caller under service-ordering.networkPolicy.ingress.from.
+service-ordering:
+  enabled: false
 shopping-cart:
   enabled: true
 

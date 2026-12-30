@@ -1,0 +1,55 @@
+{
+  "title": "Deploy Service Ordering: Helm chart, umbrella wiring and gitops items",
+  "description": "services/service-ordering exists (gap-025-service-ordering-management) and runs in docker-compose.yml, but there is no releases/charts/service-ordering and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values, SERVICE_ORDERING_OUTBOX_RETENTION) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: the fanout exchange q.service.ordering.dlx, queue q.service.ordering (x-dead-letter-exchange q.service.ordering.dlx), queue q.service.ordering.dlq, the bindings ex.domain.service -> q.service.ordering for cmd.service.order.create and q.service.ordering.dlx -> q.service.ordering.dlq (the topic exchange ex.domain.service exists already); plus the database tmf_service_ordering_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. Once this is deployed, order-decomposition's held cmd.service.order.create rows in the cluster are delivered (its relay retries every 10s). tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-service-ordering-management"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/service-ordering modelled on releases/charts/product-inventory (DB_URL, RABBITMQ_URL secretKeyRef, AUTH_ISSUER_URL/AUTH_AUDIENCE, probes on /healthz and /readyz, dbPool, HPA, PDB, opt-in NetworkPolicy, SERVICE_ORDERING_OUTBOX_RETENTION, fulfilment timeout, interval and resource-allocation env); helm lint --strict passes",
+      "done": true
+    },
+    {
+      "step": "tmf-platform umbrella: service-ordering dependency, default enabled false, auth guard, version 0.36.0, Chart.lock; docs/KUBERNETES.md and the umbrella README updated",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops items (exchange, queues, dead-letter exchanges, bindings, database and role, secret key, enablement) are listed in raise-gitops-service-ordering-chart-items; no tmf-gitops PR now (gitops on hold, this board must not edit it); check-rabbitmq-gitops-sync.sh is run there once the items exist",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (helm lint, scripts/check-helm-charts.sh with the new service-ordering cases, shellcheck)",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T10:41:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart modelled on product-inventory without ERASURE_REF_KEY, CUSTOMER_ID_CLAIM_KEY and the bff/order-management ingress peers; networkPolicy.ingress has only `from`. Chart env adds outboxRetention (168h), fulfilmentTimeout, fulfilmentInterval and resourceAllocation (unset by default, the service defaults apply). The task's single queue q.service.ordering is four queues now (.resource, .activation, .cancel too), all listed in the gitops task and umbrella comment.",
+      "rationale": "The service reads no ERASURE_REF_KEY and consumes no erasure event, calls no service over HTTP (no client credentials, no egress beyond DNS, Postgres, RabbitMQ and 443 for the JWKS) and no service in the repository calls its API (docker-compose comment, ARCHITECTURE s.6), so a named caller peer would be invented. Rejected: bffPods/orderManagementPods flags with no caller; tmf-gitops edits (on hold)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-chart",
+    "pr_number": 857,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/857",
+    "pushed_at": "2026-12-30T10:42:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T10:43:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/857",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "helm lint --strict clean (chart and umbrella on a dependency-built copy); scripts/check-helm-charts.sh and shellcheck pass; default umbrella render identical to origin/main; dev values render checked: env names, secretKeyRefs, probes, port and NetworkPolicy match services/service-ordering (reads no ERASURE_REF_KEY, makes no HTTP calls, no in-repo HTTP caller); queues, exchanges, bindings and scopes match scripts/rabbitmq/definitions.json and the service; Chart.lock consistent; gitops items task covers DB/role/secret keys, four queues with dlx/dlq, enablement with auth scopes. No Go changes, no visible surface (no smoke run). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T10:44:58Z",
+    "verdict": "merge",
+    "notes": "Re-ran on a dependency-built temp copy: helm lint --strict (service-ordering, tmf-platform) clean; scripts/check-helm-charts.sh OK; default umbrella render identical to origin/main (chart off by default); dev values (tmf-gitops tmf-platform.yaml, read-only) render; with service-ordering enabled env, secretKeyRefs (tmf-secrets SERVICE_ORDERING_DB_URL, RABBITMQ_URL), probes /healthz,/readyz, port 8080 and NetworkPolicy match services/service-ordering; umbrella auth guard fails without issuer/audience (script cases). Read full diff, no stray edits; tmf-gitops untouched; raise-gitops-service-ordering-chart-items covers DB/role/secret, queues/dlx/dlq, enablement and networkPolicy. No Go changes, no smoke."
+  }
+}

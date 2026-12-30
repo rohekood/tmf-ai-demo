@@ -71,8 +71,11 @@ dependencies:
 - name: service-catalog
   repository: file://../service-catalog
   version: 0.3.0
+- name: service-ordering
+  repository: file://../service-ordering
+  version: 0.1.0
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.6.0
-digest: sha256:72f7a0e9b54d93dda1811b9fb641f6b78cd18a1c35ed8f5920f7aae730f059eb
-generated: "2026-12-30T10:33:06.894321214Z"
+digest: sha256:8620723d4131994317539aceaa0bc7673531c23bce5910c696e46e048735369e
+generated: "2026-12-30T10:41:36.478914726Z"

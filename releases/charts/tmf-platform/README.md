@@ -27,6 +27,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - quote (disabled by default)
 - rating (disabled by default; needs rating.env.authIssuerUrl and authAudience)
 - service-catalog (disabled by default)
+- service-ordering (disabled by default; needs service-ordering.env.authIssuerUrl and authAudience; ClusterIP only, no ingress; no in-cluster HTTP caller, list one under networkPolicy.ingress.from)
 - shopping-cart
 
 ## Usage
@@ -66,6 +67,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `quote`
 - `rating`
 - `service-catalog`
+- `service-ordering`
 - `shopping-cart`
 
 Example:
