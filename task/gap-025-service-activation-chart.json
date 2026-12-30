@@ -7,24 +7,56 @@
   ],
   "checklist": [
     {
-      "step": "releases/charts/service-activation modelled on releases/charts/service-catalog; helm lint passes",
-      "done": false
+      "step": "releases/charts/service-activation modelled on resource-allocation and resource-inventory (DB_URL and RABBITMQ_URL secretKeyRef, AUTH_ISSUER_URL/AUTH_AUDIENCE, SERVICE_ACTIVATION_OUTBOX_RETENTION, the mock NMS failure settings left empty, probes on /healthz and /readyz, dbPool, HPA, PDB, opt-in NetworkPolicy); helm lint --strict passes",
+      "done": true
     },
     {
-      "step": "tmf-platform umbrella: service-activation dependency, default enabled false",
-      "done": false
+      "step": "tmf-platform umbrella: service-activation dependency, default enabled false, auth guard, version 0.40.0, Chart.lock; docs/KUBERNETES.md, the umbrella README and releases/README.md updated",
+      "done": true
     },
     {
-      "step": "tmf-gitops items listed (exchange, two queues, two bindings, database and role, secret key) or a PR opened once gitops work resumes; check-rabbitmq-gitops-sync.sh clean",
-      "done": false
+      "step": "tmf-gitops items (exchange q.service.activation.dlx, queue q.service.activation with its dead-letter exchange, queue q.service.activation.dlq, bindings for cmd.service.activation.create, cmd.service.deactivation.create and the dlx to the dlq, database and role, secret key, enablement) are listed in raise-gitops-service-activation-chart-items and marked done here; no tmf-gitops PR now (gitops on hold, this board must not edit it); check-rabbitmq-gitops-sync.sh is run there once the items exist",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint)",
-      "done": false
+      "step": "harness:run-checks passes (helm lint --strict, scripts/check-helm-charts.sh with the new service-activation cases, shellcheck)",
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T11:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart copied from resource-allocation, with env.outboxRetention (SERVICE_ACTIVATION_OUTBOX_RETENTION, 168h) and env.mockNms.{failApply,failTest,failRollback} (SERVICE_ACTIVATION_MOCK_FAIL_APPLY, _FAIL_TEST, _FAIL_ROLLBACK, empty = not set). No inventory settings, no customer claim key, no ERASURE_REF_KEY, no caller peers; networkPolicy.ingress has only `from`, egress is DNS, Postgres, RabbitMQ and 443 (issuer JWKS).",
+      "rationale": "main.go reads DB_URL, RABBITMQ_URL, the pkg/apiauth settings (AUTH_ISSUER_URL, AUTH_AUDIENCE, CUSTOMER_ID_CLAIM_KEY, unused by the operator-only API, APP_ENV, KUBERNETES_SERVICE_HOST), HTTP_PORT, the DB_* pool, the outbox retention and three mock NMS settings, nothing else. The task text names two of the mock settings; the code and docker-compose also read SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK (added after the task was written), so it is wired too. The mock NMS makes no outgoing call, so no NMS egress. Rejected: invented caller peers (#859 found no in-repo HTTP caller), tmf-gitops edits (on hold)."
+    },
+    {
+      "timestamp": "2026-12-30T11:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The service has no production refusal of the mock NMS (unlike resource-allocation's stand-in): APP_ENV only makes pkg/apiauth refuse a plain-http issuer. The chart therefore adds no allowStandin-style value and no render guard; values.yaml, the umbrella values and releases/README.md say a deployment activates nothing on a real network.",
+      "rationale": "Documenting what the code really does rather than inventing a refusal; a guard in the chart would be policy the service does not enforce. A refusal in the service is a code change outside this task."
+    },
+    {
+      "timestamp": "2026-12-30T11:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The chart wires the consumer's second binding too: q.service.activation receives cmd.service.activation.create and cmd.service.deactivation.create (definitions.json and main.go), though the task text lists only the create binding. Both are in the gitops items.",
+      "rationale": "Queues and bindings must match scripts/rabbitmq/definitions.json and the consumer; the deactivation binding exists there and the handler is subscribed."
+    },
+    {
+      "timestamp": "2026-12-30T11:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-025-service-activation-api-auth-chart-env is fully covered by this chart for its chart item: env.authIssuerUrl/authAudience are wired into the deployment, the umbrella guard refuses service-activation.enabled=true without them, and check-helm-charts.sh has the cases. Its checklist is left untouched.",
+      "rationale": "Never edit another task's checklist; the reviewer or orchestrator can close it. Its gitops item (issuer and audience values) is also in raise-gitops-service-activation-chart-items."
+    },
+    {
+      "timestamp": "2026-12-30T11:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "services/service-activation/docs/ARCHITECTURE.md s.7 'Deployment items not done' replaced by a Deployment note, and releases/README.md gained a Service Activation section.",
+      "rationale": "The first became false with this change; the second is the releases doc the task requires updated."
+    }
+  ],
+  "stage": "implementing"
 }

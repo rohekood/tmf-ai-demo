@@ -189,6 +189,18 @@ helm template customer-management releases/charts/customer-management \
   --set image.tag=latest
 ```
 
+## Service Activation (off by default)
+
+`service-activation` (TMF640 monitor, TMF653 service test) activates the RFS items of a service order
+and publishes the result; it is a sub-chart of `tmf-platform` with `service-activation.enabled=false`.
+Enabling it needs `service-activation.env.authIssuerUrl` and `authAudience` (the render fails without
+them), the `SERVICE_ACTIVATION_DB_URL` and `RABBITMQ_URL` keys of `tmf-secrets`, the database
+`tmf_service_activation_db` and the queue `q.service.activation` with its `.dlx` and `.dlq` (tmf-gitops).
+The only network adapter is a mock NMS: a deployment configures nothing on a real network, and the
+service does not refuse the mock in production. The REST API is read-only, operators only
+(`serviceactivation:read:any`, `servicetest:read:any`) and has no in-cluster caller: keep it ClusterIP,
+and list a caller under `networkPolicy.ingress.from` when the policy is on.
+
 ## Mock providers (demo/dev only)
 
 `mock-gis` and `mock-billing` answer the RPCs qualification (GIS) and the order saga (payment

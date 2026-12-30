@@ -85,6 +85,13 @@
 {{- end }}
 {{- end }}
 
+{{- if index .Values "service-activation" "enabled" }}
+{{- $env := (index .Values "service-activation").env | default dict }}
+{{- if not (and $env.authIssuerUrl $env.authAudience) }}
+{{- fail "service-activation.enabled=true needs service-activation.env.authIssuerUrl (the exact token issuer, trailing slash included) and service-activation.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
+{{- end }}
+{{- end }}
+
 {{- if index .Values "service-inventory" "enabled" }}
 {{- $env := (index .Values "service-inventory").env | default dict }}
 {{- if not (and $env.authIssuerUrl $env.authAudience) }}

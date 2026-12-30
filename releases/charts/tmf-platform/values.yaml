@@ -205,6 +205,20 @@ resource-allocation:
 # caller under resource-inventory.networkPolicy.ingress.from.
 resource-inventory:
   enabled: false
+# Service Activation (TMF640 monitor, TMF653 service test): consumes cmd.service.activation.create
+# and cmd.service.deactivation.create (one per RFS item), configures the service on the network
+# through a MOCK NMS (no real network in this slice: it is not refused in production and a deployment
+# activates nothing on a real network), runs the post-activation service test and announces the
+# result through the outbox (evt.service.activation.completed and .failed, and the deactivation
+# results); read-only REST API. It stays off until the deployment provides what it needs: enabling it
+# REQUIRES service-activation.env.authIssuerUrl and authAudience (its API needs a bearer token,
+# scopes serviceactivation:read:any and servicetest:read:any, operators only; the render fails
+# without them), its own database (tmf_service_activation_db and its role, the
+# SERVICE_ACTIVATION_DB_URL secret key), the RABBITMQ_URL secret key and the broker topology
+# (q.service.activation with its .dlx and .dlq, tmf-gitops). It has no ingress and no in-cluster HTTP
+# caller: with its networkPolicy on, list a caller under service-activation.networkPolicy.ingress.from.
+service-activation:
+  enabled: false
 # Service Catalog Management needs its own database and the SERVICE_CATALOG_DB_URL secret key
 # (tmf-gitops) before it can run, and nothing calls its REST API yet (order decomposition is the
 # first consumer): enable it in the environment that provides them.
