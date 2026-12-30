@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full module tests (-race -p 1) pass at 100.0% in every package; gofmt, go vet, golangci-lint clean for services/resource-allocation and tests/e2e. Mutations (scope check disabled, pool add/retire on the read scope, audit user from sub disabled) each fail the handler tests. Pattern matches pkg/apiauth siblings: FromEnv before DB open, exact GET health probes, catch-all 401, scope before parse, audit user from sub. No internal HTTP caller of resource-allocation exists (grep of all services, charts, BFF, UI: only RabbitMQ and tests/e2e). Gating pool add/retire with resourcepool:manage:any here is right (otherwise the catch-all-protected service would let a reader drain pools); gap-025-resource-allocation-admin-api-auth is now mostly covered. tests/e2e setup failure (shopping-cart needs ERASURE_REF_KEY) is pre-existing on main since #824, not caused by this PR; tracked in the follow-ups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T10:45:46Z",
+    "verdict": "merge",
+    "notes": "Re-ran resource-allocation tests (-race -p 1, 100.0% every package), gofmt, golangci-lint (service and tests/e2e), go vet tests/e2e: clean. Read the diff: FromEnv before DB open, exact GET health probes, catch-all 401, scope before parse, audit user from sub, X-User-ID ignored. Ran auth tests alone (scope-before-parse, subject-not-header, 401 on every path) and they pass. Grep finds no internal HTTP caller of resource-allocation (only RabbitMQ). tests/e2e on origin/main sets neither ERASURE_REF_KEY nor APP_ENV, and shopping-cart refuses to start without them, so the e2e setup failure is pre-existing; the followups task covers it (first checklist item). tests/e2e change compiles and lints clean."
   }
 }
