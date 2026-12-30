@@ -173,6 +173,26 @@ rating:
 # with the policy on and neither bffPods nor ingress.from admits the bff.
 product-inventory:
   enabled: false
+# Resource Allocation (TMF652 resource ordering, TMF634 resource catalog, TMF685 resource pools): allocates
+# a port, a VLAN id or an ONT from the network inventory for a resource order (cmd.resource.order.create),
+# releases them on cancel (cmd.resource.order.cancel), answers the checkout saga's capacity hold
+# (cmd.inventory.resource.reserve and .release) and qualification's capacity query
+# (query.inventory.resource.capacity), and announces the outcome through the outbox
+# (evt.resource.order.completed, .failed, .cancelled); REST API for orders, catalog and pools.
+# It stays off until the deployment provides what it needs: enabling it REQUIRES
+# resource-allocation.env.authIssuerUrl and authAudience (its API needs a bearer token, scopes
+# resourceorder:create:any, resourceorder:cancel:any, resourceorder:read:any,
+# resourcespecification:read:any, resourcepool:read:any and resourcepool:manage:any; the render fails
+# without them), its own database (tmf_resource_allocation_db and its role, the
+# RESOURCE_ALLOCATION_DB_URL secret key), the RABBITMQ_URL secret key and the broker topology
+# (q.resource.allocation, q.resource.checkout and q.resource.capacity, each with its .dlx and
+# .dlq, tmf-gitops). The network inventory is the stand-in (its own pool tables): in
+# production (resource-allocation.env.appEnv) it is refused unless
+# resource-allocation.env.inventory.allowStandin is "true". It has no ingress and no in-cluster
+# HTTP caller: with its networkPolicy on, list a caller under
+# resource-allocation.networkPolicy.ingress.from.
+resource-allocation:
+  enabled: false
 # Resource Inventory (TMF639): records the resources a completed resource order reserved
 # (evt.resource.order.completed), retires them when it is cancelled (evt.resource.order.cancelled) and
 # puts them in service on a passed activation (evt.service.activation.completed); read-only REST API.

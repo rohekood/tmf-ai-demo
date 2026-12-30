@@ -207,6 +207,13 @@ for c in */; do
       helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true >/dev/null 2>&1 && fail "tmf-platform renders product-inventory orderManagementPods with order-management disabled"
       helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud >/dev/null 2>&1 || fail "tmf-platform refuses product-inventory orderManagementPods with order-management enabled"
     }
+    # resource-allocation: off by default; enabling it needs the auth settings (its API validates bearer tokens).
+    grep -q '^  name: .*-resource-allocation$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders resource-allocation by default"
+    helm template r tmf-platform --set resource-allocation.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders resource-allocation without settings"
+    helm template r tmf-platform --set resource-allocation.enabled=true --set resource-allocation.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders resource-allocation without env.authAudience"
+    helm template r tmf-platform --set resource-allocation.enabled=true --set resource-allocation.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders resource-allocation without env.authIssuerUrl"
+    helm template r tmf-platform --set resource-allocation.enabled=true --set resource-allocation.env.authIssuerUrl=https://t.example/ --set resource-allocation.env.authAudience=aud >"$tmp/umb.ra.yaml" || fail "tmf-platform does not render with resource-allocation on"
+    grep -q '^  name: .*-resource-allocation$' "$tmp/umb.ra.yaml" || fail "tmf-platform resource-allocation on: no resource-allocation workload rendered"
     # resource-inventory: off by default; enabling it needs the auth settings (its API validates bearer tokens).
     grep -q '^  name: .*-resource-inventory$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders resource-inventory by default"
     helm template r tmf-platform --set resource-inventory.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders resource-inventory without settings"
@@ -307,6 +314,8 @@ for c in */; do
         [ "$s" = rating ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # product-inventory: the umbrella refuses it without an issuer and an audience.
         [ "$s" = product-inventory ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        # resource-allocation: the umbrella refuses it without an issuer and an audience.
+        [ "$s" = resource-allocation ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # resource-inventory: the umbrella refuses it without an issuer and an audience.
         [ "$s" = resource-inventory ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # service-inventory: the umbrella refuses it without an issuer and an audience.
@@ -502,6 +511,33 @@ for c in */; do
       [ "$(env_value "$tmp/pi.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "product-inventory env.authAudience not rendered as AUTH_AUDIENCE"
       [ "$(env_value "$tmp/pi.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "product-inventory env.customerIdClaimKey not rendered"
       [ "$(env_value "$tmp/pi.auth.yaml" APP_ENV)" = production ] || fail "product-inventory env.appEnv not rendered as APP_ENV"
+    fi
+    if [ "$c" = resource-allocation ]; then
+      # No ingress by default (no in-cluster HTTP caller); `from` peers open only service.port.
+      grep -q '^  ingress:' "$tmp/resource-allocation.all.yaml" && fail "resource-allocation networkPolicy admits ingress by default"
+      helm template r resource-allocation --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/ra.from.yaml" || fail "resource-allocation networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/ra.from.yaml" || fail "resource-allocation networkPolicy.ingress.from renders no ingress rule"
+      # Egress: the broker and the issuer's JWKS (443) next to DNS and Postgres; it calls no service.
+      for p in 443 5432 5672 5671; do grep -q "port: $p\$" "$tmp/resource-allocation.all.yaml" || fail "resource-allocation networkPolicy egress lacks port $p"; done
+      grep -q 'kind: Ingress' "$tmp/resource-allocation.all.yaml" && fail "resource-allocation renders an Ingress"
+      grep -q 'type: ClusterIP' "$tmp/resource-allocation.default.yaml" || fail "resource-allocation Service is not ClusterIP"
+      for v in AUTH_ISSUER_URL AUTH_AUDIENCE APP_ENV ERASURE_REF_KEY CUSTOMER_ID_CLAIM_KEY RESOURCE_INVENTORY_PROVIDER RESOURCE_INVENTORY_TIMEOUT RESOURCE_INVENTORY_ALLOW_STANDIN RESOURCE_STANDIN_SEED_POOLS; do
+        grep -q "name: $v\$" "$tmp/resource-allocation.default.yaml" && fail "resource-allocation default renders $v"
+      done
+      [ "$(env_value "$tmp/resource-allocation.default.yaml" RESOURCE_ALLOCATION_OUTBOX_RETENTION)" = 168h ] || fail "resource-allocation default does not render RESOURCE_ALLOCATION_OUTBOX_RETENTION=168h"
+      grep -A5 'name: DB_URL$' "$tmp/resource-allocation.default.yaml" | grep -q 'key: RESOURCE_ALLOCATION_DB_URL$' || fail "resource-allocation DB_URL is not from RESOURCE_ALLOCATION_DB_URL"
+      grep -A3 'name: DB_URL$' "$tmp/resource-allocation.default.yaml" | grep -q 'secretKeyRef:' || fail "resource-allocation DB_URL is not a secretKeyRef"
+      grep -A5 'name: RABBITMQ_URL$' "$tmp/resource-allocation.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "resource-allocation RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -A3 'name: RABBITMQ_URL$' "$tmp/resource-allocation.default.yaml" | grep -q 'secretKeyRef:' || fail "resource-allocation RABBITMQ_URL is not a secretKeyRef"
+      helm template r resource-allocation --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.appEnv=production --set env.outboxRetention=24h --set env.inventory.provider=standin --set env.inventory.timeout=5s --set-string env.inventory.allowStandin=true --set-string env.inventory.seedPools=false >"$tmp/ra.env.yaml" || fail "resource-allocation settings do not render"
+      [ "$(env_value "$tmp/ra.env.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "resource-allocation env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/ra.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "resource-allocation env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/ra.env.yaml" APP_ENV)" = production ] || fail "resource-allocation env.appEnv not rendered as APP_ENV"
+      [ "$(env_value "$tmp/ra.env.yaml" RESOURCE_ALLOCATION_OUTBOX_RETENTION)" = 24h ] || fail "resource-allocation env.outboxRetention override not rendered"
+      [ "$(env_value "$tmp/ra.env.yaml" RESOURCE_INVENTORY_PROVIDER)" = standin ] || fail "resource-allocation env.inventory.provider not rendered"
+      [ "$(env_value "$tmp/ra.env.yaml" RESOURCE_INVENTORY_TIMEOUT)" = 5s ] || fail "resource-allocation env.inventory.timeout not rendered"
+      [ "$(env_value "$tmp/ra.env.yaml" RESOURCE_INVENTORY_ALLOW_STANDIN)" = true ] || fail "resource-allocation env.inventory.allowStandin not rendered"
+      [ "$(env_value "$tmp/ra.env.yaml" RESOURCE_STANDIN_SEED_POOLS)" = false ] || fail "resource-allocation env.inventory.seedPools=false not rendered"
     fi
     if [ "$c" = resource-inventory ]; then
       # No ingress by default (no in-cluster HTTP caller); `from` peers open only service.port.

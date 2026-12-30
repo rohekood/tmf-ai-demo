@@ -1,7 +1,7 @@
 {
   "title": "Deploy Resource Allocation: Helm chart, umbrella wiring and gitops items",
   "description": "services/resource-allocation exists (gap-025-resource-allocation) and runs in docker-compose.yml, but there is no releases/charts/resource-allocation and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values, RESOURCE_ALLOCATION_OUTBOX_RETENTION) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: the topic exchange ex.domain.resource, queue q.resource.allocation (x-dead-letter-exchange q.resource.allocation.dlx), the fanout exchange q.resource.allocation.dlx, queue q.resource.allocation.dlq, the bindings ex.domain.resource -> q.resource.allocation for cmd.resource.order.create and cmd.resource.order.cancel and q.resource.allocation.dlx -> q.resource.allocation.dlq; plus the database tmf_resource_allocation_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. tmf-gitops work is on hold: record the items, do not edit that repository.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,22 +9,42 @@
   ],
   "checklist": [
     {
-      "step": "releases/charts/resource-allocation modelled on releases/charts/service-catalog; helm lint passes",
-      "done": false
+      "step": "releases/charts/resource-allocation modelled on releases/charts/resource-inventory and service-ordering (DB_URL and RABBITMQ_URL secretKeyRef, AUTH_ISSUER_URL/AUTH_AUDIENCE, RESOURCE_ALLOCATION_OUTBOX_RETENTION, the network inventory settings, probes on /healthz and /readyz, dbPool, HPA, PDB, opt-in NetworkPolicy); helm lint --strict passes",
+      "done": true
     },
     {
-      "step": "tmf-platform umbrella: resource-allocation dependency, default enabled false",
-      "done": false
+      "step": "tmf-platform umbrella: resource-allocation dependency, default enabled false, auth guard, version 0.39.0, Chart.lock; docs/KUBERNETES.md and the umbrella README updated",
+      "done": true
     },
     {
-      "step": "tmf-gitops items listed (exchanges, queue, dead-letter exchange and queue, three bindings, database and role, secret key) or a PR opened once gitops work resumes; check-rabbitmq-gitops-sync.sh clean",
-      "done": false
+      "step": "tmf-gitops items (exchange ex.domain.resource, three queue families q.resource.allocation, q.resource.checkout and q.resource.capacity with dlx/dlq, bindings, database and role, secret key, enablement) are listed in raise-gitops-resource-allocation-chart-items and marked done here; no tmf-gitops PR now (gitops on hold, this board must not edit it); check-rabbitmq-gitops-sync.sh is run there once the items exist",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint)",
-      "done": false
+      "step": "harness:run-checks passes (helm lint, scripts/check-helm-charts.sh with the new resource-allocation cases, shellcheck)",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T11:08:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart copied from resource-inventory, plus env.outboxRetention (RESOURCE_ALLOCATION_OUTBOX_RETENTION, default 168h like service-ordering) and env.inventory.{provider,timeout,allowStandin,seedPools} (RESOURCE_INVENTORY_PROVIDER, _TIMEOUT, _ALLOW_STANDIN, RESOURCE_STANDIN_SEED_POOLS, empty = not set). No customer claim key, no ERASURE_REF_KEY, no caller peers; networkPolicy.ingress has only `from`, egress is DNS, Postgres, RabbitMQ and 443 (issuer JWKS).",
+      "rationale": "main.go and inventory.go read DB_URL, RABBITMQ_URL, the pkg/apiauth settings, APP_ENV, HTTP_PORT, DB_* pool, the outbox retention and the four inventory variables, nothing else. The only network inventory adapter is the stand-in over the service's own tables, which makes no outgoing call, so no provider egress is added (the values comment says to add it under egress.extra when a real adapter exists). The task text names one queue; definitions.json and main.go show three consumed (q.resource.allocation, q.resource.checkout, q.resource.capacity), all with dlx/dlq, and the service publishes to ex.domain.resource (outbox), ex.domain.order (checkout answers) and a reply queue. Rejected: invented caller peers (#856 found it is reached only via RabbitMQ), an egress to an unwritten provider, tmf-gitops edits (on hold)."
+    },
+    {
+      "timestamp": "2026-12-30T11:08:26Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-025-resource-allocation-api-auth-chart-env is fully covered by this chart for its chart item: env.authIssuerUrl/authAudience are wired into the deployment, the umbrella guard refuses resource-allocation.enabled=true without them, and check-helm-charts.sh has the cases. Its checklist is left untouched.",
+      "rationale": "Never edit another task's checklist; the reviewer or orchestrator can close it. Its gitops item (issuer and audience values) is also in raise-gitops-resource-allocation-chart-items."
+    },
+    {
+      "timestamp": "2026-12-30T11:08:26Z",
+      "recorded_by": "task-worker",
+      "decision": "releases/README.md sentence saying resource-allocation 'has no chart yet' updated to say the chart exists and is off by default.",
+      "rationale": "It became false with this change."
+    }
+  ],
+  "stage": "implementing"
 }

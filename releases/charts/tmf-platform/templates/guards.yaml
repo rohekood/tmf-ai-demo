@@ -71,6 +71,13 @@
 {{- fail "product-inventory.networkPolicy.ingress.orderManagementPods=true needs order-management.enabled=true (order-management is the caller it admits; use ingress.from for one of another release)" }}
 {{- end }}
 
+{{- if index .Values "resource-allocation" "enabled" }}
+{{- $env := (index .Values "resource-allocation").env | default dict }}
+{{- if not (and $env.authIssuerUrl $env.authAudience) }}
+{{- fail "resource-allocation.enabled=true needs resource-allocation.env.authIssuerUrl (the exact token issuer, trailing slash included) and resource-allocation.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
+{{- end }}
+{{- end }}
+
 {{- if index .Values "resource-inventory" "enabled" }}
 {{- $env := (index .Values "resource-inventory").env | default dict }}
 {{- if not (and $env.authIssuerUrl $env.authAudience) }}
