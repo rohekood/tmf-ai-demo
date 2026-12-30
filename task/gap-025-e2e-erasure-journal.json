@@ -26,5 +26,11 @@
       "rationale": "Rejected adding the minio client to the e2e module to make the bucket (new dependency, go.sum churn) and a fake S3 (would not exercise object lock)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-e2e-erasure-journal",
+    "pr_number": 866,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/866",
+    "pushed_at": "2026-12-30T11:48:51Z"
+  }
 }
