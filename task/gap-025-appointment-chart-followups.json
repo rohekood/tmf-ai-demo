@@ -58,5 +58,11 @@
       "rationale": "Verified by diffing renders."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-chart-followups",
+    "pr_number": 853,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/853",
+    "pushed_at": "2026-12-30T01:07:02Z"
+  }
 }
