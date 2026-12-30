@@ -18,7 +18,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T23:27:05Z",
@@ -26,5 +26,11 @@
       "decision": "Convention: subchart patch bump (comment-only/no new key or template) -> umbrella patch; template or values-key change -> minor on both; a lock-only refresh bumps no version. Check = version comparison in python plus `helm dependency build` on the temp copy; documented in docs/KUBERNETES.md section 6.",
       "rationale": "History: #938 bff 0.10.0->0.10.1 with umbrella 0.50.0->0.50.1; #918 account-payment 0.6->0.7 with umbrella 0.49->0.50. A lock-only refresh renders nothing different, so no bump (rejected: bumping umbrella, which would redeploy via Flux for no change). Rejected comparing the digest by recomputing it: helm's own build already rejects a digest mismatch, which the mutation test confirmed. Refresh is documented on a temp copy because charts/*.tgz are not git-ignored."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/umbrella-chart-lock-refresh",
+    "pr_number": 939,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/939",
+    "pushed_at": "2026-12-30T23:27:13Z"
+  }
 }
