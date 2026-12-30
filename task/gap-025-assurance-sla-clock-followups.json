@@ -22,5 +22,11 @@
       "rationale": "Rejected sleeps and pg_stat_activity polling: the gate and a bounded channel select need no timing guess. The re-check test only fails when the SQL re-check and the domain status guard (MarkBreached) are both removed, because the guard is defence in depth; removing the SQL re-check alone is caught by TestLockOverdue."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-assurance-sla-clock-followups",
+    "pr_number": 873,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/873",
+    "pushed_at": "2026-12-30T13:11:26Z"
+  }
 }
