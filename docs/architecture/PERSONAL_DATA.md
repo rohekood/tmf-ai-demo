@@ -450,7 +450,14 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
   prefix, no case folding); the names of staff, admin and system users (`system.<service>`) are kept,
   since the trail of who did what stays. Because the redaction matches the id as the audit trigger
   recorded it, a service passes the same canonical id it passes to its other statements
-  (`erasure.CanonicalCustomerID`, 4.13). **Until a service adopts it, that service keeps
+  (`erasure.CanonicalCustomerID`, 4.13), and the id must also be **recorded** in that form: shopping-cart
+  sets `app.current_user` (the X-User-ID of the consumed message, which the BFF takes from the token
+  subject) through `erasure.CanonicalCustomerID`, so a uuid actor in upper case, braced or unhyphenated is
+  written lower case and hyphenated, like `customer_id`, and the exact match finds it. A subject that is
+  not a uuid (staff, operator) is recorded as given. The alternative, a case-insensitive match in the
+  kit's template, would touch all five services and need a new migration each; it was rejected because
+  normalising at record time makes the exact match right for shopping-cart, whose self-service writes carry the customer's
+  id as actor (decision of `real-gdpr-erasure-audit-user-pseudonymise-services-followups`). **Until a service adopts it, that service keeps
   `user_name`** in the rows it redacts. Adopted by customer-management, order-management,
   product-inventory, quote and shopping-cart (status per service in 5; each by a new migration
   rendered with `PseudonymiseActor: true`, task `real-gdpr-erasure-audit-user-pseudonymise-services`).
