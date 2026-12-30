@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T15:49:53Z",
@@ -41,5 +41,11 @@
       "decision": "Out-of-order end-before-created: an end event with no row inserts a closed tombstone row (empty customer) into order_slas, ON CONFLICT DO NOTHING on the unique order_id; the created/reviewed event finds a row and starts nothing; if the clock wins the race the end event closes it. Tombstones are not pruned.",
       "rationale": "The unique key alone settles the race on any number of replicas, no advisory locks or second table. Rejected: a separate tombstone table (needs a second lock order), checking order state in Order Management (an RPC that does not exist). Cost: one small row per ended B2C order; pruning left for later, no created event arrives long after an end."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-assurance-b2b-order-sla-followups",
+    "pr_number": 901,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/901",
+    "pushed_at": "2026-12-30T15:50:16Z"
+  }
 }
