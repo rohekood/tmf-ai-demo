@@ -56,5 +56,11 @@
       "rationale": "Covers each case named in the follow-up. The duplicate case is asserted at the umbrella level (the bff subchart refuses it); the bff chart already has its own duplicate case."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-chart-followups-followups",
+    "pr_number": 883,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/883",
+    "pushed_at": "2026-12-30T14:20:00Z"
+  }
 }
