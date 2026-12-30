@@ -70,5 +70,11 @@
       "rationale": "gitops work is on hold. scripts/check-rabbitmq-gitops-sync.sh against the local tmf-gitops checkout exits 1 on other services' missing objects but has zero Rating lines: gitops has no rabbitmq/rating folder, so the reverse pass does not cover Rating. The item list was cross-checked by hand against scripts/rabbitmq/definitions.json (q.rating with x-dead-letter-exchange q.rating.dlx, fanout q.rating.dlx, q.rating.dlq, bindings ex.domain.order->q.rating evt.order.management.completed and q.rating.dlx->q.rating.dlq)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating-chart",
+    "pr_number": 843,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/843",
+    "pushed_at": "2026-12-30T00:12:14Z"
+  }
 }
