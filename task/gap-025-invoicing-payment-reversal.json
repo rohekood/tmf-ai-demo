@@ -60,5 +60,11 @@
       "rationale": "No client or wiring changed (paymentclient already carries status); the reversal, carry-chain unwinding, migration up/down and audit user are covered against real PostgreSQL by testcontainers. Mutations: skipping the reversal (usecase) and removing the reversed_at IS NULL guard (repository) were both caught."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-reversal",
+    "pr_number": 886,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/886",
+    "pushed_at": "2026-12-30T14:26:03Z"
+  }
 }
