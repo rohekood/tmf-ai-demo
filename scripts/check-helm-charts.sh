@@ -214,6 +214,14 @@ for c in */; do
       grep -q 'name: CART_CONFIGURATOR_URL$' "$tmp/umb.pc.cart.yaml" || fail "tmf-platform configurator wired: the cart has no CART_CONFIGURATOR_URL"
       helm template r tmf-platform $pc_np $pc_url $pc_cart --set shopping-cart.networkPolicy.enabled=true --set shopping-cart.networkPolicy.egress.configurator.enabled=true >"$tmp/umb.pc.cart.np.yaml" || fail "tmf-platform does not render the configurator and cart policies together"
       grep -q 'app.kubernetes.io/name: product-configurator$' "$tmp/umb.pc.cart.np.yaml" || fail "tmf-platform configurator wired: no cart egress to the configurator"
+      # ingress.from admits the cart as cartPods does (a cart of another namespace); the same agreement rules apply.
+      pc_from="--set product-configurator.networkPolicy.ingress.from[0].podSelector.matchLabels.app=cart"
+      helm template r tmf-platform $pc_np $pc_url $pc_from >"$tmp/umb.pc.from.yaml" 2>&1 || fail "tmf-platform refuses the cart url with a configurator policy that admits the cart through ingress.from"
+      helm template r tmf-platform $pc_np --set shopping-cart.networkPolicy.egress.configurator.enabled=true $pc_from >/dev/null 2>&1 || fail "tmf-platform refuses the cart configurator egress with a configurator policy that admits the cart through ingress.from"
+      helm template r tmf-platform $pc_np $pc_url $pc_from --set shopping-cart.networkPolicy.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders configurator ingress.from with a cart policy that blocks the egress"
+      helm template r tmf-platform $pc_np $pc_url $pc_from --set shopping-cart.networkPolicy.enabled=true --set shopping-cart.networkPolicy.egress.configurator.enabled=true >/dev/null 2>&1 || fail "tmf-platform refuses ingress.from with the cart egress to the configurator"
+      # An external configurator (not rendered by this release) is not blocked by a policy that is not rendered.
+      helm template r tmf-platform --set product-configurator.networkPolicy.enabled=true $pc_url >/dev/null 2>&1 || fail "tmf-platform blocks a cart url for an external configurator because of an unrendered configurator policy"
     }
     : >"$tmp/flags.yaml"
     for s in */; do

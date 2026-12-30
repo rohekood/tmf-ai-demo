@@ -9,8 +9,8 @@
   ],
   "checklist": [
     {
-      "step": "The tmf-platform 0.32.0 guard message for 'env.configuratorUrl set, configurator networkPolicy on, cartPods not true' says 'or admit the cart through ingress.from', but the guard fails even when ingress.from is set (verified with from[0].podSelector). Either accept ingress.from as a substitute or drop that clause from the message; also decide whether an external configurator or cart in another namespace with the policy on needs an opt-out like bff.env.orderManagement.external (#847), since today that setup cannot render",
-      "done": false
+      "step": "The tmf-platform 0.32.0 guard message for 'env.configuratorUrl set, configurator networkPolicy on, cartPods not true' says 'or admit the cart through ingress.from', but the guard fails even when ingress.from is set (verified with from[0].podSelector). Either accept ingress.from as a substitute or drop that clause from the message; also decide whether an external configurator or cart in another namespace with the policy on needs an opt-out like bff.env.orderManagement.external (#847), since today that setup cannot render -- settled in PR 849 rework: ingress.from now admits the cart (option a); no external opt-out is needed because the guard now applies only to an enabled configurator",
+      "done": true
     },
     {
       "step": "Step 3 of gap-025-cart-calls-configurator-followups (add env.configuratorUrl to the shopping-cart chart) is now done by gap-025-configurator-chart-followups (PR 849) and only recorded in a decision; its owner should tick or remove that step in its own checklist",
@@ -21,8 +21,8 @@
       "done": false
     },
     {
-      "step": "The tmf-platform configurator guard keys on product-configurator.networkPolicy.enabled alone, so it also fires while product-configurator.enabled=false; consider scoping it to the enabled configurator",
-      "done": false
+      "step": "The tmf-platform configurator guard keys on product-configurator.networkPolicy.enabled alone, so it also fires while product-configurator.enabled=false; consider scoping it to the enabled configurator -- done in PR 849 rework (guard needs product-configurator.enabled and networkPolicy.enabled)",
+      "done": true
     }
   ]
 }

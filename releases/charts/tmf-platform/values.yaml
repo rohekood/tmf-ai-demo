@@ -122,8 +122,9 @@ product-catalog-management:
 # provides them. The shopping cart reaches it by CART_CONFIGURATOR_URL:
 # set shopping-cart.env.configuratorUrl (e.g. http://<release>-product-configurator:8080). With the
 # cart and configurator NetworkPolicies both on, the cart needs shopping-cart.networkPolicy.egress.
-# configurator.enabled=true and the configurator needs networkPolicy.ingress.cartPods=true; the render
-# fails unless the two agree.
+# configurator.enabled=true and the configurator needs networkPolicy.ingress.cartPods=true (or the cart
+# listed under networkPolicy.ingress.from); the render fails unless the two agree. A cart pointed at an
+# external configurator (product-configurator.enabled=false) is not checked.
 product-configurator:
   enabled: false
 qualification:

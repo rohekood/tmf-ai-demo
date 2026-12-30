@@ -39,6 +39,12 @@
       "recorded_by": "task-worker",
       "decision": "Umbrella 0.32.0 guard (only when product-configurator.networkPolicy.enabled): fails for cart url without cartPods, cartPods without the cart url, cart egress enabled without cartPods, and cartPods with a cart policy lacking the egress. ingress.from is not accepted as a substitute, matching the bff/order-management guard's strictness.",
       "rationale": "Rejected a guard on the configurator being disabled while the url is set: not asked, and an external configurator is legitimate. The gitops side (setting env.configuratorUrl in dev) is not needed: dev enables neither the configurator nor the cart policy; the dev render changes only chart version labels."
+    },
+    {
+      "timestamp": "2026-12-30T00:59:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework: the umbrella configurator guard now treats the cart as admitted with ingress.cartPods or any ingress.from peer (option a), and applies only when product-configurator.enabled=true and networkPolicy.enabled=true. cartPods still requires the cart url (it names the release's cart pods); the cart-egress agreement checks use the same admitted test. Supersedes the earlier decision that ingress.from is not a substitute.",
+      "rationale": "Rejected option b (drop the message clause): a cart in another namespace could then not render at all, and there is no external opt-out. Rejected adding an external flag like bff.env.orderManagement.external: scoping the guard to an enabled configurator already frees a cart pointed at an external one. check-helm-charts.sh asserts ingress.from acceptance (url, egress, cart-policy-without-egress failure, full wiring) and the external-configurator case. Default render stays label-only versus origin/main."
     }
   ],
   "git": {
@@ -60,5 +66,5 @@
     ],
     "notes": "Ran check-helm-charts.sh (OK), shellcheck (clean), helm lint --strict (shopping-cart; tmf-platform on a dependency-built temp copy), helm dependency build on a temp copy (Chart.lock consistent). Default and tmf-gitops dev renders differ from origin/main only in helm.sh/chart labels; dev sets neither CART_CONFIGURATOR_URL nor the configurator, so no duplicate-env break. CART_CONFIGURATOR_URL matches services/shopping-cart main.go; the cart client sends no credential (configurator API unauthenticated, gap-025-configurator-api-auth). Egress labels and port 8080 match the product-configurator Service/selector. 17 guard combinations exercised. No Go change (coverage not applicable); chart-only, helm template is the smoke run. Non-blocking findings tracked in gap-025-configurator-chart-followups-followups. | pr-decision override: the other checks re-ran clean (lint, check-helm-charts.sh, shellcheck, Chart.lock, default and dev renders label-only), but finding 1 of the follow-ups is a false guard message introduced by this PR and must be fixed here, not deferred."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
