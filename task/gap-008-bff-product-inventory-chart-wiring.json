@@ -45,5 +45,11 @@
       "rationale": "New values and template; default umbrella render differs from main only in version labels (verified by diff)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-bff-product-inventory-chart-wiring",
+    "pr_number": 855,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/855",
+    "pushed_at": "2026-12-30T10:36:00Z"
+  }
 }
