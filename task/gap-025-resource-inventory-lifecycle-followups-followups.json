@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-resource-inventory-lifecycle-followups review",
+  "description": "Non-blocking findings from the review of gap-025-resource-inventory-lifecycle-followups (PR #924), recorded here because they lived only in a PR comment. A duplicate item id within one call was judged not worth a task: the items of one resource order have unique ids, and a duplicate under ON CONFLICT DO NOTHING keeps one row either way.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-inventory",
+  "depends_on": [
+    "gap-025-resource-inventory-lifecycle-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The pg_locks probe in the repository test rendezvous (lockWaiting in postgres_repo_test.go) counts blocked advisory locks of every database on the server: filter it by the current database (pg_locks.database = (SELECT oid FROM pg_database WHERE datname = current_database())), so a lock wait in another test database cannot end the rendezvous early",
+      "done": false
+    },
+    {
+      "step": "ReleaseResources updates every row of an order while ActivateResources (holding only an activation advisory lock, not the order lock) updates the rows of one external id, both without a defined row order, so two such transactions can deadlock on row locks (Postgres aborts one, the broker retry recovers). Decide whether to take the activation locks in ReleaseResources too (after the order lock, in sorted order) or to accept the retry, record a decision, and add a test if a lock is added",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
