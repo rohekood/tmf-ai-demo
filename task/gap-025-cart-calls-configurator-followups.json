@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T15:02:09Z",
@@ -41,5 +41,11 @@
       "decision": "No chart change: env.configuratorUrl already exists (shopping-cart 0.6.0, PR 849), so no chart or umbrella version bump.",
       "rationale": "Verified against current main. Did not add a step to gap-025-configurator-chart (closed, other task's checklist); gitops wiring is raise-gitops-cart-configurator-wiring."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-cart-calls-configurator-followups",
+    "pr_number": 893,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/893",
+    "pushed_at": "2026-12-30T15:02:34Z"
+  }
 }
