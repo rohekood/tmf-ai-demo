@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-account-payment-customer-created-consumer-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #920 (task gap-025-account-payment-customer-created-consumer-followups-followups).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/account-payment",
+  "depends_on": [
+    "gap-025-account-payment-customer-created-consumer-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/account-payment/cmd/server/customer_contract_test.go (TestCustomerManagementPublishesNoStateChangeYet) resolves ../../services/customer-management relative to the working directory that TestMain sets with os.Chdir(\"../../\") (main_test.go); add a comment saying so (or resolve the repo root explicitly) so a change to that chdir does not turn the guard into a confusing 'sources are needed' failure",
+      "done": false
+    },
+    {
+      "step": "There is no CI workflow that runs services/account-payment tests (.github/workflows has none for it), so TestCustomerManagementPublishesNoStateChangeYet and the rest of its suite only run locally through the harness; when a CI job is added for account-payment, check it checks out the whole repository (the contract test reads services/customer-management, no sparse checkout) and note it in the job",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-account-payment-customer-created-consumer-followups review",
   "description": "Non-blocking findings from the review of PR #695 (task gap-025-account-payment-customer-created-consumer-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/account-payment",
   "depends_on": [
@@ -60,11 +60,23 @@
       "rationale": "Every gateway call is already bounded by GATEWAY_TIMEOUT (default 10s, refused at 30s or above) via usecase.WithGatewayTimeout, documented in the gateway section; added the FOR SHARE / lock order (advisory lock -> account row) paragraph next to the idempotency lock, including the consumer UPDATE waiting and the 30s retry/dead-letter path."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-account-payment-customer-created-consumer-followups-followups",
     "pr_number": 920,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/920",
     "pushed_at": "2026-12-30T17:57:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T18:01:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/920",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: contract test depends on TestMain's chdir; no CI workflow exists for account-payment. Tracked in gap-025-account-payment-customer-created-consumer-followups-followups-followups.",
+        "file": "services/account-payment/cmd/server/customer_contract_test.go",
+        "line": 45
+      }
+    ],
+    "notes": "Tests -race -p 1 pass, 100% coverage in every package, golangci-lint 0 issues, gofmt clean, check-modules-standalone passes. Mutation (customer-management handlers.go publishing EvtCustomerStateChange) makes the contract test fail. Raise-gitops task matches definitions.json and the chart. GATEWAY_TIMEOUT claim (10s default, refused at >=30s) and lock order (advisory lock then FOR SHARE row) match the code."
   }
 }
