@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from gap-025-configurator-and-policy-followups review",
+  "description": "Non-blocking findings from the review of gap-025-configurator-and-policy-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/900).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/product-configurator",
+  "depends_on": [
+    "gap-025-configurator-and-policy-followups"
+  ],
+  "checklist": [
+    {
+      "step": "A policy write now waits for the catalog check after the row is stored: ports.Catalog.Offerings makes two RPCs, each bounded by rpc.Timeout (5s), so a hung catalog delays a POST/PATCH answer by up to 10s. Decide whether the warning check needs its own shorter deadline (for example 2s total via context.WithTimeout in Policies.warnings) and add a test with a blocking catalog",
+      "done": true
+    },
+    {
+      "step": "The new paragraph in services/product-configurator/docs/ARCHITECTURE.md (POST/PATCH answers carry warning) runs the 400/404 sentence onto one very long line; reflow it and give the warning field its own row or note in the endpoint table",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:19:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Catalog warning check gets a 2s total deadline (const usecase.WarningDeadline, not configurable); on expiry the answer carries a distinct warning 'the catalog did not answer in time ... not checked'.",
+      "rationale": "The API's existing warning list is the only place to signal a skipped check, and the unavailable-catalog case already uses it. Rejected: an env setting (rpc.Timeout is a constant too), a new response field (contract change), silently dropping the warning (client could not tell)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-configurator-and-policy-followups-followups",
+    "pr_number": 912,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/912",
+    "pushed_at": "2026-12-30T17:19:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:23:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/912",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Configurator tests -race 100% coverage on all packages; new tests stable at -count=10 -race; golangci-lint 0 issues; standalone-modules check ok; merge-tree clean. Derived ctx is from the request ctx with deferred cancel; deadline vs caller-cancel distinguished via cctx.Err and ctx.Err. No interface doc lists the warning texts (only service ARCHITECTURE.md, updated). Mutation: raising the deadline to 40s fails the hung-catalog test. No UI surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:25:10Z",
+    "verdict": "merge",
+    "notes": "Re-ran configurator tests -race -p 1 (all packages 100.0%), golangci-lint 0 issues, merge-tree clean, diff has no strays. Read policies.go and tests: row is stored (repo.Create/Update) before warnings(), so deadline or cancel never aborts the write. Own mutations: deadline 2s->0 fails hung-catalog test; dropping the ctx.Err()==nil guard survives. Guard only differs when the caller ctx carries its own expired deadline; no handler/server request timeout exists, so it is defensive and accepted untested (no mutation gate in repo, 100% line coverage met). Nit only."
+  }
+}

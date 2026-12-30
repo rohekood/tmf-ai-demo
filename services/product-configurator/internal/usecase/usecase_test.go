@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -310,4 +311,49 @@ func TestPolicies_CatalogDownIsAWarningNotAFailure(t *testing.T) {
 	require.Len(t, warns, 1)
 	assert.Contains(t, warns[0], "catalog is unavailable")
 	assert.Len(t, r.policies, 1)
+}
+
+// hungCatalog blocks until its context ends, like a catalog that never answers.
+type hungCatalog struct{}
+
+func (hungCatalog) Offerings(ctx context.Context) ([]domain.Offering, error) {
+	select {
+	case <-ctx.Done():
+		return nil, fmt.Errorf("%w: %w", domain.ErrDependency, ctx.Err())
+	case <-time.After(30 * time.Second):
+		return nil, errBoom
+	}
+}
+
+func TestPolicies_HungCatalogAnswersWithinTheWarningDeadline(t *testing.T) {
+	r := newRepo()
+	p := usecase.NewPolicies(r, hungCatalog{}, func() string { return "new-id" }, func() time.Time { return t0 })
+	bound := usecase.WarningDeadline + time.Second
+
+	start := time.Now()
+	_, warns, err := p.Create(context.Background(), domain.Policy{Name: "p", Rules: []domain.Rule{rule()}})
+	require.NoError(t, err)
+	assert.Less(t, time.Since(start), bound, "create waited for the catalog")
+	require.Len(t, warns, 1)
+	assert.Contains(t, warns[0], "did not answer in time")
+	assert.Len(t, r.policies, 1, "the write is stored")
+
+	start = time.Now()
+	name := "q"
+	_, warns, err = p.Patch(context.Background(), "new-id", ports.PolicyPatch{Name: &name})
+	require.NoError(t, err)
+	assert.Less(t, time.Since(start), bound, "patch waited for the catalog")
+	require.Len(t, warns, 1)
+	assert.Contains(t, warns[0], "did not answer in time")
+}
+
+func TestPolicies_CallerCancelIsNotReportedAsSlowCatalog(t *testing.T) {
+	r := newRepo()
+	p := usecase.NewPolicies(r, hungCatalog{}, func() string { return "new-id" }, func() time.Time { return t0 })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, warns, err := p.Create(ctx, domain.Policy{Name: "p", Rules: []domain.Rule{rule()}})
+	require.NoError(t, err)
+	require.Len(t, warns, 1)
+	assert.Contains(t, warns[0], "catalog is unavailable")
 }
