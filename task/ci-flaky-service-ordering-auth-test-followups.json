@@ -12,5 +12,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ci-flaky-service-ordering-auth-test-followups",
+    "pr_number": 936,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/936",
+    "pushed_at": "2026-12-30T22:31:00Z"
+  }
 }
