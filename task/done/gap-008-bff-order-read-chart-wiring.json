@@ -1,7 +1,7 @@
 {
   "title": "Wire the BFF chart to Order Management (and Product Inventory) for the order read",
   "description": "The demo-ui BFF reads orders (GET /api/me/orders/{id}, used by the order confirmation page) through ORDER_MANAGEMENT_URL, and products through PRODUCT_INVENTORY_URL, but releases/charts/bff sets neither, so a Helm-deployed demo shows 'The order summary is not available right now'. Split out of gap-008-onetime-fee-ui-followups-followups because releases/charts has no order-management chart yet (gap-002-order-management-chart adds it).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "releases/charts/bff",
   "depends_on": [
@@ -50,11 +50,17 @@
       "rationale": "Chart convention; a default umbrella render differs from main only in the bff chart version label."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-008-bff-order-read-chart-wiring",
     "pr_number": 842,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/842",
     "pushed_at": "2026-12-30T00:02:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:04:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/842",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Env names, client-credentials token URL (cfg.TokenURL from Auth0 domain, shared with appointment) and scopes order:read:any/order:cancel:any verified against services/self-service/bff. No other order-management env is read. tmf-gitops dev values set no ORDER_MANAGEMENT_* (no bff.env.extra), so the dev cluster render is unchanged: umbrella render with the cluster values and the default render differ from main only by the bff chart version label. All guard directions exercised (bffPods w/o url fails, url w/o bffPods fails, both ok, bff disabled fails, np off ok, url w/o clientId fails). Egress selector/port match order-management chart (labels name/instance, port 8080). Chart.lock consistent after helm dependency build on a temp copy; 0.28.0 free; board diff touches only this task and two new tasks. helm lint, scripts/check-helm-charts.sh and shellcheck pass. Non-blocking findings in gap-008-bff-order-read-chart-wiring-followups."
   }
 }

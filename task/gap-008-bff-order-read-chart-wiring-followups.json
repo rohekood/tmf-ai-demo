@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-008-bff-order-read-chart-wiring review",
+  "description": "Non-blocking findings from the review of PR #842 (task gap-008-bff-order-read-chart-wiring).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "releases/charts/bff",
+  "depends_on": [
+    "gap-008-bff-order-read-chart-wiring"
+  ],
+  "checklist": [
+    {
+      "step": "Umbrella guard: fail (or document) bff.env.orderManagement.url set while order-management.enabled=false; today it renders and the BFF calls a missing Service (verified: renders without error)",
+      "done": false
+    },
+    {
+      "step": "bff chart: fail the render when env.extra also sets an ORDER_MANAGEMENT_* name while env.orderManagement.url is set (duplicate env names; the gitops cluster has none today, but the pre-0.9.0 values.yaml comment told operators to use env.extra)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
