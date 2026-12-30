@@ -207,6 +207,13 @@ for c in */; do
       helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true >/dev/null 2>&1 && fail "tmf-platform renders product-inventory orderManagementPods with order-management disabled"
       helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud >/dev/null 2>&1 || fail "tmf-platform refuses product-inventory orderManagementPods with order-management enabled"
     }
+    # service-ordering: off by default; enabling it needs the auth settings (its API validates bearer tokens).
+    grep -q '^  name: .*-service-ordering$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders service-ordering by default"
+    helm template r tmf-platform --set service-ordering.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders service-ordering without settings"
+    helm template r tmf-platform --set service-ordering.enabled=true --set service-ordering.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders service-ordering without env.authAudience"
+    helm template r tmf-platform --set service-ordering.enabled=true --set service-ordering.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders service-ordering without env.authIssuerUrl"
+    helm template r tmf-platform --set service-ordering.enabled=true --set service-ordering.env.authIssuerUrl=https://t.example/ --set service-ordering.env.authAudience=aud >"$tmp/umb.so.yaml" || fail "tmf-platform does not render with service-ordering on"
+    grep -q '^  name: .*-service-ordering$' "$tmp/umb.so.yaml" || fail "tmf-platform service-ordering on: no service-ordering workload rendered"
     # order-management: off by default; enabling it needs the auth settings, and a Product Inventory URL needs its credential.
     grep -q '^  name: .*order-management$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders order-management by default"
     helm template r tmf-platform --set order-management.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders order-management without settings"
@@ -286,6 +293,8 @@ for c in */; do
         [ "$s" = rating ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # product-inventory: the umbrella refuses it without an issuer and an audience.
         [ "$s" = product-inventory ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        # service-ordering: the umbrella refuses it without an issuer and an audience.
+        [ "$s" = service-ordering ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # order-management: the umbrella refuses it without an issuer and an audience.
         [ "$s" = order-management ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         [ "$s" = appointment ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
@@ -475,6 +484,32 @@ for c in */; do
       [ "$(env_value "$tmp/pi.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "product-inventory env.authAudience not rendered as AUTH_AUDIENCE"
       [ "$(env_value "$tmp/pi.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "product-inventory env.customerIdClaimKey not rendered"
       [ "$(env_value "$tmp/pi.auth.yaml" APP_ENV)" = production ] || fail "product-inventory env.appEnv not rendered as APP_ENV"
+    fi
+    if [ "$c" = service-ordering ]; then
+      # No ingress by default (no in-cluster HTTP caller); `from` peers open only service.port.
+      grep -q '^  ingress:' "$tmp/service-ordering.all.yaml" && fail "service-ordering networkPolicy admits ingress by default"
+      helm template r service-ordering --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/so.from.yaml" || fail "service-ordering networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/so.from.yaml" || fail "service-ordering networkPolicy.ingress.from renders no ingress rule"
+      # Egress: the broker and the issuer's JWKS (443) next to DNS and Postgres; it calls no service.
+      for p in 443 5432 5672 5671; do grep -q "port: $p\$" "$tmp/service-ordering.all.yaml" || fail "service-ordering networkPolicy egress lacks port $p"; done
+      grep -q 'kind: Ingress' "$tmp/service-ordering.all.yaml" && fail "service-ordering renders an Ingress"
+      grep -q 'type: ClusterIP' "$tmp/service-ordering.default.yaml" || fail "service-ordering Service is not ClusterIP"
+      for v in AUTH_ISSUER_URL AUTH_AUDIENCE APP_ENV ERASURE_REF_KEY CUSTOMER_ID_CLAIM_KEY SERVICE_ORDERING_FULFILMENT_TIMEOUT SERVICE_ORDERING_FULFILMENT_INTERVAL SERVICE_ORDERING_RESOURCE_ALLOCATION; do
+        grep -q "name: $v\$" "$tmp/service-ordering.default.yaml" && fail "service-ordering default renders $v"
+      done
+      [ "$(env_value "$tmp/service-ordering.default.yaml" SERVICE_ORDERING_OUTBOX_RETENTION)" = 168h ] || fail "service-ordering default does not render SERVICE_ORDERING_OUTBOX_RETENTION=168h"
+      grep -A5 'name: DB_URL$' "$tmp/service-ordering.default.yaml" | grep -q 'key: SERVICE_ORDERING_DB_URL$' || fail "service-ordering DB_URL is not from SERVICE_ORDERING_DB_URL"
+      grep -A3 'name: DB_URL$' "$tmp/service-ordering.default.yaml" | grep -q 'secretKeyRef:' || fail "service-ordering DB_URL is not a secretKeyRef"
+      grep -A5 'name: RABBITMQ_URL$' "$tmp/service-ordering.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "service-ordering RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -A3 'name: RABBITMQ_URL$' "$tmp/service-ordering.default.yaml" | grep -q 'secretKeyRef:' || fail "service-ordering RABBITMQ_URL is not a secretKeyRef"
+      helm template r service-ordering --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.appEnv=production --set env.fulfilmentTimeout=10m --set env.fulfilmentInterval=5s --set env.resourceAllocation=false --set env.outboxRetention=24h >"$tmp/so.env.yaml" || fail "service-ordering settings do not render"
+      [ "$(env_value "$tmp/so.env.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "service-ordering env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/so.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "service-ordering env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/so.env.yaml" APP_ENV)" = production ] || fail "service-ordering env.appEnv not rendered as APP_ENV"
+      [ "$(env_value "$tmp/so.env.yaml" SERVICE_ORDERING_FULFILMENT_TIMEOUT)" = 10m ] || fail "service-ordering env.fulfilmentTimeout not rendered"
+      [ "$(env_value "$tmp/so.env.yaml" SERVICE_ORDERING_FULFILMENT_INTERVAL)" = 5s ] || fail "service-ordering env.fulfilmentInterval not rendered"
+      [ "$(env_value "$tmp/so.env.yaml" SERVICE_ORDERING_RESOURCE_ALLOCATION)" = false ] || fail "service-ordering env.resourceAllocation=false not rendered"
+      [ "$(env_value "$tmp/so.env.yaml" SERVICE_ORDERING_OUTBOX_RETENTION)" = 24h ] || fail "service-ordering env.outboxRetention not rendered"
     fi
     if [ "$c" = order-management ]; then
       # No ingress by default; the bff pods are an opt-in peer and a peer opens only service.port.

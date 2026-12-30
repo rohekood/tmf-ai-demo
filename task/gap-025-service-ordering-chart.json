@@ -7,24 +7,32 @@
   ],
   "checklist": [
     {
-      "step": "releases/charts/service-ordering modelled on releases/charts/service-catalog; helm lint passes",
-      "done": false
+      "step": "releases/charts/service-ordering modelled on releases/charts/product-inventory (DB_URL, RABBITMQ_URL secretKeyRef, AUTH_ISSUER_URL/AUTH_AUDIENCE, probes on /healthz and /readyz, dbPool, HPA, PDB, opt-in NetworkPolicy, SERVICE_ORDERING_OUTBOX_RETENTION, fulfilment timeout, interval and resource-allocation env); helm lint --strict passes",
+      "done": true
     },
     {
-      "step": "tmf-platform umbrella: service-ordering dependency, default enabled false",
-      "done": false
+      "step": "tmf-platform umbrella: service-ordering dependency, default enabled false, auth guard, version 0.36.0, Chart.lock; docs/KUBERNETES.md and the umbrella README updated",
+      "done": true
     },
     {
-      "step": "tmf-gitops items listed (exchange, two queues, dead-letter exchange, two bindings, database and role, secret key) or a PR opened once gitops work resumes; check-rabbitmq-gitops-sync.sh clean",
-      "done": false
+      "step": "tmf-gitops items (exchange, queues, dead-letter exchanges, bindings, database and role, secret key, enablement) are listed in raise-gitops-service-ordering-chart-items; no tmf-gitops PR now (gitops on hold, this board must not edit it); check-rabbitmq-gitops-sync.sh is run there once the items exist",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint)",
-      "done": false
+      "step": "harness:run-checks passes (helm lint, scripts/check-helm-charts.sh with the new service-ordering cases, shellcheck)",
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T10:41:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart modelled on product-inventory without ERASURE_REF_KEY, CUSTOMER_ID_CLAIM_KEY and the bff/order-management ingress peers; networkPolicy.ingress has only `from`. Chart env adds outboxRetention (168h), fulfilmentTimeout, fulfilmentInterval and resourceAllocation (unset by default, the service defaults apply). The task's single queue q.service.ordering is four queues now (.resource, .activation, .cancel too), all listed in the gitops task and umbrella comment.",
+      "rationale": "The service reads no ERASURE_REF_KEY and consumes no erasure event, calls no service over HTTP (no client credentials, no egress beyond DNS, Postgres, RabbitMQ and 443 for the JWKS) and no service in the repository calls its API (docker-compose comment, ARCHITECTURE s.6), so a named caller peer would be invented. Rejected: bffPods/orderManagementPods flags with no caller; tmf-gitops edits (on hold)."
+    }
+  ],
+  "stage": "implementing"
 }

@@ -1,6 +1,6 @@
 {{- /*
   Render-time guards for settings that span subcharts. Renders no object.
-  Appointment's, Assurance's, Billing Invoicing's, Customer Engagement's, Order Management's, Product Inventory's and Rating's REST APIs are authenticated: the services do not start without
+  Appointment's, Assurance's, Billing Invoicing's, Customer Engagement's, Order Management's, Product Inventory's, Rating's and Service Ordering's REST APIs are authenticated: the services do not start without
   AUTH_ISSUER_URL and AUTH_AUDIENCE, so enabling any of them without them is refused here instead of
   crash-looping in the cluster.
   Rating's REST API is authenticated the same way. Billing Invoicing reads the charges from Rating
@@ -69,6 +69,13 @@
 {{- end }}
 {{- if and $piNp.enabled $piIngress.orderManagementPods (not (index .Values "order-management" "enabled")) }}
 {{- fail "product-inventory.networkPolicy.ingress.orderManagementPods=true needs order-management.enabled=true (order-management is the caller it admits; use ingress.from for one of another release)" }}
+{{- end }}
+
+{{- if index .Values "service-ordering" "enabled" }}
+{{- $env := (index .Values "service-ordering").env | default dict }}
+{{- if not (and $env.authIssuerUrl $env.authAudience) }}
+{{- fail "service-ordering.enabled=true needs service-ordering.env.authIssuerUrl (the exact token issuer, trailing slash included) and service-ordering.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
+{{- end }}
 {{- end }}
 
 {{- if index .Values "order-management" "enabled" }}
