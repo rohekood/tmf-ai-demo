@@ -1,0 +1,27 @@
+{{- if .Values.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "assurance.fullname" . }}-order-sla
+  labels:
+    {{- include "assurance.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ include "assurance.fullname" . }}.order-sla
+      rules:
+        - alert: AssuranceOrderSlaPending
+          # A pending order SLA row is a placed order whose customer Customer Management could not classify
+          # (down, or an RPC that never answers). It is retried with no cap, but until it is classified a B2B
+          # order has no SLA clock, so it cannot breach. The oldest one waiting longer than the threshold means
+          # the lookup is broken, not just slow.
+          expr: max(assurance_order_sla_pending_oldest_age_seconds{namespace="{{ .Release.Namespace }}"}) > {{ .Values.prometheusRule.pendingOrderAgeSeconds }}
+          for: {{ .Values.prometheusRule.for }}
+          labels:
+            severity: {{ .Values.prometheusRule.severity }}
+          annotations:
+            summary: "B2B orders are waiting for Customer Management to classify their customer"
+            description: "The oldest pending order SLA row was placed {{ "{{ $value | humanizeDuration }}" }} ago: orders placed since then may have no SLA clock. See services/assurance/docs/ARCHITECTURE.md section 9 (Observability of pending rows): check Customer Management (query.customer.get on customer.events) and the assurance logs for 'customer lookup failed'."
+{{- end }}

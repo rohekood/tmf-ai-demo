@@ -271,6 +271,29 @@ func TestRun_ServesProbesAndShutsDown(t *testing.T) {
 	require.NoError(t, <-done)
 }
 
+func TestRun_ServesThePendingOrderGaugesWithoutAToken(t *testing.T) {
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"HTTP_PORT": testProbePort, "DB_URL": newDatabase(t, "assurance_metrics")}))
+	}()
+	port := probePort()
+	waitProbe(t, port, "/readyz", http.StatusOK)
+
+	resp, err := http.Get("http://127.0.0.1:" + port + "/metrics")
+	require.NoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode, "open like the probes: a scraper has no operator token")
+	assert.Contains(t, string(body), "assurance_order_sla_pending 0\n")
+	assert.Contains(t, string(body), "assurance_order_sla_pending_oldest_age_seconds 0\n")
+	assert.Equal(t, http.StatusUnauthorized, probeStatus(port, "/tmf-api/troubleTicket/v4/troubleTicket"), "the API still needs a token")
+	cancel()
+	require.NoError(t, <-done)
+}
+
 func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("DB_URL", newDatabase(t, "assurance_main"))
 	t.Setenv("RABBITMQ_URL", testRabbitURL)

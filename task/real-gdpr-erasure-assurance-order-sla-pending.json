@@ -1,0 +1,30 @@
+{
+  "title": "GDPR erasure of the pending Assurance order SLA rows",
+  "description": "Raised by gap-025-assurance-b2b-order-sla-followups-followups (review of PR #901). A pending order_slas row holds the customer_id of any customer (B2C individuals included) from the placement until the Customer Management lookup succeeds, and its retry has no cap. Rows that resolve (not_b2b/unclassified) or close while pending already clear the id. What remains is not covered by real-gdpr-erasure-assurance-order-sla (it handles the open B2B clock, the audit rows and the outbox payloads of breached clocks and is another task's checklist, not edited here): the pending row itself, its retry, and the pending-time customer id in audit.logged_actions. Owner decision 2026-12-26: this is a real production system. See docs/architecture/PERSONAL_DATA.md section 4 and the order_slas row of its table.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/assurance",
+  "depends_on": [
+    "real-gdpr-erasure-assurance-order-sla"
+  ],
+  "checklist": [
+    {
+      "step": "The assurance erasure transaction erases the pending order_slas rows of the customer by customer_id, whatever their status (an erased customer's pending row is deleted or its customer_id tombstoned and the row resolved so it is not retried, decision recorded in the task), a second delivery changes nothing, and the answer counts the rows",
+      "done": false
+    },
+    {
+      "step": "The retry of a pending row of an erased customer stops: StartPending checks the tombstone ledger (PERSONAL_DATA.md section 4.5) before it claims and asks Customer Management, and StartOrderClock does not store a pending row for an erased customer, with tests",
+      "done": false
+    },
+    {
+      "step": "audit.logged_actions rows of order_slas (and of the pending rows erased above) that keep the pending-time customer_id are redacted in the same transaction, like the ticket rows",
+      "done": false
+    },
+    {
+      "step": "services/assurance/docs/ARCHITECTURE.md and the order_slas row of docs/architecture/PERSONAL_DATA.md updated; failing tests first; every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

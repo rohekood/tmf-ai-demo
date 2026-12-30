@@ -135,7 +135,7 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   database is opened. `handler.NewREST` takes the `Authenticator`, so a handler cannot be built without one.
 * **Every path but the three probes needs a valid token**, including an unknown path and a wrong
   method (all `401` with `WWW-Authenticate: Bearer`, so the API is not mapped by its 404s). One mux
-  serves both: `GET /healthz`, `/readyz` and `/health` are the only open entries.
+  serves both: `GET /healthz`, `/readyz`, `/health` and `GET /metrics` (the pending order SLA gauges, section 9) are the only open entries.
 * **Operators only.** Tickets are the operators' work queue and a ticket carries no ownership a
   customer could be matched on, so every scope is an `:any` scope and there is no customer variant:
 
@@ -169,7 +169,7 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
 
 ## 6. Configuration and running
 `DB_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required; section 4.1), `HTTP_PORT` (default 8080; REST under `/tmf-api/`, probes
-`/healthz`, `/readyz`, `/health` on the same port), `ASSURANCE_OUTBOX_RETENTION`, `ASSURANCE_SLA_RULES` and
+`/healthz`, `/readyz`, `/health` and `GET /metrics` on the same port), `ASSURANCE_OUTBOX_RETENTION`, `ASSURANCE_SLA_RULES` and
 `ASSURANCE_ORDER_SLA_RULES` and `ASSURANCE_SLA_INTERVAL` (sections 8 and 9), the `DB_*` pool settings. The service also makes an RPC
 to Customer Management (`query.customer.get` on `customer.events`, own broker connection) to classify a customer (section 9). Compose: service `assurance`, port 8097, database `tmf_assurance_db` (from
 `scripts/db-init.sql`, fresh postgres volume only). Chart and gitops mirror of the topology:
@@ -259,11 +259,16 @@ decided, and what was not:
 * **Lookup outage (decision): pending rows and the monitor retry, no dead letter.** When Customer Management does not answer (the RPC
   timeout is 5s) the handler does not fail: `StartOrderClock` stores the order as an `order_slas` row of status `pending` (the time it
   was placed, customer id, `attempts`, `next_attempt_at`) and acknowledges the event. The monitor tick (`usecase.PendingStarts`, same
-  worker and interval as the breach monitors, 100 per tick, `FOR UPDATE SKIP LOCKED` so replicas share the work) asks again outside any
-  transaction, then decides under the row lock: B2B opens the clock (`open`, due from the **placement** time, so the outage does not
+  worker and interval as the breach monitors, 100 per tick, `FOR UPDATE SKIP LOCKED` so replicas share the work) first **claims** each
+  due row in a short transaction of its own (`ClaimPendingOrder`: lock SKIP LOCKED, move `next_attempt_at` to now plus a 1 minute lease,
+  `domain.OrderLookupClaimLease`, longer than the 5s RPC timeout), so of N replicas that listed the same row only the one that claimed it
+  calls Customer Management (the others find it not due); it then asks outside any transaction and decides under the row lock, which
+  it takes only while `next_attempt_at` is still its claim (a replica that died after claiming leaves the row to the next tick after the
+  lease; one whose lease lapsed during a very slow call does not overwrite the newer claim; a claim is not an attempt, `attempts` counts
+  decided failures only). The decision: B2B opens the clock (`open`, due from the **placement** time, so the outage does not
   extend the SLA), B2C ends the row (`not_b2b`), an unknown customer or party type ends it (`unclassified`, logged at error: it has no
   clock, as the dead-lettered first delivery would not either), a failed lookup doubles the delay (15s, 30s, ... capped at 10 min) and goes
-  on without limit. A pending order that is fulfilled or cancelled meanwhile is closed by that event (status `fulfilled` or `cancelled`) and
+  on without limit (every attempt count is capped: the 15s doubling would overflow int64 from the 30th). A pending order that is fulfilled or cancelled meanwhile is closed by that event (status `fulfilled` or `cancelled`) and
   is not retried. Rejected: retrying in the consumer for longer (head-of-line blocking of the whole queue, the retry budget is ~25s); a
   `pkg/rabbitmq` requeue-with-delay (shared code, no delay primitive, hot loop); a DLQ replay script and runbook (an operator must notice
   and act, an order that is not replayed has no SLA). Only an order whose customer is truly unknown or unclassifiable reaches
@@ -303,5 +308,21 @@ decided, and what was not:
   `not_b2b` / `unclassified` or an end event closes it; an open B2B clock keeps its id, a tombstone never has one. The `unclassified`
   error log carries the id (logged before it is cleared). The audit trigger copies the row, so `audit.logged_actions` keeps the
   pending-time id until the redact step of the erasure follow-up.
-* Not here: erasure of `order_slas.customer_id` (`real-gdpr-erasure-assurance-order-sla`), a notification of the breach, a
+* **Observability of pending rows (decision): gauges, scraped from `/metrics`.** The retry has no cap, so the only other signal would be
+  a per-attempt warning. `GET /metrics` (open like the probes: counts and an age, no personal data; the API stays behind the token)
+  serves `assurance_order_sla_pending` (rows with status `pending`, due or not) and `assurance_order_sla_pending_oldest_age_seconds`
+  (the oldest `placed_at`, 0 when none), read from Postgres at each scrape (a failed read is a scrape error, never a made-up 0) on a
+  registry of its own with the Go runtime collectors. The chart ships the alert `AssuranceOrderSlaPending` (`prometheusRule`, off by
+  default: oldest pending older than `pendingOrderAgeSeconds`, 30 minutes, for 10 minutes, severity page); with Customer Management
+  down the age grows without bound, a healthy system keeps it at the first retry delay at most. Runbook: check that Customer Management
+  answers `query.customer.get` on `customer.events` and the assurance log for `customer lookup failed`; the rows resolve by themselves
+  once it answers. Wiring (scrape, enabling the rule): `raise-gitops-assurance-order-sla-alert`. Rejected: an error log above an
+  attempts threshold only (a log nobody alerts on is the problem); a counter incremented by the monitor (a dead monitor would hide
+  the backlog; the gauge is read from the table).
+* **Rows kept (decision pending).** Tombstones, `not_b2b` and `unclassified` rows are not pruned yet: their retention is an owner
+  decision, tracked as `real-data-retention-assurance-order-sla`. **Migration `000006` down** deletes the rows of the new statuses
+  (the old constraint rejects them) and tombstones (no customer and `closed_at = placed_at`, as `NewOrderTombstone` writes them); a pending
+  row closed by an end event also has no customer but was closed after its placement, so it stays (the old schema accepts its status).
+* Not here: erasure of `order_slas.customer_id` (`real-gdpr-erasure-assurance-order-sla`; pending rows, the retry of an erased customer
+  and the audit redaction: `real-gdpr-erasure-assurance-order-sla-pending`), a notification of the breach, a
   TMF623 REST resource (as in section 8, the rules are configuration).

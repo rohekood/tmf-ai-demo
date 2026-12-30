@@ -69,6 +69,12 @@ const (
 	OrderLookupRetryMax  = 10 * time.Minute
 )
 
+// OrderLookupClaimLease is how long a replica that took a pending order for a lookup (claimed it)
+// keeps it to itself: the other replicas do not list it until the lease ends. It is longer than
+// the Customer Management query's timeout, so a lookup normally ends inside it; a replica that dies
+// mid-lookup leaves the order to the next tick after the lease.
+const OrderLookupClaimLease = time.Minute
+
 // OrderLookupDelay is the wait before the retry that follows the given number of failed attempts.
 func OrderLookupDelay(attempts int) time.Duration {
 	if attempts < 0 {

@@ -83,9 +83,17 @@ type OrderSLARepository interface {
 	SaveOrderSLAClose(ctx context.Context, s domain.OrderSLA) error
 	// ListPendingOrders returns the pending orders whose next lookup is due at now, oldest first.
 	ListPendingOrders(ctx context.Context, now time.Time, limit int) ([]domain.OrderSLA, error)
-	// LockPendingOrder locks the order if it is still pending and due (SKIP LOCKED: a row another
-	// replica or a fulfilment holds is domain.ErrNotFound).
-	LockPendingOrder(ctx context.Context, id string, now time.Time) (domain.OrderSLA, error)
+	// ClaimPendingOrder takes a pending order for a lookup: if it is still pending and due at now
+	// it moves the next attempt to until (the lease) and returns the row (SKIP LOCKED: a row
+	// another replica or a fulfilment holds, one that is no longer due or no longer pending, is
+	// domain.ErrNotFound). Run it in its own short transaction, before the RPC, so only the
+	// replica that claimed the row asks Customer Management.
+	ClaimPendingOrder(ctx context.Context, id string, now, until time.Time) (domain.OrderSLA, error)
+	// LockPendingOrder locks the order if it is still pending and still claimed by the caller, i.e.
+	// its next attempt is the until the claim set (SKIP LOCKED: a row a fulfilment holds, one that
+	// was closed meanwhile, or one another replica claimed after the lease ended is
+	// domain.ErrNotFound).
+	LockPendingOrder(ctx context.Context, id string, claimedUntil time.Time) (domain.OrderSLA, error)
 	// SaveOrderSLAClassification stores what a lookup of a pending order decided: status, due
 	// date, close date and the retry state.
 	SaveOrderSLAClassification(ctx context.Context, s domain.OrderSLA) error
@@ -98,6 +106,13 @@ type OrderSLARepository interface {
 	LockOverdueOrder(ctx context.Context, id string, now time.Time) (domain.OrderSLA, error)
 	// SaveOrderSLABreach stores the breach date of s.
 	SaveOrderSLABreach(ctx context.Context, s domain.OrderSLA) error
+}
+
+// OrderSLAStats reads the gauges of the pending order starts.
+type OrderSLAStats interface {
+	// PendingOrderStats counts the pending orders (due or not) and returns the placement time of
+	// the oldest one (nil when there is none).
+	PendingOrderStats(ctx context.Context) (count int64, oldestPlacedAt *time.Time, err error)
 }
 
 // OrderSLAPublisher records the order clock events. It must be called inside

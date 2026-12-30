@@ -120,6 +120,21 @@ func TestOrderLookupDelayDoublesUpToTheCap(t *testing.T) {
 	assert.Equal(t, domain.OrderLookupRetryMax, domain.OrderLookupDelay(40), "a long outage does not overflow")
 }
 
+// The delay doubles per attempt and never passes the cap, for every attempt count: the shift of
+// the base overflows int64 from attempt 30, and from attempt 55 it wraps to zero, so each count is
+// checked against a delay computed without a shift.
+func TestOrderLookupDelayIsTheCappedDoublingForEveryAttemptCount(t *testing.T) {
+	want := domain.OrderLookupRetryBase
+	for attempts := 0; attempts <= 70; attempts++ {
+		assert.Equal(t, want, domain.OrderLookupDelay(attempts), "attempts %d", attempts)
+		assert.Positive(t, domain.OrderLookupDelay(attempts), "attempts %d", attempts)
+		assert.LessOrEqual(t, domain.OrderLookupDelay(attempts), domain.OrderLookupRetryMax, "attempts %d", attempts)
+		if want = 2 * want; want > domain.OrderLookupRetryMax {
+			want = domain.OrderLookupRetryMax
+		}
+	}
+}
+
 func TestPendingOrderLifecycle(t *testing.T) {
 	o := domain.PlacedOrder{OrderID: orderUUID, SagaID: "s", CustomerID: "org-1"}
 	p := domain.NewPendingOrderSLA(o, tNow)

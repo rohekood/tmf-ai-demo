@@ -175,6 +175,19 @@ networkPolicy:
     # Extra raw egress rules (list of NetworkPolicyEgressRule).
     extra: []
 
+# Alert on pending B2B order SLA rows (PrometheusRule), OFF by default: it needs the Prometheus
+# Operator CRDs and a scrape of the pods' /metrics (the service port; open like the probes, so a
+# scraper needs no token, and under networkPolicy an ingress peer for the Prometheus namespace in
+# networkPolicy.ingress.from). The gauges are assurance_order_sla_pending (rows) and
+# assurance_order_sla_pending_oldest_age_seconds (the oldest since its order was placed). The alert
+# fires when the oldest has waited longer than pendingOrderAgeSeconds for `for`.
+prometheusRule:
+  enabled: false
+  for: 10m
+  severity: page
+  labels: {}
+  pendingOrderAgeSeconds: 1800
+
 nodeSelector: {}
 tolerations: []
 affinity: {}

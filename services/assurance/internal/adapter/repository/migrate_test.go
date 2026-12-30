@@ -45,26 +45,39 @@ func TestMigrate_TheOrderFollowUpsGoAwayOnDownAndKeepWhatTheOldSchemaCanHold(t *
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
 	db := openDB(t, url)
-	insert := func(status, customer string) error {
-		return db.Exec(`INSERT INTO order_slas (id, order_id, customer_id, status, placed_at, due_at)
-			VALUES (gen_random_uuid(), gen_random_uuid(), ?, ?, now(), now())`, customer, status).Error
+	insert := func(status, customer, closed string) error {
+		return db.Exec(`INSERT INTO order_slas (id, order_id, customer_id, status, placed_at, due_at, closed_at)
+			VALUES (gen_random_uuid(), gen_random_uuid(), ?, ?, now() - interval '1 hour', now() - interval '1 hour',
+			        CASE ? WHEN 'at placement' THEN now() - interval '1 hour' WHEN 'later' THEN now() END)`,
+			customer, status, closed).Error
 	}
-	require.NoError(t, insert("pending", "org-1"))
-	require.NoError(t, insert("not_b2b", "cust-1"))
-	require.NoError(t, insert("unclassified", "ghost"))
-	require.NoError(t, insert("fulfilled", ""), "a tombstone")
-	require.NoError(t, insert("open", "org-1"))
-	assert.Error(t, insert("bogus", "org-1"), "the status check still holds")
+	require.NoError(t, insert("pending", "org-1", ""))
+	require.NoError(t, insert("not_b2b", "", "later"))
+	require.NoError(t, insert("unclassified", "", "later"))
+	require.NoError(t, insert("fulfilled", "", "at placement"), "a tombstone: closed when placed")
+	require.NoError(t, insert("cancelled", "", "at placement"), "a tombstone")
+	require.NoError(t, insert("fulfilled", "", "later"), "a pending row closed by its end event")
+	require.NoError(t, insert("cancelled", "", "later"), "a pending row closed by its end event")
+	require.NoError(t, insert("fulfilled", "org-1", "later"), "a B2B clock closed")
+	require.NoError(t, insert("open", "org-1", ""))
+	assert.Error(t, insert("bogus", "org-1", ""), "the status check still holds")
+	surviving := func() []string {
+		var rows []string
+		require.NoError(t, db.Raw(`SELECT status || '/' || customer_id FROM order_slas ORDER BY 1`).Scan(&rows).Error)
+		return rows
+	}
+	assert.Len(t, surviving(), 9)
 
 	require.NoError(t, repository.Steps(url, -1))
 
-	var statuses []string
-	require.NoError(t, db.Table("order_slas").Pluck("status", &statuses).Error)
-	assert.Equal(t, []string{"open"}, statuses, "rows the old schema cannot hold are dropped")
+	assert.Equal(t, []string{"cancelled/", "fulfilled/", "fulfilled/org-1", "open/org-1"}, surviving(),
+		"the rows of the new statuses and the tombstones are dropped, what the old schema accepts stays")
 	assert.Error(t, db.Exec("SELECT attempts FROM order_slas").Error)
-	assert.Error(t, insert("pending", "org-1"))
+	assert.Error(t, insert("pending", "org-1", ""))
 	require.NoError(t, repository.Migrate(url))
 	assert.NoError(t, db.Exec("SELECT attempts, next_attempt_at FROM order_slas").Error)
+	assert.Len(t, surviving(), 4, "up again keeps the rows")
+	assert.NoError(t, insert("pending", "org-1", ""), "and the new statuses are accepted again")
 }
 
 func TestMigrate_Failures(t *testing.T) {

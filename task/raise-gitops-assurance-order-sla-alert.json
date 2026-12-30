@@ -1,0 +1,26 @@
+{
+  "title": "Raise the Assurance pending order SLA alert wiring on the tmf-gitops board",
+  "description": "Raised by gap-025-assurance-b2b-order-sla-followups-followups (review of PR #901). The chart assurance (0.3.0) serves the gauges assurance_order_sla_pending and assurance_order_sla_pending_oldest_age_seconds on GET /metrics (the service port, open like the probes) and ships the alert AssuranceOrderSlaPending (prometheusRule, off by default; runbook in services/assurance/docs/ARCHITECTURE.md section 9). It never fires in the dev cluster until the cluster scrapes the pods and the rule is enabled. That is configuration in the tmf-gitops repository, which this board must not edit (and tmf-gitops work is on hold). This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-assurance-b2b-order-sla-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task to scrape assurance's /metrics on the service port in the dev cluster (a ServiceMonitor or PodMonitor selecting the assurance Service, or a scrape config), so that assurance_order_sla_pending_oldest_age_seconds returns a series; with networkPolicy enabled, list the Prometheus namespace under assurance.networkPolicy.ingress.from (see releases/charts/assurance/values.yaml)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set assurance.prometheusRule.enabled=true in clusters/dev/release/apps/tmf-platform.yaml (tunable: pendingOrderAgeSeconds, for, severity, labels); this depends on the Prometheus Operator CRDs (PrometheusRule, ServiceMonitor) being installed in the cluster, so the task must install them first or depend on the task that does",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

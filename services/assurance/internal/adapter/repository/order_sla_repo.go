@@ -55,7 +55,10 @@ type OrderSLARepo struct{ db *gorm.DB }
 // NewOrderSLARepo returns a repository over db.
 func NewOrderSLARepo(db *gorm.DB) *OrderSLARepo { return &OrderSLARepo{db: db} }
 
-var _ ports.OrderSLARepository = (*OrderSLARepo)(nil)
+var (
+	_ ports.OrderSLARepository = (*OrderSLARepo)(nil)
+	_ ports.OrderSLAStats      = (*OrderSLARepo)(nil)
+)
 
 // CreateOrderSLA inserts the clock unless the order has one (the unique order id): a concurrent
 // insert of the same order waits for the first transaction, then inserts nothing.
@@ -143,9 +146,10 @@ func (r *OrderSLARepo) ListPendingOrders(ctx context.Context, now time.Time, lim
 	return out, nil
 }
 
-// LockPendingOrder locks the order if it is still pending and due; SKIP LOCKED makes a row
-// somebody else holds count as not found.
-func (r *OrderSLARepo) LockPendingOrder(ctx context.Context, id string, now time.Time) (domain.OrderSLA, error) {
+// ClaimPendingOrder locks the order if it is still pending and due and moves its next attempt to
+// until; SKIP LOCKED makes a row somebody else holds count as not found. Another replica's listing
+// no longer finds the row, so one lookup is made per due row.
+func (r *OrderSLARepo) ClaimPendingOrder(ctx context.Context, id string, now, until time.Time) (domain.OrderSLA, error) {
 	var m OrderSLAModel
 	err := duePending(GetTx(ctx, r.db).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}), now).
 		First(&m, "id = ?", id).Error
@@ -155,7 +159,39 @@ func (r *OrderSLARepo) LockPendingOrder(ctx context.Context, id string, now time
 	if err != nil {
 		return domain.OrderSLA{}, err
 	}
+	s := m.toDomain()
+	s.NextAttemptAt = &until
+	if err := r.updateColumns(ctx, s, map[string]any{"next_attempt_at": until}); err != nil {
+		return domain.OrderSLA{}, err
+	}
+	return s, nil
+}
+
+// LockPendingOrder locks the order if it is still pending and claimed until claimedUntil; SKIP
+// LOCKED makes a row somebody else holds count as not found.
+func (r *OrderSLARepo) LockPendingOrder(ctx context.Context, id string, claimedUntil time.Time) (domain.OrderSLA, error) {
+	var m OrderSLAModel
+	err := GetTx(ctx, r.db).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+		Where("status = ? AND next_attempt_at = ?", domain.OrderSLAPending, claimedUntil).
+		First(&m, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.OrderSLA{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.OrderSLA{}, err
+	}
 	return m.toDomain(), nil
+}
+
+// PendingOrderStats counts the pending orders and finds the oldest placement among them.
+func (r *OrderSLARepo) PendingOrderStats(ctx context.Context) (int64, *time.Time, error) {
+	var row struct {
+		Count  int64
+		Oldest *time.Time
+	}
+	err := GetTx(ctx, r.db).Model(&OrderSLAModel{}).Where("status = ?", domain.OrderSLAPending).
+		Select("count(*) AS count, min(placed_at) AS oldest").Scan(&row).Error
+	return row.Count, utc(row.Oldest), err
 }
 
 // SaveOrderSLABreach stores the breach date of s.
