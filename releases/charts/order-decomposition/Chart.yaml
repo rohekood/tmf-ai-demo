@@ -1,0 +1,6 @@
+apiVersion: v2
+name: order-decomposition
+description: Order Decomposition (TMF622 to TMF641), consumes the completed product orders (and their termination requests), maps each order item to its service specifications with the rules of a local replica of the service catalog and publishes the decomposed service order through the transactional outbox; serves only the probes
+type: application
+version: 0.1.0
+appVersion: "latest"

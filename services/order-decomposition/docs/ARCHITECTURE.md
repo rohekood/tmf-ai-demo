@@ -271,10 +271,11 @@ The termination order of a product (`services/order-management/docs/ARCHITECTURE
   are pruned after it, default `168h`), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_order_decomposition_db` (`scripts/db-init.sql`, fresh volume only), host
   port `ORDER_DECOMPOSITION_PORT` (default 8090, probes only).
-* Not covered here: the Helm chart and gitops deployment (`gap-025-order-decomposition-chart`,
-  `raise-gitops-order-decomposition-deployment-items`), the consumer of the command (Service
-  Ordering Management), the shipping address of `RFS_CPE` items,
-  decomposition errors and the
-  `decomposition_error_count` metric of `docs/ANALYSIS_BROADBAND.md` s.6.2, a site lookup for `SiteID`,
-  and the chart/gitops bindings of the catalog queue and `SERVICE_CATALOG_URL`
-  (`gap-025-order-decomposition-catalog-rules-deployment`).
+* Deployment: `releases/charts/order-decomposition` (off by default in the `tmf-platform` umbrella; it
+  serves only the probes, so no Service, no authentication and no issuer setting; `SERVICE_CATALOG_URL`
+  is a required value of the umbrella). The cluster items (database, secret key, broker topology,
+  enablement) are tracked in `raise-gitops-order-decomposition-chart-items`.
+* Not covered here: the consumer of the command (Service Ordering Management), the shipping address
+  of `RFS_CPE` items, decomposition errors and the
+  `decomposition_error_count` metric of `docs/ANALYSIS_BROADBAND.md` s.6.2, and a site lookup for
+  `SiteID`.

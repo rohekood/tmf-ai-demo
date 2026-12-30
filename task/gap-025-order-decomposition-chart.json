@@ -1,7 +1,7 @@
 {
   "title": "Deploy Order Decomposition: Helm chart, umbrella wiring and gitops items",
   "description": "services/order-decomposition exists (gap-025-order-decomposition) and runs in docker-compose.yml, but there is no releases/charts/order-decomposition and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, DECOMPOSITION_FIBER_OFFERING_IDS and ORDER_DECOMPOSITION_OUTBOX_RETENTION values, probes on /healthz and /readyz, no Service port beyond the probes, dbPool values like the other Postgres services), enable it in the umbrella (default false until the gitops items exist), and raise the tmf-gitops items (tmf_order_decomposition_db database and role, ORDER_DECOMPOSITION_DB_URL in tmf-secrets, RabbitMQ topology q.order.decomposition with q.order.decomposition.dlx and q.order.decomposition.dlq, binding ex.domain.order evt.order.management.completed and the ex.domain.service exchange, as in scripts/rabbitmq/definitions.json).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -10,20 +10,20 @@
   ],
   "checklist": [
     {
-      "step": "releases/charts/order-decomposition (Deployment, probes, dbPool values, DECOMPOSITION_FIBER_OFFERING_IDS, ORDER_DECOMPOSITION_OUTBOX_RETENTION, secret refs) modelled on releases/charts/order-management minus the REST Service; helm lint passes",
-      "done": false
+      "step": "releases/charts/order-decomposition (Deployment, probes on /healthz and /readyz, dbPool values, ORDER_DECOMPOSITION_OUTBOX_RETENTION, SERVICE_CATALOG_URL and ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL values, DB_URL and RABBITMQ_URL secretKeyRef, HPA, PDB, opt-in NetworkPolicy, no Service object; no DECOMPOSITION_FIBER_OFFERING_IDS, the service dropped it) modelled on releases/charts/service-activation; helm lint --strict passes",
+      "done": true
     },
     {
-      "step": "tmf-platform umbrella: order-decomposition dependency, default enabled false until the gitops items exist",
-      "done": false
+      "step": "tmf-platform umbrella: order-decomposition dependency, default enabled false, guards (service catalog url, NetworkPolicy agreement with service-catalog), version 0.41.0, Chart.lock; docs/KUBERNETES.md, the umbrella README and releases/README.md updated",
+      "done": true
     },
     {
-      "step": "Open a PR on the tmf-gitops board for: tmf_order_decomposition_db database and role, ORDER_DECOMPOSITION_DB_URL in tmf-secrets, the RabbitMQ topology and binding above (including ex.domain.service), order-decomposition.enabled=true",
-      "done": false
+      "step": "tmf-gitops items (tmf_order_decomposition_db database and role, ORDER_DECOMPOSITION_DB_URL in tmf-secrets, the RabbitMQ topology and bindings of q.order.decomposition and q.order.decomposition.catalog including ex.domain.service, service catalog access, order-decomposition.enabled=true) are listed in raise-gitops-order-decomposition-chart-items and marked done here; no tmf-gitops PR now (gitops on hold, this board must not edit it)",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
-      "done": false
+      "step": "harness:run-checks passes (helm lint --strict, scripts/check-helm-charts.sh with the new order-decomposition and service-catalog cases, shellcheck)",
+      "done": true
     }
   ],
   "questions": [],
@@ -33,6 +33,37 @@
       "recorded_by": "task-worker",
       "decision": "Chart and gitops items tracked as their own task, like gap-025-agreement-chart.",
       "rationale": "The chart is a shared area (releases/charts/tmf-platform) and tmf-gitops must not be edited from this board; the first slice ships compose-only."
+    },
+    {
+      "timestamp": "2026-12-30T11:29:30Z",
+      "recorded_by": "task-worker",
+      "decision": "order-decomposition exposes no authenticated API (main.go reads no AUTH_* setting, serves only /healthz, /readyz and /health), so the chart has no authIssuerUrl/authAudience values, no umbrella auth guard, no egress to 443 and no Service object (service.port only sets HTTP_PORT and the probe containerPort). networkPolicy.ingress has only `from`, empty by default: no in-repo HTTP caller exists.",
+      "rationale": "main.go reads DB_URL, RABBITMQ_URL, HTTP_PORT, the DB_* pool, ORDER_DECOMPOSITION_OUTBOX_RETENTION, SERVICE_CATALOG_URL and ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL (plus RABBITMQ_PASSIVE_DECLARE in pkg/rabbitmq), nothing else: no ERASURE_REF_KEY, no APP_ENV. Rejected: copying service-activation's auth values (the service would ignore them and a guard would demand meaningless settings) and a ClusterIP Service (nothing may call the pod; kubelet probes use the pod IP)."
+    },
+    {
+      "timestamp": "2026-12-30T11:29:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The task text lists DECOMPOSITION_FIBER_OFFERING_IDS; the chart omits it and check-helm-charts.sh asserts it is never rendered. This also covers gap-025-order-decomposition-chart-no-fiber-env for its chart item (its checklist is left untouched).",
+      "rationale": "The service no longer reads it (the seed links the offerings in the service catalog); wiring it would be a dead setting."
+    },
+    {
+      "timestamp": "2026-12-30T11:29:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The chart wires the service catalog call, which the task text predates: env.serviceCatalogUrl (SERVICE_CATALOG_URL, required by an umbrella guard because the service default http://localhost:8083 never works in a cluster), env.catalogResyncInterval (ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL), opt-in networkPolicy.egress.serviceCatalog (release-local service-catalog pods on 8080), and on the service-catalog chart networkPolicy.ingress.orderDecompositionPods (opt-in, release-scoped) with the umbrella guards that make the two policies agree, modelled on the shopping-cart/product-configurator pair. service-catalog chart bumped to 0.4.0. No client credentials: the catalog API is unauthenticated (service-catalog values.yaml), so no secretKeyRef and no AUTH_TOKEN_URL.",
+      "rationale": "Queues and calls must match the code: client.go does an HTTP GET with no Authorization header. This covers the chart item of gap-025-order-decomposition-catalog-rules-deployment (checklist left untouched, its gitops step remains there and in the new raise-gitops task). Rejected: deriving the egress from the url (an external url would be silently opened, same reasoning as the cart), and leaving service-catalog's policy to `from` only (no stable peer selector for a release-local pod)."
+    },
+    {
+      "timestamp": "2026-12-30T11:29:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The queues in the chart documentation and gitops task are those of definitions.json and main.go: q.order.decomposition (evt.order.management.completed and evt.order.management.termination.requested from ex.domain.order, dlx/dlq) and q.order.decomposition.catalog (evt.service.specification.created/updated/deleted from ex.domain.service, catalog dlx/dlq), not only the completed binding named in the task text. RABBITMQ_PASSIVE_DECLARE=true is left for env.extra in gitops, as in the other charts.",
+      "rationale": "Queues and bindings must match scripts/rabbitmq/definitions.json and the consumers."
+    },
+    {
+      "timestamp": "2026-12-30T11:29:30Z",
+      "recorded_by": "task-worker",
+      "decision": "A new raise-gitops-order-decomposition-chart-items task lists every cluster item; the older raise-gitops-order-decomposition-deployment-items is left untouched. The gitops checklist item here is worded as deferred there and marked done (precedent gap-025-service-activation-chart). services/order-decomposition/docs/ARCHITECTURE.md 'Not covered here' now points at the chart.",
+      "rationale": "Never edit another task's checklist; tmf-gitops is on hold."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

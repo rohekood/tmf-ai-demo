@@ -228,6 +228,32 @@ for c in */; do
     helm template r tmf-platform --set service-activation.enabled=true --set service-activation.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders service-activation without env.authIssuerUrl"
     helm template r tmf-platform --set service-activation.enabled=true --set service-activation.env.authIssuerUrl=https://t.example/ --set service-activation.env.authAudience=aud >"$tmp/umb.sa.yaml" || fail "tmf-platform does not render with service-activation on"
     grep -q '^  name: .*-service-activation$' "$tmp/umb.sa.yaml" || fail "tmf-platform service-activation on: no service-activation workload rendered"
+    # order-decomposition: off by default, no auth guard (it serves only the probes), needs the service catalog url and the catalog's NetworkPolicy must agree with its egress.
+    grep -q '^  name: .*-order-decomposition$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders order-decomposition by default"
+    od_on="--set order-decomposition.enabled=true --set service-catalog.enabled=true"
+    od_url="--set order-decomposition.env.serviceCatalogUrl=http://r-service-catalog:8080"
+    od_np="--set service-catalog.networkPolicy.enabled=true"
+    od_pods="--set service-catalog.networkPolicy.ingress.orderDecompositionPods=true"
+    od_egress="--set order-decomposition.networkPolicy.enabled=true --set order-decomposition.networkPolicy.egress.serviceCatalog.enabled=true"
+    # shellcheck disable=SC2086
+    {
+      helm template r tmf-platform $od_on >/dev/null 2>&1 && fail "tmf-platform renders order-decomposition without env.serviceCatalogUrl"
+      helm template r tmf-platform $od_on $od_url >"$tmp/umb.od.yaml" || fail "tmf-platform does not render with order-decomposition on"
+      grep -q '^  name: .*-order-decomposition$' "$tmp/umb.od.yaml" || fail "tmf-platform order-decomposition on: no order-decomposition workload rendered"
+      grep -q 'name: SERVICE_CATALOG_URL$' "$tmp/umb.od.yaml" || fail "tmf-platform order-decomposition on: no SERVICE_CATALOG_URL"
+      helm template r tmf-platform --set order-decomposition.enabled=true $od_url >/dev/null 2>&1 && fail "tmf-platform renders the order-decomposition url with service-catalog disabled"
+      helm template r tmf-platform --set order-decomposition.enabled=true $od_url --set order-decomposition.env.serviceCatalogExternal=true >/dev/null 2>&1 || fail "tmf-platform refuses an external service catalog url"
+      # The order-decomposition policy needs the catalog egress; the catalog policy needs to admit order-decomposition.
+      helm template r tmf-platform $od_on $od_url --set order-decomposition.networkPolicy.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders the order-decomposition policy without the catalog egress"
+      helm template r tmf-platform $od_on $od_url $od_np >/dev/null 2>&1 && fail "tmf-platform renders a catalog policy that denies order-decomposition"
+      helm template r tmf-platform $od_on $od_url $od_np $od_pods $od_egress >"$tmp/umb.od.np.yaml" || fail "tmf-platform does not render the catalog and order-decomposition policies together"
+      grep -q 'app.kubernetes.io/name: order-decomposition$' "$tmp/umb.od.np.yaml" || fail "tmf-platform order-decomposition wired: the catalog policy does not admit order-decomposition"
+      grep -q 'app.kubernetes.io/name: service-catalog$' "$tmp/umb.od.np.yaml" || fail "tmf-platform order-decomposition wired: no egress to the service catalog"
+      helm template r tmf-platform $od_np $od_pods >/dev/null 2>&1 && fail "tmf-platform renders orderDecompositionPods without order-decomposition"
+      helm template r tmf-platform $od_on $od_url $od_np $od_egress --set 'service-catalog.networkPolicy.ingress.from[0].podSelector.matchLabels.app=od' >/dev/null 2>&1 || fail "tmf-platform refuses a catalog policy that admits order-decomposition through ingress.from"
+      # A catalog policy with no order-decomposition in the release does not matter.
+      helm template r tmf-platform --set service-catalog.enabled=true $od_np >/dev/null 2>&1 || fail "tmf-platform blocks a catalog policy with no order-decomposition"
+    }
     # service-inventory: off by default; enabling it needs the auth settings (its API validates bearer tokens).
     grep -q '^  name: .*-service-inventory$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders service-inventory by default"
     helm template r tmf-platform --set service-inventory.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders service-inventory without settings"
@@ -306,7 +332,11 @@ for c in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue
       # mock-gis answers the same query as geo-address (enabled below), and the umbrella refuses both; mock-gis is still rendered on its own.
       [ "$s" = mock-gis ] && continue
-      { echo "$s:"; echo "  enabled: true"; echo "  networkPolicy: {enabled: true}"
+      # order-decomposition and service-catalog name each other in their policies (the umbrella refuses a mismatch).
+      np='{enabled: true}'
+      [ "$s" = order-decomposition ] && np='{enabled: true, egress: {serviceCatalog: {enabled: true}}}'
+      [ "$s" = service-catalog ] && np='{enabled: true, ingress: {orderDecompositionPods: true}}'
+      { echo "$s:"; echo "  enabled: true"; echo "  networkPolicy: $np"
         case "$noscale" in *" $s "*) ;; *) echo "  autoscaling: {enabled: true}" ;; esac
         # The bff may only autoscale with every replica receiving every event.
         [ "$s" = bff ] && echo "  env: {eventsQueueMode: exclusive}"
@@ -325,6 +355,8 @@ for c in */; do
         [ "$s" = resource-allocation ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # service-activation: the umbrella refuses it without an issuer and an audience.
         [ "$s" = service-activation ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        # order-decomposition: the umbrella refuses it without the service catalog url.
+        [ "$s" = order-decomposition ] && echo "  env: {serviceCatalogUrl: 'http://r-service-catalog:8080'}"
         # resource-inventory: the umbrella refuses it without an issuer and an audience.
         [ "$s" = resource-inventory ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # service-inventory: the umbrella refuses it without an issuer and an audience.
@@ -547,6 +579,52 @@ for c in */; do
       [ "$(env_value "$tmp/ra.env.yaml" RESOURCE_INVENTORY_TIMEOUT)" = 5s ] || fail "resource-allocation env.inventory.timeout not rendered"
       [ "$(env_value "$tmp/ra.env.yaml" RESOURCE_INVENTORY_ALLOW_STANDIN)" = true ] || fail "resource-allocation env.inventory.allowStandin not rendered"
       [ "$(env_value "$tmp/ra.env.yaml" RESOURCE_STANDIN_SEED_POOLS)" = false ] || fail "resource-allocation env.inventory.seedPools=false not rendered"
+    fi
+    if [ "$c" = order-decomposition ]; then
+      # It serves only the probes: no Service, no Ingress, no AUTH_* or secret besides DB_URL and RABBITMQ_URL, no ingress peer by default.
+      grep -q '^kind: Service$' "$tmp/order-decomposition.default.yaml" && fail "order-decomposition renders a Service"
+      grep -q 'kind: Ingress' "$tmp/order-decomposition.all.yaml" && fail "order-decomposition renders an Ingress"
+      grep -q '^  ingress:' "$tmp/order-decomposition.all.yaml" && fail "order-decomposition networkPolicy admits ingress by default"
+      helm template r order-decomposition --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/od.from.yaml" || fail "order-decomposition networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/od.from.yaml" || fail "order-decomposition networkPolicy.ingress.from renders no ingress rule"
+      for v in AUTH_ISSUER_URL AUTH_AUDIENCE APP_ENV ERASURE_REF_KEY SERVICE_CATALOG_URL ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL DECOMPOSITION_FIBER_OFFERING_IDS; do
+        grep -q "name: $v\$" "$tmp/order-decomposition.default.yaml" && fail "order-decomposition default renders $v"
+      done
+      [ "$(env_value "$tmp/order-decomposition.default.yaml" ORDER_DECOMPOSITION_OUTBOX_RETENTION)" = 168h ] || fail "order-decomposition default does not render ORDER_DECOMPOSITION_OUTBOX_RETENTION=168h"
+      [ "$(env_value "$tmp/order-decomposition.default.yaml" HTTP_PORT)" = 8080 ] || fail "order-decomposition default does not render HTTP_PORT=8080"
+      grep -A5 'name: DB_URL$' "$tmp/order-decomposition.default.yaml" | grep -q 'key: ORDER_DECOMPOSITION_DB_URL$' || fail "order-decomposition DB_URL is not from ORDER_DECOMPOSITION_DB_URL"
+      grep -A3 'name: DB_URL$' "$tmp/order-decomposition.default.yaml" | grep -q 'secretKeyRef:' || fail "order-decomposition DB_URL is not a secretKeyRef"
+      grep -A5 'name: RABBITMQ_URL$' "$tmp/order-decomposition.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "order-decomposition RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -A3 'name: RABBITMQ_URL$' "$tmp/order-decomposition.default.yaml" | grep -q 'secretKeyRef:' || fail "order-decomposition RABBITMQ_URL is not a secretKeyRef"
+      grep -q 'path: /healthz$' "$tmp/order-decomposition.default.yaml" || fail "order-decomposition has no /healthz probe"
+      grep -q 'path: /readyz$' "$tmp/order-decomposition.default.yaml" || fail "order-decomposition has no /readyz probe"
+      # Egress: DNS, Postgres and the broker only; no 443 (no issuer) and no catalog rule until it is opted in.
+      for p in 5432 5672 5671; do grep -q "port: $p\$" "$tmp/order-decomposition.all.yaml" || fail "order-decomposition networkPolicy egress lacks port $p"; done
+      grep -q 'port: 443$' "$tmp/order-decomposition.all.yaml" && fail "order-decomposition networkPolicy has egress to 443"
+      grep -q 'app.kubernetes.io/name: service-catalog$' "$tmp/order-decomposition.all.yaml" && fail "order-decomposition networkPolicy has egress to service-catalog by default"
+      helm template r order-decomposition --set env.serviceCatalogUrl=http://r-service-catalog:8080 --set env.catalogResyncInterval=5m --set env.outboxRetention=24h >"$tmp/od.env.yaml" || fail "order-decomposition settings do not render"
+      [ "$(env_value "$tmp/od.env.yaml" SERVICE_CATALOG_URL)" = http://r-service-catalog:8080 ] || fail "order-decomposition env.serviceCatalogUrl not rendered as SERVICE_CATALOG_URL"
+      [ "$(env_value "$tmp/od.env.yaml" ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL)" = 5m ] || fail "order-decomposition env.catalogResyncInterval not rendered"
+      [ "$(env_value "$tmp/od.env.yaml" ORDER_DECOMPOSITION_OUTBOX_RETENTION)" = 24h ] || fail "order-decomposition env.outboxRetention override not rendered"
+      helm template r order-decomposition --set env.serviceCatalogUrl=http://x:8080 --set 'env.extra[0].name=SERVICE_CATALOG_URL' --set 'env.extra[0].value=http://y' >/dev/null 2>&1 && fail "order-decomposition renders env.extra SERVICE_CATALOG_URL next to env.serviceCatalogUrl"
+      helm template r order-decomposition --set 'env.extra[0].name=SERVICE_CATALOG_URL' --set 'env.extra[0].value=http://y' >/dev/null 2>&1 || fail "order-decomposition refuses env.extra SERVICE_CATALOG_URL without env.serviceCatalogUrl"
+      helm template r order-decomposition --set networkPolicy.enabled=true --set env.serviceCatalogUrl=http://x:8080 >"$tmp/od.np0.yaml" || fail "order-decomposition networkPolicy with a catalog url does not render"
+      grep -q 'app.kubernetes.io/name: service-catalog$' "$tmp/od.np0.yaml" && fail "order-decomposition renders catalog egress without egress.serviceCatalog.enabled"
+      helm template r order-decomposition --set networkPolicy.enabled=true --set networkPolicy.egress.serviceCatalog.enabled=true >"$tmp/od.np.yaml" || fail "order-decomposition networkPolicy.egress.serviceCatalog does not render"
+      grep -q 'app.kubernetes.io/name: service-catalog$' "$tmp/od.np.yaml" || fail "order-decomposition catalog egress does not select the service-catalog pods"
+      grep -q 'app.kubernetes.io/instance: r$' "$tmp/od.np.yaml" || fail "order-decomposition catalog egress is not scoped to the release (app.kubernetes.io/instance)"
+      grep -A12 'app.kubernetes.io/name: service-catalog$' "$tmp/od.np.yaml" | grep -q 'port: 8080$' || fail "order-decomposition catalog egress lacks port 8080"
+    fi
+    if [ "$c" = service-catalog ]; then
+      # No ingress by default; orderDecompositionPods admits only the release's order-decomposition pods on service.port; `from` still works.
+      grep -q '^  ingress:' "$tmp/service-catalog.all.yaml" && fail "service-catalog networkPolicy admits ingress by default"
+      helm template r service-catalog --set networkPolicy.enabled=true --set networkPolicy.ingress.orderDecompositionPods=true >"$tmp/sc.od.yaml" || fail "service-catalog networkPolicy.ingress.orderDecompositionPods does not render"
+      grep -q '^  ingress:' "$tmp/sc.od.yaml" || fail "service-catalog orderDecompositionPods renders no ingress rule"
+      grep -q 'app.kubernetes.io/name: order-decomposition$' "$tmp/sc.od.yaml" || fail "service-catalog orderDecompositionPods does not select the order-decomposition pods"
+      grep -q 'app.kubernetes.io/instance: r$' "$tmp/sc.od.yaml" || fail "service-catalog orderDecompositionPods selector is not scoped to the release (app.kubernetes.io/instance)"
+      helm template r service-catalog --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/sc.from.yaml" || fail "service-catalog networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/sc.from.yaml" || fail "service-catalog networkPolicy.ingress.from renders no ingress rule"
+      grep -q 'app.kubernetes.io/name: order-decomposition$' "$tmp/sc.from.yaml" && fail "service-catalog admits order-decomposition without orderDecompositionPods"
     fi
     if [ "$c" = service-activation ]; then
       # No ingress by default (no in-cluster HTTP caller); `from` peers open only service.port.
