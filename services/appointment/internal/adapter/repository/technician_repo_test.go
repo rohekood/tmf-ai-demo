@@ -183,3 +183,63 @@ func TestLockTechnicianShared_ReadsUnderAShareLockThatBlocksAReplacement(t *test
 		t.Fatalf("timed out waiting for the replacement to finish after the lock was released")
 	}
 }
+
+// UpdateTechnician locks the row FOR UPDATE, which conflicts with a key share lock: the lock a
+// foreign key check (an appointment insert) takes on the technician. The write of the name alone
+// would not (FOR NO KEY UPDATE is compatible with it), so this fails if only the explicit lock goes.
+func TestUpdateTechnician_WaitsForAKeyShareHolder(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	const wait = 20 * time.Second
+	locked, release := make(chan struct{}), make(chan struct{})
+	held := make(chan error, 1)
+	var releaseOnce sync.Once
+	releaseHeld := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseHeld()
+	go func() {
+		held <- run(t, db, func(ctx context.Context) error {
+			var id string
+			if err := repository.GetTx(ctx, db).Raw(`SELECT id FROM technicians WHERE id = 'TECH-001' FOR KEY SHARE`).Scan(&id).Error; err != nil {
+				return err
+			}
+			close(locked)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-locked:
+	case err := <-held:
+		t.Fatalf("the key share lock was never taken: %v", err)
+	case <-time.After(wait):
+		t.Fatalf("timed out waiting for the key share lock")
+	}
+	replaced := make(chan error, 1)
+	go func() {
+		replaced <- run(t, db, func(ctx context.Context) error {
+			return repo.UpdateTechnician(ctx, &domain.Technician{ID: "TECH-001", Name: "n"})
+		})
+	}()
+	deadline := time.After(wait)
+	for waiting := false; !waiting; {
+		select {
+		case err := <-replaced:
+			t.Fatalf("the replacement finished while a key share lock was held: %v", err)
+		case <-deadline:
+			t.Fatalf("the replacement never waited for the lock within %s", wait)
+		case <-time.After(10 * time.Millisecond):
+			var n int
+			require.NoError(t, db.Raw(`SELECT count(*) FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&n).Error)
+			waiting = n > 0
+		}
+	}
+	releaseHeld()
+	require.NoError(t, <-held)
+	select {
+	case err := <-replaced:
+		require.NoError(t, err)
+	case <-time.After(wait):
+		t.Fatal("the replacement did not finish after the lock was released")
+	}
+}
