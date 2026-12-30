@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-technician-availability-followups",
+    "pr_number": 890,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/890",
+    "pushed_at": "2026-12-30T14:51:34Z"
+  }
 }
