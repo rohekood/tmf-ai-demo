@@ -301,13 +301,15 @@ func (r *Repo) AllocateToBill(ctx context.Context, a domain.Allocation) (domain.
 // AllocateToBill locks in): the bill's paid amount falls by the payment, and a credit balance the
 // bill lost is taken off the bill that carried it, then off the next one, as far as the credit
 // went. Each bill's state follows from what is due. The allocation row stays, marked reversed.
-func (r *Repo) ReverseAllocation(ctx context.Context, paymentID, status string, now time.Time) (domain.Allocation, bool, error) {
+// The lookup is scoped to the billing account (defence in depth: the payment ids come from the
+// account's own list), so another account's payment id reverses nothing.
+func (r *Repo) ReverseAllocation(ctx context.Context, billingAccountID, paymentID, status string, now time.Time) (domain.Allocation, bool, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
 		return domain.Allocation{}, false, err
 	}
 	var row AllocationModel
-	res := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("payment_id = ? AND kind = ? AND reversed_at IS NULL", paymentID, domain.AllocBill).Limit(1).Find(&row)
+	res := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("payment_id = ? AND billing_account_id = ? AND kind = ? AND reversed_at IS NULL", paymentID, billingAccountID, domain.AllocBill).Limit(1).Find(&row)
 	if res.Error != nil || res.RowsAffected == 0 {
 		return domain.Allocation{}, false, res.Error
 	}

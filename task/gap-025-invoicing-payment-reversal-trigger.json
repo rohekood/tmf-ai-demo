@@ -1,0 +1,26 @@
+{
+  "title": "Notice a refunded or voided bill payment sooner than the next bill run",
+  "description": "Decided in gap-025-invoicing-payment-reversal-followups: Billing reverses a voided/refunded bill payment only when a bill run or paymentAllocation reads the account's payment list. Today nothing can void or refund a bill-naming payment (void is by saga id, refund only on order cancel, and Account Payment's REST API has no authentication), so this is not needed yet. When an authenticated operator refund/void of a bill payment is added to Account Payment, make its evt.payment.refunded/voided carry the billingAccountId, add a Billing consumer that calls AllocatePayments(account) (idempotent and serialised by the account lock), and smoke-test the path end to end.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/account-payment, services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-payment-reversal-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: the authenticated operator refund/void of a bill-naming payment in Account Payment (identity, audit, who may do it)",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: the refunded/voided event names the billing account; the Billing consumer reverses the allocation once, also on redelivery and racing a bill run",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; every Go file touched at 100% statement coverage; smoke-tested end to end",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

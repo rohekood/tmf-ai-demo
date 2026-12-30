@@ -213,7 +213,7 @@ resource). The body is strict: an unknown field is a 400.
   Billing already reads shows it; no event of Account Payment says it. **Billing reads the status it pulls** instead of consuming an event
   (none exists; a new one would be a second path to the same fact and could be lost, while the list is read at the start of every bill run and
   every `paymentAllocation` call). In `allocateLater`, under the account's lock, every payment that names a bill and is `voided` or `refunded`
-  has its allocation reversed (`ReverseAllocation`), **once per payment id**: the allocation row stays (`reversed_at`, `reversed_status`,
+  has its allocation reversed (`ReverseAllocation`, looked up by payment id **and billing account**, so another account's payment id is never touched), **once per payment id**: the allocation row stays (`reversed_at`, `reversed_status`,
   migration 000010) and the unique index keeps a reversed payment from ever being allocated again; a payment reversed before Billing allocated it
   has nothing to reverse and is never allocated (not `done`).
   * **The bill.** `paid_minor` falls by the allocation's amount, so `amountDue`/`remainingAmount` rise by it, and `state` is recomputed in the
@@ -235,6 +235,13 @@ resource). The body is strict: an unknown field is a 400.
     (`real-product-termination-credit-payout` is not built); when it is, it must consult the reversals.
 * **Known limits.** (1) A reversal needs the bill run or `paymentAllocation` to read the list: a refund is taken off the bill at the next
   run or operator call, not the moment Account Payment refunds, and a refund of a checkout payment is not reversed on a bill already made.
+  **Decision (`gap-025-invoicing-payment-reversal-followups`): it stays pull-based for now.** An `evt.payment.voided/refunded` consumer is
+  not built because those events carry the saga id and payment id but no billing account (a bill payment has no saga), and no path
+  produces a void or refund of a bill-naming payment: void is by saga id only (`cmd.payment.void`), refund is only on order cancel (checkout
+  payments), and Account Payment's REST API deliberately has no void/refund (no authentication; it moves money). So there is nothing to notice
+  sooner today; the periodic run (`gap-025-invoicing-periodic-run`) will read every account's list at each cycle. When an authenticated
+  operator refund of a bill payment exists, the follow-up `gap-025-invoicing-payment-reversal-trigger` makes it publish the billing account
+  and has Billing call `AllocatePayments` for it on that event (idempotent and locked, so a redelivery or a race with a run is safe).
   (2) Pay by instalments of one line, several
   payments naming one bill and a payment naming several bills are not modelled: each payment pays one bill whole. (3) The allocation is
   triggered by a run or an operator call; a scheduler (`gap-025-invoicing-periodic-run`) makes it periodic, and the allocation publishes no

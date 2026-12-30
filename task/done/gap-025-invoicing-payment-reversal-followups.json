@@ -1,0 +1,57 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-payment-reversal review",
+  "description": "Non-blocking findings from the review of PR #886 (https://github.com/rohekood/tmf-ai-demo/pull/886) of gap-025-invoicing-payment-reversal.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/account-payment",
+  "depends_on": [
+    "gap-025-invoicing-payment-reversal"
+  ],
+  "checklist": [
+    {
+      "step": "No test runs two reversals of one payment concurrently (two goroutines on ReverseAllocation, or two RunBill/AllocatePayments calls with a voided payment): exactly-once rests on the account advisory lock plus the reversed_at IS NULL guard, each tested only separately. Add a concurrent test against PostgreSQL asserting paid_minor falls once and one call reports reversed[]",
+      "done": true
+    },
+    {
+      "step": "ReverseAllocation finds the allocation by payment_id alone (unique among kind=bill rows) and does not check the billing account; the payment ids come from the account's own list so it is safe today, but add billing_account_id to the lookup as defence in depth, with a test that another account's payment id reverses nothing",
+      "done": true
+    },
+    {
+      "step": "A reversal is only seen at the next bill run or paymentAllocation call (documented known limit 1); decide whether the periodic run (gap-025-invoicing-periodic-run) or an evt.payment.voided/refunded consumer should trigger it sooner, and whether a bill-naming payment can be voided/refunded through Account Payment's API at all (void and refund are reached by saga id only), so the path can be smoke-tested end to end",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T14:47:10Z",
+      "recorded_by": "task-worker",
+      "decision": "ReverseAllocation takes the billing account as a new parameter (port, repository, use case) and filters the allocation lookup by it; the concurrent test drives two AllocatePayments calls of the real use case on real PostgreSQL.",
+      "rationale": "Scoping in the repository makes the guarantee hold whatever the caller. Rejected: checking the account in the use case after the fact (the row would already be locked and a foreign id found), and a RunBill-based concurrency test (needs charge sources and bills; AllocatePayments is the same reversal path under the same lock)."
+    },
+    {
+      "timestamp": "2026-12-30T14:47:10Z",
+      "recorded_by": "task-worker",
+      "decision": "No event consumer and no REST void/refund for bill-naming payments now; reversal stays pull-based (bill run, paymentAllocation, and the periodic run once built). Follow-up task gap-025-invoicing-payment-reversal-trigger records the approach: an authenticated operator refund publishes the billing account, Billing calls AllocatePayments on the event.",
+      "rationale": "evt.payment.voided/refunded carry no billing account and a bill payment has no saga, so a consumer cannot know which account to reconcile; and nothing can void or refund a bill payment today (void by saga id only, refund only on order cancel). Account Payment's REST API has no authentication and moves money, so exposing void/refund there is unsafe. Rejected: consumer now (dead code, no producer), unauthenticated REST refund (money movement without identity)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-reversal-followups",
+    "pr_number": 889,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/889",
+    "pushed_at": "2026-12-30T14:47:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:50:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/889",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full tests -race 100% coverage, golangci-lint/vet/gofmt clean. Concurrency test races via a start barrier; mutation (drop reversed_at guard + row lock) fails it. Dropping only the advisory lock is not caught since FOR UPDATE row lock alone serialises (still safe). Account scoping SQL correct, no migration change, no stray files. Decisions honest."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:55:11Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing tests with -race -p 1 (all pass, 100% coverage incl. ReverseAllocation) and golangci-lint (0 issues). Read SQL and use case: billing_account_id predicate and accountID passed. Mutation: use case passing a wrong account fails usecase and repository concurrent-reversal tests. Diff has no strays; merge-tree with origin/main clean. Decisions recorded; follow-ups exist."
+  }
+}
