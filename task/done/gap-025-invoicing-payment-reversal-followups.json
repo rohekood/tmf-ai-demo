@@ -48,5 +48,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full tests -race 100% coverage, golangci-lint/vet/gofmt clean. Concurrency test races via a start barrier; mutation (drop reversed_at guard + row lock) fails it. Dropping only the advisory lock is not caught since FOR UPDATE row lock alone serialises (still safe). Account scoping SQL correct, no migration change, no stray files. Decisions honest."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:55:11Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing tests with -race -p 1 (all pass, 100% coverage incl. ReverseAllocation) and golangci-lint (0 issues). Read SQL and use case: billing_account_id predicate and accountID passed. Mutation: use case passing a wrong account fails usecase and repository concurrent-reversal tests. Diff has no strays; merge-tree with origin/main clean. Decisions recorded; follow-ups exist."
   }
 }
