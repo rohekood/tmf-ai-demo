@@ -58,12 +58,12 @@
       "rationale": "This board must not edit tmf-gitops; the existing erasure task's checklist belongs to that task, and the new table needs its own erasure."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-assurance-b2b-order-sla",
     "pr_number": 896,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/896",
-    "pushed_at": "2026-12-30T15:21:21Z"
+    "pushed_at": "2026-12-30T15:26:55Z"
   },
   "review": {
     "reviewed_at": "2026-12-30T15:25:08Z",
