@@ -1,7 +1,7 @@
 {
   "title": "Deploy Order Decomposition: Helm chart, umbrella wiring and gitops items",
   "description": "services/order-decomposition exists (gap-025-order-decomposition) and runs in docker-compose.yml, but there is no releases/charts/order-decomposition and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, DECOMPOSITION_FIBER_OFFERING_IDS and ORDER_DECOMPOSITION_OUTBOX_RETENTION values, probes on /healthz and /readyz, no Service port beyond the probes, dbPool values like the other Postgres services), enable it in the umbrella (default false until the gitops items exist), and raise the tmf-gitops items (tmf_order_decomposition_db database and role, ORDER_DECOMPOSITION_DB_URL in tmf-secrets, RabbitMQ topology q.order.decomposition with q.order.decomposition.dlx and q.order.decomposition.dlq, binding ex.domain.order evt.order.management.completed and the ex.domain.service exchange, as in scripts/rabbitmq/definitions.json).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -65,11 +65,17 @@
       "rationale": "Never edit another task's checklist; tmf-gitops is on hold."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-order-decomposition-chart",
     "pr_number": 864,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/864",
     "pushed_at": "2026-12-30T11:29:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T11:31:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/864",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "helm lint --strict (order-decomposition, service-catalog, umbrella on dependency-built copy), scripts/check-helm-charts.sh and shellcheck pass; Chart.lock matches a fresh dependency build. Default and tmf-gitops dev umbrella renders equal origin/main apart from version labels (service-catalog is not enabled in dev; a service-catalog-enabled policy render is also identical). Order-decomposition render checked against main.go: env (DB_URL, RABBITMQ_URL secretKeyRef, DB pool, HTTP_PORT, outbox retention, SERVICE_CATALOG_URL), probes /healthz and /readyz on named port (kubelet uses pod IP, no Service needed). No auth: service-catalog has no API auth on main and the client sends no Authorization. Queues and bindings match definitions.json. All umbrella guards fire as intended. Non-blocking board housekeeping tracked in gap-025-order-decomposition-chart-followups. No Go code changed, so tests and coverage not re-run; no visible surface for smoke."
   }
 }
