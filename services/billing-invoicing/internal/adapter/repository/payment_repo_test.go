@@ -690,10 +690,11 @@ func TestAllocatePayments_WaitsForTheAccountLockHeldByABillRun(t *testing.T) {
 	}()
 	<-locked
 	go func() { _, err := svc.AllocatePayments(ctx, "c1"); allocated <- err }()
+	awaitAdvisoryLockWaiter(t, db)
 	select {
 	case err := <-allocated:
 		t.Fatalf("AllocatePayments did not wait for the account lock (err=%v)", err)
-	case <-time.After(1500 * time.Millisecond):
+	default:
 	}
 	close(release)
 	require.NoError(t, <-runDone)
@@ -710,6 +711,18 @@ func TestAllocatePayments_WaitsForTheAccountLockHeldByABillRun(t *testing.T) {
 	got, err := repo.GetBill(ctx, b.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(13500), got.Paid, "the allocation landed once the run was done")
+}
+
+// awaitAdvisoryLockWaiter blocks until some backend waits for an advisory lock (pg_locks, not
+// granted), seen from another connection of the pool, and fails the test after 30 seconds. It
+// replaces a fixed sleep: the caller knows the lock is held, so the waiter is the allocation.
+func awaitAdvisoryLockWaiter(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var n int64
+		err := db.Raw(`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).Scan(&n).Error
+		return err == nil && n > 0
+	}, 30*time.Second, 10*time.Millisecond, "no backend ever waited for the account's advisory lock")
 }
 
 // Why LockAccount must be the FIRST statement of the AllocatePayments transaction (task
@@ -751,9 +764,10 @@ func TestAllocatePayments_TakesTheAccountLockBeforeAnyBillRowLock(t *testing.T) 
 	}()
 	<-locked
 	go func() { _, err := svc.AllocatePayments(ctx, "c1"); allocated <- err }()
-	// Long enough for the allocation to have done everything that does not need the lock, and for
-	// PostgreSQL (deadlock_timeout 1s) to notice a cycle once the run reaches for the bill's row.
-	time.Sleep(1500 * time.Millisecond)
+	// The allocation has done everything that does not need the lock (with the lock taken late, that
+	// includes the bill's row lock) once its backend waits for the advisory lock; releasing the run
+	// now makes it reach for the bill's row, and PostgreSQL (deadlock_timeout 1s) notices a cycle.
+	awaitAdvisoryLockWaiter(t, db)
 	close(release)
 
 	select {
