@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T15:41:59Z",
@@ -31,5 +31,11 @@
       "decision": "Unknown offering/category references in policy create/patch produce a non-blocking `warning` list on the response, computed in the use case from ports.Catalog via pure domain.UnknownReferences; a catalog outage yields one warning, never a failure.",
       "rationale": "Rejected a 422: catalog content changes independently (policies are seeded before the demo catalog), and a policy write must not depend on the catalog being up. Rejected a separate dry-run endpoint as extra surface; the warning on the write reaches the author right when the typo is made."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-configurator-and-policy-followups",
+    "pr_number": 900,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/900",
+    "pushed_at": "2026-12-30T15:43:06Z"
+  }
 }
