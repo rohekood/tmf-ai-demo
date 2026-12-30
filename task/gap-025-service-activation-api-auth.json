@@ -8,23 +8,43 @@
   "checklist": [
     {
       "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs, docs/interfaces/service-activation.json and docs/ANALYSIS.md row updated; the TODO removed",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T10:55:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Two operator-only :any scopes: serviceactivation:read:any (TMF640 monitor) and servicetest:read:any (TMF653 serviceTest); no customer variant.",
+      "rationale": "An activation carries the configuration reference and failure reason of a service order item, with no customer ownership to match. Rejected: one shared scope (the two resources are separate TMF APIs and a test-only reader should not see configuration references); customer scope (nothing to match)."
+    },
+    {
+      "timestamp": "2026-12-30T10:55:20Z",
+      "recorded_by": "task-worker",
+      "decision": "X-User-ID dropped from the HTTP middleware; no identity middleware added.",
+      "rationale": "The API only reads, so there is no audit row to attribute; commands from the broker are recorded as the system user. Rejected: setting the token sub on the context anyway (dead code, uncoverable by a meaningful test)."
+    },
+    {
+      "timestamp": "2026-12-30T10:55:20Z",
+      "recorded_by": "task-worker",
+      "decision": "No internal HTTP caller exists, so no apiauth.ClientCredentials wiring; chart env filed as gap-025-service-activation-api-auth-chart-env.",
+      "rationale": "Grep over services, BFF, pkg, tests/e2e, charts and compose found no HTTP use of service-activation (fulfilment is RabbitMQ). Charts not edited because another task is editing releases/charts."
+    }
+  ],
+  "stage": "implementing"
 }

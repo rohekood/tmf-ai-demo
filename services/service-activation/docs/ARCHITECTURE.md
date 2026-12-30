@@ -96,9 +96,15 @@ characteristics**. Contract: `docs/interfaces/service-activation.json`, pinned b
   opens an Assurance trouble ticket (`services/assurance`) and is recorded as fallout by Order Management.
 
 ## 5. REST API (`internal/adapter/handler`), read only
-Unauthenticated until `gap-025-service-activation-api-auth` (`TODO` at the route mount in `cmd/server/main.go`).
-Activations are created by the command, never by REST (a `POST` would be an unauthenticated way to push
-configuration to a network): rejected for this slice.
+Authenticated (`gap-025-service-activation-api-auth`, `pkg/apiauth`, `docs/architecture/API_AUTH.md`): the
+service does not start without `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (checked before the database is opened).
+Every path but the exact `GET /healthz`, `/readyz` and `/health` probes needs a bearer token, an unknown path
+included (`401`). Operators only, no customer variant (an activation holds the network configuration
+reference and the failure reason of a service order item and has no customer to match): the monitor needs
+`serviceactivation:read:any`, the serviceTest `servicetest:read:any`. The scope is checked before the id or
+query string is read (`403`, `WWW-Authenticate` names the scope). No service holds either scope: fulfilment
+talks to this service over RabbitMQ, so no client credential is needed. Activations are created by the
+command, never by REST (a `POST` would be a way to push configuration to a network): rejected for this slice.
 
 | Path | |
 | :--- | :--- |
@@ -107,7 +113,8 @@ configuration to a network): rejected for this slice.
 
 `offset`, `limit` (1-500, default 100), `X-Total-Count`, `X-Result-Count`; an id that is not a canonical
 UUID is a 404. The state vocabularies are the ones named above, a first-slice mapping documented here.
-`X-User-ID` is the acting user the audit trigger records (the system user for a command).
+The API only reads, so there is no audit user to set; `X-User-ID` is ignored (a command is recorded as the
+system user).
 
 ## 6. Wired into fulfilment (`gap-025-service-ordering-activation`)
 `services/service-ordering` sends `cmd.service.activation.create` for each resource facing item when the last
