@@ -165,13 +165,37 @@ func TestRetirePoolResource_AHeldResourceIsNotHandedOutAgainOnceReleased(t *test
 	assert.False(t, states[0].Allocated)
 }
 
-// waitUntilBlocked polls pg_stat_activity until a backend of the test database waits for a lock
-// that another backend holds (the waiter under test), so the test goes on only once the waiter is
-// really blocked: no sleep to hope for it. It fails when the waiter ended instead (result) or
-// never blocked within the deadline.
-func waitUntilBlocked[T any](t *testing.T, db *gorm.DB, result <-chan T) {
+// reportPID sends the pid of the backend that runs the caller's transaction, so that
+// waitUntilBlocked looks at that backend and no other.
+func reportPID(ctx context.Context, pids chan<- int64) error {
+	tx, err := repository.WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	var pid int64
+	if err := tx.Raw("SELECT pg_backend_pid()").Scan(&pid).Error; err != nil {
+		return err
+	}
+	pids <- pid // buffered
+	return nil
+}
+
+// waitUntilBlocked polls pg_stat_activity until the backend of the waiter under test (the pid it
+// reported, see reportPID) waits for a lock that another backend holds, so the test goes on only
+// once the waiter is really blocked: no sleep to hope for it. Other lock-waiting backends of the
+// database do not count. It fails when the waiter ended instead (result) or never blocked within
+// the deadline.
+func waitUntilBlocked[T any](t *testing.T, db *gorm.DB, pids <-chan int64, result <-chan T) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
+	var pid int64
+	select {
+	case pid = <-pids:
+	case got := <-result:
+		t.Fatalf("the waiter ended with %v before it reported its backend", got)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the waiter did not report its backend within 10s")
+	}
 	for time.Now().Before(deadline) {
 		select {
 		case got := <-result:
@@ -180,13 +204,13 @@ func waitUntilBlocked[T any](t *testing.T, db *gorm.DB, result <-chan T) {
 		}
 		var blocked int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM pg_stat_activity
-WHERE datname = current_database() AND wait_event_type = 'Lock' AND cardinality(pg_blocking_pids(pid)) > 0`).Scan(&blocked).Error)
+WHERE pid = ? AND wait_event_type = 'Lock' AND cardinality(pg_blocking_pids(pid)) > 0`, pid).Scan(&blocked).Error)
 		if blocked > 0 {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("no backend waited for a lock within 10s")
+	t.Fatalf("backend %d did not wait for a lock within 10s", pid)
 }
 
 // holdLast allocates the last free ONT in a transaction of its own and holds it, uncommitted, until
@@ -210,7 +234,11 @@ func holdLast(t *testing.T, db *gorm.DB, repo *repository.Repo, external string)
 			return errors.New("rolled back")
 		})
 	}()
-	<-holding
+	select {
+	case <-holding:
+	case err := <-result:
+		t.Fatalf("the holder ended before it held the resource: %v", err)
+	}
 	return func(commit bool) { finish <- commit }, result
 }
 
@@ -231,17 +259,20 @@ func TestRetirePoolResource_WaitsBehindAnUncommittedAllocation(t *testing.T) {
 				res domain.PoolResource
 				err error
 			}
-			retired := make(chan outcome, 1)
+			retired, pids := make(chan outcome, 1), make(chan int64, 1)
 			go func() {
 				var o outcome
 				o.err = repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+					if err := reportPID(ctx, pids); err != nil {
+						return err
+					}
 					var err error
 					o.res, err = repo.RetirePoolResource(ctx, "RS_ONT", last[0].ID, t0)
 					return err
 				})
 				retired <- o
 			}()
-			waitUntilBlocked(t, db, retired)
+			waitUntilBlocked(t, db, pids, retired)
 			end(commit)
 			require.Equal(t, commit, <-held == nil)
 
@@ -286,12 +317,16 @@ func TestAllocate_TheWaitIgnoresARetiredLockedRow(t *testing.T) {
 			return nil
 		})
 	}()
-	<-locked
+	select {
+	case <-locked:
+	case err := <-lockDone:
+		t.Fatalf("the lock holder ended before it held the row: %v", err)
+	}
 	end, held := holdLast(t, db, repo, "holder") // takes the live row
 
-	result := make(chan error, 1)
-	go func() { result <- allocateOnce(db, repo, "waiter") }()
-	waitUntilBlocked(t, db, result)
+	result, pids := make(chan error, 1), make(chan int64, 1)
+	go func() { result <- allocateReporting(db, repo, "waiter", pids) }()
+	waitUntilBlocked(t, db, pids, result)
 	end(false)
 	require.Error(t, <-held)
 
@@ -331,11 +366,15 @@ func TestAllocate_AWaitedForResourceThatIsRetiredMeanwhileIsNotTaken(t *testing.
 			return nil
 		})
 	}()
-	<-retiring
-	result := make(chan error, 1)
-	go func() { result <- allocateOnce(db, repo, "waiter") }()
+	select {
+	case <-retiring:
+	case err := <-retired:
+		t.Fatalf("the retiring transaction ended before it held the row: %v", err)
+	}
+	result, pids := make(chan error, 1), make(chan int64, 1)
+	go func() { result <- allocateReporting(db, repo, "waiter", pids) }()
 	// Retired but uncommitted: the resource still looks free, so the allocation waits for it.
-	waitUntilBlocked(t, db, result)
+	waitUntilBlocked(t, db, pids, result)
 	close(commit)
 	require.NoError(t, <-retired)
 
@@ -361,10 +400,14 @@ func TestAllocate_AWaitedForResourceWhoseRetirementRollsBackIsTaken(t *testing.T
 			return errors.New("rolled back")
 		})
 	}()
-	<-retiring
-	result := make(chan error, 1)
-	go func() { result <- allocateOnce(db, repo, "waiter") }()
-	waitUntilBlocked(t, db, result)
+	select {
+	case <-retiring:
+	case err := <-retired:
+		t.Fatalf("the retiring transaction ended before it held the row: %v", err)
+	}
+	result, pids := make(chan error, 1), make(chan int64, 1)
+	go func() { result <- allocateReporting(db, repo, "waiter", pids) }()
+	waitUntilBlocked(t, db, pids, result)
 	close(abort)
 	require.Error(t, <-retired)
 

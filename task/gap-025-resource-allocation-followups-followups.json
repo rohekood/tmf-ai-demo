@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-resource-allocation-followups review (round 1)",
   "description": "Non-blocking findings from the review of gap-025-resource-allocation-followups, PR #743.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "No -race test drives warnWhenLow concurrently; the mutex makes it correct (check-and-set under one lock, one entry per spec id), but a test with parallel crossers asserting one warning would pin it",
-      "done": false
+      "done": true
     },
     {
       "step": "waitUntilBlocked accepts any lock-waiting backend of the per-test database, not the waiter's pid; holdLast hangs on <-holding if the holder errors before close(holding)",
-      "done": false
+      "done": true
     },
     {
       "step": "warnWhenLow reads the pool outside the lock, so two interleaved calls can store a stale low/not-low state; worst case one extra or one missed warning",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:29:14Z",
+      "recorded_by": "task-worker",
+      "decision": "warnWhenLow stays lock-free around the inventory read; each read takes a ticket under the mutex before reading and a result is applied only if its ticket is newer than the last applied one for that pool (stale reads dropped).",
+      "rationale": "Holding the mutex across the inventory call would serialize all pool reads behind one slow/hung inventory (up to the inventory timeout). Moving only the read under the lock was rejected for that reason; a bare compare-and-set on the bool cannot detect staleness. Verified: the stale-read test fails on the old code."
+    },
+    {
+      "timestamp": "2026-12-30T17:29:14Z",
+      "recorded_by": "task-worker",
+      "decision": "waitUntilBlocked now takes the pid the waiter reports from its own transaction (pg_backend_pid) and checks that backend only; holdLast and the other holder helpers select on their result channel and t.Fatal instead of hanging.",
+      "rationale": "Matching by query text was rejected: the blocked statements differ per test and gorm gives no stable marker. Mutation-checked: a filter that never matches fails the waiters; an erroring holder fails fast with the holder error."
     }
   ]
 }

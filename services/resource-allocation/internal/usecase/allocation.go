@@ -26,8 +26,13 @@ type Service struct {
 
 	// lowPools remembers per pool whether the capacity alert has fired and the pool has not
 	// recovered since (see warnWhenLow). In memory, so per replica.
+	// reads numbers the pool reads of warnWhenLow and applied holds, per pool, the number of the
+	// read whose state lowPools has: a read that ends after a younger one was applied is stale
+	// and is dropped, so interleaved calls cannot flip the state back.
 	mu       sync.Mutex
 	lowPools map[string]bool
+	reads    uint64
+	applied  map[string]uint64
 
 	// budget bounds all attempts of one CreateOrder allocation (waits included).
 	budget time.Duration
@@ -55,7 +60,7 @@ func WithPoolAdmin(a ports.PoolAdmin) Option { return func(s *Service) { s.admin
 // New returns the service over its repository, transaction manager, event publisher and the
 // network inventory.
 func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, inv ports.Inventory, opts ...Option) *Service {
-	s := &Service{repo: repo, tm: tm, pub: pub, inv: inv, now: time.Now, lowPools: map[string]bool{}, budget: DefaultContentionBudget, invTimeout: DefaultInventoryTimeout}
+	s := &Service{repo: repo, tm: tm, pub: pub, inv: inv, now: time.Now, lowPools: map[string]bool{}, applied: map[string]uint64{}, budget: DefaultContentionBudget, invTimeout: DefaultInventoryTimeout}
 	for _, o := range opts {
 		o(s)
 	}
@@ -383,7 +388,8 @@ func (s *Service) RetirePoolResource(ctx context.Context, specificationID, id st
 // after having been above it (or unseen), not on every later call while it stays low, so a busy
 // low pool does not flood the log. A pool found above the threshold re-arms the alert, which is
 // why cancellations and additions call it too. The state is in memory: each replica warns once per
-// crossing it observes, and a restarted replica warns once for a pool that is already low. It runs
+// crossing it observes (a read that ends after a younger read of the pool was applied is dropped
+// as stale, so concurrent calls cannot store an outdated state), and a restarted replica warns once for a pool that is already low. It runs
 // after the commit and never fails the request: a pool that cannot be read is logged at debug
 // level and skipped.
 func (s *Service) warnWhenLow(ctx context.Context, items []domain.OrderItem) {
@@ -393,14 +399,22 @@ func (s *Service) warnWhenLow(ctx context.Context, items []domain.OrderItem) {
 			continue
 		}
 		seen[it.SpecificationID] = true
+		s.mu.Lock()
+		s.reads++
+		ticket := s.reads // taken before the read: the order in which the reads began
+		s.mu.Unlock()
 		pool, err := s.pool(ctx, it.SpecificationID)
 		if err != nil {
 			slog.DebugContext(ctx, "pool capacity not checked", "specification", it.SpecificationID, "error", err)
 			continue
 		}
 		s.mu.Lock()
-		crossed := pool.Low() && !s.lowPools[it.SpecificationID]
-		s.lowPools[it.SpecificationID] = pool.Low()
+		fresh := ticket > s.applied[it.SpecificationID]
+		crossed := fresh && pool.Low() && !s.lowPools[it.SpecificationID]
+		if fresh {
+			s.applied[it.SpecificationID] = ticket
+			s.lowPools[it.SpecificationID] = pool.Low()
+		}
 		s.mu.Unlock()
 		if crossed {
 			slog.WarnContext(ctx, "resource pool low", "specification", pool.SpecificationID,

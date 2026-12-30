@@ -516,8 +516,19 @@ func holdOne(t *testing.T, db *gorm.DB, repo *repository.Repo, external string) 
 }
 
 func allocateOnce(db *gorm.DB, repo *repository.Repo, external string) error {
+	return allocateReporting(db, repo, external, nil)
+}
+
+// allocateReporting is allocateOnce that first sends its backend's pid on pids (when not nil), for
+// waitUntilBlocked.
+func allocateReporting(db *gorm.DB, repo *repository.Repo, external string, pids chan<- int64) error {
 	o := order(external, "RS_ONT")
 	return repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+		if pids != nil {
+			if err := reportPID(ctx, pids); err != nil {
+				return err
+			}
+		}
 		if _, _, err := repo.CreateOrder(ctx, o); err != nil {
 			return err
 		}
