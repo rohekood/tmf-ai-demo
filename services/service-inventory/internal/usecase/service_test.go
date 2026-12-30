@@ -1,8 +1,10 @@
 package usecase
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -214,4 +216,53 @@ func TestStateChanged_OtherStatesTerminateNothing(t *testing.T) {
 		require.NoError(t, newUC(repo).ServiceOrderStateChanged(context.Background(), evt), state)
 		assert.Empty(t, repo.endedItems, state)
 	}
+}
+
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
+// An item whose action is neither add nor delete (modify) is dropped; the operator must be able to
+// see which one, and why a completed order left no service.
+func TestStateChanged_LogsEachSkippedItemAndAnOrderThatCreatesNoService(t *testing.T) {
+	buf := captureLog(t)
+	id := uuid.NewString()
+	evt := serviceOrder("completed", id)
+	evt.Items = []domain.ServiceOrderItem{{ID: "7", Action: "modify"}, {ID: "8", Action: "noChange"}}
+
+	require.NoError(t, newUC(&fakeRepo{}).ServiceOrderStateChanged(context.Background(), evt))
+
+	out := buf.String()
+	assert.Contains(t, out, "service order item skipped")
+	assert.Contains(t, out, `"itemId":"7"`)
+	assert.Contains(t, out, `"itemId":"8"`)
+	assert.Contains(t, out, `"action":"modify"`)
+	assert.Contains(t, out, "completed service order creates no service")
+	assert.Contains(t, out, `"serviceOrderId":"`+id+`"`)
+	assert.NotContains(t, out, "c1", "no customer id in the log")
+}
+
+func TestStateChanged_NothingToLogWhenEveryItemIsAnAdd(t *testing.T) {
+	buf := captureLog(t)
+
+	require.NoError(t, newUC(&fakeRepo{}).ServiceOrderStateChanged(context.Background(), serviceOrder("completed", uuid.NewString())))
+
+	assert.NotContains(t, buf.String(), "skipped")
+	assert.NotContains(t, buf.String(), "creates no service")
+}
+
+func TestStateChanged_ADeleteItemIsNotSkippedButCreatesNoService(t *testing.T) {
+	buf := captureLog(t)
+	evt := serviceOrder("completed", uuid.NewString())
+	evt.Items = []domain.ServiceOrderItem{{ID: "9", Action: "delete", Terminates: &domain.Target{ProductOrderID: "p", ServiceOrderItemID: "1"}}}
+
+	require.NoError(t, newUC(&fakeRepo{endCount: 1}).ServiceOrderStateChanged(context.Background(), evt))
+
+	assert.NotContains(t, buf.String(), "item skipped")
+	assert.Contains(t, buf.String(), "completed service order creates no service")
 }

@@ -8,23 +8,43 @@
   "checklist": [
     {
       "step": "Log (DEBUG or INFO, with serviceOrderId and item id) each item skipped because its action is not add, and a completed order that creates no service; today modify/delete items are dropped silently (documented in ARCHITECTURE.md only), so an operator cannot tell why a completed order has no service. Test it.",
-      "done": false
+      "done": true
     },
     {
       "step": "TMF638 shape: decide and document whether the Service should reference the product (productOrderId is stored but not exposed; a link to the product inventory item or order item would let a consumer join product to service), and state in ARCHITECTURE.md/docs/interfaces that serviceCharacteristic, supportingResource and serviceType are intentionally omitted in this slice; check the field name serviceOrderItem against the TMF638 v4 Service schema (RelatedServiceOrderItem list).",
-      "done": false
+      "done": true
     },
     {
       "step": "Unrouted verbs on the collection (POST, PUT, DELETE) answer 404 from the catch-all; return 405 with an Allow: GET header for the two known paths.",
-      "done": false
+      "done": true
     },
     {
-      "step": "Rebase onto origin/main after PR #765 (gap-025-assurance-sla-and-fallout) merges, or the reverse: both edit docker-compose.yml, service-catalog and order-management topology_test.go exact-set assertions (conflicts found by git merge-tree). Keep both queues in the Routes/bound sets.",
+      "step": "Rebase onto origin/main after PR #765 (gap-025-assurance-sla-and-fallout) merges, or the reverse: both edit docker-compose.yml, service-catalog and order-management topology_test.go exact-set assertions (conflicts found by git merge-tree). Keep both queues in the Routes/bound sets. (Moot: PR #765 is merged and this branch is on the latest origin/main; nothing to rebase.)",
       "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T18:49:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Do not expose the product order on the TMF638 Service; document it and the omitted fields (serviceCharacteristic, supportingResource, serviceType, name, category, endDate, supportingService) in ARCHITECTURE.md and docs/interfaces/service-inventory.json. serviceOrderItem is the correct v4 field name.",
+      "rationale": "TMF638 v4 relatedEntity refers to a service entity, so a product-order reference there would not conform; a product inventory item link needs an id this service never receives. Rejected: a custom non-TMF field or a misuse of relatedEntity. A consumer joins via serviceOrderItem.serviceOrderId."
+    },
+    {
+      "timestamp": "2026-12-30T18:49:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Skipped items (action neither add nor delete) are logged at INFO per item, and a completed order creating no service is logged once at INFO (with the count of terminations), in the use case, with ids only.",
+      "rationale": "Delete items are handled now (terminate), so 'non-add' skipping applies to other actions only; the use case owns the decision. DEBUG rejected: an operator needs it at the default level."
+    },
+    {
+      "timestamp": "2026-12-30T18:49:00Z",
+      "recorded_by": "task-worker",
+      "decision": "405 with Allow: GET and JSON body for any verb other than GET on the collection and on /{id}, registered behind the token check (401 without token still first). No other service had method-aware 405s to follow.",
+      "rationale": "Uses Go 1.22 mux precedence (GET patterns win); keeps the API non-enumerable without a token."
+    }
+  ],
+  "stage": "implementing"
 }

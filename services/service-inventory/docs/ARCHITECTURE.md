@@ -33,8 +33,12 @@ ex.domain.order    evt.order.management.cancelled {sagaId, orderId, customerId, 
   action and `service.serviceSpecification.id`. No synchronous call is made to Service Ordering.
 * **Idempotency**: `services (service_order_id, service_order_item_id)` is unique. A redelivered
   `completed` event inserts nothing (`ON CONFLICT DO NOTHING`) and keeps the first delivery's
-  service ids; the wire is at-least-once. Only items with action `add` create a service (the only
-  action Service Ordering has; modify and delete are follow-ups).
+  service ids; the wire is at-least-once. Only items with action `add` create a service (delete items
+  terminate, s.1.1; modify is a follow-up). An item with any other action is dropped, and each one is
+  logged at INFO ("service order item skipped", `serviceOrderId`, `itemId`, `action`), as is a
+  completed order that creates no service ("completed service order creates no service",
+  `serviceOrderId`, `productOrderId`, item count and how many services it terminates): an operator can tell
+  why a completed order has no service. No personal data is logged.
 * **Errors**: a message that can never succeed (not JSON, a `completed` event whose `serviceOrder.id` is not
   a UUID or one of whose items has no id) is dead-lettered (`rabbitmq.Permanent`) to
   `q.service.inventory.dlq`; a database failure is retried by the consumer, then dead-lettered like
@@ -107,7 +111,19 @@ filters combine; an empty or unknown value is 400, never "everything") and
 another customer is 404 too). Fields: `id`, `href`, `state`, `startDate` (when the service was
 recorded), `serviceSpecification` (`id`), `relatedParty` (the customer), `serviceOrderItem`
 (`serviceOrderId`, `itemId`, `itemAction`), `@type`. There is no POST: services exist only as the
-result of a completed service order. `active` and `terminated` (the product order was cancelled) are
+result of a completed service order; POST, PUT, PATCH and DELETE on the collection or on one service answer `405`
+with `Allow: GET` (after the token check, a `401` without a token) and a JSON `{code: methodNotAllowed, reason}`; an unknown path stays `404`.
+
+**TMF638 shape (decision, `gap-025-service-inventory-management-followups`).** `serviceOrderItem` is the
+TMF638 v4 Service field (a list of RelatedServiceOrderItem: `serviceOrderId`, `itemId`, `itemAction`); the name is right.
+The stored `productOrderId` is **not exposed**: TMF638 v4 `relatedEntity` (RelatedEntityRefOrValue) refers to a
+service entity, so a product order reference there would not conform, and a product inventory link needs
+Product Inventory's item id, which this service never receives (it has the product order id only). A consumer
+joins product to service through the service order (`serviceOrderItem.serviceOrderId`, whose `orderId` is the
+product order) until a conformant reference exists. Fields intentionally **omitted in this slice**:
+`serviceCharacteristic` (the event carries no configured characteristics), `supportingResource` (resources are
+in Resource Inventory and the event does not link them) and `serviceType`, plus `name`, `category`, `endDate`
+and `supportingService`. `active` and `terminated` (the product order was cancelled) are
 produced; the other states are accepted as filter values for the lifecycle that follows.
 
 **Authentication** (`pkg/apiauth`, `docs/architecture/API_AUTH.md`). Every path but the probes
