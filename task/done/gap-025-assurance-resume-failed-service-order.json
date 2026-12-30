@@ -28,7 +28,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [
     {
@@ -97,17 +97,10 @@
     "pushed_at": "2026-12-30T18:15:36Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T19:27:52Z",
+    "reviewed_at": "2026-12-30T19:50:08Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/922",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: PR #922 conflicts with origin/main in docs/ANALYSIS.md since #921 merged (git merge-tree exit 1). Rebase on origin/main, keep both sets of row edits, re-run tests for service-ordering, order-management, assurance.",
-        "file": "docs/ANALYSIS.md",
-        "line": 84
-      }
-    ],
-    "notes": "Ran with -race -p 1 on service-ordering, order-management, assurance: all pass, 100% per package; gofmt, vet, golangci-lint 0 issues; check-modules-standalone exit 0. Mutations caught (retry state guard, ticket id dropped from retry externalId). Compose smoke evidence (.smoke/ and scratchpad sofr-smoke) read: one ticket, one retry order, still one after 15 s, no errors in logs; not re-run. Idempotent per ticket by derived externalId; reopen and re-resolve of the same ticket finds the same order. No chart change, so no bump. ANALYSIS.md differs from main only in the two intended rows. Non-blocking findings in gap-025-assurance-resume-failed-service-order-followups. PR-decision override: the accept was given against an older base; main moved (#921) and the PR now has a merge conflict in docs/ANALYSIS.md, so it cannot merge until rebased."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after catch-up rebase onto main (#921 merged). docs/ANALYSIS.md differs from origin/main only in the Trouble Ticket and Service Ordering rows; Communication Management row and #921 edits intact. merge-tree against origin/main clean. Service code diff unchanged from the accepted head (git diff ab0b2b08..HEAD -- services is empty). Re-ran with -race -p 1 -count=1: service-ordering, order-management, assurance all pass, 100% per package; golangci-lint 0 issues, gofmt clean, check-modules-standalone exit 0. Compose smoke evidence from the earlier review stands (.smoke/). Follow-ups already recorded in gap-025-assurance-resume-failed-service-order-followups. Earlier notes: Ran with -race -p 1 on service-ordering, order-management, assurance: all pass, 100% per package; gofmt, vet, golangci-lint 0 issues; check-modules-standalone exit 0. Mutations caught (retry state guard, ticket id dropped from retry externalId). Compose smoke evidence (.smoke/ and scratchpad sofr-smoke) read: one ticket, one retry order, still one after 15 s, no errors in logs; not re-run. Idempotent per ticket by derived externalId; reopen and re-resolve of the same ticket finds the same order. No chart change, so no bump. ANALYSIS.md differs from main only in the two intended rows. Non-blocking findings in gap-025-assurance-resume-failed-service-order-followups. PR-decision override: the accept was given against an older base; main moved (#921) and the PR now has a merge conflict in docs/ANALYSIS.md, so it cannot merge until rebased."
+  }
 }
