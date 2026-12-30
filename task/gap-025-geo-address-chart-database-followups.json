@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-chart-database review",
+  "description": "Non-blocking findings from the review of PR #867 (task gap-025-geo-address-chart-database).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-geo-address-chart-database"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether the tmf-platform umbrella guard that requires geo-address.env.idKey.secretKey when geo-address is enabled should stay: the service treats GEO_ADDRESS_ID_KEY as optional (only needed so first-version sealed ids keep resolving), so a fresh deployment is forced to create a secret key it does not need. Either relax the guard (and the check-helm-charts.sh cases that assert it, and the raise-gitops item that says the umbrella refuses without it) or record a decision that the key is deliberately mandatory",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
