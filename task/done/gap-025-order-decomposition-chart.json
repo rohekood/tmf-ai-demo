@@ -77,5 +77,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "helm lint --strict (order-decomposition, service-catalog, umbrella on dependency-built copy), scripts/check-helm-charts.sh and shellcheck pass; Chart.lock matches a fresh dependency build. Default and tmf-gitops dev umbrella renders equal origin/main apart from version labels (service-catalog is not enabled in dev; a service-catalog-enabled policy render is also identical). Order-decomposition render checked against main.go: env (DB_URL, RABBITMQ_URL secretKeyRef, DB pool, HTTP_PORT, outbox retention, SERVICE_CATALOG_URL), probes /healthz and /readyz on named port (kubelet uses pod IP, no Service needed). No auth: service-catalog has no API auth on main and the client sends no Authorization. Queues and bindings match definitions.json. All umbrella guards fire as intended. Non-blocking board housekeeping tracked in gap-025-order-decomposition-chart-followups. No Go code changed, so tests and coverage not re-run; no visible surface for smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T11:33:33Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint --strict (order-decomposition, service-catalog, umbrella on dependency-built temp copy), scripts/check-helm-charts.sh; Chart.lock identical to a fresh dependency build. Default umbrella render identical to origin/main (service-catalog and order-decomposition off); dev render with tmf-gitops tmf-platform.yaml values identical too. Rendered order-decomposition enabled with service-catalog and NetworkPolicies: env (DB_URL/RABBITMQ_URL secretKeyRefs, pool, HTTP_PORT, outbox retention, SERVICE_CATALOG_URL), probes /healthz and /readyz and egress match main.go; three umbrella guards fire (missing serviceCatalogUrl, catalog disabled without external, policy mismatch). Read the full diff: no stray edits, tmf-gitops untouched, raise-gitops task complete. service-catalog-write-api-authentication already names order decomposition's REST read (reads stay open), so no extra follow-up needed. No Go code changed; coverage and smoke not applicable."
   }
 }
