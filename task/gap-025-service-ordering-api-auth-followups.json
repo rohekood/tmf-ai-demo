@@ -23,6 +23,10 @@
     {
       "step": "The fulfilment identity (create, update, cancel) gets 403 on GET of the order it just touched (smoke). Intended and documented today (reads are operators only), but the first HTTP caller (gap-025-assurance-resume-failed-service-order) will need to read the failed order: when that task starts, decide whether it gets serviceorder:read:any or reads through the PATCH response, and record it",
       "done": false
+    },
+    {
+      "step": "The idempotent repeat of POST serviceOrder still tells a create-only caller that an order exists for a guessed externalId, and its state, id and href (200 minimal body vs 201). Documented and accepted in PR #844; if the externalId (a product order id) is ever guessable by a less trusted credential, answer 200 with id only or 409 without the state",
+      "done": false
     }
   ],
   "questions": [],
