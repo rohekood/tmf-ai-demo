@@ -1,0 +1,33 @@
+{
+  "title": "Raise the Order Management DLQ alert wiring on the tmf-gitops board",
+  "description": "The chart order-management ships the alert OrderManagementAssuranceDlqNotEmpty (prometheusRule, off by default; runbook in services/order-management/docs/ARCHITECTURE.md s.1.3.2). It never fires in the dev cluster until the cluster scrapes the RabbitMQ Prometheus plugin's per-queue metrics and the rule is enabled. That is configuration in the tmf-gitops repository, which this board must not edit (and tmf-gitops work is on hold). This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-assurance-resume-held-order-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task to scrape the RabbitMQ detailed per-queue metrics in the dev cluster: /metrics/detailed with the queue_coarse_metrics family (label queue), via a ServiceMonitor or scrape config for the broker, so that prometheusRule.dlq.metric (default rabbitmq_detailed_queue_messages_ready{queue=\"q.order.management.assurance.dlq\"}) returns a series",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set order-management.prometheusRule.enabled=true in clusters/dev/release/apps/tmf-platform.yaml; this depends on the Prometheus Operator CRDs (PrometheusRule, ServiceMonitor) being installed in the cluster, so the task must install them first or depend on the task that does",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T14:29:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops items tracked as their own raise-gitops task, only recorded for now.",
+      "rationale": "Same pattern as raise-gitops-account-payment-deployment-items: this board must not edit tmf-gitops, and tmf-gitops work is on hold."
+    }
+  ]
+}

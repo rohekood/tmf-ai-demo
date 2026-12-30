@@ -175,6 +175,8 @@ orderId; (2) find the order (`GET /tmf-api/productOrderingManagement/v4/productO
 ticket: `scripts/review-held-order.sh <orderId> approve|reject --reason "<ticket id>"` (section 1.3); (4) purge or shovel the
 message out of the DLQ once the order is decided. An unknown orderId on a real ticket means the ticket and the order disagree:
 tell the Assurance owner before deciding anything.
+The cluster side (scraping `/metrics/detailed?family=queue_coarse_metrics`, enabling `prometheusRule`, the Prometheus Operator CRDs) is
+tracked in `task/raise-gitops-order-management-dlq-alert.json` (tmf-gitops, on hold): until it lands the alert does not fire here.
 
 ### 1.4 Fulfilment (`evt.service.order.state.changed`)
 Service Ordering (`services/service-ordering`) publishes the state of the service order the decomposition created for a
