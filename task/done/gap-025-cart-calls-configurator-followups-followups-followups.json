@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-cart-calls-configurator-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-cart-calls-configurator-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/895).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-cart-calls-configurator-followups-followups-followups",
     "pr_number": 898,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/898",
     "pushed_at": "2026-12-30T15:30:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T15:33:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/898",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Cleanup order verified (LIFO); hang mutation fails in ~10s; race x20, shopping-cart tests, 100% coverage, lint, board validation, merge-tree all clean. No smoke (no visible surface). No findings."
   }
 }
