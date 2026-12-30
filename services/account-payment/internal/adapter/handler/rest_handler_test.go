@@ -231,6 +231,49 @@ func TestCapturePaymentCreates(t *testing.T) {
 	assert.NotContains(t, m, "statusReason")
 }
 
+const billID = "6f1c1d1e-0000-4000-8000-000000000001"
+
+// A later payment names the customer bill it pays as a TMF676 paymentItem; the reference is stored
+// with the payment and read back as the same paymentItem, so Billing can allocate it.
+func TestCapturePaymentNamesTheBillItPays(t *testing.T) {
+	s := newStub()
+	s.payment.BillID = billID
+	body := strings.Replace(captureBody, `"paymentMethod":{"id":"pm-1"}}`,
+		`"paymentMethod":{"id":"pm-1"},"paymentItem":[{"item":{"id":"`+billID+`","@referredType":"CustomerBill"}}]}`, 1)
+	rec := do(t, s, http.MethodPost, PaymentPath, body, IdempotencyKeyHeader, "key-1")
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.Equal(t, billID, s.gotRequest.BillID)
+	items := decodeMap(t, rec)["paymentItem"].([]any)
+	require.Len(t, items, 1)
+	assert.Equal(t, map[string]any{"id": billID, "href": BillPath + "/" + billID, "@referredType": "CustomerBill"},
+		items[0].(map[string]any)["item"])
+
+	// The referred type may be left out; a payment without an item shows none.
+	s = newStub()
+	body = strings.Replace(captureBody, `"paymentMethod":{"id":"pm-1"}}`, `"paymentMethod":{"id":"pm-1"},"paymentItem":[{"item":{"id":"`+billID+`"}}]}`, 1)
+	require.Equal(t, http.StatusCreated, do(t, s, http.MethodPost, PaymentPath, body, IdempotencyKeyHeader, "k").Code)
+	assert.Equal(t, billID, s.gotRequest.BillID)
+	rec = do(t, newStub(), http.MethodPost, PaymentPath, captureBody, IdempotencyKeyHeader, "k")
+	assert.NotContains(t, decodeMap(t, rec), "paymentItem")
+}
+
+func TestCapturePaymentRefusesAMalformedPaymentItem(t *testing.T) {
+	for name, items := range map[string]string{
+		"two items":    `[{"item":{"id":"` + billID + `"}},{"item":{"id":"` + billID + `"}}]`,
+		"no item":      `[{}]`,
+		"no id":        `[{"item":{"@referredType":"CustomerBill"}}]`,
+		"another type": `[{"item":{"id":"` + billID + `","@referredType":"Order"}}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStub()
+			body := strings.Replace(captureBody, `"paymentMethod":{"id":"pm-1"}}`, `"paymentMethod":{"id":"pm-1"},"paymentItem":`+items+`}`, 1)
+			rec := do(t, s, http.MethodPost, PaymentPath, body, IdempotencyKeyHeader, "key-1")
+			assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			assert.Empty(t, s.gotRequest.IdempotencyKey, "the use case was never reached")
+		})
+	}
+}
+
 func TestCapturePaymentReplayIsA200WithTheReplayHeader(t *testing.T) {
 	s := newStub()
 	s.replayed = true

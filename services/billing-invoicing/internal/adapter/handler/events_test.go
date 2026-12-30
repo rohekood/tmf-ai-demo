@@ -36,3 +36,22 @@ func TestHandleTerminationRequested_FailureClasses(t *testing.T) {
 	assert.ErrorIs(t, err, boom)
 	assert.False(t, rabbitmq.IsPermanent(err), "any other failure is retried")
 }
+
+func TestHandleOrderCompleted_RecordsTheSagaOfTheOrder(t *testing.T) {
+	svc := &fakeSvc{}
+
+	require.NoError(t, handler.NewEvents(svc).HandleOrderCompleted(context.Background(),
+		[]byte(`{"sagaId":"s1","orderId":"o1","customerId":"c1","cartId":"x","items":[{"id":"i1"}]}`)))
+
+	assert.Equal(t, domain.OrderCompletedEvent{SagaID: "s1", OrderID: "o1", CustomerID: "c1"}, svc.gotOrder)
+}
+
+func TestHandleOrderCompleted_FailureClasses(t *testing.T) {
+	ctx := context.Background()
+	assert.True(t, rabbitmq.IsPermanent(handler.NewEvents(&fakeSvc{}).HandleOrderCompleted(ctx, []byte("{"))), "not JSON is dead-lettered")
+	assert.True(t, rabbitmq.IsPermanent(handler.NewEvents(&fakeSvc{err: domain.ErrInvalidEvent}).HandleOrderCompleted(ctx, []byte("{}"))))
+	boom := errors.New("db down")
+	err := handler.NewEvents(&fakeSvc{err: boom}).HandleOrderCompleted(ctx, []byte("{}"))
+	assert.ErrorIs(t, err, boom)
+	assert.False(t, rabbitmq.IsPermanent(err), "any other failure is retried")
+}

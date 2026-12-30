@@ -246,7 +246,7 @@ func TestSettleCredits_SkipsSettledTerminationsAndPicksTheRightItem(t *testing.T
 
 func TestApplyCredits_PutsTheCreditOnTheBillOfItsCurrencyAsANegativeLine(t *testing.T) {
 	p := december(t)
-	bills, _ := domain.Select("c1", p, []domain.RatedCharge{rated(1)}, nil, nil, now, ids())
+	bills, _ := domain.Select("c1", p, []domain.RatedCharge{rated(1)}, nil, nil, fullyPaid(), now, ids())
 	notes, _ := domain.SettleCredits("c1", []domain.RatedCharge{rated(9)}, []domain.Termination{ended(utc(2026, 12, 20, 15, 0))}, now, newID())
 
 	out := domain.ApplyCredits(bills, notes, "c1", p, now, ids())
@@ -275,8 +275,8 @@ func TestApplyCredits_PutsTheCreditOnTheBillOfItsCurrencyAsANegativeLine(t *test
 func TestApplyCredits_ACurrencyWithOnlyCreditsGetsABillOfItsOwn(t *testing.T) {
 	p := december(t)
 	usd := rated(1)
-	usd.Currency = "USD"
-	bills, _ := domain.Select("c1", p, []domain.RatedCharge{usd}, nil, nil, now, ids())
+	usd.Currency, usd.OrderID = "USD", "o2"
+	bills, _ := domain.Select("c1", p, []domain.RatedCharge{usd}, nil, nil, fullyPaid(), now, ids())
 	eurA, _ := domain.SettleCredits("c1", []domain.RatedCharge{rated(2)}, []domain.Termination{ended(utc(2026, 12, 20, 0, 0))}, now.Add(time.Hour), newID())
 	eurB, _ := domain.SettleCredits("c1", []domain.RatedCharge{rated(3)}, []domain.Termination{ended(utc(2026, 12, 25, 0, 0))}, now, func() string { return "credit-b" })
 	credits := []domain.CreditNote{eurA[0], eurB[0]}
@@ -325,8 +325,8 @@ func TestSettleCredits_NamesTheProductWhenTheChargeHasNoDescription(t *testing.T
 func TestApplyBalances_CarriesTheBalanceOntoTheBillOfItsCurrencyAndNothingIsLost(t *testing.T) {
 	p := december(t)
 	usd := rated(2)
-	usd.Currency = "USD"
-	bills, _ := domain.Select("c1", p, []domain.RatedCharge{rated(1), usd}, nil, nil, now, ids())
+	usd.Currency, usd.OrderID = "USD", "o2"
+	bills, _ := domain.Select("c1", p, []domain.RatedCharge{rated(1), usd}, nil, nil, fullyPaid(), now, ids())
 	require.Len(t, bills, 2)
 	eurDue := bills[0].AmountDue()
 
@@ -348,7 +348,7 @@ func TestApplyBalances_CarriesTheBalanceOntoTheBillOfItsCurrencyAndNothingIsLost
 
 func TestApplyBalances_ABalanceLargerThanTheBillLeavesANegativeAmountDueThatIsCarriedOn(t *testing.T) {
 	p := december(t)
-	bills, _ := domain.Select("c1", p, []domain.RatedCharge{rated(1)}, nil, nil, now, ids())
+	bills, _ := domain.Select("c1", p, []domain.RatedCharge{rated(1)}, nil, nil, fullyPaid(), now, ids())
 	bills[0].Prepaid = 0
 	due := bills[0].AmountDue()
 

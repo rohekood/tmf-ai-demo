@@ -38,7 +38,11 @@ func (row AccountTable) domain() domain.Account {
 }
 
 func paymentRow(p domain.Payment) PaymentTable {
-	return PaymentTable{
+	var billID *string
+	if p.BillID != "" {
+		billID = &p.BillID
+	}
+	return PaymentTable{BillID: billID,
 		ID: p.ID, AccountID: p.AccountID, IdempotencyKey: p.IdempotencyKey, RequestHash: p.RequestHash,
 		Name: p.Name, Description: p.Description, PaymentMethodID: p.PaymentMethodID, Currency: p.Currency,
 		AmountMinor: p.AmountMinor, Status: p.Status, GatewayReference: p.GatewayReference,
@@ -55,7 +59,11 @@ func (row PaymentTable) domain() domain.Payment {
 	if row.RefundedAt != nil {
 		refundedAt = row.RefundedAt.UTC()
 	}
-	return domain.Payment{VoidedAt: voidedAt, RefundedAt: refundedAt, RefundReference: row.RefundReference,
+	var billID string
+	if row.BillID != nil {
+		billID = *row.BillID
+	}
+	return domain.Payment{BillID: billID, VoidedAt: voidedAt, RefundedAt: refundedAt, RefundReference: row.RefundReference,
 		ID: row.ID, AccountID: row.AccountID, IdempotencyKey: row.IdempotencyKey, RequestHash: row.RequestHash,
 		Name: row.Name, Description: row.Description, PaymentMethodID: row.PaymentMethodID, Currency: row.Currency,
 		AmountMinor: row.AmountMinor, Status: row.Status, GatewayReference: row.GatewayReference,

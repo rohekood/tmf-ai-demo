@@ -79,16 +79,25 @@ type charges struct{ list []domain.RatedCharge }
 
 func (c charges) Charges(context.Context, string) ([]domain.RatedCharge, error) { return c.list, nil }
 
+// payments is the customer's checkout payment of order o1 (saga s1), paid in full.
+type payments struct{}
+
+func (payments) Payments(context.Context, string) ([]domain.Payment, error) {
+	return []domain.Payment{{ID: "6f1c1d1e-0000-4000-8000-000000000001", CorrelatorID: "s1", Status: domain.PaymentDone, Currency: "EUR", Amount: 1200}}, nil
+}
+
 // The whole path with the real repository: a bill run announces each bill it makes once, in the
 // transaction of the bill, and a re-run of the period announces nothing.
 func TestRunBill_AnnouncesEachNewBillExactlyOnce(t *testing.T) {
 	db := newDB(t)
 	repo := repository.NewRepo(db)
 	rated := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
-	uc := usecase.New(repo, repository.NewTransactionManager(db), charges{list: []domain.RatedCharge{
-		{ID: uuid.NewString(), Type: domain.TypeRecurring, Date: rated, Currency: "EUR", Net: "10.00", Tax: "2.00", Gross: "12.00", TaxRate: "0.2", Quantity: "1"},
+	tm := repository.NewTransactionManager(db)
+	require.NoError(t, tm.Run(context.Background(), func(ctx context.Context) error { return repo.RecordOrder(ctx, "cust-1", "o1", "s1") }))
+	uc := usecase.New(repo, tm, charges{list: []domain.RatedCharge{
+		{ID: uuid.NewString(), Type: domain.TypeRecurring, Date: rated, Currency: "EUR", Net: "10.00", Tax: "2.00", Gross: "12.00", TaxRate: "0.2", Quantity: "1", OrderID: "o1"},
 		{ID: uuid.NewString(), Type: domain.TypeOneTime, Date: rated, Currency: "USD", Net: "5.00", Tax: "1.00", Gross: "6.00", TaxRate: "0.2", Quantity: "1"},
-	}}, publisher.NewOutboxPublisher())
+	}}, payments{}, publisher.NewOutboxPublisher())
 
 	first, err := uc.RunBill(context.Background(), "cust-1", "")
 	require.NoError(t, err)

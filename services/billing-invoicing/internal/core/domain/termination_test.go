@@ -34,7 +34,7 @@ func TestSelect_HoldsBackTheChargesRatedFromTheEndOfTheirProduct(t *testing.T) {
 	other.Date = "2026-12-20T08:00:00Z"
 	ended := []domain.Termination{{OrderID: "o1", ItemKey: "i1", At: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)}}
 
-	bills, held := domain.Select("c1", december(t), []domain.RatedCharge{before, after, other}, nil, ended, now, ids())
+	bills, held := domain.Select("c1", december(t), []domain.RatedCharge{before, after, other}, nil, ended, fullyPaid(), now, ids())
 
 	require.Len(t, bills, 1)
 	require.Len(t, bills[0].Lines, 2)

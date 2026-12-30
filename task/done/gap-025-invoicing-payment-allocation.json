@@ -1,0 +1,97 @@
+{
+  "title": "Invoicing: allocate payments to bills (checkout payment and later payments)",
+  "description": "Billing-invoicing marks a bill's recurring lines as paid at checkout by rule (domain.PrepaidAtCheckout: Rating's one recurring charge per item is the first period that checkout already collected through Account Payment), so amountDue = gross - paidAtCheckoutAmount. That is attribution, not allocation: no payment is linked to a bill, a later payment against a bill is not recorded, the bill's state never moves, and the rule cannot tell a first-period charge from a later-period recurring charge once Rating records those (gap-025-rating-usage, recurring cycles). Added after review of PR #776 (services/billing-invoicing/docs/ARCHITECTURE.md s.4a).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/account-payment",
+  "depends_on": [
+    "gap-025-invoicing"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and document how a bill finds its payments: the bill's billingAccount.id is the customer id (as Rating names it) while Account Payment's TMF666 account and payments use the account's own uuid (GET billingAccount?relatedParty.id=<customerId>, then payment?account.id=<uuid>); record the mapping and the failure mode when the account is missing",
+      "done": true
+    },
+    {
+      "step": "Replace the type-based prepaid rule with a real link: the checkout payment (carrying the saga/order id) is allocated to the first bill's recurring lines of that order, with the cent difference between the cart gross paid and the per-line charge gross handled explicitly; recurring charges of later periods are not prepaid",
+      "done": true
+    },
+    {
+      "step": "Later payments reduce remainingAmount and move CustomerBill.state (new, partiallyPaid, settled), idempotent per payment id; tests first, 100% coverage, a mutation proving an unallocated payment leaves the amount due unchanged",
+      "done": true
+    },
+    {
+      "step": "Update services/billing-invoicing/docs/ARCHITECTURE.md s.4a and the docs/ANALYSIS.md row to the delivered behaviour",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T12:27:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Discovery (checklist 1): Billing pulls payments from Account Payment REST: GET billingAccount?relatedParty.id=<customerId> gives the account uuid, then GET payment?account.id=<uuid> (paged). A customer with no account has an empty payment list (not an error); an unreadable or malformed Account Payment is 502 paymentsUnavailable and nothing is billed or changed. New required env ACCOUNT_PAYMENT_URL; the client sends no token until gap-025-account-payment-api-auth lands (follow-up gap-025-invoicing-account-payment-client-token).",
+      "rationale": "Pull matches how charges are read from Rating and needs no new contract. Rejected: a payment event from Account Payment (it has no outbox and nothing else needs it); treating an unreadable Account Payment as 'no payments' (a run would bill money already collected or hold nothing back); failing on a missing account (a customer that predates the customer event would make every bill impossible, whereas holding the recurring charges is safe)."
+    },
+    {
+      "timestamp": "2026-12-30T12:27:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Checkout link (checklist 2): Billing consumes evt.order.management.completed on the existing queue q.billing.invoicing (new binding in scripts/rabbitmq/definitions.json) into order_sagas(order_id, saga_id); the checkout payment's correlatorId is the saga id, so the order's recurring lines are prepaid by that payment, oldest line first. A recurring charge whose order has no recorded saga is held (orderNotRecorded) and one with no captured payment of its currency is held (checkoutPaymentNotFound); one-time fees and free items need no payment; later-period charges find the payment used up and are billed in full. Limits documented: mock-billing profile (no payments exist) and orders completed before the change stay held (follow-up gap-025-invoicing-order-saga-backfill).",
+      "rationale": "The completed event is the only place that holds both the order id (Rating's charges) and the saga id (the payment). Rejected: a saga id characteristic on Rating's charges (changes Rating and its stored data for a Billing need), matching by amount and date (not a link), billing unlinked charges as unpaid (may charge the customer twice)."
+    },
+    {
+      "timestamp": "2026-12-30T12:27:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Cent difference (checklist 2): within 1 cent per recurring line of the order in the bill the lines count as paid in full and the difference is stored on the allocation as rounding (positive: shortfall written off; negative: excess cents stay with the payment, not credited). Beyond that tolerance the payment decides: a smaller payment pays the oldest lines and leaves the rest due; a larger one pays every line and keeps the remainder for the order's other charges.",
+      "rationale": "Pricing rounds VAT over the cart and Rating per line, so a cent per line is an artefact. Rejected: ignoring the payment amount (the old rule leaves no record of the cent); crediting a cent of overpayment as account credit (a rounding artefact would become a balance that must be refunded on request); failing the run on any difference."
+    },
+    {
+      "timestamp": "2026-12-30T12:27:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Later payments (checklist 3): an Account Payment payment may carry TMF676 paymentItem [{item:{id:<billId>,@referredType:CustomerBill}}] (payments.bill_id, migration 000006 there; part of the fingerprint only when present). Billing allocates each captured payment that names a bill, whole, to that bill (same customer and currency, else skipped and reported), once per payment id (unique index), at the start of each bill run under the account's lock and on demand by POST paymentAllocation (scope billrun:create:any, no new scope). Overpayment leaves a negative amountDue, i.e. account credit, carried to the next bill and refunded on request only (consistent with the owner decisions on termination credit and refunds). Refunds of bill payments are not reversed (follow-up gap-025-invoicing-payment-reversal).",
+      "rationale": "Naming the bill is the only unambiguous link. Rejected: allocating any unlinked captured payment to the oldest open bill (a checkout payment whose completed event is not yet consumed would pay the wrong bill); partial or split allocations (not needed by any flow yet)."
+    },
+    {
+      "timestamp": "2026-12-30T12:27:04Z",
+      "recorded_by": "task-worker",
+      "decision": "State (checklist 3): CustomerBill.state = settled when amountDue <= 0, partiallyPaid when something is paid (checkout, later payment or carried credit) and something is due, else new. It is stored and moved by the allocation in the same transaction. Bills made before this change keep their prepaid amounts and have no allocations.",
+      "rationale": "Derived from the amounts so the state cannot disagree with them. Rejected: adding onHold/validated/sent (no flow uses them); re-deriving the legacy bills' allocations (no payment link existed to reconstruct)."
+    },
+    {
+      "timestamp": "2026-12-30T12:27:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Mutation testing (checklist 3): mutations were applied by hand to the domain, use case and repository (2m limit per run each): removing the done/bill-name filters, the account and currency guards, the already-allocated check, the paid amount in AmountDue and in the repository's paid_minor update, the idempotent insert, the tolerance and state rules. All are killed by tests; three initial survivors (checkout payment excluding bill payments, state refresh after balances, summing earlier allocations of one payment) got new tests and are killed; one condition that was redundant (the allocation kind filter) was removed.",
+      "rationale": "The checklist asks for a mutation proving an unallocated payment leaves the amount due unchanged: removing the paid_minor update, the bill-name guard or the done filter each fails the 'unallocated payment changes nothing' tests."
+    },
+    {
+      "timestamp": "2026-12-30T12:35:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Verification: both touched modules pass go test -race with 100% statement coverage per package; compose smoke (account-payment, rating, billing-invoicing, dev-auth issuer) ran the real order completed event through the broker into Rating and Billing, a checkout payment 1 cent short, later payments naming the bill, an unallocated one, and Account Payment down (502). shellcheck is not installed in this environment, so scripts/check-helm-charts.sh was checked with bash -n and run (helm charts OK).",
+      "rationale": "Recorded so the reviewer knows what was and was not run; the full scripts/coverage-gate.sh over every module was not run, only the two modules this change touches (pkg/ is untouched)."
+    },
+    {
+      "timestamp": "2026-12-30T12:43:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: bumped billing-invoicing chart 0.3.0 to 0.4.0 and the tmf-platform umbrella 0.42.0 to 0.43.0, and regenerated Chart.lock (helm dependency update on a temp copy, only Chart.lock copied back; billing-invoicing 0.4.0 now locked).",
+      "rationale": "The chart gained env.accountPaymentUrl, the ACCOUNT_PAYMENT_URL env and an account-payment egress rule, and Flux picks changes up by chart version (precedent PR #845). The umbrella dependency entries use the range >=0.0.0-0, so no dependency entry needed editing; no README or KUBERNETES.md states chart versions, so no doc edit was needed. helm lint --strict passes for the chart and the umbrella (dependency-built temp copy), scripts/check-helm-charts.sh passes, and the default umbrella render is identical to origin/main (billing-invoicing disabled). Rejected: bumping only the leaf chart, which would leave the umbrella and its lock stale."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-allocation",
+    "pr_number": 869,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/869",
+    "pushed_at": "2026-12-30T12:35:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T12:45:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/869",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (e6d3ab65). Prior blocking finding resolved: billing-invoicing 0.3.0->0.4.0, tmf-platform 0.42.0->0.43.0, Chart.lock regenerated; a fresh helm dependency build on a temp copy reproduces the lock including digest. helm lint --strict passes for the chart and the umbrella (dependency-built temp copy); scripts/check-helm-charts.sh 'helm charts OK'; default umbrella render is identical to origin/main. Rework diff touches only the two Chart.yaml files, Chart.lock and the task JSON; no Go changed since the first review, so tests/coverage/money logic/binding/deploy-safety results stand. First-review notes: Run in review: billing-invoicing and account-payment go test -race -p 1 -count=1 all pass at 100% statements per package; gofmt, go vet, go build, golangci-lint clean for both; shellcheck 0.10.0 clean on scripts/*.sh scripts/seed/*.sh; scripts/check-helm-charts.sh 'helm charts OK'; helm lint OK. go.work.sum unchanged. RabbitMQ binding ex.domain.order -> q.billing.invoicing for evt.order.management.completed is in scripts/rabbitmq/definitions.json (the source the tmf-rabbitmq image bakes in) and pinned by topology_test; the gitops follow-up lists it. Dev (tmf-gitops tmf-platform.yaml) does not enable billing-invoicing, so the new required env and umbrella guard cannot crash-loop dev. Account Payment paymentItem is optional/backward compatible (hash unchanged when absent, nullable column, partial index). Money arithmetic, idempotency (payment_allocations PK + unique index for kind=bill, row lock, account lock) and hold semantics reviewed: held charges are re-read every run so nothing is dropped. Compose smoke not run by the reviewer (the worker ran one); verdict is needs_work on the chart version only. Non-blocking findings are in gap-025-invoicing-payment-allocation-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T12:49:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing and account-payment tests (-race -p 1 -count=1, 100% per package) and golangci-lint (0 issues) on both; helm lint --strict billing-invoicing and scripts/check-helm-charts.sh OK; chart 0.4.0 confirmed. Read the money diff: payment.go allocation arithmetic, migration 000008 (PK payment_id+bill_id, partial unique index for kind=bill, account lock), hold path (unknown recurring charges held, re-read each run), POST paymentAllocation gated on billrun:create:any (auth_test covers it), RabbitMQ binding ex.domain.order -> q.billing.invoicing evt.order.management.completed present in scripts/rabbitmq/definitions.json. Follow-ups (stranded credit after carry, limit=1 account, rounding tolerance) judged non-blocking: rare edge cases, no money lost or double-billed, tracked in gap-025-invoicing-payment-allocation-followups. go.work.sum unchanged."
+  }
+}

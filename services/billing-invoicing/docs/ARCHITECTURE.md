@@ -5,18 +5,22 @@ Billing and Invoicing turns the **charges Rating recorded on a billing account i
 bill** (TMF678 `CustomerBill`; `docs/ANALYSIS.md` s.2.2, `docs/ANALYSIS_BROADBAND.md` s.1.1
 Invoicing; owner answer D to Q1 on `gap-025-order-to-cash-scope`). This is the **first slice**: an
 on-demand bill run per billing account and the read API of the bills. **Dunning is out of scope**
-(docs), and so are payment allocation (beyond marking the first recurring period as paid at checkout, section 4a), bill documents (PDF) and bill delivery. Telling the customer a bill exists is not done here: the service publishes `evt.bill.issued` and Customer Engagement sends the notification (section 8).
+(docs), and so are bill documents (PDF) and bill delivery. The bill **knows how it was paid**: the checkout payment of an order is allocated to the bill of its first recurring period, and a later payment that names a bill reduces what the bill asks and moves its state (section 4a). Telling the customer a bill exists is not done here: the service publishes `evt.bill.issued` and Customer Engagement sends the notification (section 8).
 
 ```
 POST billRun {billingAccount.id, period?} --> GET rating /appliedCustomerBillingRate?billingAccount.id=
-                                          --> one transaction: lock account, bills of the period?, ledger, insert bills
+                                          --> GET account-payment billingAccount?relatedParty.id= , payment?account.id=
+                                          --> one transaction: lock account, allocate later payments, bills of the
+                                              period?, ledger, insert bills and their checkout allocations
+POST paymentAllocation {billingAccount.id} --> the same payment read and the allocation step alone
 GET customerBill?billingAccount.id= | customerBill/{id}
 ```
 
 Hexagonal like `services/rating` (`internal/core`, `internal/usecase`, `internal/adapter`),
 PostgreSQL via GORM and golang-migrate. The service publishes one event, `evt.bill.issued`, through the
-transactional outbox (section 8), and consumes one, `evt.order.management.termination.requested` from
-`q.billing.invoicing` (section 9). The probes report the database, the broker connection and the consumer
+transactional outbox (section 8), and consumes two, `evt.order.management.termination.requested`
+(section 9) and `evt.order.management.completed` (section 4a), from `q.billing.invoicing`. A bill run also reads the customer's
+payments from Account Payment (section 2). The probes report the database, the broker connection and the consumer
 (`/healthz` liveness, `/readyz` and `/health` readiness): a broker outage makes the service not ready and
 delays the event, it never makes a bill run wrong, because the termination is applied under the account's lock.
 
@@ -44,15 +48,34 @@ is billed. The service does not start without the token URL and the client id.
   with a line is billed. A charge Rating marks `isBilled=true` is skipped too (someone else billed it).
   Writing the bill back to Rating is not done: the ledger here is the truth.
 
-## 2. Billing accounts (decision)
+## 2. Billing accounts and how a bill finds its payments (decision, `gap-025-invoicing-payment-allocation`)
 Account Payment keeps **one billing account per customer** (`billing_accounts.customer_id` is unique)
 and Rating names the account on a charge by the **customer id** (`billingAccount.id`). Bills are
 keyed per billing account by that same id (`bills.billing_account_id`), so the bill of a charge's
-account is the account of the charge with no lookup. The service does not call Account Payment:
-the account is "the id Rating puts on the charge", not looked up, and a closed account's charges are
-still billed (Account Payment keeps closed accounts, and Rating decides which charges exist).
-Rejected: resolving Account Payment's own account uuid per run (a second runtime dependency, and an
-account that predates the customer event would make a bill impossible).
+account is the account of the charge with no lookup, and a closed account's charges are still billed
+(Account Payment keeps closed accounts, and Rating decides which charges exist).
+
+Account Payment's TMF666 account and its payments use **the account's own uuid** instead, so the bill and its payments meet through
+the customer, in two steps (`internal/adapter/paymentclient`, `ACCOUNT_PAYMENT_URL`):
+1. `GET /tmf-api/accountManagement/v4/billingAccount?relatedParty.id=<customerId>` (the bill's `billingAccount.id`) gives the account's uuid;
+2. `GET /tmf-api/paymentManagement/v4/payment?account.id=<uuid>` (paged 500 at a time, up to 100,000) lists its payments.
+
+* **Pull, not events (decision).** The bill run reads the payments when it runs, as it reads the charges (section 1). Account Payment
+  publishes no payment event and has no outbox (its `ARCHITECTURE.md` s.5 explains why), and a bill is made once per period, over all
+  of its charges: a payment event per payment would only fill a second table the run would read. Rejected: a payment event from Account
+  Payment (a new contract, an outbox there and a consumer here, for no consumer that needs to be told).
+* **The failure modes.** (1) Account Payment cannot be read (down, a non-200, a malformed page or amount): a bill run and a payment
+  allocation fail with `502 paymentsUnavailable` and **change nothing**: a run that cannot tell what was paid would either bill money
+  already collected or call a bill paid on a guess. (2) The customer has **no account** (it predates the customer event, or the event
+  was lost): it has no payments, which is an answer, not an outage. Nothing is then allocated and the run **holds back** the recurring
+  charges of the customer's orders (`checkoutPaymentNotFound`, section 4a) instead of billing them as unpaid. (3) A payment on the
+  account that names a bill which is not the customer's, or does not exist, or has another currency is **skipped and logged**
+  (`skipped[]` of a payment allocation), never forced onto a bill.
+* **Reverses an earlier decision.** The first slice did not call Account Payment ("rejected: resolving Account Payment's own account uuid
+  per run: a second runtime dependency"). The dependency is the point of allocating a payment: a bill that is marked paid by a rule
+  cannot tell money received from money assumed. The API has no authentication yet
+  (`gap-025-account-payment-api-auth`): the client sends no credential and is cluster-internal, as that task's description says; when it
+  lands the client presents a client-credentials token like the Rating client does (follow-up `gap-025-invoicing-account-payment-client-token`).
 
 ## 3. The bill run
 `POST /tmf-api/customerBillManagement/v4/billRun` with
@@ -88,9 +111,9 @@ resource). The body is strict: an unknown field is a 400.
   no charges gets a bill of its own (the last bill of a customer who ended everything, with a negative balance). A run that finds only
   credits therefore makes a bill (`created`), where one that finds nothing makes none. Like a charge, a credit is on exactly one bill
   and the period's bills, once made, are not touched again: a credit issued after the period's bill waits for the next period's run.
-* **State.** A new bill is `new` (TMF678 `CustomerBill.state`). Nothing moves it yet (payments are
-  not allocated to bills): `amountDue` = `remainingAmount` = the gross less what checkout already
-  collected (section 4a).
+* **State.** A bill's TMF678 `CustomerBill.state` is `new`, `partiallyPaid` or `settled` by what was paid on it, and
+  `amountDue` = `remainingAmount` = the gross less what checkout paid, less what later payments paid, less the credit carried in
+  (section 4a). The run reads Account Payment and allocates the later payments of the account before it bills.
 
 ## 4. VAT and the one-time fee (owner decisions)
 * **VAT is Rating's per-charge rate**, which Pricing took from the offering's catalog tax category.
@@ -114,36 +137,64 @@ resource). The body is strict: an unknown field is a 400.
   period) when the order completes and never again; billing the same subscription every month is a
   Rating matter (`gap-025-rating-usage` and recurring cycles), not this service's.
 
-## 4a. Checkout payment and the bill (decision)
+## 4a. Payments and the bill (decision, `gap-025-invoicing-payment-allocation`)
 * **What checkout pays.** The Order Capture saga charges the customer through Account Payment
   **before the order exists**: the cart's recurring gross only (the one-time fee is not part of it,
-  `gap-008-onetime-fee-payment`). An order is `completed`, and `evt.order.management.completed`
-  published, only after the saga completed, which needs the payment authorised (an order started from
-  an accepted quote runs the same payment step; a held order is paid when its review approves it).
-* **What Rating records from it.** Every recurring charge Rating produces today is created at that
-  event: one per order item, the first billing period. So **a recurring charge is exactly the first
-  period checkout already collected**, and billing it again would ask the customer to pay it twice.
-* **What the bill does.** The recurring lines stay on the bill (it is the invoice of the period, with
-  its VAT) but are shown as **paid at checkout**: each line has `paidAtCheckoutAmount` (its whole
-  gross; an addition to TMF678), the bill has `paidAtCheckoutAmount` (their sum), and
-  `amountDue` = `remainingAmount` = `taxIncludedAmount` - `paidAtCheckoutAmount`. The one-time fee
-  line is owed in full. Stored as `prepaid_minor` on `bills` and `bill_lines` (migration 000003,
-  `prepaid <= gross`), set when the bill is made by `domain.PrepaidAtCheckout` (recurring: the gross;
-  anything else: 0). Rejected: dropping the recurring lines from the bill (an invoice without the
-  item the customer subscribed to, and a wrong VAT summary), and leaving `amountDue` = gross with a
-  note (a bill for money already paid).
-* **Known limits.** This is an attribution by rule, not an allocation of a payment record:
-  * the checkout payment is the cart's gross (Pricing rounds the VAT per rate over the cart) and the
-    charge's gross is rounded per line (Rating), so they can differ by a cent; the bill trusts the
-    charge;
-  * a free cart (payment 0) has recurring charges of 0, so nothing is wrongly marked;
-  * if Rating ever records recurring charges of later periods (recurring cycles, usage), those are
-    **not** prepaid and the rule must tell them apart (`gap-025-invoicing-payment-allocation`);
-  * no payment is linked to the bill, a later payment against it is not recorded, and the bill's
-    `state` does not move. Real allocation (checkout payment and later payments to a bill) needs the
-    customer id (the bill's `billingAccount.id`) to Account Payment's account uuid mapping
-    (`GET billingAccount?relatedParty.id=`; payments are listed by `payment?account.id=<uuid>`): follow-up
-    `gap-025-invoicing-payment-allocation`.
+  `gap-008-onetime-fee-payment`), as a payment whose idempotency key (`correlatorId`) is the saga id. An order is `completed`, and
+  `evt.order.management.completed {sagaId, orderId, customerId, ...}` published, only after the saga completed, which needs the payment
+  authorised (a free cart has no payment row: its recurring charges are 0).
+* **The link: order -> saga -> payment.** Rating's charges name the **order**, Account Payment's checkout payment names the **saga**, and the
+  completed event is the only place that has both. The service consumes it (`HandleOrderCompleted`, bound to `q.billing.invoicing` for the key
+  in `scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`) and records `order_sagas(order_id, billing_account_id,
+  saga_id)` (migration 000008, audited; the first saga of an order stands, a redelivery is a no-op). A body that is not JSON or lacks the
+  saga, the order or the customer is dead-lettered; a database failure is retried. Rejected: Rating storing the saga id as a charge
+  characteristic (a change to Rating and its stored charges for something only Billing needs), and matching payment and charge by amount and
+  time (not a link).
+* **What the bill does.** A bill run reads the account's payments (section 2) and `domain.Select` links them to the bill:
+  * a **recurring** charge whose order has no recorded saga is **held back** (`heldCharge` reason `orderNotRecorded`: the completed event
+    has not been consumed yet, or the order predates it), and one whose saga has no captured payment of that currency on the account is
+    **held back** (`checkoutPaymentNotFound`). It is neither billed as unpaid (the customer may have paid it) nor called paid. The next run bills it once the
+    link is known. The one-time fee needs no payment (it is not part of the checkout payment) and a free item (gross 0) was never charged.
+    Only captured (`done`) payments that name no bill count: a declined, voided or refunded one is not money received.
+  * the recurring lines of an order are **prepaid by that order's payment**, oldest line first: `prepaid` of a line is what the payment still
+    has left, up to the line's gross, and the bill's `paidAtCheckoutAmount` is their sum. A charge of a **later period** (Rating records
+    those once it has cycles, `gap-025-rating-usage`) finds the payment used up and is billed in full: the rule no longer depends on the
+    charge's type. What a payment has left is its amount less what earlier bills took (`payment_allocations`, kind `checkout`), so an order
+    whose charges reach two bills pays each once.
+  * the **cent difference (decision)**. Checkout paid the cart's gross (Pricing rounds the VAT per rate over the cart), the charge's gross
+    is rounded per line (Rating): they can differ by a cent per line. **Within a cent per recurring line of the order in the bill the lines
+    count as paid in full** and the difference is recorded on the allocation as `rounding` (positive: the payment was short and the bill
+    wrote the cents off; negative: the payment was more and the cents stay with the payment, **not credited**). The payment is allocated whole.
+    **Beyond** that, the payment decides: a smaller one pays the oldest lines and leaves the rest due, a larger one pays every line and keeps
+    the remainder for the order's other charges (a held one, a later bill). Rejected: trusting the charge and ignoring the payment (the old
+    rule: no record of the cent), and crediting an overpayment of a cent as account credit (it would turn a rounding artefact into a
+    balance that must be refunded on request).
+  * the allocation is stored with the bill (`payment_allocations`, primary key payment and bill), so the bill shows the payment that paid it
+    (`payment[]` of the API, section 5). Bills made before migration 000008 were prepaid by the old type rule and have no allocation: their amounts stand.
+* **Later payments (decision).** A payment made after checkout pays the bill it **names**: Account Payment's payment carries the TMF676
+  `paymentItem` `[{"item":{"id":"<customerBillId>","@referredType":"CustomerBill"}}]` (stored as `payments.bill_id`, migration 000006 there;
+  part of the request fingerprint only when present, so stored payments still replay). Rejected: allocating any other captured payment of the
+  account to the oldest open bill (a checkout payment whose order's completed event has not been consumed yet would be taken for a payment on
+  account and would pay the wrong bill). The allocation happens in `AllocatePayments`, at the start of a bill run (under the account's lock) and on demand
+  (`POST .../paymentAllocation`, scope `billrun:create:any`, section 5): every captured payment that names a bill of the account, in its
+  currency, and is not allocated yet is allocated whole to that bill, **once per payment id** (unique index `payment_allocations_later_key`; the
+  repository answers "already allocated" and changes nothing). The bill's `paid_minor` grows by it and `amountDue` = `remainingAmount` =
+  `taxIncludedAmount` - `paidAtCheckoutAmount` - `paidAmount` - `carriedCreditAmount`. A payment above what the bill asks leaves a negative
+  amount due: **account credit** like any other (section 9, owner decision 2026-12-28): carried to the next bill of the currency and refunded on request only.
+  A payment that names no bill, a bill of another customer, or no bill that exists changes nothing.
+* **`CustomerBill.state` (decision).** `new` while nothing is paid (nothing at checkout, by a later payment or by carried credit),
+  `partiallyPaid` while something is and something is still due, `settled` when nothing is due any more (a bill that owes the customer is settled too).
+  It is stored (`bills.state`) and moved by the allocation in the same transaction, and set from what was paid when a bill is made (so a bill whose
+  recurring lines were all paid at checkout is `settled` from the start, and a bill with a one-time fee still due is `partiallyPaid`). No other state
+  (`onHold`, `validated`, `sent`) is used yet.
+* **Known limits.** (1) An allocation is not reversed: a later payment that Account Payment refunds afterwards stays allocated (no refund of a bill
+  payment exists; the checkout refund is whole-order and the order's charges are then not billed). (2) Pay by instalments of one line, several
+  payments naming one bill and a payment naming several bills are not modelled: each payment pays one bill whole. (3) The allocation is
+  triggered by a run or an operator call; a scheduler (`gap-025-invoicing-periodic-run`) makes it periodic, and the allocation publishes no
+  event of its own (`evt.bill.issued` is about a new bill, and no consumer needs to be told a payment arrived). (4) With the opt-in `mock-billing` stand-in
+  (`SAGA_PAYMENT_CONSUMER=false`) no checkout payment is in Account Payment, so a bill run holds the recurring charges (`checkoutPaymentNotFound`).
+  (5) Orders completed before this change have no recorded saga: their unbilled recurring charges are held (`orderNotRecorded`) until the
+  order is recorded (nothing replays the old events).
 
 ## 5. API (bearer token, `gap-025-invoicing-api-auth`)
 Every path but the probes (`GET /healthz`, `/readyz`, `/health`) needs a valid bearer JWT (`pkg/apiauth`, see
@@ -154,7 +205,7 @@ Every path but the probes (`GET /healthz`, `/readyz`, `/health`) needs a valid b
 | --- | --- |
 | `bill:read` | a customer's own bills and credit notes: the token needs the customer claim, and the billing account is the one whose id is that customer id (section 2: one account per customer, `billingAccount.id` is the customer id, as in Rating) |
 | `bill:read:any` | the bills and credit notes of every billing account (operators, a calling service) |
-| `billrun:create:any` | the bill run: operators only, no customer variant. A bill run makes bills and publishes `evt.bill.issued`, which tells the customer, so grant it to named operators or the scheduler of `gap-025-invoicing-periodic-run`, never to a customer-facing credential |
+| `billrun:create:any` | the bill run and the payment allocation: operators only, no customer variant. A bill run makes bills and publishes `evt.bill.issued`, which tells the customer, and an allocation changes what a bill asks, so grant it to named operators or the scheduler of `gap-025-invoicing-periodic-run`, never to a customer-facing credential |
 
 Ownership: a customer lists its own account's records (the `billingAccount.id` filter may be left out), naming another account is
 `403` whether or not it has records, an empty `billingAccount.id=` is `400` (never "everyone"). A bill or credit note by id of another
@@ -166,7 +217,8 @@ run, `gap-025-invoicing-periodic-run`, would use client-credentials tokens).
 
 | Method and path | Answer |
 | --- | --- |
-| `POST .../customerBillManagement/v4/billRun` | `{billingAccount, period, state, customerBill[], heldCharge[], @type: "BillRun"}`; 201 when it created bills, 200 otherwise; 400 invalid body, account id (1-128 chars) or period; 502 `chargesUnavailable` |
+| `POST .../customerBillManagement/v4/billRun` | `{billingAccount, period, state, customerBill[], heldCharge[], @type: "BillRun"}`; 201 when it created bills, 200 otherwise; 400 invalid body, account id (1-128 chars) or period; 502 `chargesUnavailable` or `paymentsUnavailable` |
+| `POST .../customerBillManagement/v4/paymentAllocation` | body `{"billingAccount":{"id":"<customer id>"}}`: `{billingAccount, allocated[{payment, bill, amount}], skipped[{paymentId, reason}], @type: "PaymentAllocation"}` (200; `reason` is `billNotFound`, `billOfAnotherAccount` or `currencyMismatch`); 400 invalid body or account id; 502 `paymentsUnavailable` |
 | `GET .../customerBill?billingAccount.id=` (+ `offset`, `limit` 1-500, `X-Total-Count`) | the account's bills, newest first; 400 without an account id |
 | `GET .../customerBill/{id}` | one bill; 404 otherwise |
 | `GET .../creditNote?billingAccount.id=` (+ `offset`, `limit` 1-500, `X-Total-Count`) | the account's credit notes (section 9; not TMF678, which has none), newest first; 400 without an account id |
@@ -180,7 +232,9 @@ each an `AppliedCustomerBillingRate` with the charge's id (Rating's), `type`, `d
 `characteristic`s orderId, itemId, offeringId, quantity. Money is `{unit, value}` with the value a
 decimal number with two fraction digits, never a float. A bill that carries credit lines can have negative totals and a negative
 `amountDue` (a credit balance), shown with its sign; a `credit` line's `id` is its credit note's and its amounts are negative. A bill also shows `carriedCreditAmount`, `creditBalance`, `carriedFrom[]` and `carriedTo` (the account credit
-carried between bills, section 9).
+carried between bills, section 9), `paidAmount` (what later payments paid) and `payment[]` (TMF678 `CustomerBill.payment`: each payment allocated to the
+bill, with its `id`, `href` into Account Payment, `kind` `checkout` or `bill`, `orderId` for a checkout one, `allocatedAmount`, `roundingAmount` and
+`allocatedAt`; section 4a). `state` is `new`, `partiallyPaid` or `settled`.
 
 ## 6. Data
 `bills` (one per account, period and currency) and `bill_lines` (one per charge), amounts in cents,
@@ -190,16 +244,18 @@ services). Every write goes through `TransactionManager.Run` (`WriteTx`; a test 
 the bare connection). `credit_notes` (migration 000006, audited; section 9), `bills.carried_credit_minor` and `bills.carried_to_bill_id` (migration 000007: the credit balance a bill took over, and the bill that took over this bill's balance; section 9) and, on `bill_lines`, `credit_note_id` (a credit line has no `charge_id`; a
 `bill_lines_shape` check ties the line type to its columns and its sign) and `terminated_items.credit_settled_at`. A bill's totals may be
 negative and its prepaid amount may exceed its gross (credit lines outweigh the charges): the checks of non-negative totals and of
-`prepaid <= gross` moved to the lines, where `prepaid <= gross` still holds for every charge line. `outbox_events` (migration 000004) is the transactional outbox; it is the one
+`prepaid <= gross` moved to the lines, where `prepaid <= gross` still holds for every charge line. `order_sagas` (migration 000008, audited: the checkout saga that paid for an order), `payment_allocations` (migration 000008, audited:
+a payment applied to a bill; primary key payment and bill, a unique index on the payment for later payments; section 4a) and `bills.paid_minor`
+(what later payments paid; `amountDue` subtracts it). `outbox_events` (migration 000004) is the transactional outbox; it is the one
 table without the audit trigger, on purpose (transient relay bookkeeping, the bill it reports is
 audited on its own table).
 
 ## 7. Operation
-Environment: `DB_URL`, `RATING_URL` (an http(s) URL), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
+Environment: `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the base URL of Account Payment, section 2), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
 (default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
 `pkg/dbpool`. Compose: service `billing-invoicing`, port
 8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).
-The consumer needs the queue `q.billing.invoicing` and its binding (`scripts/rabbitmq/definitions.json`). Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL`, `RATING_CLIENT_ID` and `RATING_CLIENT_SECRET`; the
+The consumer needs the queue `q.billing.invoicing` and its two bindings, `evt.order.management.termination.requested` and `evt.order.management.completed` (`scripts/rabbitmq/definitions.json`). Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL`, `ACCOUNT_PAYMENT_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL`, `RATING_CLIENT_ID` and `RATING_CLIENT_SECRET`; the
 broker topology of section 8, an exchange, a queue with its dead-letter chain and a binding, must be
 provisioned in tmf-gitops too, as the queue is declared passively in production).
 

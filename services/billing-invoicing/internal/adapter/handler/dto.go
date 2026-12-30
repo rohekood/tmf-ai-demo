@@ -80,6 +80,11 @@ type billDTO struct {
 	// PaidAtCheckoutAmount is the part of taxIncludedAmount checkout already collected (an
 	// addition to TMF678); amountDue and remainingAmount are the rest.
 	PaidAtCheckoutAmount money `json:"paidAtCheckoutAmount"`
+	// PaidAmount is what later payments (that named this bill) paid of it, already taken off
+	// amountDue (an addition to TMF678). Payment lists every payment allocated to the bill
+	// (TMF678 CustomerBill.payment, extended with the allocation).
+	PaidAmount money        `json:"paidAmount"`
+	Payment    []paymentRef `json:"payment"`
 	// CarriedCreditAmount is the credit balance of earlier bills this bill took over (account
 	// credit), already taken off amountDue. CreditBalance is what this bill owes the customer (the
 	// negated amountDue when negative, else zero): it stays on the account and offsets the next
@@ -93,6 +98,30 @@ type billDTO struct {
 	BillingAccount             ref       `json:"billingAccount"`
 	AppliedCustomerBillingRate []lineDTO `json:"appliedCustomerBillingRate"`
 	AtType                     string    `json:"@type"`
+}
+
+// paymentRef is a payment allocated to a bill (TMF678 PaymentRef, extended): Kind is checkout (the
+// payment of an order's first period) or bill (a later payment that named the bill), the amounts are
+// what the allocation took off the bill, and RoundingAmount the cent difference a checkout
+// allocation absorbed (positive: the bill treats the lines as paid in full though the payment was
+// that much short; negative: that much of the payment is not credited).
+type paymentRef struct {
+	ID              string `json:"id"`
+	Href            string `json:"href"`
+	ReferredType    string `json:"@referredType"`
+	Kind            string `json:"kind"`
+	OrderID         string `json:"orderId,omitempty"`
+	AllocatedAmount money  `json:"allocatedAmount"`
+	RoundingAmount  money  `json:"roundingAmount"`
+	AllocatedAt     string `json:"allocatedAt"`
+}
+
+func fromAllocation(a domain.Allocation, currency string) paymentRef {
+	return paymentRef{
+		ID: a.PaymentID, Href: PaymentPath + "/" + a.PaymentID, ReferredType: "Payment", Kind: a.Kind, OrderID: a.OrderID,
+		AllocatedAmount: decimal(a.Amount, currency), RoundingAmount: decimal(a.Rounding, currency),
+		AllocatedAt: a.AllocatedAt.Format(time.RFC3339),
+	}
 }
 
 type heldDTO struct {
@@ -153,7 +182,12 @@ func fromBill(b domain.Bill) billDTO {
 	if b.CarriedTo != "" {
 		carriedTo = &ref{ID: b.CarriedTo, Href: BillPath + "/" + b.CarriedTo, ReferredType: "CustomerBill"}
 	}
+	payments := make([]paymentRef, len(b.Allocations))
+	for i, a := range b.Allocations {
+		payments[i] = fromAllocation(a, b.Currency)
+	}
 	return billDTO{
+		PaidAmount: decimal(b.Paid, b.Currency), Payment: payments,
 		ID: b.ID, Href: BillPath + "/" + b.ID, BillDate: b.BillDate.Format(time.RFC3339),
 		LastUpdate: b.BillDate.Format(time.RFC3339), Category: "normal", State: b.State,
 		BillingPeriod:              period{StartDateTime: b.PeriodStart.Format(time.RFC3339), EndDateTime: b.PeriodEnd.Format(time.RFC3339)},
@@ -244,4 +278,43 @@ func fromCreditNote(c domain.CreditNote) creditNoteDTO {
 		d.AppliedBill = &ref{ID: c.AppliedBillID, Href: BillPath + "/" + c.AppliedBillID, ReferredType: "CustomerBill"}
 	}
 	return d
+}
+
+// allocationDTO is the answer of a payment allocation: the later payments it allocated to their
+// bills, and the ones it could not (the payment names a bill that is not the account's, or does not
+// exist, or has another currency).
+type allocationDTO struct {
+	BillingAccount ref              `json:"billingAccount"`
+	Allocated      []allocatedDTO   `json:"allocated"`
+	Skipped        []skippedPayment `json:"skipped"`
+	AtType         string           `json:"@type"`
+}
+
+type allocatedDTO struct {
+	Payment ref   `json:"payment"`
+	Bill    ref   `json:"bill"`
+	Amount  money `json:"amount"`
+}
+
+type skippedPayment struct {
+	PaymentID string `json:"paymentId"`
+	Reason    string `json:"reason"`
+}
+
+func fromAllocationResult(accountID string, r domain.AllocationResult) allocationDTO {
+	allocated := make([]allocatedDTO, len(r.Allocated))
+	for i, a := range r.Allocated {
+		allocated[i] = allocatedDTO{
+			Payment: ref{ID: a.PaymentID, Href: PaymentPath + "/" + a.PaymentID, ReferredType: "Payment"},
+			Bill:    ref{ID: a.BillID, Href: BillPath + "/" + a.BillID, ReferredType: "CustomerBill"},
+			Amount:  decimal(a.Amount, a.Currency),
+		}
+	}
+	skipped := make([]skippedPayment, len(r.Skipped))
+	for i, s := range r.Skipped {
+		skipped[i] = skippedPayment{PaymentID: s.PaymentID, Reason: s.Reason}
+	}
+	return allocationDTO{
+		BillingAccount: ref{ID: accountID, ReferredType: "BillingAccount"}, Allocated: allocated, Skipped: skipped, AtType: "PaymentAllocation",
+	}
 }

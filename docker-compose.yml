@@ -738,6 +738,8 @@ services:
     #        {"billingAccount":{"id":"<customer id>"},"period":"2026-12"}   (period optional: this month)
     #   GET  http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/customerBill?billingAccount.id=<customer id>
     #   GET  http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/customerBill/{id}
+    #   POST http://localhost:${BILLING_INVOICING_PORT:-8103}/tmf-api/customerBillManagement/v4/paymentAllocation
+    #        {"billingAccount":{"id":"<customer id>"}}   (later payments that name a bill, via paymentItem)
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
     # (docker compose down -v, or CREATE DATABASE tmf_billing_invoicing_db by hand on an existing
     # one). The API needs a bearer token (scopes bill:read for a customer's own bills,
@@ -755,6 +757,9 @@ services:
     environment:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_billing_invoicing_db?sslmode=disable
       - RATING_URL=http://rating:8080
+      # A bill run and a payment allocation read the customer's payments from Account Payment (the account
+      # by relatedParty.id, then its payments); its API has no authentication yet (gap-025-account-payment-api-auth).
+      - ACCOUNT_PAYMENT_URL=http://account-payment:8080
       # Rating answers a bearer token only: a bill run reads the account's charges as itself (OAuth2
       # client credentials, scope charge:read:any) and the service does not start without a credential.
       # Dev-auth runs: AUTH_TOKEN_URL=http://token-issuer:9000/token (any client id, no secret); Auth0:
@@ -774,6 +779,8 @@ services:
       rabbitmq:
         condition: service_healthy
       rating:
+        condition: service_started
+      account-payment:
         condition: service_started
 
   resource-allocation:

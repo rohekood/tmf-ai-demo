@@ -1,0 +1,30 @@
+{
+  "title": "Billing: present a client-credentials token to Account Payment",
+  "description": "Billing and Invoicing now reads the customer's billing account and payments from Account Payment (ACCOUNT_PAYMENT_URL, gap-025-invoicing-payment-allocation). Account Payment's API has no authentication yet (gap-025-account-payment-api-auth), so the client (services/billing-invoicing/internal/adapter/paymentclient) sends no credential. Once that task lands the client must present a token like the Rating client does (pkg/apiauth.ClientCredentials), or every bill run fails with paymentsUnavailable.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-payment-allocation",
+    "gap-025-account-payment-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "The client presents a client-credentials token (scope as defined by gap-025-account-payment-api-auth, read of billing accounts and payments), cached like the Rating client's; a token that cannot be had fails the read as paymentsUnavailable before a request is sent",
+      "done": false
+    },
+    {
+      "step": "Config (AUTH_* / client id and secret), compose, chart values and guards, the helm check script and ARCHITECTURE.md s.2 updated; tests first, 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T12:27:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Own task, created by gap-025-invoicing-payment-allocation.",
+      "rationale": "Board rule: another task's checklist is never edited; this follow-up came out of that task's work."
+    }
+  ]
+}

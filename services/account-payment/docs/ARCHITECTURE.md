@@ -114,13 +114,20 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
 ## 2. Payment capture
 `POST /tmf-api/paymentManagement/v4/payment` with header `Idempotency-Key` and body
 `{"name"?, "description"?, "amount":{"unit":"EUR","value":12.50}, "account":{"id":"<billingAccountId>"},
-"paymentMethod":{"id":"<token>"}}`; `GET .../payment/{id}` and
+"paymentMethod":{"id":"<token>"}, "paymentItem"?:[...]}`; `GET .../payment/{id}` and
 `GET .../payment?account.id=<billingAccountId>` read payments.
 
 * **Money**: `amount.value` is a plain positive decimal with at most two fraction digits (no exponent,
   at most 999,999,999.99), parsed from the JSON number's text, never through a float, and stored as
   integer minor units (`amount_minor BIGINT`) and rendered back exactly from them with integer arithmetic (`12.50`, `0.01`; never a float). A value that would need rounding is 400, not rounded.
   `unit` is an ISO 4217 code (three upper-case letters; not checked against the list).
+* **The bill a payment pays (decision, `gap-025-invoicing-payment-allocation`).** A payment made after checkout can name the customer bill it
+  pays with the TMF676 `paymentItem`: `[{"item":{"id":"<customerBillId>","@referredType":"CustomerBill"}}]` (at most one item, a UUID, referred type
+  `CustomerBill` or absent: anything else is 400). It is stored (`payments.bill_id`, migration 000006, NULL for a payment that names none, as the
+  checkout payments do), echoed as `paymentItem`, and added to the request fingerprint **only when present**, so every stored payment still replays
+  with the same hash. Account Payment does not call Billing and does not check the bill exists: Billing reads the payments (pull,
+  `services/billing-invoicing/docs/ARCHITECTURE.md` s.2) and allocates the captured ones that name a bill (s.4a). Rejected: a payment event
+  (no consumer needs to be told, and Account Payment has no outbox), and a bill id on the account (a payment, not the account, pays a bill).
 * **Status**: `done` (captured), `declined`, `voided` (a captured payment the saga undid, section 5) or `refunded` (a captured payment given back in full because its order was cancelled, section 5; `refunded_at` and `refund_reference` are stored);
   a decline is a stored result (201, `statusReason`), not an HTTP error. `authorizationCode` is the
   gateway's reference.

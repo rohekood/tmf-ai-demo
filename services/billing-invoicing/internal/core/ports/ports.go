@@ -15,6 +15,15 @@ type ChargeSource interface {
 	Charges(ctx context.Context, billingAccountID string) ([]domain.RatedCharge, error)
 }
 
+// PaymentSource reads the payments of a billing account from Account Payment.
+type PaymentSource interface {
+	// Payments returns every payment of the customer's billing account (the id of the bill's
+	// billing account is the customer id; the source finds the account's own id through the
+	// customer). A customer without an account has no payments: an empty list, not an error. It wraps
+	// domain.ErrPaymentsUnavailable when Account Payment cannot be read.
+	Payments(ctx context.Context, billingAccountID string) ([]domain.Payment, error)
+}
+
 // Repository stores the bills. Every write takes the context's transaction
 // (TransactionManager.Run), so the audit trigger records who changed what.
 type Repository interface {
@@ -43,12 +52,25 @@ type Repository interface {
 	GetCreditNote(ctx context.Context, id string) (domain.CreditNote, error)
 	// ListCreditNotes returns the billing account's credit notes, newest first, and their total.
 	ListCreditNotes(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.CreditNote, int64, error)
-	// CreateBills stores the bills and their lines and marks the credit notes their credit lines
+	// CreateBills stores the bills and their lines and the checkout payments allocated to them
+	// (Bill.Allocations), and marks the credit notes their credit lines
 	// apply as applied; a credit note that is not issued any more is an error (the run rolls back).
 	// It also marks the bills whose credit balance a new bill takes over (CarriedFrom) as carried
 	// to it; a balance that is already carried is an error too.
 	CreateBills(ctx context.Context, bills []domain.Bill) error
 	GetBill(ctx context.Context, id string) (domain.Bill, error)
+	// RecordOrder stores which checkout saga paid for the order of the billing account (idempotent
+	// per order: the first stands).
+	RecordOrder(ctx context.Context, billingAccountID, orderID, sagaID string) error
+	// OrderSagas returns the checkout saga of each of the orders that are recorded.
+	OrderSagas(ctx context.Context, orderIDs []string) (map[string]string, error)
+	// AllocatedPayments returns the allocations of the payments: what bills took of them.
+	AllocatedPayments(ctx context.Context, paymentIDs []string) ([]domain.Allocation, error)
+	// AllocateToBill stores a later payment's allocation (the allocation's Kind is AllocBill) and
+	// adds its amount to the bill's paid amount and moves the bill's state, in the transaction of
+	// the context. It is idempotent per payment: it returns false, changing nothing, when the payment
+	// is already allocated.
+	AllocateToBill(ctx context.Context, a domain.Allocation) (bool, error)
 	// ListBills returns the billing account's bills, newest first, and their total.
 	ListBills(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.Bill, int64, error)
 }
@@ -82,4 +104,14 @@ type Invoicing interface {
 	ProductsTerminated(ctx context.Context, evt domain.TerminationEvent) error
 	GetCreditNote(ctx context.Context, id string) (domain.CreditNote, error)
 	ListCreditNotes(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.CreditNote, int64, error)
+	// OrderCompleted handles evt.order.management.completed: it records which checkout saga paid for
+	// the order, so the bill can link the recurring charges of the order to that payment. Idempotent;
+	// domain.ErrInvalidEvent marks an event that can never succeed.
+	OrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error
+	// AllocatePayments reads the payments of the billing account from Account Payment and allocates
+	// the later ones (captured, naming a bill of the account) to their bills: each reduces the bill's
+	// amount due and moves its state, once per payment. A bill run does the same first, so a periodic
+	// run keeps the bills current. It wraps domain.ErrPaymentsUnavailable when Account Payment cannot
+	// be read.
+	AllocatePayments(ctx context.Context, billingAccountID string) (domain.AllocationResult, error)
 }

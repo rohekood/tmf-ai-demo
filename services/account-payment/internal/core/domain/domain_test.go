@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -86,27 +88,31 @@ func validRequest() CaptureRequest {
 
 func TestCaptureRequestValidate(t *testing.T) {
 	require.NoError(t, validRequest().Validate())
+	forBill := validRequest()
+	forBill.BillID = "6f1c1d1e-0000-4000-8000-000000000001"
+	require.NoError(t, forBill.Validate(), "a payment may name the customer bill it pays")
 	for name, mut := range map[string]func(*CaptureRequest){
-		"blank key":           func(r *CaptureRequest) { r.IdempotencyKey = " " },
-		"long key":            func(r *CaptureRequest) { r.IdempotencyKey = strings.Repeat("k", 256) },
-		"blank method":        func(r *CaptureRequest) { r.PaymentMethodID = "" },
-		"long method":         func(r *CaptureRequest) { r.PaymentMethodID = strings.Repeat("m", 101) },
-		"lower-case unit":     func(r *CaptureRequest) { r.Currency = "eur" },
-		"short unit":          func(r *CaptureRequest) { r.Currency = "EU" },
-		"zero amount":         func(r *CaptureRequest) { r.AmountMinor = 0 },
-		"amount over limit":   func(r *CaptureRequest) { r.AmountMinor = MaxAmountMinor + 1 },
-		"long name":           func(r *CaptureRequest) { r.Name = strings.Repeat("n", 256) },
-		"long description":    func(r *CaptureRequest) { r.Description = strings.Repeat("d", 1001) },
-		"negative amount":     func(r *CaptureRequest) { r.AmountMinor = -5 },
-		"unprintable key":     func(r *CaptureRequest) { r.IdempotencyKey = "a\nb" },
-		"non-ascii unit":      func(r *CaptureRequest) { r.Currency = "EU\u00c9" },
-		"digit-only unit":     func(r *CaptureRequest) { r.Currency = "123" },
-		"punctuated unit":     func(r *CaptureRequest) { r.Currency = "E-R" },
-		"whitespace unit":     func(r *CaptureRequest) { r.Currency = "E R" },
-		"lowercase in unit":   func(r *CaptureRequest) { r.Currency = "EuR" },
-		"unprintable method":  func(r *CaptureRequest) { r.PaymentMethodID = "pm\t1" },
-		"card number":         func(r *CaptureRequest) { r.PaymentMethodID = "4111111111111111" },
-		"grouped card number": func(r *CaptureRequest) { r.PaymentMethodID = "4111-1111-1111-1111" },
+		"blank key":            func(r *CaptureRequest) { r.IdempotencyKey = " " },
+		"long key":             func(r *CaptureRequest) { r.IdempotencyKey = strings.Repeat("k", 256) },
+		"blank method":         func(r *CaptureRequest) { r.PaymentMethodID = "" },
+		"long method":          func(r *CaptureRequest) { r.PaymentMethodID = strings.Repeat("m", 101) },
+		"lower-case unit":      func(r *CaptureRequest) { r.Currency = "eur" },
+		"short unit":           func(r *CaptureRequest) { r.Currency = "EU" },
+		"zero amount":          func(r *CaptureRequest) { r.AmountMinor = 0 },
+		"amount over limit":    func(r *CaptureRequest) { r.AmountMinor = MaxAmountMinor + 1 },
+		"long name":            func(r *CaptureRequest) { r.Name = strings.Repeat("n", 256) },
+		"long description":     func(r *CaptureRequest) { r.Description = strings.Repeat("d", 1001) },
+		"negative amount":      func(r *CaptureRequest) { r.AmountMinor = -5 },
+		"unprintable key":      func(r *CaptureRequest) { r.IdempotencyKey = "a\nb" },
+		"non-ascii unit":       func(r *CaptureRequest) { r.Currency = "EU\u00c9" },
+		"digit-only unit":      func(r *CaptureRequest) { r.Currency = "123" },
+		"punctuated unit":      func(r *CaptureRequest) { r.Currency = "E-R" },
+		"whitespace unit":      func(r *CaptureRequest) { r.Currency = "E R" },
+		"lowercase in unit":    func(r *CaptureRequest) { r.Currency = "EuR" },
+		"unprintable method":   func(r *CaptureRequest) { r.PaymentMethodID = "pm\t1" },
+		"card number":          func(r *CaptureRequest) { r.PaymentMethodID = "4111111111111111" },
+		"grouped card number":  func(r *CaptureRequest) { r.PaymentMethodID = "4111-1111-1111-1111" },
+		"bill that is no uuid": func(r *CaptureRequest) { r.BillID = "bill-1" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := validRequest()
@@ -134,6 +140,7 @@ func TestHashTellsRequestsApart(t *testing.T) {
 		"method":      func(r *CaptureRequest) { r.PaymentMethodID = "pm-2" },
 		"currency":    func(r *CaptureRequest) { r.Currency = "USD" },
 		"amount":      func(r *CaptureRequest) { r.AmountMinor = 1251 },
+		"bill":        func(r *CaptureRequest) { r.BillID = "6f1c1d1e-0000-4000-8000-000000000001" },
 	} {
 		r := validRequest()
 		mut(&r)
@@ -146,8 +153,18 @@ func TestHashTellsRequestsApart(t *testing.T) {
 	assert.NotEqual(t, a.Hash(), b.Hash())
 }
 
+// A payment stored before the bill reference existed has a fingerprint of the six original fields:
+// leaving the bill out of the print when there is none keeps its retries a replay, not a 422.
+func TestHashOfARequestWithoutABillIsTheOriginalFingerprint(t *testing.T) {
+	sum := sha256.Sum256([]byte(`["a1","n","d","pm-1","EUR",1250]`))
+	assert.Equal(t, hex.EncodeToString(sum[:]), validRequest().Hash())
+}
+
 func TestNewPayment(t *testing.T) {
 	r := validRequest()
+	r.BillID = "6f1c1d1e-0000-4000-8000-000000000001"
+	assert.Equal(t, r.BillID, NewPayment(r, GatewayResult{Approved: true}, now).BillID)
+	r = validRequest()
 	p := NewPayment(r, GatewayResult{Approved: true, Reference: "ref-1"}, now)
 	assert.NotEmpty(t, p.ID)
 	assert.Equal(t, PaymentDone, p.Status)

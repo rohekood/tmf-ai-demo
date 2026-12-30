@@ -134,13 +134,13 @@ func (r *Repo) UnappliedCredits(ctx context.Context, billingAccountID string, be
 // were not taken over by a later bill, oldest first.
 func (r *Repo) OpenCreditBalances(ctx context.Context, billingAccountID string, before time.Time) ([]domain.CreditBalance, error) {
 	var rows []BillModel
-	if err := GetTx(ctx, r.db).Where("billing_account_id = ? AND period_end <= ? AND carried_to_bill_id IS NULL AND gross_minor - prepaid_minor - carried_credit_minor < 0",
+	if err := GetTx(ctx, r.db).Where("billing_account_id = ? AND period_end <= ? AND carried_to_bill_id IS NULL AND gross_minor - prepaid_minor - paid_minor - carried_credit_minor < 0",
 		billingAccountID, before).Order("period_start, currency, id").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]domain.CreditBalance, len(rows))
 	for i, m := range rows {
-		out[i] = domain.CreditBalance{BillID: m.ID, Currency: m.Currency, Amount: m.PrepaidMinor + m.CarriedCreditMinor - m.GrossMinor}
+		out[i] = domain.CreditBalance{BillID: m.ID, Currency: m.Currency, Amount: m.PrepaidMinor + m.PaidMinor + m.CarriedCreditMinor - m.GrossMinor}
 	}
 	return out, nil
 }
@@ -194,6 +194,11 @@ func (r *Repo) CreateBills(ctx context.Context, bills []domain.Bill) error {
 		if err := tx.Create(lineModels(b, uuid.NewString)).Error; err != nil {
 			return err
 		}
+		for _, a := range b.Allocations {
+			if err := tx.Create(ptr(allocationModel(a, b.BillingAccountID))).Error; err != nil {
+				return err
+			}
+		}
 		for _, from := range b.CarriedFrom {
 			res := tx.Model(&BillModel{}).Where("id = ? AND carried_to_bill_id IS NULL", from).Update("carried_to_bill_id", b.ID)
 			if res.Error != nil {
@@ -218,6 +223,66 @@ func (r *Repo) CreateBills(ctx context.Context, bills []domain.Bill) error {
 		}
 	}
 	return nil
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// RecordOrder stores which checkout saga paid for the order; the first one stands.
+func (r *Repo) RecordOrder(ctx context.Context, billingAccountID, orderID, sagaID string) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).
+		Create(&OrderSagaModel{OrderID: orderID, BillingAccountID: billingAccountID, SagaID: sagaID}).Error
+}
+
+// OrderSagas returns the checkout saga of each of the recorded orders.
+func (r *Repo) OrderSagas(ctx context.Context, orderIDs []string) (map[string]string, error) {
+	var rows []OrderSagaModel
+	if err := GetTx(ctx, r.db).Where("order_id IN ?", orderIDs).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(rows))
+	for _, m := range rows {
+		out[m.OrderID] = m.SagaID
+	}
+	return out, nil
+}
+
+// AllocatedPayments returns the allocations of the payments.
+func (r *Repo) AllocatedPayments(ctx context.Context, paymentIDs []string) ([]domain.Allocation, error) {
+	var rows []AllocationModel
+	if err := GetTx(ctx, r.db).Where("payment_id IN ?", paymentIDs).Order("allocated_at, payment_id, bill_id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.Allocation, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out, nil
+}
+
+// AllocateToBill stores the allocation of a later payment and applies it to the bill under the
+// bill's row lock: its paid amount grows by the payment and its state follows from what is due. The
+// unique index on the payment makes it idempotent: an allocation that already exists changes
+// nothing and answers false.
+func (r *Repo) AllocateToBill(ctx context.Context, a domain.Allocation) (bool, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return false, err
+	}
+	var b BillModel
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&b, "id = ?", a.BillID).Error; err != nil {
+		return false, err
+	}
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(ptr(allocationModel(a, b.BillingAccountID)))
+	if res.Error != nil || res.RowsAffected == 0 {
+		return false, res.Error
+	}
+	b.PaidMinor += a.Amount
+	state := domain.BillState(b.toDomain(nil))
+	return true, tx.Model(&BillModel{}).Where("id = ?", b.ID).Updates(map[string]any{"paid_minor": b.PaidMinor, "state": state}).Error
 }
 
 // GetBill returns one bill with its lines or domain.ErrNotFound.
@@ -273,10 +338,23 @@ func (r *Repo) withLines(ctx context.Context, rows []BillModel) ([]domain.Bill, 
 	for _, c := range carried {
 		from[*c.CarriedToBillID] = append(from[*c.CarriedToBillID], c.ID)
 	}
+	var allocs []AllocationModel
+	if err := GetTx(ctx, r.db).Where("bill_id IN ?", ids).Order("allocated_at, order_id, payment_id").Find(&allocs).Error; err != nil {
+		return nil, err
+	}
+	paid := map[string][]AllocationModel{}
+	for _, a := range allocs {
+		paid[a.BillID] = append(paid[a.BillID], a)
+	}
 	out := make([]domain.Bill, len(rows))
 	for i, m := range rows {
 		out[i] = m.toDomain(byBill[m.ID])
 		out[i].CarriedFrom = from[m.ID]
+		for _, a := range paid[m.ID] {
+			d := a.toDomain()
+			d.Currency = m.Currency
+			out[i].Allocations = append(out[i].Allocations, d)
+		}
 	}
 	return out, nil
 }

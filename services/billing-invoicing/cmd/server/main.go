@@ -27,6 +27,7 @@ import (
 	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/billing-invoicing/internal/adapter/handler"
+	"tmf/services/billing-invoicing/internal/adapter/paymentclient"
 	"tmf/services/billing-invoicing/internal/adapter/publisher"
 	"tmf/services/billing-invoicing/internal/adapter/ratingclient"
 	"tmf/services/billing-invoicing/internal/adapter/repository"
@@ -35,8 +36,9 @@ import (
 )
 
 const (
-	// ratingTimeout bounds each request to Rating.
-	ratingTimeout = 15 * time.Second
+	// ratingTimeout bounds each request to Rating, paymentTimeout each one to Account Payment.
+	ratingTimeout  = 15 * time.Second
+	paymentTimeout = 15 * time.Second
 	// eventsExchange is the topic exchange the events are published to (declared in
 	// scripts/rabbitmq/definitions.json, with the queue the bill event is bound to).
 	eventsExchange = "ex.domain.billing"
@@ -44,8 +46,9 @@ const (
 	// connectionName the one of the consumer's.
 	publisherConnectionName = "tmf-billing-invoicing-publisher"
 	connectionName          = "tmf-billing-invoicing"
-	// orderExchange is where Order Management publishes evt.order.management.termination.requested,
-	// and terminationQueue the queue this service consumes it from (scripts/rabbitmq/definitions.json).
+	// orderExchange is where Order Management publishes evt.order.management.termination.requested
+	// and evt.order.management.completed, and terminationQueue the queue this service consumes both
+	// from (scripts/rabbitmq/definitions.json; the name is the queue's, it predates the second event).
 	orderExchange    = "ex.domain.order"
 	terminationQueue = "q.billing.invoicing"
 	// defaultOutboxRetention is how long a published outbox row is kept, unless
@@ -109,16 +112,23 @@ func ratingCredential(getEnv func(string) string) (*apiauth.ClientCredentials, e
 	}, nil
 }
 
+// httpURL reports whether raw is an http(s) URL with a host.
+func httpURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL, RATING_URL (the base URL of the Rating service) and RABBITMQ_URL (all required),
+// DB_URL, RATING_URL (the base URL of the Rating service), ACCOUNT_PAYMENT_URL (the base URL of the
+// Account Payment service, which the bill run reads the customer's payments from) and RABBITMQ_URL (all required),
 // AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see pkg/apiauth: a service without them does not start),
 // AUTH_TOKEN_URL (the issuer's token endpoint) and RATING_CLIENT_ID, RATING_CLIENT_SECRET (the credential it reads
 // Rating's charges with; the secret is empty for the dev-auth issuer),
 // HTTP_PORT (default 8080), BILLING_INVOICING_OUTBOX_RETENTION (how long published outbox rows are
 // kept, default 168h) and the DB_* pool settings of pkg/dbpool. A bill run never waits for the
-// broker: the relay publishes its events afterwards, and the consumer of the termination event
-// only records which products ended.
+// broker: the relay publishes its events afterwards, and the consumers only record (which products
+// ended, which saga paid for which order).
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -130,6 +140,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	ratingURL := getEnv("RATING_URL")
 	if ratingURL == "" {
 		return errors.New("RATING_URL environment variable is required")
+	}
+	paymentURL := getEnv("ACCOUNT_PAYMENT_URL")
+	if paymentURL == "" {
+		return errors.New("ACCOUNT_PAYMENT_URL environment variable is required")
 	}
 	rabbitURL := getEnv("RABBITMQ_URL")
 	if rabbitURL == "" {
@@ -147,8 +161,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	if u, err := url.Parse(ratingURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if !httpURL(ratingURL) {
 		return errors.New("RATING_URL must be an http(s) URL")
+	}
+	if !httpURL(paymentURL) {
+		return errors.New("ACCOUNT_PAYMENT_URL must be an http(s) URL")
 	}
 	retention, err := envconfig.PositiveDuration("BILLING_INVOICING_OUTBOX_RETENTION", getEnv("BILLING_INVOICING_OUTBOX_RETENTION"), defaultOutboxRetention, "168h")
 	if err != nil {
@@ -183,7 +200,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = pub.Close() }()
 
 	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout, ratingTokens),
-		publisher.NewOutboxPublisher()).WithClock(clock)
+		paymentclient.New(paymentURL, paymentTimeout), publisher.NewOutboxPublisher()).WithClock(clock)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
@@ -196,6 +213,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		if err := c.Subscribe(rabbitmq.EvtOrderManagementTerminationRequested, events.HandleTerminationRequested); err != nil {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", terminationQueue, rabbitmq.EvtOrderManagementTerminationRequested, err)
+		}
+		if err := c.Subscribe(rabbitmq.EvtOrderManagementCompleted, events.HandleOrderCompleted); err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", terminationQueue, rabbitmq.EvtOrderManagementCompleted, err)
 		}
 		return func() { _ = c.Close() }, nil
 	}

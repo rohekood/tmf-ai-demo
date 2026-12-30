@@ -269,6 +269,30 @@ func TestPaymentRoundTripAndLookupByKey(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
+// The customer bill a payment pays is stored with it and read back (NULL, so empty, when it names none).
+func TestPaymentKeepsTheBillItPays(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	acc := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, acc))
+
+	p := newPayment(acc.ID, "bill-key", 1250, t0)
+	p.BillID = uuid.NewString()
+	_, created, err := repo.SavePayment(ctx, p)
+	require.NoError(t, err)
+	require.True(t, created)
+	got, err := repo.GetPayment(ctx, p.ID)
+	require.NoError(t, err)
+	assert.Equal(t, p.BillID, got.BillID)
+
+	plain := newPayment(acc.ID, "plain-key", 1250, t0)
+	_, _, err = repo.SavePayment(ctx, plain)
+	require.NoError(t, err)
+	got, err = repo.GetPayment(ctx, plain.ID)
+	require.NoError(t, err)
+	assert.Empty(t, got.BillID)
+}
+
 func TestSavePaymentWithAKnownKeyReturnsTheStoredOne(t *testing.T) {
 	repo := repository.NewRepository(setupDB(t))
 	ctx := context.Background()

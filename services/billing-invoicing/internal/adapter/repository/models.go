@@ -18,6 +18,8 @@ type BillModel struct {
 	TaxMinor         int64
 	GrossMinor       int64
 	PrepaidMinor     int64
+	// PaidMinor is what later payments paid of the bill (its 'bill' allocations).
+	PaidMinor int64
 	// CarriedCreditMinor is the credit balance of earlier bills this bill takes over; CarriedToBillID
 	// is the later bill that took over this bill's own credit balance.
 	CarriedCreditMinor int64
@@ -58,7 +60,7 @@ func billModel(b domain.Bill) BillModel {
 	return BillModel{
 		ID: b.ID, BillingAccountID: b.BillingAccountID, Period: b.Period, PeriodStart: b.PeriodStart,
 		PeriodEnd: b.PeriodEnd, Currency: b.Currency, NetMinor: b.Net, TaxMinor: b.Tax, GrossMinor: b.Gross,
-		PrepaidMinor: b.Prepaid, CarriedCreditMinor: b.CarriedCredit, State: b.State, BillDate: b.BillDate,
+		PrepaidMinor: b.Prepaid, PaidMinor: b.Paid, CarriedCreditMinor: b.CarriedCredit, State: b.State, BillDate: b.BillDate,
 	}
 }
 
@@ -100,7 +102,7 @@ func (m LineModel) toDomain() domain.Line {
 func (m BillModel) toDomain(lines []domain.Line) domain.Bill {
 	b := domain.Bill{
 		ID: m.ID, BillingAccountID: m.BillingAccountID, Period: m.Period, PeriodStart: m.PeriodStart.UTC(),
-		PeriodEnd: m.PeriodEnd.UTC(), Currency: m.Currency, Net: m.NetMinor, Tax: m.TaxMinor, Gross: m.GrossMinor, Prepaid: m.PrepaidMinor,
+		PeriodEnd: m.PeriodEnd.UTC(), Currency: m.Currency, Net: m.NetMinor, Tax: m.TaxMinor, Gross: m.GrossMinor, Prepaid: m.PrepaidMinor, Paid: m.PaidMinor,
 		CarriedCredit: m.CarriedCreditMinor, State: m.State, BillDate: m.BillDate.UTC(), Lines: lines,
 	}
 	if m.CarriedToBillID != nil {
@@ -178,4 +180,43 @@ func (m CreditNoteModel) toDomain() domain.CreditNote {
 		c.OriginalBillID = *m.OriginalBillID
 	}
 	return c
+}
+
+// OrderSagaModel is the order_sagas row: the checkout saga that paid for an order.
+type OrderSagaModel struct {
+	OrderID          string `gorm:"primaryKey"`
+	BillingAccountID string
+	SagaID           string
+}
+
+// TableName is the table of the model.
+func (OrderSagaModel) TableName() string { return "order_sagas" }
+
+// AllocationModel is the payment_allocations row.
+type AllocationModel struct {
+	PaymentID        string `gorm:"primaryKey;type:uuid"`
+	BillID           string `gorm:"primaryKey;type:uuid"`
+	BillingAccountID string
+	Kind             string
+	OrderID          string
+	AmountMinor      int64
+	RoundingMinor    int64
+	AllocatedAt      time.Time
+}
+
+// TableName is the table of the model.
+func (AllocationModel) TableName() string { return "payment_allocations" }
+
+func allocationModel(a domain.Allocation, billingAccountID string) AllocationModel {
+	return AllocationModel{
+		PaymentID: a.PaymentID, BillID: a.BillID, BillingAccountID: billingAccountID, Kind: a.Kind, OrderID: a.OrderID,
+		AmountMinor: a.Amount, RoundingMinor: a.Rounding, AllocatedAt: a.AllocatedAt,
+	}
+}
+
+func (m AllocationModel) toDomain() domain.Allocation {
+	return domain.Allocation{
+		PaymentID: m.PaymentID, BillID: m.BillID, Kind: m.Kind, OrderID: m.OrderID, Amount: m.AmountMinor,
+		Rounding: m.RoundingMinor, AllocatedAt: m.AllocatedAt.UTC(),
+	}
 }
