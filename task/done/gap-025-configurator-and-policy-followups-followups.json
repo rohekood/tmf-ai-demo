@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-configurator-and-policy-followups review",
   "description": "Non-blocking findings from the review of gap-025-configurator-and-policy-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/900).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/product-configurator",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T17:19:16Z",
@@ -31,5 +30,12 @@
     "pr_number": 912,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/912",
     "pushed_at": "2026-12-30T17:19:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:23:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/912",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Configurator tests -race 100% coverage on all packages; new tests stable at -count=10 -race; golangci-lint 0 issues; standalone-modules check ok; merge-tree clean. Derived ctx is from the request ctx with deferred cancel; deadline vs caller-cancel distinguished via cctx.Err and ctx.Err. No interface doc lists the warning texts (only service ARCHITECTURE.md, updated). Mutation: raising the deadline to 40s fails the hung-catalog test. No UI surface, no smoke run."
   }
 }
