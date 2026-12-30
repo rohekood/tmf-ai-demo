@@ -15,5 +15,11 @@
   ],
   "questions": [],
   "decisions": [],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating-followups-followups",
+    "pr_number": 916,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/916",
+    "pushed_at": "2026-12-30T17:41:19Z"
+  }
 }
