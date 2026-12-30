@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-chart-followups review",
   "description": "Non-blocking findings from the review of gap-025-appointment-chart-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/853).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "releases/charts",
   "depends_on": [
@@ -10,25 +10,51 @@
   "checklist": [
     {
       "step": "The parent's first decision says item 1 was 'left unchecked here' but the item is ticked done (as split). Append a decisions entry on the parent correcting it (decisions are append-only), or reword the item step to say split.",
-      "done": false
+      "done": true
     },
     {
       "step": "Guard (b) accepts ORDER_MANAGEMENT_URL in bff.env.extra but the bff config Validate also needs ORDER_MANAGEMENT_CLIENT_ID when the url is set: with only the url in extra the render passes and the bff fails at startup. Also require ORDER_MANAGEMENT_CLIENT_ID in extra (tmf-platform/templates/guards.yaml, around line 153).",
-      "done": false
+      "done": true
     },
     {
       "step": "Tidy the guards.yaml comment for guard (b): 'the bff refuses nothing without bff.env.orderManagement.url, the routes would fail at run time' is garbled; say the bff starts but the appointment routes answer 502 without it.",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/check-helm-charts.sh does not cover an empty bff.networkPolicy.egress.appointment.ports list (fails), a string port, or the env.extra + env.orderManagement.url duplicate next to the appointment url; add those cases.",
-      "done": false
+      "done": true
     },
     {
       "step": "Guard (c) compares appointment.service.port with the egress ports but not with the port in bff.env.appointment.url; consider checking the url port too (the message already tells the operator to keep them in step).",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T14:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (parent decision wording) is corrected here, as a decision on this task, not on the parent. Correction: in gap-025-appointment-chart-followups the first decision's phrase 'left unchecked here' is inaccurate: that checklist item is ticked done because it was split into a follow-up, not left unchecked. Nothing was appended to the parent and the parent's checklist was not touched.",
+      "rationale": "The board rules allow editing a closed task's file only for the status move; they do not clearly permit appending to a closed parent's decisions, and appending would reopen a merged file for a wording slip. Rejected: rewording the parent's checklist step (another task's checklist, forbidden) and editing the parent's existing decision (decisions are append-only)."
+    },
+    {
+      "timestamp": "2026-12-30T14:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard (b): when the order-management url comes from bff.env.extra (ORDER_MANAGEMENT_URL), the render also requires ORDER_MANAGEMENT_CLIENT_ID in bff.env.extra. Rule taken from bff config Validate (services/self-service/bff/internal/config/config.go: ORDER_MANAGEMENT_CLIENT_ID is required when ORDER_MANAGEMENT_URL is set). The client secret is not checked.",
+      "rationale": "Validate does not require the client secret at startup, so the guard mirrors only what the bff enforces. When the url comes from bff.env.orderManagement.url the bff chart already requires the clientId. Comment tidied to say the bff starts but the appointment routes answer 502 without the url."
+    },
+    {
+      "timestamp": "2026-12-30T14:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard (c) also compares the port in bff.env.appointment.url with appointment.service.port (release-local appointment, not external), independent of the bff NetworkPolicy. An absent port counts as 80 (443 for https).",
+      "rationale": "A wrong url port breaks the call whether or not the policy is on, and the existing message already tells operators to keep the url in step. Rejected: checking only explicit ports (a portless url against a 8080 service is equally broken). Dev render with the tmf-gitops values still succeeds; default render is unchanged. The umbrella is bumped 0.43.0 -> 0.43.1 (patch, guards only); no subchart changed, so Chart.lock is unchanged (regenerated on a temp copy, identical)."
+    },
+    {
+      "timestamp": "2026-12-30T14:13:00Z",
+      "recorded_by": "task-worker",
+      "decision": "check-helm-charts.sh cases added: ORDER_MANAGEMENT_URL in bff.env.extra with and without CLIENT_ID; extra ORDER_MANAGEMENT_URL next to bff.env.orderManagement.url; url port vs service port (differs, portless with 8080, portless with port 80, matching 9090); empty bff egress appointment ports (fails); string egress port (accepted).",
+      "rationale": "Covers each case named in the follow-up. The duplicate case is asserted at the umbrella level (the bff subchart refuses it); the bff chart already has its own duplicate case."
+    }
+  ],
+  "stage": "implementing"
 }

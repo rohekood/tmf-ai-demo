@@ -329,7 +329,18 @@ for c in */; do
       helm template r tmf-platform $A_ON $A_BFF >/dev/null 2>&1 && fail "tmf-platform renders the bff appointment url without the order-management url"
       helm template r tmf-platform $A_ON $A_BFF $O_BFF >"$tmp/umb.appt.bff.yaml" || fail "tmf-platform does not render appointment wired to the bff"
       grep -q 'name: APPOINTMENT_URL$' "$tmp/umb.appt.bff.yaml" || fail "tmf-platform appointment wired to the bff: no APPOINTMENT_URL"
-      helm template r tmf-platform $A_ON $A_BFF --set 'bff.env.extra[0].name=ORDER_MANAGEMENT_URL' --set 'bff.env.extra[0].value=http://om:8080' >/dev/null 2>&1 || fail "tmf-platform refuses ORDER_MANAGEMENT_URL from bff.env.extra"
+      helm template r tmf-platform $A_ON $A_BFF --set 'bff.env.extra[0].name=ORDER_MANAGEMENT_URL' --set 'bff.env.extra[0].value=http://om:8080' --set 'bff.env.extra[1].name=ORDER_MANAGEMENT_CLIENT_ID' --set 'bff.env.extra[1].value=bff' >/dev/null 2>&1 || fail "tmf-platform refuses ORDER_MANAGEMENT_URL with its client id from bff.env.extra"
+      helm template r tmf-platform $A_ON $A_BFF --set 'bff.env.extra[0].name=ORDER_MANAGEMENT_URL' --set 'bff.env.extra[0].value=http://om:8080' >/dev/null 2>&1 && fail "tmf-platform renders ORDER_MANAGEMENT_URL in bff.env.extra without ORDER_MANAGEMENT_CLIENT_ID"
+      # env.extra ORDER_MANAGEMENT_URL next to env.orderManagement.url is a duplicate the bff chart refuses, also through the umbrella.
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF --set 'bff.env.extra[0].name=ORDER_MANAGEMENT_URL' --set 'bff.env.extra[0].value=http://om:8080' >/dev/null 2>&1 && fail "tmf-platform renders bff.env.extra ORDER_MANAGEMENT_URL next to bff.env.orderManagement.url"
+      # The port in bff.env.appointment.url must equal appointment.service.port (absent port: 80 / 443).
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF --set appointment.service.port=9090 >/dev/null 2>&1 && fail "tmf-platform renders a bff appointment url port that differs from appointment.service.port"
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.env.appointment.url=http://r-appointment >/dev/null 2>&1 && fail "tmf-platform renders a portless bff appointment url against appointment.service.port=8080"
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.env.appointment.url=http://r-appointment --set appointment.service.port=80 >/dev/null 2>&1 || fail "tmf-platform refuses a portless bff appointment url with appointment.service.port=80"
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.env.appointment.url=http://r-appointment:9090 --set appointment.service.port=9090 >/dev/null 2>&1 || fail "tmf-platform refuses a bff appointment url port equal to appointment.service.port"
+      # bff egress ports: empty list and a string port.
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.networkPolicy.enabled=true --set 'bff.networkPolicy.egress.appointment.ports={}' >/dev/null 2>&1 && fail "tmf-platform renders an empty bff.networkPolicy.egress.appointment.ports"
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.networkPolicy.enabled=true --set-string 'bff.networkPolicy.egress.appointment.ports[0]=8080' >/dev/null 2>&1 || fail "tmf-platform refuses a string bff egress appointment port equal to appointment.service.port"
       # Appointment enabled with an empty bff url stays allowed (documented: rolled out before the bff is wired).
       helm template r tmf-platform $A_ON >/dev/null 2>&1 || fail "tmf-platform refuses appointment enabled with an empty bff url"
       helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.networkPolicy.enabled=true --set appointment.service.port=9090 >/dev/null 2>&1 && fail "tmf-platform renders a bff egress port that differs from appointment.service.port"

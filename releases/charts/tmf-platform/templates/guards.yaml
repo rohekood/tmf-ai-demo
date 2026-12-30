@@ -263,12 +263,15 @@
   order-management url above: with appointment.enabled=false this release renders none, so the url
   must point at an appointment of another release or namespace, allowed only with the explicit
   bff.env.appointment.external=true (read by this guard only; the bff chart ignores it).
-  The routes also read the order (ownership check) through Order Management: the bff refuses nothing
-  without bff.env.orderManagement.url, the routes would fail at run time, so the url is required
-  (or ORDER_MANAGEMENT_URL in bff.env.extra). The reverse (appointment.enabled with an empty bff url)
+  The routes also read the order (ownership check) through Order Management. Without it the bff still
+  starts, but the appointment routes answer 502, so the url is required: bff.env.orderManagement.url
+  (the bff chart then requires its clientId), or ORDER_MANAGEMENT_URL together with
+  ORDER_MANAGEMENT_CLIENT_ID in bff.env.extra (the bff config refuses the url without the client id
+  and fails at startup). The reverse (appointment.enabled with an empty bff url)
   is allowed: the service may be rolled out before the bff is wired to it.
   With the bff NetworkPolicy on and a release-local appointment, the bff egress ports must include
-  appointment.service.port (the egress default is 8080, the service default too).
+  appointment.service.port (the egress default is 8080, the service default too), and the port in
+  bff.env.appointment.url (an absent port counts as 80, or 443 for https) must equal it.
 */ -}}
 {{- $bffEnv := .Values.bff.env | default dict }}
 {{- $bffAppt := $bffEnv.appointment | default dict }}
@@ -277,10 +280,16 @@
 {{- fail "bff.env.appointment.url is set but appointment.enabled=false: this release renders no appointment Service for the bff to call (enable appointment, or set bff.env.appointment.external=true if the url points at an appointment of another release or namespace)" }}
 {{- end }}
 {{- $omUrl := ($bffEnv.orderManagement | default dict).url }}
+{{- $extraOmUrl := false }}
+{{- $extraOmClient := false }}
 {{- range $e := ($bffEnv.extra | default list) }}
-{{- if eq (toString (get $e "name")) "ORDER_MANAGEMENT_URL" }}{{- $omUrl = "extra" }}{{- end }}
+{{- if eq (toString (get $e "name")) "ORDER_MANAGEMENT_URL" }}{{- $extraOmUrl = true }}{{- end }}
+{{- if eq (toString (get $e "name")) "ORDER_MANAGEMENT_CLIENT_ID" }}{{- $extraOmClient = true }}{{- end }}
 {{- end }}
-{{- if not $omUrl }}
+{{- if and (not $omUrl) $extraOmUrl (not $extraOmClient) }}
+{{- fail "bff.env.extra sets ORDER_MANAGEMENT_URL without ORDER_MANAGEMENT_CLIENT_ID: the bff config refuses the url without a client id (Order Management only answers a bearer token) and fails at startup (add ORDER_MANAGEMENT_CLIENT_ID and ORDER_MANAGEMENT_CLIENT_SECRET to bff.env.extra, or use bff.env.orderManagement)" }}
+{{- end }}
+{{- if not (or $omUrl $extraOmUrl) }}
 {{- fail "bff.env.appointment.url is set without bff.env.orderManagement.url: the appointment routes check order ownership through Order Management (set bff.env.orderManagement url, clientId and the client secret key)" }}
 {{- end }}
 {{- $bffNp := .Values.bff.networkPolicy | default dict }}
@@ -290,6 +299,14 @@
 {{- $svcPort := toString ((.Values.appointment.service | default dict).port | default 8080) }}
 {{- if not (has $svcPort $ports) }}
 {{- fail (printf "appointment.service.port=%s is not in bff.networkPolicy.egress.appointment.ports: the bff egress rule would deny the call (add the port, and keep bff.env.appointment.url on it)" $svcPort) }}
+{{- end }}
+{{- end }}
+{{- if and .Values.appointment.enabled (not $bffAppt.external) }}
+{{- $svcPortU := toString ((.Values.appointment.service | default dict).port | default 8080) }}
+{{- $urlPort := regexFind "^[a-zA-Z]+://[^/?#:]+:[0-9]+" (toString $bffAppt.url) | regexFind ":[0-9]+$" | trimPrefix ":" }}
+{{- if not $urlPort }}{{- $urlPort = ternary "443" "80" (hasPrefix "https://" (toString $bffAppt.url)) }}{{- end }}
+{{- if ne $urlPort $svcPortU }}
+{{- fail (printf "bff.env.appointment.url uses port %s but appointment.service.port=%s: the bff would call a port the Service does not serve (put the service port in the url, e.g. http://<release>-appointment:%s)" $urlPort $svcPortU $svcPortU) }}
 {{- end }}
 {{- end }}
 {{- end }}
