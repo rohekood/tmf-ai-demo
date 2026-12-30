@@ -287,7 +287,7 @@ ingress and egress both restricted. It needs a CNI that enforces NetworkPolicy.
 
 | Chart | Ingress allowed | Egress allowed (besides DNS to kube-system) |
 |-------|-----------------|---------------------------------------------|
-| bff | self-service pods of the release, `ingress-nginx` namespace (port `service.port`) | RabbitMQ 5672/5671, HTTPS 443 (Auth0 JWKS), appointment 8080 when `env.appointment.url` is set |
+| bff | self-service pods of the release, `ingress-nginx` namespace (port `service.port`) | RabbitMQ 5672/5671, HTTPS 443 (Auth0 JWKS), appointment 8080 when `env.appointment.url` is set (the tmf-platform umbrella refuses a url without the appointment Service or `env.appointment.external=true`, without `env.orderManagement.url`, and an `appointment.service.port` missing from `networkPolicy.egress.appointment.ports`), order-management 8080 when `env.orderManagement.url` is set |
 | self-service | `ingress-nginx` namespace (80) | bff pods of the release, 8080 |
 | customer-management, party-management | `ingress-nginx` namespace (`service.port`) | Postgres 5432, RabbitMQ 5672/5671 |
 | pocv, pricing, product-catalog-management | none (consumers) | Postgres 5432, RabbitMQ 5672/5671 |

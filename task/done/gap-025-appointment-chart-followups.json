@@ -1,0 +1,79 @@
+{
+  "title": "Follow-ups from gap-025-appointment-chart review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/830).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-appointment-chart"
+  ],
+  "checklist": [
+    {
+      "step": "No CI workflow builds and publishes ghcr.io/rohekood/appointment (.github/workflows has per-service CI only for some services), so the chart cannot be enabled with a real image. Add an appointment-ci.yml using _service-ci-template.yml (.github/workflows/ is a human-merge path) or a shared publish job -- Split to task gap-025-appointment-ci (needs a human merge: .github/workflows is a humanMergePath); not done here",
+      "done": true
+    },
+    {
+      "step": "The BFF appointment routes need ORDER_MANAGEMENT_URL and ORDER_MANAGEMENT_CLIENT_ID/_SECRET, which the bff chart does not wire (left to env.extra; acceptable, it is already tracked by gap-008-bff-order-read-chart-wiring). When that task lands, make sure it covers the appointment routes' dependence on it, and that bff networkPolicy gets an egress rule to Order Management: today only bff.networkPolicy.egress.extra can open it, and with the policy on and the URL set through env.extra the call is silently blocked. Also add that egress (networkPolicy.egress.extra) to the bff item in raise-gitops-appointment-chart-items",
+      "done": true
+    },
+    {
+      "step": "Add a consistency guard to the tmf-platform umbrella (templates/guards.yaml): bff.env.appointment.url set while appointment.enabled=false (BFF routes would call a service that is not deployed), and appointment.enabled=true with bff.env.appointment.url empty (the service is deployed but nothing reaches it); today only the auth values are guarded",
+      "done": true
+    },
+    {
+      "step": "bff networkPolicy.egress.appointment.ports defaults to [8080] separately from appointment.service.port; in the umbrella a changed appointment.service.port silently diverges from the bff egress rule. Document it in the umbrella values.yaml, or have the umbrella guard compare them",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T01:06:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (appointment CI) moved to new task gap-025-appointment-ci, modelled on gap-002-order-management-ci; item left unchecked here.",
+      "rationale": "A PR touching .github/ cannot be auto-merged; keeping it here would block the chart follow-ups. Rejected: editing .github/ in this PR."
+    },
+    {
+      "timestamp": "2026-12-30T01:06:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 verified: bff chart already wires env.orderManagement (ORDER_MANAGEMENT_URL/CLIENT_ID/CLIENT_SECRET in deployment.yaml) and renders networkPolicy egress to order-management (networkpolicy.yaml, egress.orderManagement) when the url is set, tested in check-helm-charts.sh. Missing piece implemented: an umbrella guard failing bff.env.appointment.url without bff.env.orderManagement.url (ORDER_MANAGEMENT_URL in bff.env.extra also accepted).",
+      "rationale": "The appointment routes' ownership check depends on Order Management; nothing enforced it. Put in the umbrella, not the bff chart, so the bff stays usable standalone and no bff version bump is needed. Rejected: failing in the bff chart (would break standalone renders that supply it differently)."
+    },
+    {
+      "timestamp": "2026-12-30T01:06:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: guard bff.env.appointment.url with appointment.enabled=false, opt-out bff.env.appointment.external=true (read by the guard only), mirroring the order-management guard. Reverse case (appointment enabled, empty bff url) is documented as allowed, not failed.",
+      "rationale": "The service may legitimately be rolled out before the bff is wired to it, and order-management/other services have the same asymmetry; a failing guard would force lockstep releases. Documented in umbrella values.yaml and README."
+    },
+    {
+      "timestamp": "2026-12-30T01:06:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: guard in the umbrella comparing appointment.service.port with bff.networkPolicy.egress.appointment.ports, applied only when appointment.enabled, bff.networkPolicy.enabled and not external.",
+      "rationale": "Simple to compare and prevents a silently blocked call; skipped for external because the port then belongs to another release. Rejected: docs-only."
+    },
+    {
+      "timestamp": "2026-12-30T01:06:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Only tmf-platform bumped 0.32.0 -> 0.33.0; Chart.lock regenerated on a temp copy is unchanged (no subchart version moved). Default and dev (tmf-gitops values, read-only) renders differ from origin/main only in version labels; dev sets neither bff.env.appointment.url nor appointment.",
+      "rationale": "Verified by diffing renders."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-chart-followups",
+    "pr_number": 853,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/853",
+    "pushed_at": "2026-12-30T01:07:02Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T01:08:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/853",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full matrix exercised by hand (22 cases) plus the #842/#847 guards: (a) url without appointment fails, external=true passes; (b) url without order-management url fails, env.orderManagement.url or ORDER_MANAGEMENT_URL in env.extra passes, no contradiction with the #847 duplicate rule (extra + url set still fails in the bff chart; the guard only accepts extra when url is unset); (c) port compared via toString on both sides so int64/float64/string ports match, a non-default port without a matching egress list fails, an empty list fails, {8080,9090} passes, external and policy-off skip it. BFF dependency is real: ORDER_MANAGEMENT_URL empty does not fail startup, the appointment routes' authorize() calls the order fetch and answers 502 (config.go, me_appointment_handlers.go), so the guard turns a runtime error into a render error. Default and dev (tmf-gitops values) renders are byte-identical to origin/main (umbrella has no labelled templates). Chart.lock identical on a dependency-built copy (no subchart moved). helm lint --strict clean, scripts/check-helm-charts.sh OK, shellcheck OK. No Go code touched, so coverage unchanged (not re-run); no new module/dependency; no visible surface for smoke. Item 1 ticked as split: acceptable (CLAUDE.md requires every item done to close; precedent dev-local-token-issuer ticks a split item and names the new task); the new task gap-025-appointment-ci carries the work. Non-blocking findings in gap-025-appointment-chart-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T10:17:02Z",
+    "verdict": "merge",
+    "notes": "Read full diff (chart guards, values/README/KUBERNETES docs, check script, version bump 0.32.0->0.33.0); no .github/workflows touched. Re-ran on dependency-built temp copies: helm lint --strict clean for the umbrella; Chart.lock identical to origin/main; scripts/check-helm-charts.sh passes (incl. new guard cases); default and dev (tmf-gitops values, read-only) renders succeed and differ from origin/main only in version labels. No Go code touched, so coverage not re-run."
+  }
+}
