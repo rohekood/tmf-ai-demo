@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-geo-address-partial-validation review",
   "description": "Non-blocking findings from the review of gap-025-geo-address-partial-validation (PR https://github.com/rohekood/tmf-ai-demo/pull/757).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -48,11 +48,17 @@
       "rationale": "docs/interfaces holds RabbitMQ message contracts (*.json) and external provider notes; no service has a REST contract file there (checked), so adding one would break the pattern and duplicate the endpoint table. The ARCHITECTURE.md section 1c now states this."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-partial-validation-followups",
     "pr_number": 917,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/917",
     "pushed_at": "2026-12-30T17:43:42Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:46:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/917",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full suite -race -p1 100% coverage all packages; golangci-lint 0, vet, gofmt, check-modules-standalone clean. Mutation (drop max(From,1)) fails domain and handler tests. Migration 000006 up/down/up tested, no number collision on main. provideAlternative omitempty is the only bool in the DTO set, consistent with TMF optional attrs; no erasure code in geo-address touches the column."
   }
 }
