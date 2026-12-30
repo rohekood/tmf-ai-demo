@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-resource-allocation-chart review",
+  "description": "Non-blocking findings from the review of gap-025-resource-allocation-chart (PR #861, https://github.com/rohekood/tmf-ai-demo/pull/861).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-resource-allocation-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Close gap-025-resource-allocation-api-auth-chart-env: gap-025-resource-allocation-chart already wires AUTH_ISSUER_URL and AUTH_AUDIENCE (env.authIssuerUrl/authAudience), the umbrella guard refuses enabling without them (tested in scripts/check-helm-charts.sh), helm lint passes, and raise-gitops-resource-allocation-chart-items records the issuer/audience gitops item; tick its three items and close it with the reference",
+      "done": false
+    },
+    {
+      "step": "In the tmf-gitops item for resource-allocation (raise-gitops-resource-allocation-chart-items), state that with the migrations seeding no stock a dev deployment allocates nothing until env.inventory.seedPools is \"true\" (allowed while appEnv is not production), and that an appEnv of production crash-loops the pod unless env.inventory.allowStandin is \"true\"; the chart values already say it, the gitops item should name the dev choice",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
