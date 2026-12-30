@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T20:54:22Z",
@@ -51,5 +51,11 @@
       "decision": "Dedup-by-Message.ID for the real channel is written in service docs section 5.1 (commit-after-send at-least-once, covers Resend and event path) and section 3 (Send), where gap-025-customer-engagement-real-channel's docs step will read it; real-channel's task file was not edited.",
       "rationale": "Instruction: another task's checklist is not ours to edit. Docs are the shared place."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-resend-followups",
+    "pr_number": 931,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/931",
+    "pushed_at": "2026-12-30T20:55:41Z"
+  }
 }
