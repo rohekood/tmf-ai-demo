@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-b2b-order-sla review",
   "description": "Non-blocking findings from the review of PR #896 (https://github.com/rohekood/tmf-ai-demo/pull/896), task gap-025-assurance-b2b-order-sla.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/assurance",
   "depends_on": [
@@ -54,22 +54,10 @@
     "pushed_at": "2026-12-30T15:50:16Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T15:54:58Z",
+    "reviewed_at": "2026-12-30T16:08:44Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/901",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "GDPR: pending rows now store customer_id of any customer (B2C individuals included) and Resolve (not_b2b/unclassified) and Close of a pending row keep it for ever though nothing needs it. Clear customer_id when a row resolves or a pending row is closed (open B2B clocks keep it); persist it in SaveOrderSLAClassification/SaveOrderSLAClose; tests in domain, usecase and repo.",
-        "file": "services/assurance/internal/core/domain/order_sla.go",
-        "line": 255
-      },
-      {
-        "summary": "docs/architecture/PERSONAL_DATA.md order_slas row says the id is only an organisation's id: update it (pending window, uncapped retry, cleared on resolve, audit rows) and the matching note in services/assurance/docs/ARCHITECTURE.md; narrow the GDPR item in gap-025-assurance-b2b-order-sla-followups-followups to pending-row erasure and audit redaction.",
-        "file": "docs/architecture/PERSONAL_DATA.md",
-        "line": 253
-      }
-    ],
-    "notes": "Tests -race -p 1 pass, assurance 100% coverage, golangci-lint 0 issues, modules-standalone and helm charts OK, merge-tree clean. Own mutations: Close of pending, due from placement, inserted flag, reviewed decision filter all killed; the OrderLookupDelay attempts>=16 guard survives. Verified: 000006 up is additive with a wider CHECK, down deletes only rows the old constraint rejects (and tombstones); pending retry is safe across replicas (SKIP LOCKED plus re-check of status and due date, ON CONFLICT unique order_id), end event on a pending row closes it, a tombstone wins over a later created/reviewed event, redelivery is idempotent. Non-blocking findings (observability of pending rows, tombstone growth, GDPR coverage of new statuses, stale deploy note, delay-cap test, duplicate RPCs) tracked in gap-025-assurance-b2b-order-sla-followups-followups. No compose smoke run: no HTTP/UI surface, the binding is covered by topology tests. pr-decision override (2026-12-30): accept does not hold. The GDPR finding filed as non-blocking is blocking: the PR itself starts keeping the ids of B2C customers that are not needed after resolution, and the PERSONAL_DATA.md row becomes false. Tests, coverage, lint and an own mutation (Resolve keeping next_attempt_at, killed) were fine. Other follow-ups (uncapped retry observability, attempts>=16 mutant, tombstone growth) stay deferred. See PR comment 8226554680."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (HEAD b48eb4ac). Both pr-decision required changes met: customer_id cleared in OrderSLA.Resolve (not_b2b/unclassified) and in Close of a pending row, kept for open B2B clocks, persisted by SaveOrderSLAClassification/SaveOrderSLAClose; PERSONAL_DATA.md order_slas row and assurance ARCHITECTURE.md updated; the GDPR follow-up narrowed to pending-row erasure, retry stop and audit redaction. The 'cannot be classified' error log prints the id before Resolve: not a new sink, the same service already logs customerId at Info/Warn (not_b2b, clock started, breach) and PERSONAL_DATA.md section on logs accepts ids, never names. Migration 000006 unchanged is sound: NOT NULL with '' already used by tombstones, no query or index reads customer_id, uniqueness is on order_id only. Tests -race -p 1 pass, assurance 100% coverage, golangci-lint 0 issues, modules-standalone OK, merge-tree clean, no strays. Own mutation (drop customer_id from SaveOrderSLAClassification) killed. One non-blocking finding (000006 down also deletes cleared fulfilled/cancelled rows) filed in gap-025-assurance-b2b-order-sla-followups-followups."
+  }
 }

@@ -31,6 +31,10 @@
     {
       "step": "A pending row is looked up by every replica that lists it (the RPC runs before the SKIP LOCKED re-check), so N replicas make N Customer Management calls per due row per tick; only one decides. Correct, not a double-open, but consider claiming the row (bump next_attempt_at under SKIP LOCKED) before the RPC",
       "done": false
+    },
+    {
+      "step": "Migration 000006 down deletes every row with customer_id = '' to restore the old constraint; since the rework of gap-025-assurance-b2b-order-sla-followups, fulfilled/cancelled rows closed from pending also have an empty id and are deleted by a rollback though the old schema accepts their status. Harmless (they are not clocks) but narrow the DELETE to tombstones/new statuses or note it",
+      "done": false
     }
   ],
   "questions": [],
