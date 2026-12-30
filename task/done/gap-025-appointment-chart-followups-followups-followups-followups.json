@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-chart-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-appointment-chart-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/885).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "releases/charts",
   "depends_on": [
@@ -23,5 +23,11 @@
       "rationale": "Both cases exist on origin/main and the script passes. Adding duplicates was rejected as pointless."
     }
   ],
-  "stage": "in_review"
+  "review": {
+    "reviewed_at": "2026-12-30T14:38:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/887",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Task-JSON-only diff (one file). Verified on origin/main: scripts/check-helm-charts.sh lines 346-347 (b261c91b, #885) hold the two '@'-in-path cases (8080/a@b renders, 9090/a@b fails vs service port 8080). scripts/check-helm-charts.sh prints 'helm charts OK'. Closing note and decision are accurate. No code changed, so coverage/smoke not applicable."
+  }
 }
