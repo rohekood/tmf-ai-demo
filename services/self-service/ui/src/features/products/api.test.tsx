@@ -2,10 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import { createQueryWrapper } from '../../test/queryWrapper'
 
-vi.mock('../../api/client', () => ({ apiClient: { get: vi.fn() } }))
+vi.mock('../../api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }))
 
 import { apiClient } from '../../api/client'
-import { isRouteOff, useMyProducts, useMyProductsAvailable } from './api'
+import { isRouteOff, terminateProduct, useMyProducts, useMyProductsAvailable, useTerminateProduct, MY_PRODUCTS_KEY } from './api'
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -79,5 +79,44 @@ describe('useMyProductsAvailable', () => {
         expect(result.current).toBe(true)
         const off = renderHook(() => useMyProductsAvailable(false), { wrapper: createQueryWrapper().wrapper })
         expect(off.result.current).toBe(true)
+    })
+})
+
+describe('ending a product', () => {
+    it('POSTs the terminate route of the product, id escaped, and returns the answer', async () => {
+        vi.mocked(apiClient.post).mockResolvedValue({ data: { id: 'a/b', orderId: 'o1', state: 'terminating' } })
+        await expect(terminateProduct('a/b')).resolves.toEqual({ id: 'a/b', orderId: 'o1', state: 'terminating' })
+        expect(apiClient.post).toHaveBeenCalledWith('/api/me/products/a%2Fb/terminate')
+    })
+
+    it('refetches the products after a successful end', async () => {
+        vi.mocked(apiClient.post).mockResolvedValue({ data: { id: 'p1', orderId: 'o1', state: 'terminating' } })
+        const { wrapper, queryClient } = createQueryWrapper()
+        const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+        const { result } = renderHook(() => useTerminateProduct(), { wrapper })
+        result.current.mutate('p1')
+        await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: [MY_PRODUCTS_KEY] }))
+    })
+
+    it('stops polling when the interval function answers false', async () => {
+        vi.mocked(apiClient.get).mockResolvedValue({ data: [{ id: 'p1', status: 'terminated' }], headers: {} })
+        const { wrapper } = createQueryWrapper()
+        const interval = vi.fn(() => false as const)
+        renderHook(() => useMyProducts({ offset: 0, limit: 20 }, true, interval), { wrapper })
+        await waitFor(() => expect(interval).toHaveBeenCalledWith({ items: [{ id: 'p1', status: 'terminated' }], total: undefined }))
+    })
+
+    it('polls the products when asked to', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        try {
+            vi.mocked(apiClient.get).mockResolvedValue({ data: [], headers: {} })
+            const { wrapper } = createQueryWrapper()
+            renderHook(() => useMyProducts({ offset: 0, limit: 20 }, true, 1000), { wrapper })
+            await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(1))
+            await vi.advanceTimersByTimeAsync(1100)
+            expect(vi.mocked(apiClient.get).mock.calls.length).toBeGreaterThanOrEqual(2)
+        } finally {
+            vi.useRealTimers()
+        }
     })
 })

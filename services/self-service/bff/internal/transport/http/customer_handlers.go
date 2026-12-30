@@ -71,6 +71,18 @@ func (h *Handler) EnableProductInventory(baseURL string) { h.productHandler.Enab
 // (used by /api/me/products[/{id}]).
 func (h *Handler) SetProductInventoryTokenSource(ts TokenSource) { h.productHandler.SetTokenSource(ts) }
 
+// EnableProductTermination points POST /api/me/products/{id}/terminate at Order Management's base
+// URL; empty keeps the route off. It needs EnableProductInventory too (the ownership check).
+func (h *Handler) EnableProductTermination(orderManagementURL string) {
+	h.productHandler.EnableTermination(orderManagementURL)
+}
+
+// SetProductTerminationTokenSource sets the service credential the BFF presents to Order
+// Management to end the caller's product (scope order:create:any).
+func (h *Handler) SetProductTerminationTokenSource(ts TokenSource) {
+	h.productHandler.SetTerminationTokenSource(ts)
+}
+
 // EnableOrderManagement points /api/me/orders/{id} at Order Management's base URL; empty keeps the
 // route off.
 func (h *Handler) EnableOrderManagement(baseURL string) { h.meOrderHandler.Enable(baseURL) }

@@ -44,7 +44,8 @@ env:
   # appointment ownership check; cancel). Off while url is empty: no ORDER_MANAGEMENT_* variable is
   # set, and those routes answer that the order is not available. With url set, the BFF calls Order
   # Management as itself (OAuth2 client credentials at the issuer's token endpoint, derived from the
-  # Auth0 domain; scopes order:read:any and order:cancel:any) and refuses to start without the
+  # Auth0 domain; scopes order:read:any, order:cancel:any and order:create:any, the last for
+  # POST /api/me/products/{id}/terminate) and refuses to start without the
   # client id; Order Management answers a bearer token only, so the client secret MUST be set too
   # (the secret key below must exist). The render fails when url is set without clientId.
   #   url: ORDER_MANAGEMENT_URL, e.g. http://<release>-order-management:8080 (the order-management
