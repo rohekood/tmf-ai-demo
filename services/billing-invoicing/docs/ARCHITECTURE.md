@@ -203,6 +203,16 @@ resource). The body is strict: an unknown field is a 400.
   that holds the credit, not the one the payment named; the carried bill keeps its books as they were. Rejected: growing the carried bill's own
   `paid_minor` (its negative balance is already carried, so the extra credit would be unreachable, the very problem), and a new credit-balance record
   (a second mechanism beside the bill's amount due).
+* **Lock order in `AllocatePayments` (decision, `gap-025-invoicing-allocation-lock-order`).** `LockAccount` is the first statement of the
+  transaction; the only read before it is the payment list from Account Payment (over HTTP, not the database). Reads taken before the lock would
+  **not** make the allocation write stale amounts: `AllocateToBill` re-reads the bill `FOR UPDATE` (READ COMMITTED sees what a bill run just committed),
+  follows `carried_to_bill_id` to the end of the chain and writes `paid_minor` from that locked row, and the unique index on the payment makes the
+  allocation once-only, so a carry committed in between cannot double-count credit or overpay a bill; `GetBill` before it only checks account and
+  currency, which never change. What does break is the **lock order**: a bill run takes the account lock and then bill row locks (`CreateBills` marks
+  the carried bills), so an allocation that wrote first would hold a bill's row lock while waiting for the account lock and deadlock with the run
+  (PostgreSQL kills one of them, `40P01`). `TestAllocatePayments_TakesTheAccountLockBeforeAnyBillRowLock` fails with a deadlock when the lock is
+  moved after the write; `..._WaitsForTheAccountLockHeldByABillRun` alone did not catch that. Rejected: relying on the row locks alone (the run
+  reads `OpenCreditBalances` without a row lock, so the account lock is what keeps a balance from moving under it).
 * **`CustomerBill.state` (decision).** `new` while nothing is paid (nothing at checkout, by a later payment or by carried credit),
   `partiallyPaid` while something is and something is still due, `settled` when nothing is due any more (a bill that owes the customer is settled too).
   It is stored (`bills.state`) and moved by the allocation in the same transaction, and set from what was paid when a bill is made (so a bill whose

@@ -1,24 +1,32 @@
 {
   "title": "AllocatePayments: pin the LockAccount-first ordering or document why it does not matter",
   "description": "In services/billing-invoicing AllocatePayments, a mutation moving LockAccount to after the allocation write survived TestAllocatePayments_WaitsForTheAccountLockHeldByABillRun (found by pr-decision on PR #892). The test does not pin the ordering. Establish whether an allocation computed from reads taken before LockAccount (bill paid_minor, open balances) could commit stale state after a concurrent RunBill releases the lock.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [],
   "checklist": [
     {
       "step": "Analyse whether an allocation computed from pre-lock reads (bill paid_minor / open balances read before LockAccount) could commit stale state after a concurrent RunBill releases the lock; record the outcome as a decision",
-      "done": false
+      "done": true
     },
     {
       "step": "If it can: add a test that fails when LockAccount is not the first statement in the AllocatePayments transaction (confirm by mutating the order), and fix any stale read; otherwise document in services/billing-invoicing/docs/ARCHITECTURE.md why the ordering does not matter",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; every Go file touched at 100% statement coverage",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T15:19:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Stale pre-lock reads cannot make AllocatePayments write stale amounts, but LockAccount must stay first because of lock order: an allocation that writes before taking the account lock holds a bill row lock while a bill run holds the account lock and wants that row (CreateBills carry), so they deadlock (40P01). Added TestAllocatePayments_TakesTheAccountLockBeforeAnyBillRowLock (real PostgreSQL), verified it fails with a deadlock when LockAccount is moved after the allocation, and a code comment at the lock call.",
+      "rationale": "The only pre-lock read is the Account Payment HTTP list. AllocateToBill re-reads the bill FOR UPDATE under READ COMMITTED, follows carried_to_bill_id and writes paid_minor from that locked row; the payment unique index makes it once-only; GetBill is only used for immutable account/currency checks. So no double-counted credit or overpay. The existing WaitsForTheAccountLock test passed under the mutation because the allocation merely blocked on the advisory lock before commit while the run took no row lock. Rejected: a stale-read test (no such bug exists) and dropping the account lock in favour of row locks (the run reads OpenCreditBalances without a row lock)."
+    }
+  ],
+  "stage": "implementing"
 }

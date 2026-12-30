@@ -712,6 +712,71 @@ func TestAllocatePayments_WaitsForTheAccountLockHeldByABillRun(t *testing.T) {
 	assert.Equal(t, int64(13500), got.Paid, "the allocation landed once the run was done")
 }
 
+// Why LockAccount must be the FIRST statement of the AllocatePayments transaction (task
+// gap-025-invoicing-allocation-lock-order). Stale amounts are not the hazard: AllocateToBill
+// re-reads the bill FOR UPDATE and writes paid_minor from that fresh row, and the payment's unique
+// index makes it once-only, so reads taken before the lock cannot double-count. The hazard is lock
+// ORDER. A bill run takes the account lock first and the bill row locks after (CreateBills
+// marks the carried bill); an allocation that wrote first would hold the bill's row lock while it
+// waits for the account lock, the run would wait for that row: a deadlock, one side killed by
+// PostgreSQL. This holds the account lock like a bill run, reads the balance, then carries the bill's
+// credit onto a new bill exactly as CreateBills does, while AllocatePayments waits. Both must
+// succeed, and the payment must follow the credit to the bill that holds it now. With LockAccount
+// moved after the allocation write, one of the two fails with a deadlock.
+func TestAllocatePayments_TakesTheAccountLockBeforeAnyBillRowLock(t *testing.T) {
+	db, repo, b, _ := reversalFixture(t)
+	ctx := context.Background()
+	require.NoError(t, db.Exec(`UPDATE bills SET paid_minor = 13000 WHERE id = ?`, b.ID).Error)
+	next := bill("c1", "2027-01", "EUR", uuid.NewString())
+	next.CarriedCredit, next.CarriedFrom = 1002, []string{b.ID}
+	p2 := uuid.NewString()
+	svc := usecase.New(repo, repository.NewTransactionManager(db), nil, listedPayments{
+		{ID: p2, Status: domain.PaymentDone, Currency: "EUR", Amount: 500, BillID: b.ID},
+	}, nil)
+
+	locked, release, allocated := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- run(t, db, func(ctx context.Context) error {
+			if err := repo.LockAccount(ctx, "c1"); err != nil {
+				return err
+			}
+			if _, err := repo.OpenCreditBalances(ctx, "c1", t0.AddDate(0, 3, 0)); err != nil {
+				return err
+			}
+			close(locked)
+			<-release
+			return repo.CreateBills(ctx, []domain.Bill{next})
+		})
+	}()
+	<-locked
+	go func() { _, err := svc.AllocatePayments(ctx, "c1"); allocated <- err }()
+	// Long enough for the allocation to have done everything that does not need the lock, and for
+	// PostgreSQL (deadlock_timeout 1s) to notice a cycle once the run reaches for the bill's row.
+	time.Sleep(1500 * time.Millisecond)
+	close(release)
+
+	select {
+	case err := <-runDone:
+		require.NoError(t, err, "the bill run was not blocked by the allocation's row lock")
+	case <-time.After(30 * time.Second):
+		t.Fatal("the bill run did not finish")
+	}
+	select {
+	case err := <-allocated:
+		require.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("AllocatePayments did not finish")
+	}
+
+	old, err := repo.GetBill(ctx, b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(13000), old.Paid, "the carried bill took nothing")
+	got, err := repo.GetBill(ctx, next.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(500), got.Paid, "the payment followed the credit to the bill that holds it")
+}
+
 // Two AllocatePayments calls for different payments of one bill, at once: the bill's paid amount is
 // the sum of both (the row lock of the bill orders the updates, whatever the account lock does).
 func TestAllocatePayments_TwoConcurrentAllocationsToOneBillAddUp(t *testing.T) {
