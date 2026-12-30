@@ -1,7 +1,7 @@
 {
   "title": "Order Decomposition chart: no DECOMPOSITION_FIBER_OFFERING_IDS value",
   "description": "Follow-up of gap-025-order-decomposition-fiber-offering-seed-link, which removed DECOMPOSITION_FIBER_OFFERING_IDS from services/order-decomposition (the seed links the Fiber offerings in the service catalog instead). The open task gap-025-order-decomposition-chart still lists that env as a chart value in its description and first checklist item; the chart must not carry it. That task's checklist is not edited from outside, so this task checks the result once the chart exists.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "releases/charts",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T14:04:58Z",
@@ -27,5 +26,12 @@
     "pr_number": 882,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/882",
     "pushed_at": "2026-12-30T14:05:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:06:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/882",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Task-JSON-only PR. Verified independently: grep finds no fiber/DECOMPOSITION_FIBER_OFFERING_IDS in releases/charts/order-decomposition or tmf-platform; helm template default and networkPolicy+autoscaling+pdb render no fiber; helm lint --strict passes; scripts/check-helm-charts.sh passes and asserts the env is not rendered (line 632); services/order-decomposition Go code has no reference to the env (documented as ignored in its ARCHITECTURE.md). No visible surface, no smoke run."
   }
 }
