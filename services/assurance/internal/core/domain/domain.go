@@ -40,8 +40,7 @@ const (
 // acknowledged when opened, inProgress once somebody works on it, resolved with a resolution,
 // then closed; it can be cancelled before it is resolved. closed and cancelled are final, and a
 // resolved ticket is never reopened: its resolution has been announced already, and a second
-// resolution would announce it twice (nothing consumes the announcement yet, so the process is
-// not resumed by it).
+// resolution would announce it twice (and resume the process twice).
 const (
 	StatusAcknowledged = "acknowledged"
 	StatusInProgress   = "inProgress"

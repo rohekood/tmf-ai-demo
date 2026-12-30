@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"time"
 
 	"tmf/pkg/rabbitmq"
@@ -207,6 +209,58 @@ func (h *OrderHandler) HandleCancel(ctx context.Context, payload []byte) error {
 	}
 	err := h.uc.CancelOrder(ctx, domain.CancelCommand{SagaID: cmd.SagaID, OrderID: cmd.OrderID, Reason: cmd.Reason})
 	if errors.Is(err, domain.ErrInvalidCommand) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
+// The troubleTicket of evt.troubleticket.resolved that decides a credit review: a ticket Assurance
+// opened for a held order (source orderHeld) whose resolutionCode is the decision.
+const sourceOrderHeld = "orderHeld"
+
+// HandleTicketResolved handles evt.troubleticket.resolved (docs/interfaces/assurance.json, published
+// by Assurance to ex.domain.assurance). The credit review ticket of a held order resolved with
+// resolutionCode approved or rejected is the review decision: it is applied through the review use
+// case, directly (no command is published to the service's own queue first). Any other ticket, and
+// an orderHeld ticket resolved with another code, changes nothing and is only logged (the order
+// stays held). The use case is idempotent per order: a redelivery, or a ticket for an order already
+// reviewed or cancelled, applies nothing and is answered already_applied or conflict, not an error.
+// A payload that can never be processed (not JSON, no ticket id, an orderId that is no UUID, an
+// order this service does not know) is dead-lettered; any other failure is returned so the message
+// is redelivered.
+//
+// The review is a write of the system: the event's X-User-ID is the operator who resolved the ticket
+// in Assurance, and neither the audit trail nor the answer carries it.
+func (h *OrderHandler) HandleTicketResolved(ctx context.Context, payload []byte) error {
+	var evt struct {
+		TroubleTicket struct {
+			ID             string `json:"id"`
+			Source         string `json:"source"`
+			OrderID        string `json:"orderId"`
+			ResolutionCode string `json:"resolutionCode"`
+		} `json:"troubleTicket"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	t := evt.TroubleTicket
+	if t.ID == "" {
+		return rabbitmq.Permanent(errors.New("evt.troubleticket.resolved without a troubleTicket id"))
+	}
+	if t.Source != sourceOrderHeld {
+		return nil
+	}
+	if t.ResolutionCode != domain.DecisionApproved && t.ResolutionCode != domain.DecisionRejected {
+		slog.WarnContext(ctx, "held order's ticket resolved without a review decision: the order stays held",
+			"ticketId", t.ID, "orderId", t.OrderID, "resolutionCode", t.ResolutionCode)
+		return nil
+	}
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "")
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUser, "")
+	err := h.uc.ReviewOrder(ctx, domain.ReviewCommand{
+		OrderID: t.OrderID, Decision: t.ResolutionCode, Reason: fmt.Sprintf("assurance ticket %s", t.ID),
+	})
+	if errors.Is(err, domain.ErrInvalidCommand) || errors.Is(err, domain.ErrNotFound) {
 		return rabbitmq.Permanent(err)
 	}
 	return err

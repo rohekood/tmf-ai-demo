@@ -260,7 +260,7 @@ sequenceDiagram
     operator finds held orders without the saga id in two ways: the log line above carries the `orderId`, and Order Management's
     list (`GET /tmf-api/productOrderingManagement/v4/productOrder`, paged; there is no `state` filter yet, so pick
     the entries with `state: held`; each carries a `note` with the reasons). Either way the operator decides
-    with `scripts/review-held-order.sh <orderId> approve|reject`. No notification event is published: nothing consumes one
+    with `scripts/review-held-order.sh <orderId> approve|reject`, or by resolving the order's Assurance credit review ticket with `resolutionCode` `approved` or `rejected` (Order Management applies the same review from `evt.troubleticket.resolved`, `services/order-management/docs/ARCHITECTURE.md` s.1.3.1). No notification event is published: nothing consumes one
     yet, and a log line costs no contract.
 *   **Why a saga FAILED.** `query.pocv.saga.get` (BFF `GET /api/orders/saga/{id}`) carries `failureReason` for a `FAILED`
     saga (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_CONFLICT`, `INVENTORY_UNAVAILABLE`, `PAYMENT_FAILED`, `PAYMENT_NOT_ATTEMPTED`, or the refusal reason

@@ -659,6 +659,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "q.order.management.assurance.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -1587,6 +1596,22 @@
     },
     {
       "name": "q.customer.management.erasure.confirmations.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.order.management.assurance",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.order.management.assurance.dlx"
+      }
+    },
+    {
+      "name": "q.order.management.assurance.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2942,6 +2967,22 @@
       "source": "q.customer.management.erasure.confirmations.dlx",
       "vhost": "/",
       "destination": "q.customer.management.erasure.confirmations.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.assurance",
+      "vhost": "/",
+      "destination": "q.order.management.assurance",
+      "destination_type": "queue",
+      "routing_key": "evt.troubleticket.resolved",
+      "arguments": {}
+    },
+    {
+      "source": "q.order.management.assurance.dlx",
+      "vhost": "/",
+      "destination": "q.order.management.assurance.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

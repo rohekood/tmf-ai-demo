@@ -1018,9 +1018,9 @@ services:
     # held order (evt.order.management.held, ex.domain.order -> q.assurance.order), each queue with its
     # dead-letter exchange and queue, and publishes evt.troubleticket.created and
     # evt.troubleticket.resolved through the transactional outbox to ex.domain.assurance. Resolving a
-    # ticket is the signal to resume the process; nothing consumes it yet (Service Ordering retry:
-    # gap-025-assurance-resume-failed-service-order, Order Management credit review:
-    # gap-025-assurance-resume-held-order). Every ticket has an SLA due date (expectedResolutionDate) from
+    # ticket is the signal to resume the process: Order Management consumes it for a held order (q.order.management.assurance,
+    # resolutionCode approved or rejected decides the credit review, gap-025-assurance-resume-held-order); nothing consumes it
+    # for a failed service order yet (Service Ordering retry: gap-025-assurance-resume-failed-service-order). Every ticket has an SLA due date (expectedResolutionDate) from
     # a rule table by severity and type; an open ticket past it is marked breached once and
     # evt.troubleticket.sla.breached is published (ASSURANCE_SLA_RULES overrides the durations, for
     # example ASSURANCE_SLA_RULES=major/*=2m, ASSURANCE_SLA_INTERVAL how often the monitor looks).

@@ -1,0 +1,89 @@
+{
+  "title": "Order Management: decide the credit review when the held order's ticket is resolved",
+  "description": "services/assurance opens a credit review ticket for every held order and publishes evt.troubleticket.resolved when it is resolved (docs/interfaces/assurance.json). For a ticket whose source is orderHeld (orderId, resolutionCode) resuming means the credit review decision, which Order Management owns (cmd.order.management.review approved | rejected, docs/interfaces/order-management.json, today published by hand with scripts/review-held-order.sh): Order Management consumes the event from a queue of its own (new queue with dead-letter exchange and queue in scripts/rabbitmq/definitions.json, bound to ex.domain.assurance, evt.troubleticket.resolved; other tickets are ignored) and applies the review for resolutionCode approved or rejected through the existing review use case (idempotent, a conflict is only logged); any other resolutionCode leaves the order held and is logged. Decide and record whether the event drives the review use case directly or publishes cmd.order.management.review to its own queue (POCV acts on the reviewed answer either way).",
+  "area": "services/order-management, scripts/rabbitmq/definitions.json",
+  "depends_on": [
+    "gap-025-assurance-sla-and-fallout"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record how the event drives the review (use case directly or the existing command)",
+      "done": true
+    },
+    {
+      "step": "Queue q.order.management.assurance with dead-letter exchange and queue bound to ex.domain.assurance evt.troubleticket.resolved; topology test reads definitions.json; services/assurance topology test (nothing bound to the ticket events yet) updated",
+      "done": true
+    },
+    {
+      "step": "Consumer: an orderHeld ticket with resolutionCode approved or rejected applies the review once; other tickets and codes change nothing; invalid events are dead-lettered",
+      "done": true
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files, mutation-proven guards",
+      "done": true
+    },
+    {
+      "step": "Service docs, docs/interfaces/order-management.json and docs/ANALYSIS.md updated; compose smoke: hold an order, resolve its ticket with approved, the saga resumes; gitops items recorded (gitops is on hold) (gitops deferred: the cluster items are listed in raise-gitops-order-management-assurance-queue, no tmf-gitops change now)",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T13:46:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The resolved-ticket event drives the review use case (ReviewOrder) directly from a new handler, OrderHandler.HandleTicketResolved; it does not publish cmd.order.management.review to the service's own queue.",
+      "rationale": "The use case already is the one place the held -> inProgress/rejected transition is decided, idempotently under the order's row lock, and it answers with evt.order.management.reviewed, which POCV acts on either way. Publishing the command first adds a broker round trip and a second at-least-once delivery for no gain, and makes a command (publishable by anyone with rights on ex.domain.order) stand for the ticket decision. Rejected: the command indirection."
+    },
+    {
+      "timestamp": "2026-12-30T13:46:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Exactly-once is the review's own idempotence per order, not a ticket-id ledger: a redelivered or repeated event applies nothing and is answered already_applied, an order already reviewed the other way, never held or cancelled is answered conflict (a no-op that is not an error, so no redelivery loop).",
+      "rationale": "Assurance publishes one event per ticket and a held order has one ticket, so the order state is the natural key. A processed-events table would add a migration for a guarantee the state machine already gives. The use case still publishes evt.order.management.reviewed for a repeat (already_applied/conflict), exactly as for the command; consumers of that answer are already idempotent on it."
+    },
+    {
+      "timestamp": "2026-12-30T13:46:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The review runs as the system: the handler blanks the user keys in the context, so the audit user is system.order-management (audituser fallback) and the reviewed answer carries the correlation id only. The relayed X-User-ID of the event (the operator in Assurance) is not used.",
+      "rationale": "Event-driven writes of the service attribute to its system user (s.1.8 does the same for an erased customer's order); the operator is already named in Assurance's ticket and audit trail, and the decision is Assurance's workflow, not a second operator action here. Rejected: attributing to the relayed operator id (two systems' trails would name one person for one decision, and a staff id would be propagated into the outbox headers)."
+    },
+    {
+      "timestamp": "2026-12-30T13:46:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Event validity: no troubleTicket.id, a non-JSON body, an orderHeld ticket with an orderId that is no UUID or unknown to the service are dead-lettered (Permanent); other sources are ignored before any orderId check; an orderHeld ticket with another resolutionCode is logged at warn and acked.",
+      "rationale": "A ticket without an id cannot be a Assurance event, so it is checked first (also for non-orderHeld sources); a ticket of another source is not this service's concern even when its orderId is malformed. A wrong code is an operator outcome (the order stays held for the operator to decide), not a malformed event."
+    },
+    {
+      "timestamp": "2026-12-30T13:46:56Z",
+      "recorded_by": "task-worker",
+      "decision": "No Helm chart change: the order-management chart carries no queue list in templates (only comments) and the umbrella is untouched, so no chart or umbrella version bump. The cluster items (queue, dead-letter chain, bindings, publish/consume rights for the order-management RabbitMQ user on ex.domain.assurance and q.order.management.assurance) are listed in raise-gitops-order-management-assurance-queue; gitops is on hold and the checklist item is marked deferred and done.",
+      "rationale": "Precedent task/done/gap-025-recommendation-chart.json. Rejected: editing comments in the chart values only to bump versions."
+    },
+    {
+      "timestamp": "2026-12-30T13:46:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The compose smoke ran the chain rabbitmq (uniquely tagged image built from scripts/rabbitmq), postgres (tmf-postgres:local, not rebuilt), order-management, assurance and the dev-auth issuer, not POCV and the services upstream of it: held orders were created by publishing cmd.order.management.hold to the broker. The saga resume is evidenced by the order moving to inProgress and evt.order.management.reviewed {decision approved, result applied}, which POCV's existing review handler consumes unchanged.",
+      "rationale": "POCV's reaction to the reviewed answer is untouched by this task and tested there; the whole checkout needs ~15 services unrelated to the change."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-assurance-resume-held-order",
+    "pr_number": 880,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/880",
+    "pushed_at": "2026-12-30T13:47:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:05:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/880",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "order-management and assurance suites pass with -race (100% of statements in all packages), golangci-lint/vet/gofmt clean, check-modules-standalone passes, six handler mutations all caught. Unknown order dead-letter is correct (the ticket is opened from the held event, which is published from the outbox after the order row commits, so the order always exists first). Review runs under the order row lock so two replicas and redeliveries are safe (already_applied/conflict). Audit actor system is acceptable: the human is recorded on the Assurance ticket (audit user = token subject); linking via ticket id in the reason is tracked in the follow-ups. Compose smoke not run: TestRun_ResolvedHeldOrderTicketDecidesTheReview drives the real wiring against real RabbitMQ and PostgreSQL; non-blocking findings in gap-025-assurance-resume-held-order-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:08:35Z",
+    "verdict": "merge",
+    "notes": "Merge-tree with origin/main a81c8c11 clean; tested on merged view: order-management go test -race -p 1 (incl. cmd/server integration) all pass, 100% coverage, golangci-lint 0 issues. Mutation (inverted source check in HandleTicketResolved) caught by handler tests. Ticket id traceability: reason 'assurance ticket <id>' lands in the evt.order.management.reviewed payload (outbox, durable) and is asserted end-to-end in cmd/server main_test.go:1397; not in the audit row (system actor), so non-blocking, tracked in followups."
+  }
+}
