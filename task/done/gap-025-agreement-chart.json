@@ -1,7 +1,7 @@
 {
   "title": "Deploy Agreement Management: Helm chart, umbrella wiring and gitops items",
   "description": "services/agreement exists (gap-025-agreement-management) and runs in docker-compose.yml, but there is no releases/charts/agreement and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, AGREEMENT_VALIDITY value (default 720h); no ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL, the service consumes evt.order.management.completed and calls nobody, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_agreement_db database and role, AGREEMENT_DB_URL in tmf-secrets, RabbitMQ topology q.agreement with q.agreement.dlx and q.agreement.dlq, binding ex.domain.order evt.order.management.completed, as in scripts/rabbitmq/definitions.json; no network policy egress to order-management is needed). BFF/UI access and authentication of the API are separate follow-ups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -65,11 +65,17 @@
       "rationale": "Default render verified byte-identical to origin/main's (helm template of both, cmp). An auth-guard was rejected as there is no auth setting; check-helm-charts.sh asserts the agreement chart renders when enabled without settings."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-agreement-chart",
     "pr_number": 846,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/846",
     "pushed_at": "2026-12-30T00:27:47Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:31:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/846",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Env, probes and port cross-checked against services/agreement/cmd/server/main.go, pkg/dbpool, pkg/rabbitmq (AGREEMENT_VALIDITY 720h, HTTP_PORT 8080, /healthz, /readyz). No rating leftovers, no 443 egress. Gitops items match scripts/rabbitmq/definitions.json and scripts/db-init.sql. Default umbrella render byte-identical to origin/main; Chart.lock reproduces via helm dependency build; board diff touches only this task and new tasks. helm lint, check-helm-charts.sh, shellcheck and agreement Go tests pass. Duplicate raise-gitops tasks are tracked by the follow-up item (no edit to the other task's checklist), which is acceptable. No non-blocking findings beyond follow-ups already filed."
   }
 }
