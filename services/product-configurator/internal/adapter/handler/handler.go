@@ -84,7 +84,7 @@ func (h *HTTP) create(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	p, err := h.policies.Create(r.Context(), domain.Policy{
+	p, warnings, err := h.policies.Create(r.Context(), domain.Policy{
 		Name: body.Name, Description: body.Description, Status: body.LifecycleStatus, Rules: rulesToDomain(body.PolicyRule),
 	})
 	if err != nil {
@@ -92,7 +92,9 @@ func (h *HTTP) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Location", BasePath+"/"+p.ID)
-	writeJSON(w, http.StatusCreated, fromDomain(p))
+	out := fromDomain(p)
+	out.Warning = warnings
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (h *HTTP) patch(w http.ResponseWriter, r *http.Request) {
@@ -113,12 +115,14 @@ func (h *HTTP) patch(w http.ResponseWriter, r *http.Request) {
 		rules := rulesToDomain(*body.PolicyRule)
 		patch.Rules = &rules
 	}
-	p, err := h.policies.Patch(r.Context(), id, patch)
+	p, warnings, err := h.policies.Patch(r.Context(), id, patch)
 	if err != nil {
 		writeFailure(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, fromDomain(p))
+	out := fromDomain(p)
+	out.Warning = warnings
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (h *HTTP) delete(w http.ResponseWriter, r *http.Request) {

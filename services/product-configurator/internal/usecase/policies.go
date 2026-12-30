@@ -4,6 +4,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"tmf/services/product-configurator/internal/core/domain"
@@ -12,33 +13,47 @@ import (
 
 // Policies manages the policy store.
 type Policies struct {
-	repo  ports.PolicyRepository
-	newID func() string
-	now   func() time.Time
+	repo    ports.PolicyRepository
+	catalog ports.Catalog
+	newID   func() string
+	now     func() time.Time
 }
 
 var _ ports.Policies = (*Policies)(nil)
 
-// NewPolicies returns the policy use case; newID makes policy ids and now stamps them.
-func NewPolicies(repo ports.PolicyRepository, newID func() string, now func() time.Time) *Policies {
-	return &Policies{repo: repo, newID: newID, now: now}
+// NewPolicies returns the policy use case; the catalog is read to warn about unknown references,
+// newID makes policy ids and now stamps them.
+func NewPolicies(repo ports.PolicyRepository, catalog ports.Catalog, newID func() string, now func() time.Time) *Policies {
+	return &Policies{repo: repo, catalog: catalog, newID: newID, now: now}
+}
+
+// warnings checks the rule references against the catalog. A policy is still stored when the
+// catalog lacks a name (the catalog may gain the offering later, and writing policies must not
+// depend on the catalog being up), so the answer is a list of warnings, not an error.
+func (u *Policies) warnings(ctx context.Context, rules []domain.Rule) []string {
+	offerings, err := u.catalog.Offerings(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "policy references not checked: catalog unavailable", "error", err)
+		return []string{"the catalog is unavailable: the offerings and categories named by the rules were not checked"}
+	}
+	return domain.UnknownReferences(rules, offerings)
 }
 
 // Create stores a new policy: the id, the version (1) and the timestamps are the service's; a
-// policy without a status is Active.
-func (u *Policies) Create(ctx context.Context, p domain.Policy) (domain.Policy, error) {
+// policy without a status is Active. The warnings name rule references the catalog lacks.
+func (u *Policies) Create(ctx context.Context, p domain.Policy) (domain.Policy, []string, error) {
 	if p.Status == "" {
 		p.Status = domain.StatusActive
 	}
 	if err := p.Validate(); err != nil {
-		return domain.Policy{}, err
+		return domain.Policy{}, nil, err
 	}
 	now := u.now().UTC()
 	p.ID, p.Version, p.CreatedAt, p.UpdatedAt = u.newID(), 1, now, now
 	if err := u.repo.Create(ctx, p); err != nil {
-		return domain.Policy{}, fmt.Errorf("create policy: %w", err)
+		return domain.Policy{}, nil, fmt.Errorf("create policy: %w", err)
 	}
-	return p, nil
+	return p, u.warnings(ctx, p.Rules), nil
 }
 
 // Get returns one policy.
@@ -55,11 +70,12 @@ func (u *Policies) List(ctx context.Context, status string, offset, limit int) (
 }
 
 // Patch changes the given fields and bumps the version. The patched policy is validated like a
-// new one, so a patch cannot leave an unusable policy behind.
-func (u *Policies) Patch(ctx context.Context, id string, patch ports.PolicyPatch) (domain.Policy, error) {
+// new one, so a patch cannot leave an unusable policy behind. The warnings name rule references
+// the catalog lacks.
+func (u *Policies) Patch(ctx context.Context, id string, patch ports.PolicyPatch) (domain.Policy, []string, error) {
 	p, err := u.repo.Get(ctx, id)
 	if err != nil {
-		return domain.Policy{}, err
+		return domain.Policy{}, nil, err
 	}
 	if patch.Name != nil {
 		p.Name = *patch.Name
@@ -74,14 +90,14 @@ func (u *Policies) Patch(ctx context.Context, id string, patch ports.PolicyPatch
 		p.Rules = *patch.Rules
 	}
 	if err := p.Validate(); err != nil {
-		return domain.Policy{}, err
+		return domain.Policy{}, nil, err
 	}
 	p.Version++
 	p.UpdatedAt = u.now().UTC()
 	if err := u.repo.Update(ctx, p); err != nil {
-		return domain.Policy{}, err
+		return domain.Policy{}, nil, err
 	}
-	return p, nil
+	return p, u.warnings(ctx, p.Rules), nil
 }
 
 // Delete removes a policy.

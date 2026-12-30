@@ -22,6 +22,7 @@ import (
 var t0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 type fakePolicies struct {
+	warnings   []string
 	err        error
 	policy     domain.Policy
 	created    domain.Policy
@@ -33,9 +34,9 @@ type fakePolicies struct {
 	deletedID  string
 }
 
-func (f *fakePolicies) Create(_ context.Context, p domain.Policy) (domain.Policy, error) {
+func (f *fakePolicies) Create(_ context.Context, p domain.Policy) (domain.Policy, []string, error) {
 	f.created = p
-	return f.policy, f.err
+	return f.policy, f.warnings, f.err
 }
 
 func (f *fakePolicies) Get(context.Context, string) (domain.Policy, error) { return f.policy, f.err }
@@ -45,9 +46,9 @@ func (f *fakePolicies) List(_ context.Context, status string, offset, limit int)
 	return []domain.Policy{f.policy}, f.err
 }
 
-func (f *fakePolicies) Patch(_ context.Context, id string, p ports.PolicyPatch) (domain.Policy, error) {
+func (f *fakePolicies) Patch(_ context.Context, id string, p ports.PolicyPatch) (domain.Policy, []string, error) {
 	f.patchedID, f.patch = id, p
-	return f.policy, f.err
+	return f.policy, f.warnings, f.err
 }
 
 func (f *fakePolicies) Delete(_ context.Context, id string) error { f.deletedID = id; return f.err }
@@ -293,4 +294,20 @@ func TestAResponseThatCannotBeWrittenDoesNotPanic(t *testing.T) {
 	handler.NewHTTP(&fakePolicies{policy: stored}, &fakeConfigurator{}).Register(mux)
 	req := httptest.NewRequest("GET", handler.BasePath+"/p-1", nil)
 	assert.NotPanics(t, func() { mux.ServeHTTP(&brokenWriter{header: http.Header{}}, req) })
+}
+
+func TestCreateAndPatchReturnWarnings(t *testing.T) {
+	e := setup(t)
+	e.p.warnings = []string{"policyRule[0].target: the catalog has no offering \"x\""}
+	for _, method := range []string{"POST", "PATCH"} {
+		url := e.srv.URL + handler.BasePath
+		body := `{"name":"n","policyRule":[{"ruleType":"maxQuantity","subject":{"category":"D"},"max":2}]}`
+		if method == "PATCH" {
+			url += "/p-1"
+		}
+		_, got := do(t, method, url, body)
+		assert.Contains(t, got, `"warning":["policyRule[0].target: the catalog has no offering \"x\""]`, method)
+	}
+	_, got := do(t, "GET", e.srv.URL+handler.BasePath+"/p-1", "")
+	assert.NotContains(t, got, "warning", "a read carries no warnings")
 }
