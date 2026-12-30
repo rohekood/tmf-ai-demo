@@ -52,5 +52,11 @@
       "rationale": "The API is authenticated now (the original 'unauthenticated' wording is outdated), the service needs ERASURE_REF_KEY and consumes a termination queue binding and the erasure queue too, and Order Management calls it, so ingress admits both callers. Rejected: a bff-only policy (would block Order Management's termination check); touching tmf-gitops (on hold)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-product-inventory-chart",
+    "pr_number": 854,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/854",
+    "pushed_at": "2026-12-30T10:23:24Z"
+  }
 }
