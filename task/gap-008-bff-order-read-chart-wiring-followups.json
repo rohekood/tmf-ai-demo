@@ -38,7 +38,7 @@
       "rationale": "Patch bumps: validation and a documented value only; default and dev renders differ from main only in version labels (verified by diff)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-008-bff-order-read-chart-wiring-followups",
     "pr_number": 847,

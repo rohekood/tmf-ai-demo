@@ -158,7 +158,8 @@ for c in */; do
     # geo-address: off by default; enabling it needs the id key secret (env.idKey.secretKey) and refuses mock-gis next to it.
     grep -q '^  name: .*geo-address$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders geo-address by default"
     helm template r tmf-platform --set geo-address.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders geo-address without env.idKey.secretKey"
-    helm template r tmf-platform --set geo-address.enabled=true --set geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY --set mock-gis.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders geo-address next to mock-gis"
+    helm template r tmf-platform --set geo-address.enabled=true --set geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY --set mock-gis.enabled=true >"$tmp/umb.geomock.out" 2>&1 && fail "tmf-platform renders geo-address next to mock-gis"
+    grep -q 'both answer every query.gis.geography.check' "$tmp/umb.geomock.out" || fail "tmf-platform geo-address + mock-gis fails without the guard message"
     helm template r tmf-platform --set geo-address.enabled=true --set geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY >"$tmp/umb.geo.yaml" || fail "tmf-platform does not render with geo-address on"
     grep -q '^  name: .*geo-address$' "$tmp/umb.geo.yaml" || fail "tmf-platform geo-address on: no geo-address workload rendered"
     grep -q '^  name: .*mock-gis$' "$tmp/umb.geo.yaml" && fail "tmf-platform geo-address on renders mock-gis"

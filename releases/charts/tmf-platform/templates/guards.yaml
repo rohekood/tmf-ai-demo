@@ -90,7 +90,7 @@
 {{- end }}
 
 {{- if index .Values "geo-address" "enabled" }}
-{{- if index .Values "mock-gis" "enabled" }} "enabled" }}
+{{- if index .Values "mock-gis" "enabled" }}
 {{- fail "geo-address.enabled=true and mock-gis.enabled=true: both answer every query.gis.geography.check and the first reply wins (the service refuses to run next to mock-gis); enable only one" }}
 {{- end }}
 {{- $env := (index .Values "geo-address").env | default dict }}
