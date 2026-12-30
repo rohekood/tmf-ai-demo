@@ -58,5 +58,11 @@
       "rationale": "Default render is identical to origin/main (the rule is off by default)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating-followups",
+    "pr_number": 913,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/913",
+    "pushed_at": "2026-12-30T17:25:45Z"
+  }
 }
