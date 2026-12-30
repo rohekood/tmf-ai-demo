@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-account-payment-customer-created-consumer-followups-followups review",
   "description": "Non-blocking findings from the review of PR #920 (task gap-025-account-payment-customer-created-consumer-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/account-payment",
   "depends_on": [
@@ -10,13 +10,27 @@
   "checklist": [
     {
       "step": "services/account-payment/cmd/server/customer_contract_test.go (TestCustomerManagementPublishesNoStateChangeYet) resolves ../../services/customer-management relative to the working directory that TestMain sets with os.Chdir(\"../../\") (main_test.go); add a comment saying so (or resolve the repo root explicitly) so a change to that chdir does not turn the guard into a confusing 'sources are needed' failure",
-      "done": false
+      "done": true
     },
     {
       "step": "There is no CI workflow that runs services/account-payment tests (.github/workflows has none for it), so TestCustomerManagementPublishesNoStateChangeYet and the rest of its suite only run locally through the harness; when a CI job is added for account-payment, check it checks out the whole repository (the contract test reads services/customer-management, no sparse checkout) and note it in the job",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T21:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The contract test resolves the repository root by walking up from its own file (runtime.Caller) to go.work, via repoRoot/customerManagementInternal, and fails with a message naming the full-checkout requirement when go.work or the customer-management sources are missing; a test covers all three outcomes.",
+      "rationale": "Rejected a comment about TestMain's os.Chdir: it would not stop a chdir change from turning the guard into a confusing failure. Rejected os.Getwd-relative paths for the same reason."
+    },
+    {
+      "timestamp": "2026-12-30T21:14:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No change to .github. origin/task/ci-quality-gates:.github/workflows/ci.yml (PR #929) runs every go.work module, account-payment included, with actions/checkout without sparse-checkout, so services/customer-management is on disk; the requirement is documented in the test comment and in account-payment ARCHITECTURE.md. Gap found: scripts/ci-changed-modules.sh selects a module only when its own directory changed, so a customer-management-only PR would skip account-payment and the guard would not run. Filed follow-up task ci-account-payment-contract-trigger.",
+      "rationale": "Editing #929's files is out of scope (another PR owns .github and scripts); the trigger gap is real but belongs to that area, so a separate task, not a question."
+    }
+  ],
+  "stage": "implementing"
 }
