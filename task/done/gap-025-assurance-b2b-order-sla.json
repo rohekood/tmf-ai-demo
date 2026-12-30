@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -58,7 +58,6 @@
       "rationale": "This board must not edit tmf-gitops; the existing erasure task's checklist belongs to that task, and the new table needs its own erasure."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-assurance-b2b-order-sla",
     "pr_number": 896,
@@ -66,16 +65,10 @@
     "pushed_at": "2026-12-30T15:26:55Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T15:25:08Z",
+    "reviewed_at": "2026-12-30T15:30:10Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/896",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Chart rules: the assurance chart changed (env.orderSlaRules, ASSURANCE_ORDER_SLA_RULES env) but releases/charts/assurance/Chart.yaml is still 0.1.0 and the tmf-platform umbrella is still 0.44.0 with Chart.lock untouched. Flux picks chart changes up by version (precedent PR #845, #869 review). Bump assurance (0.1.0 -> 0.2.0), bump the umbrella above main (0.44.0 -> 0.45.0), regenerate Chart.lock on a dependency-built temp copy (copy back only Chart.lock) so assurance 0.2.0 is locked, and re-run helm lint --strict on the umbrella and scripts/check-helm-charts.sh.",
-        "file": "releases/charts/assurance/Chart.yaml",
-        "line": 5
-      }
-    ],
-    "notes": "Everything else passes: assurance module tests -race -p 1 100.0% in every package, golangci-lint 0 issues, vet/gofmt clean, helm lint --strict clean (assurance and dependency-built umbrella), default assurance render identical to origin/main, ORDER_SLA env renders when set; my mutation (dropping the status check in OrderSLA.MarkBreached) is killed by two tests. Non-blocking findings are in gap-025-assurance-b2b-order-sla-followups. No go.work.sum churn, no stray files."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Chart blocker fixed: assurance 0.1.0->0.2.0, umbrella 0.44.0->0.45.0, Chart.lock changed only in assurance version, digest and timestamp. helm lint --strict clean on dependency-built umbrella, scripts/check-helm-charts.sh OK, default umbrella render identical to origin/main, range-diff shows commit 16c09635 unchanged plus the board and chart commits, diff stat has no strays, merge-tree with origin/main clean, services/assurance tests -race -p 1 pass in every package. Non-blocking findings stay in gap-025-assurance-b2b-order-sla-followups."
   }
 }
