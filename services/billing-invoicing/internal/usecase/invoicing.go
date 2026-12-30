@@ -252,6 +252,10 @@ func (s *Service) AllocatePayments(ctx context.Context, accountID string) (domai
 	}
 	var res domain.AllocationResult
 	err = s.tm.Run(ctx, func(ctx context.Context) error {
+		// The account lock comes before any bill row lock, as in RunBill: a run holds it and then
+		// locks bill rows (carries), so an allocation that took a row lock first and waited for this
+		// lock would deadlock with it. Stale reads are not the issue (AllocateToBill re-reads FOR
+		// UPDATE); pinned by TestAllocatePayments_TakesTheAccountLockBeforeAnyBillRowLock.
 		if err := s.repo.LockAccount(ctx, accountID); err != nil {
 			return err
 		}

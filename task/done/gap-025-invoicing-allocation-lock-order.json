@@ -1,0 +1,49 @@
+{
+  "title": "AllocatePayments: pin the LockAccount-first ordering or document why it does not matter",
+  "description": "In services/billing-invoicing AllocatePayments, a mutation moving LockAccount to after the allocation write survived TestAllocatePayments_WaitsForTheAccountLockHeldByABillRun (found by pr-decision on PR #892). The test does not pin the ordering. Establish whether an allocation computed from reads taken before LockAccount (bill paid_minor, open balances) could commit stale state after a concurrent RunBill releases the lock.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Analyse whether an allocation computed from pre-lock reads (bill paid_minor / open balances read before LockAccount) could commit stale state after a concurrent RunBill releases the lock; record the outcome as a decision",
+      "done": true
+    },
+    {
+      "step": "If it can: add a test that fails when LockAccount is not the first statement in the AllocatePayments transaction (confirm by mutating the order), and fix any stale read; otherwise document in services/billing-invoicing/docs/ARCHITECTURE.md why the ordering does not matter",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; every Go file touched at 100% statement coverage",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T15:19:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Stale pre-lock reads cannot make AllocatePayments write stale amounts, but LockAccount must stay first because of lock order: an allocation that writes before taking the account lock holds a bill row lock while a bill run holds the account lock and wants that row (CreateBills carry), so they deadlock (40P01). Added TestAllocatePayments_TakesTheAccountLockBeforeAnyBillRowLock (real PostgreSQL), verified it fails with a deadlock when LockAccount is moved after the allocation, and a code comment at the lock call.",
+      "rationale": "The only pre-lock read is the Account Payment HTTP list. AllocateToBill re-reads the bill FOR UPDATE under READ COMMITTED, follows carried_to_bill_id and writes paid_minor from that locked row; the payment unique index makes it once-only; GetBill is only used for immutable account/currency checks. So no double-counted credit or overpay. The existing WaitsForTheAccountLock test passed under the mutation because the allocation merely blocked on the advisory lock before commit while the run took no row lock. Rejected: a stale-read test (no such bug exists) and dropping the account lock in favour of row locks (the run reads OpenCreditBalances without a row lock)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-allocation-lock-order",
+    "pr_number": 897,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/897",
+    "pushed_at": "2026-12-30T15:22:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T15:25:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/897",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "No production logic change (comment only). No-stale-read argument verified: AllocateToBill re-reads the bill FOR UPDATE, follows carried_to_bill_id under row locks, writes paid_minor from the locked row, unique allocation index makes it once-only; CreateBills marks carried bills with carried_to_bill_id IS NULL guard after the run's account lock. Test passes -race -count=10; mutation (LockAccount after allocateLater) fails with 40P01 deadlock, restored. billing-invoicing suite -race -p 1 100% coverage, golangci-lint 0 issues, gofmt clean, merge-tree clean. Non-blocking: the test relies on a 1.5s sleep to let the allocation reach its wait (only affects detection power, never a false failure); tracked in gap-025-invoicing-allocation-lock-order-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T15:29:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing -race -p 1 suite: all packages 100% coverage; new test -race -count=5 passes; golangci-lint 0 issues; own mutation (allocateLater before LockAccount) fails the new test (bill run blocked by allocation row lock); read AllocateToBill/RunBill/CreateBills: bill re-read FOR UPDATE with carry-chain follow, unique allocation index, so no stale-read hazard, only lock order; diff is test+comment+doc only; board validates; merge-tree clean."
+  }
+}
