@@ -1,0 +1,32 @@
+{
+  "title": "Operator resend of a customer notification: gateway, BFF route and self-service operator view",
+  "description": "Split from gap-025-customer-engagement-resend-followups. The service route POST /engagement-api/v1/communicationMessage/{id}/resend exists (permission communication:resend:any, operators only) but nothing exposes it: gap-025-customer-engagement-bff-ui covers only the signed-in customer's reads (messages and points), never the operator action. Add the gateway/BFF route (operator credential only, never a customer session, the operator's subject forwarded as the audit user), the chart/route wiring (the umbrella chart is shared: coordinate with whoever claims it) and a self-service operator view that lists a customer's failed/initial messages and offers a resend with the 200/404/409/502 outcomes shown.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/self-service, services/customer-engagement",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-resend-followups",
+    "gap-025-customer-engagement-bff-ui"
+  ],
+  "checklist": [
+    {
+      "step": "BFF route for POST communicationMessage/{id}/resend: operator-only (communication:resend:any), refused for a customer session, 409 and 502 passed through, the operator subject propagated",
+      "done": false
+    },
+    {
+      "step": "Gateway and chart route wiring for the resend (the umbrella chart is claimed by another task: coordinate)",
+      "done": false
+    },
+    {
+      "step": "Operator view in self-service: failed and initial messages of a customer with a resend action and every outcome shown; screenshots checked",
+      "done": false
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files; compose smoke with the dev-auth profile; service docs updated; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}

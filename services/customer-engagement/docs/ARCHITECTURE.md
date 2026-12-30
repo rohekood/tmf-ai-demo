@@ -148,10 +148,19 @@ replicas:
   account (`loyalty_accounts`, upsert on `customer_id`, `balance = balance + points`) are **one
   transaction**: a duplicate inserts nothing and credits nothing, and a failure after the insert
   rolls the ledger row back with it.
-* **Send** is store, send, mark: the row is committed `initial`, the channel is called, the row
-  becomes `completed`. A failure in between returns an error, the consumer retries the event (three attempts in
-  all, then it is dead-lettered and an operator replays it) and the send is repeated: **at-least-once send, exactly-once record**. For the log channel a repeat is one
+* **Send** is store, claim, send, mark, in **one transaction** (`gap-025-customer-engagement-resend-followups`):
+  the row is inserted `initial` (or read back), claimed with the row lock Resend takes
+  (`SELECT ... FOR UPDATE SKIP LOCKED`), the channel is called, the row becomes `completed`, and the
+  transaction commits. A row another transaction holds (a resend, or another consumer replica) is
+  not sent: `domain.ErrResendInProgress` is returned and the event is retried, finding the message
+  completed or, if the holder rolled back, sending it; so an event and an operator resend of the
+  same `initial` message cannot both send it. A failure returns an error, the consumer retries the
+  event (three attempts in all, then it is dead-lettered and an operator replays it) and the send is
+  repeated: **at-least-once send, exactly-once record**. The remaining window is a send that
+  succeeded whose **commit** then fails (or the process dies between the two): the row is still
+  `initial`, so the retry sends again; see section 5.1. For the log channel a repeat is one
   more log line; a real channel needs the protection listed in `gap-025-customer-engagement-real-channel`.
+  Tests: `TestDeliver_*`, `TestDeliver_ConcurrentDeliveriesAndResendsSendOnce` (real Postgres).
 * **A channel that refuses the send** is counted (`RecordSendFailure`, one statement, only on an
   `initial` row): below `MaxSendAttempts` (3) the error is returned and the event is retried; the
   shared consumer retries a handler three times in process, so one delivery reaches the ceiling:
@@ -380,11 +389,22 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   `attempts` to 0. The operator's token subject is the audit user of the change and is logged
   (`message resend requested by an operator`). Erasure (`real-gdpr-erasure-customer-engagement`)
   deletes an erased customer's messages (`docs/architecture/PERSONAL_DATA.md` 3.5), so a resend of
-  one is `404` and nothing is sent. Limits: the event path does not take the row lock, so a resend
-  of an `initial` message that an event consumer is sending at that moment can send it twice
-  (at-least-once, like the event path itself; a real provider deduplicates by `Message.ID`,
-  `gap-025-customer-engagement-real-channel`); a gateway or BFF route for the operator UI is not
-  part of this task. Tests: `TestResend_*` (usecase, handler), `TestResend_ConcurrentResendsSendOnce`,
+  one is `404` and nothing is sent. The event path takes the same row lock (section 3, Send), so a
+  resend and an event consumer never send one message at once (the loser of a resend is `409`, the
+  event is retried). **Send deadline:** `Channel.Send` runs inside the open row-lock transaction
+  (one pooled connection held per resend or delivery), so both paths call it under a context
+  deadline, `usecase.DefaultSendTimeout` (10s, `WithSendTimeout`), kept below the database's
+  statement and idle-in-transaction timeouts and the consumer's 30s message timeout; a provider
+  that hangs becomes a refused send (counted; `502` on a resend), never a stuck lock. A real
+  channel must honour the context it is given, and any database timeout configured for the
+  service must stay above this bound. **At-least-once, commit after send:** a send that succeeds
+  but whose commit then fails (connection lost, process killed) leaves the message `initial` or
+  `failed`, so the next event retry or operator resend sends it again. This holds for Resend as
+  for the event path, so the real channel's protection must cover both: **the provider (or the
+  channel adapter) deduplicates by `Message.ID`**, which is stable across every retry and resend
+  of a message, or a claimed `sending` state is committed before the send; a `Resend` of a
+  message whose earlier send may have reached the provider is then a no-op for the customer.
+  The gateway/BFF route and operator UI are not part of this task (section 9). Tests: `TestResend_*` (usecase, handler), `TestChannelSend_IsBoundedByADeadline`, `TestResend_ConcurrentResendsSendOnce`,
   `TestLockMessageForResend_*`.
 * **Operator replay of dead-lettered completions** (section 4.5): `GET /engagement-api/v1/completedOrderDeadLetter`
   (`?state=dead_lettered|accrued`, `?reason=`, `offset`, `limit`, `X-Total-Count`; newest first; each
@@ -446,7 +466,8 @@ bindings: run `scripts/check-rabbitmq-gitops-sync.sh` when the gitops items exis
   `AUTH_AUDIENCE` (the service does not start without them) and restrict traffic to the API.
 * BFF and self-service view: `gap-025-customer-engagement-bff-ui`.
 * A real channel and its at-most-once send protection: `gap-025-customer-engagement-real-channel`;
-  the gateway/BFF route for the operator resend is a follow-up (the service route exists, section 5.1).
+  the gateway/BFF route and operator UI for the resend are `gap-025-customer-engagement-resend-operator-ui`
+  (the service route exists, section 5.1; `gap-025-customer-engagement-bff-ui` covers only the customer's reads).
 * Redemption has no caller yet: the checkout flow is `real-loyalty-checkout-redemption` (on the
   board). That flow spends points as a discount with the point value and maximum share above; the
   B2C gross / B2B net rule is about what is earned, not what is spent.
