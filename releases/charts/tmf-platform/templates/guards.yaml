@@ -271,7 +271,8 @@
   is allowed: the service may be rolled out before the bff is wired to it.
   With the bff NetworkPolicy on and a release-local appointment, the bff egress ports must include
   appointment.service.port (the egress default is 8080, the service default too), and the port in
-  bff.env.appointment.url (an absent port counts as 80, or 443 for https) must equal it.
+  bff.env.appointment.url (an absent port counts as 80, or 443 for https, scheme case-insensitive) must equal it.
+  Urls with userinfo (@) or a bracketed IPv6 host (the port is not parsed) skip that port comparison.
 */ -}}
 {{- $bffEnv := .Values.bff.env | default dict }}
 {{- $bffAppt := $bffEnv.appointment | default dict }}
@@ -303,10 +304,15 @@
 {{- end }}
 {{- if and .Values.appointment.enabled (not $bffAppt.external) }}
 {{- $svcPortU := toString ((.Values.appointment.service | default dict).port | default 8080) }}
-{{- $urlPort := regexFind "^[a-zA-Z]+://[^/?#:]+:[0-9]+" (toString $bffAppt.url) | regexFind ":[0-9]+$" | trimPrefix ":" }}
-{{- if not $urlPort }}{{- $urlPort = ternary "443" "80" (hasPrefix "https://" (toString $bffAppt.url)) }}{{- end }}
+{{- $apptUrl := toString $bffAppt.url }}
+{{- $authority := regexFind "^[a-zA-Z]+://[^/?#]*" $apptUrl }}
+{{- /* userinfo (user:pw@host) and bracketed IPv6 hosts hold colons the port regex would misread: skip the comparison for them */ -}}
+{{- if not (or (contains "@" $authority) (contains "[" $authority)) }}
+{{- $urlPort := regexFind "^[a-zA-Z]+://[^/?#:]+:[0-9]+" $apptUrl | regexFind ":[0-9]+$" | trimPrefix ":" }}
+{{- if not $urlPort }}{{- $urlPort = ternary "443" "80" (hasPrefix "https://" (lower $apptUrl)) }}{{- end }}
 {{- if ne $urlPort $svcPortU }}
 {{- fail (printf "bff.env.appointment.url uses port %s but appointment.service.port=%s: the bff would call a port the Service does not serve (put the service port in the url, e.g. http://<release>-appointment:%s)" $urlPort $svcPortU $svcPortU) }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

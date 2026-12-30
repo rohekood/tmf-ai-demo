@@ -1,0 +1,47 @@
+{
+  "title": "Follow-ups from gap-025-appointment-chart-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-chart-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/883).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-appointment-chart-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Guard (c) url-port parsing in releases/charts/tmf-platform/templates/guards.yaml falsely rejects valid urls: userinfo (http://u:p@host:8080), bracketed IPv6 (http://[::1]:8080) and an upper-case portless scheme (HTTPS://host against service port 443) all resolve to port 80 and fail. Skip the comparison (or parse them) when the authority holds '@' or '[' and lower-case the scheme before the https test; add check-helm-charts.sh cases.",
+      "done": true
+    },
+    {
+      "step": "scripts/check-helm-charts.sh has no case for a portless https bff appointment url against appointment.service.port=443 (mutating the 443 default to 80 passes the script); add it.",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T14:22:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard (c) skips the url-port comparison when the authority has '@' or '[' instead of parsing userinfo/IPv6 ports.",
+      "rationale": "Task allows skip or parse; skipping cannot misjudge, parsing bracketed hosts adds regex risk. Rejected: full parsing. Scheme is lower-cased before the https default."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-chart-followups-followups-followups",
+    "pr_number": 885,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/885",
+    "pushed_at": "2026-12-30T14:25:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:32:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/885",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1: stray file '80' removed (diff stat has only Chart.yaml, guards.yaml, check-helm-charts.sh and task JSON). New script cases (:8080/a@b renders, :9090/a@b fails) kill the widened-authority mutation ([^?#]*): verified by running the script on a mutated copy (FAIL on the 9090 case). check-helm-charts.sh OK, shellcheck clean, helm lint --strict OK, default render equals origin/main, no blocking findings. The follow-up task gap-025-appointment-chart-followups-followups-followups-followups (single checklist item: add those two cases) is now satisfied by this PR's cases; its checklist was left untouched. Another PR (#884) also bumps the umbrella chart; the second to merge rebases."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:33:17Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (OK), helm lint --strict on a dependency-built temp copy (0 failed), default render identical to origin/main (734 lines, no diff), merge-tree with origin/main clean, diff has no strays (no file '80'). Read guard: authority regex [^/?#]*, skip on @ or [, lower-cased scheme. Own mutation: dropped the '[' skip; the bracketed IPv6 case then fails to render, so the script case kills it. Real chart renders the IPv6 url."
+  }
+}

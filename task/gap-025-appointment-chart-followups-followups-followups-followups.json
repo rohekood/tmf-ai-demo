@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-appointment-chart-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-chart-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/885).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-appointment-chart-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-helm-charts.sh has no case where '@' or '[' appears only in the path/query of the bff appointment url (e.g. http://r-appointment:8080/a@b must render, http://r-appointment:9090/a@b must fail with service port 8080). Widening the guard's authority regex to include the path ([^?#]* instead of [^/?#]*) passes the script today; add both cases.",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
