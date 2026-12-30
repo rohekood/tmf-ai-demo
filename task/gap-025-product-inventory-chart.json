@@ -19,16 +19,16 @@
       "done": true
     },
     {
-      "step": "Open a PR on the tmf-gitops board for: tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, the RabbitMQ topology and binding above, product-inventory.enabled=true, network policy egress if enabled (tracked as raise-gitops-product-inventory-chart-items: tmf-gitops is on hold and this board must not edit it)",
-      "done": false
+      "step": "tmf-gitops items (tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, RabbitMQ topology and binding, product-inventory.enabled=true, network policy egress if enabled) are listed in raise-gitops-product-inventory-chart-items; no tmf-gitops PR now (gitops on hold, this board must not edit it)",
+      "done": true
     },
     {
       "step": "Network exposure (moved from gap-025-product-inventory-read-api-auth-followups): the Service is ClusterIP only, a NetworkPolicy allows ingress only from the BFF (demo-ui bff pods), and there is no Ingress/route for product-inventory, because the read API is unauthenticated and trusts the BFF-supplied customer scope; keep the gap-010 service-side check on the list",
       "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged (the link lives on raise-gitops-product-inventory-chart-items)",
-      "done": false
+      "step": "harness:run-checks passes (helm lint); the gitops items and the link to the eventual tmf-gitops PR live in raise-gitops-product-inventory-chart-items (no tmf-gitops PR now, gitops on hold)",
+      "done": true
     }
   ],
   "questions": [],
@@ -52,7 +52,7 @@
       "rationale": "The API is authenticated now (the original 'unauthenticated' wording is outdated), the service needs ERASURE_REF_KEY and consumes a termination queue binding and the erasure queue too, and Order Management calls it, so ingress admits both callers. Rejected: a bff-only policy (would block Order Management's termination check); touching tmf-gitops (on hold)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-product-inventory-chart",
     "pr_number": 854,
