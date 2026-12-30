@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "questions": [],
   "decisions": [
     {
@@ -26,5 +26,11 @@
       "decision": "Edited the comment header of migration 000007_outbox_events.up.sql in place; bumped account-payment chart 0.6.0 -> 0.7.0 and tmf-platform 0.49.0 -> 0.50.0.",
       "rationale": "The service migrates with golang-migrate (file source), which records only the version number, no checksum, so a comment-only edit is safe and the SQL is unchanged. A new value is a minor chart bump. account-payment is disabled by default in the umbrella, so the default and the tmf-gitops dev renders are identical to origin/main apart from helm.sh/chart labels (verified by diff). Rejected documenting env.extra only: a named knob matches billing-invoicing."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-reversal-trigger-followups-followups",
+    "pr_number": 918,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/918",
+    "pushed_at": "2026-12-30T17:44:55Z"
+  }
 }
