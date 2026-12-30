@@ -54,5 +54,11 @@
       "rationale": "That task is open, and a task never edits another task's checklist. The new task records the Auth0 M2M app with only charge:read:any and the RATING_CLIENT_SECRET key. The dev cluster (tmf-gitops clusters/dev tmf-platform.yaml) does not enable billing-invoicing, so its render is unaffected; the umbrella default render is byte-identical to origin/main (diffed)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating-api-auth-chart-env",
+    "pr_number": 845,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/845",
+    "pushed_at": "2026-12-30T00:20:06Z"
+  }
 }
