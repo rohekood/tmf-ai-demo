@@ -109,8 +109,8 @@ row; the order consumer's writes keep their own audit user (`system.rating`) and
   off by default; needs the Prometheus Operator CRDs and the RabbitMQ Prometheus plugin's per-queue metrics,
   `prometheusRule.dlq.metric`, default `rabbitmq_detailed_queue_messages_ready{queue="q.rating.dlq"}`). A message
   there is a completed order that was **not rated**: its customer is not billed for it. The cluster side
-  (scraping the broker, enabling the rule) is tracked for tmf-gitops (on hold) in a `raise-gitops` task for this
-  alert; until it lands the alert does not fire in the cluster and the queue depth is read by hand.
+  (scraping the broker, enabling the rule) is tracked for tmf-gitops (on hold) in the
+  `raise-gitops-rating-dlq-alert` task (`task/raise-gitops-rating-dlq-alert.json`) for this alert; until it lands the alert does not fire in the cluster and the queue depth is read by hand.
   1. Read the message in the RabbitMQ management UI (Get messages, requeue on) and the rating log line (ERROR,
      it names the item and the reason). Note the order id.
   2. Decide the cause. **Fixable by replay:** the data was fixed elsewhere or the cause was on this side (a bug
