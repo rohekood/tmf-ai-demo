@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-followups (PR #752).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -34,11 +34,17 @@
       "rationale": "The 'inert until' premise no longer holds, so the test is named for the remaining no-customer case rather than the removed dependency. Rejected: swallowing ErrNotFound elsewhere (CreateMessage/MarkMessageSent), which would hide real problems."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-followups-followups",
     "pr_number": 915,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/915",
     "pushed_at": "2026-12-30T17:32:07Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:35:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/915",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests 100% coverage all packages (-race -p 1); concurrency test -race -count=10 green; mutation (return err instead of nil on ErrNotFound) makes TestSendFailed_AMessageSettledMeanwhileIsNotAnError fail; golangci-lint 0 issues; modules-standalone ok; merge-tree clean; compose diff comment-only. ErrNotFound from RecordSendFailure means only 'no row with that id in state initial'; msg.ID comes from CreateMessage in the same call, so a wrong id cannot occur, and a settled/erased message has nothing to count, so swallowing is safe. Held/rejected event test names the remaining no-customer case. No smoke (no visible surface)."
   }
 }
