@@ -131,6 +131,15 @@ spec:
             - name: PORT
               value: {{ .Values.service.port | quote }}
             {{- with .Values.env.extra }}
+            {{- range $e := . }}
+            {{- $n := toString (get $e "name") }}
+            {{- if and $.Values.env.orderManagement.url (hasPrefix "ORDER_MANAGEMENT_" $n) }}
+            {{- fail (printf "env.extra sets %s while env.orderManagement.url is set: the chart already renders ORDER_MANAGEMENT_* (a duplicate env name, last one wins); drop the extra entry or unset env.orderManagement.url" $n) }}
+            {{- end }}
+            {{- if and $.Values.env.appointment.url (hasPrefix "APPOINTMENT_" $n) }}
+            {{- fail (printf "env.extra sets %s while env.appointment.url is set: the chart already renders APPOINTMENT_* (a duplicate env name, last one wins); drop the extra entry or unset env.appointment.url" $n) }}
+            {{- end }}
+            {{- end }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- if .Values.probes.enabled }}

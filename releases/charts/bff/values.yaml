@@ -53,8 +53,14 @@ env:
   #   clientId: ORDER_MANAGEMENT_CLIENT_ID, the Auth0 machine-to-machine application's id (not secret).
   #   secretName, clientSecretKey: the Secret key holding ORDER_MANAGEMENT_CLIENT_SECRET (secretName
   #     empty = env.secretName, tmf-secrets).
+  #   external: not used by this chart; the tmf-platform umbrella reads it. The umbrella refuses a url
+  #     while order-management.enabled=false unless external=true (the url points at an order-management
+  #     of another release or namespace).
+  # env.extra must not set ORDER_MANAGEMENT_* while url is set, nor APPOINTMENT_* while
+  # env.appointment.url is set (duplicate env names): the render fails.
   orderManagement:
     url: ""
+    external: false
     clientId: ""
     secretName: ""
     clientSecretKey: ORDER_MANAGEMENT_CLIENT_SECRET
