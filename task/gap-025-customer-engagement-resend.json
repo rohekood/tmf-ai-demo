@@ -56,5 +56,11 @@
       "rationale": "Umbrella chart 0.50.0 is claimed by another in-flight task; recorded as a follow-up in the service docs."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-resend",
+    "pr_number": 919,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/919",
+    "pushed_at": "2026-12-30T17:50:37Z"
+  }
 }
