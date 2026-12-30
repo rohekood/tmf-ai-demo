@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-sla-clock review",
   "description": "Non-blocking findings from the review of PR #778 (https://github.com/rohekood/tmf-ai-demo/pull/778), parent task gap-025-assurance-sla-clock.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/assurance",
   "depends_on": [
@@ -22,11 +22,17 @@
       "rationale": "Rejected sleeps and pg_stat_activity polling: the gate and a bounded channel select need no timing guess. The re-check test only fails when the SQL re-check and the domain status guard (MarkBreached) are both removed, because the guard is defence in depth; removing the SQL re-check alone is caught by TestLockOverdue."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-assurance-sla-clock-followups",
     "pr_number": 873,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/873",
     "pushed_at": "2026-12-30T13:11:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T13:16:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/873",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Checklist item has two parts, both tests (real Postgres resolve-vs-BreachOverdue race; bounded wait in SKIP LOCKED repo test); no repository code change was asked for. Assurance tests -race 100% per package, new tests -count=5 pass, golangci-lint 0, gofmt clean. Mutations: removing SKIP LOCKED fails TestAResolutionInFlightWinsOverTheBreach, TestBreachSkipsATicketAStatusChangeHolds and TestLockOverdue by assertion after 20s (no hang); removing the SQL re-check alone fails TestLockOverdue; removing re-check and the MarkBreached guard fails the between-list-and-lock test. No visible surface, no smoke run."
   }
 }
