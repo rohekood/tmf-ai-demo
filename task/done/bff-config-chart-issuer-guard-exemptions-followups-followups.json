@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "go test -race ./internal/config 100%; golangci-lint 0 issues; gofmt clean; guard passes on real charts; mutations [^,}#\\s]*->[^#\\s]* and dropping the yaml/yml filter both killed. Task JSON re-indent is noise only. No visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:01:18Z",
+    "verdict": "merge",
+    "notes": "Read diff (test-only, config_test.go). Re-ran go test -race -p 1 ./internal/config/... 100% coverage, golangci-lint 0 issues, gofmt clean. Own mutation (drop .yml from extension filter) killed by 'non-values yml still scanned'. Guard passes on current origin/main charts (branch base == origin/main). Banned words still scanned for all files."
   }
 }
