@@ -584,7 +584,7 @@ func TestResend_IsRefusedWithoutTheOperatorScope(t *testing.T) {
 
 func TestResend_NeedsAValidToken(t *testing.T) {
 	good := resender()
-	for _, tok := range []string{"", "forged", good[:len(good)-2] + "xx"} {
+	for _, tok := range []string{"", "forged", apiauthtest.Tamper(good)} {
 		svc := newSvc()
 		rec := resendAs(serve(svc), tok, "m-2")
 		assert.Equal(t, http.StatusUnauthorized, rec.Code, tok)
@@ -685,7 +685,7 @@ func TestDeadLetters_NeedTheOperatorScopeAndAToken(t *testing.T) {
 		assert.Zero(t, svc.gotCalls, name+": the use case was never reached")
 	}
 	good := replayer()
-	for _, tok := range []string{"", "forged", good[:len(good)-2] + "xx"} {
+	for _, tok := range []string{"", "forged", apiauthtest.Tamper(good)} {
 		svc := newSvc()
 		assert.Equal(t, http.StatusUnauthorized, replayAs(serve(svc), tok, "o-1").Code, tok)
 		assert.Equal(t, http.StatusUnauthorized, getAs(serve(svc), tok, handler.DeadLetterPath).Code, tok)
