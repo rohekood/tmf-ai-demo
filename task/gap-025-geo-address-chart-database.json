@@ -1,7 +1,7 @@
 {
   "title": "Geographic Address chart: database settings (DB_URL, dbPool, legacy id key) and gitops database items",
   "description": "gap-025-geo-address-persistence made services/geo-address database-backed (tmf_geo_address_db, migrations run at start), so the chart planned in gap-025-geo-address-chart is no longer stateless. Once that chart exists, add to it: DB_URL from the secret, dbPool.* values, GEO_ADDRESS_ID_KEY optional from the secret (only if legacy sealed ids must keep resolving), and the migrations files in the image path. Raise the tmf-gitops items for the database (tmf_geo_address_db, its secret, network policy egress to Postgres in addition to the broker). tmf-gitops work is on hold (owner request): record the items, open no gitops PR until it resumes. Split out of gap-025-geo-address-persistence review, which must not edit gap-025-geo-address-chart.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -10,18 +10,26 @@
   ],
   "checklist": [
     {
-      "step": "releases/charts/geo-address: DB_URL secret ref, dbPool.* values, optional GEO_ADDRESS_ID_KEY secret ref; helm lint passes",
-      "done": false
+      "step": "releases/charts/geo-address: DB_URL secret ref (GEO_ADDRESS_DB_URL), dbPool.* values rendered as DB_*, optional GEO_ADDRESS_ID_KEY secret ref, migrations in the image; already delivered by gap-025-geo-address-chart (verified against the service env, no chart change needed); helm lint --strict passes",
+      "done": true
     },
     {
-      "step": "Open a PR on the tmf-gitops board for the database (tmf_geo_address_db, its secret, Postgres egress) when tmf-gitops work resumes",
-      "done": false
+      "step": "tmf-gitops items for the database (tmf_geo_address_db and role, GEO_ADDRESS_DB_URL and GEO_ADDRESS_ID_KEY secret keys, Postgres egress pin) are listed in raise-gitops-geo-address-chart-items and deferred there (gitops on hold, this board must not edit it); no tmf-gitops PR now",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
-      "done": false
+      "step": "harness:run-checks passes (helm lint --strict, scripts/check-helm-charts.sh with the geo-address DB_URL/ID_KEY cases)",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T11:49:28Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart change, no version bump and no new raise-gitops task: gap-025-geo-address-chart already shipped everything this task lists, and raise-gitops-geo-address-chart-items already holds the gitops items.",
+      "rationale": "On origin/main releases/charts/geo-address renders DB_URL from secretKeyRef GEO_ADDRESS_DB_URL, DB_MAX_OPEN_CONNS/DB_MAX_IDLE_CONNS/DB_CONN_MAX_LIFETIME/DB_CONN_MAX_IDLE_TIME from dbPool.*, GEO_ADDRESS_ID_KEY optional from env.idKey (the umbrella guard requires it when enabled), Postgres 5432 egress in the NetworkPolicy, and the Dockerfile copies the migrations; check-helm-charts.sh already asserts DB_URL and the id key. The service reads exactly DB_URL, RABBITMQ_URL, HTTP_PORT, APP_ENV, GEO_* and the DB_* pool variables, all rendered (GEO_GIS_PROVIDER has a single value, so it is left unexposed). raise-gitops-geo-address-chart-items already lists the database and role, both secret keys, the Postgres/RabbitMQ egress pin and enablement, so a new raise-gitops-geo-address-database-items task would duplicate it (rejected). The dev render is unchanged by construction: nothing in the chart or umbrella changes, so the dev deployment is unaffected. No legacy id key beyond GEO_ADDRESS_ID_KEY exists in the service."
+    }
+  ],
+  "stage": "implementing"
 }
