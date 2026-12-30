@@ -60,5 +60,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full suite -race -p1 100% coverage all packages; golangci-lint 0, vet, gofmt, check-modules-standalone clean. Mutation (drop max(From,1)) fails domain and handler tests. Migration 000006 up/down/up tested, no number collision on main. provideAlternative omitempty is the only bool in the DTO set, consistent with TMF optional attrs; no erasure code in geo-address touches the column."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:49:24Z",
+    "verdict": "merge",
+    "notes": "Re-ran geo-address tests -race -p1 (100% coverage all packages), golangci-lint 0 issues, merge-tree clean vs origin/main. Read full diff. Spot-checks: even range From 0 To 1 gives first n=2>To so nothing (parity cases in TestAlternativesSkipHouseNumberZero); migration 000006 down drops only its column (up adds BOOLEAN NOT NULL DEFAULT false so pre-migration rows read false and are omitted); mutation removing omitempty fails TestProvideAlternativeIsEchoedOnTheStoredValidation. Reverted go.work.sum churn."
   }
 }
