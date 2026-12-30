@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-audit-user-pseudonymise-services review",
   "description": "Non-blocking findings from the review of PR 840 (task real-gdpr-erasure-audit-user-pseudonymise-services).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/order-management, services/product-inventory, services/quote, services/shopping-cart, services/customer-management, docs",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T01:01:55Z",
@@ -31,5 +30,12 @@
     "pr_number": 851,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/851",
     "pushed_at": "2026-12-30T01:02:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T01:07:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/851",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "shopping-cart and product-inventory ./... pass with -race -p 1; both modules 100.0% total; golangci-lint 0 issues; mutation (drop the CanonicalCustomerID call in WithUser) killed by 3 tests. The canonical actor is only read by the audit trigger (user_name); outbox headers, erase.go and worker use the raw ctx value, so no ownership/created_by compare is affected. CanonicalCustomerID returns the same uuid in canonical form for a staff uuid sub, harmless. Near-miss test still covers staff.bob kept. Follow-up filed for the other services using audituser.FromContext."
   }
 }
