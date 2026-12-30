@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T13:30:58Z",
@@ -29,5 +29,11 @@
       "decision": "Kept the regex approach: key matched anywhere on the line (block or flow, quoted), scalar value captured up to a flow separator/comment; all non-template files in a chart are scanned for authIssuerUrl (not only values*), while only values* files count as the 'default present' check. Templated names matching AUTH_ISS\\w*{{ are flagged.",
       "rationale": "Rejected a YAML parser: gopkg.in/yaml.v3 is not in go.mod (only go.yaml.in/yaml/v3 indirect), making it direct is a dependency change for a mistake-guard, and a parser would not see commented/templated files uniformly. Rejected restricting to ci/*.yaml: scanning every non-template file is simpler and covers any name."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-config-chart-issuer-guard-exemptions-followups",
+    "pr_number": 877,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/877",
+    "pushed_at": "2026-12-30T13:31:03Z"
+  }
 }
