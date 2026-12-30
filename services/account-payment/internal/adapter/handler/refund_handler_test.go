@@ -64,7 +64,7 @@ func TestRefundRequiresAValidTokenWithTheScope(t *testing.T) {
 	f := newRefundFixture(t)
 	good := f.operator()
 
-	for name, token := range map[string]string{"none": "", "forged": "forged", "bad signature": good[:len(good)-2] + "xx"} {
+	for name, token := range map[string]string{"none": "", "forged": "forged", "bad signature": apiauthtest.Tamper(good)} {
 		rec := f.do(t, token, http.MethodPost, refundPath, `{"reason":"x"}`)
 		assert.Equal(t, http.StatusUnauthorized, rec.Code, name)
 	}

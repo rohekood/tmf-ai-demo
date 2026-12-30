@@ -1,0 +1,48 @@
+{
+  "title": "Fix flaky service-ordering TestEveryRouteRefusesARequestWithoutAValidToken",
+  "description": "The new CI (PR #929, merged as 9d49aa43, .github/workflows/ci.yml, \"CI summary\") failed once on Go (services/service-ordering): services/service-ordering/internal/adapter/handler/auth_test.go:35 saw an empty WWW-Authenticate header; it passed on rerun and in 30 local -race runs. A flaky test turns CI red at random and trains people to rerun, so find the root cause and fix it.",
+  "status": "closed",
+  "area": "services/service-ordering",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Reproduce or identify the race or nondeterminism behind the empty WWW-Authenticate header",
+      "done": true
+    },
+    {
+      "step": "Fix the root cause in the test or the code (never weaken the assertion, never add retries or skip)",
+      "done": true
+    },
+    {
+      "step": "Prove the fix with many -race -count runs of the affected packages",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T21:44:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Root cause: the tests forged a bad signature with good[:len(good)-2]+\"xx\". The last base64url character of an RSA-2048 signature carries 4 unused bits that Go's decoder ignores, so overwriting the last two characters leaves the signature bytes unchanged in about 1 in 256 runs (measured: 21 of 5000 tokens still verified). The token is then accepted: status 200 and no WWW-Authenticate header, which is the CI failure at auth_test.go:35. Fixed with apiauthtest.Tamper (changes the first signature character, all 6 bits significant) in pkg/apiauth/apiauthtest, used at every site of the pattern.",
+      "rationale": "Rejected retries, skipping or loosening the assertion; also rejected a per-service fix only, because 8 other services copied the same pattern and would flake the same way. customer-engagement has the pattern in 3 places but is left out: PR #933 is open there; it needs the same one-line replacement afterwards. Rejected Claims.BadSignature for these sites since they start from an already built token."
+    }
+  ],
+  "questions": [],
+  "git": {
+    "branch": "task/ci-flaky-service-ordering-auth-test",
+    "pr_number": 934,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/934",
+    "pushed_at": "2026-12-30T21:44:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T21:49:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/934",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Root cause reproduced (old pattern verified 10 of 3000 tokens). Tamper changes the first signature char (valid base64url, all 6 bits significant), so verification fails on the signature itself. Assertions unchanged. Handler packages of 9 services, pkg/apiauth(+test), full service-ordering suite pass with -race at 100% coverage; lint, gofmt, vet, standalone-modules check clean. Mutation (tail overwrite) caught by TestTamperedTokenNeverVerifies. Only customer-engagement (3 sites, PR #933) remains, tracked in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T21:51:56Z",
+    "verdict": "merge",
+    "notes": "Skimmed every changed line: handler auth tests only swap the token expression for apiauthtest.Tamper(...) plus the import. Re-ran pkg/apiauth and apiauthtest and the handler packages of all 9 services with -race -p 1 -count=1 (100.0% each, no -coverpkg); service-ordering auth test -count=500 -shuffle=on passes; golangci-lint 0 issues, gofmt clean, go vet clean, check-modules-standalone.sh exit 0. Mutation (Tamper returns token unchanged when first char is A) fails TestTamperedTokenNeverVerifies; reverted. Follow-up task covers the 3 customer-engagement sites. Branch is behind origin/main but merge-tree is clean. go.work.sum churn reverted."
+  }
+}

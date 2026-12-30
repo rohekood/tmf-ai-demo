@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/service-ordering/internal/adapter/handler"
 )
@@ -27,7 +28,7 @@ var routes = []route{
 
 func TestEveryRouteRefusesARequestWithoutAValidToken(t *testing.T) {
 	forged := token("op", handler.ScopeRead, handler.ScopeCreate, handler.ScopeUpdate, handler.ScopeCancel)
-	for _, tok := range []string{"", "forged", "operator", forged[:len(forged)-2] + "xx"} {
+	for _, tok := range []string{"", "forged", "operator", apiauthtest.Tamper(forged)} {
 		for _, r := range routes {
 			svc := &fakeSvc{order: inProgressOrder()}
 			rec := callAs(serve(svc), tok, r.method, r.path, r.body)

@@ -79,3 +79,25 @@ func TestTokenOverrides(t *testing.T) {
 	good, bad := iss.Token(apiauthtest.Claims{Sub: "u"}), iss.Token(apiauthtest.Claims{Sub: "u", BadSignature: true})
 	assert.NotEqual(t, good[strings.LastIndex(good, "."):], bad[strings.LastIndex(bad, "."):])
 }
+
+func TestTamperedTokenNeverVerifies(t *testing.T) {
+	iss := apiauthtest.New(t)
+	authn, err := apiauth.New(iss.Config())
+	require.NoError(t, err)
+	// The signature differs with every subject; a tail overwrite would stay valid for about 1 in 256 of them.
+	for i := range 600 {
+		good := iss.Token(apiauthtest.Claims{Sub: "u" + strings.Repeat("x", i)})
+		_, err := authn.Authenticate(t.Context(), good)
+		require.NoError(t, err)
+		assert.NotEqual(t, good, apiauthtest.Tamper(good))
+		_, err = authn.Authenticate(t.Context(), apiauthtest.Tamper(good))
+		require.Error(t, err, "subject %d", i)
+	}
+	// The first signature character is replaced by another one either way round.
+	parts := strings.Split(iss.Token(apiauthtest.Claims{Sub: "u"}), ".")
+	parts[2] = "A" + parts[2][1:]
+	assert.Equal(t, "B", strings.Split(apiauthtest.Tamper(strings.Join(parts, ".")), ".")[2][:1])
+	// Not a JWT: still altered.
+	assert.Equal(t, "forgedx", apiauthtest.Tamper("forged"))
+	assert.Equal(t, "a.b.x", apiauthtest.Tamper("a.b."))
+}
