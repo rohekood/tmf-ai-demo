@@ -85,9 +85,12 @@ type fakeRepo struct {
 	// reversed keeps what ReverseAllocation was asked, reverseNone makes it answer "nothing to reverse".
 	reversed    []domain.Allocation
 	reverseNone bool
+	// reverseAccounts is the billing account each ReverseAllocation call was scoped to.
+	reverseAccounts []string
 }
 
-func (f *fakeRepo) ReverseAllocation(_ context.Context, id, status string, at time.Time) (domain.Allocation, bool, error) {
+func (f *fakeRepo) ReverseAllocation(_ context.Context, account, id, status string, at time.Time) (domain.Allocation, bool, error) {
+	f.reverseAccounts = append(f.reverseAccounts, account)
 	a := domain.Allocation{PaymentID: id, BillID: "b1", Kind: domain.AllocBill, Amount: 500, ReversedAt: at, ReversedStatus: status}
 	if f.step("reverse") != nil || f.reverseNone {
 		return domain.Allocation{}, false, f.step("reverse")
@@ -831,6 +834,7 @@ func TestAllocatePayments_ReversesTheAllocationOfAVoidedOrRefundedPayment(t *tes
 	require.NoError(t, err)
 	require.Len(t, res.Reversed, 2)
 	assert.Equal(t, []string{"p-v", "p-r"}, []string{repo.reversed[0].PaymentID, repo.reversed[1].PaymentID})
+	assert.Equal(t, []string{"c1", "c1"}, repo.reverseAccounts, "each reversal is scoped to the account whose list it came from")
 	assert.Equal(t, domain.PaymentVoided, res.Reversed[0].ReversedStatus)
 	assert.Equal(t, domain.PaymentRefunded, res.Reversed[1].ReversedStatus)
 	assert.Equal(t, "EUR", res.Reversed[0].Currency)

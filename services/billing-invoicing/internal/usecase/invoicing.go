@@ -193,7 +193,7 @@ func (s *Service) allocateLater(ctx context.Context, accountID string, payments 
 	// A payment Account Payment voided or refunded after Billing allocated it is taken off its bill
 	// again (once per payment id: the repository answers false for a reversed or never allocated one).
 	for _, p := range undone {
-		a, reversed, err := s.repo.ReverseAllocation(ctx, p.ID, p.Status, now)
+		a, reversed, err := s.repo.ReverseAllocation(ctx, accountID, p.ID, p.Status, now)
 		if err != nil {
 			return res, err
 		}
