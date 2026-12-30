@@ -25,3 +25,20 @@ Install it with one of:
 Fix findings where possible. When a pattern is intentional, add a
 `# shellcheck disable=SCxxxx # reason` directive with the reason (see
 `check-dockerfile-go-version.test.sh` and `coverage-gate.sh`); never disable a rule without one.
+
+## Compose smoke of a service on a remote Podman host
+
+`DOCKER_HOST` points at a remote rootless Podman socket, so a few things that work on a local Docker
+daemon do not. Workarounds when smoking a backend service (for example `services/appointment`) with
+`docker compose`:
+
+- **Do not bind-mount a script into `docker run`.** The mount source path is resolved on the Podman
+  host, not in the devcontainer, so the file is not found. Pipe the script over stdin instead:
+  `docker run -i --rm <image> sh -s < script.sh`.
+- **Compute dates on the host.** The images are busybox based and its `date` has no relative
+  expressions such as `date -d 'next monday'`. Compute the date on the host (GNU `date`) and pass it
+  in as an argument or environment variable.
+- **Override the Go toolchain when `go.work` is ahead of the image.** If `go.work` needs a newer Go
+  than the Dockerfile's default, build with `--build-arg GO_VERSION=<x.y.z>` (compose:
+  `build.args.GO_VERSION`) for the smoke run only; the committed `ARG GO_VERSION` is bumped by hand as
+  described in the README (`scripts/check-dockerfile-go-version.sh`).
