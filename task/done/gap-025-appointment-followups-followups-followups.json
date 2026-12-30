@@ -38,5 +38,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted. Diff is test-only plus a package doc comment and ARCHITECTURE.md wording; no strays. Waiter query (not-granted transactionid/tuple in pg_locks joined to pg_stat_activity, current_database()) cannot be satisfied by an unrelated waiter: each race test has its own database and one contender, and the first call/the blocking edit hold locks rather than wait. Mutation: removing FOR UPDATE in LockWorkOrderByAppointment fails the reschedule race tests (second transaction got past the lock). Shift-edit test: removing only the booking FOR SHARE, or only UpdateTechnician FOR UPDATE, still passes (the FK insert queues on the edit and the stand-in Dispatch re-check rejects the stale booking); the same gap existed with the old fixed window, so tracked as a follow-up, not blocking. Verified: -race -count=10 on race tests, appointment tests -race -p 1 100% coverage, go vet, gofmt, golangci-lint 0 issues, check-modules-standalone ok, merge-tree clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T16:26:08Z",
+    "verdict": "merge",
+    "notes": "Re-ran: race tests -race -count=10 pass; appointment ./... -race -p 1 100% coverage all packages; golangci-lint 0 issues; merge-tree clean; diff is test-only plus package doc and ARCHITECTURE.md. Own mutation: removing FOR UPDATE in LockWorkOrder fails the three TestAssignVersus* tests (reverted). Checklist item as written (replace fixed 750ms window with a pg_locks waiter poll; document the hook seam) is met; the booking FOR SHARE gap is pre-existing, outside that item, and tracked in gap-025-appointment-followups-followups-followups-followups."
   }
 }
