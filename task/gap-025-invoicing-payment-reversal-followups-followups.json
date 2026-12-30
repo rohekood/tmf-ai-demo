@@ -26,5 +26,11 @@
       "rationale": "Two allocations of different payments to one bill, and an allocation against a reversal, are already serialised by the bill row locks (FOR UPDATE, taken in carry order by both paths), the payment unique index and the allocation row lock, so a concurrent test of those passes without the lock too (kept as a regression test). The lock matters against a bill run: the run reads OpenCreditBalances without row locks and then carries them onto the new bill, so an allocation committing in between would carry a stale credit. A deterministic test holds the account lock like a run, reads the balances, and shows AllocatePayments waits and the balances do not move; it fails when the lock is removed (verified). Rejected: a timing race of allocate vs reversal (cannot fail without the lock, would be a false guarantee)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-reversal-followups-followups",
+    "pr_number": 892,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/892",
+    "pushed_at": "2026-12-30T15:02:30Z"
+  }
 }
