@@ -1,18 +1,27 @@
 {
   "title": "BFF config test TestHelmChartsNeverEnableLocalIssuer fails on main: the guard bans AUTH_ISSUER_URL in every chart",
   "description": "Found while running the self-service BFF module tests for real-product-termination-self-service (unrelated to it; reproduces on origin/main 526b6370). services/self-service/bff/internal/config/config_test.go TestHelmChartsNeverEnableLocalIssuer bans the string AUTH_ISSUER_URL in every file under releases/charts, with an exemption only for the credit-check chart (isCreditCheckIssuerFile). Since the gap-025/real-*-api-auth tasks, many service charts (product-inventory, service-inventory, appointment, resource-allocation, resource-inventory, order-management, service-ordering, customer-engagement, billing-invoicing, assurance, the tmf-platform guards and others) legitimately configure their real issuer through AUTH_ISSUER_URL, so the test fails and scripts/coverage-gate.sh go reports the BFF module as failing. The guard's purpose (a local dev issuer must never be configured in a chart) must stay: do not delete or weaken it, make it precise.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [],
   "checklist": [
     {
       "step": "Make TestHelmChartsNeverEnableLocalIssuer allow AUTH_ISSUER_URL where it names a real issuer (empty or https default, as TestCreditCheckChartDefaultIssuerIsEmptyOrHTTPS does for credit-check) in every chart, while still failing for AUTH_ISSUER_MODE, devissuer, token-issuer and for any chart default of AUTH_ISSUER_URL that is plain http; add a check per chart that its default is empty or https",
-      "done": false
+      "done": true
     },
     {
       "step": "go test ./... in services/self-service/bff passes and scripts/coverage-gate.sh go reports the module ok at 100%",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T13:12:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard is structural: per chart, AUTH_ISSUER_URL may only be wired from .Values.env.authIssuerUrl (never a literal), every authIssuerUrl values default must be empty or an https URL with a non-local host, and AUTH_ISSUER_MODE/devissuer/token-issuer stay banned everywhere. Logic lives in checkChartIssuerGuard, tested with fixtures.",
+      "rationale": "Rejected a hard-coded chart allowlist (new charts would need edits) and a YAML parser (templates are not valid YAML). Existing credit-check default test kept. No chart defaulted to a dev/http issuer, so no chart changes."
     }
   ]
 }
