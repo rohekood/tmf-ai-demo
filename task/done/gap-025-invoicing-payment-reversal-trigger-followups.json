@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-payment-reversal-trigger review",
   "description": "Non-blocking findings of the review of PR #905 (https://github.com/rohekood/tmf-ai-demo/pull/905), task gap-025-invoicing-payment-reversal-trigger.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/account-payment, releases/charts",
   "depends_on": [
@@ -54,11 +54,17 @@
       "rationale": "Instructed by the orchestrator. #904 has since merged at 0.47.0, and the only bump here is the one item 2 needs (0.48.0)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-payment-reversal-trigger-followups",
     "pr_number": 910,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/910",
     "pushed_at": "2026-12-30T17:10:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:15:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/910",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran account-payment tests (-race -p 1, testcontainers): all packages 100.0% incl. cmd/server; gofmt, go vet, golangci-lint (account-payment) clean; check-modules-standalone and check-helm-charts OK (shellcheck not installed, not run); helm lint --strict on dependency-built umbrella copy clean; default and tmf-gitops dev umbrella renders identical to origin/main apart from chart version labels (account-payment not enabled in either); merge-tree clean. Mutation: removing the ErrNoTransaction guard in SaveOutboxEvent fails the repository tests. Outbox row is written on the lock transaction with the refund (tested commit and abort); relay is a byte-for-byte copy of billing-invoicing's apart from the repository import; billing-invoicing's HandlePaymentRefunded re-reads and reconciles allocations, so a repeat notice does no double reversal. Callers: no BFF/self-service code uses the refund route. Non-blocking nits tracked in the follow-up task."
   }
 }
