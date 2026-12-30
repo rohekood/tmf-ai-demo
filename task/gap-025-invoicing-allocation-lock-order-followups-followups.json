@@ -22,5 +22,11 @@
       "rationale": "Database-only filtering would still let another account's waiter in the same database satisfy it; duplicating the hash formula in the test could drift from production. Rejected: database-only filter, copy of the formula."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-allocation-lock-order-followups-followups",
+    "pr_number": 909,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/909",
+    "pushed_at": "2026-12-30T17:05:07Z"
+  }
 }
