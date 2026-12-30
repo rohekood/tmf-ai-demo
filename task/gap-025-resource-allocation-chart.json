@@ -46,5 +46,11 @@
       "rationale": "It became false with this change."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-allocation-chart",
+    "pr_number": 861,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/861",
+    "pushed_at": "2026-12-30T11:08:51Z"
+  }
 }
