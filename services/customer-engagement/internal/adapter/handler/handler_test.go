@@ -37,6 +37,15 @@ type fakeSvc struct {
 	// resent is what Resend was asked for, resendUser the audit user of its context.
 	resent, resendUser string
 	resendOut          domain.Message
+
+	// dead-letter side: what the hook handed on, what the list and replay answer.
+	dlEvent              domain.OrderEvent
+	dlCause, dlErr       error
+	dlCalls              int
+	deadLetters          []domain.DeadLetter
+	listFilter           [2]string
+	replayed, replayUser string
+	replayOut            domain.Replay
 }
 
 func (f *fakeSvc) Resend(ctx context.Context, id string) (domain.Message, error) {
@@ -44,6 +53,25 @@ func (f *fakeSvc) Resend(ctx context.Context, id string) (domain.Message, error)
 	f.resent = id
 	f.resendUser, _ = ctx.Value(rabbitmq.ContextKeyUserID).(string)
 	return f.resendOut, f.err
+}
+
+func (f *fakeSvc) RecordDeadLetter(_ context.Context, e domain.OrderEvent, cause error) error {
+	f.dlEvent, f.dlCause = e, cause
+	f.dlCalls++
+	return f.dlErr
+}
+
+func (f *fakeSvc) ListDeadLetters(_ context.Context, state, reason string, offset, limit int) ([]domain.DeadLetter, int64, error) {
+	f.gotCalls++
+	f.listFilter, f.gotOffset, f.gotLim = [2]string{state, reason}, offset, limit
+	return f.deadLetters, int64(len(f.deadLetters)), f.err
+}
+
+func (f *fakeSvc) ReplayCompleted(ctx context.Context, orderID string) (domain.Replay, error) {
+	f.gotCalls++
+	f.replayed = orderID
+	f.replayUser, _ = ctx.Value(rabbitmq.ContextKeyUserID).(string)
+	return f.replayOut, f.err
 }
 
 func (f *fakeSvc) OrderCreated(_ context.Context, e domain.OrderEvent) error {
@@ -583,4 +611,181 @@ func TestResend_OnlyPostReachesIt(t *testing.T) {
 	rec := getAs(serve(svc), resender(), handler.MessagePath+"/m-2/resend")
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 	assert.Zero(t, svc.gotCalls)
+}
+
+func replayer() string { return token("op-9", handler.ScopeLoyaltyReplayAny) }
+
+func replayAs(h http.Handler, tok, id string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, handler.DeadLetterPath+"/"+id+"/replay", nil)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func aDeadLetter() domain.DeadLetter {
+	at := t0.Add(time.Hour)
+	return domain.DeadLetter{
+		OrderID: "o-1", CustomerID: "cust-1", Items: json.RawMessage(`[{"unitAmount":1}]`), Reason: domain.ReasonUnknownVAT,
+		Detail: "d", State: domain.DeadLetterOpen, DeadLetteredAt: t0, Replays: 1, ReplayedAt: &at,
+	}
+}
+
+func TestDeadLetters_AnOperatorListsThemWithTheirReasons(t *testing.T) {
+	svc := newSvc()
+	open := aDeadLetter()
+	fresh := aDeadLetter()
+	fresh.OrderID, fresh.ReplayedAt, fresh.Replays, fresh.Reason = "o-2", nil, 0, domain.ReasonUnclassifiedCustomer
+	svc.deadLetters = []domain.DeadLetter{open, fresh}
+
+	rec := getAs(serve(svc), replayer(), handler.DeadLetterPath+"?state=dead_lettered&reason=unknown_vat&offset=5&limit=7")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, [2]string{"dead_lettered", "unknown_vat"}, svc.listFilter)
+	assert.Equal(t, 5, svc.gotOffset)
+	assert.Equal(t, 7, svc.gotLim)
+	assert.Equal(t, "2", rec.Header().Get("X-Total-Count"))
+	var out []map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	require.Len(t, out, 2)
+	assert.Equal(t, "o-1", out[0]["orderId"])
+	assert.Equal(t, "unknown_vat", out[0]["reason"])
+	assert.Equal(t, "cust-1", out[0]["customerId"])
+	assert.Equal(t, "2026-12-25T11:00:00Z", out[0]["replayedAt"])
+	assert.NotContains(t, out[1], "replayedAt")
+	assert.NotContains(t, out[0], "items", "order data is not shown")
+}
+
+func TestDeadLetters_ListFailuresAndBadInput(t *testing.T) {
+	svc := newSvc()
+	rec := getAs(serve(svc), replayer(), handler.DeadLetterPath+"?limit=0")
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	svc.err = domain.ErrInvalidRequest
+	rec = getAs(serve(svc), replayer(), handler.DeadLetterPath+"?state=bogus")
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	svc.err = errors.New("boom")
+	rec = getAs(serve(svc), replayer(), handler.DeadLetterPath)
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+}
+
+func TestDeadLetters_NeedTheOperatorScopeAndAToken(t *testing.T) {
+	for name, tok := range map[string]string{
+		"no scope":   token("op"),
+		"read any":   operatorToken(),
+		"resend":     resender(),
+		"a customer": customerToken("cust-1", handler.ScopeMessageRead, handler.ScopeLoyaltyRead),
+	} {
+		svc := newSvc()
+		assert.Equal(t, http.StatusForbidden, getAs(serve(svc), tok, handler.DeadLetterPath).Code, name)
+		rec := replayAs(serve(svc), tok, "o-1")
+		assert.Equal(t, http.StatusForbidden, rec.Code, name)
+		assert.Contains(t, rec.Header().Get("WWW-Authenticate"), handler.ScopeLoyaltyReplayAny)
+		assert.Zero(t, svc.gotCalls, name+": the use case was never reached")
+	}
+	good := replayer()
+	for _, tok := range []string{"", "forged", good[:len(good)-2] + "xx"} {
+		svc := newSvc()
+		assert.Equal(t, http.StatusUnauthorized, replayAs(serve(svc), tok, "o-1").Code, tok)
+		assert.Equal(t, http.StatusUnauthorized, getAs(serve(svc), tok, handler.DeadLetterPath).Code, tok)
+		assert.Zero(t, svc.gotCalls)
+	}
+}
+
+func TestReplay_AnOperatorReplaysAnOrder(t *testing.T) {
+	svc := newSvc()
+	d := aDeadLetter()
+	d.State = domain.DeadLetterAccrued
+	svc.replayOut = domain.Replay{DeadLetter: d, Credited: true, Points: 120}
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(old)
+
+	rec := replayAs(serve(svc), replayer(), "o-1")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "o-1", svc.replayed)
+	assert.Equal(t, "op-9", svc.replayUser, "the operator is the audit user")
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	assert.Equal(t, "accrued", out["state"])
+	assert.Equal(t, true, out["credited"])
+	assert.EqualValues(t, 120, out["points"])
+	assert.Contains(t, logs.String(), `"actor":"op-9"`)
+}
+
+func TestReplay_ANoOpIsA200WithCreditedFalse(t *testing.T) {
+	svc := newSvc()
+	svc.replayOut = domain.Replay{DeadLetter: aDeadLetter()}
+	rec := replayAs(serve(svc), replayer(), "o-1")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"credited":false`)
+}
+
+func TestReplay_MapsTheOutcomeToAStatusAndTheReason(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err    error
+		status int
+		reason string
+	}{
+		"no dead letter": {domain.ErrNotFound, http.StatusNotFound, ""},
+		"held":           {domain.ErrReplayInProgress, http.StatusConflict, ""},
+		"boom":           {errors.New("boom"), http.StatusInternalServerError, ""},
+		"unclassified":   {&domain.ReplayRefused{Reason: domain.ReasonUnclassifiedCustomer, Err: errors.New("x")}, http.StatusUnprocessableEntity, "unclassified_customer"},
+		"unknown vat":    {fmt.Errorf("wrapped: %w", &domain.ReplayRefused{Reason: domain.ReasonUnknownVAT, Err: errors.New("x")}), http.StatusUnprocessableEntity, "unknown_vat"},
+		"lookup failed":  {&domain.ReplayRefused{Reason: domain.ReasonCustomerLookupFailed, Err: errors.New("x")}, http.StatusBadGateway, "customer_lookup_failed"},
+	} {
+		svc := newSvc()
+		svc.err = tc.err
+		rec := replayAs(serve(svc), replayer(), "o-1")
+		assert.Equal(t, tc.status, rec.Code, name)
+		if tc.reason != "" {
+			var out map[string]string
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out), name)
+			assert.Equal(t, tc.reason, out["reason"], name)
+			assert.Contains(t, out["message"], tc.reason, name)
+			assert.NotEmpty(t, out["code"], name)
+		}
+	}
+}
+
+func TestReplay_OnlyPostReachesIt(t *testing.T) {
+	svc := newSvc()
+	rec := getAs(serve(svc), replayer(), handler.DeadLetterPath+"/o-1/replay")
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Zero(t, svc.gotCalls)
+}
+
+func TestHandleDeadLetter_KeepsOnlyCompletedEvents(t *testing.T) {
+	ctx := context.Background()
+	cause := errors.New("no answer")
+	payload := []byte(`{"orderId":"` + "o-1" + `","customerId":"cust-1","items":[{"unitAmount":1}]}`)
+
+	svc := newSvc()
+	handler.NewEvents(svc).HandleDeadLetter(ctx, rabbitmq.EvtOrderManagementCompleted, payload, cause)
+	assert.Equal(t, "o-1", svc.dlEvent.OrderID)
+	assert.Equal(t, "cust-1", svc.dlEvent.CustomerID)
+	assert.JSONEq(t, `[{"unitAmount":1}]`, string(svc.dlEvent.Items))
+	assert.Equal(t, cause, svc.dlCause)
+
+	other := newSvc()
+	handler.NewEvents(other).HandleDeadLetter(ctx, rabbitmq.EvtOrderManagementCreated, payload, cause)
+	handler.NewEvents(other).HandleDeadLetter(ctx, rabbitmq.EvtOrderManagementCompleted, []byte(`not json`), cause)
+	assert.Zero(t, other.dlCalls, "other events, and a payload that is no event, are left to the DLQ")
+}
+
+func TestHandleDeadLetter_AFailureToKeepIsLoggedWithTheIds(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(old)
+	svc := newSvc()
+	svc.dlErr = errors.New("db down")
+	handler.NewEvents(svc).HandleDeadLetter(context.Background(), rabbitmq.EvtOrderManagementCompleted,
+		[]byte(`{"orderId":"o-1","customerId":"cust-1"}`), fmt.Errorf("%w: x", domain.ErrUnclassifiedCustomer))
+	assert.Contains(t, logs.String(), `"orderId":"o-1"`)
+	assert.Contains(t, logs.String(), `"reason":"unclassified_customer"`)
+	assert.Contains(t, logs.String(), "q.customer.engagement.dlq")
 }

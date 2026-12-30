@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -28,7 +27,7 @@ const Timeout = 5 * time.Second
 
 // ErrLookup is a failure of the query itself (no answer, an unreadable or erroneous reply): the
 // lookup is retried, never read as "unknown customer".
-var ErrLookup = errors.New("customer lookup failed")
+var ErrLookup = domain.ErrCustomerLookup
 
 // Requester sends a request to an exchange and waits for the reply (rabbitmq.RPCClient).
 type Requester interface {

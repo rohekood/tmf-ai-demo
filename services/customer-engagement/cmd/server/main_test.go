@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -132,6 +133,10 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
+// fixedCustomers holds the party type a test gave a customer after the fact (customer id to party
+// type): an operator fixing the customer in Customer Management, before replaying its order.
+var fixedCustomers sync.Map
+
 // startCustomerManagement answers query.customer.get on customer.events the way Customer
 // Management's pricing-summary RPC handler does, from the prefix of the customer id: "cust-" is an
 // Individual, "org-" an Organization, "robot-" has another party type, "blank-" none, and any other
@@ -171,7 +176,10 @@ func startCustomerManagement(url string) (func(), error) {
 			}
 			_ = json.Unmarshal(d.Body, &req)
 			reply := map[string]any{"id": req.CustomerID, "tier": "Standard", "segment": "Residential", "status": "Active"}
+			override, fixed := fixedCustomers.Load(req.CustomerID)
 			switch {
+			case fixed:
+				reply["partyType"] = override
 			case strings.HasPrefix(req.CustomerID, "cust-"):
 				reply["partyType"] = "Individual"
 			case strings.HasPrefix(req.CustomerID, "org-"):
@@ -1033,4 +1041,100 @@ func TestRun_EndToEnd_BillIssuedNotifiesOncePerBill(t *testing.T) {
 	assert.Contains(t, byBill[billID]["content"], "217.80 EUR")
 	assert.Contains(t, byBill[billID]["content"], billID)
 	assert.Contains(t, byBill[third["billId"].(string)]["content"], "0.00 EUR", "a credit-only bill is accepted and tells the clamped amount due")
+}
+
+// An order of a customer Customer Management does not know, and a B2C order of unknown VAT, are
+// dead-lettered; the operator lists them with their reasons, is refused while the cause stands,
+// and replays them once it is fixed: credited once, on the customer's type at replay time.
+func TestRun_OperatorReplaysDeadLetteredCompletedOrders(t *testing.T) {
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "engagement_replay"), "HTTP_PORT": testProbePort}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + probePort()
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+
+	operator := token("op-1", "loyalty:replay:any", "loyalty:read:any")
+	call := func(method, path string, out any) int {
+		req, err := http.NewRequest(method, base+path, nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+operator)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		if out != nil {
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(out))
+		}
+		return resp.StatusCode
+	}
+	reasonOf := func(order string) string {
+		var list []map[string]any
+		if call(http.MethodGet, "/engagement-api/v1/completedOrderDeadLetter?limit=500", &list) != http.StatusOK {
+			return ""
+		}
+		for _, d := range list {
+			if d["orderId"] == order {
+				return d["reason"].(string)
+			}
+		}
+		return ""
+	}
+	balance := func(customer string) float64 {
+		var accounts []map[string]any
+		resp, err := apiGet(base + "/tmf-api/loyaltyManagement/v4/loyaltyAccount?relatedParty.id=" + customer)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&accounts))
+		if len(accounts) == 0 {
+			return -1
+		}
+		return accounts[0]["balance"].(map[string]any)["amount"].(float64)
+	}
+	priced := []map[string]any{{"id": "i1", "quantity": 1, "currency": "EUR",
+		"itemPrice": []map[string]any{{"priceType": "recurring", "unitPrice": 100, "taxRate": 0.25, "currency": "EUR"}}}}
+	unknownVAT := []map[string]any{{"id": "i1", "quantity": 1, "unitAmount": 100, "currency": "EUR"}}
+	publish := func(customer, order string, items []map[string]any) {
+		require.NoError(t, pub.Publish(context.Background(), "ex.domain.order", "evt.order.management.completed", map[string]any{
+			"sagaId": uuid.NewString(), "orderId": order, "customerId": customer, "items": items}))
+	}
+
+	ghost, ghostOrder := "ghost-"+uuid.NewString(), uuid.NewString()
+	vat, vatOrder := "cust-"+uuid.NewString(), uuid.NewString()
+	publish(ghost, ghostOrder, priced)
+	publish(vat, vatOrder, unknownVAT)
+	require.Eventually(t, func() bool { return reasonOf(ghostOrder) != "" && reasonOf(vatOrder) != "" },
+		60*time.Second, 500*time.Millisecond, "the dead letters were not kept")
+	assert.Equal(t, "unclassified_customer", reasonOf(ghostOrder))
+	assert.Equal(t, "unknown_vat", reasonOf(vatOrder))
+
+	var refusal map[string]string
+	assert.Equal(t, http.StatusUnprocessableEntity, call(http.MethodPost, "/engagement-api/v1/completedOrderDeadLetter/"+ghostOrder+"/replay", &refusal))
+	assert.Equal(t, "unclassified_customer", refusal["reason"], "still unknown: refused with the reason")
+	assert.EqualValues(t, -1, balance(ghost))
+	assert.Equal(t, http.StatusNotFound, call(http.MethodPost, "/engagement-api/v1/completedOrderDeadLetter/"+uuid.NewString()+"/replay", nil))
+
+	// The operator fixes the customer (the order is gross for an Individual), and decides the other
+	// customer is a business (net).
+	fixedCustomers.Store(ghost, "Individual")
+	fixedCustomers.Store(vat, "Organization")
+	t.Cleanup(func() { fixedCustomers.Delete(ghost); fixedCustomers.Delete(vat) })
+	var replay map[string]any
+	require.Equal(t, http.StatusOK, call(http.MethodPost, "/engagement-api/v1/completedOrderDeadLetter/"+ghostOrder+"/replay", &replay))
+	assert.Equal(t, true, replay["credited"])
+	assert.Equal(t, "accrued", replay["state"])
+	require.Equal(t, http.StatusOK, call(http.MethodPost, "/engagement-api/v1/completedOrderDeadLetter/"+vatOrder+"/replay", nil))
+	assert.EqualValues(t, 125, balance(ghost), "B2C at replay time: gross")
+	assert.EqualValues(t, 100, balance(vat), "B2B at replay time: net")
+
+	require.Equal(t, http.StatusOK, call(http.MethodPost, "/engagement-api/v1/completedOrderDeadLetter/"+ghostOrder+"/replay", &replay))
+	assert.Equal(t, false, replay["credited"], "a repeat is a no-op")
+	assert.EqualValues(t, 125, balance(ghost))
 }

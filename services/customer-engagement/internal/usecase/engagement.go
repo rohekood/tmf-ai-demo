@@ -71,23 +71,10 @@ func (s *Service) OrderCompleted(ctx context.Context, e domain.OrderEvent) error
 // determined earns nothing and the event fails (domain.ErrUnclassifiedCustomer): it is never
 // guessed at. Neither is a B2C item's unknown VAT rate: domain.ErrInvalidEvent, nothing credited.
 func (s *Service) accrue(ctx context.Context, e domain.OrderEvent) error {
-	customerType, err := s.customerType(ctx, e.CustomerID)
+	a, err := s.priceAccrual(ctx, e)
 	if err != nil {
 		return err
 	}
-	points, basis, currency, err := domain.PointsRule(e.Items, customerType == domain.CustomerB2C)
-	if err != nil {
-		if errors.Is(err, domain.ErrInvalidEvent) {
-			slog.ErrorContext(ctx, "loyalty points not credited: the order cannot be priced for points, dead-lettered for an operator",
-				"orderId", e.OrderID, "customerId", e.CustomerID, "customerType", customerType, "error", err)
-		}
-		return err
-	}
-	a := domain.Accrual{
-		ID: uuid.NewString(), CustomerID: e.CustomerID, OrderID: e.OrderID, CustomerType: customerType,
-		Points: points, Basis: basis, Currency: currency, CreatedAt: s.now().UTC(),
-	}
-	a.ExpiresAt = s.rules.ExpiresAt(a.CreatedAt)
 	var accrued bool
 	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
 		accrued, err = s.repo.Accrue(ctx, a, uuid.NewString())
@@ -97,11 +84,126 @@ func (s *Service) accrue(ctx context.Context, e domain.OrderEvent) error {
 	}
 	if accrued {
 		slog.InfoContext(ctx, "loyalty points accrued", "orderId", e.OrderID, "customerId", e.CustomerID,
-			"points", points, "customerType", customerType)
+			"points", a.Points, "customerType", a.CustomerType)
 	} else {
 		slog.InfoContext(ctx, "loyalty points already accrued for the order", "orderId", e.OrderID)
 	}
 	return nil
+}
+
+// priceAccrual decides the accrual of the completed order: the customer's type now, then the
+// points on that basis. It writes nothing.
+func (s *Service) priceAccrual(ctx context.Context, e domain.OrderEvent) (domain.Accrual, error) {
+	customerType, err := s.customerType(ctx, e.CustomerID)
+	if err != nil {
+		return domain.Accrual{}, err
+	}
+	points, basis, currency, err := domain.PointsRule(e.Items, customerType == domain.CustomerB2C)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidEvent) {
+			slog.ErrorContext(ctx, "loyalty points not credited: the order cannot be priced for points, dead-lettered for an operator",
+				"orderId", e.OrderID, "customerId", e.CustomerID, "customerType", customerType, "error", err)
+		}
+		return domain.Accrual{}, err
+	}
+	a := domain.Accrual{
+		ID: uuid.NewString(), CustomerID: e.CustomerID, OrderID: e.OrderID, CustomerType: customerType,
+		Points: points, Basis: basis, Currency: currency, CreatedAt: s.now().UTC(),
+	}
+	a.ExpiresAt = s.rules.ExpiresAt(a.CreatedAt)
+	return a, nil
+}
+
+// RecordDeadLetter keeps the completed event the consumer gave up on, with the reason its error
+// names, so an operator can list it and replay it by order id. An event without a valid orderId
+// and customerId cannot be replayed by order id (an invalid event is not replayable at all) and is
+// refused. The write is its own transaction under the system user.
+func (s *Service) RecordDeadLetter(ctx context.Context, e domain.OrderEvent, cause error) error {
+	if err := e.Validate(); err != nil {
+		return err
+	}
+	if !domain.ValidCustomerID(e.CustomerID) {
+		return fmt.Errorf("%w: customerId is empty", domain.ErrInvalidEvent)
+	}
+	d := domain.DeadLetter{
+		OrderID: e.OrderID, CustomerID: e.CustomerID, Items: e.Items, Reason: domain.ReasonOf(cause),
+		Detail: cause.Error(), State: domain.DeadLetterOpen, DeadLetteredAt: s.now().UTC(),
+	}
+	return s.tm.Run(ctx, func(ctx context.Context) error { return s.repo.SaveDeadLetter(ctx, d) })
+}
+
+// ListDeadLetters is the operator's list of dead-lettered completed events.
+func (s *Service) ListDeadLetters(ctx context.Context, state, reason string, offset, limit int) ([]domain.DeadLetter, int64, error) {
+	if state != "" && state != domain.DeadLetterOpen && state != domain.DeadLetterAccrued {
+		return nil, 0, domain.ErrInvalidRequest
+	}
+	if reason != "" && !domain.ValidReason(reason) {
+		return nil, 0, domain.ErrInvalidRequest
+	}
+	return s.repo.ListDeadLetters(ctx, state, reason, offset, limit)
+}
+
+// ReplayCompleted re-accrues a dead-lettered completed order, as the operator's action. The dead
+// letter row is locked for the whole step (lock, look the customer up, accrue, settle in one
+// transaction), so a second replay either finds the row held (domain.ErrReplayInProgress) or, once
+// the first committed, finds the order accrued and changes nothing; the accrual's unique key per
+// order is the backstop. The customer's type is read now, so a customer fixed in Customer
+// Management since the dead letter earns on the basis of today's type. The order-completed
+// notification is not repeated: it is sent before the points, so it went out at the first attempt.
+// A cause that still stands leaves the dead letter open with its (new) reason and answers a
+// *domain.ReplayRefused; any other failure rolls everything back.
+func (s *Service) ReplayCompleted(ctx context.Context, orderID string) (domain.Replay, error) {
+	if _, err := uuid.Parse(orderID); err != nil {
+		return domain.Replay{}, domain.ErrNotFound
+	}
+	var out domain.Replay
+	var refused error
+	if err := s.tm.Run(ctx, func(ctx context.Context) error {
+		d, err := s.repo.LockDeadLetter(ctx, orderID)
+		if err != nil {
+			return err
+		}
+		out.DeadLetter = d
+		if d.State == domain.DeadLetterAccrued {
+			return nil
+		}
+		at := s.now().UTC()
+		settle := func(state, reason, detail string) error {
+			out.DeadLetter.State, out.DeadLetter.Reason, out.DeadLetter.Detail = state, reason, detail
+			out.DeadLetter.Replays++
+			out.DeadLetter.ReplayedAt = &at
+			return s.repo.SettleDeadLetter(ctx, orderID, state, reason, detail, at)
+		}
+		done, err := s.repo.HasAccrual(ctx, orderID)
+		if err != nil {
+			return err
+		}
+		if done {
+			return settle(domain.DeadLetterAccrued, d.Reason, d.Detail)
+		}
+		a, err := s.priceAccrual(ctx, d.Event())
+		if err != nil {
+			if reason := domain.ReasonOf(err); reason != domain.ReasonOther {
+				refused = &domain.ReplayRefused{Reason: reason, Err: err}
+				return settle(domain.DeadLetterOpen, reason, err.Error())
+			}
+			return err
+		}
+		out.Credited, err = s.repo.Accrue(ctx, a, uuid.NewString())
+		if err != nil {
+			return err
+		}
+		out.Points = a.Points
+		return settle(domain.DeadLetterAccrued, d.Reason, d.Detail)
+	}); err != nil {
+		return domain.Replay{}, err
+	}
+	if refused != nil {
+		return out, refused
+	}
+	slog.WarnContext(ctx, "completed order replayed by an operator", "orderId", orderID,
+		"customerId", out.DeadLetter.CustomerID, "credited", out.Credited, "points", out.Points)
+	return out, nil
 }
 
 // customerType looks the customer up in Customer Management and classifies it. An unknown customer

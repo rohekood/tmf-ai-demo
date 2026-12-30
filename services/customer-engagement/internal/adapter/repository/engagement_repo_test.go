@@ -43,6 +43,10 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
 	require.NoError(t, repository.Steps(url, -1))
+	var deadLetters int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'dead_lettered_completions'`).Scan(&deadLetters).Error)
+	assert.Zero(t, deadLetters, "the dead-lettered completions migration is reverted on its own")
+	require.NoError(t, repository.Steps(url, -1))
 	var billCol int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.columns
 		WHERE table_name = 'communication_messages' AND column_name = 'bill_id'`).Scan(&billCol).Error)
@@ -74,7 +78,7 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	var tables []string
 	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations'`).Scan(&tables).Error)
-	require.ElementsMatch(t, []string{"communication_messages", "loyalty_accounts", "loyalty_accruals", "loyalty_transactions"}, tables)
+	require.ElementsMatch(t, []string{"communication_messages", "loyalty_accounts", "loyalty_accruals", "loyalty_transactions", "dead_lettered_completions"}, tables)
 	for _, table := range tables {
 		var n int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.triggers
@@ -215,7 +219,7 @@ func TestMessageTable_HoldsExactlyOneSubjectAndMigration6DropsBillMessagesOnTheW
 	require.NoError(t, insert(o, ""))
 	require.NoError(t, insert("", b))
 
-	require.NoError(t, repository.Steps(url, -1))
+	require.NoError(t, repository.Steps(url, -2), "the dead-lettered completions migration, then the bill messages one")
 	var n int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM communication_messages`).Scan(&n).Error)
 	assert.EqualValues(t, 1, n, "only the order message is left: order_id is NOT NULL again")

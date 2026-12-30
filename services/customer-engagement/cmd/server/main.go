@@ -221,7 +221,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
 	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
-		c, err := newConsumerFunc(conn, orderExchange, engagementQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		c, err := newConsumerFunc(conn, orderExchange, engagementQueue, rabbitmq.WithMessageTimeout(30*time.Second),
+			rabbitmq.WithDeadLetterHook(events.HandleDeadLetter))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer %s: %w", engagementQueue, err)
 		}

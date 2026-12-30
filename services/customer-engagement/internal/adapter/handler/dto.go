@@ -122,3 +122,44 @@ func fromTransaction(t domain.Transaction) transactionDTO {
 	}
 	return dto
 }
+
+// deadLetterDTO is a dead-lettered completed-order event as the operator sees it. The items are
+// not shown: they are order data the operator does not need to decide.
+type deadLetterDTO struct {
+	OrderID        string  `json:"orderId"`
+	CustomerID     string  `json:"customerId"`
+	Reason         string  `json:"reason"`
+	Detail         string  `json:"detail"`
+	State          string  `json:"state"`
+	DeadLetteredAt string  `json:"deadLetteredAt"`
+	Replays        int     `json:"replays"`
+	ReplayedAt     *string `json:"replayedAt,omitempty"`
+}
+
+func fromDeadLetter(d domain.DeadLetter) deadLetterDTO {
+	dto := deadLetterDTO{
+		OrderID: d.OrderID, CustomerID: d.CustomerID, Reason: d.Reason, Detail: d.Detail, State: d.State,
+		DeadLetteredAt: d.DeadLetteredAt.Format(rfc3339), Replays: d.Replays,
+	}
+	if d.ReplayedAt != nil {
+		s := d.ReplayedAt.Format(rfc3339)
+		dto.ReplayedAt = &s
+	}
+	return dto
+}
+
+// replayDTO is the answer of a replay: the dead letter afterwards, whether this replay credited the
+// order (false: it had accrued already) and the points credited.
+type replayDTO struct {
+	deadLetterDTO
+	Credited bool  `json:"credited"`
+	Points   int64 `json:"points"`
+}
+
+// replayRefusedDTO is the answer of a replay that still cannot credit the order: reason is one of
+// unclassified_customer, unknown_vat, customer_lookup_failed, invalid_event.
+type replayRefusedDTO struct {
+	Code    string `json:"code"`
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+}

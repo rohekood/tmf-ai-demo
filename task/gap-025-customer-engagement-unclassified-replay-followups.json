@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-unclassified-replay",
+  "description": "Left out of gap-025-customer-engagement-unclassified-replay on purpose: the operator replay API (GET /engagement-api/v1/completedOrderDeadLetter, POST .../{orderId}/replay, scope loyalty:replay:any) exists in services/customer-engagement but nothing routes to it, and the new table dead_lettered_completions is personal data the erasure task must cover.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-unclassified-replay"
+  ],
+  "checklist": [
+    {
+      "step": "Gateway, BFF and chart route plus operator UI for the dead-letter list and replay (scope loyalty:replay:any, never granted to a customer-facing credential); umbrella chart is claimed by another task, check gap-025-customer-engagement-bff-ui and raise-gitops-customer-engagement-chart-items first",
+      "done": false
+    },
+    {
+      "step": "real-gdpr-erasure-customer-engagement (or its follow-up) deletes the customer's dead_lettered_completions rows (docs/architecture/PERSONAL_DATA.md 3.5) and purges the customer's events from q.customer.engagement.dlq; a replay of an erased customer's order is 404",
+      "done": false
+    },
+    {
+      "step": "Replay holds the dead letter row lock (one pooled connection) across the Customer Management lookup (5 s timeout): confirm it stays under the pool and idle-in-transaction limits in the chart, or look the customer up before taking the lock",
+      "done": false
+    }
+  ]
+}

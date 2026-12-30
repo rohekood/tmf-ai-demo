@@ -53,9 +53,63 @@ type fakeRepo struct {
 	failResErr  error
 	completed   []string
 	failedRes   []string
+
+	// dead-letter side
+	deadLetters   map[string]domain.DeadLetter
+	saveDLErr     error
+	lockDLErr     error
+	settleErr     error
+	hasAccrualErr error
+	listedDL      [2]string
 }
 
-func newFakeRepo() *fakeRepo { return &fakeRepo{balances: map[string]int64{}} }
+// dead-letter side: the stored dead letters (by order), the scripted failures and the calls.
+func (f *fakeRepo) SaveDeadLetter(_ context.Context, d domain.DeadLetter) error {
+	if f.saveDLErr != nil {
+		return f.saveDLErr
+	}
+	f.deadLetters[d.OrderID] = d
+	return nil
+}
+
+func (f *fakeRepo) LockDeadLetter(_ context.Context, orderID string) (domain.DeadLetter, error) {
+	if f.lockDLErr != nil {
+		return domain.DeadLetter{}, f.lockDLErr
+	}
+	d, ok := f.deadLetters[orderID]
+	if !ok {
+		return domain.DeadLetter{}, domain.ErrNotFound
+	}
+	return d, nil
+}
+
+func (f *fakeRepo) SettleDeadLetter(_ context.Context, orderID, state, reason, detail string, at time.Time) error {
+	if f.settleErr != nil {
+		return f.settleErr
+	}
+	d := f.deadLetters[orderID]
+	d.State, d.Reason, d.Detail, d.Replays, d.ReplayedAt = state, reason, detail, d.Replays+1, &at
+	f.deadLetters[orderID] = d
+	return nil
+}
+
+func (f *fakeRepo) ListDeadLetters(_ context.Context, state, reason string, _, _ int) ([]domain.DeadLetter, int64, error) {
+	f.listedDL = [2]string{state, reason}
+	return nil, 0, f.listErr
+}
+
+func (f *fakeRepo) HasAccrual(_ context.Context, orderID string) (bool, error) {
+	for _, a := range f.accruals {
+		if a.OrderID == orderID {
+			return true, f.hasAccrualErr
+		}
+	}
+	return false, f.hasAccrualErr
+}
+
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{balances: map[string]int64{}, deadLetters: map[string]domain.DeadLetter{}}
+}
 
 func (f *fakeRepo) CreateMessage(_ context.Context, m domain.Message) (domain.Message, bool, error) {
 	if f.createErr != nil {

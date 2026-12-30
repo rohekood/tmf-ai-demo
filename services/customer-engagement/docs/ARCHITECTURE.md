@@ -269,7 +269,52 @@ B2C or B2B was rejected: either would silently credit the wrong amount to a cust
 classification nobody recorded. A failed lookup (no answer, an unreadable or erroneous reply) is
 **not** a verdict on the customer: it is a plain error: the consumer retries the event three times (about 25 s with the 5 s RPC
 timeouts) and then dead-letters it to `q.customer.engagement.dlq`. Nothing redelivers it; an
-operator replays it once Customer Management answers (`gap-025-customer-engagement-unclassified-replay`).
+operator replays it once Customer Management answers (section 4.5).
+
+### 4.5 Operator replay of a dead-lettered completed event (`gap-025-customer-engagement-unclassified-replay`)
+
+A completed event is dead-lettered for one of three causes an operator can fix, and the operator
+sees which: `unclassified_customer` (section 4.4), `unknown_vat` (a B2C item priced without a known
+VAT rate, section 4), `customer_lookup_failed` (the Customer Management query failed three times).
+Two more are kept so no dead-lettered completion drops out of view: `invalid_event` (the items
+cannot be priced at all) and `other` (a database failure, a failed notification).
+
+* **How the replay finds the event: a durable table, not the broker.** The order consumer has a
+  dead-letter hook (`rabbitmq.WithDeadLetterHook`, `Events.HandleDeadLetter`) that runs just before the
+  message is rejected to `q.customer.engagement.dlq`. For `evt.order.management.completed` it stores the
+  event in `dead_lettered_completions` (one row per order: `order_id`, `customer_id`, the `items` the
+  accrual needs, `reason`, `detail`, `state`, `dead_lettered_at`, `replays`, `replayed_at`). The
+  operator lists and replays from that table by order id. Browsing or re-driving the DLQ itself was
+  rejected: it needs broker credentials and the management API in the service, reading a queue is
+  destructive or position-dependent (get and requeue), a DLQ holds every event type and bill
+  events, and nothing in it can be queried by order or reason. Limit: the hook runs after the
+  attempts and cannot change the outcome, so if the service cannot write the row (database down at that
+  moment) the event is only in the DLQ; the ids and reason are logged at `error` ("not kept for
+  replay") and the event can be re-driven from the DLQ by hand (the replay then finds the row the
+  consumer writes again). An event with no valid `orderId`/`customerId` is not kept (nothing to replay
+  by id).
+* **Replay** (`POST .../completedOrderDeadLetter/{orderId}/replay`, section 5.1): one transaction takes
+  the row lock (`SELECT ... FOR UPDATE SKIP LOCKED`), checks whether the order already accrued, reads
+  the customer's type **now** and accrues on that basis (B2C gross, B2B net: the same `priceAccrual`
+  the consumer uses), and settles the row. Replaying again after it accrued is a no-op (`credited:
+  false`, no lookup). Concurrent replays credit **once**: the loser of the lock is `409`, one arriving
+  after the commit finds it accrued; the accrual's unique key per order is the backstop under the
+  lock. A cause that still stands answers `422 replayRefused` (or `502 customerLookupFailed` for a
+  failed lookup) with the `reason`; the row stays `dead_lettered`, its `reason`/`detail` refreshed and
+  `replays` counted, so the list shows what the last replay found. The completion notification is not
+  repeated (it is sent before the points, so it went out at the first attempt).
+* **Decide it is B2B instead.** The type is Customer Management's; the operator fixes it there, or for an
+  order of unknown VAT decides the customer is an Organization, and replays: B2B earns on the net, which
+  needs no VAT rate. Fixing the order's price data upstream is not possible here (the stored items are
+  the event's), so an `unknown_vat` order of a customer who is B2C stays refused.
+* **Audit and erasure.** The table has the audit trigger, so the operator's token subject is on every
+  change. It holds the customer id and the order's items: personal data, covered by erasure
+  (`docs/architecture/PERSONAL_DATA.md` 3.5): rows are deleted with the customer's other rows
+  (`real-gdpr-erasure-customer-engagement`; the service has no erasure path yet), and a replay of an
+  erased customer's order is then `404`.
+* **Does Customer Management re-read a changed `partyType`?** Not decided here: it is Customer
+  Management's behaviour, recorded as an open question on the task. The replay needs nothing from it:
+  it reads whatever Customer Management answers at replay time.
 
 Rejected sources: the order's `relatedParty` roles (the event does not carry them and Order
 Management does not store a customer type); Party Management's `@type` through the customer's
@@ -311,6 +356,7 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
 | `communicationMessage`, `communicationMessage/{id}` | `communication:read` | `communication:read:any` |
 | `loyaltyAccount`, `loyaltyAccount/{id}`, `loyaltyTransaction`, `loyaltyTransaction/{id}` | `loyalty:read` | `loyalty:read:any` |
 | `POST communicationMessage/{id}/resend` | none: operators only | `communication:resend:any` |
+| `GET /engagement-api/v1/completedOrderDeadLetter`, `POST .../{orderId}/replay` (section 4.5) | none: operators only | `loyalty:replay:any` |
 
 * **Ownership.** The scope is checked first (`403` with `error="insufficient_scope"`), before the
   query string or the id is read. A customer list reads the token's customer: `receiver.id` /
@@ -340,6 +386,19 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   `gap-025-customer-engagement-real-channel`); a gateway or BFF route for the operator UI is not
   part of this task. Tests: `TestResend_*` (usecase, handler), `TestResend_ConcurrentResendsSendOnce`,
   `TestLockMessageForResend_*`.
+* **Operator replay of dead-lettered completions** (section 4.5): `GET /engagement-api/v1/completedOrderDeadLetter`
+  (`?state=dead_lettered|accrued`, `?reason=`, `offset`, `limit`, `X-Total-Count`; newest first; each
+  entry has `orderId`, `customerId`, `reason`, `detail`, `state`, `deadLetteredAt`, `replays`,
+  `replayedAt`, never the items) and `POST .../{orderId}/replay` (no body). Only `loyalty:replay:any`
+  allows either (`403` otherwise, before the id is read; no customer scope; the list shows customer
+  ids, so it is not under `loyalty:read:any`; grant it to named operators only). Answers: `200` with the
+  dead letter, `credited` and `points` (`credited: false` for an order that accrued already); `404` for an
+  order with no dead letter; `409` while another replay holds it; `422` with `{code: replayRefused,
+  reason, message}` for a customer still unclassified, an unknown VAT rate or an unpriceable order;
+  `502 customerLookupFailed` when the lookup fails again. The token subject is the audit user and is
+  logged (`completed order replay requested by an operator`). The path is not a TMF resource; a gateway or BFF route
+  for the operator UI is a follow-up. Tests: `TestReplay_*`, `TestDeadLetters_*`, `TestHandleDeadLetter_*`,
+  `TestReplay_ConcurrentReplaysCreditOnce`, `TestRun_OperatorReplaysDeadLetteredCompletedOrders`.
 * **No audit user for reads.** The read routes write nothing; what the service writes on events is
   caused by broker events, which carry no token, and `X-User-ID` is not read.
 * **No internal caller today.** Nothing in the repository (BFF, pocv, other services, e2e tests,
@@ -350,7 +409,7 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   operator or a script mints a token.
 
 ## 6. Persistence (`internal/adapter/repository`)
-PostgreSQL (`tmf_customer_engagement_db`), migrations embedded in the binary, GORM, all four tables
+PostgreSQL (`tmf_customer_engagement_db`), migrations embedded in the binary, GORM, all five tables
 audited (`audit_trigger`; the acting user is set per transaction by `TransactionManager.Run`, the
 system user `system.customer-engagement` when the event carries none; writes take `WriteTx`, so a
 write outside a transaction is refused, pinned by a source scan and a runtime test).
@@ -393,8 +452,8 @@ bindings: run `scripts/check-rabbitmq-gitops-sync.sh` when the gitops items exis
   B2C gross / B2B net rule is about what is earned, not what is spent.
 * The B2C/B2B type is Customer Management's `partyType` copy; a customer whose party type changes
   in Party Management is not re-typed there (party type does not change in practice). A customer
-  of unknown type is dead-lettered and needs an operator (section 4.4); there is no automatic
-  replay of the dead-letter queue.
+  of unknown type is dead-lettered and needs an operator's replay (section 4.5); there is no automatic
+  replay of the dead-letter queue, and the other dead letters (bills, other events) are only in it.
 * The accruals made before the B2C/B2B rule were earned on net (their `customer_type` is NULL)
   and are not recomputed.
 * Rating's charges and the payment of a cancelled order are not reversed here

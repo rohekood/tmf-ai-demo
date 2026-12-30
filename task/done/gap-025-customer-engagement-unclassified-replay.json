@@ -1,0 +1,96 @@
+{
+  "title": "Customer Engagement: operator replay of dead-lettered completed events (unclassified customer, unknown VAT, lookup failure)",
+  "description": "Follow-up of gap-025-customer-engagement-points. An order completed by a customer whose B2C/B2B type cannot be determined (unknown to Customer Management, a partyType other than Individual or Organization, or none) earns no points and its evt.order.management.completed event is dead-lettered (q.customer.engagement.dlq) for an operator; the accrual is idempotent per order so a replay after the customer is fixed credits it. Nothing replays it yet: build the operator path (re-drive or re-accrue the order by id, operator role, audited) and make the dead letter visible. The basis rule is the owner's (2026-12-26): B2C (party type Individual) earns on the gross, VAT-inclusive amount, B2B (Organization) on the net amount; a replayed order uses the customer's type at replay time. Also decide whether a partyType that changes later (Party Management) should be re-read by Customer Management. The same replay also covers the other dead letters of the completed event: (1) a B2C order with a priced item whose VAT rate is unknown (no taxRate, or unitAmount only) is rejected as an invalid event, dead-lettered with nothing credited, because VAT comes from the catalog tax category and an unknown rate is never guessed as 0% (an operator fixes the order's price data upstream, or decides the customer is B2B, then replays); (2) a failed Customer Management lookup (no answer, unreadable or erroneous reply) is retried 3 times and then dead-lettered to q.customer.engagement.dlq: nothing redelivers it, so it needs the same operator replay. The operator sees which of the three reasons a dead letter has.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-points",
+    "gap-025-customer-engagement-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "Operator-only way to replay an order's points by order id: refused without the operator role, 404 for an order with no dead letter, a no-op once accrued",
+      "done": true
+    },
+    {
+      "step": "Replay uses the customer's current type (B2C gross, B2B net) and still refuses an unclassified customer, with the reason returned to the operator",
+      "done": true
+    },
+    {
+      "step": "Replay covers all three dead-letter reasons of a completed event (unclassified customer, B2C item of unknown VAT, failed Customer Management lookup), is a no-op once accrued, and still refuses what is still unknown, with the reason shown to the operator",
+      "done": true
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-30T18:11:11Z",
+      "raised_by": "task-worker",
+      "question": "When a customer's party type changes later in Party Management (e.g. Individual to Organization), should Customer Management re-read it, so that Customer Engagement's query.customer.get returns the new type?",
+      "context": "Product call about Customer Management, not this service. Customer Engagement reads whatever Customer Management answers at replay time, so the replay is correct either way; only the freshness of Customer Management's partyType copy (set at onboarding) is at stake. The service docs state today that the type is not re-read and that party type does not change in practice. Not blocking: the task is complete without it.",
+      "answer": "Follow TMF. In TMF629 the customer's type is part of its engagedParty reference (id + @referredType); TMF632 Individual and Organization are separate resources, so a party never changes type (a sole trader becoming a company is a new Organization party and the customer is re-pointed). Customer Management keeps the type fixed per party id; no re-read. A follow-up task models it as engagedParty and documents re-pointing.",
+      "answered_at": "2026-12-30T19:02:44Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T18:11:11Z",
+      "recorded_by": "task-worker",
+      "decision": "The replay finds the event in a durable service table, dead_lettered_completions (one row per order: customer id, the items the accrual needs, reason, detail, state, replay count), written by the consumer's dead-letter hook (rabbitmq.WithDeadLetterHook) just before the message is rejected to q.customer.engagement.dlq. The operator lists it (GET /engagement-api/v1/completedOrderDeadLetter) and replays by order id (POST .../{orderId}/replay).",
+      "rationale": "A queryable, durable record gives reasons, filtering, paging and an audit trail. Rejected: browsing or re-driving the DLQ through the broker (needs management-API credentials in the service, reading is position-dependent or destructive get-and-requeue, the DLQ mixes event types, nothing is queryable by order or reason). Rejected: recording on every failed attempt in the handler (cannot tell the last attempt; the hook is exactly the dead-letter moment). Known limit, documented: the hook is best-effort, so a database outage at that instant leaves the event only in the DLQ; the ids and reason are logged at error."
+    },
+    {
+      "timestamp": "2026-12-30T18:11:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Reasons are unclassified_customer, unknown_vat, customer_lookup_failed, plus invalid_event (other unpriceable items) and other (database failure, notification failure). Classified by new domain sentinels ErrUnknownVAT (joined to ErrInvalidEvent in PointsRule) and ErrCustomerLookup (customer.ErrLookup is now an alias of it).",
+      "rationale": "The three reasons of the task are the operator-fixable ones; keeping every other dead-lettered completion visible (instead of dropping it from the list) means no completed order is lost from the operator's view, and the same replay re-runs them. Rejected: recording only the three reasons (an unlisted dead letter could never be replayed)."
+    },
+    {
+      "timestamp": "2026-12-30T18:11:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Replay runs in one transaction: SELECT ... FOR UPDATE SKIP LOCKED on the dead letter row, HasAccrual check, customer type lookup now, PointsRule, Accrue, settle. Already accrued is a 200 no-op (credited false, no lookup); a held row is 409; a cause that still stands is 422 replayRefused with the reason (502 customerLookupFailed for a failed lookup) and the row stays open with its refreshed reason and detail (the refusal is committed, not rolled back). The completion notification is not repeated.",
+      "rationale": "Same pattern as the merged resend (row lock, 409 on a held row, 200 no-op). The accrual's unique key per order stays the backstop. Rejected: 404 for an order that accrued already (a retried click must be harmless); rolling back on refusal (the operator would not see the current reason); re-sending the notification (it is sent before the points, so it already went out)."
+    },
+    {
+      "timestamp": "2026-12-30T18:11:11Z",
+      "recorded_by": "task-worker",
+      "decision": "One new operator scope, loyalty:replay:any, for both the list and the replay; documented in docs/architecture/API_AUTH.md and the service docs 5.1. The audit user is the token subject (context key as in resend) and the replay is logged. The path /engagement-api/v1/completedOrderDeadLetter is outside /tmf-api because it is an operations API, not a TMF resource.",
+      "rationale": "A distinct scope from communication:resend:any (different power: it credits points). The list shows customer ids so it must not hang on loyalty:read:any (a calling service holds that). Rejected: a separate read scope (one more credential to grant for no real separation of duties at this size)."
+    },
+    {
+      "timestamp": "2026-12-30T18:11:11Z",
+      "recorded_by": "task-worker",
+      "decision": "GDPR: dead_lettered_completions holds customer_id, order_id and the order items, so PERSONAL_DATA.md 3.5 now lists it (D2) with erase = delete every row of the customer, open and accrued, plus purging the same event body from q.customer.engagement.dlq; its audit trigger rows are redacted like the others. The service has no erasure path yet (real-gdpr-erasure-customer-engagement, not started), so there is no code to extend; a follow-up task is filed to include the table and the DLQ purge in that erasure.",
+      "rationale": "Editing the erasure task's checklist is not mine to do, and there is no erasure code to change. Rejected: storing only order and customer ids without items (the replay then could not re-price the order; items hold prices and VAT rates, which are order data of the customer)."
+    },
+    {
+      "timestamp": "2026-12-30T18:11:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Gateway/BFF/chart route and operator UI for the new API are not done here; follow-up task gap-025-customer-engagement-unclassified-replay-followups filed. No RabbitMQ topology change is needed (the hook uses the existing DLQ chain), so scripts/rabbitmq/definitions.json is untouched.",
+      "rationale": "Charts and the umbrella chart are claimed by other tasks; the instruction was to file a follow-up rather than change them."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-unclassified-replay",
+    "pr_number": 921,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/921",
+    "pushed_at": "2026-12-30T18:14:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T19:14:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/921",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. The round-1 coverage finding is fixed: scripts/coverage-gate.sh's own command for services/customer-engagement (go test -coverprofile ./..., no -coverpkg) is 100.0% total with every package at 100.0% (internal/core/domain was 89.7%); the new TestReasonOf/TestValidReason/TestDeadLetter_Event/TestReplayRefused tests are meaningful, and a mutation (ReasonOf's unknown-VAT case matching ErrInvalidEvent) is killed by TestReasonOf_NamesWhyAnErrorDeadLettered. Tests pass with -race -p 1; golangci-lint 0 issues, gofmt, go vet clean; check-modules-standalone.sh exit 0. services/self-service/bff TestHelmChartsNeverEnableLocalIssuer fails, but identically on origin/main (the account-payment chart, which uses the required form of AUTH_ISSUER_URL, and the guard regexp are the same on both; the PR touches neither): filed as gap-025-bff-config-issuer-guard-required-form. The owner answer on the party-type question is recorded (follow TMF) and task gap-025-customer-management-engaged-party-ref is well formed with a verifiable checklist."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T19:17:51Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/customer-engagement tests (-race -p 1 -count=1, TESTCONTAINERS_HOST_OVERRIDE): all packages 100.0% without -coverpkg; golangci-lint 0 issues, gofmt clean; merge-tree against origin/main clean; validate-task-board no violations. Read the service diff (usecase, domain, repo). Own mutation (SettleDeadLetter replays+1 -> +2) killed by TestLockDeadLetter_UnknownHeldAndSettled. Owner answer (follow TMF) present unaltered in questions. The PR touches nothing under services/self-service or charts, so the bff TestHelmChartsNeverEnableLocalIssuer failure is pre-existing. go.work.sum churn reverted."
+  }
+}
