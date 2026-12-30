@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from gap-025-rating-chart review",
+  "description": "Non-blocking findings from the review of PR #843 (https://github.com/rohekood/tmf-ai-demo/pull/843) for task gap-025-rating-chart.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-rating-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Tick item 1 of gap-025-rating-api-auth-chart-env (releases/charts/rating AUTH_ISSUER_URL/AUTH_AUDIENCE wired, https issuer, helm lint passes): PR #843 satisfies it; that task's file was deliberately not edited in the chart PR",
+      "done": false
+    },
+    {
+      "step": "raise-gitops-rating-chart-items, database step: it says 'its role (as in scripts/db-init.sql)', but db-init.sql only has CREATE DATABASE tmf_rating_db and no role; reword to say gitops creates the role",
+      "done": false
+    },
+    {
+      "step": "Optional: add a render-time https check for rating.env.authIssuerUrl (umbrella guard or chart template) so a plain-http issuer fails at helm template instead of a crash-loop; the service already refuses it in Kubernetes via KUBERNETES_SERVICE_HOST (pkg/apiauth), so this is fail-early only; apply to all authenticated charts together",
+      "done": false
+    },
+    {
+      "step": "Optional: document RABBITMQ_PREFETCH (read by pkg/rabbitmq consumers) in releases/charts/rating/values.yaml env comment as an env.extra tunable, next to RABBITMQ_PASSIVE_DECLARE",
+      "done": false
+    },
+    {
+      "step": "Billing-invoicing networkPolicy.egress.rating is still unpinned to the rating pods (owned by gap-025-invoicing-chart-followups item 3); once pinned, make sure the rating ingress.billingPods and billing egress rules are cross-checked in scripts/check-helm-charts.sh",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
