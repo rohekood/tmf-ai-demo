@@ -40,6 +40,25 @@ func TestOrderEvents_CreatedStartsTheClock(t *testing.T) {
 	assert.Equal(t, domain.PlacedOrder{OrderID: orderUUID, SagaID: "saga-1", CustomerID: "org-1"}, svc.placed)
 }
 
+func TestOrderEvents_ReviewedStartsTheClockOfAnApprovedHeldOrderOnly(t *testing.T) {
+	ctx := context.Background()
+	svc := &fakeOrderSLA{}
+	e := handler.NewOrderEvents(svc)
+	reviewed := func(decision, result string) []byte {
+		return []byte(`{"sagaId":"saga-1","orderId":"` + orderUUID + `","customerId":"org-1","decision":"` + decision + `","result":"` + result + `"}`)
+	}
+	for _, c := range [][2]string{{"rejected", "applied"}, {"rejected", "already_applied"}, {"approved", "conflict"}, {"approved", ""}, {"", "applied"}} {
+		require.NoError(t, e.HandleOrderReviewed(ctx, reviewed(c[0], c[1])), c)
+	}
+	assert.Zero(t, svc.starts, "a rejection and a conflict start nothing")
+
+	for _, result := range []string{"applied", "already_applied"} {
+		require.NoError(t, e.HandleOrderReviewed(ctx, reviewed("approved", result)), result)
+	}
+	assert.Equal(t, 2, svc.starts)
+	assert.Equal(t, domain.PlacedOrder{OrderID: orderUUID, SagaID: "saga-1", CustomerID: "org-1"}, svc.placed)
+}
+
 func TestOrderEvents_FulfilmentChangedEndsTheClockOnCompletedOrCancelledOnly(t *testing.T) {
 	svc := &fakeOrderSLA{}
 	e := handler.NewOrderEvents(svc)
@@ -71,6 +90,7 @@ func TestOrderEvents_WhatCanNeverBeProcessedIsDeadLettered(t *testing.T) {
 	e := handler.NewOrderEvents(&fakeOrderSLA{})
 	for name, err := range map[string]error{
 		"created: not json":    e.HandleOrderCreated(ctx, []byte(`{`)),
+		"reviewed: not json":   e.HandleOrderReviewed(ctx, []byte(`{`)),
 		"fulfilment: not json": e.HandleFulfilmentChanged(ctx, []byte(`{`)),
 		"cancelled: not json":  e.HandleOrderCancelled(ctx, []byte(`{`)),
 	} {
@@ -81,6 +101,7 @@ func TestOrderEvents_WhatCanNeverBeProcessedIsDeadLettered(t *testing.T) {
 		e := handler.NewOrderEvents(&fakeOrderSLA{err: cause})
 		for hname, err := range map[string]error{
 			"created":    e.HandleOrderCreated(ctx, []byte(`{"orderId":"x"}`)),
+			"reviewed":   e.HandleOrderReviewed(ctx, []byte(`{"orderId":"x","decision":"approved","result":"applied"}`)),
 			"fulfilment": e.HandleFulfilmentChanged(ctx, []byte(`{"orderId":"x","fulfilmentState":"completed"}`)),
 			"cancelled":  e.HandleOrderCancelled(ctx, []byte(`{"orderId":"x","result":"cancelled"}`)),
 		} {
@@ -94,6 +115,7 @@ func TestOrderEvents_AnyOtherFailureIsRetried(t *testing.T) {
 	e := handler.NewOrderEvents(&fakeOrderSLA{err: errBoom})
 	for name, err := range map[string]error{
 		"created":    e.HandleOrderCreated(ctx, []byte(`{"orderId":"x"}`)),
+		"reviewed":   e.HandleOrderReviewed(ctx, []byte(`{"orderId":"x","decision":"approved","result":"applied"}`)),
 		"fulfilment": e.HandleFulfilmentChanged(ctx, []byte(`{"orderId":"x","fulfilmentState":"completed"}`)),
 		"cancelled":  e.HandleOrderCancelled(ctx, []byte(`{"orderId":"x","result":"cancelled"}`)),
 	} {

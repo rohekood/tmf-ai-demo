@@ -13,7 +13,7 @@ import (
 	"tmf/services/assurance/internal/core/domain"
 )
 
-// docs/interfaces/assurance.json documents the events the service consumes (the held and failed events of the tickets and the three of the order clock), the ones it publishes
+// docs/interfaces/assurance.json documents the events the service consumes (the held and failed events of the tickets and the four of the order clock), the ones it publishes
 // and the REST routes, under the routing keys and paths the code uses.
 func TestContractDocumentsTheEventsAndRoutes(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "docs", "interfaces", "assurance.json"))
@@ -25,7 +25,7 @@ func TestContractDocumentsTheEventsAndRoutes(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &iface))
 
 	for _, key := range []string{domain.EvtServiceOrderStateChanged, domain.EvtOrderManagementHeld, domain.EvtTicketCreated, domain.EvtTicketResolved, domain.EvtTicketSLABreached,
-		domain.EvtOrderManagementCreated, domain.EvtOrderFulfilmentChanged, domain.EvtOrderManagementCancelled, domain.EvtOrderSLABreached} {
+		domain.EvtOrderManagementCreated, domain.EvtOrderManagementReviewed, domain.EvtOrderFulfilmentChanged, domain.EvtOrderManagementCancelled, domain.EvtOrderSLABreached} {
 		doc, ok := iface[key]
 		require.True(t, ok, key)
 		assert.Contains(t, doc.Description, "services/assurance", key)
@@ -47,7 +47,7 @@ func TestContractDocumentsTheEventsAndRoutes(t *testing.T) {
 	assert.Contains(t, orderBreached.Description, "ASSURANCE_ORDER_SLA_RULES")
 	assert.Contains(t, orderBreached.Description, "exactly once")
 	for key, field := range map[string]string{
-		domain.EvtOrderManagementCreated: "orderId", domain.EvtOrderFulfilmentChanged: "fulfilmentState", domain.EvtOrderManagementCancelled: "result",
+		domain.EvtOrderManagementCreated: "orderId", domain.EvtOrderManagementReviewed: "decision", domain.EvtOrderFulfilmentChanged: "fulfilmentState", domain.EvtOrderManagementCancelled: "result",
 	} {
 		assert.Contains(t, iface[key].Payload, field, key)
 		assert.Contains(t, iface[key].Description, "q.assurance.order.sla", key)

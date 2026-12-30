@@ -230,7 +230,7 @@ decided, and what was not:
   Customer Management or Order Management is needed: both already publish what is read. A customer Customer
   Management does not know, or whose `partyType` is neither value (or none), **is never guessed**: the event is
   dead-lettered (`q.assurance.order.sla.dlq`) and no clock starts, because a missing clock would silently lose a B2B SLA; a
-  failed lookup (no answer, an error reply) is retried by the consumer (3 times, then dead-lettered). An order without
+  **failed lookup** (no answer, an error reply, an outage of any length) is **never dead-lettered**: see "Lookup outage" below. An order without
   `customerId` has no clock (logged). Rejected: a new `segment`/`contract` field on the order events (changes Order
   Management and the cart, and nothing says where it would come from); `docs/interfaces/agreement.json` (an agreement
   is created when the order completes, after the clock should have started); the market segment of Customer
@@ -250,14 +250,37 @@ decided, and what was not:
   `services/service-ordering/docs/ARCHITECTURE.md`); the clock is `fulfilled`. A **cancel** ends it as `cancelled`:
   `evt.order.management.cancelled` with result `cancelled` or `already_cancelled`, or `fulfilmentState` `cancelled`. A **failed service order does not
   end it**: the order is still unfulfilled and the fallout ticket (section 1) is worked beside the clock. A held order
-  (`evt.order.management.held`) has no created event, so no clock: its fulfilment starts after the credit review and is not
-  part of this slice (when the review approves, the order is not re-announced as created). Rejected: starting at the held event
-  (the customer is waiting for a review, not a fulfilment).
+  (`evt.order.management.held`) has no created event (follow-up `gap-025-assurance-b2b-order-sla-followups`): **its clock starts
+  when the credit review approves it**, `evt.order.management.reviewed` with `decision` `approved` and result `applied` or
+  `already_applied` (its payload carries the `customerId`; a rejection or a conflict starts nothing). The due date counts from the
+  approval, not from the held event: the review is the customer's credit referral, not the provider's fulfilment time (decision;
+  rejected: counting from the placement, which would breach orders that waited for a review). Same code path, same
+  classification and idempotency as `created`, so an order announced both ways still has one clock.
+* **Lookup outage (decision): pending rows and the monitor retry, no dead letter.** When Customer Management does not answer (the RPC
+  timeout is 5s) the handler does not fail: `StartOrderClock` stores the order as an `order_slas` row of status `pending` (the time it
+  was placed, customer id, `attempts`, `next_attempt_at`) and acknowledges the event. The monitor tick (`usecase.PendingStarts`, same
+  worker and interval as the breach monitors, 100 per tick, `FOR UPDATE SKIP LOCKED` so replicas share the work) asks again outside any
+  transaction, then decides under the row lock: B2B opens the clock (`open`, due from the **placement** time, so the outage does not
+  extend the SLA), B2C ends the row (`not_b2b`), an unknown customer or party type ends it (`unclassified`, logged at error: it has no
+  clock, as the dead-lettered first delivery would not either), a failed lookup doubles the delay (15s, 30s, ... capped at 10 min) and goes
+  on without limit. A pending order that is fulfilled or cancelled meanwhile is closed by that event (status `fulfilled` or `cancelled`) and
+  is not retried. Rejected: retrying in the consumer for longer (head-of-line blocking of the whole queue, the retry budget is ~25s); a
+  `pkg/rabbitmq` requeue-with-delay (shared code, no delay primitive, hot loop); a DLQ replay script and runbook (an operator must notice
+  and act, an order that is not replayed has no SLA). Only an order whose customer is truly unknown or unclassifiable reaches
+  `q.assurance.order.sla.dlq`, and then there is nothing to replay: Customer Management must be fixed first, then the order redelivered.
+* **Out-of-order end events (decision): tombstone.** A `fulfilment.changed` (completed or cancelled) or `cancelled` event that finds **no
+  row** for the order (B2C, or the `created` event is not processed yet because it is on another replica or waiting in its retries)
+  inserts a closed row without a customer (status `fulfilled` or `cancelled`, `customer_id` empty) with `ON CONFLICT DO NOTHING` on the
+  unique `order_id`. The later `created` (or `reviewed`) event finds the row, starts nothing and logs it, so an ended order never gets a
+  clock and never breaches falsely. The race is settled by the unique key alone, on any number of replicas: if the clock insert commits
+  first the end event's tombstone insert conflicts and the end event closes that clock under its lock; if the tombstone commits first
+  the clock insert does nothing. Cost: a B2C order leaves one tombstone row at its end (rows are small and unique per order; pruning
+  them after a retention is not done yet, no `created` event comes long after an end).
 * **Model** (`order_slas`, migration `000005_order_sla`, `down` drops the table and its audit trigger): `order_id`
-  (unique: one clock per order), `saga_id`, `customer_id`, `status` (`open`, `fulfilled`, `cancelled`), `placed_at`,
-  `due_at`, `closed_at`, `breached_at`; audit trigger like `trouble_tickets`. The clock row is created in its own
+  (unique: one clock per order), `saga_id`, `customer_id`, `status` (`open`, `pending`, `fulfilled`, `cancelled`, `not_b2b`, `unclassified`), `placed_at`,
+  `due_at`, `closed_at`, `breached_at`, `attempts`, `next_attempt_at` (migration `000006_order_sla_followups`); audit trigger like `trouble_tickets`. The clock row is created in its own
   transaction with `ON CONFLICT DO NOTHING`, so a redelivered or concurrent event starts nothing and **an ended clock is never
-  reopened**. A fulfilment or cancel of an order without a clock (B2C) is a no-op.
+  reopened**. A fulfilment or cancel of an order without a row writes the tombstone above.
 * **Monitor and breach (the same worker as section 8, `usecase.Monitors`).** Each tick lists open, unmarked clocks with `due_at` before
   now (longest overdue first, 100 per tick), then locks each `FOR UPDATE SKIP LOCKED`, re-checks it, stores
   `breached_at` and writes **`evt.order.sla.breached`** to the outbox in one transaction: so an order breaches **exactly once**, a
@@ -270,9 +293,15 @@ decided, and what was not:
 * **What a breach triggers (decision): only the event**, as for tickets: no change to the order, no notification, no
   escalation. Nothing consumes `evt.order.sla.breached` yet and the relay does not publish mandatory, so with no queue
   bound the broker drops it. A customer notice (Customer Engagement) or an operator ticket would be consumers.
-* **Topology.** Own queue `q.assurance.order.sla` on `ex.domain.order` (`created`, `fulfilment.changed`, `cancelled`)
+* **Topology.** Own queue `q.assurance.order.sla` on `ex.domain.order` (`created`, `reviewed`, `fulfilment.changed`, `cancelled`)
   with `q.assurance.order.sla.dlx` / `.dlq` (`scripts/rabbitmq/definitions.json`; the topology test pins the bindings and the dead-letter
-  chain; gitops: `raise-gitops-assurance-order-sla-items`). A separate queue so an event that cannot be classified
+  chain; gitops: `raise-gitops-assurance-order-sla-items`, and the `reviewed` binding `raise-gitops-assurance-order-sla-reviewed-binding`). A separate queue so an event that cannot be classified
   never sits in front of a credit review ticket. Customer Management's `query.customer.get` binding exists already.
+* **Personal data of pending rows.** A pending row holds the `customer_id` of any customer (a B2C individual too) from the placement
+  until a lookup succeeds, with an uncapped retry while Customer Management is down. The id is cleared (`OrderSLA.Resolve`, and
+  `Close` of a still pending row; persisted by `SaveOrderSLAClassification` / `SaveOrderSLAClose`) when the row resolves to
+  `not_b2b` / `unclassified` or an end event closes it; an open B2B clock keeps its id, a tombstone never has one. The `unclassified`
+  error log carries the id (logged before it is cleared). The audit trigger copies the row, so `audit.logged_actions` keeps the
+  pending-time id until the redact step of the erasure follow-up.
 * Not here: erasure of `order_slas.customer_id` (`real-gdpr-erasure-assurance-order-sla`), a notification of the breach, a
   TMF623 REST resource (as in section 8, the rules are configuration).

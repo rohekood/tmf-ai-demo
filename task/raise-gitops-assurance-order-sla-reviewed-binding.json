@@ -1,0 +1,30 @@
+{
+  "title": "Raise the Assurance order SLA reviewed binding on the tmf-gitops board",
+  "description": "services/assurance now also consumes evt.order.management.reviewed on q.assurance.order.sla (gap-025-assurance-b2b-order-sla-followups, scripts/rabbitmq/definitions.json) so a held B2B order approved by the credit review gets its SLA clock. Deploying the binding in the cluster is configuration in the tmf-gitops repository, which this board must not edit (gitops is on hold). This task tracks getting the item onto the tmf-gitops board: it needs a PR on that board, not a change here. No chart change.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-assurance-b2b-order-sla-followups",
+    "raise-gitops-assurance-order-sla-items"
+  ],
+  "checklist": [
+    {
+      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq/assurance), as in scripts/rabbitmq/definitions.json: add the binding ex.domain.order -> q.assurance.order.sla for evt.order.management.reviewed (the queue and its dead-letter chain come from raise-gitops-assurance-order-sla-items). Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for assurance",
+      "done": false
+    },
+    {
+      "step": "Deploy order: the binding before the assurance release that subscribes to reviewed (the service binds it itself on start, so only a broker that does not allow the assurance user to bind needs this first); the assurance release also runs migration 000006_order_sla_followups (pending and tombstone rows)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T15:49:53Z",
+      "recorded_by": "task-worker",
+      "decision": "New raise-gitops task instead of editing raise-gitops-assurance-order-sla-items.",
+      "rationale": "Another task's checklist must not be edited; the new binding is a separate item that depends on that task's queue."
+    }
+  ]
+}

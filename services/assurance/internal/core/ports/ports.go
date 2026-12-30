@@ -73,11 +73,22 @@ type OrderSLARepository interface {
 	// CreateOrderSLA stores the clock unless the order has one already (unique order id) and
 	// reports whether it was inserted.
 	CreateOrderSLA(ctx context.Context, s domain.OrderSLA) (inserted bool, err error)
+	// FindOrderSLA returns the order's clock (or tombstone, or pending row) without locking it,
+	// domain.ErrNotFound when the order has none.
+	FindOrderSLA(ctx context.Context, orderID string) (domain.OrderSLA, error)
 	// LockOrderSLA returns the order's clock with its row locked until the transaction ends (it
 	// waits for a holder), domain.ErrNotFound when the order has none.
 	LockOrderSLA(ctx context.Context, orderID string) (domain.OrderSLA, error)
 	// SaveOrderSLAClose stores the status and close date of s.
 	SaveOrderSLAClose(ctx context.Context, s domain.OrderSLA) error
+	// ListPendingOrders returns the pending orders whose next lookup is due at now, oldest first.
+	ListPendingOrders(ctx context.Context, now time.Time, limit int) ([]domain.OrderSLA, error)
+	// LockPendingOrder locks the order if it is still pending and due (SKIP LOCKED: a row another
+	// replica or a fulfilment holds is domain.ErrNotFound).
+	LockPendingOrder(ctx context.Context, id string, now time.Time) (domain.OrderSLA, error)
+	// SaveOrderSLAClassification stores what a lookup of a pending order decided: status, due
+	// date, close date and the retry state.
+	SaveOrderSLAClassification(ctx context.Context, s domain.OrderSLA) error
 	// ListOverdueOrders returns the ids of the open, unmarked clocks whose due date is before now,
 	// longest overdue first, without locking them.
 	ListOverdueOrders(ctx context.Context, now time.Time, limit int) ([]string, error)
@@ -100,7 +111,7 @@ type OrderSLAPublisher interface {
 // Management (query.customer.get).
 type Customers interface {
 	// PartyType returns the customer's party type (empty when Customer Management records none);
-	// an unknown customer is domain.ErrNotFound, any other failure is retryable.
+	// an unknown customer is domain.ErrNotFound, any other failure is retried later.
 	PartyType(ctx context.Context, customerID string) (string, error)
 }
 
@@ -108,7 +119,9 @@ type Customers interface {
 type OrderSLA interface {
 	// StartOrderClock starts the clock of a placed order when its customer is B2B, once per order;
 	// it reports whether a clock was started. A customer that cannot be classified is
-	// domain.ErrUnclassifiedCustomer; a failed lookup is returned as it is (retryable).
+	// domain.ErrUnclassifiedCustomer. A failed lookup (Customer Management down) is not an error:
+	// the order is kept pending and the monitor asks again. An order that already has a row (a
+	// redelivery, or one that ended before this event) starts nothing.
 	StartOrderClock(ctx context.Context, o domain.PlacedOrder) (started bool, err error)
 	// EndOrderClock ends the order's open clock as fulfilled or cancelled; an order without a clock
 	// (not B2B) or with an ended one changes nothing. It reports whether a clock ended.

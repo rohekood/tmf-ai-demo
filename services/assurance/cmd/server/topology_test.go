@@ -81,6 +81,7 @@ func TestDefinitionsBindTheAssuranceFlow(t *testing.T) {
 		orderQueue:   {"ex.domain.order : evt.order.management.held": true},
 		orderSLAQueue: {
 			"ex.domain.order : evt.order.management.created":            true,
+			"ex.domain.order : evt.order.management.reviewed":           true,
 			"ex.domain.order : evt.order.management.fulfilment.changed": true,
 			"ex.domain.order : evt.order.management.cancelled":          true,
 		},

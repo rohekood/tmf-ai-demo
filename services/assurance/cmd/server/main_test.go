@@ -552,8 +552,9 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		"subscribe the service consumer":    {1, "failed to subscribe q.assurance.service to evt.service.order.state.changed", 1},
 		"subscribe the order consumer":      {2, "failed to subscribe q.assurance.order to evt.order.management.held", 2},
 		"subscribe the clock to created":    {3, "failed to subscribe q.assurance.order.sla to evt.order.management.created", 3},
-		"subscribe the clock to fulfilment": {4, "failed to subscribe q.assurance.order.sla to evt.order.management.fulfilment.changed", 3},
-		"subscribe the clock to cancelled":  {5, "failed to subscribe q.assurance.order.sla to evt.order.management.cancelled", 3},
+		"subscribe the clock to reviewed":   {4, "failed to subscribe q.assurance.order.sla to evt.order.management.reviewed", 3},
+		"subscribe the clock to fulfilment": {5, "failed to subscribe q.assurance.order.sla to evt.order.management.fulfilment.changed", 3},
+		"subscribe the clock to cancelled":  {6, "failed to subscribe q.assurance.order.sla to evt.order.management.cancelled", 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls, closed := 0, 0
