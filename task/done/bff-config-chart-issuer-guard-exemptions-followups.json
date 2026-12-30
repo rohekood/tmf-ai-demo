@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-config-chart-issuer-guard-exemptions review",
   "description": "Non-blocking findings from the review of bff-config-chart-issuer-guard-exemptions (PR #874, https://github.com/rohekood/tmf-ai-demo/pull/874).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T13:30:58Z",
@@ -35,5 +34,12 @@
     "pr_number": 877,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/877",
     "pushed_at": "2026-12-30T13:31:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T13:38:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/877",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. go test -race -p 1 -count=1 ./... in bff all ok, 100% statements in every package (config, transport/http included); gofmt -l clean; golangci-lint 0 issues; go.work.sum no churn. Current charts: TestHelmChartsNeverEnableLocalIssuer passes (README mention has no colon, guards.yaml is a template). product_terminate.go change is gofmt-only: one-line func body split across lines, no semantic change (git diff -w is non-empty only because of the added lines). Mutations: dynamic-name regex, values-only scan and key-anywhere match each fail tests; bare-value separator class [^,}#\\s] mutation survives (no fixture), tracked. Smoke: no visible surface (test-only plus formatting). Decision entry present. Findings tracked in bff-config-chart-issuer-guard-exemptions-followups-followups. Did not touch testcontainers."
   }
 }
