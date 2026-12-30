@@ -1,5 +1,5 @@
--- Transactional outbox (docs/architecture/POSTGRES_STANDARDS.md s.3): every bill a bill run makes
--- writes its evt.bill.issued here in the same transaction, and the relay publishes it.
+-- Transactional outbox (docs/architecture/POSTGRES_STANDARDS.md s.3): the operator's refund of a
+-- bill payment writes its evt.payment.refunded here in the same transaction, and the relay publishes it.
 --
 -- Deliberately NOT audited (no audit_trigger, unlike bills and bill_lines): the rows are transient
 -- relay bookkeeping whose every status change would otherwise double the audit volume, and the

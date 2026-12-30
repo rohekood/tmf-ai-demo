@@ -72,6 +72,10 @@ spec:
               value: {{ required "env.authIssuerUrl is required: the service refuses to start without a token issuer (the exact iss, trailing slash included)" .Values.env.authIssuerUrl | quote }}
             - name: AUTH_AUDIENCE
               value: {{ required "env.authAudience is required: the service refuses to start without a token audience" .Values.env.authAudience | quote }}
+            {{- with .Values.env.outboxRetention }}
+            - name: ACCOUNT_PAYMENT_OUTBOX_RETENTION
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

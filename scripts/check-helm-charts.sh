@@ -528,6 +528,9 @@ for c in */; do
       refusal=$(helm template r account-payment --set env.authIssuerUrl=https://t.example/ 2>&1 || true)
       case "$refusal" in *"env.authAudience is required"*) ;; *) fail "account-payment refusal does not name env.authAudience" ;; esac
       grep -q "port: 443\$" "$tmp/account-payment.all.yaml" || fail "account-payment networkPolicy egress lacks the issuer's port 443"
+      [ "$(env_value "$tmp/ap.auth.yaml" ACCOUNT_PAYMENT_OUTBOX_RETENTION)" = 168h ] || fail "account-payment env.outboxRetention not rendered as ACCOUNT_PAYMENT_OUTBOX_RETENTION (168h)"
+      helm template r account-payment --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.outboxRetention=24h >"$tmp/ap.ret.yaml" || fail "account-payment env.outboxRetention does not render"
+      [ "$(env_value "$tmp/ap.ret.yaml" ACCOUNT_PAYMENT_OUTBOX_RETENTION)" = 24h ] || fail "account-payment env.outboxRetention override not rendered"
     fi
     if [ "$c" = billing-invoicing ]; then
       # No ingress peer by default (no in-cluster HTTP caller yet); a peer opens only service.port.

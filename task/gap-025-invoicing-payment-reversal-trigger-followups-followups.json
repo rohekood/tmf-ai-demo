@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-payment-reversal-trigger-followups review",
   "description": "Non-blocking findings of the review of PR #910 (https://github.com/rohekood/tmf-ai-demo/pull/910), task gap-025-invoicing-payment-reversal-trigger-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/account-payment, releases/charts",
   "depends_on": [
@@ -10,11 +10,21 @@
   "checklist": [
     {
       "step": "Give the account-payment chart a named knob for ACCOUNT_PAYMENT_OUTBOX_RETENTION (outboxRetention, default 168h, as billing-invoicing's chart has) or document it next to env.extra in values.yaml; today the variable is only in ARCHITECTURE.md and main.go, so an operator of the chart has no hint it exists. Cover it in scripts/check-helm-charts.sh",
-      "done": false
+      "done": true
     },
     {
       "step": "Fix the copied header comment of services/account-payment/internal/infrastructure/postgres/migrations/000007_outbox_events.up.sql: it still says 'every bill a bill run makes writes its evt.bill.issued here' (billing-invoicing's text); it should name the operator refund's evt.payment.refunded",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:44:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Edited the comment header of migration 000007_outbox_events.up.sql in place; bumped account-payment chart 0.6.0 -> 0.7.0 and tmf-platform 0.49.0 -> 0.50.0.",
+      "rationale": "The service migrates with golang-migrate (file source), which records only the version number, no checksum, so a comment-only edit is safe and the SQL is unchanged. A new value is a minor chart bump. account-payment is disabled by default in the umbrella, so the default and the tmf-gitops dev renders are identical to origin/main apart from helm.sh/chart labels (verified by diff). Rejected documenting env.extra only: a named knob matches billing-invoicing."
     }
   ]
 }

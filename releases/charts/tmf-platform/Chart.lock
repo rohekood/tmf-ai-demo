@@ -1,7 +1,7 @@
 dependencies:
 - name: account-payment
   repository: file://../account-payment
-  version: 0.6.0
+  version: 0.7.0
 - name: agreement
   repository: file://../agreement
   version: 0.1.0
@@ -95,5 +95,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.6.0
-digest: sha256:3cc9affef98470b6ad41db4bca4c56af6ba6e79e74ea750d2017578d45044496
-generated: "2026-12-30T17:30:38.000946669Z"
+digest: sha256:74b0ac61b9727b368faab564d0d9b1c92e182570bd32a5ad0293541fd26d1aed
+generated: "2026-12-30T17:40:51.710613315Z"

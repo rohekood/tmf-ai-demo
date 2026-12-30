@@ -106,6 +106,10 @@ env:
   gatewayProvider: ""
   gatewayAllowMock: ""
   gatewayTimeout: ""
+  # ACCOUNT_PAYMENT_OUTBOX_RETENTION, a Go duration: how long a PUBLISHED outbox row (the
+  # operator refund's evt.payment.refunded) is kept before it is pruned (service default 168h,
+  # 7 days). Empty = not set (the service default).
+  outboxRetention: "168h"
   # Extra container env (list of EnvVar). Nothing is needed by default.
   extra: []
 
