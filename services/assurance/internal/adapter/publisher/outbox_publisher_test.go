@@ -15,6 +15,7 @@ import (
 	"tmf/services/assurance/internal/adapter/publisher"
 	"tmf/services/assurance/internal/adapter/repository"
 	"tmf/services/assurance/internal/core/domain"
+	"tmf/services/assurance/internal/core/ports"
 	"tmf/services/assurance/internal/usecase"
 )
 
@@ -291,6 +292,107 @@ func TestATicketOpenedBeforeTheClockExistedNeverBreaches(t *testing.T) {
 	assert.Zero(t, n)
 }
 
+// breachWithin runs BreachOverdue and returns an error (instead of hanging the test) when it does
+// not return within the bound, which is what waiting for a row lock looks like. The call finishes
+// once whoever holds the lock lets go, so the caller releases before the test ends.
+func breachWithin(t *testing.T, f flow, ctx context.Context, bound time.Duration) (int, error) {
+	t.Helper()
+	type result struct {
+		n   int
+		err error
+	}
+	out := make(chan result, 1)
+	go func() {
+		n, err := f.uc.BreachOverdue(ctx)
+		out <- result{n, err}
+	}()
+	select {
+	case r := <-out:
+		return r.n, r.err
+	case <-time.After(bound):
+		return 0, errors.New("BreachOverdue is still waiting for the held row")
+	}
+}
+
+// A resolution in flight holds the row while the monitor ticks: the monitor has already listed the
+// ticket as overdue (the resolution is not committed), skips the held row, and once the resolution
+// commits the ticket is resolved and never breached, now or on later ticks.
+func TestAResolutionInFlightWinsOverTheBreach(t *testing.T) {
+	db := newDB(t)
+	clock := now
+	gate := gatedPublisher{OutboxPublisher: publisher.NewOutboxPublisher(), entered: make(chan struct{}, 1), release: make(chan struct{})}
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), gate,
+		usecase.WithClock(func() time.Time { return clock }), usecase.WithSLARules(domain.SLARules{"major/*": time.Hour}))
+	f := flow{db: db, uc: uc}
+	ctx := context.Background()
+	tk, _, err := uc.OpenTicket(ctx, failedOrder())
+	require.NoError(t, err)
+	clock = now.Add(2 * time.Hour)
+
+	resolved := make(chan error, 1)
+	go func() {
+		_, err := uc.Transition(ctx, domain.TransitionRequest{ID: tk.ID, To: domain.StatusResolved, Resolution: "fixed"})
+		resolved <- err
+	}()
+	select {
+	case <-gate.entered: // the status is saved and the row locked, the commit is withheld
+	case <-time.After(30 * time.Second):
+		t.Fatal("the resolution never reached its event")
+	}
+
+	n, err := breachWithin(t, f, ctx, 20*time.Second)
+	close(gate.release)
+	require.NoError(t, <-resolved)
+	require.NoError(t, err, "the monitor must skip the row the resolution holds, not wait for it")
+	assert.Zero(t, n)
+
+	got, err := uc.GetTicket(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StatusResolved, got.Status)
+	assert.Nil(t, got.SLABreachedAt, "a ticket resolved before its breach commit never breaches")
+	assert.Empty(t, f.breachEvents(t))
+	n, err = uc.BreachOverdue(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	assert.Empty(t, f.breachEvents(t))
+}
+
+// raceRepo resolves the ticket between the monitor's list and its lock: the window the re-check
+// under the lock covers.
+type raceRepo struct {
+	ports.Repository
+	between func()
+}
+
+func (r raceRepo) ListOverdue(ctx context.Context, now time.Time, limit int) ([]string, error) {
+	ids, err := r.Repository.ListOverdue(ctx, now, limit)
+	if err == nil {
+		r.between()
+	}
+	return ids, err
+}
+
+func TestATicketResolvedBetweenTheListAndTheLockIsNotBreached(t *testing.T) {
+	f, clock := slaFlow(t)
+	ctx := context.Background()
+	tk, _, err := f.uc.OpenTicket(ctx, failedOrder())
+	require.NoError(t, err)
+	*clock = now.Add(2 * time.Hour)
+	db := f.db
+	repo := raceRepo{Repository: repository.NewRepo(db), between: func() {
+		_, err := f.uc.Transition(ctx, domain.TransitionRequest{ID: tk.ID, To: domain.StatusResolved, Resolution: "fixed"})
+		require.NoError(t, err)
+	}}
+	uc := usecase.New(repo, repository.NewTransactionManager(db), publisher.NewOutboxPublisher(),
+		usecase.WithClock(func() time.Time { return *clock }), usecase.WithSLARules(domain.SLARules{"major/*": time.Hour}))
+
+	n, err := uc.BreachOverdue(ctx)
+
+	require.NoError(t, err)
+	assert.Zero(t, n, "listed as overdue, resolved before the lock: the re-check drops it")
+	assert.Empty(t, f.breachEvents(t))
+}
+
 func TestBreachSkipsATicketAStatusChangeHolds(t *testing.T) {
 	f, clock := slaFlow(t)
 	ctx := context.Background()
@@ -312,10 +414,10 @@ func TestBreachSkipsATicketAStatusChangeHolds(t *testing.T) {
 		})
 	}()
 	<-held
-	n, err := f.uc.BreachOverdue(ctx)
+	n, err := breachWithin(t, f, ctx, 20*time.Second)
 	close(release)
 	require.NoError(t, <-done)
-	require.NoError(t, err)
+	require.NoError(t, err, "the monitor must skip the held row, not wait for it")
 	assert.Zero(t, n, "the held row is skipped")
 	assert.Empty(t, f.breachEvents(t))
 
