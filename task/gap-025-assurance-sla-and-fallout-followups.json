@@ -37,5 +37,11 @@
       "rationale": "The item allows a note instead of sanitising while the fields are codes/system text; adding sanitising code with no customer-text source would be speculative. Rejected: stripping/escaping in domain.Request (no threat today, would change ticket text consumers rely on)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-assurance-sla-and-fallout-followups",
+    "pr_number": 911,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/911",
+    "pushed_at": "2026-12-30T17:14:40Z"
+  }
 }
