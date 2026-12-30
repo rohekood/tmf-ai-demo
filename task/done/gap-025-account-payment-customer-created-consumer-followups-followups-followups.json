@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-account-payment-customer-created-consumer-followups-followups review",
   "description": "Non-blocking findings from the review of PR #920 (task gap-025-account-payment-customer-created-consumer-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/account-payment",
   "depends_on": [
@@ -32,11 +32,17 @@
       "rationale": "Editing #929's files is out of scope (another PR owns .github and scripts); the trigger gap is real but belongs to that area, so a separate task, not a question."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-account-payment-customer-created-consumer-followups-followups-followups",
     "pr_number": 932,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/932",
     "pushed_at": "2026-12-30T21:20:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T21:18:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/932",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race all green, 100% per package, golangci-lint/gofmt/vet clean, check-modules-standalone exit 0. Mutation (customer-management dir name in helper) killed. Helpers are test-only, no t.Skip, follow-up task ci-account-payment-contract-trigger well-formed and not a duplicate."
   }
 }
