@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. Diff is scripts/README.md plus the task JSON. GO_VERSION ARG and the compose build.args form are correct; the sh -s stdin piping is right; no duplicate docs; merge-tree clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:52:34Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Diff is scripts/README.md plus task JSON, no strays. Checked ARG GO_VERSION in service Dockerfiles, docker run -i sh -s stdin form, busybox date note, wording matches root README bump process. Board validation clean, merge-tree clean."
   }
 }
