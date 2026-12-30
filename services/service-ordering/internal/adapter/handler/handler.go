@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/service-ordering/internal/core/domain"
 	"tmf/services/service-ordering/internal/core/ports"
@@ -25,31 +26,87 @@ const (
 	// CancelPath is the TMF641 cancelServiceOrder collection.
 	CancelPath = "/tmf-api/serviceOrdering/v4/cancelServiceOrder"
 
+	// ScopeRead lets a caller list and read service orders (operators only). ScopeCreate lets it
+	// create one, ScopeUpdate move one through the state machine (PATCH: start, complete, fail) and
+	// ScopeCancel cancel one: the fulfilment service's identity and operators hold these. A service
+	// order has no customer ownership a customer could be matched on, so every scope is an :any
+	// scope: there is no customer variant.
+	ScopeRead   = "serviceorder:read:any"
+	ScopeCreate = "serviceorder:create:any"
+	ScopeUpdate = "serviceorder:update:any"
+	ScopeCancel = "serviceorder:cancel:any"
+
 	maxBodyBytes = 1 << 20
 	defaultLimit = 100
 	maxLimit     = 500
 )
 
 // REST serves the API.
-type REST struct{ svc ports.Ordering }
+type REST struct {
+	svc  ports.Ordering
+	auth apiauth.Authenticator
+}
 
-// NewREST returns the REST handler over svc.
-func NewREST(svc ports.Ordering) *REST { return &REST{svc: svc} }
+// NewREST returns the REST handler over svc that accepts the tokens auth accepts.
+func NewREST(svc ports.Ordering, auth apiauth.Authenticator) *REST {
+	return &REST{svc: svc, auth: auth}
+}
 
-// Register mounts the routes and a JSON 404 for every other path on mux.
+// Register mounts the routes and a JSON 404 for every other path on mux, each behind the token
+// check, so no path is reachable without a token (an unknown one is a 401, not a 404). The
+// caller's identity (the token's subject, never a header the caller sent) is the audit user of
+// what the request changes.
 func (h *REST) Register(mux *http.ServeMux) {
-	mux.HandleFunc("POST "+OrderPath, h.createOrder)
-	mux.HandleFunc("GET "+OrderPath, h.listOrders)
-	mux.HandleFunc("GET "+OrderPath+"/{id}", h.getOrder)
-	mux.HandleFunc("PATCH "+OrderPath+"/{id}", h.patchOrder)
-	mux.HandleFunc("POST "+CancelPath, h.cancelOrder)
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+	h.route(mux, "POST "+OrderPath, ScopeCreate, h.createOrder)
+	h.route(mux, "GET "+OrderPath, ScopeRead, h.listOrders)
+	h.route(mux, "GET "+OrderPath+"/{id}", ScopeRead, h.getOrder)
+	h.route(mux, "PATCH "+OrderPath+"/{id}", ScopeUpdate, h.patchOrder)
+	h.route(mux, "POST "+CancelPath, ScopeCancel, h.cancelOrder)
+	mux.Handle("/", apiauth.Middleware(h.auth)(identity(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+	}))))
+}
+
+// route mounts fn on pattern behind the token check, the audit identity and the scope check, in
+// that order: a caller without the scope is refused before its path or body is looked at.
+func (h *REST) route(mux *http.ServeMux, pattern, scope string, fn http.HandlerFunc) {
+	mux.Handle(pattern, apiauth.Middleware(h.auth)(identity(requireScope(scope, fn))))
+}
+
+// identity puts the authenticated caller on the context as the audit user.
+func identity(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		if p, _ := apiauth.PrincipalFrom(ctx); p.Subject != "" {
+			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, p.Subject)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
-// createOrder stores the service order: 201 for a new order (acknowledged), 200 with the stored
-// order when the external id already has one.
+// requireScope answers 403 insufficient_scope unless the token holds scope.
+func requireScope(scope string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !hasScope(w, r, scope) {
+			return
+		}
+		next(w, r)
+	}
+}
+
+// hasScope reports whether the token holds scope; if not it has answered 403 insufficient_scope.
+func hasScope(w http.ResponseWriter, r *http.Request, scope string) bool {
+	if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(scope) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+scope+`"`)
+		writeError(w, http.StatusForbidden, "forbidden", "the token does not allow this: it needs the "+scope+" scope")
+		return false
+	}
+	return true
+}
+
+// createOrder stores the service order: 201 for a new order (acknowledged), 200 when the external
+// id already has one: the stored order for a holder of ScopeRead, otherwise only its id, href,
+// state and externalId (the creating identity holds no read scope, so a repeat is no way to read).
 func (h *REST) createOrder(w http.ResponseWriter, r *http.Request) {
 	var in serviceOrderDTO
 	if !decodeBody(w, r, &in) {
@@ -60,16 +117,21 @@ func (h *REST) createOrder(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
-	status := http.StatusOK
 	if created {
-		status = http.StatusCreated
 		w.Header().Set("Location", OrderPath+"/"+o.ID)
+		writeJSON(w, http.StatusCreated, fromOrder(o))
+		return
 	}
-	writeJSON(w, status, fromOrder(o))
+	if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(ScopeRead) {
+		writeJSON(w, http.StatusOK, createdRefDTO{ID: o.ID, Href: OrderPath + "/" + o.ID, State: o.State, ExternalID: o.ExternalID})
+		return
+	}
+	writeJSON(w, http.StatusOK, fromOrder(o))
 }
 
 // patchOrder moves the order to the state in the body (inProgress, completed, failed or
-// cancelled): 200 with the order, 409 when the state machine does not allow the move.
+// cancelled): 200 with the order, 409 when the state machine does not allow the move. Cancelling
+// needs ScopeCancel as well as ScopeUpdate, checked once the body is read and before any change.
 func (h *REST) patchOrder(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !domain.IsCanonicalUUID(id) {
@@ -78,6 +140,9 @@ func (h *REST) patchOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	var in patchDTO
 	if !decodeBody(w, r, &in) {
+		return
+	}
+	if in.State == domain.StateCancelled && !hasScope(w, r, ScopeCancel) {
 		return
 	}
 	o, err := h.svc.Transition(r.Context(), in.toRequest(id))
@@ -317,21 +382,17 @@ func (e *Events) HandleProductOrderCancelled(ctx context.Context, payload []byte
 	return err
 }
 
-// Middleware carries the request's identity into its context and logs it. X-Correlation-ID is
-// echoed (or generated when absent) and X-User-ID is the acting user the audit trigger records;
-// the probe paths are not logged.
+// Middleware carries the request's correlation id into its context and logs the request.
+// X-Correlation-ID is echoed (or generated when absent). Who acts is not decided here: the audit
+// user is the token's subject (identity), and X-User-ID is ignored. The probe paths are not logged.
 func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		correlationID := r.Header.Get(rabbitmq.HeaderCorrelationID)
 		if correlationID == "" {
 			correlationID = uuid.NewString()
 		}
-		user := r.Header.Get(rabbitmq.HeaderUserID)
 		w.Header().Set(rabbitmq.HeaderCorrelationID, correlationID)
 		ctx := context.WithValue(r.Context(), rabbitmq.ContextKeyCorrelationID, correlationID)
-		if user != "" {
-			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, user)
-		}
 
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
@@ -342,7 +403,7 @@ func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
 			return
 		}
 		logger.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
-			"duration_ms", time.Since(start).Milliseconds(), "correlation_id", correlationID, "user", user)
+			"duration_ms", time.Since(start).Milliseconds(), "correlation_id", correlationID)
 	})
 }
 

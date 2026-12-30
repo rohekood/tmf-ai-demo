@@ -186,3 +186,12 @@ func fromCancel(o domain.Order) cancelDTO {
 		AtType:                    "CancelServiceOrder",
 	}
 }
+
+// createdRefDTO is what a caller without the read scope gets back from an idempotent repeat of a
+// create: the order's identity and state, nothing of its content.
+type createdRefDTO struct {
+	ID         string `json:"id"`
+	Href       string `json:"href"`
+	State      string `json:"state"`
+	ExternalID string `json:"externalId"`
+}

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
 	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
@@ -36,7 +37,19 @@ import (
 var (
 	testDBURL     string
 	testRabbitURL string
+	// testIssuer is the token issuer the service under test trusts, started by runTests.
+	testIssuer *apiauthtest.Issuer
 )
+
+// token mints a token of the test issuer.
+func token(sub string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Scopes: scopes})
+}
+
+// operatorToken holds every scope the API checks: the token the helpers send.
+func operatorToken() string {
+	return token("test-operator", "serviceorder:read:any", "serviceorder:create:any", "serviceorder:update:any", "serviceorder:cancel:any")
+}
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -94,6 +107,10 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 
+	var stopIssuer func()
+	testIssuer, stopIssuer = apiauthtest.Start()
+	defer stopIssuer()
+
 	defaultPort = testProbePort
 	listen = kernelAssignedPort(listen)
 	return m.Run()
@@ -149,6 +166,10 @@ func testEnv(k string) string {
 		return testDBURL
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	case "AUTH_ISSUER_URL":
+		return testIssuer.URL
+	case "AUTH_AUDIENCE":
+		return apiauthtest.Audience
 	}
 	return ""
 }
@@ -389,6 +410,8 @@ func TestRun_ServesProbesAndShutsDown(t *testing.T) {
 func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("DB_URL", newDatabase(t, "ordering_main"))
 	t.Setenv("RABBITMQ_URL", testRabbitURL)
+	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
+	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 	t.Setenv("HTTP_PORT", testProbePort)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
@@ -489,6 +512,7 @@ func TestRun_EndToEnd(t *testing.T) {
 		}
 		req, err := http.NewRequest(method, base+path, rd)
 		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+operatorToken())
 		resp, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
@@ -1037,7 +1061,10 @@ func TestRun_ResourceAllocationEndToEnd(t *testing.T) {
 	activationResult("evt.service.activation.completed", act2, "")
 	activationResult("evt.service.activation.completed", act2, "")
 	require.Eventually(t, func() bool {
-		resp, err := http.Get(base + "/tmf-api/serviceOrdering/v4/serviceOrder/" + id2)
+		req, err := http.NewRequest(http.MethodGet, base+"/tmf-api/serviceOrdering/v4/serviceOrder/"+id2, nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+operatorToken())
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return false
 		}

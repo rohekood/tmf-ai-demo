@@ -1,0 +1,73 @@
+{
+  "title": "Authenticate the Service Ordering API",
+  "description": "The TMF641 serviceOrder (POST, GET, PATCH) and cancelServiceOrder endpoints of services/service-ordering are unauthenticated: anyone who reaches the service can create a service order, move any order through its state machine (start, complete, fail) or cancel it. Add authentication and authorisation (create, PATCH and cancel restricted to the fulfilment service identity or an operator role, reads to operators), following gap-025-appointment-api-auth, gap-025-agreement-read-api-auth, gap-025-account-payment-api-auth and gap-025-resource-allocation-api-auth.",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": true
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
+      "done": true
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T00:13:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Scopes serviceorder:read:any (operators only), serviceorder:create:any, serviceorder:update:any, serviceorder:cancel:any (fulfilment service identity and operators); no customer variant. Create, PATCH and cancel each get their own scope.",
+      "rationale": "Follows assurance (#829) and API_AUTH.md :any conventions; a service order has no customer ownership to match. Separate update and cancel scopes (rather than one write scope) so a credential can be limited to creating. Rejected a single serviceorder:write:any: coarser and unlike the sibling resource-scoped names. The fulfilment identity is a token holding the three write scopes, not a special case in code."
+    },
+    {
+      "timestamp": "2026-12-30T00:13:08Z",
+      "recorded_by": "task-worker",
+      "decision": "No client-credentials token added to any caller: nothing calls service-ordering over HTTP.",
+      "rationale": "Grepped the whole repo (pocv, order-decomposition, order-management, assurance, BFF, e2e, scripts, compose, tests): the only references are comments, docs and the service's own tests. Fulfilment flows over RabbitMQ (cmd.service.order.create, resource and activation events, evt.order.management.cancelled). Assurance's resume-failed-service-order is not built yet; its future HTTP call would use apiauth.ClientCredentials with serviceorder:update:any (noted in the service ARCHITECTURE.md s.6). Chart env for AUTH_ISSUER_URL/AUTH_AUDIENCE is not touched (no chart exists for this service, gap-025-service-ordering-chart; releases/ is off limits here)."
+    },
+    {
+      "timestamp": "2026-12-30T00:13:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Middleware no longer reads X-User-ID; the audit user is the token subject set by a per-route identity step.",
+      "rationale": "Same as assurance: a caller-supplied header must never name the audit user. The broker consumers keep the system user (no HTTP token)."
+    },
+    {
+      "timestamp": "2026-12-30T00:22:03Z",
+      "recorded_by": "task-worker",
+      "decision": "PATCH state=cancelled requires ServiceOrder cancel scope in addition to update (checked after the body is decoded, via a shared hasScope helper); the idempotent POST repeat (created=false) returns a minimal body {id, href, state, externalId} unless the caller holds read, keeping status 200.",
+      "rationale": "Rejected: documenting that update implies cancel (the task promises cancel is restricted) and rejecting the repeat with 403 (would break fulfilment's idempotent retries, and the status code stays consistent). A new order (201) still returns the full body to the creator."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-api-auth",
+    "pr_number": 844,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/844",
+    "pushed_at": "2026-12-30T00:13:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:35:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/844",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Both holes closed: PATCH state=cancelled needs ScopeCancel (hasScope after decodeBody, before Transition; 'Cancelled' alias is 400, other fields cannot reach cancelled; cancel, product-order cancel and POST cancelServiceOrder are separate paths); idempotent create repeat returns {id,href,state,externalId} unless ScopeRead. service-ordering module ./... -race -p 1 passes at 100% (cmd/server 80s, no contention failures), golangci-lint 0 issues, both mutations caught by the new tests. Compose smoke (g025sorev2, dev-auth): update-only PATCH cancelled 403, update+cancel 200, create-only repeat minimal body, read holder full body; audit rows: insert by fulfil, update by op, none for the denied cancel or the repeat. One follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:39:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-ordering ./... -race -p 1 -count=1: all packages 100.0%, golangci-lint 0 issues. Skimmed full diff. PATCH state=cancelled needs serviceorder:cancel:any (hasScope after body decode, before Transition; exact match on 'cancelled', no other body field reaches cancelled; the other cancel paths are POST cancelServiceOrder (cancel scope) and the broker consumer). Idempotent create repeat returns id/href/state/externalId unless serviceorder:read:any; the update-only PATCH response returns the order for a known UUID but that is a state-changing call by a trusted write identity, recorded in the follow-up. Ran TestPatchToCancelledNeedsTheCancelScopeToo and TestAnIdempotentRepeat... alone. Docs (ARCHITECTURE s.6, API_AUTH.md, interfaces json, ANALYSIS.md, compose) match code. Board diff touches only this task and its follow-up file. Residual: create-only caller learns existence and state for a guessed externalId (accepted, follow-up filed). Nit: ANALYSIS.md row says 'API REST API behind' (typo)."
+  }
+}

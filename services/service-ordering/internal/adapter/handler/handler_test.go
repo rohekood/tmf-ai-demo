@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/apiauth"
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/service-ordering/internal/adapter/handler"
 	"tmf/services/service-ordering/internal/core/domain"
@@ -58,13 +61,20 @@ type fakeSvc struct {
 	gotResult     domain.ActivationResult
 	gotCancelled  []string
 	gotFilter     domain.OrderFilter
+	// gotUser is the audit user the context of the last create or transition carried; calls counts every use case call.
+	gotUser any
+	calls   int
 }
 
-func (f *fakeSvc) CreateOrder(_ context.Context, r domain.OrderRequest) (domain.Order, bool, error) {
+func (f *fakeSvc) CreateOrder(ctx context.Context, r domain.OrderRequest) (domain.Order, bool, error) {
+	f.calls++
+	f.gotUser = ctx.Value(rabbitmq.ContextKeyUserID)
 	f.gotRequest = r
 	return f.order, f.created, f.err
 }
-func (f *fakeSvc) Transition(_ context.Context, r domain.TransitionRequest) (domain.Order, error) {
+func (f *fakeSvc) Transition(ctx context.Context, r domain.TransitionRequest) (domain.Order, error) {
+	f.calls++
+	f.gotUser = ctx.Value(rabbitmq.ContextKeyUserID)
 	f.gotTransition = r
 	return f.order, f.err
 }
@@ -81,22 +91,58 @@ func (f *fakeSvc) CancelForProductOrder(_ context.Context, id string) error {
 	return f.err
 }
 func (f *fakeSvc) GetOrder(_ context.Context, id string) (domain.Order, error) {
+	f.calls++
 	f.gotID = id
 	return f.order, f.err
 }
 func (f *fakeSvc) ListOrders(_ context.Context, fl domain.OrderFilter) ([]domain.Order, int64, error) {
+	f.calls++
 	f.gotFilter = fl
 	return []domain.Order{f.order}, 42, f.err
 }
 
+// testIssuer is the token issuer the handlers under test trust, started by TestMain.
+var testIssuer *apiauthtest.Issuer
+
+func TestMain(m *testing.M) {
+	var stop func()
+	testIssuer, stop = apiauthtest.Start()
+	code := m.Run()
+	stop()
+	os.Exit(code)
+}
+
+// token mints a token of the test issuer.
+func token(sub string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Scopes: scopes})
+}
+
+// operatorToken holds every scope the API checks: the token the helpers send unless a test says otherwise.
+func operatorToken() string {
+	return token("test-operator", handler.ScopeRead, handler.ScopeCreate, handler.ScopeUpdate, handler.ScopeCancel)
+}
+
 func serve(svc *fakeSvc) http.Handler {
+	authn, err := apiauth.New(testIssuer.Config())
+	if err != nil {
+		panic(err)
+	}
 	mux := http.NewServeMux()
-	handler.NewREST(svc).Register(mux)
+	handler.NewREST(svc, authn).Register(mux)
 	return mux
 }
 
+// call is callAs the operator.
 func call(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	return callAs(h, operatorToken(), method, path, body)
+}
+
+// callAs sends the request with the bearer token tok (none when empty).
+func callAs(h http.Handler, tok, method, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
@@ -399,7 +445,7 @@ func TestEvents_ProductOrderCancelled(t *testing.T) {
 	assert.False(t, rabbitmq.IsPermanent(err), "any other failure is retried")
 }
 
-func TestMiddleware_CarriesTheIdentityAndLogsTheRequest(t *testing.T) {
+func TestMiddleware_CarriesTheCorrelationAndLogsTheRequest(t *testing.T) {
 	var logs bytes.Buffer
 	var gotCtx context.Context
 	h := handler.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -409,23 +455,22 @@ func TestMiddleware_CarriesTheIdentityAndLogsTheRequest(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/x?secret=1", nil)
 	req.Header.Set(rabbitmq.HeaderCorrelationID, "corr-1")
-	req.Header.Set(rabbitmq.HeaderUserID, "alice")
+	req.Header.Set(rabbitmq.HeaderUserID, "alice") // a header the caller sets names nobody
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 
 	assert.Equal(t, "corr-1", rec.Header().Get(rabbitmq.HeaderCorrelationID))
 	assert.Equal(t, "corr-1", gotCtx.Value(rabbitmq.ContextKeyCorrelationID))
-	assert.Equal(t, "alice", gotCtx.Value(rabbitmq.ContextKeyUserID))
+	assert.Nil(t, gotCtx.Value(rabbitmq.ContextKeyUserID), "X-User-ID is ignored")
 	assert.Contains(t, logs.String(), `"status":418`)
-	assert.Contains(t, logs.String(), `"user":"alice"`)
+	assert.NotContains(t, logs.String(), "alice")
 	assert.NotContains(t, logs.String(), "secret", "only the path is logged")
 
-	// Without headers a correlation id is generated and no user is carried; probes are not logged.
+	// Without headers a correlation id is generated; probes are not logged.
 	logs.Reset()
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	assert.Len(t, rec.Header().Get(rabbitmq.HeaderCorrelationID), 36)
-	assert.Nil(t, gotCtx.Value(rabbitmq.ContextKeyUserID))
 	assert.Empty(t, logs.String())
 }
 
@@ -435,7 +480,9 @@ func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestWriteJSON_ALostClientIsOnlyLogged(t *testing.T) {
 	rec := httptest.NewRecorder()
-	serve(&fakeSvc{}).ServeHTTP(brokenWriter{rec}, httptest.NewRequest(http.MethodGet, handler.OrderPath, nil))
+	req := httptest.NewRequest(http.MethodGet, handler.OrderPath, nil)
+	req.Header.Set("Authorization", "Bearer "+operatorToken())
+	serve(&fakeSvc{}).ServeHTTP(brokenWriter{rec}, req)
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 }
