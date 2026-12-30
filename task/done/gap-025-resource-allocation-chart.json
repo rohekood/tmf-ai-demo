@@ -1,7 +1,7 @@
 {
   "title": "Deploy Resource Allocation: Helm chart, umbrella wiring and gitops items",
   "description": "services/resource-allocation exists (gap-025-resource-allocation) and runs in docker-compose.yml, but there is no releases/charts/resource-allocation and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values, RESOURCE_ALLOCATION_OUTBOX_RETENTION) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: the topic exchange ex.domain.resource, queue q.resource.allocation (x-dead-letter-exchange q.resource.allocation.dlx), the fanout exchange q.resource.allocation.dlx, queue q.resource.allocation.dlq, the bindings ex.domain.resource -> q.resource.allocation for cmd.resource.order.create and cmd.resource.order.cancel and q.resource.allocation.dlx -> q.resource.allocation.dlq; plus the database tmf_resource_allocation_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. tmf-gitops work is on hold: record the items, do not edit that repository.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -46,11 +46,17 @@
       "rationale": "It became false with this change."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-allocation-chart",
     "pr_number": 861,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/861",
     "pushed_at": "2026-12-30T11:08:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T11:10:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/861",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "helm lint --strict clean (new chart, umbrella on dependency-built copy); check-helm-charts.sh OK; shellcheck clean; default umbrella render identical to origin/main except chart labels; Chart.lock consistent (dep build ok); dev render with tmf-gitops values OK and enabled render checked against services/resource-allocation: DB_URL/RABBITMQ_URL secretKeyRef, AUTH_*, APP_ENV, HTTP_PORT, DB_* pool, RESOURCE_ALLOCATION_OUTBOX_RETENTION, RESOURCE_INVENTORY_*/RESOURCE_STANDIN_SEED_POOLS, probes /healthz and /readyz, port 8080, NetworkPolicy (DNS, 5432, 5672/5671, 443, no default ingress). Defaults (appEnv unset) start: stand-in refused only with APP_ENV=production/prod without allowStandin, and seed refused there; documented in values.yaml, umbrella values and the gitops item. No outgoing HTTP in the service, no in-repo HTTP callers, so no provider egress is right. Three queue families (q.resource.allocation, q.resource.checkout, q.resource.capacity, dlx/dlq, bindings) match scripts/rabbitmq/definitions.json and consumers. tmf-gitops untouched; raise-gitops task covers db, secret, queues, auth, appEnv/inventory, networkPolicy. Go untouched, so tests and coverage unaffected. No visible surface to smoke. Follow-ups recorded in gap-025-resource-allocation-chart-followups."
   }
 }
