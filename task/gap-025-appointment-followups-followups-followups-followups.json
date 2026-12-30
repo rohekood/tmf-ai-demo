@@ -22,5 +22,11 @@
       "rationale": "Removing FOR SHARE makes the booking wait at the appointment insert's FK check instead, so the wait's SQL text is the discriminator. The name update alone takes FOR NO KEY UPDATE, which still conflicts with FOR SHARE, so the booking path cannot see a missing FOR UPDATE; FOR UPDATE only differs against key share locks (the FK check), hence the repository test. Rejected: a stand-in Dispatch without a re-check, which would test the stand-in rather than the lock. Verified by single-lock mutations: each fails exactly its test(s)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-followups-followups-followups-followups",
+    "pr_number": 906,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/906",
+    "pushed_at": "2026-12-30T16:38:00Z"
+  }
 }
