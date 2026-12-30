@@ -1,7 +1,7 @@
 {
   "title": "Add lint, test and coverage gates to CI",
   "description": "CI (.github/workflows/*-ci.yml, _service-ci-template.yml, demo-ui-ci.yml) builds and releases but runs no lint, vet, test or coverage step, so the harness checks are only enforced locally. Add the .claude/harness.json checks and scripts/coverage-gate.sh to CI per service on pull requests (testcontainers work on GitHub-hosted runners). .github/workflows/ is a human-merge path: the PR is merged by a human.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M2",
   "area": ".github/workflows/",
   "depends_on": [
@@ -90,8 +90,15 @@
   "review": {
     "reviewed_at": "2026-12-30T20:59:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/929",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Full review: CI summary fails on any non-success/skipped needs result (observed failing correctly when party-management flaked, passing after rerun; 45/45 green on head 84eb3784). Module selection fails closed, pkg/go.work/scripts changes run all modules (mutation of the pkg/ rule is caught by ci-changed-modules.test.sh pkg-change). Workflow: contents read, no pull_request_target, actions pinned by SHA, untrusted values only via env. Coverage gate per module with -race, no -coverpkg; UI gate uses thresholds.100. HPA/PDB assertion non-vacuous. Local: ci-changed-modules.test.sh, coverage-gate.test.sh, selftest with REQUIRE_CGO=1, check-helm-charts.sh, actionlint 1.7.12, shellcheck 0.10.0 all clean. Non-blocking findings in ci-quality-gates-followups. Merge is by the owner (touches .github/workflows/)."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "scripts/ci-changed-modules.test.sh:48: case go-work-change changes go.work.sum, not go.work. Mutating scripts/ci-changed-modules.sh:25 to drop the `go\\.work|` alternative (a go.work edit selects no modules) leaves all tests passing. Add a case that edits go.work itself and confirm the mutation fails it.",
+        "file": "scripts/ci-changed-modules.test.sh",
+        "line": 48
+      }
+    ],
+    "notes": "Full review: CI summary fails on any non-success/skipped needs result (observed failing correctly when party-management flaked, passing after rerun; 45/45 green on head 84eb3784). Module selection fails closed, pkg/go.work/scripts changes run all modules (mutation of the pkg/ rule is caught by ci-changed-modules.test.sh pkg-change). Workflow: contents read, no pull_request_target, actions pinned by SHA, untrusted values only via env. Coverage gate per module with -race, no -coverpkg; UI gate uses thresholds.100. HPA/PDB assertion non-vacuous. Local: ci-changed-modules.test.sh, coverage-gate.test.sh, selftest with REQUIRE_CGO=1, check-helm-charts.sh, actionlint 1.7.12, shellcheck 0.10.0 all clean. Non-blocking findings in ci-quality-gates-followups. Merge is by the owner (touches .github/workflows/). | pr-decision override 2026-12-30: the accept claimed go.work changes run all modules as tested; the mutation survived (only go.work.sum is covered), so the shared-input gate has a test gap. Everything else re-ran clean (self-tests, selftest REQUIRE_CGO=1, helm charts, actionlint 1.7.12, COVERAGE_MODULES mutation caught). Follow-up task contents verified. CI checks were still pending when checked."
+  },
+  "stage": "needs_work"
 }
