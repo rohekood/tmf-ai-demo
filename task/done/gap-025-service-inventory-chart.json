@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -40,11 +40,17 @@
       "rationale": "Never edit another task's checklist; the reviewer or orchestrator can close it. Its gitops item (issuer and audience values) is also in raise-gitops-service-inventory-chart-items."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-inventory-chart",
     "pr_number": 858,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/858",
     "pushed_at": "2026-12-30T10:50:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T10:52:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/858",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full diff read. helm lint --strict (chart, umbrella on dependency-built copy, with and without service-inventory on) clean; scripts/check-helm-charts.sh OK; shellcheck clean; default and gitops-dev umbrella renders identical to the merge base; enabled render checked: env names (DB_URL, RABBITMQ_URL, AUTH_*, CUSTOMER_ID_CLAIM_KEY via pkg/apiauth, APP_ENV, HTTP_PORT, DB_*), probes /healthz and /readyz on 8080, NetworkPolicy egress DNS/5432/5672,5671/443, no ERASURE_REF_KEY, no HTTP callers; templates identical to service-ordering except the env block; CUSTOMER_ID_CLAIM_KEY handled like product-inventory/order-management; queues match definitions.json and main.go consumers; Chart.lock consistent. No Go changes, so Go checks and coverage are unaffected. No visible surface for smoke. Gitops hold respected; raise-gitops-service-inventory-chart-items covers image, db/role, secret key, both queue topologies, enablement/auth, networkPolicy. Decision on gap-025-service-inventory-api-auth-chart-env accepted: it should be closed; tracked in gap-025-service-inventory-chart-followups."
   }
 }
