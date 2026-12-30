@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Regexp checked: second literal AUTH_ISSUER_URL entry fails (declared!=wired count), default/trim pipelines after authIssuerUrl fail, other key fails, authIssuerUrlFoo fails. All 15 charts pass. Mutation (any key after .Values.env.) killed by 'required form on another key'. bff tests -race 100% per package, golangci-lint 0, gofmt clean, check-modules-standalone rc 0. No workflow runs go test or coverage-gate (verified by grep); tracked by ci-quality-gates (open)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T19:48:02Z",
+    "verdict": "merge",
+    "notes": "Diff scope: only config_test.go plus task files. Re-ran bff module tests with -race -p 1 -count=1 (all pass incl. TestHelmChartsNeverEnableLocalIssuer, TestChartIssuerGuardFixtures), 100% per package without -coverpkg, golangci-lint 0 issues, gofmt clean, merge-tree against origin/main clean, validate-task-board clean. Own bypass attempts via temporary test (required with parenthesised default, if-wrapped literal, required then default pipeline) all rejected by the regexp; temp file removed. go.work.sum churn reverted."
   }
 }
