@@ -34,5 +34,11 @@
       "rationale": "The service reads no ERASURE_REF_KEY and consumes no erasure event, calls no service over HTTP (no client credentials, no egress beyond DNS, Postgres, RabbitMQ and 443 for the JWKS) and no service in the repository calls its API (docker-compose comment, ARCHITECTURE s.6), so a named caller peer would be invented. Rejected: bffPods/orderManagementPods flags with no caller; tmf-gitops edits (on hold)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-ordering-chart",
+    "pr_number": 857,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/857",
+    "pushed_at": "2026-12-30T10:42:27Z"
+  }
 }
