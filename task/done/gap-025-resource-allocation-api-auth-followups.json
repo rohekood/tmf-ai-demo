@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-resource-allocation-api-auth review",
   "description": "Non-blocking findings from the review of PR #856 (https://github.com/rohekood/tmf-ai-demo/pull/856) for task gap-025-resource-allocation-api-auth.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T11:15:30Z",
@@ -53,5 +52,12 @@
     "pr_number": 862,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/862",
     "pushed_at": "2026-12-30T11:15:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T11:36:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/862",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-ran tests/e2e: 12 of 24 pass, 12 fail (Test4-7, 9-12, 14-16, 19) because customer-management exits with ERASURE_JOURNAL_ENDPOINT is required; matches the decision and follow-up gap-025-e2e-erasure-journal. APP_ENV=test only changes the erasure key fallback (pkg/erasure); apiauth and the stand-in/mock guards only react to production/prod, so nothing the e2e exercises is masked. Item 1 is partial (suite starts again, half green) with the rest scoped in gap-025-e2e-erasure-journal. Item 2: the admin task is untouched; the assessment is accurate (add-path audit asserted in cmd/server/auth_test.go; no end-to-end retire audit assertion). Item 3: comment-only changes. Non-blocking findings tracked in gap-025-resource-allocation-api-auth-followups-followups."
   }
 }
