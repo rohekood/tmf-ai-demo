@@ -1,7 +1,7 @@
 {
   "title": "Billing: reverse the allocation of a bill payment that Account Payment refunds",
   "description": "A later payment that names a bill is allocated whole and the allocation is never reversed (gap-025-invoicing-payment-allocation, ARCHITECTURE.md s.4a known limit 1). If such a payment is refunded or voided afterwards the bill stays paid. Decide how refunds of bill payments are recorded and make the bill ask for the money again (amountDue up, state back to partiallyPaid or new).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/account-payment",
   "depends_on": [
@@ -60,11 +60,17 @@
       "rationale": "No client or wiring changed (paymentclient already carries status); the reversal, carry-chain unwinding, migration up/down and audit user are covered against real PostgreSQL by testcontainers. Mutations: skipping the reversal (usecase) and removing the reversed_at IS NULL guard (repository) were both caught."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-payment-reversal",
     "pr_number": 886,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/886",
     "pushed_at": "2026-12-30T14:26:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:31:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/886",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Billing-invoicing tests (-race -p 1) pass, 100% coverage, gofmt/vet/golangci-lint/standalone-modules clean. Account Payment void/refund is done->voided|refunded in full only (no partial refund), so reversing the whole allocation is right. Carry-chain unwind conserves amounts (CreditShrink walked in carry order under row locks, same order as AllocateToBill; account advisory lock serialises runs; reversed_at IS NULL guard under the row lock). Mutations on the carry shrink and the paid_minor decrement were caught; skipping the reversal and removing the guard were caught by the worker. Migration 000010 up/down safe (down deletes reversed rows, bill books already exclude them). No compose smoke: no visible surface and no API path voids/refunds a bill-naming payment. 3 non-blocking findings tracked in gap-025-invoicing-payment-reversal-followups."
   }
 }
