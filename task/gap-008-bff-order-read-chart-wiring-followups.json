@@ -38,11 +38,24 @@
       "rationale": "Patch bumps: validation and a documented value only; default and dev renders differ from main only in version labels (verified by diff)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-008-bff-order-read-chart-wiring-followups",
     "pr_number": 847,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/847",
     "pushed_at": "2026-12-30T00:46:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:45:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/847",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Stray text left by a bad edit: the mock-gis guard line now reads `{{- if index .Values \"mock-gis\" \"enabled\" }} \"enabled\" }}` (origin/main ends at the first `}}`). It is unrelated to this task and corrupts the template; today it is harmless only because the fail follows immediately. Restore the line exactly as on main.",
+        "file": "releases/charts/tmf-platform/templates/guards.yaml",
+        "line": 93
+      }
+    ],
+    "notes": "Everything else verified: lint --strict, check-helm-charts.sh, shellcheck pass; default and dev (gitops) renders differ from main only in helm.sh/chart labels (dev bff extra is only RABBITMQ_PASSIVE_DECLARE); guard matrix (bff disabled, url empty, external, om on, #842 bffPods with external) correct; external key does not reach the bff pod env, no values schema; prefix match anchored (FOO_ORDER_MANAGEMENT_X allowed, APPOINTMENT_* only with appointment.url); Chart.lock consistent after helm dependency build; task/ diff touches only this task; patch bumps match #843-#846. No non-blocking findings, so no follow-up task."
   }
 }
