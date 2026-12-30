@@ -35,5 +35,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "go test -race -p 1 ./... in bff ok; config package 100% coverage; golangci-lint 0 issues; spot-check mutations (http/dev default, umbrella http override, uppercase HTTP, values-dev.yaml, literal env value, AUTH_ISSUER_MODE, helper template with other key, quoted key) all caught. Two contrived bypasses (flow-style authIssuerUrl in values, AUTH_ISSUER_ split by template expression) and a gofmt drift tracked in bff-config-chart-issuer-guard-exemptions-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T13:20:25Z",
+    "verdict": "merge",
+    "notes": "Read the test diff; merge-tree with origin/main clean and main has no chart changes since the merge base, so the guard runs against current charts. Re-ran go test -race -p 1 -count=1 ./internal/config/... (100.0% coverage) and golangci-lint on the bff module (0 issues). Own bypass probe: a values-dev.yaml with http default is caught; an http default in a non-values-prefixed file (ci/overrides.yaml) is not scanned, a contrived gap in the same class as the two recorded follow-ups. The flow-style and templated-name bypasses are acceptable follow-ups for a mistake-catching guard."
   }
 }
