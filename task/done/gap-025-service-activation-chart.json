@@ -1,0 +1,79 @@
+{
+  "title": "Deploy Service Activation: Helm chart, umbrella wiring and gitops items",
+  "description": "services/service-activation exists (gap-025-service-activation-and-test) and runs in docker-compose.yml, but there is no releases/charts/service-activation and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values, SERVICE_ACTIVATION_MOCK_FAIL_APPLY/_FAIL_TEST left empty) modelled on releases/charts/service-catalog and enable it in the umbrella (default false until gitops items exist). Record the tmf-gitops items for the topology added to scripts/rabbitmq/definitions.json: fanout exchange q.service.activation.dlx, queue q.service.activation (x-dead-letter-exchange q.service.activation.dlx), queue q.service.activation.dlq, bindings ex.domain.service -> q.service.activation for cmd.service.activation.create and q.service.activation.dlx -> q.service.activation.dlq; plus the database tmf_service_activation_db with its role and the secret key. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-service-activation-and-test"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/service-activation modelled on resource-allocation and resource-inventory (DB_URL and RABBITMQ_URL secretKeyRef, AUTH_ISSUER_URL/AUTH_AUDIENCE, SERVICE_ACTIVATION_OUTBOX_RETENTION, the mock NMS failure settings left empty, probes on /healthz and /readyz, dbPool, HPA, PDB, opt-in NetworkPolicy); helm lint --strict passes",
+      "done": true
+    },
+    {
+      "step": "tmf-platform umbrella: service-activation dependency, default enabled false, auth guard, version 0.40.0, Chart.lock; docs/KUBERNETES.md, the umbrella README and releases/README.md updated",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops items (exchange q.service.activation.dlx, queue q.service.activation with its dead-letter exchange, queue q.service.activation.dlq, bindings for cmd.service.activation.create, cmd.service.deactivation.create and the dlx to the dlq, database and role, secret key, enablement) are listed in raise-gitops-service-activation-chart-items and marked done here; no tmf-gitops PR now (gitops on hold, this board must not edit it); check-rabbitmq-gitops-sync.sh is run there once the items exist",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (helm lint --strict, scripts/check-helm-charts.sh with the new service-activation cases, shellcheck)",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T11:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart copied from resource-allocation, with env.outboxRetention (SERVICE_ACTIVATION_OUTBOX_RETENTION, 168h) and env.mockNms.{failApply,failTest,failRollback} (SERVICE_ACTIVATION_MOCK_FAIL_APPLY, _FAIL_TEST, _FAIL_ROLLBACK, empty = not set). No inventory settings, no customer claim key, no ERASURE_REF_KEY, no caller peers; networkPolicy.ingress has only `from`, egress is DNS, Postgres, RabbitMQ and 443 (issuer JWKS).",
+      "rationale": "main.go reads DB_URL, RABBITMQ_URL, the pkg/apiauth settings (AUTH_ISSUER_URL, AUTH_AUDIENCE, CUSTOMER_ID_CLAIM_KEY, unused by the operator-only API, APP_ENV, KUBERNETES_SERVICE_HOST), HTTP_PORT, the DB_* pool, the outbox retention and three mock NMS settings, nothing else. The task text names two of the mock settings; the code and docker-compose also read SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK (added after the task was written), so it is wired too. The mock NMS makes no outgoing call, so no NMS egress. Rejected: invented caller peers (#859 found no in-repo HTTP caller), tmf-gitops edits (on hold)."
+    },
+    {
+      "timestamp": "2026-12-30T11:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The service has no production refusal of the mock NMS (unlike resource-allocation's stand-in): APP_ENV only makes pkg/apiauth refuse a plain-http issuer. The chart therefore adds no allowStandin-style value and no render guard; values.yaml, the umbrella values and releases/README.md say a deployment activates nothing on a real network.",
+      "rationale": "Documenting what the code really does rather than inventing a refusal; a guard in the chart would be policy the service does not enforce. A refusal in the service is a code change outside this task."
+    },
+    {
+      "timestamp": "2026-12-30T11:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The chart wires the consumer's second binding too: q.service.activation receives cmd.service.activation.create and cmd.service.deactivation.create (definitions.json and main.go), though the task text lists only the create binding. Both are in the gitops items.",
+      "rationale": "Queues and bindings must match scripts/rabbitmq/definitions.json and the consumer; the deactivation binding exists there and the handler is subscribed."
+    },
+    {
+      "timestamp": "2026-12-30T11:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-025-service-activation-api-auth-chart-env is fully covered by this chart for its chart item: env.authIssuerUrl/authAudience are wired into the deployment, the umbrella guard refuses service-activation.enabled=true without them, and check-helm-charts.sh has the cases. Its checklist is left untouched.",
+      "rationale": "Never edit another task's checklist; the reviewer or orchestrator can close it. Its gitops item (issuer and audience values) is also in raise-gitops-service-activation-chart-items."
+    },
+    {
+      "timestamp": "2026-12-30T11:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "services/service-activation/docs/ARCHITECTURE.md s.7 'Deployment items not done' replaced by a Deployment note, and releases/README.md gained a Service Activation section.",
+      "rationale": "The first became false with this change; the second is the releases doc the task requires updated."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-activation-chart",
+    "pr_number": 863,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/863",
+    "pushed_at": "2026-12-30T11:18:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T11:19:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/863",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "helm lint --strict (chart and dependency-built umbrella) clean; scripts/check-helm-charts.sh OK; shellcheck clean; default umbrella render equals origin/main except version labels; dev render with tmf-gitops values equals origin/main; enabled render checked against main.go (DB_URL, RABBITMQ_URL, HTTP_PORT, outbox retention, three MOCK_FAIL_* names, auth settings; no NMS adapter selector, no outgoing HTTP, no in-repo HTTP caller); queue q.service.activation, dlx, dlq and both bindings match definitions.json and the consumer; Chart.lock consistent. No Go code changed (coverage and Go checks unaffected); no visible surface (no smoke run). Mock NMS documentation adequate; production guard tracked in gap-025-service-activation-chart-followups, as is closing gap-025-service-activation-api-auth-chart-env."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T11:21:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint --strict (chart, dependency-built umbrella) and scripts/check-helm-charts.sh: clean. Chart.lock regenerated on a temp copy is identical. Default and dev (tmf-gitops values, read-only) renders are identical to origin/main (chart off by default). Enabled render checked against services/service-activation main.go: DB_URL/RABBITMQ_URL secretKeyRefs, HTTP_PORT, outbox retention, auth env, probes on /healthz and /readyz, NetworkPolicy egress DNS/Postgres/RabbitMQ/443. Guard fires without auth values. Skimmed full diff: no stray edits; tmf-gitops untouched. Gitops items task and follow-up task (mock NMS production decision) exist. No Go code changed; no smoke run needed."
+  }
+}

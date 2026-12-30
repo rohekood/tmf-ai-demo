@@ -221,6 +221,13 @@ for c in */; do
     helm template r tmf-platform --set resource-inventory.enabled=true --set resource-inventory.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders resource-inventory without env.authIssuerUrl"
     helm template r tmf-platform --set resource-inventory.enabled=true --set resource-inventory.env.authIssuerUrl=https://t.example/ --set resource-inventory.env.authAudience=aud >"$tmp/umb.ri.yaml" || fail "tmf-platform does not render with resource-inventory on"
     grep -q '^  name: .*-resource-inventory$' "$tmp/umb.ri.yaml" || fail "tmf-platform resource-inventory on: no resource-inventory workload rendered"
+    # service-activation: off by default; enabling it needs the auth settings (its API validates bearer tokens).
+    grep -q '^  name: .*-service-activation$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders service-activation by default"
+    helm template r tmf-platform --set service-activation.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders service-activation without settings"
+    helm template r tmf-platform --set service-activation.enabled=true --set service-activation.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders service-activation without env.authAudience"
+    helm template r tmf-platform --set service-activation.enabled=true --set service-activation.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders service-activation without env.authIssuerUrl"
+    helm template r tmf-platform --set service-activation.enabled=true --set service-activation.env.authIssuerUrl=https://t.example/ --set service-activation.env.authAudience=aud >"$tmp/umb.sa.yaml" || fail "tmf-platform does not render with service-activation on"
+    grep -q '^  name: .*-service-activation$' "$tmp/umb.sa.yaml" || fail "tmf-platform service-activation on: no service-activation workload rendered"
     # service-inventory: off by default; enabling it needs the auth settings (its API validates bearer tokens).
     grep -q '^  name: .*-service-inventory$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders service-inventory by default"
     helm template r tmf-platform --set service-inventory.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders service-inventory without settings"
@@ -316,6 +323,8 @@ for c in */; do
         [ "$s" = product-inventory ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # resource-allocation: the umbrella refuses it without an issuer and an audience.
         [ "$s" = resource-allocation ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        # service-activation: the umbrella refuses it without an issuer and an audience.
+        [ "$s" = service-activation ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # resource-inventory: the umbrella refuses it without an issuer and an audience.
         [ "$s" = resource-inventory ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # service-inventory: the umbrella refuses it without an issuer and an audience.
@@ -538,6 +547,32 @@ for c in */; do
       [ "$(env_value "$tmp/ra.env.yaml" RESOURCE_INVENTORY_TIMEOUT)" = 5s ] || fail "resource-allocation env.inventory.timeout not rendered"
       [ "$(env_value "$tmp/ra.env.yaml" RESOURCE_INVENTORY_ALLOW_STANDIN)" = true ] || fail "resource-allocation env.inventory.allowStandin not rendered"
       [ "$(env_value "$tmp/ra.env.yaml" RESOURCE_STANDIN_SEED_POOLS)" = false ] || fail "resource-allocation env.inventory.seedPools=false not rendered"
+    fi
+    if [ "$c" = service-activation ]; then
+      # No ingress by default (no in-cluster HTTP caller); `from` peers open only service.port.
+      grep -q '^  ingress:' "$tmp/service-activation.all.yaml" && fail "service-activation networkPolicy admits ingress by default"
+      helm template r service-activation --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/sa.from.yaml" || fail "service-activation networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/sa.from.yaml" || fail "service-activation networkPolicy.ingress.from renders no ingress rule"
+      # Egress: the broker and the issuer's JWKS (443) next to DNS and Postgres; it calls no service.
+      for p in 443 5432 5672 5671; do grep -q "port: $p\$" "$tmp/service-activation.all.yaml" || fail "service-activation networkPolicy egress lacks port $p"; done
+      grep -q 'kind: Ingress' "$tmp/service-activation.all.yaml" && fail "service-activation renders an Ingress"
+      grep -q 'type: ClusterIP' "$tmp/service-activation.default.yaml" || fail "service-activation Service is not ClusterIP"
+      for v in AUTH_ISSUER_URL AUTH_AUDIENCE APP_ENV ERASURE_REF_KEY CUSTOMER_ID_CLAIM_KEY SERVICE_ACTIVATION_MOCK_FAIL_APPLY SERVICE_ACTIVATION_MOCK_FAIL_TEST SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK; do
+        grep -q "name: $v\$" "$tmp/service-activation.default.yaml" && fail "service-activation default renders $v"
+      done
+      [ "$(env_value "$tmp/service-activation.default.yaml" SERVICE_ACTIVATION_OUTBOX_RETENTION)" = 168h ] || fail "service-activation default does not render SERVICE_ACTIVATION_OUTBOX_RETENTION=168h"
+      grep -A5 'name: DB_URL$' "$tmp/service-activation.default.yaml" | grep -q 'key: SERVICE_ACTIVATION_DB_URL$' || fail "service-activation DB_URL is not from SERVICE_ACTIVATION_DB_URL"
+      grep -A3 'name: DB_URL$' "$tmp/service-activation.default.yaml" | grep -q 'secretKeyRef:' || fail "service-activation DB_URL is not a secretKeyRef"
+      grep -A5 'name: RABBITMQ_URL$' "$tmp/service-activation.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "service-activation RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -A3 'name: RABBITMQ_URL$' "$tmp/service-activation.default.yaml" | grep -q 'secretKeyRef:' || fail "service-activation RABBITMQ_URL is not a secretKeyRef"
+      helm template r service-activation --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.appEnv=production --set env.outboxRetention=24h --set env.mockNms.failApply=bad --set env.mockNms.failTest=worse --set env.mockNms.failRollback=mock-nms:x >"$tmp/sa.env.yaml" || fail "service-activation settings do not render"
+      [ "$(env_value "$tmp/sa.env.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "service-activation env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/sa.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "service-activation env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/sa.env.yaml" APP_ENV)" = production ] || fail "service-activation env.appEnv not rendered as APP_ENV"
+      [ "$(env_value "$tmp/sa.env.yaml" SERVICE_ACTIVATION_OUTBOX_RETENTION)" = 24h ] || fail "service-activation env.outboxRetention override not rendered"
+      [ "$(env_value "$tmp/sa.env.yaml" SERVICE_ACTIVATION_MOCK_FAIL_APPLY)" = bad ] || fail "service-activation env.mockNms.failApply not rendered"
+      [ "$(env_value "$tmp/sa.env.yaml" SERVICE_ACTIVATION_MOCK_FAIL_TEST)" = worse ] || fail "service-activation env.mockNms.failTest not rendered"
+      [ "$(env_value "$tmp/sa.env.yaml" SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK)" = mock-nms:x ] || fail "service-activation env.mockNms.failRollback not rendered"
     fi
     if [ "$c" = resource-inventory ]; then
       # No ingress by default (no in-cluster HTTP caller); `from` peers open only service.port.

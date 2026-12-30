@@ -74,6 +74,9 @@ dependencies:
 - name: resource-inventory
   repository: file://../resource-inventory
   version: 0.1.0
+- name: service-activation
+  repository: file://../service-activation
+  version: 0.1.0
 - name: service-catalog
   repository: file://../service-catalog
   version: 0.3.0
@@ -86,5 +89,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.6.0
-digest: sha256:b97df27f3e9d9b3687a408801d583484feaab15517d6adfeec4e49fdcd558ffe
-generated: "2026-12-30T11:07:56.517117866Z"
+digest: sha256:eae3097fbe238c8d4911ca907df2ecf4884c2445f694c748bcf3c965e83e6861
+generated: "2026-12-30T11:16:24.418162809Z"

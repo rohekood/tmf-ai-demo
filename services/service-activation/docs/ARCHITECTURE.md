@@ -164,13 +164,13 @@ When a product is terminated, Service Ordering takes each of its resource facing
   relay and pruner before the pool and publisher close.
 * Compose: port 8102 (`SERVICE_ACTIVATION_PORT`), database `tmf_service_activation_db` from
   `scripts/db-init.sql` (only on a fresh volume: `docker compose down -v`, or create it by hand).
-* **Deployment items not done (tmf-gitops work is on hold, nothing is raised there):** the Helm chart
-  and umbrella entry, and the gitops mirror of the topology this service added to
-  `scripts/rabbitmq/definitions.json`: the fanout exchange `q.service.activation.dlx`, the queue
-  `q.service.activation` (`x-dead-letter-exchange: q.service.activation.dlx`), the queue
-  `q.service.activation.dlq`, the bindings `ex.domain.service -> q.service.activation` for
-  `cmd.service.activation.create` and `q.service.activation.dlx -> q.service.activation.dlq`, the database
-  `tmf_service_activation_db` with its role and the secret key. Recorded in `gap-025-service-activation-chart`.
+* **Deployment.** `releases/charts/service-activation` (off by default in the `tmf-platform` umbrella, which refuses to
+  render it enabled without `env.authIssuerUrl` and `authAudience`). The gitops items (the fanout exchange
+  `q.service.activation.dlx`, the queue `q.service.activation` with `x-dead-letter-exchange`, the queue
+  `q.service.activation.dlq`, the bindings from `ex.domain.service` for `cmd.service.activation.create` and
+  `cmd.service.deactivation.create` and from the dlx to the dlq, the database `tmf_service_activation_db` with its
+  role and the `SERVICE_ACTIVATION_DB_URL` secret key) are tracked in `raise-gitops-service-activation-chart-items`
+  (tmf-gitops work is on hold). The mock NMS is not refused in production.
 
 ## 8. Tests
 `internal/core/domain` (validation limits, outcomes, truncation), `internal/usecase` (pass, refusal, failed
