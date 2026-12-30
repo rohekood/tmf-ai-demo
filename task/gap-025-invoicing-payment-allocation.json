@@ -68,9 +68,15 @@
       "recorded_by": "task-worker",
       "decision": "Verification: both touched modules pass go test -race with 100% statement coverage per package; compose smoke (account-payment, rating, billing-invoicing, dev-auth issuer) ran the real order completed event through the broker into Rating and Billing, a checkout payment 1 cent short, later payments naming the bill, an unallocated one, and Account Payment down (502). shellcheck is not installed in this environment, so scripts/check-helm-charts.sh was checked with bash -n and run (helm charts OK).",
       "rationale": "Recorded so the reviewer knows what was and was not run; the full scripts/coverage-gate.sh over every module was not run, only the two modules this change touches (pkg/ is untouched)."
+    },
+    {
+      "timestamp": "2026-12-30T12:43:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: bumped billing-invoicing chart 0.3.0 to 0.4.0 and the tmf-platform umbrella 0.42.0 to 0.43.0, and regenerated Chart.lock (helm dependency update on a temp copy, only Chart.lock copied back; billing-invoicing 0.4.0 now locked).",
+      "rationale": "The chart gained env.accountPaymentUrl, the ACCOUNT_PAYMENT_URL env and an account-payment egress rule, and Flux picks changes up by chart version (precedent PR #845). The umbrella dependency entries use the range >=0.0.0-0, so no dependency entry needed editing; no README or KUBERNETES.md states chart versions, so no doc edit was needed. helm lint --strict passes for the chart and the umbrella (dependency-built temp copy), scripts/check-helm-charts.sh passes, and the default umbrella render is identical to origin/main (billing-invoicing disabled). Rejected: bumping only the leaf chart, which would leave the umbrella and its lock stale."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-payment-allocation",
     "pr_number": 869,
