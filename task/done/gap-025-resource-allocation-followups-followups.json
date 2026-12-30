@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-resource-allocation-followups review (round 1)",
   "description": "Non-blocking findings from the review of gap-025-resource-allocation-followups, PR #743.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T17:29:14Z",
@@ -41,5 +40,12 @@
     "pr_number": 914,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/914",
     "pushed_at": "2026-12-30T17:29:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:33:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/914",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race 100% coverage, -count=10 on touched tests, lint, standalone modules, merge-tree clean. Ticket logic checked: failed reads apply nothing, map bounded per spec id, issue-order latest-wins, no lost warning. Mutation fresh:=true fails the stale-read test."
   }
 }
