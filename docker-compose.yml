@@ -692,6 +692,10 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      # Every completed event looks the customer up (query.customer.get): started in the wrong
+      # order, the first events dead-letter (customer_lookup_failed) until an operator replays them.
+      customer-management:
+        condition: service_started
 
   rating:
     # Rating, first slice: consumes Order Management's evt.order.management.completed

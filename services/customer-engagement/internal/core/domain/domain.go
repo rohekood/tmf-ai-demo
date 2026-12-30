@@ -135,14 +135,17 @@ func (r Rules) MaxShare() int64 {
 type RedemptionLimit struct {
 	// MaxPoints is the most points the order can be paid with (rounded down).
 	MaxPoints int64
-	// MaxDiscount is the money MaxPoints are worth, with two decimals (up to six when the point
-	// value has more).
+	// MaxDiscount is the money MaxPoints are worth, rounded down to the currency's minor unit.
 	MaxDiscount string
 }
 
-// Limit is the most points an order of orderAmount (a decimal string, up to six decimals) may be
-// paid with: floor(orderAmount x max share / point value).
-func (r Rules) Limit(orderAmount string) (RedemptionLimit, error) {
+// Limit is the most points an order of orderAmount (a decimal string, up to six decimals) in the
+// given ISO 4217 currency may be paid with: floor(orderAmount x max share / point value). The
+// money value of those points is rounded down to the currency's minor unit.
+func (r Rules) Limit(orderAmount, currency string) (RedemptionLimit, error) {
+	if _, err := MinorUnits(currency); err != nil {
+		return RedemptionLimit{}, err
+	}
 	micro, err := ParseMicro(orderAmount)
 	if err != nil || micro <= 0 {
 		return RedemptionLimit{}, fmt.Errorf("%w: orderAmount must be a positive decimal", ErrInvalidRequest)
@@ -152,13 +155,50 @@ func (r Rules) Limit(orderAmount string) (RedemptionLimit, error) {
 	// at most 10000 bp, a value of at least one micro), which ParseMicro keeps below 1e18.
 	limit := new(big.Int).Mul(big.NewInt(micro), big.NewInt(r.MaxShare()))
 	points := limit.Quo(limit, new(big.Int).Mul(big.NewInt(10_000), big.NewInt(r.PointValue())))
-	return RedemptionLimit{MaxPoints: points.Int64(), MaxDiscount: r.Discount(points.Int64())}, nil
+	return RedemptionLimit{MaxPoints: points.Int64(), MaxDiscount: r.Discount(points.Int64(), currency)}, nil
 }
 
-// Discount is what points are worth as money, as a decimal string with at least two decimals.
-func (r Rules) Discount(points int64) string {
+// Discount is what points are worth as money in the currency, rounded down to its minor unit
+// (never up: the customer is never given more than the points are worth) and written with exactly
+// that many decimals ("999" for yen, "0.99" for euro, "0.999" for Kuwaiti dinar). A currency
+// that is no ISO 4217 code is written with two decimals.
+func (r Rules) Discount(points int64, currency string) string {
+	exp, err := MinorUnits(currency)
+	if err != nil {
+		exp = 2
+	}
 	v := new(big.Int).Mul(big.NewInt(points), big.NewInt(r.PointValue()))
-	return FormatMicro(v)
+	return FormatMoney(v, exp)
+}
+
+// zeroDecimal and threeDecimal are the ISO 4217 currencies whose minor unit is not 1/100 (the
+// rest, including any code not listed, have two decimals).
+var (
+	zeroDecimal = map[string]bool{"BIF": true, "CLP": true, "DJF": true, "GNF": true, "ISK": true, "JPY": true,
+		"KMF": true, "KRW": true, "PYG": true, "RWF": true, "UGX": true, "UYI": true, "VND": true,
+		"VUV": true, "XAF": true, "XOF": true, "XPF": true}
+	threeDecimal = map[string]bool{"BHD": true, "IQD": true, "JOD": true, "KWD": true, "LYD": true,
+		"OMR": true, "TND": true}
+)
+
+// MinorUnits is the number of decimals of the currency (an ISO 4217 alphabetic code: three
+// capital letters): 0 for JPY, 3 for KWD, 2 otherwise.
+func MinorUnits(currency string) (int, error) {
+	if len(currency) != 3 {
+		return 0, fmt.Errorf("%w: currency must be an ISO 4217 code", ErrInvalidRequest)
+	}
+	for _, c := range currency {
+		if c < 'A' || c > 'Z' {
+			return 0, fmt.Errorf("%w: currency must be an ISO 4217 code", ErrInvalidRequest)
+		}
+	}
+	switch {
+	case zeroDecimal[currency]:
+		return 0, nil
+	case threeDecimal[currency]:
+		return 3, nil
+	}
+	return 2, nil
 }
 
 // ParseMicro reads a non-negative decimal ("12", "12.5", "0.0001") of at most six decimals into
@@ -179,15 +219,14 @@ func ParseMicro(s string) (int64, error) {
 	return w*MicroPerUnit + f, nil
 }
 
-// FormatMicro writes millionths as a decimal string with two decimals, or six when the value has
-// sub-cent precision.
-func FormatMicro(micro *big.Int) string {
+// FormatMoney writes millionths as a decimal string of exactly exp decimals (0 to 6), the value
+// truncated (rounded down) to them.
+func FormatMoney(micro *big.Int, exp int) string {
 	q, r := new(big.Int).QuoRem(micro, big.NewInt(MicroPerUnit), new(big.Int))
-	frac := fmt.Sprintf("%06d", r.Int64())
-	if strings.HasSuffix(frac, "0000") {
-		frac = frac[:2]
+	if exp == 0 {
+		return q.String()
 	}
-	return q.String() + "." + frac
+	return q.String() + "." + fmt.Sprintf("%06d", r.Int64())[:exp]
 }
 
 // ExpiresAt is when points accrued at t expire under the rules, nil when they never do.

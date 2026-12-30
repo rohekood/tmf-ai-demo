@@ -146,11 +146,11 @@ func (f *fakeSvc) GetTransaction(context.Context, string) (domain.Transaction, e
 	return f.txs[0], nil
 }
 
-func (f *fakeSvc) Redeem(context.Context, string, int64, string, string) (string, error) {
+func (f *fakeSvc) Redeem(context.Context, string, int64, string, string, string) (string, error) {
 	return "", f.err
 }
 
-func (f *fakeSvc) RedemptionLimit(string) (domain.RedemptionLimit, error) {
+func (f *fakeSvc) RedemptionLimit(string, string) (domain.RedemptionLimit, error) {
 	return domain.RedemptionLimit{}, f.err
 }
 
