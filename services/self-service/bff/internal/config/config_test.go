@@ -151,10 +151,14 @@ func TestValidate_UsesProcessEnvironment(t *testing.T) {
 const chartsRoot = "../../../../../releases/charts"
 
 var (
-	issuerEnvDecl    = regexp.MustCompile(`name:\s*AUTH_ISSUER_URL\b`)
-	issuerEnvWired   = regexp.MustCompile(`\{\{-?\s*with\s+\.Values\.env\.authIssuerUrl\s*-?\}\}\s*-\s*name:\s*AUTH_ISSUER_URL\s*value:\s*\{\{\s*\.\s*\|\s*quote\s*\}\}`)
-	issuerValuesLine = regexp.MustCompile(`^\s*authIssuerUrl:\s*(.*)$`)
-	bannedChartWords = []string{"AUTH_ISSUER_MODE", "devissuer", "token-issuer"}
+	issuerEnvDecl  = regexp.MustCompile(`name:\s*AUTH_ISSUER_URL\b`)
+	issuerEnvWired = regexp.MustCompile(`\{\{-?\s*with\s+\.Values\.env\.authIssuerUrl\s*-?\}\}\s*-\s*name:\s*AUTH_ISSUER_URL\s*value:\s*\{\{\s*\.\s*\|\s*quote\s*\}\}`)
+	// issuerValuesKey matches the key anywhere on a line (block or flow style, optionally quoted)
+	// and captures its scalar value: quoted, or bare up to a flow separator, comment or space.
+	issuerValuesKey = regexp.MustCompile(`["']?authIssuerUrl["']?\s*:\s*("[^"]*"|'[^']*'|[^,}#\s]*)`)
+	// issuerDynamicName matches an env name built from a template action (AUTH_ISSUER_{{ ... }}).
+	issuerDynamicName = regexp.MustCompile(`AUTH_ISS\w*\{\{`)
+	bannedChartWords  = []string{"AUTH_ISSUER_MODE", "devissuer", "token-issuer"}
 )
 
 // issuerDefaultProblem reports why a chart default for authIssuerUrl is unacceptable: it must be
@@ -203,19 +207,22 @@ func checkChartIssuerGuard(root string) ([]string, int) {
 				problems = append(problems, fmt.Sprintf("%s mentions %q: the local dev issuer must never be configured in a chart", rel, banned))
 			}
 		}
-		if strings.Contains(filepath.ToSlash(rel), "/templates/") {
+		inTemplates := strings.Contains(filepath.ToSlash(rel), "/templates/")
+		if issuerDynamicName.MatchString(text) {
+			problems = append(problems, fmt.Sprintf("%s builds an AUTH_ISS* env name from a template: use the literal AUTH_ISSUER_URL so the guard can check it", rel))
+		}
+		if inTemplates {
 			declared[chart] += len(issuerEnvDecl.FindAllString(text, -1))
 			wired[chart] += len(issuerEnvWired.FindAllString(text, -1))
 		}
-		if strings.HasPrefix(filepath.Base(path), "values") {
-			for _, line := range strings.Split(text, "\n") {
-				m := issuerValuesLine.FindStringSubmatch(line)
-				if m == nil {
-					continue
+		// Every non-template file (values.yaml, ci/overrides.yaml, ...) can override the default.
+		if !inTemplates {
+			isValues := strings.HasPrefix(filepath.Base(path), "values")
+			for _, m := range issuerValuesKey.FindAllStringSubmatch(text, -1) {
+				if isValues {
+					defaults[chart]++
 				}
-				defaults[chart]++
-				v := strings.Trim(strings.TrimSpace(strings.SplitN(m[1], " #", 2)[0]), `"'`)
-				if msg := issuerDefaultProblem(v); msg != "" {
+				if msg := issuerDefaultProblem(strings.Trim(m[1], `"'`)); msg != "" {
 					problems = append(problems, fmt.Sprintf("%s: authIssuerUrl %s", rel, msg))
 				}
 			}
@@ -297,6 +304,14 @@ func TestChartIssuerGuardFixtures(t *testing.T) {
 		{"http dev issuer default", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"http://token-issuer:9000/\"\n", "a/templates/deployment.yaml": goodDeployment}, "must be empty or an https URL"},
 		{"https localhost default", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: https://localhost/\n", "a/templates/deployment.yaml": goodDeployment}, "local dev issuer"},
 		{"literal env value", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/templates/deployment.yaml": "- name: AUTH_ISSUER_URL\n  value: \"https://x/\"\n"}, "never a literal"},
+		{"flow style http default", map[string]string{"a/values.yaml": "env: {authIssuerUrl: \"http://localhost:9000/\"}\n", "a/templates/deployment.yaml": goodDeployment}, "must be empty or an https URL"},
+		{"flow style bare http default", map[string]string{"a/values.yaml": "env: { authIssuerUrl: http://x/, other: 1 }\n", "a/templates/deployment.yaml": goodDeployment}, "must be empty or an https URL"},
+		{"flow style single-quoted key and value", map[string]string{"a/values.yaml": "env: {'authIssuerUrl': 'http://x/'}\n", "a/templates/deployment.yaml": goodDeployment}, "must be empty or an https URL"},
+		{"flow style https default", map[string]string{"a/values.yaml": "env: {authIssuerUrl: \"https://t.auth0.com/\"}\n", "a/templates/deployment.yaml": goodDeployment}, ""},
+		{"http default in non-values file", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/ci/overrides.yaml": "env:\n  authIssuerUrl: http://example.com/\n", "a/templates/deployment.yaml": goodDeployment}, "a/ci/overrides.yaml: authIssuerUrl"},
+		{"https override in non-values file", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/ci/overrides.yml": "env:\n  authIssuerUrl: https://t.auth0.com/\n", "a/templates/deployment.yaml": goodDeployment}, ""},
+		{"dynamic env name", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/templates/deployment.yaml": goodDeployment + "- name: AUTH_ISSUER_{{ \"MODE\" }}\n  value: local\n"}, "builds an AUTH_ISS* env name"},
+		{"dynamic env name other suffix", map[string]string{"a/templates/deployment.yaml": "- name: AUTH_ISS{{ .Values.x }}\n"}, "builds an AUTH_ISS* env name"},
 		{"no default to check", map[string]string{"a/values.yaml": "env: {}\n", "a/templates/deployment.yaml": goodDeployment}, "no authIssuerUrl default"},
 		{"issuer mode", map[string]string{"a/templates/deployment.yaml": "- name: AUTH_ISSUER_MODE\n  value: local\n"}, "AUTH_ISSUER_MODE"},
 		{"devissuer", map[string]string{"a/values.yaml": "# see devissuer\n"}, "devissuer"},
