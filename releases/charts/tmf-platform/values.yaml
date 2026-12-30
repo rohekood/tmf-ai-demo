@@ -60,6 +60,8 @@ billing-invoicing:
 # ORDER_MANAGEMENT_CLIENT_SECRET secret key; Auth0 M2M scopes order:read:any, order:cancel:any). With
 # order-management.networkPolicy.enabled=true the render fails unless the bff url is set and
 # order-management.networkPolicy.ingress.bffPods=true (it stays false by default: it needs the bff url).
+# The render also fails when the bff url is set while order-management.enabled=false, unless
+# bff.env.orderManagement.external=true (the url points at an order-management of another release).
 order-management:
   enabled: false
 # Credit Check needs its own database (the credit-history store), the CREDIT_CHECK_DB_URL secret key,

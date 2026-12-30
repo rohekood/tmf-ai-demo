@@ -7,7 +7,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - agreement (disabled by default; its API has no authentication yet)
 - appointment (disabled by default; needs appointment.env.authIssuerUrl and authAudience)
 - assurance (disabled by default; needs assurance.env.authIssuerUrl and authAudience)
-- bff (reads orders from order-management through bff.env.orderManagement: url, clientId, client secret key)
+- bff (reads orders from order-management through bff.env.orderManagement: url, clientId, client secret key; the render fails when the url is set while order-management is disabled, unless bff.env.orderManagement.external=true for an order-management of another release)
 - billing-invoicing (disabled by default; needs billing-invoicing.env.ratingUrl, authIssuerUrl, authAudience, rating.tokenUrl and rating.clientId, plus the RATING_CLIENT_SECRET secret key)
 - credit-check (disabled by default)
 - customer-engagement (disabled by default; needs customer-engagement.env.authIssuerUrl and authAudience)

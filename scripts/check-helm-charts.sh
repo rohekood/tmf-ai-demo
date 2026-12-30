@@ -158,7 +158,8 @@ for c in */; do
     # geo-address: off by default; enabling it needs the id key secret (env.idKey.secretKey) and refuses mock-gis next to it.
     grep -q '^  name: .*geo-address$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders geo-address by default"
     helm template r tmf-platform --set geo-address.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders geo-address without env.idKey.secretKey"
-    helm template r tmf-platform --set geo-address.enabled=true --set geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY --set mock-gis.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders geo-address next to mock-gis"
+    helm template r tmf-platform --set geo-address.enabled=true --set geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY --set mock-gis.enabled=true >"$tmp/umb.geomock.out" 2>&1 && fail "tmf-platform renders geo-address next to mock-gis"
+    grep -q 'both answer every query.gis.geography.check' "$tmp/umb.geomock.out" || fail "tmf-platform geo-address + mock-gis fails without the guard message"
     helm template r tmf-platform --set geo-address.enabled=true --set geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY >"$tmp/umb.geo.yaml" || fail "tmf-platform does not render with geo-address on"
     grep -q '^  name: .*geo-address$' "$tmp/umb.geo.yaml" || fail "tmf-platform geo-address on: no geo-address workload rendered"
     grep -q '^  name: .*mock-gis$' "$tmp/umb.geo.yaml" && fail "tmf-platform geo-address on renders mock-gis"
@@ -191,6 +192,9 @@ for c in */; do
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.env.productInventory.url=http://pi:8080 >/dev/null 2>&1 && fail "tmf-platform renders order-management with a Product Inventory URL and no credential"
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud >"$tmp/umb.om.yaml" || fail "tmf-platform does not render with order-management on"
     grep -q '^  name: .*order-management$' "$tmp/umb.om.yaml" || fail "tmf-platform order-management on: no order-management workload rendered"
+    # The bff url needs order-management in this release, unless declared external.
+    helm template r tmf-platform --set bff.env.orderManagement.url=http://r-order-management:8080 --set bff.env.orderManagement.clientId=bff >/dev/null 2>&1 && fail "tmf-platform renders the bff order-management url with order-management disabled"
+    helm template r tmf-platform --set bff.env.orderManagement.url=http://om.other:8080 --set bff.env.orderManagement.clientId=bff --set bff.env.orderManagement.external=true >/dev/null 2>&1 || fail "tmf-platform refuses an external bff order-management url"
     # The bff and the order-management NetworkPolicy must agree: bffPods needs the bff url, and the bff url needs bffPods.
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.networkPolicy.enabled=true --set order-management.networkPolicy.ingress.bffPods=true >/dev/null 2>&1 && fail "tmf-platform renders order-management bffPods without the bff url"
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.networkPolicy.enabled=true --set bff.env.orderManagement.url=http://r-order-management:8080 --set bff.env.orderManagement.clientId=bff >/dev/null 2>&1 && fail "tmf-platform renders the bff url with an order-management policy that denies the bff"
@@ -460,6 +464,10 @@ for c in */; do
       [ "$(env_value "$tmp/bff.om.yaml" ORDER_MANAGEMENT_URL)" = http://om:8080 ] || fail "bff env.orderManagement.url not rendered as ORDER_MANAGEMENT_URL"
       [ "$(env_value "$tmp/bff.om.yaml" ORDER_MANAGEMENT_CLIENT_ID)" = bff ] || fail "bff env.orderManagement.clientId not rendered as ORDER_MANAGEMENT_CLIENT_ID"
       grep -A4 'name: ORDER_MANAGEMENT_CLIENT_SECRET' "$tmp/bff.om.yaml" | grep -q secretKeyRef || fail "bff ORDER_MANAGEMENT_CLIENT_SECRET is not from a secret"
+      # env.extra must not duplicate a name the chart renders from env.orderManagement / env.appointment.
+      helm template r bff --set env.orderManagement.url=http://om:8080 --set env.orderManagement.clientId=bff --set 'env.extra[0].name=ORDER_MANAGEMENT_URL' --set 'env.extra[0].value=http://x' >/dev/null 2>&1 && fail "bff renders env.extra ORDER_MANAGEMENT_* next to env.orderManagement.url"
+      helm template r bff --set env.appointment.url=http://a:8080 --set env.appointment.clientId=bff --set 'env.extra[0].name=APPOINTMENT_URL' --set 'env.extra[0].value=http://x' >/dev/null 2>&1 && fail "bff renders env.extra APPOINTMENT_* next to env.appointment.url"
+      helm template r bff --set 'env.extra[0].name=ORDER_MANAGEMENT_URL' --set 'env.extra[0].value=http://x' >/dev/null 2>&1 || fail "bff refuses env.extra ORDER_MANAGEMENT_* without env.orderManagement.url"
       helm template r bff --set networkPolicy.enabled=true >"$tmp/bff.np.yaml" || fail "bff networkPolicy does not render"
       grep -q 'app.kubernetes.io/name: order-management$' "$tmp/bff.np.yaml" && fail "bff networkPolicy has egress to order-management without a url"
       helm template r bff --set networkPolicy.enabled=true --set env.orderManagement.url=http://om:8080 --set env.orderManagement.clientId=bff >"$tmp/bff.om.np.yaml" || fail "bff networkPolicy with order management does not render"

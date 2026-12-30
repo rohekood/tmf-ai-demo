@@ -13,7 +13,7 @@ dependencies:
   version: 0.1.0
 - name: bff
   repository: file://../bff
-  version: 0.9.0
+  version: 0.9.1
 - name: billing-invoicing
   repository: file://../billing-invoicing
   version: 0.3.0
@@ -71,5 +71,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.5.0
-digest: sha256:fe2a3a8778245f1e1f63122e0e32cfedcf9aa9ee13a2e4a01aadac7586f0b3a6
-generated: "2026-12-30T00:26:40.83782823Z"
+digest: sha256:1ead842567a4696a56adc2331a8c867ac4cf9783e15052430a17b5d2db7574ae
+generated: "2026-12-30T00:42:48.739737933Z"

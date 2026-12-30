@@ -77,6 +77,18 @@
 {{- end }}
 {{- end }}
 
+{{- /*
+  bff.env.orderManagement.url names a Service the BFF calls. With order-management.enabled=false this
+  release renders none, so the url must point at an order-management of another release or namespace:
+  that is allowed only with the explicit bff.env.orderManagement.external=true (read by this guard
+  only; the bff chart ignores it). Otherwise a forgotten enabled flag leaves the BFF calling a Service
+  that does not exist.
+*/ -}}
+{{- $bffOmUrl := ((.Values.bff.env | default dict).orderManagement | default dict) }}
+{{- if and .Values.bff.enabled $bffOmUrl.url (not (index .Values "order-management" "enabled")) (not $bffOmUrl.external) }}
+{{- fail "bff.env.orderManagement.url is set but order-management.enabled=false: this release renders no order-management Service for the bff to call (enable order-management, or set bff.env.orderManagement.external=true if the url points at an order-management of another release or namespace)" }}
+{{- end }}
+
 {{- if index .Values "geo-address" "enabled" }}
 {{- if index .Values "mock-gis" "enabled" }}
 {{- fail "geo-address.enabled=true and mock-gis.enabled=true: both answer every query.gis.geography.check and the first reply wins (the service refuses to run next to mock-gis); enable only one" }}

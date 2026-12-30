@@ -1,0 +1,59 @@
+{
+  "title": "Follow-ups from gap-008-bff-order-read-chart-wiring review",
+  "description": "Non-blocking findings from the review of PR #842 (task gap-008-bff-order-read-chart-wiring).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "releases/charts/bff",
+  "depends_on": [
+    "gap-008-bff-order-read-chart-wiring"
+  ],
+  "checklist": [
+    {
+      "step": "Umbrella guard: fail (or document) bff.env.orderManagement.url set while order-management.enabled=false; today it renders and the BFF calls a missing Service (verified: renders without error)",
+      "done": true
+    },
+    {
+      "step": "bff chart: fail the render when env.extra also sets an ORDER_MANAGEMENT_* name while env.orderManagement.url is set (duplicate env names; the gitops cluster has none today, but the pre-0.9.0 values.yaml comment told operators to use env.extra)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T00:43:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella guard fails when bff.env.orderManagement.url is set, bff.enabled and order-management.enabled=false, with an explicit opt-out bff.env.orderManagement.external=true (documented in the bff and umbrella values, umbrella README).",
+      "rationale": "A cross-release or cross-namespace url is legitimate, so a bare fail would be too strict, but silently rendering leaves the BFF calling a missing Service. Rejected: no guard like rating/billing (#843), because there the url is required input for an own-release consumer and a cross-release url is the normal case, whereas for the BFF in-release order-management is the default topology so a missing enabled flag is the likelier mistake; rejected: failing with no opt-out (blocks real external setups). The dev cluster does not set the url, so its render is unchanged."
+    },
+    {
+      "timestamp": "2026-12-30T00:43:30Z",
+      "recorded_by": "task-worker",
+      "decision": "bff chart fails when env.extra has an ORDER_MANAGEMENT_* name while env.orderManagement.url is set, and the same for APPOINTMENT_* with env.appointment.url.",
+      "rationale": "The appointment wiring has the identical duplicate-env risk and the check is a few lines in the same loop, so no follow-up is needed. Extra entries with those prefixes remain allowed when the url is unset (the pre-0.9.0 way). Names compared by prefix; entries are plain name/value maps."
+    },
+    {
+      "timestamp": "2026-12-30T00:43:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Bumped bff 0.9.0 -> 0.9.1 and tmf-platform 0.31.0 -> 0.31.1; Chart.lock regenerated on a temp copy and only Chart.lock copied back.",
+      "rationale": "Patch bumps: validation and a documented value only; default and dev renders differ from main only in version labels (verified by diff)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-008-bff-order-read-chart-wiring-followups",
+    "pr_number": 847,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/847",
+    "pushed_at": "2026-12-30T00:46:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:48:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/847",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. guards.yaml diff vs origin/main is only the new bff-url guard; stray text removed. Guard matrix re-run on the head: url without order-management fails; external=true renders; bff disabled renders; duplicate ORDER_MANAGEMENT_*/APPOINTMENT_* extras fail; geo-address + mock-gis fails with its message and the check script now asserts that message. Default and gitops dev (clusters/dev tmf-platform HelmRelease values) renders differ from main only in helm.sh/chart labels. helm lint --strict (bff, tmf-platform), scripts/check-helm-charts.sh and shellcheck pass; Chart.lock consistent (helm dependency build ok, no lock change); charts/ dirs removed. Reconciliation: the worker's claim that every render failed with the stray text was not reproduced. Rendering the previous head cf5fa2c2 (default, geo-only, mock-only) succeeded, and geo+mock failed with the correct guard message; the stray text sat inside the mock-gis if, so it only rendered when the guard was already failing. The old assertion was weak (any failure passed), which the new message assertion fixes. No non-blocking findings, so no follow-up task changes."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:49:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint --strict (bff, tmf-platform), scripts/check-helm-charts.sh (OK), shellcheck v0.10.0 (clean), guard matrix (url without order-management fails with guard message; external=true, bff disabled, and order-management enabled all render), default and dev (tmf-gitops values) renders vs origin/main differ only in helm.sh/chart bff version label. Read the full origin/main...HEAD diff: no stray edits, guards.yaml clean, only this task's file moved on the board. Chart.lock lists bff 0.9.1 and helm dependency build succeeds against it."
+  }
+}
