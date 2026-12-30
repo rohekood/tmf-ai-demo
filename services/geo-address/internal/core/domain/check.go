@@ -86,6 +86,8 @@ type Validation struct {
 	AddressID    string
 	Missing      []Failure
 	Alternatives []Address
+	// ProvideAlternative echoes the request flag (TMF673 carries it on the resource).
+	ProvideAlternative bool
 }
 
 // SpecTechnologies is the table that maps a service specification to the access technologies

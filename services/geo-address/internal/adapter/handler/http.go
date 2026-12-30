@@ -66,7 +66,7 @@ func (h *HTTP) validate(w http.ResponseWriter, r *http.Request) {
 	}
 	rec := domain.Validation{
 		State: domain.StateDone, Result: v.Result(), Date: h.now().UTC(), Submitted: v.Address,
-		Failures: v.Failures, Missing: v.Missing, Alternatives: v.Alternatives, AddressID: v.ID,
+		Failures: v.Failures, Missing: v.Missing, Alternatives: v.Alternatives, AddressID: v.ID, ProvideAlternative: req.ProvideAlternative,
 	}
 	stored, err := h.svc.SaveValidation(r.Context(), rec)
 	if err != nil {
@@ -100,6 +100,7 @@ func (h *HTTP) validationResource(v domain.Validation) validationResponse {
 		valid := h.resource(v.AddressID, v.Submitted)
 		resp.Valid = &valid
 	}
+	resp.ProvideAlternative = v.ProvideAlternative
 	resp.ValidationMissing = v.Missing
 	for _, a := range v.Alternatives {
 		resp.Alternates = append(resp.Alternates, fromDomain(a))

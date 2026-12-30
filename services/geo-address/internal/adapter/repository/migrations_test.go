@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMigrationsRoundTrip walks the schema up, down and up again: 000005 lets a validation be partial, 000004 adds the stored checks
+// TestMigrationsRoundTrip walks the schema up, down and up again: 000006 echoes provideAlternative, 000005 lets a validation be partial, 000004 adds the stored checks
 // and validations, 000003 the gazetteer, 000002 the audit trigger and 000001 the table, and each down undoes exactly its own.
 func TestMigrationsRoundTrip(t *testing.T) {
 	url := freshDBURL(t, "geo_migration_roundtrip")
@@ -49,6 +49,13 @@ func TestMigrationsRoundTrip(t *testing.T) {
 	}
 	assert.True(t, hasColumn("missing"))
 	assert.True(t, hasColumn("alternatives"))
+	assert.True(t, hasColumn("provide_alternative"))
+	require.NoError(t, m.Steps(-1), "000006 down")
+	assert.False(t, hasColumn("provide_alternative"))
+	assert.True(t, hasColumn("alternatives"), "000006 down undoes only its own column")
+	require.NoError(t, m.Steps(1), "000006 up again")
+	assert.True(t, hasColumn("provide_alternative"))
+	require.NoError(t, m.Steps(-1), "000006 down")
 	require.NoError(t, m.Steps(-1), "000005 down")
 	assert.False(t, hasColumn("missing"))
 	assert.False(t, hasColumn("alternatives"))

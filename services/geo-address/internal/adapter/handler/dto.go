@@ -34,12 +34,14 @@ type validationRequest struct {
 // names the fields that failed, the TMF resource has no place for them. Submitted is the
 // address as normalized, not as received.
 type validationResponse struct {
-	ID                 string             `json:"id"`
-	Href               string             `json:"href"`
-	Type               string             `json:"@type"`
-	ValidationState    string             `json:"validationState"`
-	ValidationResult   string             `json:"validationResult"`
-	ValidationDate     string             `json:"validationDate"`
+	ID               string `json:"id"`
+	Href             string `json:"href"`
+	Type             string `json:"@type"`
+	ValidationState  string `json:"validationState"`
+	ValidationResult string `json:"validationResult"`
+	ValidationDate   string `json:"validationDate"`
+	// ProvideAlternative echoes the request flag (omitted when false, its default).
+	ProvideAlternative bool               `json:"provideAlternative,omitempty"`
 	Submitted          geographicAddress  `json:"submittedGeographicAddress"`
 	Valid              *geographicAddress `json:"validGeographicAddress,omitempty"`
 	ValidationFailures []domain.Failure   `json:"validationFailures,omitempty"`
