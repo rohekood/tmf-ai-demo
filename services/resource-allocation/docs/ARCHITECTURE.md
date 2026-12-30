@@ -200,11 +200,32 @@ customer data. Contract: `docs/interfaces/resource-allocation.json`, pinned by
 by the broker, as with `evt.appointment.booked`.
 
 ## 6. REST API (`internal/adapter/handler`)
-Unauthenticated until `gap-025-resource-allocation-api-auth`, like the other first-slice services.
-**That includes the pool administration**: anyone who reaches the service can add or retire a
-resource, and retiring is a way to drain a pool. The auth task's description names the allocating
-and cancelling calls and the reads; the administration routes (writes restricted to an operator
-role) belong in it, which this task could not edit (it is another task's file) and reports.
+Authenticated and authorised (`gap-025-resource-allocation-api-auth`, `pkg/apiauth`,
+`docs/architecture/API_AUTH.md`). The service does not start without `AUTH_ISSUER_URL` and
+`AUTH_AUDIENCE` (checked before the database is opened). Only the exact `GET /healthz`, `/readyz` and
+`/health` are open; every other path, an unknown one and a wrong method on a probe included, is a
+`401` without a valid bearer token (`WWW-Authenticate: Bearer`), so an unknown path is not a map of the
+API. Each route needs one scope, checked before the path, query string or body is read (`403`,
+`WWW-Authenticate: Bearer ... error="insufficient_scope", scope="..."`). There is no customer variant:
+the pools, their resources and the orders belong to the network and to fulfilment, not to a customer, so
+every scope is an `:any` scope.
+
+| Scope | Routes | Held by |
+| :--- | :--- | :--- |
+| `resourceorder:create:any` | `POST .../resourceOrder` | the fulfilment service identity, operators |
+| `resourceorder:cancel:any` | `POST .../cancelResourceOrder` | the fulfilment service identity, operators |
+| `resourceorder:read:any` | `GET .../resourceOrder[/{id}]` | operators |
+| `resourcespecification:read:any` | `GET .../resourceSpecification[/{id}]` | operators |
+| `resourcepool:read:any` | `GET .../pool[/{id}]`, `GET .../pool/{id}/resource` | operators |
+| `resourcepool:manage:any` | `POST .../pool/{id}/resource` (add), `POST .../retire` | operators only, never a service credential (retiring drains a pool) |
+
+The audit user of a change is the token's `sub` (the fulfilment service's client id, or the operator),
+never `X-User-ID`, which is ignored. The consumers of the broker commands (`cmd.resource.order.*`,
+the checkout hold, the capacity query) are not behind the REST token: they act as the system user, and
+no service calls this REST API (fulfilment requests allocation over RabbitMQ; the e2e test posts with a
+token of the in-process issuer). A future HTTP caller uses `apiauth.ClientCredentials`.
+`gap-025-resource-allocation-admin-api-auth` still owns the verification of the pool administration
+audit trail and its interface documentation.
 
 | Method and path | |
 | :--- | :--- |
@@ -220,18 +241,18 @@ role) belong in it, which this task could not edit (it is another task's file) a
 The three administration routes are the stand-in's: with a network inventory that does not offer the pool administration they answer `501 notSupported` (section 12).
 
 Probes on the same port: `/healthz` (liveness), `/readyz` and `/health` (database, broker connection,
-consumer). Request bodies are capped at 1 MiB, unknown fields ignored. `X-User-ID` is the acting
-user the audit trigger records (the system user for a command).
+consumer). Request bodies are capped at 1 MiB, unknown fields ignored. The acting user the audit
+trigger records is the token's subject (the system user for a command).
 
 ## 7. Persistence and operations
 * Pool administration writes (add, retire) run in the same transaction manager as the orders, so the
-  audit trigger records the acting user (`X-User-ID`) of each retirement in `audit.logged_actions`
+  audit trigger records the acting user (the token's subject) of each retirement in `audit.logged_actions`
   (`pool_items`, action `U`, `new_data.retired_at`); nothing in the pool is ever deleted.
 * Tables: `resource_specifications`, `pool_items` (the stand-in's stock), `resource_orders`,
   `resource_order_items` (with `resource_ref` and `resource_value`, the resource the inventory
   reserved, migration 000005), `outbox_events`; the first four have the audit trigger (`audit.logged_actions`, so who allocated
   which resource is recorded), the outbox does not. Migrations are embedded and applied at startup.
-* Configuration: `DB_URL`, `RABBITMQ_URL` (required), `HTTP_PORT` (8080), the `DB_*` pool settings of
+* Configuration: `DB_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE` (required; `CUSTOMER_ID_CLAIM_KEY` is unused here), `HTTP_PORT` (8080), the `DB_*` pool settings of
   `pkg/dbpool`, `RESOURCE_ALLOCATION_OUTBOX_RETENTION`, and the network inventory adapter
   (section 12): `RESOURCE_INVENTORY_PROVIDER`, `APP_ENV` with `RESOURCE_INVENTORY_ALLOW_STANDIN`,
   `RESOURCE_INVENTORY_TIMEOUT`, `RESOURCE_STANDIN_SEED_POOLS`.
@@ -248,8 +269,8 @@ user the audit trigger records (the system user for a command).
 ## 8. Not in this slice
 Resource Inventory (TMF639: what is installed and in service) is its own service, `services/resource-inventory` (`gap-025-resource-inventory`), fed by this service's `evt.resource.order.completed` and `.cancelled`; the
 TMF652 `delete` action and partial cancellation, `gap-025-resource-allocation-delete-action`; wiring
-into the saga or the decomposition (`gap-025-resource-allocation-saga`); authentication
-(`gap-025-resource-allocation-api-auth`); a chart (`gap-025-resource-allocation-chart`); the switch of
+into the saga or the decomposition (`gap-025-resource-allocation-saga`); the AUTH_* chart env
+(`gap-025-resource-allocation-api-auth-chart-env`); a chart (`gap-025-resource-allocation-chart`); the switch of
 the outbox relay copy to `pkg/outbox` (`gap-025-resource-allocation-outbox-relay-switch`, after
 `gap-025-outbox-relay-extraction`, which does not list this service among its eight).
 

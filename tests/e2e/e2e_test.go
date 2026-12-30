@@ -43,7 +43,7 @@ type E2ESuite struct {
 	processes    map[string]*exec.Cmd
 	// resourcePort is the HTTP port of resource-allocation, whose pools a test may drain.
 	resourcePort string
-	// issuer is the token issuer Order Management trusts (AUTH_ISSUER_URL); the saga path needs no
+	// issuer is the token issuer Order Management and Resource Allocation trust (AUTH_ISSUER_URL); the saga path needs no
 	// token, but the service refuses to start without it.
 	issuer     *apiauthtest.Issuer
 	stopIssuer func()
@@ -208,7 +208,7 @@ func (s *E2ESuite) startService(name, dbName, waitForLog string, extraEnv ...str
 	// Every service answers its probes on its own port: they all run on this host, and their
 	// defaults (8080, 8081) would collide.
 	cmd.Env = append(cmd.Env, fmt.Sprintf("HTTP_PORT=%s", s.freePort()))
-	if name == "order-management" {
+	if name == "order-management" || name == "resource-allocation" {
 		cmd.Env = append(cmd.Env, "AUTH_ISSUER_URL="+s.issuer.URL, "AUTH_AUDIENCE="+apiauthtest.Audience)
 	}
 	cmd.Env = append(cmd.Env, extraEnv...)
@@ -833,7 +833,12 @@ func (s *E2ESuite) Test3b_UnhappyPath_PoolExhausted_CheckoutRefusedBeforePayment
 	post := func(path string, body any) map[string]any {
 		raw, err := json.Marshal(body)
 		s.Require().NoError(err)
-		resp, err := http.Post("http://127.0.0.1:"+s.resourcePort+"/tmf-api/resourceOrderingManagement/v4/"+path, "application/json", bytes.NewReader(raw))
+		req, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+s.resourcePort+"/tmf-api/resourceOrderingManagement/v4/"+path, bytes.NewReader(raw))
+		s.Require().NoError(err)
+		req.Header.Set("Content-Type", "application/json")
+		// The fulfilment identity: the scopes that allocate and cancel.
+		req.Header.Set("Authorization", "Bearer "+s.issuer.Token(apiauthtest.Claims{Sub: "e2e-fulfilment", Scopes: []string{"resourceorder:create:any", "resourceorder:cancel:any"}}))
+		resp, err := http.DefaultClient.Do(req)
 		s.Require().NoError(err)
 		defer func() { _ = resp.Body.Close() }()
 		s.Require().Equal(http.StatusCreated, resp.StatusCode)

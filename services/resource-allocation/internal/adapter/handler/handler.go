@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/resource-allocation/internal/core/domain"
 	"tmf/services/resource-allocation/internal/core/ports"
@@ -30,33 +31,84 @@ const (
 	// PoolPath is the pool collection (resource pool management, TMF685).
 	PoolPath = "/tmf-api/resourcePoolManagement/v1/pool"
 
+	// The scopes of the API (docs/architecture/API_AUTH.md). There is no customer variant: the
+	// pools, their resources and the orders belong to the network and to fulfilment, not to a
+	// customer, so every scope is an :any scope. ScopeOrderCreate and ScopeOrderCancel are the
+	// fulfilment service identity's (and operators'); the reads are operators'. ScopePoolManage
+	// adds and retires pool resources, an operator-only administration (it also reads, which
+	// ScopePoolRead alone does too) that no service credential should hold.
+	ScopeOrderRead   = "resourceorder:read:any"
+	ScopeOrderCreate = "resourceorder:create:any"
+	ScopeOrderCancel = "resourceorder:cancel:any"
+	ScopeCatalogRead = "resourcespecification:read:any"
+	ScopePoolRead    = "resourcepool:read:any"
+	ScopePoolManage  = "resourcepool:manage:any"
+
 	maxBodyBytes = 1 << 20
 	defaultLimit = 100
 	maxLimit     = 500
 )
 
 // REST serves the API.
-type REST struct{ svc ports.Allocation }
+type REST struct {
+	svc  ports.Allocation
+	auth apiauth.Authenticator
+}
 
-// NewREST returns the REST handler over svc.
-func NewREST(svc ports.Allocation) *REST { return &REST{svc: svc} }
+// NewREST returns the REST handler over svc that accepts the tokens auth accepts.
+func NewREST(svc ports.Allocation, auth apiauth.Authenticator) *REST {
+	return &REST{svc: svc, auth: auth}
+}
 
-// Register mounts the routes and a JSON 404 for every other path on mux.
+// Register mounts the routes and a JSON 404 for every other path on mux, each behind the token
+// check, so no path is reachable without a token (an unknown one is a 401, not a 404). The
+// caller's identity (the token's subject, never a header the caller sent) is the audit user of
+// what the request changes. A caller without the route's scope is refused (403) before its path,
+// query string or body is looked at.
 func (h *REST) Register(mux *http.ServeMux) {
-	mux.HandleFunc("POST "+OrderPath, h.createOrder)
-	mux.HandleFunc("GET "+OrderPath, h.listOrders)
-	mux.HandleFunc("GET "+OrderPath+"/{id}", h.getOrder)
-	mux.HandleFunc("POST "+CancelPath, h.cancelOrder)
-	mux.HandleFunc("GET "+SpecificationPath, h.listSpecifications)
-	mux.HandleFunc("GET "+SpecificationPath+"/{id}", h.getSpecification)
-	mux.HandleFunc("GET "+PoolPath, h.listPools)
-	mux.HandleFunc("GET "+PoolPath+"/{id}", h.getPool)
-	mux.HandleFunc("GET "+PoolPath+"/{id}/resource", h.listPoolResources)
-	mux.HandleFunc("POST "+PoolPath+"/{id}/resource", h.addPoolResource)
-	mux.HandleFunc("POST "+PoolPath+"/{id}/resource/{resourceId}/retire", h.retirePoolResource)
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+	h.route(mux, "POST "+OrderPath, ScopeOrderCreate, h.createOrder)
+	h.route(mux, "GET "+OrderPath, ScopeOrderRead, h.listOrders)
+	h.route(mux, "GET "+OrderPath+"/{id}", ScopeOrderRead, h.getOrder)
+	h.route(mux, "POST "+CancelPath, ScopeOrderCancel, h.cancelOrder)
+	h.route(mux, "GET "+SpecificationPath, ScopeCatalogRead, h.listSpecifications)
+	h.route(mux, "GET "+SpecificationPath+"/{id}", ScopeCatalogRead, h.getSpecification)
+	h.route(mux, "GET "+PoolPath, ScopePoolRead, h.listPools)
+	h.route(mux, "GET "+PoolPath+"/{id}", ScopePoolRead, h.getPool)
+	h.route(mux, "GET "+PoolPath+"/{id}/resource", ScopePoolRead, h.listPoolResources)
+	h.route(mux, "POST "+PoolPath+"/{id}/resource", ScopePoolManage, h.addPoolResource)
+	h.route(mux, "POST "+PoolPath+"/{id}/resource/{resourceId}/retire", ScopePoolManage, h.retirePoolResource)
+	mux.Handle("/", apiauth.Middleware(h.auth)(identity(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+	}))))
+}
+
+// route mounts fn on pattern behind the token check, the audit identity and the scope check, in
+// that order.
+func (h *REST) route(mux *http.ServeMux, pattern, scope string, fn http.HandlerFunc) {
+	mux.Handle(pattern, apiauth.Middleware(h.auth)(identity(requireScope(scope, fn))))
+}
+
+// identity puts the authenticated caller on the context as the audit user.
+func identity(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		if p, _ := apiauth.PrincipalFrom(ctx); p.Subject != "" {
+			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, p.Subject)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// requireScope answers 403 insufficient_scope unless the token holds scope.
+func requireScope(scope string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(scope) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+scope+`"`)
+			writeError(w, http.StatusForbidden, "forbidden", "the token does not allow this: it needs the "+scope+" scope")
+			return
+		}
+		next(w, r)
+	}
 }
 
 // createOrder allocates the resources: 201 for a new order, completed or failed (the pool had no
@@ -301,21 +353,17 @@ func permanentIfInvalid(err error) error {
 	return err
 }
 
-// Middleware carries the request's identity into its context and logs it. X-Correlation-ID is
-// echoed (or generated when absent) and X-User-ID is the acting user the audit trigger records;
-// the probe paths are not logged.
+// Middleware carries the request's correlation id into its context and logs the request.
+// X-Correlation-ID is echoed (or generated when absent). Who acts is not decided here: the audit
+// user is the token's subject (identity), and X-User-ID is ignored. The probe paths are not logged.
 func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		correlationID := r.Header.Get(rabbitmq.HeaderCorrelationID)
 		if correlationID == "" {
 			correlationID = uuid.NewString()
 		}
-		user := r.Header.Get(rabbitmq.HeaderUserID)
 		w.Header().Set(rabbitmq.HeaderCorrelationID, correlationID)
 		ctx := context.WithValue(r.Context(), rabbitmq.ContextKeyCorrelationID, correlationID)
-		if user != "" {
-			ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, user)
-		}
 
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
@@ -326,7 +374,7 @@ func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
 			return
 		}
 		logger.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
-			"duration_ms", time.Since(start).Milliseconds(), "correlation_id", correlationID, "user", user)
+			"duration_ms", time.Since(start).Milliseconds(), "correlation_id", correlationID)
 	})
 }
 

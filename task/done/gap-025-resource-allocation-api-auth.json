@@ -1,0 +1,79 @@
+{
+  "title": "Authenticate the Resource Allocation API",
+  "description": "The TMF652 resourceOrder and cancelResourceOrder, TMF634 resourceSpecification and pool endpoints of services/resource-allocation are unauthenticated: anyone who reaches the service can allocate every port, VLAN and ONT of a pool or cancel any order. Add authentication and authorisation (the allocating and cancelling calls restricted to the fulfilment service identity or an operator role, reads to operators), following gap-025-appointment-api-auth, gap-025-agreement-read-api-auth and gap-025-account-payment-api-auth.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": true
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
+      "done": true
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T10:27:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Mechanism is pkg/apiauth bearer JWT, one :any scope per route group (resourceorder:create:any, :cancel:any, :read:any; resourcespecification:read:any; resourcepool:read:any; resourcepool:manage:any), no customer variant. The fulfilment identity holds create and cancel; reads are operators'.",
+      "rationale": "Orders, pools and resources have no customer ownership to match (like service orders). Rejected: one scope for the whole API (a fulfilment credential could then also drain pools) and a customer-scoped variant (nothing to compare with)."
+    },
+    {
+      "timestamp": "2026-12-30T10:27:16Z",
+      "recorded_by": "task-worker",
+      "decision": "The pool administration routes (add, retire) are put behind resourcepool:manage:any here, operator only, instead of leaving them open until gap-025-resource-allocation-admin-api-auth.",
+      "rationale": "The catch-all requires a token, and leaving two write routes with only a read scope would let any reader drain a pool. That task keeps its remaining work (audit trail verification, interface docs); the audit user (token sub) is wired for every route anyway."
+    },
+    {
+      "timestamp": "2026-12-30T10:27:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Same wiring as resource-inventory/service-ordering: Register(mux) puts every route and the catch-all behind apiauth.Middleware, probes are exact GET /healthz, /readyz, /health on one mux, apiauth.FromEnv runs after the DB_URL/RABBITMQ_URL presence checks and before the database opens; audit user = token sub, X-User-ID ignored and no longer logged.",
+      "rationale": "Keeps unknown paths a 401 and a misconfigured service from serving unauthenticated. Rejected: keeping the /tmf-api/ prefix mount (non-prefixed paths and the health catch-all would stay open)."
+    },
+    {
+      "timestamp": "2026-12-30T10:27:16Z",
+      "recorded_by": "task-worker",
+      "decision": "No client-credentials caller added: a repo-wide grep finds no internal HTTP caller of resource-allocation (service-ordering, qualification and pocv reach it over RabbitMQ: cmd.resource.order.*, the checkout hold, the capacity query). Only tests/e2e posts directly, now with a token of its in-process issuer, and the e2e harness gives resource-allocation AUTH_*.",
+      "rationale": "Switching nothing is correct when nothing calls it; the queue consumers are unchanged (system user). Compose gets AUTH_ISSUER_URL/AUTH_AUDIENCE like the other services."
+    },
+    {
+      "timestamp": "2026-12-30T10:27:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart env is a follow-up task, gap-025-resource-allocation-api-auth-chart-env.",
+      "rationale": "releases/charts/resource-allocation does not exist and the chart task owns it; editing charts is out of scope for this task."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-api-auth",
+    "pr_number": 856,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/856",
+    "pushed_at": "2026-12-30T10:35:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T10:39:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/856",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full module tests (-race -p 1) pass at 100.0% in every package; gofmt, go vet, golangci-lint clean for services/resource-allocation and tests/e2e. Mutations (scope check disabled, pool add/retire on the read scope, audit user from sub disabled) each fail the handler tests. Pattern matches pkg/apiauth siblings: FromEnv before DB open, exact GET health probes, catch-all 401, scope before parse, audit user from sub. No internal HTTP caller of resource-allocation exists (grep of all services, charts, BFF, UI: only RabbitMQ and tests/e2e). Gating pool add/retire with resourcepool:manage:any here is right (otherwise the catch-all-protected service would let a reader drain pools); gap-025-resource-allocation-admin-api-auth is now mostly covered. tests/e2e setup failure (shopping-cart needs ERASURE_REF_KEY) is pre-existing on main since #824, not caused by this PR; tracked in the follow-ups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T10:45:46Z",
+    "verdict": "merge",
+    "notes": "Re-ran resource-allocation tests (-race -p 1, 100.0% every package), gofmt, golangci-lint (service and tests/e2e), go vet tests/e2e: clean. Read the diff: FromEnv before DB open, exact GET health probes, catch-all 401, scope before parse, audit user from sub, X-User-ID ignored. Ran auth tests alone (scope-before-parse, subject-not-header, 401 on every path) and they pass. Grep finds no internal HTTP caller of resource-allocation (only RabbitMQ). tests/e2e on origin/main sets neither ERASURE_REF_KEY nor APP_ENV, and shopping-cart refuses to start without them, so the e2e setup failure is pre-existing; the followups task covers it (first checklist item). tests/e2e change compiles and lints clean."
+  }
+}
