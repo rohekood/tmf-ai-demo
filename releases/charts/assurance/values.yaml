@@ -55,9 +55,12 @@ readinessProbe:
 
 # DB_URL and RABBITMQ_URL come from the secret (ASSURANCE_DB_URL and RABBITMQ_URL of
 # tmf-secrets). The service consumes q.assurance.service (evt.service.order.state.changed from
-# ex.domain.service) and q.assurance.order (evt.order.management.held from ex.domain.order), each
-# with a dead-letter exchange and queue, and publishes evt.troubleticket.created, .resolved and
-# .sla.breached to ex.domain.assurance through its transactional outbox.
+# ex.domain.service), q.assurance.order (evt.order.management.held from ex.domain.order) and
+# q.assurance.order.sla (evt.order.management.created, .fulfilment.changed and .cancelled from
+# ex.domain.order, the B2B order level SLA clock), each with a dead-letter exchange and queue, asks
+# Customer Management whether a customer is B2B (RPC query.customer.get on customer.events), and
+# publishes evt.troubleticket.created, .resolved and .sla.breached and evt.order.sla.breached to
+# ex.domain.assurance through its transactional outbox.
 env:
   secretName: tmf-secrets
   rabbitmq:
@@ -81,6 +84,10 @@ env:
   # ASSURANCE_SLA_RULES, empty = not set (the service's built-in rule table applies). Overrides the
   # SLA due-date durations by severity and type, e.g. "major/*=2h,minor/creditReview=48h".
   slaRules: ""
+  # ASSURANCE_ORDER_SLA_RULES, empty = not set (the service's default applies: 120h for every B2B
+  # order, a placeholder). The B2B order level SLA: the time from an order being placed to its
+  # fulfilment, "customerId=duration" entries with * as the default, e.g. "*=96h,cust-7=48h".
+  orderSlaRules: ""
   # ASSURANCE_SLA_INTERVAL, a Go duration: how often the SLA monitor looks for open tickets past
   # their due date (service default 30s). Empty = not set.
   slaInterval: ""

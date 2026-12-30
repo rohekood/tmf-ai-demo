@@ -1024,6 +1024,11 @@ services:
     # a rule table by severity and type; an open ticket past it is marked breached once and
     # evt.troubleticket.sla.breached is published (ASSURANCE_SLA_RULES overrides the durations, for
     # example ASSURANCE_SLA_RULES=major/*=2m, ASSURANCE_SLA_INTERVAL how often the monitor looks).
+    # B2B order level SLA clock (gap-025-assurance-b2b-order-sla): evt.order.management.created
+    # (q.assurance.order.sla) asks Customer Management (query.customer.get, party type Organization is B2B) and
+    # starts a clock for a B2B order, due after ASSURANCE_ORDER_SLA_RULES (customerId=duration, * the default, 120h);
+    # a fulfilment (.fulfilment.changed completed) or cancel ends it, one still open past its due date breaches once
+    # and evt.order.sla.breached is published.
     #   GET   http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket
     #   POST  http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket   {"name":"..."}
     #   PATCH http://localhost:${ASSURANCE_PORT:-8097}/tmf-api/troubleTicket/v4/troubleTicket/{id}   {"status":"resolved","resolution":"...","resolutionCode":"retry"}
@@ -1048,6 +1053,7 @@ services:
       - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/}
       - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
       - ASSURANCE_SLA_RULES=${ASSURANCE_SLA_RULES:-}
+      - ASSURANCE_ORDER_SLA_RULES=${ASSURANCE_ORDER_SLA_RULES:-}
       - ASSURANCE_SLA_INTERVAL=${ASSURANCE_SLA_INTERVAL:-30s}
     depends_on:
       postgres:

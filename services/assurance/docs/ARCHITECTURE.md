@@ -10,8 +10,8 @@ order's ticket, `gap-025-assurance-resume-held-order`; nothing resumes a failed 
 
 This is the **first slice** (`gap-025-assurance-sla-and-fallout`): tickets from the two events that
 mean "an order needs attention", a REST API to work them, and the resolution event; the **SLA clock**
-(`gap-025-assurance-sla-clock`, section 8) adds a due date per ticket and the breach event. The B2B
-order level clock is a follow-up (section 7). Hexagonal layout like the other Postgres services
+(`gap-025-assurance-sla-clock`, section 8) adds a due date per ticket and the breach event, and the
+**B2B order level clock** (`gap-025-assurance-b2b-order-sla`, section 9) a due date per B2B product order. Hexagonal layout like the other Postgres services
 (`internal/core`, `internal/usecase`, `internal/adapter`), PostgreSQL via GORM, golang-migrate
 migrations, the transactional outbox for publishing, RabbitMQ consumers for the events.
 
@@ -21,8 +21,10 @@ ex.domain.service  evt.service.order.state.changed -> q.assurance.service -> sta
 ex.domain.order    evt.order.management.held       -> q.assurance.order   -> open a ticket
                    (dead letters: q.assurance.order.dlx -> q.assurance.order.dlq)
 REST               POST/GET/PATCH troubleTicket (the same use cases)
-SLA monitor        every ASSURANCE_SLA_INTERVAL: open ticket past its due date -> breached (one tx with its outbox row)
-outbox relay       -> ex.domain.assurance  evt.troubleticket.created | .resolved | .sla.breached
+ex.domain.order    evt.order.management.created | .fulfilment.changed | .cancelled -> q.assurance.order.sla -> B2B order clock
+                   (dead letters: q.assurance.order.sla.dlx -> q.assurance.order.sla.dlq; B2B = Customer Management query.customer.get)
+SLA monitor        every ASSURANCE_SLA_INTERVAL: open ticket / unfulfilled B2B order past its due date -> breached (one tx with its outbox row)
+outbox relay       -> ex.domain.assurance  evt.troubleticket.created | .resolved | .sla.breached | evt.order.sla.breached
 ```
 
 ## 1. What opens a ticket (decision)
@@ -168,13 +170,12 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
 ## 6. Configuration and running
 `DB_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required; section 4.1), `HTTP_PORT` (default 8080; REST under `/tmf-api/`, probes
 `/healthz`, `/readyz`, `/health` on the same port), `ASSURANCE_OUTBOX_RETENTION`, `ASSURANCE_SLA_RULES` and
-`ASSURANCE_SLA_INTERVAL` (section 8), the `DB_*` pool settings. Compose: service `assurance`, port 8097, database `tmf_assurance_db` (from
+`ASSURANCE_ORDER_SLA_RULES` and `ASSURANCE_SLA_INTERVAL` (sections 8 and 9), the `DB_*` pool settings. The service also makes an RPC
+to Customer Management (`query.customer.get` on `customer.events`, own broker connection) to classify a customer (section 9). Compose: service `assurance`, port 8097, database `tmf_assurance_db` (from
 `scripts/db-init.sql`, fresh postgres volume only). Chart and gitops mirror of the topology:
 `gap-025-assurance-chart` (tmf-gitops work is on hold: the items are recorded there).
 
 ## 7. Not in this slice
-* **The B2B order level SLA clock** (`docs/ANALYSIS.md` s.2.2 lists SLA Management as "tracks service
-  level agreements for B2B orders"): `gap-025-assurance-b2b-order-sla`. See section 8.
 * The resume consumers (section 3), the chart, and the compose smoke of the whole chain.
 
 ## 8. SLA clock (TMF623) and breach event (`gap-025-assurance-sla-clock`)
@@ -212,11 +213,66 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   rule editor would be a second API with its own auth for no consumer; the rule table is
   configuration and each ticket shows its due date and breach. Rejected: a `sla` table with REST
   (revisit if operators need to change rules without a restart).
-* **B2B order level clock: not delivered, follow-up `gap-025-assurance-b2b-order-sla`.**
-  `docs/ANALYSIS.md` s.6 (and s.2.2) give no order level SLA: no duration, no definition of a B2B
-  order and nothing in the events this service consumes (`evt.service.order.state.changed`,
-  `evt.order.management.held`) says whether an order is B2B (no customer segment or contract
-  reference). An order clock would need that data from Order Management or the customer, and the
-  order's start and end (fulfilment complete), so it is recorded rather than guessed.
+* **The B2B order level clock is section 9** (`gap-025-assurance-b2b-order-sla`).
 * Migration `000004_sla_clock` adds the two columns and a partial index for the monitor's scan
   (`down` drops them).
+
+## 9. B2B order level SLA clock (TMF623, `gap-025-assurance-b2b-order-sla`)
+`docs/ANALYSIS.md` s.2.2 says SLA Management "tracks service level agreements for B2B orders", but s.6 gives no
+order level SLA and the order events carry no B2B marker (no segment, contract or agreement reference). What was
+decided, and what was not:
+
+* **The B2B marker (decision): the customer's party type, asked of Customer Management.** `evt.order.management.created`
+  carries the `customerId`; the service asks Customer Management (RPC `query.customer.get` on `customer.events`, own
+  broker connection, 5s timeout, `adapter/customer`, the client Customer Engagement already uses) and reads the reply's
+  `partyType`: `Organization` is B2B, `Individual` is B2C (case insensitive), **the rule the owner set for Customer
+  Engagement's loyalty basis on 2026-12-26** (`services/customer-engagement/docs/ARCHITECTURE.md` s.4.4). No change to
+  Customer Management or Order Management is needed: both already publish what is read. A customer Customer
+  Management does not know, or whose `partyType` is neither value (or none), **is never guessed**: the event is
+  dead-lettered (`q.assurance.order.sla.dlq`) and no clock starts, because a missing clock would silently lose a B2B SLA; a
+  failed lookup (no answer, an error reply) is retried by the consumer (3 times, then dead-lettered). An order without
+  `customerId` has no clock (logged). Rejected: a new `segment`/`contract` field on the order events (changes Order
+  Management and the cart, and nothing says where it would come from); `docs/interfaces/agreement.json` (an agreement
+  is created when the order completes, after the clock should have started); the market segment of Customer
+  Management (consumer-facing marketing segment, not the legal party type); copying the party type into this service
+  (a second copy that can go stale).
+* **The SLA terms (decision): a rule table by customer, configuration, with placeholder durations.** The docs give no
+  order level duration, as with the ticket clock (section 8) it is a decision, not a question: `domain.OrderSLARules`
+  maps a customer id to the time a B2B order may take, `*` is the default for every customer; the default is a single
+  `*=120h` (5 days, **a placeholder chosen by the implementation, not an owner figure**). `ASSURANCE_ORDER_SLA_RULES`
+  overrides it (`*=96h,cust-7=48h`; an invalid entry stops the start). A per-contract duration would need the contract
+  reference on the order (nothing carries one), so the table is per customer; the owner can change the figures and
+  the per-customer exceptions without code. The due date is fixed when the clock starts, so a rule change never moves a
+  running clock.
+* **Start and end.** Start: the order is placed, `evt.order.management.created` (the time it was processed, the event
+  carries none). End: the fulfilment is complete, `evt.order.management.fulfilment.changed` with `fulfilmentState`
+  `completed` (Order Management records the service order's state, whose `completed` means the service works, see
+  `services/service-ordering/docs/ARCHITECTURE.md`); the clock is `fulfilled`. A **cancel** ends it as `cancelled`:
+  `evt.order.management.cancelled` with result `cancelled` or `already_cancelled`, or `fulfilmentState` `cancelled`. A **failed service order does not
+  end it**: the order is still unfulfilled and the fallout ticket (section 1) is worked beside the clock. A held order
+  (`evt.order.management.held`) has no created event, so no clock: its fulfilment starts after the credit review and is not
+  part of this slice (when the review approves, the order is not re-announced as created). Rejected: starting at the held event
+  (the customer is waiting for a review, not a fulfilment).
+* **Model** (`order_slas`, migration `000005_order_sla`, `down` drops the table and its audit trigger): `order_id`
+  (unique: one clock per order), `saga_id`, `customer_id`, `status` (`open`, `fulfilled`, `cancelled`), `placed_at`,
+  `due_at`, `closed_at`, `breached_at`; audit trigger like `trouble_tickets`. The clock row is created in its own
+  transaction with `ON CONFLICT DO NOTHING`, so a redelivered or concurrent event starts nothing and **an ended clock is never
+  reopened**. A fulfilment or cancel of an order without a clock (B2C) is a no-op.
+* **Monitor and breach (the same worker as section 8, `usecase.Monitors`).** Each tick lists open, unmarked clocks with `due_at` before
+  now (longest overdue first, 100 per tick), then locks each `FOR UPDATE SKIP LOCKED`, re-checks it, stores
+  `breached_at` and writes **`evt.order.sla.breached`** to the outbox in one transaction: so an order breaches **exactly once**, a
+  **fulfilled or cancelled order never breaches** (a fulfilment that holds the row wins: the monitor skips it and
+  later finds it closed; one that came before the monitor looked is not selected), and any number of **replicas** can run
+  it. Fulfilment or cancel closes the clock under `FOR UPDATE` (it waits for the monitor's row lock, which is short). Documented
+  edge: a fulfilment that arrives after the due date but before the monitor's next tick is treated as in time
+  (the clock is checked at the monitor's tick, as for tickets); with the 30s tick the window is small and the alternative
+  (stamping the event's own time) would trust a producer clock.
+* **What a breach triggers (decision): only the event**, as for tickets: no change to the order, no notification, no
+  escalation. Nothing consumes `evt.order.sla.breached` yet and the relay does not publish mandatory, so with no queue
+  bound the broker drops it. A customer notice (Customer Engagement) or an operator ticket would be consumers.
+* **Topology.** Own queue `q.assurance.order.sla` on `ex.domain.order` (`created`, `fulfilment.changed`, `cancelled`)
+  with `q.assurance.order.sla.dlx` / `.dlq` (`scripts/rabbitmq/definitions.json`; the topology test pins the bindings and the dead-letter
+  chain; gitops: `raise-gitops-assurance-order-sla-items`). A separate queue so an event that cannot be classified
+  never sits in front of a credit review ticket. Customer Management's `query.customer.get` binding exists already.
+* Not here: erasure of `order_slas.customer_id` (`real-gdpr-erasure-assurance-order-sla`), a notification of the breach, a
+  TMF623 REST resource (as in section 8, the rules are configuration).

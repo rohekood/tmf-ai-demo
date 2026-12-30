@@ -27,11 +27,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "assurance_topology")})) }()
 
-	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.assurance.service", "q.assurance.order")
+	topologytest.AssertConsumes(t, &rec, "q.assurance.service", "q.assurance.order", "q.assurance.order.sla")
 }
 
 type definitions struct {
@@ -75,9 +75,15 @@ func TestDefinitionsBindTheAssuranceFlow(t *testing.T) {
 
 	assert.Equal(t, "q.assurance.service", serviceQueue)
 	assert.Equal(t, "q.assurance.order", orderQueue)
+	assert.Equal(t, "q.assurance.order.sla", orderSLAQueue)
 	for queue, want := range map[string]map[string]bool{
 		serviceQueue: {"ex.domain.service : evt.service.order.state.changed": true},
 		orderQueue:   {"ex.domain.order : evt.order.management.held": true},
+		orderSLAQueue: {
+			"ex.domain.order : evt.order.management.created":            true,
+			"ex.domain.order : evt.order.management.fulfilment.changed": true,
+			"ex.domain.order : evt.order.management.cancelled":          true,
+		},
 	} {
 		fed := map[string]bool{}
 		for _, b := range defs.Bindings {
@@ -110,7 +116,7 @@ func TestDefinitionsBindTheAssuranceFlow(t *testing.T) {
 	found := map[string]string{}
 	for _, e := range defs.Exchanges {
 		switch e.Name {
-		case serviceQueue + ".dlx", orderQueue + ".dlx", serviceExchange, orderExchange, assuranceExchange:
+		case serviceQueue + ".dlx", orderQueue + ".dlx", orderSLAQueue + ".dlx", serviceExchange, orderExchange, assuranceExchange:
 			found[e.Name] += e.Type
 			assert.True(t, e.Durable, e.Name)
 			assert.False(t, e.AutoDelete, e.Name)
@@ -118,7 +124,7 @@ func TestDefinitionsBindTheAssuranceFlow(t *testing.T) {
 		}
 	}
 	assert.Equal(t, map[string]string{
-		"q.assurance.service.dlx": "fanout", "q.assurance.order.dlx": "fanout",
+		"q.assurance.service.dlx": "fanout", "q.assurance.order.dlx": "fanout", "q.assurance.order.sla.dlx": "fanout",
 		serviceExchange: "topic", orderExchange: "topic", assuranceExchange: "topic",
 	}, found, "every exchange is declared exactly once")
 }

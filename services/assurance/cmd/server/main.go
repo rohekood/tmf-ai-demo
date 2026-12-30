@@ -24,6 +24,7 @@ import (
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/assurance/internal/adapter/customer"
 	"tmf/services/assurance/internal/adapter/handler"
 	"tmf/services/assurance/internal/adapter/publisher"
 	"tmf/services/assurance/internal/adapter/repository"
@@ -45,6 +46,10 @@ const (
 	serviceQueue      = "q.assurance.service"
 	orderExchange     = "ex.domain.order"
 	orderQueue        = "q.assurance.order"
+	// orderSLAQueue feeds the B2B order level SLA clock (created, fulfilment changed, cancelled,
+	// all from ex.domain.order), with its own dead-letter chain so an order event that cannot be
+	// classified never blocks the credit review tickets.
+	orderSLAQueue = "q.assurance.order.sla"
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -58,10 +63,25 @@ var (
 	rabbitRetryDelay = 2 * time.Second
 	newConsumerFunc  = rabbitmq.NewConsumerWithConnection
 	listen           = health.Listen
-	newPublisher     = func(url string) (rabbitmq.Publisher, error) {
+	// newRPCClient builds the Customer Management query client (its own broker connection: the
+	// consumers' one is rebuilt on reconnect, the RPC client reconnects itself).
+	newRPCClient = func(url string) (rpcClient, error) {
+		c, err := rabbitmq.NewRPCClient(url, rabbitmq.WithConnectionName(connectionName+"-rpc"))
+		if err != nil {
+			return nil, err
+		}
+		return c, nil
+	}
+	newPublisher = func(url string) (rabbitmq.Publisher, error) {
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
 )
+
+// rpcClient is what run needs from the RPC client.
+type rpcClient interface {
+	customer.Requester
+	Close() error
+}
 
 // runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test can
 // observe it. outboxPruneInterval is how often it looks, a variable so a test can shorten it.
@@ -95,7 +115,7 @@ func main() {
 // exiting so every startup failure path is testable. Configuration comes from the environment:
 // DB_URL and RABBITMQ_URL (both required), AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see
 // pkg/apiauth: a service without them does not start), HTTP_PORT (default 8080), ASSURANCE_OUTBOX_RETENTION,
-// the SLA clock (ASSURANCE_SLA_RULES, ASSURANCE_SLA_INTERVAL) and the DB_* pool settings of pkg/dbpool.
+// the SLA clocks (ASSURANCE_SLA_RULES, ASSURANCE_ORDER_SLA_RULES, ASSURANCE_SLA_INTERVAL) and the DB_* pool settings of pkg/dbpool.
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -121,6 +141,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	slaRules, err := domain.ParseSLARules(getEnv("ASSURANCE_SLA_RULES"))
 	if err != nil {
 		return fmt.Errorf("ASSURANCE_SLA_RULES: %w", err)
+	}
+	orderRules, err := domain.ParseOrderSLARules(getEnv("ASSURANCE_ORDER_SLA_RULES"))
+	if err != nil {
+		return fmt.Errorf("ASSURANCE_ORDER_SLA_RULES: %w", err)
 	}
 	slaInterval, err := envconfig.PositiveDuration("ASSURANCE_SLA_INTERVAL", getEnv("ASSURANCE_SLA_INTERVAL"), defaultSLAInterval, "30s")
 	if err != nil {
@@ -154,9 +178,18 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(),
-		usecase.WithSLARules(slaRules))
+	rpc, err := newRPCClient(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
+	}
+	defer func() { _ = rpc.Close() }()
+
+	tm, outboxPub := repository.NewTransactionManager(db), publisher.NewOutboxPublisher()
+	uc := usecase.New(repository.NewRepo(db), tm, outboxPub, usecase.WithSLARules(slaRules))
+	orderSLA := usecase.NewOrderSLA(repository.NewOrderSLARepo(db), tm, outboxPub, customer.New(rpc),
+		usecase.WithOrderSLARules(orderRules))
 	events := handler.NewEvents(uc)
+	orderEvents := handler.NewOrderEvents(orderSLA)
 
 	// The consumers run on the broker connection and die with it: the supervisor builds them on the
 	// first connection and rebuilds them on every reconnect.
@@ -167,12 +200,21 @@ func run(ctx context.Context, getEnv func(string) string) error {
 				c()
 			}
 		}
+		type subscription struct {
+			key    string
+			handle rabbitmq.ConsumerHandler
+		}
 		for _, in := range []struct {
-			exchange, queue, key string
-			handle               rabbitmq.ConsumerHandler
+			exchange, queue string
+			subs            []subscription
 		}{
-			{serviceExchange, serviceQueue, domain.EvtServiceOrderStateChanged, events.HandleServiceOrderStateChanged},
-			{orderExchange, orderQueue, domain.EvtOrderManagementHeld, events.HandleOrderHeld},
+			{serviceExchange, serviceQueue, []subscription{{domain.EvtServiceOrderStateChanged, events.HandleServiceOrderStateChanged}}},
+			{orderExchange, orderQueue, []subscription{{domain.EvtOrderManagementHeld, events.HandleOrderHeld}}},
+			{orderExchange, orderSLAQueue, []subscription{
+				{domain.EvtOrderManagementCreated, orderEvents.HandleOrderCreated},
+				{domain.EvtOrderFulfilmentChanged, orderEvents.HandleFulfilmentChanged},
+				{domain.EvtOrderManagementCancelled, orderEvents.HandleOrderCancelled},
+			}},
 		} {
 			c, err := newConsumerFunc(conn, in.exchange, in.queue, rabbitmq.WithMessageTimeout(30*time.Second))
 			if err != nil {
@@ -180,9 +222,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 				return nil, fmt.Errorf("failed to create consumer %s: %w", in.queue, err)
 			}
 			closers = append(closers, func() { _ = c.Close() })
-			if err := c.Subscribe(in.key, in.handle); err != nil {
-				closeAll()
-				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", in.queue, in.key, err)
+			for _, sub := range in.subs {
+				if err := c.Subscribe(sub.key, sub.handle); err != nil {
+					closeAll()
+					return nil, fmt.Errorf("failed to subscribe %s to %s: %w", in.queue, sub.key, err)
+				}
 			}
 		}
 		return closeAll, nil
@@ -229,11 +273,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}()
 	go func() {
 		defer close(slaDone)
-		worker.NewSLAMonitor(uc, slaInterval).Run(ctx)
+		worker.NewSLAMonitor(usecase.Monitors{uc, orderSLA}, slaInterval).Run(ctx)
 	}()
 	defer func() { <-outboxDone; <-prunerDone; <-slaDone }()
 
-	slog.Info("SLA rules", "rules", slaRules.String(), "interval", slaInterval.String())
+	slog.Info("SLA rules", "rules", slaRules.String(), "orderRules", orderRules.String(), "interval", slaInterval.String())
 	slog.Info("Assurance Service Started", "addr", srv.Addr())
 	<-ctx.Done()
 	slog.Info("Shutting down...")

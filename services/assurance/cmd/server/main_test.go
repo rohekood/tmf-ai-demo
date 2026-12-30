@@ -337,7 +337,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 			return -1
 		}
 		total := 0
-		for _, name := range []string{serviceQueue, orderQueue} {
+		for _, name := range []string{serviceQueue, orderQueue, orderSLAQueue} {
 			q, err := ch.QueueDeclarePassive(name, true, false, false, false, nil)
 			if err != nil {
 				return -1
@@ -349,8 +349,8 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	}
 	waitConsumers := func() {
 		t.Helper()
-		require.Eventually(t, func() bool { return consumers() == 2 }, 60*time.Second, 200*time.Millisecond,
-			"both queues must have a consumer")
+		require.Eventually(t, func() bool { return consumers() == 3 }, 60*time.Second, 200*time.Millisecond,
+			"every queue must have a consumer")
 	}
 
 	waitConsumers()
@@ -382,7 +382,7 @@ func purgeSharedQueues(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		for _, name := range []string{serviceQueue, orderQueue} {
+		for _, name := range []string{serviceQueue, orderQueue, orderSLAQueue, orderSLAQueue + ".dlq"} {
 			ch, err := conn.Channel()
 			if err != nil {
 				return
@@ -508,6 +508,24 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.assurance.service")
 	})
 
+	t.Run("create the order SLA consumer closes the others", func(t *testing.T) {
+		calls, failOn, closed := 0, 0, 0
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == orderSLAQueue {
+				return nil, errors.New("channel refused")
+			}
+			return stubConsumer{calls: &calls, failOn: &failOn, closed: &closed}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.assurance.order.sla")
+		assert.Equal(t, 2, closed)
+	})
+
 	t.Run("create the order consumer closes the first", func(t *testing.T) {
 		calls, failOn, closed := 0, 0, 0
 		orig := newConsumerFunc
@@ -531,8 +549,11 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		want   string
 		closed int
 	}{
-		"subscribe the service consumer": {1, "failed to subscribe q.assurance.service to evt.service.order.state.changed", 1},
-		"subscribe the order consumer":   {2, "failed to subscribe q.assurance.order to evt.order.management.held", 2},
+		"subscribe the service consumer":    {1, "failed to subscribe q.assurance.service to evt.service.order.state.changed", 1},
+		"subscribe the order consumer":      {2, "failed to subscribe q.assurance.order to evt.order.management.held", 2},
+		"subscribe the clock to created":    {3, "failed to subscribe q.assurance.order.sla to evt.order.management.created", 3},
+		"subscribe the clock to fulfilment": {4, "failed to subscribe q.assurance.order.sla to evt.order.management.fulfilment.changed", 3},
+		"subscribe the clock to cancelled":  {5, "failed to subscribe q.assurance.order.sla to evt.order.management.cancelled", 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls, closed := 0, 0

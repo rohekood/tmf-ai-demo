@@ -17,7 +17,10 @@ import (
 // publishes them to the broker.
 type OutboxPublisher struct{}
 
-var _ ports.EventPublisher = (*OutboxPublisher)(nil)
+var (
+	_ ports.EventPublisher    = (*OutboxPublisher)(nil)
+	_ ports.OrderSLAPublisher = (*OutboxPublisher)(nil)
+)
 
 // NewOutboxPublisher returns the outbox writer.
 func NewOutboxPublisher() *OutboxPublisher { return &OutboxPublisher{} }
@@ -35,6 +38,11 @@ func (p *OutboxPublisher) PublishResolved(ctx context.Context, t domain.Ticket) 
 // PublishSLABreached records evt.troubleticket.sla.breached.
 func (p *OutboxPublisher) PublishSLABreached(ctx context.Context, t domain.Ticket) error {
 	return p.save(ctx, domain.EvtTicketSLABreached, toEvent(t))
+}
+
+// PublishOrderSLABreached records evt.order.sla.breached.
+func (p *OutboxPublisher) PublishOrderSLABreached(ctx context.Context, s domain.OrderSLA) error {
+	return p.save(ctx, domain.EvtOrderSLABreached, toOrderSLAEvent(s))
 }
 
 // save writes one row. Only the acting user and the correlation id are stored: the caller's

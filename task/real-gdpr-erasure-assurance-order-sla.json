@@ -1,0 +1,39 @@
+{
+  "title": "GDPR erasure: assurance tombstones the customer of its B2B order SLA clocks",
+  "description": "gap-025-assurance-b2b-order-sla added the table order_slas (services/assurance, migration 000005), which holds customer_id (a B2B customer's id, opaque, one row per B2B product order) and the order and saga ids. real-gdpr-erasure-assurance handles trouble_tickets and does not know this table, so an erased customer's id would stay in it, in audit.logged_actions rows of it and in the evt.order.sla.breached outbox payloads. Extend the erasure consumer (or do it in the same change if that task is not yet merged) per docs/architecture/PERSONAL_DATA.md section 4: the order_slas row stays as an operational record, only customer_id is tombstoned. Owner decision 2026-12-26: this is a real production system, not a demo.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/assurance",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-assurance",
+    "gap-025-assurance-b2b-order-sla"
+  ],
+  "checklist": [
+    {
+      "step": "The assurance erasure transaction also tombstones order_slas.customer_id of the customer (the clock, its dates and status kept); a second delivery changes nothing; the existing nothing_found / erased answer counts the clocks too",
+      "done": false
+    },
+    {
+      "step": "audit.logged_actions rows of order_slas and the outbox_events rows of evt.order.sla.breached naming the customer are redacted or scrubbed in the same transaction, like the ticket rows",
+      "done": false
+    },
+    {
+      "step": "The order clock start (evt.order.management.created) checks the tombstone ledger before it asks Customer Management or stores a clock for an erased customer (section 4.5), with a test",
+      "done": false
+    },
+    {
+      "step": "services/assurance/docs/ARCHITECTURE.md and the order_slas row of docs/architecture/PERSONAL_DATA.md updated; failing tests first; every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T15:13:22Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure of order_slas is its own task instead of an edit to the checklist of real-gdpr-erasure-assurance.",
+      "rationale": "Another task's checklist is not edited by this one, and real-gdpr-erasure-assurance may already be in flight; the new table is recorded in docs/architecture/PERSONAL_DATA.md so the inventory is right meanwhile."
+    }
+  ]
+}
