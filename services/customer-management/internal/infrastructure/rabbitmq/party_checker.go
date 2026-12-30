@@ -32,7 +32,8 @@ func NewPartyCheckerRPC(rpcClient *pkgrmq.RPCClient) *PartyCheckerRPC {
 	return &PartyCheckerRPC{rpcClient: rpcClient}
 }
 
-// CheckParty returns an error if the party does not exist or is not in Active status.
+// CheckParty returns an error if the party does not exist or is not in Active status. On success it
+// returns the party's @type (Individual or Organization, "" when party-management sent none).
 //
 // party-management answers a failed query.party.get with an error envelope
 // {"error": <message>, "code": <code>} instead of a party. Only code NOT_FOUND means the party does
@@ -41,40 +42,41 @@ func NewPartyCheckerRPC(rpcClient *pkgrmq.RPCClient) *PartyCheckerRPC {
 // carries no code, ...) is a failed lookup, returned as a plain error that does not wrap
 // ErrPartyNotFound: the caller (HandleOnboardCustomer) replies INTERNAL for it, the code the BFF
 // maps to a retryable server error, instead of telling the user their party is missing.
-func (c *PartyCheckerRPC) CheckParty(ctx context.Context, partyID string) error {
+func (c *PartyCheckerRPC) CheckParty(ctx context.Context, partyID string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, partyRPCTimeout)
 	defer cancel()
 
 	payload := map[string]string{"id": partyID}
 	responseBytes, err := c.rpcClient.RequestToExchange(ctx, partyExchange, queryPartyGet, payload)
 	if err != nil {
-		return fmt.Errorf("party lookup failed: %w", err)
+		return "", fmt.Errorf("party lookup failed: %w", err)
 	}
 
 	var party struct {
+		Type   string `json:"@type"`
 		Status string `json:"status"`
 		Error  string `json:"error"`
 		Code   string `json:"code"`
 	}
 	if err := json.Unmarshal(responseBytes, &party); err != nil {
-		return fmt.Errorf("invalid party response: %w", err)
+		return "", fmt.Errorf("invalid party response: %w", err)
 	}
 
 	if party.Code != "" || party.Error != "" {
 		if party.Code == codePartyNotFound {
-			return fmt.Errorf("party %s: %w", partyID, domain.ErrPartyNotFound)
+			return "", fmt.Errorf("party %s: %w", partyID, domain.ErrPartyNotFound)
 		}
-		return fmt.Errorf("party lookup failed: party-management replied code %q: %s", party.Code, party.Error)
+		return "", fmt.Errorf("party lookup failed: party-management replied code %q: %s", party.Code, party.Error)
 	}
 
 	switch party.Status {
 	case "Deleted":
-		return fmt.Errorf("party %s: %w", partyID, domain.ErrPartyDeleted)
+		return "", fmt.Errorf("party %s: %w", partyID, domain.ErrPartyDeleted)
 	case "DeletionPending":
-		return fmt.Errorf("party %s: %w", partyID, domain.ErrPartyDeletionPending)
+		return "", fmt.Errorf("party %s: %w", partyID, domain.ErrPartyDeletionPending)
 	case "":
-		return fmt.Errorf("party %s: %w", partyID, domain.ErrPartyNotFound)
+		return "", fmt.Errorf("party %s: %w", partyID, domain.ErrPartyNotFound)
 	}
 
-	return nil
+	return party.Type, nil
 }

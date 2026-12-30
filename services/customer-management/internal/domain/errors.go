@@ -24,4 +24,10 @@ var (
 
 	// ErrPartyDeletionPending indicates the referenced party is pending deletion
 	ErrPartyDeletionPending = errors.New("the party is pending deletion and cannot be used for onboarding")
+
+	// ErrInvalidReferredType indicates an engagedParty @referredType that is neither Individual nor Organization
+	ErrInvalidReferredType = errors.New("engagedParty @referredType must be Individual or Organization")
+
+	// ErrPartyTypeMismatch indicates an engagedParty @referredType that differs from the type of the party it points to
+	ErrPartyTypeMismatch = errors.New("engagedParty @referredType does not match the type of the party")
 )
