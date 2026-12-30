@@ -7,24 +7,38 @@
   ],
   "checklist": [
     {
-      "step": "releases/charts/service-inventory modelled on releases/charts/service-catalog; helm lint passes",
-      "done": false
+      "step": "releases/charts/service-inventory modelled on releases/charts/service-ordering and product-inventory (DB_URL, RABBITMQ_URL secretKeyRef, AUTH_ISSUER_URL/AUTH_AUDIENCE, CUSTOMER_ID_CLAIM_KEY, probes on /healthz and /readyz, dbPool, HPA, PDB, opt-in NetworkPolicy); helm lint --strict passes",
+      "done": true
     },
     {
-      "step": "tmf-platform umbrella: service-inventory dependency, default enabled false",
-      "done": false
+      "step": "tmf-platform umbrella: service-inventory dependency, default enabled false, auth guard, version 0.37.0, Chart.lock; docs/KUBERNETES.md and the umbrella README updated",
+      "done": true
     },
     {
-      "step": "tmf-gitops items listed (exchange, two queues, two bindings, database and role, secret key) or a PR opened once gitops work resumes; check-rabbitmq-gitops-sync.sh clean",
-      "done": false
+      "step": "tmf-gitops items (exchange, two queues with dlx/dlq, bindings, database and role, secret key, enablement) are listed in raise-gitops-service-inventory-chart-items; no tmf-gitops PR now (gitops on hold, this board must not edit it); check-rabbitmq-gitops-sync.sh is run there once the items exist",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint)",
-      "done": false
+      "step": "harness:run-checks passes (helm lint, scripts/check-helm-charts.sh with the new service-inventory cases, shellcheck)",
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T10:50:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart modelled on service-ordering (itself modelled on product-inventory), with CUSTOMER_ID_CLAIM_KEY (optional) but no outbox, fulfilment, ERASURE_REF_KEY or HTTP-caller env/peers. networkPolicy.ingress has only `from`. The task's single queue q.service.inventory is two queues now (q.service.inventory and q.service.inventory.cancel, each with .dlx/.dlq), all in the gitops task and the umbrella comment.",
+      "rationale": "main.go reads only RABBITMQ_URL, DB_URL, HTTP_PORT, the DB_* pool variables and, through pkg/apiauth, AUTH_ISSUER_URL, AUTH_AUDIENCE, CUSTOMER_ID_CLAIM_KEY and APP_ENV/KUBERNETES_SERVICE_HOST. It publishes nothing, calls no service over HTTP, and no service in the repository calls its API (grep SERVICE_INVENTORY and serviceInventory: only compose and docs), so a named caller peer would be invented; egress is DNS, Postgres, RabbitMQ and 443 (issuer JWKS). Rejected: bffPods flags with no caller; adding ERASURE_REF_KEY before real-gdpr-erasure-service-inventory exists; tmf-gitops edits (on hold)."
+    },
+    {
+      "timestamp": "2026-12-30T10:50:07Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-025-service-inventory-api-auth-chart-env is fully covered by this chart for its chart item: env.authIssuerUrl/authAudience are wired into the deployment, the umbrella guard refuses service-inventory.enabled=true without them, and check-helm-charts.sh has the cases. Its checklist is left untouched.",
+      "rationale": "Never edit another task's checklist; the reviewer or orchestrator can close it. Its gitops item (issuer and audience values) is also in raise-gitops-service-inventory-chart-items."
+    }
+  ],
+  "stage": "implementing"
 }

@@ -178,6 +178,17 @@ product-inventory:
 # first consumer): enable it in the environment that provides them.
 service-catalog:
   enabled: false
+# Service Inventory (TMF638): records the services a completed service order created
+# (evt.service.order.state.changed) and terminates them when a product order is cancelled
+# (evt.order.management.cancelled); read-only REST API. It stays off until the deployment provides
+# what it needs: enabling it REQUIRES service-inventory.env.authIssuerUrl and authAudience (its API
+# needs a bearer token; the render fails without them), its own database (tmf_service_inventory_db and
+# its role, the SERVICE_INVENTORY_DB_URL secret key), the RABBITMQ_URL secret key and the broker
+# topology (q.service.inventory and q.service.inventory.cancel, each with its .dlx and .dlq,
+# tmf-gitops). It has no ingress and no in-cluster HTTP caller: with its networkPolicy on, list a
+# caller under service-inventory.networkPolicy.ingress.from.
+service-inventory:
+  enabled: false
 # Service Ordering (TMF641 service order): consumes the decomposed service orders of Order
 # Decomposition (cmd.service.order.create) and drives them through fulfilment. It stays off until the
 # deployment provides what it needs: enabling it REQUIRES service-ordering.env.authIssuerUrl and

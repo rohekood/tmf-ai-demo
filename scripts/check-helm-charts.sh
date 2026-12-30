@@ -207,6 +207,13 @@ for c in */; do
       helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true >/dev/null 2>&1 && fail "tmf-platform renders product-inventory orderManagementPods with order-management disabled"
       helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud >/dev/null 2>&1 || fail "tmf-platform refuses product-inventory orderManagementPods with order-management enabled"
     }
+    # service-inventory: off by default; enabling it needs the auth settings (its API validates bearer tokens).
+    grep -q '^  name: .*-service-inventory$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders service-inventory by default"
+    helm template r tmf-platform --set service-inventory.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders service-inventory without settings"
+    helm template r tmf-platform --set service-inventory.enabled=true --set service-inventory.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders service-inventory without env.authAudience"
+    helm template r tmf-platform --set service-inventory.enabled=true --set service-inventory.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders service-inventory without env.authIssuerUrl"
+    helm template r tmf-platform --set service-inventory.enabled=true --set service-inventory.env.authIssuerUrl=https://t.example/ --set service-inventory.env.authAudience=aud >"$tmp/umb.si.yaml" || fail "tmf-platform does not render with service-inventory on"
+    grep -q '^  name: .*-service-inventory$' "$tmp/umb.si.yaml" || fail "tmf-platform service-inventory on: no service-inventory workload rendered"
     # service-ordering: off by default; enabling it needs the auth settings (its API validates bearer tokens).
     grep -q '^  name: .*-service-ordering$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders service-ordering by default"
     helm template r tmf-platform --set service-ordering.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders service-ordering without settings"
@@ -293,6 +300,8 @@ for c in */; do
         [ "$s" = rating ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # product-inventory: the umbrella refuses it without an issuer and an audience.
         [ "$s" = product-inventory ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        # service-inventory: the umbrella refuses it without an issuer and an audience.
+        [ "$s" = service-inventory ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # service-ordering: the umbrella refuses it without an issuer and an audience.
         [ "$s" = service-ordering ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # order-management: the umbrella refuses it without an issuer and an audience.
@@ -484,6 +493,29 @@ for c in */; do
       [ "$(env_value "$tmp/pi.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "product-inventory env.authAudience not rendered as AUTH_AUDIENCE"
       [ "$(env_value "$tmp/pi.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "product-inventory env.customerIdClaimKey not rendered"
       [ "$(env_value "$tmp/pi.auth.yaml" APP_ENV)" = production ] || fail "product-inventory env.appEnv not rendered as APP_ENV"
+    fi
+    if [ "$c" = service-inventory ]; then
+      # No ingress by default (no in-cluster HTTP caller); `from` peers open only service.port.
+      grep -q '^  ingress:' "$tmp/service-inventory.all.yaml" && fail "service-inventory networkPolicy admits ingress by default"
+      helm template r service-inventory --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/si.from.yaml" || fail "service-inventory networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/si.from.yaml" || fail "service-inventory networkPolicy.ingress.from renders no ingress rule"
+      # Egress: the broker and the issuer's JWKS (443) next to DNS and Postgres; it calls no service.
+      for p in 443 5432 5672 5671; do grep -q "port: $p\$" "$tmp/service-inventory.all.yaml" || fail "service-inventory networkPolicy egress lacks port $p"; done
+      grep -q 'kind: Ingress' "$tmp/service-inventory.all.yaml" && fail "service-inventory renders an Ingress"
+      grep -q 'type: ClusterIP' "$tmp/service-inventory.default.yaml" || fail "service-inventory Service is not ClusterIP"
+      for v in AUTH_ISSUER_URL AUTH_AUDIENCE APP_ENV ERASURE_REF_KEY CUSTOMER_ID_CLAIM_KEY; do
+        grep -q "name: $v\$" "$tmp/service-inventory.default.yaml" && fail "service-inventory default renders $v"
+      done
+      grep -q 'OUTBOX_RETENTION' "$tmp/service-inventory.default.yaml" && fail "service-inventory default renders an outbox retention (the service has no outbox)"
+      grep -A5 'name: DB_URL$' "$tmp/service-inventory.default.yaml" | grep -q 'key: SERVICE_INVENTORY_DB_URL$' || fail "service-inventory DB_URL is not from SERVICE_INVENTORY_DB_URL"
+      grep -A3 'name: DB_URL$' "$tmp/service-inventory.default.yaml" | grep -q 'secretKeyRef:' || fail "service-inventory DB_URL is not a secretKeyRef"
+      grep -A5 'name: RABBITMQ_URL$' "$tmp/service-inventory.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "service-inventory RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -A3 'name: RABBITMQ_URL$' "$tmp/service-inventory.default.yaml" | grep -q 'secretKeyRef:' || fail "service-inventory RABBITMQ_URL is not a secretKeyRef"
+      helm template r service-inventory --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.customerIdClaimKey=https://c.example/cid --set env.appEnv=production >"$tmp/si.env.yaml" || fail "service-inventory settings do not render"
+      [ "$(env_value "$tmp/si.env.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "service-inventory env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/si.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "service-inventory env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/si.env.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "service-inventory env.customerIdClaimKey not rendered"
+      [ "$(env_value "$tmp/si.env.yaml" APP_ENV)" = production ] || fail "service-inventory env.appEnv not rendered as APP_ENV"
     fi
     if [ "$c" = service-ordering ]; then
       # No ingress by default (no in-cluster HTTP caller); `from` peers open only service.port.
