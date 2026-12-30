@@ -1,7 +1,7 @@
 {
   "title": "Invoicing: allocate payments to bills (checkout payment and later payments)",
   "description": "Billing-invoicing marks a bill's recurring lines as paid at checkout by rule (domain.PrepaidAtCheckout: Rating's one recurring charge per item is the first period that checkout already collected through Account Payment), so amountDue = gross - paidAtCheckoutAmount. That is attribution, not allocation: no payment is linked to a bill, a later payment against a bill is not recorded, the bill's state never moves, and the rule cannot tell a first-period charge from a later-period recurring charge once Rating records those (gap-025-rating-usage, recurring cycles). Added after review of PR #776 (services/billing-invoicing/docs/ARCHITECTURE.md s.4a).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/account-payment",
   "depends_on": [
@@ -76,7 +76,6 @@
       "rationale": "The chart gained env.accountPaymentUrl, the ACCOUNT_PAYMENT_URL env and an account-payment egress rule, and Flux picks changes up by chart version (precedent PR #845). The umbrella dependency entries use the range >=0.0.0-0, so no dependency entry needed editing; no README or KUBERNETES.md states chart versions, so no doc edit was needed. helm lint --strict passes for the chart and the umbrella (dependency-built temp copy), scripts/check-helm-charts.sh passes, and the default umbrella render is identical to origin/main (billing-invoicing disabled). Rejected: bumping only the leaf chart, which would leave the umbrella and its lock stale."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-payment-allocation",
     "pr_number": 869,
@@ -84,16 +83,10 @@
     "pushed_at": "2026-12-30T12:35:40Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T12:41:49Z",
+    "reviewed_at": "2026-12-30T12:45:19Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/869",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "billing-invoicing chart changed (new env.accountPaymentUrl, deployment env, networkPolicy egress) but its version is not bumped (0.3.0) and neither are tmf-platform (0.42.0) or Chart.lock. Flux/Helm releases pick changes up by chart version and the repo precedent (PR #845) bumps both and regenerates Chart.lock. Bump billing-invoicing to 0.4.0, tmf-platform to 0.43.0, regenerate releases/charts/tmf-platform/Chart.lock (on a temp copy, helm dependency update) and keep scripts/check-helm-charts.sh passing.",
-        "file": "releases/charts/billing-invoicing/Chart.yaml",
-        "line": 5
-      }
-    ],
-    "notes": "Run in review: billing-invoicing and account-payment go test -race -p 1 -count=1 all pass at 100% statements per package; gofmt, go vet, go build, golangci-lint clean for both; shellcheck 0.10.0 clean on scripts/*.sh scripts/seed/*.sh; scripts/check-helm-charts.sh 'helm charts OK'; helm lint OK. go.work.sum unchanged. RabbitMQ binding ex.domain.order -> q.billing.invoicing for evt.order.management.completed is in scripts/rabbitmq/definitions.json (the source the tmf-rabbitmq image bakes in) and pinned by topology_test; the gitops follow-up lists it. Dev (tmf-gitops tmf-platform.yaml) does not enable billing-invoicing, so the new required env and umbrella guard cannot crash-loop dev. Account Payment paymentItem is optional/backward compatible (hash unchanged when absent, nullable column, partial index). Money arithmetic, idempotency (payment_allocations PK + unique index for kind=bill, row lock, account lock) and hold semantics reviewed: held charges are re-read every run so nothing is dropped. Compose smoke not run by the reviewer (the worker ran one); verdict is needs_work on the chart version only. Non-blocking findings are in gap-025-invoicing-payment-allocation-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (e6d3ab65). Prior blocking finding resolved: billing-invoicing 0.3.0->0.4.0, tmf-platform 0.42.0->0.43.0, Chart.lock regenerated; a fresh helm dependency build on a temp copy reproduces the lock including digest. helm lint --strict passes for the chart and the umbrella (dependency-built temp copy); scripts/check-helm-charts.sh 'helm charts OK'; default umbrella render is identical to origin/main. Rework diff touches only the two Chart.yaml files, Chart.lock and the task JSON; no Go changed since the first review, so tests/coverage/money logic/binding/deploy-safety results stand. First-review notes: Run in review: billing-invoicing and account-payment go test -race -p 1 -count=1 all pass at 100% statements per package; gofmt, go vet, go build, golangci-lint clean for both; shellcheck 0.10.0 clean on scripts/*.sh scripts/seed/*.sh; scripts/check-helm-charts.sh 'helm charts OK'; helm lint OK. go.work.sum unchanged. RabbitMQ binding ex.domain.order -> q.billing.invoicing for evt.order.management.completed is in scripts/rabbitmq/definitions.json (the source the tmf-rabbitmq image bakes in) and pinned by topology_test; the gitops follow-up lists it. Dev (tmf-gitops tmf-platform.yaml) does not enable billing-invoicing, so the new required env and umbrella guard cannot crash-loop dev. Account Payment paymentItem is optional/backward compatible (hash unchanged when absent, nullable column, partial index). Money arithmetic, idempotency (payment_allocations PK + unique index for kind=bill, row lock, account lock) and hold semantics reviewed: held charges are re-read every run so nothing is dropped. Compose smoke not run by the reviewer (the worker ran one); verdict is needs_work on the chart version only. Non-blocking findings are in gap-025-invoicing-payment-allocation-followups."
   }
 }
