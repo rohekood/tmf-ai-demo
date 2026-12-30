@@ -1,0 +1,11 @@
+{
+  "title": "Provide shellcheck in the devcontainer and harness setup",
+  "description": "CI lints scripts with shellcheck v0.10.0 (koalaman image) and actionlint, but shellcheck is not installed in the devcontainer or listed in the harness `setup`, so contributors cannot run the same lint locally and no local harness check covers scripts/*.sh. Follow-up of ci-quality-gates.",
+  "status": "open",
+  "area": ".devcontainer/, .claude/harness.json",
+  "depends_on": ["ci-quality-gates"],
+  "checklist": [
+    {"step": "Install shellcheck pinned to v0.10.0 (same as CI SHELLCHECK_IMAGE) in the devcontainer and mention it in harness.json `setup`", "done": false},
+    {"step": "Add a shellcheck harness check over scripts/*.sh that passes locally with the same flags CI uses", "done": false}
+  ]
+}

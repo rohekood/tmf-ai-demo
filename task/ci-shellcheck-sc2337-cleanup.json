@@ -1,0 +1,11 @@
+{
+  "title": "Clean up shellcheck SC2337 findings for newer shellcheck versions",
+  "description": "CI pins shellcheck v0.10.0. Newer shellcheck versions report SC2337 on some scripts, which blocks bumping the pin. Fix or annotate them so the pin can be raised. Follow-up of ci-quality-gates.",
+  "status": "open",
+  "area": "scripts/",
+  "depends_on": ["ci-quality-gates"],
+  "checklist": [
+    {"step": "Run the latest shellcheck over scripts/*.sh and fix or justify every SC2337 finding", "done": false},
+    {"step": "Bump SHELLCHECK_IMAGE in .github/workflows/ci.yml to the newer version and CI passes", "done": false}
+  ]
+}
