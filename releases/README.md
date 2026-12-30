@@ -11,6 +11,7 @@ releases/
 │   ├── bff/                         # Backend-for-Frontend (port 8080)
 │   ├── billing-invoicing/           # Billing and Invoicing service (TMF678 bill run, REST API port 8080, bearer token; off by default in umbrella, needs Rating)
 │   ├── customer-management/         # Customer Management service (port 8081)
+│   ├── order-management/            # Order Management service (TMF622 product orders, REST API port 8080, bearer token; off by default in umbrella)
 │   ├── geo-address/                 # Geographic Address service (REST API port 8080, RabbitMQ RPC; replaces mock-gis, off by default in umbrella)
 │   ├── self-service/                     # Frontend SPA served by nginx (port 80)
 │   ├── mock-billing/                # Demo stand-in Billing provider (no HTTP, off by default in umbrella)

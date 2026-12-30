@@ -36,6 +36,16 @@ bff:
 # the broker). Enable it in the environment that provides these.
 billing-invoicing:
   enabled: false
+# Order Management (TMF622): the product orders of the checkout saga. Without it a deployed saga cannot
+# reach COMPLETED. It stays off until the deployment provides what it needs: enabling it REQUIRES
+# order-management.env.authIssuerUrl and authAudience (its API needs a bearer token; the render fails
+# without them), its own database (tmf_order_management_db and its role, the ORDER_MANAGEMENT_DB_URL
+# secret key), the ERASURE_REF_KEY and RABBITMQ_URL secret keys, and the broker topology
+# (q.order.management, .fulfilment and .customer.erasure with their dead-letter queues and bindings,
+# tmf-gitops). With order-management.env.productInventory.url set it also REQUIRES tokenUrl and
+# clientId (the product termination check).
+order-management:
+  enabled: false
 # Credit Check needs its own database (the credit-history store), the CREDIT_CHECK_DB_URL secret key,
 # the ex.domain.sales exchange and the q.credit.rpc queue bindings (tmf-gitops) before it can run.
 # The BFF's checkout credit pre-check is ON by default in the bff chart (owner decision 2026-12-28)

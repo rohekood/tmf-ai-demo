@@ -2,7 +2,7 @@ apiVersion: v2
 name: tmf-platform
 description: Umbrella chart for deploying all TMF AI Demo application services
 type: application
-version: 0.26.0
+version: 0.27.0
 appVersion: "latest"
 
 dependencies:
@@ -66,6 +66,11 @@ dependencies:
     repository: file://../mock-gis
     alias: mock-gis
     condition: mock-gis.enabled
+  - name: order-management
+    version: ">=0.0.0-0"
+    repository: file://../order-management
+    alias: order-management
+    condition: order-management.enabled
   - name: party-management
     version: ">=0.0.0-0"
     repository: file://../party-management

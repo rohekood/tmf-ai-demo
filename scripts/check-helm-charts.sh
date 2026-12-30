@@ -170,6 +170,14 @@ for c in */; do
     helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without env.ratingUrl"
     helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud >"$tmp/umb.bi.yaml" || fail "tmf-platform does not render with billing-invoicing on"
     grep -q '^  name: .*billing-invoicing$' "$tmp/umb.bi.yaml" || fail "tmf-platform billing-invoicing on: no billing-invoicing workload rendered"
+    # order-management: off by default; enabling it needs the auth settings, and a Product Inventory URL needs its credential.
+    grep -q '^  name: .*order-management$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders order-management by default"
+    helm template r tmf-platform --set order-management.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders order-management without settings"
+    helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders order-management without env.authAudience"
+    helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders order-management without env.authIssuerUrl"
+    helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.env.productInventory.url=http://pi:8080 >/dev/null 2>&1 && fail "tmf-platform renders order-management with a Product Inventory URL and no credential"
+    helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud >"$tmp/umb.om.yaml" || fail "tmf-platform does not render with order-management on"
+    grep -q '^  name: .*order-management$' "$tmp/umb.om.yaml" || fail "tmf-platform order-management on: no order-management workload rendered"
     : >"$tmp/flags.yaml"
     for s in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue
@@ -186,6 +194,8 @@ for c in */; do
         [ "$s" = geo-address ] && echo "  env: {idKey: {secretKey: GEO_ADDRESS_ID_KEY}}"
         # billing-invoicing: the umbrella refuses it without an issuer, an audience and the rating URL.
         [ "$s" = billing-invoicing ] && echo "  env: {ratingUrl: 'http://rating:8080', authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        # order-management: the umbrella refuses it without an issuer and an audience.
+        [ "$s" = order-management ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         [ "$s" = appointment ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         case "$mocks" in *" $s "*) ;; *) echo "  podDisruptionBudget: {enabled: true}" ;; esac
       } >>"$tmp/flags.yaml"
@@ -276,6 +286,36 @@ for c in */; do
       [ "$(env_value "$tmp/billing-invoicing.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "billing-invoicing env.authAudience not rendered as AUTH_AUDIENCE"
       [ "$(env_value "$tmp/billing-invoicing.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "billing-invoicing env.customerIdClaimKey not rendered"
       [ "$(env_value "$tmp/billing-invoicing.auth.yaml" APP_ENV)" = production ] || fail "billing-invoicing env.appEnv not rendered as APP_ENV"
+    fi
+    if [ "$c" = order-management ]; then
+      # No ingress by default; the bff pods are an opt-in peer and a peer opens only service.port.
+      grep -q '^  ingress:' "$tmp/order-management.all.yaml" && fail "order-management networkPolicy admits ingress by default"
+      helm template r order-management --set networkPolicy.enabled=true --set networkPolicy.ingress.bffPods=true >"$tmp/om.bff.yaml" || fail "order-management networkPolicy.ingress.bffPods does not render"
+      grep -q '^  ingress:' "$tmp/om.bff.yaml" || fail "order-management bffPods renders no ingress rule"
+      grep -q 'app.kubernetes.io/name: bff$' "$tmp/om.bff.yaml" || fail "order-management bffPods does not select the bff pods"
+      helm template r order-management --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/om.from.yaml" || fail "order-management networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/om.from.yaml" || fail "order-management networkPolicy.ingress.from renders no ingress rule"
+      # Egress: the broker (5672/5671), Product Inventory (8080) and the issuer (443) next to DNS and Postgres.
+      for p in 8080 443 5432 5672 5671; do grep -q "port: $p\$" "$tmp/order-management.all.yaml" || fail "order-management networkPolicy egress lacks port $p"; done
+      # No optional setting is rendered until named (DB_URL, RABBITMQ_URL, ERASURE_REF_KEY and the outbox retention always are).
+      for v in AUTH_ISSUER_URL AUTH_AUDIENCE CUSTOMER_ID_CLAIM_KEY APP_ENV PRODUCT_INVENTORY_URL AUTH_TOKEN_URL PRODUCT_INVENTORY_CLIENT_ID PRODUCT_INVENTORY_CLIENT_SECRET; do
+        grep -q "name: $v\$" "$tmp/order-management.default.yaml" && fail "order-management default renders $v"
+      done
+      grep -A5 'name: DB_URL$' "$tmp/order-management.default.yaml" | grep -q 'key: ORDER_MANAGEMENT_DB_URL$' || fail "order-management DB_URL is not from ORDER_MANAGEMENT_DB_URL"
+      grep -A5 'name: RABBITMQ_URL$' "$tmp/order-management.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "order-management RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -A5 'name: ERASURE_REF_KEY$' "$tmp/order-management.default.yaml" | grep -q 'key: ERASURE_REF_KEY$' || fail "order-management ERASURE_REF_KEY is not a secretKeyRef"
+      [ "$(env_value "$tmp/order-management.default.yaml" ORDER_MANAGEMENT_OUTBOX_RETENTION)" = 168h ] || fail "order-management env.outboxRetention not rendered as ORDER_MANAGEMENT_OUTBOX_RETENTION (168h)"
+      helm template r order-management --set env.outboxRetention=24h >"$tmp/om.ret.yaml" || fail "order-management env.outboxRetention does not render"
+      [ "$(env_value "$tmp/om.ret.yaml" ORDER_MANAGEMENT_OUTBOX_RETENTION)" = 24h ] || fail "order-management env.outboxRetention override not rendered"
+      helm template r order-management --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.customerIdClaimKey=https://c.example/cid --set env.appEnv=production --set env.productInventory.url=http://pi:8080 --set env.productInventory.tokenUrl=https://t.example/oauth/token --set env.productInventory.clientId=om --set env.productInventory.clientSecret.secretKey=OM_PI_SECRET >"$tmp/order-management.auth.yaml" || fail "order-management settings do not render"
+      [ "$(env_value "$tmp/order-management.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "order-management env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/order-management.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "order-management env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/order-management.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "order-management env.customerIdClaimKey not rendered"
+      [ "$(env_value "$tmp/order-management.auth.yaml" APP_ENV)" = production ] || fail "order-management env.appEnv not rendered as APP_ENV"
+      [ "$(env_value "$tmp/order-management.auth.yaml" PRODUCT_INVENTORY_URL)" = http://pi:8080 ] || fail "order-management env.productInventory.url not rendered as PRODUCT_INVENTORY_URL"
+      [ "$(env_value "$tmp/order-management.auth.yaml" AUTH_TOKEN_URL)" = https://t.example/oauth/token ] || fail "order-management env.productInventory.tokenUrl not rendered as AUTH_TOKEN_URL"
+      [ "$(env_value "$tmp/order-management.auth.yaml" PRODUCT_INVENTORY_CLIENT_ID)" = om ] || fail "order-management env.productInventory.clientId not rendered"
+      grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/order-management.auth.yaml" | grep -q 'key: OM_PI_SECRET$' || fail "order-management PRODUCT_INVENTORY_CLIENT_SECRET is not a secretKeyRef"
     fi
     if [ "$c" = geo-address ]; then
       # No ingress peer by default (qualification reaches it over RabbitMQ only); a peer opens only service.port.
