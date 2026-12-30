@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -55,8 +55,20 @@
   "review": {
     "reviewed_at": "2026-12-30T00:18:47Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/844",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Full review: service-ordering coverage 100% (-race -p 1), gofmt/vet/golangci-lint/build clean, go mod tidy clean, go.work.sum untouched. Mutations (cancel route scope swapped, list route without scope check, catch-all without token check, X-User-ID as audit user) all killed by tests. Compose smoke (dev-auth issuer, curl container): probes 200 open; no token and unknown path 401; customer token 403; fulfilment client create/patch/cancel OK and 403 on read; operator list/get 200; scope 403 before id/body; audit.logged_actions user_name is the token sub (fulfilment-client, upd-only), never the X-User-ID mallory sent. No untokenised HTTP caller of service-ordering exists anywhere in the repo (grep of services, bff, ui, e2e, scripts, compose, charts: comments and docs only); broker consumers do not pass through the HTTP middleware and keep the system user. Non-blocking findings filed in gap-025-service-ordering-api-auth-followups (chart env AUTH_ISSUER_URL/AUTH_AUDIENCE for gap-025-service-ordering-chart, PATCH state=cancelled bypasses the cancel scope, idempotent POST returns the stored order to a create-only holder, fulfilment read access for the future Assurance caller)."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "PATCH {state: cancelled} is authorised by serviceorder:update:any alone, so a credential limited to update cancels an order (releasing its resources and publishing the state change) and serviceorder:cancel:any gates nothing: the task promises cancel restricted to the fulfilment identity or an operator, and this PR defines a separate cancel scope for exactly that. Fix: in patchOrder, after the body is decoded and before h.svc.Transition, if the requested state is cancelled and the principal lacks ScopeCancel, answer 403 forbidden with the insufficient_scope header (same shape as requireScope), no change made. Test: update-only token PATCH state=cancelled is 403 and the order is unchanged; update+cancel token is 200; update-only PATCH to inProgress still 200. Update docs/architecture/API_AUTH.md (Service Ordering's scopes: PATCH cancel needs the cancel scope too) and services/service-ordering/docs/ARCHITECTURE.md s.6.",
+        "file": "services/service-ordering/internal/adapter/handler/handler.go",
+        "line": 121
+      },
+      {
+        "summary": "POST serviceOrder with an existing externalId answers 200 with the full stored order to a holder of serviceorder:create:any only, although the fulfilment identity is deliberately given no read scope: a create-only token reads any order whose externalId it knows. Fix: on the idempotent repeat (created == false) return the full body only if the principal holds ScopeRead, otherwise a minimal body (id, href, state, externalId); with a test for both holders, and API_AUTH.md and ARCHITECTURE.md s.6 stating it. Then update the follow-ups task (gap-025-service-ordering-api-auth-followups): tick or remove these two items.",
+        "file": "services/service-ordering/internal/adapter/handler/handler.go",
+        "line": 101
+      }
+    ],
+    "notes": "Full review: service-ordering coverage 100% (-race -p 1), gofmt/vet/golangci-lint/build clean, go mod tidy clean, go.work.sum untouched. Mutations (cancel route scope swapped, list route without scope check, catch-all without token check, X-User-ID as audit user) all killed by tests. Compose smoke (dev-auth issuer, curl container): probes 200 open; no token and unknown path 401; customer token 403; fulfilment client create/patch/cancel OK and 403 on read; operator list/get 200; scope 403 before id/body; audit.logged_actions user_name is the token sub (fulfilment-client, upd-only), never the X-User-ID mallory sent. No untokenised HTTP caller of service-ordering exists anywhere in the repo (grep of services, bff, ui, e2e, scripts, compose, charts: comments and docs only); broker consumers do not pass through the HTTP middleware and keep the system user. Non-blocking findings filed in gap-025-service-ordering-api-auth-followups (chart env AUTH_ISSUER_URL/AUTH_AUDIENCE for gap-025-service-ordering-chart, PATCH state=cancelled bypasses the cancel scope, idempotent POST returns the stored order to a create-only holder, fulfilment read access for the future Assurance caller). PR-decision override: findings (a) and (b) were filed as non-blocking, but both are holes in the authorisation model this PR defines (a separate cancel scope that update bypasses; a create-only credential that reads), and the fixes are small, so they are in scope here."
+  },
+  "stage": "needs_work"
 }
