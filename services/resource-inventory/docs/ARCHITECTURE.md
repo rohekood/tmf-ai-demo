@@ -148,23 +148,31 @@ they combine; an empty or unknown value is 400, never "everything") and `GET ...
 unknown or non-UUID id is 404). There is no POST: resources exist only as the result of a resource
 order.
 
-**Authorisation.** The service does not authenticate: no backend service validates a JWT yet
-(`gap-010-jwt-roles-scopes-authorization`), so it must be reachable only from inside the cluster /
-compose network (it is published on `127.0.0.1` in compose for development only). The wiring in
-`cmd/server/main.go` carries a `TODO(gap-025-resource-inventory-api-auth)`.
+**Authentication and authorisation** (`gap-025-resource-inventory-api-auth`, `docs/architecture/API_AUTH.md`).
+Every request needs a valid bearer token (`pkg/apiauth`: signature from the issuer's JWKS, issuer,
+audience, expiry), else `401`. The only open paths are the exact `GET /healthz`, `GET /readyz` and
+`GET /health` probes; every other path, an unknown one included, is behind the token check, so the
+API's shape is not revealed to an anonymous caller. Both reads need the scope `resource:read:any`
+(operators, or a calling service): there is no customer variant because the inventory holds the
+network's ports, VLAN ids and ONTs, which belong to no customer. A token without it is `403` with
+`WWW-Authenticate: ... error="insufficient_scope", scope="resource:read:any"`, answered before the
+query string or the id is read. The REST API writes nothing, so there is no audit user to take from
+the token. No service calls the API today (Resource Allocation answers capacity from its own pool
+tables; the inventory's consumers are broker events), so there is no client credential to configure.
+The service does not start without `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (checked before the
+database is opened; a plain-http issuer is refused with `APP_ENV=production` or in Kubernetes).
 
 ## 3. Operation
-* `DB_URL` (required), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST API and the probes
+* `DB_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST API and the probes
   `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_resource_inventory_db` (`scripts/db-init.sql`, fresh volume only), host
   port `RESOURCE_INVENTORY_PORT` (default 8101).
 * Not covered here (`gap-025-resource-inventory-followups`, `gap-025-resource-inventory-chart`,
-  `gap-025-resource-inventory-api-auth`): qualification's capacity query from real pool data,
+  `gap-025-resource-inventory-api-auth-chart-env`): qualification's capacity query from real pool data,
   the Helm chart and gitops items (tmf-gitops work is on
   hold: the broker items are the exchanges `q.resource.inventory.dlx` and `q.resource.inventory.activation.dlx`,
   the queues `q.resource.inventory` (dead-letter exchange `q.resource.inventory.dlx`), `q.resource.inventory.dlq`,
   `q.resource.inventory.activation` (dead-letter exchange `q.resource.inventory.activation.dlx`) and
   `q.resource.inventory.activation.dlq`, the bindings `ex.domain.resource` -> `q.resource.inventory` for the
   two routing keys, `ex.domain.service` -> `q.resource.inventory.activation` for
-  `evt.service.activation.completed`, and the two dead-letter exchanges to their `.dlq`, the database `tmf_resource_inventory_db` with its role and secret key),
-  authentication.
+  `evt.service.activation.completed`, and the two dead-letter exchanges to their `.dlq`, the database `tmf_resource_inventory_db` with its role and secret key).

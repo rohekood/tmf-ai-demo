@@ -18,7 +18,7 @@
     }
   },
   "GET /tmf-api/resourceInventoryManagement/v4/resource": {
-    "description": "TMF639 Resource collection (read only; there is no POST: resources exist only as the result of a resource order). Newest first; offset (>= 0), limit (1-500, default 100), X-Total-Count (every match) and X-Result-Count (this page) headers. Filters, which combine: lifecycleState (reserved, installed, inService, retired; anything else is 400), resourceSpecification.id, name, externalId; a present but empty filter is 400, never 'no filter'. Unauthenticated until gap-025-resource-inventory-api-auth.",
+    "description": "TMF639 Resource collection (read only; there is no POST: resources exist only as the result of a resource order). Newest first; offset (>= 0), limit (1-500, default 100), X-Total-Count (every match) and X-Result-Count (this page) headers. Filters, which combine: lifecycleState (reserved, installed, inService, retired; anything else is 400), resourceSpecification.id, name, externalId; a present but empty filter is 400, never 'no filter'. Needs a bearer token with the operator scope resource:read:any (no customer variant: the inventory's ports, VLAN ids and ONTs belong to no customer); 401 without a valid token, 403 without the scope, checked before the query string is read.",
     "response": {
       "id": "uuid",
       "href": "string",
@@ -35,6 +35,6 @@
     }
   },
   "GET /tmf-api/resourceInventoryManagement/v4/resource/{id}": {
-    "description": "One resource; an unknown or non-UUID id is 404 {code, reason}."
+    "description": "One resource; an unknown or non-UUID id is 404 {code, reason}. Needs a bearer token with the scope resource:read:any: 401 without a valid token, 403 without the scope, checked before the id is looked up."
   }
 }

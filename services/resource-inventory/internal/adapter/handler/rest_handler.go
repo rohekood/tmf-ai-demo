@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"tmf/pkg/apiauth"
 	"tmf/services/resource-inventory/internal/core/domain"
 	"tmf/services/resource-inventory/internal/core/ports"
 )
@@ -26,23 +27,51 @@ const (
 	maxLimit     = 500
 )
 
+// ScopeResourceReadAny is the scope the API needs (docs/architecture/API_AUTH.md). It is an
+// operator's (or a calling service's): the inventory holds the network's ports, VLAN ids and ONTs,
+// which belong to no customer, so there is no customer variant.
+const ScopeResourceReadAny = "resource:read:any"
+
 // RestHandler serves the read side of the TMF639 Resource resource. Resources are created by the
 // completion of a resource order and retired by its cancellation (evt.resource.order.*), never
 // through this API.
-type RestHandler struct{ uc ports.ResourceUseCase }
+//
+// Every request needs a valid bearer token (a 401 otherwise, also for an unknown path) and the
+// ScopeResourceReadAny scope (a 403 otherwise, before the query string or the id is read).
+type RestHandler struct {
+	uc   ports.ResourceUseCase
+	auth apiauth.Authenticator
+}
 
-// NewRestHandler returns a RestHandler over uc.
-func NewRestHandler(uc ports.ResourceUseCase) *RestHandler { return &RestHandler{uc: uc} }
+// NewRestHandler returns a RestHandler over uc that accepts the tokens auth accepts.
+func NewRestHandler(uc ports.ResourceUseCase, auth apiauth.Authenticator) *RestHandler {
+	return &RestHandler{uc: uc, auth: auth}
+}
 
-// Handler returns the routes: the collection, one resource, and a JSON 404 for everything else.
-func (h *RestHandler) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+BasePath, h.list)
-	mux.HandleFunc("GET "+BasePath+"/{id}", h.get)
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+// Register mounts the routes (the collection, one resource) and a JSON 404 for every other path on
+// mux, each behind the token check, so no path is reachable without a token.
+func (h *RestHandler) Register(mux *http.ServeMux) {
+	h.route(mux, "GET "+BasePath, h.list)
+	h.route(mux, "GET "+BasePath+"/{id}", h.get)
+	h.route(mux, "/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
-	return mux
+}
+
+func (h *RestHandler) route(mux *http.ServeMux, pattern string, fn http.HandlerFunc) {
+	mux.Handle(pattern, apiauth.Middleware(h.auth)(fn))
+}
+
+// allowed reports whether the caller holds the read scope; when it does not, a 403 naming the
+// scope was written.
+func allowed(w http.ResponseWriter, r *http.Request) bool {
+	p, _ := apiauth.PrincipalFrom(r.Context())
+	if p.HasScope(ScopeResourceReadAny) {
+		return true
+	}
+	w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+ScopeResourceReadAny+`"`)
+	writeError(w, http.StatusForbidden, "forbidden", "the token does not allow this: it needs the "+ScopeResourceReadAny+" scope")
+	return false
 }
 
 // resource is the TMF639 representation of an inventory resource. lifecycleState, externalId and
@@ -116,6 +145,9 @@ func filterOf(r *http.Request) (f domain.Filter, problem string) {
 }
 
 func (h *RestHandler) get(w http.ResponseWriter, r *http.Request) {
+	if !allowed(w, r) {
+		return
+	}
 	res, err := h.uc.GetResource(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeFailure(w, err)
@@ -125,6 +157,9 @@ func (h *RestHandler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *RestHandler) list(w http.ResponseWriter, r *http.Request) {
+	if !allowed(w, r) {
+		return
+	}
 	q := r.URL.Query()
 	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
 	if !ok {

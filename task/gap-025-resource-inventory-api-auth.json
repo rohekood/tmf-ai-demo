@@ -8,23 +8,49 @@
   "checklist": [
     {
       "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs, docs/interfaces/resource-inventory.json and docs/ANALYSIS.md row updated; the TODO removed",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T01:03:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Reads need the single operator scope resource:read:any (list and get), with no customer variant.",
+      "rationale": "Resources are network ports, VLAN ids and ONTs with no customer ownership (like service orders and trouble tickets); a customer variant such as resource:read would have nothing to match. Rejected: reusing service:read:any (conflates two inventories' grants)."
+    },
+    {
+      "timestamp": "2026-12-30T01:03:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Same wiring as service-inventory: RestHandler.Register(mux) puts every route, the catch-all included, behind apiauth.Middleware; probes are mounted as exact GET /healthz, /readyz, /health patterns; apiauth.FromEnv runs before the database opens.",
+      "rationale": "Keeps an unknown path a 401 so the API is not mapped anonymously, and a misconfigured service never serves unauthenticated. Rejected: keeping the /tmf-api/ prefix mount, which would leave non-prefixed paths and the health catch-all open."
+    },
+    {
+      "timestamp": "2026-12-30T01:03:59Z",
+      "recorded_by": "task-worker",
+      "decision": "No client-credentials token added anywhere; no audit user is taken from the token.",
+      "rationale": "A repo-wide grep finds no HTTP caller of resource-inventory (resource-allocation's RESOURCE_INVENTORY_* settings are its own network-inventory adapter, not this service; compose, scripts, e2e, charts and the BFF do not call it), and the REST API only reads, so there is no audit user. X-User-ID is ignored."
+    },
+    {
+      "timestamp": "2026-12-30T01:03:59Z",
+      "recorded_by": "task-worker",
+      "decision": "releases/charts/resource-inventory does not exist, so the chart env is a follow-up task (gap-025-resource-inventory-api-auth-chart-env) rather than an edit of gap-025-resource-inventory-chart's checklist.",
+      "rationale": "Another task owns the chart; editing its checklist is not this task's to do. It depends on both tasks."
+    }
+  ],
+  "stage": "implementing"
 }
