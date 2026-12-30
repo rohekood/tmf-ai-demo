@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-chart-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-appointment-chart-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/883).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "releases/charts",
   "depends_on": [
@@ -26,7 +26,6 @@
       "rationale": "Task allows skip or parse; skipping cannot misjudge, parsing bracketed hosts adds regex risk. Rejected: full parsing. Scheme is lower-cased before the https default."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-chart-followups-followups-followups",
     "pr_number": 885,
@@ -34,16 +33,10 @@
     "pushed_at": "2026-12-30T14:25:00Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T14:28:31Z",
+    "reviewed_at": "2026-12-30T14:32:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/885",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Stray file '80' (content 'M3 443-') at the repository root was committed by accident (looks like a mistyped shell redirect). Remove it with git rm; it is not on origin/main.",
-        "file": "80",
-        "line": 1
-      }
-    ],
-    "notes": "Guard change itself verified: authority-only @/[ detection (http://h:8080/a@b still compared, :9090/a@b and ?x=a@b fail), mismatches fail, HTTPS:// lower-cased, default render equals main, dev values render, helm lint --strict, check-helm-charts.sh, shellcheck, Chart.lock unchanged, mutations of lower/443/@/[ all caught. Only the stray file blocks. Non-blocking: no script case for '@' in the path; tracked in the follow-up task. Another PR (#884) also bumps the umbrella chart; the second to merge rebases."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1: stray file '80' removed (diff stat has only Chart.yaml, guards.yaml, check-helm-charts.sh and task JSON). New script cases (:8080/a@b renders, :9090/a@b fails) kill the widened-authority mutation ([^?#]*): verified by running the script on a mutated copy (FAIL on the 9090 case). check-helm-charts.sh OK, shellcheck clean, helm lint --strict OK, default render equals origin/main, no blocking findings. The follow-up task gap-025-appointment-chart-followups-followups-followups-followups (single checklist item: add those two cases) is now satisfied by this PR's cases; its checklist was left untouched. Another PR (#884) also bumps the umbrella chart; the second to merge rebases."
   }
 }
