@@ -54,6 +54,16 @@ const (
 	evtServiceOrderStateChanged = "evt.service.order.state.changed"
 )
 
+// The queue that carries Assurance's evt.troubleticket.resolved (ex.domain.assurance, provisioned in
+// scripts/rabbitmq/definitions.json with its dead-letter exchange and queue): the resolved credit
+// review ticket of a held order decides the review. Its own queue, so a poisoned ticket never holds
+// up the saga's commands.
+const (
+	assuranceExchange        = "ex.domain.assurance"
+	assuranceQueue           = "q.order.management.assurance"
+	evtTroubleTicketResolved = "evt.troubleticket.resolved"
+)
+
 // The queue that carries the completed field work orders (ex.domain.workforce, provisioned in
 // scripts/rabbitmq/definitions.json together with its dead-letter chain by the appointment service's
 // slice): the installation visit of a product order.
@@ -244,6 +254,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		// Service Ordering's state changes: recorded as the product order's fulfilment.
 		if err := listen(serviceExchange, fulfilmentQueue,
 			route{evtServiceOrderStateChanged, h.HandleServiceOrderStateChanged}); err != nil {
+			return nil, err
+		}
+		// The resolved credit review tickets of Assurance: the review decision of a held order.
+		if err := listen(assuranceExchange, assuranceQueue,
+			route{evtTroubleTicketResolved, h.HandleTicketResolved}); err != nil {
 			return nil, err
 		}
 		// The completed work orders of Appointment and Work Force Management: the installation visit.

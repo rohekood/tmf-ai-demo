@@ -1,0 +1,33 @@
+{
+  "title": "Raise the Order Management assurance queue items on the tmf-gitops board",
+  "description": "Order Management now consumes evt.troubleticket.resolved from its own queue q.order.management.assurance (gap-025-assurance-resume-held-order, scripts/rabbitmq/definitions.json). Deploying it in the cluster is configuration in the tmf-gitops repository, which this board must not edit (gitops is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on that board (a task file under that repository's task board), not a change here. No Helm chart change is needed.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-assurance-resume-held-order"
+  ],
+  "checklist": [
+    {
+      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq/order-management), as in scripts/rabbitmq/definitions.json. Exchange: q.order.management.assurance.dlx (fanout, durable). Queues: q.order.management.assurance (durable, x-dead-letter-exchange q.order.management.assurance.dlx) and q.order.management.assurance.dlq (durable). Bindings: ex.domain.assurance -> q.order.management.assurance (evt.troubleticket.resolved) and q.order.management.assurance.dlx -> q.order.management.assurance.dlq (no routing key). ex.domain.assurance is declared by the Assurance items (raise-gitops-assurance-chart-items). Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for order-management",
+      "done": false
+    },
+    {
+      "step": "RabbitMQ user permissions: the order-management user's read pattern must match q.order.management.assurance (it consumes the queue); check the user's configure/write/read patterns in gitops and extend them where they list queue names explicitly (the compose broker's guest user has .*)",
+      "done": false
+    },
+    {
+      "step": "Deploy order matters: the Assurance topology (ex.domain.assurance, raise-gitops-assurance-chart-items) before the order-management queue binding, and the queue before the order-management release that consumes it",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T13:46:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task; no chart or umbrella change.",
+      "rationale": "Same pattern as raise-gitops-assurance-chart-items and gap-025-recommendation-chart: this board must not edit tmf-gitops (on hold), so the items are listed here until a PR on that board carries them. The order-management chart has no queue configuration, so there is nothing to bump."
+    }
+  ]
+}

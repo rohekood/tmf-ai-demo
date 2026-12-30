@@ -35,6 +35,7 @@ type fakeUC struct {
 	completes []domain.CompleteCommand
 	holds     []domain.HoldCommand
 	reviews   []domain.ReviewCommand
+	reviewCtx []context.Context
 	fulfils   []domain.FulfilmentCommand
 	installs  []domain.InstallationCommand
 	requests  []domain.CancelRequest
@@ -69,8 +70,9 @@ func (f *fakeUC) HoldOrder(_ context.Context, c domain.HoldCommand) error {
 	return f.err
 }
 
-func (f *fakeUC) ReviewOrder(_ context.Context, c domain.ReviewCommand) error {
+func (f *fakeUC) ReviewOrder(ctx context.Context, c domain.ReviewCommand) error {
 	f.reviews = append(f.reviews, c)
+	f.reviewCtx = append(f.reviewCtx, ctx)
 	return f.err
 }
 

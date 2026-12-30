@@ -117,10 +117,38 @@ checkout whose credit check was referred POCV sends `cmd.order.management.hold` 
   to complete: nothing changes, the answer is repeated), `conflict` (the opposite decision, or an order that was never
   held: nothing changes). Concurrent decisions cannot both apply. An unknown orderId, a non-UUID orderId, a decision other than
   approved/rejected or a payload that is not JSON is dead-lettered (`q.order.management.dlq`) without an answer.
+* `evt.troubleticket.resolved` (`gap-025-assurance-resume-held-order`, s.1.3.1) is the second way the review is decided.
 * `inProgress` completes with the saga (`COMPLETED` status -> `completed`) like an acknowledged order; a `rejected` order is
   terminal like a cancelled one: never completed, never cancelled (a cancel is answered `already_cancelled`).
 * Rejected alternative: a `PATCH` on the TMF622 resource to change the state. Without caller authentication it would let
   anyone release a held order.
+
+### 1.3.1 The review decided by Assurance (`evt.troubleticket.resolved`, `gap-025-assurance-resume-held-order`)
+Assurance opens a credit review ticket for every held order (source `orderHeld`, `orderId`) and publishes
+`evt.troubleticket.resolved` when an operator resolves it. Order Management consumes it from its own queue
+`q.order.management.assurance` (bound to `ex.domain.assurance`, routing key `evt.troubleticket.resolved`, dead-letter exchange
+`q.order.management.assurance.dlx` and queue `.dlq`, `scripts/rabbitmq/definitions.json`; its own queue so a poisoned ticket never
+holds up the saga's commands). `OrderHandler.HandleTicketResolved`:
+* a ticket whose `source` is not `orderHeld` (a service order fallout ticket, a manual one) changes nothing;
+* an `orderHeld` ticket whose `resolutionCode` is `approved` or `rejected` applies that review through the review use case
+  (the same `ReviewOrder` as the command, s.1.3), with the reason `assurance ticket <ticket id>`; the decision is answered
+  with `evt.order.management.reviewed` as always, so POCV acts on it exactly as on an operator's command;
+* any other `resolutionCode` (or none) leaves the order held and logs a warning with the ticket and order ids;
+* a payload that is not JSON, without `troubleTicket.id`, an `orderId` that is not a UUID or one no order has is dead-lettered
+  (`q.order.management.assurance.dlq`); a database failure is redelivered.
+Exactly once: the review is idempotent per order under the order's row lock, so a redelivered or repeated event (Assurance
+publishes one per ticket, at-least-once) applies nothing and is answered `already_applied`; a ticket for an order already
+reviewed the other way, never held, or cancelled is answered `conflict`, changes nothing and is not an error (so no redelivery
+loop); concurrent decisions cannot both apply.
+Audit actor: the review runs as the system, `system.order-management` in `audit.logged_actions`, and the answer's outbox row
+carries the correlation id only. The event's `X-User-ID` is the operator who resolved the ticket in Assurance (where the ticket,
+its resolution and the audit trail name them); the handler drops it from the context (`pkg/audituser` then falls back to
+`SystemUser`), as the write of an erased customer's order does (s.1.8), so one decision is not attributed to two systems' users.
+Decision recorded on the task: the event drives the use case **directly**. Rejected: publishing `cmd.order.management.review` to
+`ex.domain.order` and letting the command consumer apply it. That adds a broker round trip and a second delivery to lose or
+duplicate, a command message that can be published by anyone with publish rights on the exchange to stand for an operator's
+decision, and no benefit: the use case already is the single place the transition is decided, and POCV acts on the answer
+(`evt.order.management.reviewed`) either way.
 
 ### 1.4 Fulfilment (`evt.service.order.state.changed`)
 Service Ordering (`services/service-ordering`) publishes the state of the service order the decomposition created for a
@@ -469,6 +497,8 @@ Not charged yet: the checkout saga's payment step still authorises the recurring
 * `PRODUCT_INVENTORY_URL`, `AUTH_TOKEN_URL`, `PRODUCT_INVENTORY_CLIENT_ID`, `PRODUCT_INVENTORY_CLIENT_SECRET` (s.2.2: the termination's
   ownership check; empty `PRODUCT_INVENTORY_URL` = termination off, the other three are required when it is set).
 * `ERASURE_REF_KEY` (hex, at least 32 bytes, the same value in every service that consumes `evt.customer.deleted`; required unless `APP_ENV` is `dev`, `development`, `test` or `local`, s.1.8; `docs/PRODUCTION_SECRETS.md`).
+* Queues consumed: `q.order.management`, `q.order.management.fulfilment`, `q.order.management.assurance` (s.1.3.1), `q.workforce.completed`
+  and `q.order-management.customer.erasure`; each with a dead-letter chain in `scripts/rabbitmq/definitions.json`.
 * `DB_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required, s.2.2), `APP_ENV`, `CUSTOMER_ID_CLAIM_KEY`, `RABBITMQ_URL`, `ORDER_MANAGEMENT_OUTBOX_RETENTION` (Go duration, default
   `168h`, must be positive; an invalid value stops the service at start: how long a PUBLISHED outbox
   row is kept, s.1), `HTTP_PORT` (default 8080; the REST API and the probes

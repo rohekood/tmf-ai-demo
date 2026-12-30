@@ -5,8 +5,8 @@ Assurance is the fallout step of the order-to-cash scope (`docs/ANALYSIS.md` s.2
 `docs/ANALYSIS_BROADBAND.md` Assurance: Trouble Ticket creation on failure; owner answer D to Q1 on
 `gap-025-order-to-cash-scope`). When an order cannot proceed on its own, a **TMF621 TroubleTicket** is
 opened with the order's context so an operator can work it, and **resolving the ticket publishes
-`evt.troubleticket.resolved`**: the signal meant to resume the process (nothing consumes it yet, so
-resolving a ticket resumes nothing today; see section 3).
+`evt.troubleticket.resolved`**: the signal meant to resume the process (Order Management consumes it for a held
+order's ticket, `gap-025-assurance-resume-held-order`; nothing resumes a failed service order yet; see section 3).
 
 This is the **first slice** (`gap-025-assurance-sla-and-fallout`): tickets from the two events that
 mean "an order needs attention", a REST API to work them, and the resolution event; the **SLA clock**
@@ -46,12 +46,11 @@ consumer is bound to one exchange): `q.assurance.service` (bound to `ex.domain.s
   information, since the service order event carries the order, saga and customer ids. Rejected.
 * **A held order gets a ticket although the credit review path exists.** The review itself
   (`cmd.order.management.review`, `scripts/review-held-order.sh`) stays Order Management's; the
-  ticket is the operator's work item and audit trail for it. **Resolving the ticket does not approve
-  or reject the held order today**: the order stays held and the operator still decides through
-  Order Management's credit review (`scripts/review-held-order.sh`,
-  `cmd.order.management.review`). Only when `gap-025-assurance-resume-held-order` lands will a
-  consumer read the ticket's `resolutionCode` (not the resolution itself) and issue that command
-  (section 3).
+  ticket is the operator's work item and audit trail for it. **Resolving the ticket with `resolutionCode`
+  `approved` or `rejected` decides the review** (`gap-025-assurance-resume-held-order`): Order Management consumes
+  `evt.troubleticket.resolved` from `q.order.management.assurance` and applies the review through its use case (section 3,
+  `services/order-management/docs/ARCHITECTURE.md` s.1.3.1); any other code leaves the order held, and the operator can still
+  decide through `scripts/review-held-order.sh` / `cmd.order.management.review`.
 * **Idempotent on the source key** (partial unique index on `source_key`): the relay's and the
   broker's at-least-once delivery, a replay, or a later event of the same service order open nothing
   and announce nothing. The insert is `ON CONFLICT DO NOTHING`, so two replicas racing on one event
@@ -83,15 +82,16 @@ ticket with order context, resolution, the notification (`evt.troubleticket.reso
 the doc's severity "High" is the TMF621 value `major` here (`critical` above it); the process
 resumption and the TMF681 customer notice are consumers of the event (section 3 and
 `gap-025-assurance-resume-failed-service-order`; the customer notice has no task yet and is a
-natural consumer in customer-engagement, to be added with the resume consumers). None of these
-consumers exists yet.
+natural consumer in customer-engagement, to be added with the resume consumers). Only the held order's
+credit review consumer exists (Order Management); the retry and the customer notice do not.
 
 ## 3. "Resolution resumes the process" (decision: the designed target)
-**Current behaviour: resolving a ticket only publishes `evt.troubleticket.resolved`; nothing
-consumes it yet, so no process is resumed.** A held order stays held (the operator still decides it
-with `scripts/review-held-order.sh` / `cmd.order.management.review`) and a failed service order is
-not retried. The rest of this section is the design the follow-up consumers implement, not what
-runs now.
+**Current behaviour: resolving a ticket publishes `evt.troubleticket.resolved`. Order Management
+consumes it for a held order's ticket (`gap-025-assurance-resume-held-order`): `resolutionCode` `approved` or
+`rejected` applies the credit review, any other code leaves the order held (the operator can still decide it
+with `scripts/review-held-order.sh` / `cmd.order.management.review`). Nothing consumes it for a failed service
+order, which is not retried.** The rest of this section is the design; the failed service order retry is
+still a follow-up consumer.
 
 **This service publishes the signal; the services that own each process consume it.** Resolving a
 ticket (PATCH `status: resolved` with `resolution` and optional `resolutionCode`) writes
@@ -103,7 +103,7 @@ on the lock in `pg_stat_activity`). What "resume" means depends on the source:
 | Source | Resuming means | Owner | Delivered here |
 | --- | --- | --- | --- |
 | `serviceOrderFailed` | a **retry**: a new service order for the same product order (Service Ordering is idempotent per `externalId`, and a failed order is final, so the retry needs a new `externalId` and the items of the failed one) | Service Ordering | event only, nothing consumes it yet: no retry happens today; planned consumer `gap-025-assurance-resume-failed-service-order` |
-| `orderHeld` | the **credit review decision**: `cmd.order.management.review` `approved` or `rejected`, taken from `resolutionCode` | Order Management (the review path stays there) | event only, nothing consumes it yet: resolving does NOT approve or reject the held order, which stays held until the operator decides via the credit review; planned consumer `gap-025-assurance-resume-held-order`, after which `resolutionCode` drives the review |
+| `orderHeld` | the **credit review decision**: `cmd.order.management.review` `approved` or `rejected`, taken from `resolutionCode` | Order Management (the review path stays there) | consumed by Order Management from `q.order.management.assurance` (`gap-025-assurance-resume-held-order`): `resolutionCode` `approved` or `rejected` applies the review once (idempotent per order; an order already reviewed or cancelled is a no-op), any other code leaves the order held |
 | `manual` | nothing | none | none |
 
 Implementing the consumers means changing Service Ordering and Order Management, both outside this

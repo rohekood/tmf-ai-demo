@@ -443,6 +443,22 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.order.management.fulfilment")
 	})
 
+	t.Run("create assurance consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.order.management.assurance" {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.order.management.assurance")
+	})
+
 	t.Run("create work order consumer", func(t *testing.T) {
 		orig := newConsumerFunc
 		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
@@ -475,14 +491,16 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.order-management.customer.erasure")
 	})
 
-	for i, key := range []string{prabbit.CmdOrderManagementCreate, prabbit.CmdOrderManagementCancel, prabbit.CmdOrderManagementHold, prabbit.CmdOrderManagementReview, prabbit.EvtOrderSagaStatusChanged, "evt.service.order.state.changed", "evt.workorder.completed", "evt.customer.deleted"} {
+	for i, key := range []string{prabbit.CmdOrderManagementCreate, prabbit.CmdOrderManagementCancel, prabbit.CmdOrderManagementHold, prabbit.CmdOrderManagementReview, prabbit.EvtOrderSagaStatusChanged, "evt.service.order.state.changed", "evt.troubleticket.resolved", "evt.workorder.completed", "evt.customer.deleted"} {
 		queue := "q.order.management"
 		switch i {
 		case 5:
 			queue = "q.order.management.fulfilment"
 		case 6:
-			queue = "q.workforce.completed"
+			queue = "q.order.management.assurance"
 		case 7:
+			queue = "q.workforce.completed"
+		case 8:
 			queue = "q.order-management.customer.erasure"
 		}
 		t.Run("subscribe "+key, func(t *testing.T) {
@@ -1243,6 +1261,165 @@ func TestRun_HoldsAndReviewsAnOrderEndToEnd(t *testing.T) {
 	state, body = getOrder()
 	assert.Equal(t, "inProgress", state)
 	assert.NotContains(t, body, "note", "a released order is no longer held")
+}
+
+// TestRun_ResolvedHeldOrderTicketDecidesTheReview drives evt.troubleticket.resolved from Assurance's
+// exchange through the real wiring: the credit review ticket of a held order resolved approved
+// resumes the order (inProgress) once, as the system and not as the operator named in the event; a
+// redelivery is answered already_applied and the opposite decision for it a conflict (both change
+// nothing); another ticket source or code changes nothing and answers nothing; an event that can
+// never be processed (no ticket id, an order id that is no UUID, an unknown order) is dead-lettered
+// and answers nothing, without stopping the consumer.
+func TestRun_ResolvedHeldOrderTicketDecidesTheReview(t *testing.T) {
+	dbURL := newDatabase(t, "order_ticket_resume_e2e")
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil))
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	for _, key := range []string{prabbit.EvtOrderManagementHeld, prabbit.EvtOrderManagementReviewed} {
+		require.NoError(t, ch.QueueBind(q.Name, key, "ex.domain.order", false, nil))
+	}
+	replies, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	pubCtx := context.WithValue(context.Background(), prabbit.Key(prabbit.HeaderCorrelationID), "corr-ticket")
+	pubCtx = context.WithValue(pubCtx, prabbit.Key(prabbit.HeaderUserID), "operator-7")
+
+	hold := map[string]any{
+		"sagaId": uuid.NewString(), "cartId": uuid.NewString(), "customerId": "cust-1",
+		"items":          []map[string]any{{"offeringId": "o"}},
+		"creditReferral": map[string]any{"reasons": []string{"ARREARS"}},
+	}
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	timeout := time.After(30 * time.Second)
+	_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementHold, hold)
+	var orderID string
+	for orderID == "" {
+		select {
+		case <-tick.C:
+			_ = pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementHold, hold)
+		case d := <-replies:
+			var evt struct {
+				OrderID string `json:"orderId"`
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			orderID = evt.OrderID
+		case <-timeout:
+			t.Fatal("the service did not answer with evt.order.management.held")
+		}
+	}
+
+	getState := func() string {
+		resp, err := restGet("http://127.0.0.1:" + port + "/tmf-api/productOrderingManagement/v4/productOrder/" + orderID)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var o struct {
+			State string `json:"state"`
+		}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&o))
+		return o.State
+	}
+	require.Equal(t, "held", getState())
+
+	// The queue is bound by the consumer asynchronously, and an event published before that is
+	// dropped by the broker: wait for the consumer, so the sequence below arrives whole and in order.
+	require.Eventually(t, func() bool {
+		c, err := amqp.Dial(testRabbitURL)
+		if err != nil {
+			return false
+		}
+		defer func() { _ = c.Close() }()
+		pch, err := c.Channel()
+		if err != nil {
+			return false
+		}
+		qs, err := pch.QueueDeclarePassive("q.order.management.assurance", true, false, false, false, nil)
+		return err == nil && qs.Consumers == 1
+	}, 30*time.Second, 200*time.Millisecond, "the assurance queue must have a consumer")
+
+	ticket := func(id, source, code, order string) map[string]any {
+		return map[string]any{"troubleTicket": map[string]any{"id": id, "source": source, "status": "resolved", "resolutionCode": code, "orderId": order}}
+	}
+	resolved := func(m map[string]any) {
+		require.NoError(t, pub.Publish(pubCtx, "ex.domain.assurance", "evt.troubleticket.resolved", m))
+	}
+	resolved(ticket("t-0", "orderHeld", "approved", ""))                          // no order id: dead-lettered
+	resolved(ticket("t-0", "orderHeld", "approved", uuid.NewString()))            // unknown order: dead-lettered
+	resolved(ticket("t-1", "serviceOrderFailed", "approved", orderID))            // another ticket: ignored
+	resolved(ticket("t-2", "orderHeld", "withdrawn", orderID))                    // another code: the order stays held
+	resolved(map[string]any{"troubleTicket": map[string]any{"source": "manual"}}) // no ticket id: dead-lettered
+	assert.Equal(t, "held", getState())
+	resolved(ticket("t-3", "orderHeld", "approved", orderID))
+	resolved(ticket("t-3", "orderHeld", "approved", orderID))
+	resolved(ticket("t-4", "orderHeld", "rejected", orderID))
+	want := []struct{ decision, result string }{{"approved", "applied"}, {"approved", "already_applied"}, {"rejected", "conflict"}}
+	for i := 0; i < len(want); {
+		select {
+		case d := <-replies:
+			if d.RoutingKey != prabbit.EvtOrderManagementReviewed {
+				continue // a late answer to a republished hold
+			}
+			var evt struct {
+				OrderID, Decision, Result, Reason string
+			}
+			require.NoError(t, json.Unmarshal(d.Body, &evt))
+			assert.Equal(t, orderID, evt.OrderID)
+			assert.Equal(t, want[i].decision, evt.Decision)
+			assert.Equal(t, want[i].result, evt.Result, "answer %d", i)
+			assert.Contains(t, evt.Reason, "assurance ticket t-")
+			assert.Equal(t, "corr-ticket", d.Headers[prabbit.HeaderCorrelationID])
+			assert.NotContains(t, d.Headers, prabbit.HeaderUserID, "the answer names no operator")
+			i++
+		case <-time.After(30 * time.Second):
+			t.Fatalf("answer %d (%v) did not arrive", i, want[i])
+		}
+	}
+	assert.Equal(t, "inProgress", getState())
+
+	// Nothing else was answered: the ignored and dead-lettered events produced no review.
+	select {
+	case d := <-replies:
+		assert.NotEqual(t, prabbit.EvtOrderManagementReviewed, d.RoutingKey, "an unexpected review answer")
+	case <-time.After(time.Second):
+	}
+
+	// The audit trail names the system, not the operator whose id the event carried.
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, _ := db.DB()
+	defer func() { _ = sqlDB.Close() }()
+	var users []string
+	require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'product_orders'
+		AND action = 'U' AND new_data->>'id' = ? AND new_data->>'state' = 'inProgress'`, orderID).Scan(&users).Error)
+	assert.Equal(t, []string{"system.order-management"}, users)
 }
 
 // TestRun_RecordsTheServiceOrderStateAsTheOrdersFulfilment drives evt.service.order.state.changed
