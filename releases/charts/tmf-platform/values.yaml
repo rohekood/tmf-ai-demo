@@ -64,7 +64,7 @@ billing-invoicing:
 # tmf-gitops). With order-management.env.productInventory.url set it also REQUIRES tokenUrl and
 # clientId (the product termination check). The BFF reads orders through it (order confirmation page,
 # the appointment ownership check, cancel): set bff.env.orderManagement (url, clientId and the
-# ORDER_MANAGEMENT_CLIENT_SECRET secret key; Auth0 M2M scopes order:read:any, order:cancel:any). With
+# ORDER_MANAGEMENT_CLIENT_SECRET secret key; Auth0 M2M scopes order:read:any, order:cancel:any, order:create:any). With
 # order-management.networkPolicy.enabled=true the render fails unless the bff url is set and
 # order-management.networkPolicy.ingress.bffPods=true (it stays false by default: it needs the bff url).
 # The render also fails when the bff url is set while order-management.enabled=false, unless

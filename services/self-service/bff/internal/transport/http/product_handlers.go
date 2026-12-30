@@ -36,6 +36,11 @@ type ProductHandler struct {
 	baseURL string
 	client  *http.Client
 	tokens  TokenSource
+	// orderURL is Order Management's base URL for the termination; empty keeps that route off.
+	orderURL string
+	// terminateTokens is the service credential for the termination (scope order:create:any), kept
+	// apart from the read credential so each token carries only the scope its call needs.
+	terminateTokens TokenSource
 }
 
 // NewProductHandler returns a ProductHandler that is off until Enable is called.
@@ -58,6 +63,9 @@ func (h *ProductHandler) RegisterRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /api/me/products", h.List)
 	mux.HandleFunc("GET /api/me/products/{id}", h.Get)
+	if h.orderURL != "" {
+		mux.HandleFunc("POST /api/me/products/{id}/terminate", h.Terminate)
+	}
 }
 
 // List answers GET /api/me/products with the caller's products (offset and limit pass through).

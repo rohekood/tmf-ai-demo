@@ -1281,6 +1281,36 @@ installed can no longer be cancelled. The text deliberately names **no refund ti
 into "Order cancelled" (a status notice) and focus moves to its heading. A refusal (409 and the rest) shows the server's reason in an alert,
 focuses it, and leaves the order as it is.
 
+## Ending a product (`real-product-termination-self-service`)
+**BFF route: `POST /api/me/products/{id}/terminate`** (no body), registered with `GET /api/me/products[/{id}]` when `PRODUCT_INVENTORY_URL`
+**and** `ORDER_MANAGEMENT_URL` are set (compose sets both); it needs a valid JWT. `{id}` must be a UUID (400 otherwise). Order Management
+side: `services/order-management/docs/ARCHITECTURE.md` s.1.7.
+
+| Step | Detail |
+|:-----|:-------|
+| Caller | The customer is resolved from the verified email claim (party, then customer), never from the request. No customer answers 404. |
+| Ownership | The BFF reads the product from Product Inventory as itself (`product:read:any`) scoped with `relatedParty.id=<the caller's customer>`. A foreign, unowned or unknown product answers one and the same 404 `Product not found` and nothing is ordered. A product already `terminated` is a 409 (`This product has already ended.`) without calling Order Management. |
+| End | TMF622 `POST .../productOrder` with one item `{action: "delete", product: {id}}` and the note `Ended by the customer`, as the BFF, with its own client-credentials token of scope `order:create:any` (a token of its own, so the read token never carries it). Same `ORDER_MANAGEMENT_CLIENT_ID`/`_SECRET`; on Auth0 the application must be allowed `order:create:any` on the Order Management API. This scope reaches any customer's products, which is why the ownership check above must come first. |
+
+| Order Management answers | BFF answers | Body |
+|:--|:--|:--|
+| `201` | `200` | `{id: <product id>, orderId, state: "terminating"}`: the termination order is accepted; Product Inventory shows the product `terminated` a moment later (it consumes the order's event) |
+| `404` (gone between the read and the end) | `404` | `{error: "Product not found", correlationId}` |
+| `409` (the sale is still being fulfilled or installed, another termination claimed it) | `409` | `{error: "This product cannot be ended right now. ...", correlationId}`: a fixed text; Order Management's reason names internal orders and states, so it is logged (Info, with the correlation id) and not relayed |
+| `501` (Order Management has no `PRODUCT_INVENTORY_URL`) | `501` | `{error: "Ending a product is not available at the moment.", correlationId}` |
+| anything else (400, 401, 403, 5xx), a failed token, a timeout, an unreachable service | `502` | `{error: "Failed to end the product. Reference: <id>", correlationId}` (details logged only) |
+
+**UI.** `MyProductsPage` (`/my-products`) has an "End product" button (`aria-label` "End product <offering>") on every product that is not
+`terminated`. It opens the shared confirmation dialog (`useConfirm`: focus moves into it and starts on the safe "Keep product" button, is
+trapped, Escape and "Keep product" leave the product alone, focus returns to the button). The dialog states the commercial rule the owner
+decided (2026-12-28), exactly as Billing and Invoicing implements it (`services/billing-invoicing` credit notes, s.9):
+the product is taken out of service now and cannot be restarted; the customer is **credited pro-rata for the unused days of the billing
+month already charged** (the day the product is ended counts as used); the credit is **taken off the next bill**; a credit larger than
+that bill **stays on the account as credit and reduces later bills**; it is **not paid back to the card automatically**, a refund of any
+credit left is made **on request**. The text names no amount. On success the row reads "Ending...", a status notice
+("<offering> is being ended. Any credit for its unused days will appear on your next bill.") takes focus, and the list is polled every
+2 s until Product Inventory shows the product terminated. A refusal (409 and the rest) shows the server's reason in an alert and focuses it.
+
 ## Installation step (`gap-025-appointment-order-integration`)
 `OrderConfirmationPage` renders `InstallationStep`: an optional card "Schedule your installation" (city and postcode of the area, the free
 slots grouped by UTC day as radio buttons, "Book selected slot"), replaced by "Installation booked" once the order has an appointment. The

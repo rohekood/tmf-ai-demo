@@ -1,7 +1,7 @@
 {
   "title": "Self-service: end a product (BFF route and UI screen)",
   "description": "Priority: P2. Follow-up of real-product-termination-order, which added the backend and API only: POST /tmf-api/productOrderingManagement/v4/productOrder with action delete (scopes order:create / order:create:any, services/order-management/docs/ARCHITECTURE.md s.1.7). A customer still has no way to end a product in the UI. Left out of that task on purpose because the BFF and UI were being changed by another open PR (#800): start this one after it has merged. The owner decided a pro-rata credit for the unused days on the next bill (2026-12-28); it is built by real-product-termination-refund-policy, which this task depends on.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -11,19 +11,58 @@
   "checklist": [
     {
       "step": "BFF: POST /api/me/products/{id}/terminate (or the route the BFF conventions give) that resolves the customer from the verified JWT, checks the product belongs to them and calls Order Management with its own client credential (a new order:create:any scope on the BFF service credential, or the customer scope once real-auth0-customer-id-claim lands), mapping 404/409/501/502; tests to 100%",
-      "done": false
+      "done": true
     },
     {
       "step": "UI: an end-product action on the customer products page with a confirmation that states the commercial rule (a pro-rata credit for the unused days of the started period will appear on the next bill, once real-product-termination-refund-policy has landed; docs/ARCHITECTURE s.1.7 of order-management) and the outcome (terminated, or why not); tests to 100%",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs: services/self-service docs, docs/interfaces for the BFF, and the compose smoke with screenshots of the flow (order a product, end it, see it terminated)",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks, scripts/coverage-gate.sh all and a compose smoke pass",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T12:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Route is POST /api/me/products/{id}/terminate (no body), on the BFF's ProductHandler, registered only when both PRODUCT_INVENTORY_URL and ORDER_MANAGEMENT_URL are set. Ownership is checked by reading the product from Product Inventory with relatedParty.id of the caller's customer; a foreign/unknown product is the one 404, an already terminated one a 409 without calling Order Management.",
+      "rationale": "The BFF calls Order Management with order:create:any (a token of its own, same ORDER_MANAGEMENT_CLIENT_ID/_SECRET, like the cancel), and that scope reaches any customer's products, so the BFF's own check must come first. Rejected: relying on the customer-scoped order:create token (needs real-auth0-customer-id-claim, not landed) and a DELETE route (a termination is an order, not a delete of the product)."
+    },
+    {
+      "timestamp": "2026-12-30T12:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Answers: 201 -> 200 {id, orderId, state:'terminating'}; 404 -> 404; 409 -> 409 with a fixed customer-safe text (OM's reason names internal orders and states and is only logged); 501 -> 501 'not available'; everything else, a failed token or transport -> 502 with a correlation id.",
+      "rationale": "Same mapping style as real-bff-order-cancel. 'terminating' and not 'terminated' because Product Inventory marks the product terminated when it consumes the termination event, a moment after the 201. Rejected: relaying OM's 409 reason (leaks order ids and state names) and a distinct message per 409 cause (the reasons are only strings in OM)."
+    },
+    {
+      "timestamp": "2026-12-30T12:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "UI: an 'End product' button per row on MyProductsPage (/my-products) for every product not terminated, confirmation through the shared useConfirm dialog (danger tone, focus on 'Keep product'). The confirmation states the owner rule: pro-rata credit for the unused days of the billing month already charged (the termination day counts as used), taken off the next bill, any leftover stays as account credit reducing later bills, no automatic refund to the card, refund of leftover credit on request. No amount or date is named. After success the row shows 'Ending...', a status notice takes focus, and the list is polled every 2 s until it shows the product terminated.",
+      "rationale": "Matches services/billing-invoicing s.9 as built by real-product-termination-refund-policy (whole unused UTC days, day of termination used, carry-forward of credit balance) and the owner answers of 2026-12-28 (keep as account credit, refund only on request). Rejected: stating an amount (the UI does not know it), a separate product detail page (none exists), and optimistic status rewrite without polling (the list would lie if the order failed to apply)."
+    },
+    {
+      "timestamp": "2026-12-30T12:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "useMyProducts takes an optional third argument refetchInterval (number, false or a function of the last page) so the page can poll only while an ended product is still listed as not terminated; the existing assertions on its call args got ', true, <function>' appended.",
+      "rationale": "Polling is derived from data, so it cannot be a state set in an effect (react-hooks/set-state-in-effect). Rejected: a fixed setTimeout refetch (races with the event consumer) and always polling."
+    },
+    {
+      "timestamp": "2026-12-30T12:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "services/self-service/bff internal/config TestHelmChartsNeverEnableLocalIssuer fails on origin/main (it bans AUTH_ISSUER_URL in every chart, many service charts now use it for their real issuer). Not fixed here; follow-up task bff-config-chart-issuer-guard-exemptions created.",
+      "rationale": "Unrelated to this change and the fix needs a design for the guard (it must keep rejecting a dev issuer); fixing it here would mix concerns. Rejected: weakening the test inside this PR."
+    },
+    {
+      "timestamp": "2026-12-30T12:50:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Verification notes: the checklist's last item 'scripts/coverage-gate.sh all' was run per module: UI gate 100%; BFF module 100% statements, but its internal/config test TestHelmChartsNeverEnableLocalIssuer fails on main (follow-up bff-config-chart-issuer-guard-exemptions), so the full go gate cannot be green until that lands. The compose smoke (dev-auth, project ptss1230) ordered a product through the UI, ended it (confirmation, notice, terminated badge). No credit note had been written in billing at the time of the check (the charge is settled by the billing flow, outside this task).",
+      "rationale": "Recorded so the reviewer does not read the failing config test or the absent credit note as caused by this change. The first end attempt got 502 because the smoke env lacked AUTH_TOKEN_URL for Order Management (a smoke setup issue, fixed by exporting it); the BFF mapping was correct."
     }
   ]
 }

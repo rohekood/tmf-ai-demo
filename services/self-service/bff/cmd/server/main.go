@@ -59,6 +59,11 @@ const orderManagementScope = "order:read:any"
 // caller's first. It is a token of its own so the read token never carries it.
 const orderManagementCancelScope = "order:cancel:any"
 
+// orderManagementTerminateScope is the operator scope of Order Management's product termination
+// that the BFF's service credential is granted for POST /api/me/products/{id}/terminate; the BFF
+// checks the product is the caller's first.
+const orderManagementTerminateScope = "order:create:any"
+
 // productInventoryScope is the operator scope of Product Inventory's read API that the BFF's
 // service credential is granted (it reads any customer's products and applies the customer
 // scoping itself).
@@ -256,6 +261,11 @@ func run() error {
 	handler.SetOrderCancelTokenSource(&apiauth.ClientCredentials{
 		TokenURL: cfg.TokenURL(), ClientID: cfg.OrderManagementClientID, ClientSecret: cfg.OrderManagementClientSecret,
 		Audience: cfg.Auth0Audience, Scope: orderManagementCancelScope,
+	})
+	handler.EnableProductTermination(cfg.OrderManagementURL)
+	handler.SetProductTerminationTokenSource(&apiauth.ClientCredentials{
+		TokenURL: cfg.TokenURL(), ClientID: cfg.OrderManagementClientID, ClientSecret: cfg.OrderManagementClientSecret,
+		Audience: cfg.Auth0Audience, Scope: orderManagementTerminateScope,
 	})
 	handler.EnableAppointment(cfg.AppointmentURL)
 	// Appointment Management answers a bearer token only: the BFF books as itself after its own
