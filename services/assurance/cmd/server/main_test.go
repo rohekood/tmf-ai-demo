@@ -675,6 +675,7 @@ func TestRun_EndToEnd(t *testing.T) {
 	assert.Equal(t, "evt.troubleticket.created", key)
 	assert.Equal(t, "creditReview", got["ticketType"])
 	assert.Equal(t, orderID, got["orderId"])
+	heldTicket := got["id"].(string)
 	publishRouted(t, conn, "ex.domain.order", "evt.order.management.held", held)
 	noEvent("a redelivered held event")
 
@@ -702,6 +703,24 @@ func TestRun_EndToEnd(t *testing.T) {
 	assert.NotEmpty(t, got["resolutionDate"])
 	require.Equal(t, http.StatusOK, send(http.MethodPatch, path, map[string]any{"status": "resolved", "resolution": "again"}, nil))
 	noEvent("a repeated resolution")
+
+	// A credit review ticket is resolved with the review decision or not at all: a typo is a 400 that
+	// names the codes, changes nothing and announces nothing (the held order would stay held).
+	heldPath := "/tmf-api/troubleTicket/v4/troubleTicket/" + heldTicket
+	var problem map[string]any
+	require.Equal(t, http.StatusBadRequest, send(http.MethodPatch, heldPath,
+		map[string]any{"status": "resolved", "resolution": "ok", "resolutionCode": "Approved"}, &problem))
+	assert.Contains(t, problem["message"], "approved")
+	assert.Contains(t, problem["message"], "rejected")
+	noEvent("a refused resolution")
+	require.Equal(t, http.StatusOK, send(http.MethodGet, heldPath, nil, &tk))
+	assert.Equal(t, "acknowledged", tk["status"])
+	require.Equal(t, http.StatusOK, send(http.MethodPatch, heldPath,
+		map[string]any{"status": "resolved", "resolution": "ok", "resolutionCode": "approved"}, &tk))
+	key, got = nextEvent()
+	assert.Equal(t, "evt.troubleticket.resolved", key)
+	assert.Equal(t, heldTicket, got["id"])
+	assert.Equal(t, "approved", got["resolutionCode"])
 }
 
 func TestRun_InvalidSLAConfiguration(t *testing.T) {

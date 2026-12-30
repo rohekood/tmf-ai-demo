@@ -145,7 +145,7 @@ func TestSaveTransition_StoresTheResolution(t *testing.T) {
 	db := newDB(t)
 	repo, tm := repository.NewRepo(db), repository.NewTransactionManager(db)
 	tk, _ := create(t, repo, db, tm, domain.NewTicket(keyed("res"), t0))
-	_, err := tk.Transition(domain.StatusResolved, domain.TransitionRequest{Reason: "why", Resolution: "fixed", ResolutionCode: "retry"}, t0.Add(time.Minute))
+	_, err := tk.Transition(domain.StatusResolved, domain.TransitionRequest{Reason: "why", Resolution: "fixed", ResolutionCode: "approved"}, t0.Add(time.Minute))
 	require.NoError(t, err)
 
 	require.NoError(t, tm.Run(context.Background(), func(ctx context.Context) error { return repo.SaveTransition(ctx, tk) }))

@@ -47,7 +47,7 @@ consumer is bound to one exchange): `q.assurance.service` (bound to `ex.domain.s
 * **A held order gets a ticket although the credit review path exists.** The review itself
   (`cmd.order.management.review`, `scripts/review-held-order.sh`) stays Order Management's; the
   ticket is the operator's work item and audit trail for it. **Resolving the ticket with `resolutionCode`
-  `approved` or `rejected` decides the review** (`gap-025-assurance-resume-held-order`): Order Management consumes
+  `approved` or `rejected` decides the review** (any other code is refused with a 400) (`gap-025-assurance-resume-held-order`): Order Management consumes
   `evt.troubleticket.resolved` from `q.order.management.assurance` and applies the review through its use case (section 3,
   `services/order-management/docs/ARCHITECTURE.md` s.1.3.1); any other code leaves the order held, and the operator can still
   decide through `scripts/review-held-order.sh` / `cmd.order.management.review`.
@@ -103,13 +103,19 @@ on the lock in `pg_stat_activity`). What "resume" means depends on the source:
 | Source | Resuming means | Owner | Delivered here |
 | --- | --- | --- | --- |
 | `serviceOrderFailed` | a **retry**: a new service order for the same product order (Service Ordering is idempotent per `externalId`, and a failed order is final, so the retry needs a new `externalId` and the items of the failed one) | Service Ordering | event only, nothing consumes it yet: no retry happens today; planned consumer `gap-025-assurance-resume-failed-service-order` |
-| `orderHeld` | the **credit review decision**: `cmd.order.management.review` `approved` or `rejected`, taken from `resolutionCode` | Order Management (the review path stays there) | consumed by Order Management from `q.order.management.assurance` (`gap-025-assurance-resume-held-order`): `resolutionCode` `approved` or `rejected` applies the review once (idempotent per order; an order already reviewed or cancelled is a no-op), any other code leaves the order held |
+| `orderHeld` | the **credit review decision**: `cmd.order.management.review` `approved` or `rejected`, taken from `resolutionCode` | Order Management (the review path stays there) | consumed by Order Management from `q.order.management.assurance` (`gap-025-assurance-resume-held-order`): `resolutionCode` `approved` or `rejected` applies the review once (idempotent per order; an order already reviewed or cancelled is a no-op). Any other code is refused here (see below), so it cannot leave the order held |
 | `manual` | nothing | none | none |
 
 Implementing the consumers means changing Service Ordering and Order Management, both outside this
 task (service-ordering is in flight elsewhere), so the ticket side is complete and the consumers
 are follow-up tasks. `resolutionCode` is a free token (at most 64 characters, for example `retry`,
-`approved`, `rejected`): the operator's structured outcome, kept out of the free-text resolution so
+`approved`, `rejected`) **except on a credit review ticket**: resolving a ticket of source `orderHeld` with any code other than
+exactly `approved` or `rejected` (a typo, `Approved`, none) is a 400 `invalidBody` naming the two codes, the ticket stays as it was
+and nothing is published (`gap-025-assurance-resume-held-order-followups`; `Ticket.Transition`). Decision: validate at PATCH in
+Assurance rather than only warn in Order Management, because the operator is at the PATCH and can correct it at once, while the
+warn log in Order Management reaches nobody and leaves the order held. Rejected: surfacing the failure on the ticket after the fact
+(a second status, and the event would already have been published); validating the code in Order Management as well is kept as the
+defence for tickets resolved before this check. The code is the operator's structured outcome, kept out of the free-text resolution so
 a consumer never parses prose. Rejected: this service calling the other services (a runtime
 dependency on each, and the resume would then be lost when one is down: the outbox event waits);
 resuming on `closed` (an extra step before the process moves, with nothing gained).

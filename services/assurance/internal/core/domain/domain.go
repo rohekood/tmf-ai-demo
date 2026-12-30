@@ -72,6 +72,13 @@ const (
 	SourceManual             = "manual"
 )
 
+// The resolutionCodes of a credit review ticket (source orderHeld): the review decision Order Management
+// applies to the held order when the ticket is resolved (evt.troubleticket.resolved).
+const (
+	ResolutionApproved = "approved"
+	ResolutionRejected = "rejected"
+)
+
 // Severities (TMF621 severity, lower case).
 const (
 	SeverityMinor    = "minor"
@@ -282,7 +289,9 @@ func (h HeldOrder) Request() (TicketRequest, error) {
 
 // Transition moves the ticket to the status to. It returns false and changes nothing when the
 // ticket is in that status already (so a repeated request is idempotent) and ErrInvalidTransition
-// when the machine does not allow it. A resolved ticket records its resolution and code and the
+// when the machine does not allow it. A credit review ticket (source orderHeld) resolved with a
+// resolutionCode other than approved or rejected is ErrInvalidRequest and stays as it was: that code
+// is the decision Order Management applies, so a typo would leave the order held with nobody told. A resolved ticket records its resolution and code and the
 // resolution date; any other move records reason as the status change reason.
 func (t *Ticket) Transition(to string, req TransitionRequest, now time.Time) (changed bool, err error) {
 	if t.Status == to {
@@ -290,6 +299,9 @@ func (t *Ticket) Transition(to string, req TransitionRequest, now time.Time) (ch
 	}
 	if !CanTransition(t.Status, to) {
 		return false, fmt.Errorf("%w: %s to %s", ErrInvalidTransition, t.Status, to)
+	}
+	if to == StatusResolved && t.Source == SourceOrderHeld && req.ResolutionCode != ResolutionApproved && req.ResolutionCode != ResolutionRejected {
+		return false, invalid("resolutionCode %q is not a review decision: a credit review ticket (source orderHeld) is resolved with %q or %q, exactly as written, because that decides the held order", req.ResolutionCode, ResolutionApproved, ResolutionRejected)
 	}
 	at := stamp(now)
 	t.Status, t.UpdatedAt, t.StatusChangeReason = to, at, req.Reason

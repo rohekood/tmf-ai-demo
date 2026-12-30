@@ -320,3 +320,22 @@ func TestNew_DefaultsToTheRealClock(t *testing.T) {
 	require.NoError(t, err)
 	assert.WithinDuration(t, time.Now(), tk.CreatedAt, time.Minute)
 }
+
+func TestTransition_CreditReviewResolvedWithATypoIsRefusedAndAnnouncesNothing(t *testing.T) {
+	uc, repo, _, p := setup()
+	r := failedOrder("so-1")
+	r.Source, r.SourceKey, r.OrderID = domain.SourceOrderHeld, "order:o-1:held", "o-1"
+	tk, _, err := uc.OpenTicket(context.Background(), r)
+	require.NoError(t, err)
+	announced := len(p.resolved)
+
+	_, err = uc.Transition(context.Background(), domain.TransitionRequest{ID: tk.ID, To: domain.StatusResolved, Resolution: "ok", ResolutionCode: "Approved"})
+
+	require.ErrorIs(t, err, domain.ErrInvalidRequest)
+	assert.Equal(t, domain.StatusAcknowledged, repo.tickets[tk.ID].Status)
+	assert.Len(t, p.resolved, announced, "no resolution is announced, so Order Management is not told")
+
+	_, err = uc.Transition(context.Background(), domain.TransitionRequest{ID: tk.ID, To: domain.StatusResolved, Resolution: "ok", ResolutionCode: "approved"})
+	require.NoError(t, err)
+	assert.Len(t, p.resolved, announced+1)
+}

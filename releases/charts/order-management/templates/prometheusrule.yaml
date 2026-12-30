@@ -1,0 +1,26 @@
+{{- if .Values.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "order-management.fullname" . }}-dlq
+  labels:
+    {{- include "order-management.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ include "order-management.fullname" . }}.dlq
+      rules:
+        - alert: OrderManagementAssuranceDlqNotEmpty
+          # A message in q.order.management.assurance.dlq is an evt.troubleticket.resolved this service could never
+          # process (not JSON, no ticket id, an orderId that is no UUID or that no order has). The held order, if it
+          # exists, is not reviewed and stays held with nobody told, so a message waiting here is an operator's task.
+          expr: max by (queue) ({{ .Values.prometheusRule.dlq.metric }}{queue="{{ .Values.prometheusRule.dlq.assuranceQueue }}"}) > 0
+          for: {{ .Values.prometheusRule.for }}
+          labels:
+            severity: {{ .Values.prometheusRule.severity }}
+          annotations:
+            summary: "A resolved credit review ticket could not be applied to its held order"
+            description: "{{ "{{ $value }}" }} message(s) wait in {{ .Values.prometheusRule.dlq.assuranceQueue }}: the held order they name is not reviewed. Decide it with scripts/review-held-order.sh. See services/order-management/docs/ARCHITECTURE.md section 1.3.2."
+{{- end }}

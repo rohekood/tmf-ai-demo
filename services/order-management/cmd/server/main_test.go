@@ -1236,7 +1236,9 @@ func TestRun_HoldsAndReviewsAnOrderEndToEnd(t *testing.T) {
 	for _, d := range []string{"approved", "approved", "rejected"} {
 		require.NoError(t, pub.Publish(pubCtx, "ex.domain.order", prabbit.CmdOrderManagementReview, review(orderID, d)))
 	}
-	want := []struct{ decision, result string }{{"approved", "applied"}, {"approved", "already_applied"}, {"rejected", "conflict"}}
+	want := []struct{ decision, result, reason string }{
+		{"approved", "applied", "assurance ticket t-3"}, {"approved", "already_applied", "assurance ticket t-3"}, {"rejected", "conflict", "assurance ticket t-4"},
+	}
 	for i := 0; i < len(want); {
 		select {
 		case d := <-replies:
@@ -1380,7 +1382,9 @@ func TestRun_ResolvedHeldOrderTicketDecidesTheReview(t *testing.T) {
 	resolved(ticket("t-3", "orderHeld", "approved", orderID))
 	resolved(ticket("t-3", "orderHeld", "approved", orderID))
 	resolved(ticket("t-4", "orderHeld", "rejected", orderID))
-	want := []struct{ decision, result string }{{"approved", "applied"}, {"approved", "already_applied"}, {"rejected", "conflict"}}
+	want := []struct{ decision, result, reason string }{
+		{"approved", "applied", "assurance ticket t-3"}, {"approved", "already_applied", "assurance ticket t-3"}, {"rejected", "conflict", "assurance ticket t-4"},
+	}
 	for i := 0; i < len(want); {
 		select {
 		case d := <-replies:
@@ -1394,7 +1398,7 @@ func TestRun_ResolvedHeldOrderTicketDecidesTheReview(t *testing.T) {
 			assert.Equal(t, orderID, evt.OrderID)
 			assert.Equal(t, want[i].decision, evt.Decision)
 			assert.Equal(t, want[i].result, evt.Result, "answer %d", i)
-			assert.Contains(t, evt.Reason, "assurance ticket t-")
+			assert.Equal(t, want[i].reason, evt.Reason, "the ticket id reaches the answer: the auditor's way to the operator on the ticket")
 			assert.Equal(t, "corr-ticket", d.Headers[prabbit.HeaderCorrelationID])
 			assert.NotContains(t, d.Headers, prabbit.HeaderUserID, "the answer names no operator")
 			i++

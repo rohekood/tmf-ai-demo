@@ -133,13 +133,27 @@ holds up the saga's commands). `OrderHandler.HandleTicketResolved`:
 * an `orderHeld` ticket whose `resolutionCode` is `approved` or `rejected` applies that review through the review use case
   (the same `ReviewOrder` as the command, s.1.3), with the reason `assurance ticket <ticket id>`; the decision is answered
   with `evt.order.management.reviewed` as always, so POCV acts on it exactly as on an operator's command;
-* any other `resolutionCode` (or none) leaves the order held and logs a warning with the ticket and order ids;
+* any other `resolutionCode` (or none) leaves the order held and logs a warning with the ticket and order ids. Assurance refuses to
+  resolve an `orderHeld` ticket with any other code (400, `services/assurance/docs/ARCHITECTURE.md`), so this only happens for a
+  ticket resolved before that check or by a publisher other than Assurance;
 * a payload that is not JSON, without `troubleTicket.id`, an `orderId` that is not a UUID or one no order has is dead-lettered
-  (`q.order.management.assurance.dlq`); a database failure is redelivered.
+  (`q.order.management.assurance.dlq`); a database failure is redelivered. **Operating the DLQ:** the order, if it exists, stays
+  held with nobody told, so `q.order.management.assurance.dlq` is alerted on (`OrderManagementAssuranceDlqNotEmpty`, section 1.3.2).
 Exactly once: the review is idempotent per order under the order's row lock, so a redelivered or repeated event (Assurance
 publishes one per ticket, at-least-once) applies nothing and is answered `already_applied`; a ticket for an order already
 reviewed the other way, never held, or cancelled is answered `conflict`, changes nothing and is not an error (so no redelivery
 loop); concurrent decisions cannot both apply.
+Audit trail across the two systems (`gap-025-assurance-resume-held-order-followups`): the ticket id **does** reach the order side. It is the
+`reason` of the review, `assurance ticket <ticket id>`, which `reviewedEvent` puts into the payload of
+`evt.order.management.reviewed` (the outbox row, kept for `ORDER_MANAGEMENT_OUTBOX_RETENTION`, and the message POCV and Customer
+Engagement receive); `TestRun_ResolvedHeldOrderTicketDecidesTheReview` asserts the exact reason of every answer. An auditor goes from
+an approved credit review to the approving operator in two steps: the reviewed event names the ticket, and the ticket (`GET
+/tmf-api/troubleTicket/v4/troubleTicket/<id>`, or `?orderId=<orderId>` from the order) has the resolution, the `resolutionCode` and
+its audit trail with the operator's token subject. Decision: the `audit.logged_actions` row of the order **stays** attributed to
+`system.order-management` alone and does not also carry the reason. That table is a row-change trigger on `product_orders`, which
+stores no review reason, so carrying it would mean a new column (a migration, the erasure redaction of it, and a payload no one else
+reads) to repeat what the outbox row and the ticket already hold. Rejected for now; revisit if an auditor must start from
+`audit.logged_actions` alone.
 Audit actor: the review runs as the system, `system.order-management` in `audit.logged_actions`, and the answer's outbox row
 carries the correlation id only. The event's `X-User-ID` is the operator who resolved the ticket in Assurance (where the ticket,
 its resolution and the audit trail name them); the handler drops it from the context (`pkg/audituser` then falls back to
@@ -149,6 +163,18 @@ Decision recorded on the task: the event drives the use case **directly**. Rejec
 duplicate, a command message that can be published by anyone with publish rights on the exchange to stand for an operator's
 decision, and no benefit: the use case already is the single place the transition is decided, and POCV acts on the answer
 (`evt.order.management.reviewed`) either way.
+
+### 1.3.2 Runbook: `q.order.management.assurance.dlq` is not empty
+Alert `OrderManagementAssuranceDlqNotEmpty` (chart `order-management`, `prometheusRule.enabled`, off by default; needs the Prometheus
+Operator CRDs and the RabbitMQ Prometheus plugin's per-queue metrics, `prometheusRule.dlq.metric`, default `rabbitmq_detailed_queue_messages_ready{queue="q.order.management.assurance.dlq"}`).
+A message there is an `evt.troubleticket.resolved` this service could never process: not JSON, no ticket id, an `orderId` that is not
+a UUID or that no order has. The order (if one exists) was **not** reviewed and stays `held`, and the customer's checkout is
+waiting on it. Steps: (1) read the message in the RabbitMQ management UI (Get messages, requeue off) and note the ticket id and
+orderId; (2) find the order (`GET /tmf-api/productOrderingManagement/v4/productOrder`, state `held`) and the ticket
+(`GET /tmf-api/troubleTicket/v4/troubleTicket/<id>`); (3) decide the held order with the operator's tool, which does not depend on the
+ticket: `scripts/review-held-order.sh <orderId> approve|reject --reason "<ticket id>"` (section 1.3); (4) purge or shovel the
+message out of the DLQ once the order is decided. An unknown orderId on a real ticket means the ticket and the order disagree:
+tell the Assurance owner before deciding anything.
 
 ### 1.4 Fulfilment (`evt.service.order.state.changed`)
 Service Ordering (`services/service-ordering`) publishes the state of the service order the decomposition created for a

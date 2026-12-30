@@ -181,3 +181,36 @@ func TestIsCanonicalUUID(t *testing.T) {
 		assert.False(t, domain.IsCanonicalUUID(s), s)
 	}
 }
+
+func TestTicket_Transition_CreditReviewNeedsAReviewDecision(t *testing.T) {
+	held := func() domain.Ticket {
+		return domain.NewTicket(domain.TicketRequest{Name: "n", Severity: "minor", TicketType: "creditReview", Source: domain.SourceOrderHeld, OrderID: "o"}, now)
+	}
+	for _, code := range []string{"", "Approved", "approve", " approved", "retry", "REJECTED"} {
+		tk := held()
+		changed, err := tk.Transition(domain.StatusResolved, domain.TransitionRequest{Resolution: "x", ResolutionCode: code}, now)
+		require.ErrorIs(t, err, domain.ErrInvalidRequest, "code %q", code)
+		assert.Contains(t, err.Error(), "approved")
+		assert.Contains(t, err.Error(), "rejected")
+		assert.False(t, changed)
+		assert.Equal(t, domain.StatusAcknowledged, tk.Status, "the ticket is unchanged")
+		assert.Nil(t, tk.ResolvedAt)
+	}
+	for _, code := range []string{domain.ResolutionApproved, domain.ResolutionRejected} {
+		tk := held()
+		changed, err := tk.Transition(domain.StatusResolved, domain.TransitionRequest{Resolution: "x", ResolutionCode: code}, now)
+		require.NoError(t, err)
+		assert.True(t, changed)
+		assert.Equal(t, code, tk.ResolutionCode)
+	}
+
+	// Only a resolution of a credit review is constrained: other moves and other tickets are free.
+	tk := held()
+	_, err := tk.Transition(domain.StatusInProgress, domain.TransitionRequest{}, now)
+	require.NoError(t, err)
+	_, err = tk.Transition(domain.StatusCancelled, domain.TransitionRequest{}, now)
+	assert.NoError(t, err)
+	manual := domain.NewTicket(domain.TicketRequest{Name: "n", Severity: "minor", TicketType: "t", Source: domain.SourceManual}, now)
+	_, err = manual.Transition(domain.StatusResolved, domain.TransitionRequest{Resolution: "x", ResolutionCode: "retry"}, now)
+	assert.NoError(t, err)
+}
