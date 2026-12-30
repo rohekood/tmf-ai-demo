@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Shopping-cart module tests -race 100% all packages, golangci-lint/gofmt/vet clean. Breaker: connection refused is a transport error = no verdict = counts (a down configurator does trip it); 'refusal' in the docs means state invalid, which counts as up. allow() extends openUntil so exactly one probe passes per cooldown; mutex-guarded. Re-check mutation (compare always equal) killed; mutation removing the probe's openUntil extension SURVIVED (no test of the one-probe-at-a-time property) -> follow-up. Chart item verified: env.configuratorUrl in shopping-cart 0.6.0. Compose smoke not run (unit-level only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T15:08:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran shopping-cart tests -race -p 1 (all 9 packages 100%), golangci-lint 0 issues, diff stat has no strays, merge-tree clean. Read breaker (allow/record/Check) and AddItem pre-check + in-lock slices.Equal re-check: correct. Own mutation (record outcome even when caller ctx is done) killed by TestCheck_CallerGivingUpDoesNotCountTowardTheBreaker. Untested one-probe-at-a-time guarantee accepted as follow-up: q.cart.commands is one serial consumer per replica, so probes are sequential anyway; a regression only reverts to pre-breaker cost (a 3s call per add until a verdict), not a parallel burst, and is tracked in gap-025-cart-calls-configurator-followups-followups. Compose smoke not run (no user-visible surface)."
   }
 }
