@@ -1,0 +1,42 @@
+{
+  "title": "Order Decomposition chart: no DECOMPOSITION_FIBER_OFFERING_IDS value",
+  "description": "Follow-up of gap-025-order-decomposition-fiber-offering-seed-link, which removed DECOMPOSITION_FIBER_OFFERING_IDS from services/order-decomposition (the seed links the Fiber offerings in the service catalog instead). The open task gap-025-order-decomposition-chart still lists that env as a chart value in its description and first checklist item; the chart must not carry it. That task's checklist is not edited from outside, so this task checks the result once the chart exists.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-order-decomposition-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/order-decomposition has no DECOMPOSITION_FIBER_OFFERING_IDS value, template entry or doc mention (the service ignores it; offerings are linked in the service catalog by the seed); helm lint passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T14:04:58Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart change and no version bump: releases/charts/order-decomposition (merged in #864) already carries no DECOMPOSITION_FIBER_OFFERING_IDS.",
+      "rationale": "grep -ri fiber over releases/charts/order-decomposition and tmf-platform finds nothing (values, templates, umbrella); default and networkPolicy+autoscaling+pdb helm template output contain no 'fiber'; scripts/check-helm-charts.sh already asserts the env is not rendered (passes: 'helm charts OK'); helm lint --strict passes. Rejected: touching the chart only to bump versions (nothing to change)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-chart-no-fiber-env",
+    "pr_number": 882,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/882",
+    "pushed_at": "2026-12-30T14:05:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:06:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/882",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Task-JSON-only PR. Verified independently: grep finds no fiber/DECOMPOSITION_FIBER_OFFERING_IDS in releases/charts/order-decomposition or tmf-platform; helm template default and networkPolicy+autoscaling+pdb render no fiber; helm lint --strict passes; scripts/check-helm-charts.sh passes and asserts the env is not rendered (line 632); services/order-decomposition Go code has no reference to the env (documented as ignored in its ARCHITECTURE.md). No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:06:42Z",
+    "verdict": "merge",
+    "notes": "Diff is task JSON only (move to done/). Re-checked: no fiber/DECOMPOSITION_FIBER_OFFERING_IDS in releases/charts/order-decomposition or tmf-platform; no reference in services/order-decomposition Go code; helm template renders no fiber; helm lint --strict passes; check-helm-charts.sh line 632 asserts env not rendered; board validator reports no violations; checklist and decision wording honest."
+  }
+}
