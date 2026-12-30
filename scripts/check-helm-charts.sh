@@ -343,6 +343,8 @@ for c in */; do
       helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.env.appointment.url=HTTPS://r-appointment --set appointment.service.port=443 >/dev/null 2>&1 || fail "tmf-platform refuses an upper-case portless HTTPS bff appointment url with appointment.service.port=443"
       helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.env.appointment.url=http://u:p@r-appointment:8080 >/dev/null 2>&1 || fail "tmf-platform refuses a bff appointment url with userinfo"
       helm template r tmf-platform $A_ON $A_BFF $O_BFF --set 'bff.env.appointment.url=http://[::1]:8080' >/dev/null 2>&1 || fail "tmf-platform refuses a bracketed IPv6 bff appointment url"
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.env.appointment.url=http://r-appointment:8080/a@b >/dev/null 2>&1 || fail "tmf-platform refuses a bff appointment url with an @ in the path"
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.env.appointment.url=http://r-appointment:9090/a@b >/dev/null 2>&1 && fail "tmf-platform renders a bff appointment url with an @ in the path and port 9090 against appointment.service.port=8080"
       # bff egress ports: empty list and a string port.
       helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.networkPolicy.enabled=true --set 'bff.networkPolicy.egress.appointment.ports={}' >/dev/null 2>&1 && fail "tmf-platform renders an empty bff.networkPolicy.egress.appointment.ports"
       helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.networkPolicy.enabled=true --set-string 'bff.networkPolicy.egress.appointment.ports[0]=8080' >/dev/null 2>&1 || fail "tmf-platform refuses a string bff egress appointment port equal to appointment.service.port"
