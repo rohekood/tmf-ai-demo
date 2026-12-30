@@ -410,3 +410,90 @@ func (r *Repo) GetTransaction(ctx context.Context, id string) (domain.Transactio
 	}
 	return m.toDomain(), nil
 }
+
+// SaveDeadLetter inserts the dead letter, or refreshes an open one of the same order (an event
+// dead-lettered again after a manual re-drive); an accrued one is left alone.
+func (r *Repo) SaveDeadLetter(ctx context.Context, d domain.DeadLetter) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	row := DeadLetterModel{
+		OrderID: d.OrderID, CustomerID: d.CustomerID, Items: d.Items, Reason: d.Reason, Detail: d.Detail,
+		State: domain.DeadLetterOpen, DeadLetteredAt: d.DeadLetteredAt,
+	}
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "order_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"customer_id", "items", "reason", "detail", "dead_lettered_at"}),
+		Where:     clause.Where{Exprs: []clause.Expression{clause.Eq{Column: clause.Column{Table: "dead_lettered_completions", Name: "state"}, Value: domain.DeadLetterOpen}}},
+	}).Create(&row).Error
+}
+
+// LockDeadLetter takes the dead letter's row lock until the transaction ends. A row another
+// transaction holds is skipped, not waited for, and then told apart from an unknown order by a
+// plain read: the first is domain.ErrReplayInProgress, the second domain.ErrNotFound.
+func (r *Repo) LockDeadLetter(ctx context.Context, orderID string) (domain.DeadLetter, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return domain.DeadLetter{}, err
+	}
+	var m DeadLetterModel
+	err = tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate, Options: clause.LockingOptionsSkipLocked}).
+		First(&m, "order_id = ?", orderID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		var held int64
+		if err := tx.Model(&DeadLetterModel{}).Where("order_id = ?", orderID).Count(&held).Error; err != nil {
+			return domain.DeadLetter{}, err
+		}
+		if held == 0 {
+			return domain.DeadLetter{}, domain.ErrNotFound
+		}
+		return domain.DeadLetter{}, domain.ErrReplayInProgress
+	}
+	if err != nil {
+		return domain.DeadLetter{}, err
+	}
+	return m.toDomain(), nil
+}
+
+// SettleDeadLetter counts one replay of the dead letter and stores its outcome.
+func (r *Repo) SettleDeadLetter(ctx context.Context, orderID, state, reason, detail string, at time.Time) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.Model(&DeadLetterModel{}).Where("order_id = ?", orderID).Updates(map[string]any{
+		"state": state, "reason": reason, "detail": detail, "replays": gorm.Expr("replays + 1"), "replayed_at": at,
+	}).Error
+}
+
+// ListDeadLetters returns a page of dead letters, newest first, and their total.
+func (r *Repo) ListDeadLetters(ctx context.Context, state, reason string, offset, limit int) ([]domain.DeadLetter, int64, error) {
+	q := GetTx(ctx, r.db).Model(&DeadLetterModel{})
+	if state != "" {
+		q = q.Where("state = ?", state)
+	}
+	if reason != "" {
+		q = q.Where("reason = ?", reason)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []DeadLetterModel
+	if err := q.Order("dead_lettered_at DESC, order_id").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]domain.DeadLetter, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out, total, nil
+}
+
+// HasAccrual reports whether the order has its accrual.
+func (r *Repo) HasAccrual(ctx context.Context, orderID string) (bool, error) {
+	var n int64
+	err := GetTx(ctx, r.db).Model(&AccrualModel{}).Where("order_id = ?", orderID).Count(&n).Error
+	return n > 0, err
+}

@@ -29,6 +29,10 @@ const (
 	// TransactionPath is the TMF658 loyaltyTransaction collection, a customer's points ledger.
 	TransactionPath = "/tmf-api/loyaltyManagement/v4/loyaltyTransaction"
 
+	// DeadLetterPath is the operator's view of the dead-lettered completed-order events (not a
+	// TMF resource: an operations API of this service), with POST .../{orderId}/replay.
+	DeadLetterPath = "/engagement-api/v1/completedOrderDeadLetter"
+
 	defaultLimit = 100
 	maxLimit     = 500
 )
@@ -46,6 +50,10 @@ const (
 	// ScopeMessageResendAny re-sends a failed or initial message of any customer through the
 	// channel: operators only, there is no customer variant. It is the one write on this API.
 	ScopeMessageResendAny = "communication:resend:any"
+	// ScopeLoyaltyReplayAny lists the dead-lettered completed-order events and replays an order's
+	// points: operators only, no customer variant. The list shows customer ids, so reading it needs
+	// the replay scope too (there is no separate read scope).
+	ScopeLoyaltyReplayAny = "loyalty:replay:any"
 )
 
 // REST serves the read APIs and the operator's resend. Every request needs a valid bearer token (a 401 otherwise, also for an
@@ -68,6 +76,8 @@ func (h *REST) Register(mux *http.ServeMux) {
 	h.route(mux, "GET "+MessagePath, h.listMessages)
 	h.route(mux, "GET "+MessagePath+"/{id}", h.getMessage)
 	h.route(mux, "POST "+MessagePath+"/{id}/resend", h.resendMessage)
+	h.route(mux, "GET "+DeadLetterPath, h.listDeadLetters)
+	h.route(mux, "POST "+DeadLetterPath+"/{orderId}/replay", h.replayOrder)
 	h.route(mux, "GET "+AccountPath, h.listAccounts)
 	h.route(mux, "GET "+AccountPath+"/{id}", h.getAccount)
 	h.route(mux, "GET "+TransactionPath, h.listTransactions)
@@ -193,6 +203,66 @@ func (h *REST) resendMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fromMessage(m))
 }
 
+// operator answers whether the caller holds the operator scope; if not it writes the 403.
+func operator(w http.ResponseWriter, r *http.Request, scope string) (apiauth.Principal, bool) {
+	p, _ := apiauth.PrincipalFrom(r.Context())
+	if !p.HasScope(scope) {
+		forbidden(w, scope, "the token does not allow this: it needs the "+scope+" scope")
+		return p, false
+	}
+	return p, true
+}
+
+// listDeadLetters lists the dead-lettered completed events with their reasons (GET, ScopeLoyaltyReplayAny),
+// newest first, optionally filtered by state (dead_lettered, accrued) and reason.
+func (h *REST) listDeadLetters(w http.ResponseWriter, r *http.Request) {
+	if _, ok := operator(w, r, ScopeLoyaltyReplayAny); !ok {
+		return
+	}
+	q := r.URL.Query()
+	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "badRequest", "offset must be an integer >= 0 and limit an integer in 1-"+strconv.Itoa(maxLimit))
+		return
+	}
+	items, total, err := h.svc.ListDeadLetters(r.Context(), q.Get("state"), q.Get("reason"), offset, limit)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	out := make([]deadLetterDTO, len(items))
+	for i, d := range items {
+		out[i] = fromDeadLetter(d)
+	}
+	w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
+	writeJSON(w, http.StatusOK, out)
+}
+
+// replayOrder is the operator's replay of a dead-lettered completed event (POST .../{orderId}/replay,
+// no body; ScopeLoyaltyReplayAny, 403 otherwise, checked before the id is read). 200 with the dead
+// letter and credited true after crediting the order; 200 with credited false for an order that
+// accrued already (a repeat is a no-op); 404 for an order with no dead letter; 409 while another
+// replay holds it; 422 with the reason when the order still cannot be credited (an unclassified
+// customer, an unknown VAT rate, an invalid order), 502 when the customer lookup failed again.
+// The operator's token subject is the audit user of the change and is logged.
+func (h *REST) replayOrder(w http.ResponseWriter, r *http.Request) {
+	p, ok := operator(w, r, ScopeLoyaltyReplayAny)
+	if !ok {
+		return
+	}
+	ctx := context.WithValue(r.Context(), rabbitmq.ContextKeyUserID, p.Subject)
+	id := r.PathValue("orderId")
+	res, err := h.svc.ReplayCompleted(ctx, id)
+	if err != nil {
+		slog.WarnContext(ctx, "completed order replay refused", "orderId", id, "actor", p.Subject, "error", err)
+		writeFailure(w, err)
+		return
+	}
+	slog.WarnContext(ctx, "completed order replay requested by an operator", "orderId", id, "actor", p.Subject,
+		"credited", res.Credited)
+	writeJSON(w, http.StatusOK, replayDTO{deadLetterDTO: fromDeadLetter(res.DeadLetter), Credited: res.Credited, Points: res.Points})
+}
+
 func (h *REST) listAccounts(w http.ResponseWriter, r *http.Request) {
 	rc, ok := access(w, r, ScopeLoyaltyReadAny, ScopeLoyaltyRead)
 	if !ok {
@@ -284,6 +354,7 @@ func forbidden(w http.ResponseWriter, scope, message string) {
 // writeFailure maps a use case error to its status. Anything unrecognised is a 500 whose cause
 // is logged and never sent to the client.
 func writeFailure(w http.ResponseWriter, err error) {
+	var refused *domain.ReplayRefused
 	switch {
 	case errors.Is(err, domain.ErrInvalidRequest):
 		writeError(w, http.StatusBadRequest, "badRequest",
@@ -292,6 +363,15 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	case errors.Is(err, domain.ErrResendInProgress):
 		writeError(w, http.StatusConflict, "conflict", "another resend of the message is in progress")
+	case errors.Is(err, domain.ErrReplayInProgress):
+		writeError(w, http.StatusConflict, "conflict", "another replay of the order is in progress")
+	case errors.As(err, &refused):
+		status, code := http.StatusUnprocessableEntity, "replayRefused"
+		if refused.Reason == domain.ReasonCustomerLookupFailed {
+			status, code = http.StatusBadGateway, "customerLookupFailed"
+		}
+		writeJSON(w, status, replayRefusedDTO{Code: code, Reason: refused.Reason,
+			Message: "the order cannot be credited yet (" + refused.Reason + "): fix the cause, then replay again"})
 	case errors.Is(err, domain.ErrSendFailed):
 		writeError(w, http.StatusBadGateway, "sendFailed", "the channel refused the message; it stays failed")
 	default:
@@ -366,6 +446,27 @@ func (e *Events) HandleOrderCancelled(ctx context.Context, payload []byte) error
 // HandleOrderReviewed handles evt.order.management.reviewed.
 func (e *Events) HandleOrderReviewed(ctx context.Context, payload []byte) error {
 	return handle(ctx, payload, e.svc.OrderReviewed)
+}
+
+// HandleDeadLetter is the consumer's dead-letter hook: it keeps the completed events the consumer
+// gave up on (any other routing key, and a payload that is no event or has no replayable order, is
+// left to the broker's dead-letter queue alone) so an operator can list and replay them. The
+// hook cannot change the outcome, the message is dead-lettered either way: when keeping fails,
+// the ids are logged for the operator.
+func (e *Events) HandleDeadLetter(ctx context.Context, routingKey string, payload []byte, cause error) {
+	if routingKey != rabbitmq.EvtOrderManagementCompleted {
+		return
+	}
+	var evt orderEvent
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		slog.ErrorContext(ctx, "dead-lettered completed event is not JSON, it cannot be replayed by order id")
+		return
+	}
+	err := e.svc.RecordDeadLetter(ctx, domain.OrderEvent{OrderID: evt.OrderID, CustomerID: evt.CustomerID, Items: evt.Items}, cause)
+	if err != nil {
+		slog.ErrorContext(ctx, "dead-lettered completed event not kept for replay; it is only in q.customer.engagement.dlq",
+			"orderId", evt.OrderID, "customerId", evt.CustomerID, "reason", domain.ReasonOf(cause), "error", err)
+	}
 }
 
 // handle decodes the event and runs its use case. An event that can never be processed (not JSON,

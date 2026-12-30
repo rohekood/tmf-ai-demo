@@ -28,6 +28,23 @@ type Repository interface {
 	CompleteResend(ctx context.Context, id string, sentAt time.Time) error
 	// FailResend leaves the message failed with the one failed send of the resend counted.
 	FailResend(ctx context.Context, id string) error
+
+	// SaveDeadLetter keeps the dead-lettered completed event under its order (one per order): a
+	// first one is inserted open; one that dead-letters again refreshes the reason, detail and
+	// time of an open one and leaves an accrued one as it is.
+	SaveDeadLetter(ctx context.Context, d domain.DeadLetter) error
+	// LockDeadLetter locks the order's dead letter until the transaction ends and returns it, so
+	// one replay at a time holds it. domain.ErrNotFound when the order has none,
+	// domain.ErrReplayInProgress when another transaction holds it.
+	LockDeadLetter(ctx context.Context, orderID string) (domain.DeadLetter, error)
+	// SettleDeadLetter records one replay of the locked dead letter at at: its state, and the
+	// reason and detail that now apply.
+	SettleDeadLetter(ctx context.Context, orderID, state, reason, detail string, at time.Time) error
+	// ListDeadLetters returns a page of dead letters, newest first, and their total; state and
+	// reason filter when not empty.
+	ListDeadLetters(ctx context.Context, state, reason string, offset, limit int) ([]domain.DeadLetter, int64, error)
+	// HasAccrual reports whether the order already accrued points.
+	HasAccrual(ctx context.Context, orderID string) (bool, error)
 	// OrderCustomer returns the customer of the order from any message already stored for it, or
 	// "" when the service has none (an event without a customerId, e.g. from an older Order Management, leaves the lookup to this).
 	OrderCustomer(ctx context.Context, orderID string) (string, error)
@@ -108,6 +125,21 @@ type Engagement interface {
 	// they are unknown too), domain.ErrResendInProgress when another resend holds the message,
 	// domain.ErrSendFailed when the channel refused it (the message is failed again).
 	Resend(ctx context.Context, id string) (domain.Message, error)
+	// RecordDeadLetter keeps a completed event the consumer gave up on (cause is its last error)
+	// so an operator can list it with its reason and replay it. An event that cannot be replayed
+	// by order id (no valid orderId or customerId) is refused with domain.ErrInvalidEvent.
+	RecordDeadLetter(ctx context.Context, e domain.OrderEvent, cause error) error
+	// ListDeadLetters is the operator's view of the dead-lettered completed events, newest first;
+	// state (domain.DeadLetterOpen, DeadLetterAccrued) and reason filter when not empty, an
+	// unknown one is domain.ErrInvalidRequest.
+	ListDeadLetters(ctx context.Context, state, reason string, offset, limit int) ([]domain.DeadLetter, int64, error)
+	// ReplayCompleted is the operator's replay of a dead-lettered completed event by order id:
+	// it reads the customer's type now and accrues the order's points on that basis, under one row
+	// lock so concurrent replays credit once (the loser is domain.ErrReplayInProgress). An order
+	// that accrued already is a no-op (Credited false). A cause that still stands is a
+	// *domain.ReplayRefused carrying the reason; the dead letter stays open. domain.ErrNotFound
+	// for an order with no dead letter.
+	ReplayCompleted(ctx context.Context, orderID string) (domain.Replay, error)
 	GetAccount(ctx context.Context, id string) (domain.LoyaltyAccount, error)
 	ListAccounts(ctx context.Context, customerID string) ([]domain.LoyaltyAccount, error)
 	// ListTransactions is the customer's points ledger (TMF658 loyaltyTransaction), newest first.

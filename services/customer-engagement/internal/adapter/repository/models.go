@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"encoding/json"
 	"time"
 
 	"tmf/services/customer-engagement/internal/core/domain"
@@ -129,3 +130,31 @@ type AccrualModel struct {
 
 // TableName is the table of the model.
 func (AccrualModel) TableName() string { return "loyalty_accruals" }
+
+// DeadLetterModel is the dead_lettered_completions row.
+type DeadLetterModel struct {
+	OrderID        string `gorm:"primaryKey;type:uuid"`
+	CustomerID     string
+	Items          []byte `gorm:"type:jsonb"`
+	Reason         string
+	Detail         string
+	State          string
+	DeadLetteredAt time.Time
+	Replays        int
+	ReplayedAt     *time.Time
+}
+
+// TableName is the table of the model.
+func (DeadLetterModel) TableName() string { return "dead_lettered_completions" }
+
+func (m DeadLetterModel) toDomain() domain.DeadLetter {
+	out := domain.DeadLetter{
+		OrderID: m.OrderID, CustomerID: m.CustomerID, Items: json.RawMessage(m.Items), Reason: m.Reason,
+		Detail: m.Detail, State: m.State, DeadLetteredAt: m.DeadLetteredAt.UTC(), Replays: m.Replays,
+	}
+	if m.ReplayedAt != nil {
+		t := m.ReplayedAt.UTC()
+		out.ReplayedAt = &t
+	}
+	return out
+}

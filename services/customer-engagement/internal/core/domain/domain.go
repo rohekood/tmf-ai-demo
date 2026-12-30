@@ -37,6 +37,15 @@ var (
 	// Customer Management, or with a party type that is neither Individual nor Organization. The
 	// event is dead-lettered (never guessed at) and replayed once the customer is fixed.
 	ErrUnclassifiedCustomer = errors.New("customer is neither B2C nor B2B")
+	// ErrUnknownVAT is a B2C order with a priced item whose VAT rate is unknown (no taxRate, or
+	// priced by unitAmount only). It always comes together with ErrInvalidEvent.
+	ErrUnknownVAT = errors.New("the VAT rate of a priced item is unknown")
+	// ErrCustomerLookup is a failure of the Customer Management query itself (no answer, an
+	// unreadable or erroneous reply), as opposed to an answer that says the customer is unknown.
+	ErrCustomerLookup = errors.New("customer lookup failed")
+	// ErrReplayInProgress is a replay of an order another replay holds right now: a 409. That
+	// replay credits the order, so this one does nothing.
+	ErrReplayInProgress = errors.New("a replay of the order is in progress")
 )
 
 // Customer types: the points basis depends on them (B2C earns on the gross amount, B2B on the net).
@@ -460,8 +469,8 @@ func PointsRule(items json.RawMessage, gross bool) (points int64, basis, currenc
 			return 0, "", "", fmt.Errorf("%w: an item has an invalid price", ErrInvalidEvent)
 		}
 		if gross && taxRate == nil && unit.Sign() > 0 {
-			return 0, "", "", fmt.Errorf("%w: item %s (offering %s) has a price but no taxRate: the VAT rate is unknown, so no gross amount can be decided",
-				ErrInvalidEvent, it.ID, it.OfferingID)
+			return 0, "", "", fmt.Errorf("%w: %w: item %s (offering %s) has a price but no taxRate, so no gross amount can be decided",
+				ErrInvalidEvent, ErrUnknownVAT, it.ID, it.OfferingID)
 		}
 		if gross && taxRate != nil {
 			rate, ok := new(big.Rat).SetString(taxRate.String())
@@ -481,3 +490,83 @@ func PointsRule(items json.RawMessage, gross bool) (points int64, basis, currenc
 	}
 	return whole.Int64(), total.FloatString(2), currency, nil
 }
+
+// Why a completed event was dead-lettered, as the operator sees it. Only the first three are the
+// causes an operator can fix and replay; invalid_event (the items cannot be priced at all) and
+// other (a database failure, a failed notification) are kept so the order is not lost from view.
+const (
+	ReasonUnclassifiedCustomer = "unclassified_customer"
+	ReasonUnknownVAT           = "unknown_vat"
+	ReasonCustomerLookupFailed = "customer_lookup_failed"
+	ReasonInvalidEvent         = "invalid_event"
+	ReasonOther                = "other"
+)
+
+// ReasonOf names why err dead-lettered a completed event.
+func ReasonOf(err error) string {
+	switch {
+	case errors.Is(err, ErrUnclassifiedCustomer):
+		return ReasonUnclassifiedCustomer
+	case errors.Is(err, ErrUnknownVAT):
+		return ReasonUnknownVAT
+	case errors.Is(err, ErrCustomerLookup):
+		return ReasonCustomerLookupFailed
+	case errors.Is(err, ErrInvalidEvent):
+		return ReasonInvalidEvent
+	}
+	return ReasonOther
+}
+
+// ValidReason reports whether r is one of the reasons.
+func ValidReason(r string) bool {
+	switch r {
+	case ReasonUnclassifiedCustomer, ReasonUnknownVAT, ReasonCustomerLookupFailed, ReasonInvalidEvent, ReasonOther:
+		return true
+	}
+	return false
+}
+
+// Dead-letter states: a completed event waits for an operator until its order accrued.
+const (
+	DeadLetterOpen    = "dead_lettered"
+	DeadLetterAccrued = "accrued"
+)
+
+// DeadLetter is a completed-order event the consumer gave up on, kept so an operator can see why
+// and replay it by order id. It holds what the accrual needs: the order, its customer and items.
+type DeadLetter struct {
+	OrderID    string
+	CustomerID string
+	Items      json.RawMessage
+	Reason     string
+	// Detail is the error that last refused the order (ids only, no contact).
+	Detail         string
+	State          string
+	DeadLetteredAt time.Time
+	// Replays counts the operator's replays that ran; ReplayedAt is the last of them.
+	Replays    int
+	ReplayedAt *time.Time
+}
+
+// Event is the completed event the dead letter keeps.
+func (d DeadLetter) Event() OrderEvent {
+	return OrderEvent{OrderID: d.OrderID, CustomerID: d.CustomerID, Items: d.Items}
+}
+
+// Replay is the outcome of an operator's replay: the dead letter afterwards, and whether this
+// replay credited the order (false for a no-op: it had accrued already).
+type Replay struct {
+	DeadLetter DeadLetter
+	Credited   bool
+	Points     int64
+}
+
+// ReplayRefused is a replay that still cannot credit the order. The dead letter stays open with
+// the (possibly new) reason; the operator fixes it upstream and replays again.
+type ReplayRefused struct {
+	Reason string
+	Err    error
+}
+
+func (e *ReplayRefused) Error() string { return "replay refused (" + e.Reason + "): " + e.Err.Error() }
+func (e *ReplayRefused) Unwrap() error { return e.Err }
