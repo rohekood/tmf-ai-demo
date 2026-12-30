@@ -15,9 +15,9 @@ automountServiceAccountToken: false
 # port, service.port, which the container serves as HTTP_PORT. The API needs a bearer token
 # (env.authIssuerUrl and env.authAudience, REQUIRED; scopes product:read for a customer's own
 # products, product:read:any for a calling service that does its own customer scoping). The callers
-# are the self-service BFF (/api/me/products) and Order Management (the termination check). Keep the
-# Service ClusterIP, expose it through no ingress, route or gateway mapping, and enable networkPolicy
-# with the callers listed under ingress.
+# are the self-service BFF (/api/me/products), Order Management (the termination check) and
+# Recommendation (the customer's holdings). Keep the Service ClusterIP, expose it through no ingress,
+# route or gateway mapping, and enable networkPolicy with the callers listed under ingress.
 service:
   enabled: true
   type: ClusterIP
@@ -145,7 +145,7 @@ podDisruptionBudget:
   minAvailable: null
 # NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
 # enabled it isolates this chart's pods: ingress is denied unless `ingress.bffPods`,
-# `ingress.orderManagementPods` or `ingress.from` admit peers, and egress is allowed only to DNS plus the backends this service uses
+# `ingress.orderManagementPods`, `ingress.recommendationPods` or `ingress.from` admit peers, and egress is allowed only to DNS plus the backends this service uses
 # (below). An empty `to` means any destination on those ports: Postgres and the broker run outside
 # the cluster in the GitOps deployment, so pin them with ipBlock (or namespace/pod selectors for
 # in-cluster ones). Ports must match the URLs (DB_URL, RABBITMQ_URL). Kubelet probes come from the
@@ -154,14 +154,16 @@ podDisruptionBudget:
 networkPolicy:
   enabled: false
   ingress:
-    # Nothing is admitted by default. The callers are the BFF (/api/me/products) and Order
-    # Management (the termination check): set bffPods and orderManagementPods to true so the bff and
-    # order-management pods of the same release may reach the API on service.port (it needs them
-    # deployed under that release name, as the umbrella does). Other peers (the recommendation
-    # service, an operator tool, a namespace/pod of an operator ingress) go under `from` (list of
-    # NetworkPolicyPeer); with both flags false and `from` empty the policy denies all ingress.
+    # Nothing is admitted by default. The callers are the BFF (/api/me/products), Order
+    # Management (the termination check) and the Recommendation service (the customer's holdings):
+    # set bffPods, orderManagementPods and recommendationPods to true so the bff, order-management and
+    # recommendation pods of the same release may reach the API on service.port (it needs them
+    # deployed under that release name, as the umbrella does). Other peers (an operator tool, a
+    # namespace/pod of an operator ingress, a caller of another release) go under `from` (list of
+    # NetworkPolicyPeer); with all flags false and `from` empty the policy denies all ingress.
     bffPods: false
     orderManagementPods: false
+    recommendationPods: false
     from: []
   egress:
     dns:

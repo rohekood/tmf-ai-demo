@@ -218,6 +218,26 @@ service does not refuse the mock in production. The REST API is read-only, opera
 (`serviceactivation:read:any`, `servicetest:read:any`) and has no in-cluster caller: keep it ClusterIP,
 and list a caller under `networkPolicy.ingress.from` when the policy is on.
 
+## Recommendation (off by default)
+
+`recommendation` (TMF680 `queryProductRecommendation`) answers rule-based up-sell and cross-sell offers
+for a customer; it is a sub-chart of `tmf-platform` with `recommendation.enabled=false`. It is
+stateless and read-only: no database, no `ERASURE_REF_KEY`, no queue of its own. It asks the catalog
+and the customer over RabbitMQ request-reply (`query.catalog.offering.list` and
+`query.catalog.category.list` on `catalog_events`, `query.customer.get` on `customer.events`, answered
+through the provisioned `catalog_rpc_queue` and `customer_rpc_queue`, replies by direct reply-to), so
+the broker user needs write permission on those two exchanges and the right to consume with direct
+reply-to (tmf-gitops), and it reads the customer's products from Product Inventory as itself with a
+client-credentials token (scope `product:read:any`). Enabling it needs
+`recommendation.env.authTokenUrl`, `authAudience`, `productInventory.url` and `productInventory.clientId`
+(the render fails without them, and while `product-inventory.enabled=false` unless
+`productInventory.external=true`), the `RABBITMQ_URL` and `RECOMMENDATION_CLIENT_SECRET` keys of
+`tmf-secrets` and an Auth0 machine-to-machine application for it. With the product-inventory policy on,
+set `product-inventory.networkPolicy.ingress.recommendationPods=true` (or admit it under `ingress.from`);
+the umbrella refuses a mismatch. Its own REST API has no authentication yet
+(`gap-025-recommendation-api-auth`) and no in-cluster caller: keep it ClusterIP, off every ingress,
+route and gateway mapping, and list a caller under `networkPolicy.ingress.from` when the policy is on.
+
 ## Mock providers (demo/dev only)
 
 `mock-gis` and `mock-billing` answer the RPCs qualification (GIS) and the order saga (payment

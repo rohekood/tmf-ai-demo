@@ -12,7 +12,7 @@ spec:
   policyTypes:
     - Ingress
     - Egress
-  {{- if or .Values.networkPolicy.ingress.bffPods .Values.networkPolicy.ingress.orderManagementPods .Values.networkPolicy.ingress.from }}
+  {{- if or .Values.networkPolicy.ingress.bffPods .Values.networkPolicy.ingress.orderManagementPods .Values.networkPolicy.ingress.recommendationPods .Values.networkPolicy.ingress.from }}
   ingress:
     - from:
         {{- if .Values.networkPolicy.ingress.bffPods }}
@@ -25,6 +25,12 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: order-management
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- end }}
+        {{- if .Values.networkPolicy.ingress.recommendationPods }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: recommendation
               app.kubernetes.io/instance: {{ .Release.Name }}
         {{- end }}
         {{- with .Values.networkPolicy.ingress.from }}

@@ -71,6 +71,44 @@
 {{- fail "product-inventory.networkPolicy.ingress.orderManagementPods=true needs order-management.enabled=true (order-management is the caller it admits; use ingress.from for one of another release)" }}
 {{- end }}
 
+{{- /*
+  Recommendation reads the customer's products from Product Inventory (recommendation.env.productInventory.url)
+  as itself, with a client-credentials token, and does not start without AUTH_TOKEN_URL, AUTH_AUDIENCE and
+  PRODUCT_INVENTORY_CLIENT_ID; its own default url (http://localhost:8085) never works in a cluster. Its API has
+  no authentication yet, so there is no issuer guard for it.
+*/ -}}
+{{- $rec := .Values.recommendation | default dict }}
+{{- $recEnv := $rec.env | default dict }}
+{{- $recPi := $recEnv.productInventory | default dict }}
+{{- if $rec.enabled }}
+{{- if not (and $recEnv.authTokenUrl $recEnv.authAudience) }}
+{{- fail "recommendation.enabled=true needs recommendation.env.authTokenUrl (the issuer's token endpoint) and recommendation.env.authAudience: it reads Product Inventory with a client-credentials token and the service does not start without AUTH_TOKEN_URL and AUTH_AUDIENCE" }}
+{{- end }}
+{{- if not (and $recPi.url $recPi.clientId) }}
+{{- fail "recommendation.enabled=true needs recommendation.env.productInventory.url (e.g. http://<release>-product-inventory:8080) and recommendation.env.productInventory.clientId: its own default url is a local-stack value and the service does not start without PRODUCT_INVENTORY_CLIENT_ID" }}
+{{- end }}
+{{- /* Without a release-local product-inventory the url must point at another release or namespace, said explicitly. */ -}}
+{{- if and $recPi.url (not (index .Values "product-inventory" "enabled")) (not $recPi.external) }}
+{{- fail "recommendation.env.productInventory.url is set but product-inventory.enabled=false: this release renders no product-inventory Service for recommendation to call (enable product-inventory, or set recommendation.env.productInventory.external=true if the url points at a product-inventory of another release or namespace)" }}
+{{- end }}
+{{- end }}
+
+{{- /*
+  Product Inventory's NetworkPolicy admits the recommendation pods only with networkPolicy.ingress.recommendationPods,
+  and recommendation calls it only with recommendation.env.productInventory.url: with the product-inventory
+  NetworkPolicy on (and a release-local product-inventory), the two must agree. A caller admitted through
+  ingress.from (a recommendation of another release) needs no recommendationPods, so a url alone is accepted
+  when ingress.from is set.
+*/ -}}
+{{- if and (index .Values "product-inventory").enabled $piNp.enabled }}
+{{- if and $rec.enabled $recPi.url (not $recPi.external) (not $piIngress.recommendationPods) (not $piIngress.from) }}
+{{- fail "recommendation.env.productInventory.url is set and product-inventory.networkPolicy.enabled=true, but the policy admits no recommendation (neither product-inventory.networkPolicy.ingress.recommendationPods=true nor ingress.from): it would deny recommendation's calls" }}
+{{- end }}
+{{- if and $piIngress.recommendationPods (not (and $rec.enabled $recPi.url)) }}
+{{- fail "product-inventory.networkPolicy.ingress.recommendationPods=true needs recommendation.enabled=true and recommendation.env.productInventory.url (recommendation is the caller it admits; use ingress.from for one of another release)" }}
+{{- end }}
+{{- end }}
+
 {{- if index .Values "resource-allocation" "enabled" }}
 {{- $env := (index .Values "resource-allocation").env | default dict }}
 {{- if not (and $env.authIssuerUrl $env.authAudience) }}
