@@ -16,9 +16,30 @@ trap 'rm -rf "$tmp"' EXIT
 cp -R "$repo/releases/charts" "$tmp/charts"
 cd "$tmp/charts"
 rm -rf tmf-platform/charts
-helm dependency update tmf-platform >/dev/null
 
 python3 -I -c 'import yaml' 2>/dev/null || { echo "FAIL: this script needs python3 with PyYAML (python3 -c 'import yaml' failed)" >&2; exit 1; }
+# Chart.lock must agree with the subcharts: every locked version equals the subchart's Chart.yaml
+# version, and `helm dependency build` (which restores exactly what the lock pins and rejects a lock
+# whose digest no longer matches the umbrella's dependencies) succeeds. Runs before the update below
+# refreshes the lock on the temp copy. Fix: helm dependency update releases/charts/tmf-platform and
+# commit only Chart.lock (see docs/KUBERNETES.md, "Chart versions and the umbrella Chart.lock").
+stale_lock=$(python3 -I -c '
+import sys, yaml
+root = sys.argv[1]
+lock = yaml.safe_load(open(root + "/tmf-platform/Chart.lock"))
+for d in lock.get("dependencies") or []:
+    sub = yaml.safe_load(open("%s/%s/Chart.yaml" % (root, d["name"])))
+    if str(sub["version"]) != str(d["version"]):
+        print("%s: Chart.lock pins %s but %s/Chart.yaml is %s" % (d["name"], d["version"], d["name"], sub["version"]))
+' "$tmp/charts")
+if [ -n "$stale_lock" ]; then
+  echo "$stale_lock" >&2
+  echo "FAIL: releases/charts/tmf-platform/Chart.lock is stale; run 'helm dependency update releases/charts/tmf-platform' and commit Chart.lock only" >&2
+  exit 1
+fi
+helm dependency build tmf-platform >/dev/null 2>"$tmp/build.err" || { cat "$tmp/build.err" >&2; echo "FAIL: 'helm dependency build tmf-platform' fails; refresh Chart.lock with 'helm dependency update releases/charts/tmf-platform'" >&2; exit 1; }
+rm -rf tmf-platform/charts
+helm dependency update tmf-platform >/dev/null
 count() { grep -c "^kind: $1\$" "$2" || true; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # containers_missing_resources FILE: prints "<kind>/<name>/<container>: <what>" for every container

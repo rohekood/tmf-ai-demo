@@ -1,0 +1,30 @@
+{
+  "title": "Refresh the umbrella Chart.lock and guard against it going stale",
+  "description": "PR #938 bumped bff 0.10.0 to 0.10.1 but releases/charts/tmf-platform/Chart.lock still pinned bff 0.10.0, so `helm dependency build releases/charts/tmf-platform` failed with \"can't get a valid version for dependency bff\". Earlier bumps (#910, #913, #918) refreshed the lock; nothing in CI used `dependency build`, so it went unnoticed. Refresh the lock, make scripts/check-helm-charts.sh (CI helm job) fail when the lock disagrees with the subcharts, and document the chart bump convention.",
+  "status": "inprogress",
+  "milestone": "M3",
+  "area": "releases/charts, scripts",
+  "checklist": [
+    {
+      "step": "Refresh releases/charts/tmf-platform/Chart.lock (only the lock is committed) and verify `helm dependency build` succeeds on a clean temp copy",
+      "done": true
+    },
+    {
+      "step": "scripts/check-helm-charts.sh fails when a Chart.lock version differs from the subchart Chart.yaml version or `helm dependency build` rejects the lock (digest); proven by mutation (old lock, tampered digest)",
+      "done": true
+    },
+    {
+      "step": "Document the comment-only (patch) vs template/values (minor) chart bump convention and the lock refresh procedure in docs/KUBERNETES.md",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T23:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Convention: subchart patch bump (comment-only/no new key or template) -> umbrella patch; template or values-key change -> minor on both; a lock-only refresh bumps no version. Check = version comparison in python plus `helm dependency build` on the temp copy; documented in docs/KUBERNETES.md section 6.",
+      "rationale": "History: #938 bff 0.10.0->0.10.1 with umbrella 0.50.0->0.50.1; #918 account-payment 0.6->0.7 with umbrella 0.49->0.50. A lock-only refresh renders nothing different, so no bump (rejected: bumping umbrella, which would redeploy via Flux for no change). Rejected comparing the digest by recomputing it: helm's own build already rejects a digest mismatch, which the mutation test confirmed. Refresh is documented on a temp copy because charts/*.tgz are not git-ignored."
+    }
+  ]
+}
