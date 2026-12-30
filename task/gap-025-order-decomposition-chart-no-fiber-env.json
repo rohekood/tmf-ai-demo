@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T14:04:58Z",
@@ -21,5 +21,11 @@
       "decision": "No chart change and no version bump: releases/charts/order-decomposition (merged in #864) already carries no DECOMPOSITION_FIBER_OFFERING_IDS.",
       "rationale": "grep -ri fiber over releases/charts/order-decomposition and tmf-platform finds nothing (values, templates, umbrella); default and networkPolicy+autoscaling+pdb helm template output contain no 'fiber'; scripts/check-helm-charts.sh already asserts the env is not rendered (passes: 'helm charts OK'); helm lint --strict passes. Rejected: touching the chart only to bump versions (nothing to change)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-chart-no-fiber-env",
+    "pr_number": 882,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/882",
+    "pushed_at": "2026-12-30T14:05:20Z"
+  }
 }
