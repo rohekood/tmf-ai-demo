@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ci-flaky-service-ordering-auth-test review",
   "description": "Non-blocking findings from the review of PR #934 (https://github.com/rohekood/tmf-ai-demo/pull/934), task ci-flaky-service-ordering-auth-test.",
-  "status": "open",
+  "status": "inprogress",
   "area": "services/service-ordering",
   "depends_on": [
     "ci-flaky-service-ordering-auth-test"
@@ -9,7 +9,8 @@
   "checklist": [
     {
       "step": "Replace the flaky forged-signature pattern good[:len(good)-2]+\"xx\" with apiauthtest.Tamper(good) in services/customer-engagement (auth_test.go:34, handler_test.go:587, handler_test.go:688) once PR #933 has merged; the pattern still verifies about 1 in 256 runs (reproduced 10 of 3000). It is the last remaining instance in the repo",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
