@@ -175,6 +175,19 @@ func (r *fakeRepo) MoveAppointment(_ context.Context, id, tech string, start, en
 
 func (r *fakeRepo) ListAppointments(_ context.Context, f ports.AppointmentFilter) ([]*domain.Appointment, int, error) {
 	r.filterSeen = f
+	if f.Status != "" {
+		// A status filter reads the stored appointments (the status the use case last set wins).
+		var out []*domain.Appointment
+		for _, a := range r.apps {
+			if s, ok := r.statuses[a.ID]; ok {
+				a.Status = s
+			}
+			if a.OrderID == f.OrderID && a.Status == f.Status {
+				out = append(out, &a)
+			}
+		}
+		return out, len(out), r.fail["ListAppointments"]
+	}
 	return []*domain.Appointment{{ID: "a"}}, 7, r.fail["ListAppointments"]
 }
 
@@ -373,6 +386,17 @@ func TestBook_TriesTheNextTechnicianWhenOneIsTaken(t *testing.T) {
 	assert.Equal(t, "TECH-002", a.TechnicianID)
 	assert.Equal(t, 2, tm.runs)
 	assert.Equal(t, []string{"booked", "created"}, ev.log)
+}
+
+// The order already has its appointment: another technician would not help, so the booking stops
+// at the first refusal instead of trying the next one.
+func TestBook_AnOrderThatAlreadyHasAnAppointmentIsNotRetried(t *testing.T) {
+	uc, repo, ev, tm := setup()
+	repo.createErrs = []error{domain.ErrOrderAlreadyBooked}
+	_, _, err := uc.Book(context.Background(), ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), OrderID: "o"})
+	assert.ErrorIs(t, err, domain.ErrOrderAlreadyBooked)
+	assert.Equal(t, 1, tm.runs)
+	assert.Empty(t, ev.log)
 }
 
 func TestBook_Refusals(t *testing.T) {
@@ -959,4 +983,52 @@ func TestAssignTechnician_TheHooksRunInTheTransaction(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{a.ID}, after, "after the work order lock, with the appointment id")
 	assert.Equal(t, []string{"TECH-002"}, before, "before the technician lock")
+}
+
+func TestCancelForOrder(t *testing.T) {
+	ctx := context.Background()
+	uc, repo, ev, a, w := booked(t)
+	repo.apps["other"] = domain.Appointment{ID: "other", OrderID: "o2", Status: domain.AppointmentConfirmed}
+
+	require.NoError(t, uc.CancelForOrder(ctx, "o"))
+	assert.Equal(t, domain.AppointmentCancelled, repo.statuses[a.ID])
+	assert.Equal(t, domain.WorkCancelled, repo.works[w.ID].State)
+	assert.Equal(t, []string{"appointment-cancelled", "workorder-cancelled"}, ev.log)
+	assert.NotContains(t, repo.statuses, "other", "another order's appointment is not touched")
+	assert.Equal(t, ports.AppointmentFilter{OrderID: "o", Status: domain.AppointmentConfirmed, Limit: 100}, repo.filterSeen)
+
+	require.NoError(t, uc.CancelForOrder(ctx, "o"), "a redelivery changes nothing")
+	assert.Equal(t, []string{"appointment-cancelled", "workorder-cancelled"}, ev.log)
+	require.NoError(t, uc.CancelForOrder(ctx, "unknown-order"), "an order without appointments has nothing to release")
+}
+
+func TestCancelForOrder_ACompletedAppointmentStaysAndOthersAreCancelled(t *testing.T) {
+	ctx := context.Background()
+	uc, repo, ev, a, w := booked(t)
+	start(t, uc, w.ID)
+	_, err := uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
+	require.NoError(t, err)
+	// The listing is of confirmed appointments: make the completed one look confirmed, as when it completed
+	// right after the listing was read.
+	repo.statuses[a.ID] = domain.AppointmentConfirmed
+	ev.log = nil
+
+	require.NoError(t, uc.CancelForOrder(ctx, "o"))
+	assert.Equal(t, domain.WorkCompleted, repo.works[w.ID].State)
+	assert.Empty(t, ev.log)
+}
+
+func TestCancelForOrder_Failures(t *testing.T) {
+	ctx := context.Background()
+	uc, _, _, _, _ := booked(t)
+	var v *domain.ValidationError
+	assert.ErrorAs(t, uc.CancelForOrder(ctx, "  "), &v)
+
+	uc, repo, _, _, _ := booked(t)
+	repo.fail["ListAppointments"] = errBoom
+	assert.ErrorIs(t, uc.CancelForOrder(ctx, "o"), errBoom)
+
+	uc, repo, _, _, _ = booked(t)
+	repo.fail["UpdateWorkOrder"] = errBoom
+	assert.ErrorIs(t, uc.CancelForOrder(ctx, "o"), errBoom, "a failed cancel is returned so the event is retried")
 }

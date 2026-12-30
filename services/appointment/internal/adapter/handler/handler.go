@@ -542,6 +542,9 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalidBody", err.Error())
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+	case errors.Is(err, domain.ErrOrderAlreadyBooked):
+		// Its own code: a client can tell this from a lost slot (the BFF answers the customer differently).
+		writeError(w, http.StatusConflict, "orderAlreadyBooked", err.Error())
 	case errors.Is(err, domain.ErrSlotUnavailable), errors.Is(err, domain.ErrInvalidTransition), errors.Is(err, domain.ErrAlreadyExists):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, domain.ErrWorkforceUnavailable):

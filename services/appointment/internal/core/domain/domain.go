@@ -53,6 +53,10 @@ var (
 	// ErrSlotUnavailable is a booking for a slot no technician is free in (or the requested one is
 	// not): somebody else got it first.
 	ErrSlotUnavailable = errors.New("the time slot is no longer available")
+	// ErrOrderAlreadyBooked is a booking for a product order that already has a live (not
+	// cancelled) appointment: an order takes one installation visit at a time. Another time slot
+	// or technician would not help, so a booking never retries after it.
+	ErrOrderAlreadyBooked = errors.New("the order already has an appointment")
 	// ErrAlreadyExists is a create of something that exists (a technician id in use).
 	ErrAlreadyExists = errors.New("already exists")
 	// ErrInvalidTransition is a work order state change the lifecycle does not allow.

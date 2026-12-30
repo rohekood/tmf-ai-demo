@@ -625,6 +625,15 @@
       "arguments": {}
     },
     {
+      "name": "q.appointment.order.cancel.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.service.ordering.activation.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1569,6 +1578,22 @@
     },
     {
       "name": "q.service.ordering.cancel.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.appointment.order.cancel",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.appointment.order.cancel.dlx"
+      }
+    },
+    {
+      "name": "q.appointment.order.cancel.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2940,6 +2965,22 @@
       "source": "q.service.ordering.cancel.dlx",
       "vhost": "/",
       "destination": "q.service.ordering.cancel.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.appointment.order.cancel",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.cancelled",
+      "arguments": {}
+    },
+    {
+      "source": "q.appointment.order.cancel.dlx",
+      "vhost": "/",
+      "destination": "q.appointment.order.cancel.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

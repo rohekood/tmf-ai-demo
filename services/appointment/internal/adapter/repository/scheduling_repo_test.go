@@ -38,7 +38,7 @@ func TestMigrate_SeedsNoTechnicianAndIsIdempotent(t *testing.T) {
 func TestMigrate_AnExistingCrewIsKeptAndGivenItsAvailability(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -1))
+	require.NoError(t, repository.Steps(url, -2))
 	db := openDB(t, url)
 	require.NoError(t, db.Exec(`INSERT INTO technicians (id, name) VALUES ('TECH-001', 'Field technician 1'), ('TECH-002', 'Field technician 2')`).Error)
 
@@ -60,7 +60,7 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -5))
+	require.NoError(t, repository.Steps(url, -6))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('technicians', 'technician_shifts', 'technician_areas', 'appointments', 'work_orders', 'outbox_events')`).Scan(&n).Error)
 	assert.Zero(t, n)
@@ -558,4 +558,85 @@ func TestMoveAppointment_RacingABookingForTheSameSlotAdmitsExactlyOne(t *testing
 	var n int64
 	require.NoError(t, db.Table("appointments").Where("technician_id = ? AND slot_start = ?", "TECH-001", target).Count(&n).Error)
 	assert.EqualValues(t, 1, n)
+}
+
+// bookForOrder books an appointment of order for tech in start (the work order too) and returns it.
+func bookForOrder(t *testing.T, db *gorm.DB, repo *repository.Repo, id, order, tech string, start time.Time) (*domain.Appointment, error) {
+	t.Helper()
+	a, w := booking(uid(id), tech, start)
+	a.OrderID, w.OrderID = order, order
+	return a, run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, a, w) })
+}
+
+// A product order holds one live appointment: a second one, in another slot and on another
+// technician, is refused as domain.ErrOrderAlreadyBooked (not as a lost slot), the refused booking
+// leaves nothing behind, a cancelled appointment frees the order, and an appointment without an
+// order is not limited.
+func TestCreateAppointment_AnOrderHoldsOneLiveAppointment(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+
+	first, err := bookForOrder(t, db, repo, "01", "order-1", "TECH-001", slot)
+	require.NoError(t, err)
+	_, err = bookForOrder(t, db, repo, "02", "order-1", "TECH-002", slot.Add(2*time.Hour))
+	assert.ErrorIs(t, err, domain.ErrOrderAlreadyBooked)
+	assert.NotErrorIs(t, err, domain.ErrSlotUnavailable)
+	_, err = bookForOrder(t, db, repo, "03", "order-1", "TECH-001", slot)
+	require.Error(t, err, "slot and order both clash: refused, whichever index reports it first")
+	assert.True(t, errors.Is(err, domain.ErrOrderAlreadyBooked) || errors.Is(err, domain.ErrSlotUnavailable))
+
+	var n int64
+	require.NoError(t, db.Table("work_orders").Count(&n).Error)
+	assert.EqualValues(t, 1, n, "the refused bookings left nothing behind")
+
+	_, err = bookForOrder(t, db, repo, "04", "order-2", "TECH-002", slot)
+	require.NoError(t, err, "another order books freely")
+	_, err = bookForOrder(t, db, repo, "05", "", "TECH-001", slot.Add(2*time.Hour))
+	require.NoError(t, err)
+	_, err = bookForOrder(t, db, repo, "06", "", "TECH-002", slot.Add(2*time.Hour))
+	require.NoError(t, err, "appointments without an order are not limited")
+
+	cancel(t, db, repo, first)
+	_, err = bookForOrder(t, db, repo, "07", "order-1", "TECH-001", slot.Add(4*time.Hour))
+	require.NoError(t, err, "a cancelled appointment frees the order to book again")
+}
+
+// Simultaneous bookings of one order, each in a slot of its own (so only the order's index can
+// decide): exactly one succeeds against real Postgres, the others get domain.ErrOrderAlreadyBooked.
+func TestCreateAppointment_ConcurrentBookingsOfOneOrderAdmitExactlyOne(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	const racers = 8
+	var wins, refused atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < racers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a, w := booking("22222222-2222-2222-2222-2222222222"+twoDigits(i), "TECH-001", slot.Add(time.Duration(i)*2*time.Hour))
+			a.OrderID, w.OrderID = "order-race", "order-race"
+			w.ID = "33333333-3333-3333-3333-3333333333" + twoDigits(i)
+			<-start
+			err := run(t, db, func(ctx context.Context) error { return repo.CreateAppointment(ctx, a, w) })
+			switch {
+			case err == nil:
+				wins.Add(1)
+			case errors.Is(err, domain.ErrOrderAlreadyBooked):
+				refused.Add(1)
+			default:
+				t.Errorf("unexpected error: %v", err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	assert.EqualValues(t, 1, wins.Load(), "exactly one booking of the order wins")
+	assert.EqualValues(t, racers-1, refused.Load())
+	var n int64
+	require.NoError(t, db.Table("appointments").Where("order_id = ?", "order-race").Count(&n).Error)
+	assert.EqualValues(t, 1, n)
+	require.NoError(t, db.Table("work_orders").Where("order_id = ?", "order-race").Count(&n).Error)
+	assert.EqualValues(t, 1, n, "the losers' work orders rolled back with their appointments")
 }

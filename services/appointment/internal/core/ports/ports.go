@@ -186,6 +186,15 @@ type RescheduleRequest struct {
 	TechnicianID string
 }
 
+// OrderCancellation is what the consumer of evt.order.management.cancelled needs from the use
+// case (Scheduling implements it next to the REST operations).
+type OrderCancellation interface {
+	// CancelForOrder cancels every live appointment of the product order (with its work order), as
+	// Cancel does for one. It is idempotent: an order with none left changes nothing. An empty
+	// orderID is a validation error.
+	CancelForOrder(ctx context.Context, orderID string) error
+}
+
 // Scheduling is the use case the HTTP adapter calls.
 type Scheduling interface {
 	SearchTimeSlots(ctx context.Context, r SearchRequest) ([]AvailableSlot, error)
