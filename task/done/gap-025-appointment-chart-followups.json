@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-chart review",
   "description": "Non-blocking findings from the review of gap-025-appointment-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/830).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "releases/charts",
   "depends_on": [
@@ -58,11 +58,17 @@
       "rationale": "Verified by diffing renders."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-chart-followups",
     "pr_number": 853,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/853",
     "pushed_at": "2026-12-30T01:07:02Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T01:08:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/853",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full matrix exercised by hand (22 cases) plus the #842/#847 guards: (a) url without appointment fails, external=true passes; (b) url without order-management url fails, env.orderManagement.url or ORDER_MANAGEMENT_URL in env.extra passes, no contradiction with the #847 duplicate rule (extra + url set still fails in the bff chart; the guard only accepts extra when url is unset); (c) port compared via toString on both sides so int64/float64/string ports match, a non-default port without a matching egress list fails, an empty list fails, {8080,9090} passes, external and policy-off skip it. BFF dependency is real: ORDER_MANAGEMENT_URL empty does not fail startup, the appointment routes' authorize() calls the order fetch and answers 502 (config.go, me_appointment_handlers.go), so the guard turns a runtime error into a render error. Default and dev (tmf-gitops values) renders are byte-identical to origin/main (umbrella has no labelled templates). Chart.lock identical on a dependency-built copy (no subchart moved). helm lint --strict clean, scripts/check-helm-charts.sh OK, shellcheck OK. No Go code touched, so coverage unchanged (not re-run); no new module/dependency; no visible surface for smoke. Item 1 ticked as split: acceptable (CLAUDE.md requires every item done to close; precedent dev-local-token-issuer ticks a split item and names the new task); the new task gap-025-appointment-ci carries the work. Non-blocking findings in gap-025-appointment-chart-followups-followups."
   }
 }
