@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from gap-025-appointment-technician-availability review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-technician-availability (PR https://github.com/rohekood/tmf-ai-demo/pull/742). Items on the coverage bypass, the shift-edit window and the UTC note were folded back into the PR (task reopened); only the smoke docs remain.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-technician-availability"
+  ],
+  "checklist": [
+    {
+      "step": "Smoke docs: record the podman workarounds for compose smoke of services (bind-mounting a script into docker run fails on the remote Podman host: pipe it with 'docker run -i ... sh -s < script'; busybox date lacks 'next monday', so compute dates on the host; Dockerfile GO_VERSION build arg override if go.work is ahead of the image) in the smoke docs/skill notes",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-technician-availability-followups",
+    "pr_number": 890,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/890",
+    "pushed_at": "2026-12-30T14:51:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:52:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/890",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Diff is scripts/README.md plus the task JSON. GO_VERSION ARG and the compose build.args form are correct; the sh -s stdin piping is right; no duplicate docs; merge-tree clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:52:34Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Diff is scripts/README.md plus task JSON, no strays. Checked ARG GO_VERSION in service Dockerfiles, docker run -i sh -s stdin form, busybox date note, wording matches root README bump process. Board validation clean, merge-tree clean."
+  }
+}
