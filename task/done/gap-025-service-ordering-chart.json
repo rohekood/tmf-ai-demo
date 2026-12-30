@@ -46,5 +46,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "helm lint --strict clean (chart and umbrella on a dependency-built copy); scripts/check-helm-charts.sh and shellcheck pass; default umbrella render identical to origin/main; dev values render checked: env names, secretKeyRefs, probes, port and NetworkPolicy match services/service-ordering (reads no ERASURE_REF_KEY, makes no HTTP calls, no in-repo HTTP caller); queues, exchanges, bindings and scopes match scripts/rabbitmq/definitions.json and the service; Chart.lock consistent; gitops items task covers DB/role/secret keys, four queues with dlx/dlq, enablement with auth scopes. No Go changes, no visible surface (no smoke run). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T10:44:58Z",
+    "verdict": "merge",
+    "notes": "Re-ran on a dependency-built temp copy: helm lint --strict (service-ordering, tmf-platform) clean; scripts/check-helm-charts.sh OK; default umbrella render identical to origin/main (chart off by default); dev values (tmf-gitops tmf-platform.yaml, read-only) render; with service-ordering enabled env, secretKeyRefs (tmf-secrets SERVICE_ORDERING_DB_URL, RABBITMQ_URL), probes /healthz,/readyz, port 8080 and NetworkPolicy match services/service-ordering; umbrella auth guard fails without issuer/audience (script cases). Read full diff, no stray edits; tmf-gitops untouched; raise-gitops-service-ordering-chart-items covers DB/role/secret, queues/dlx/dlq, enablement and networkPolicy. No Go changes, no smoke."
   }
 }
