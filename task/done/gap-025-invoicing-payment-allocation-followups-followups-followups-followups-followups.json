@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-payment-allocation-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #888 (https://github.com/rohekood/tmf-ai-demo/pull/888) of gap-025-invoicing-payment-allocation-followups-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing, docs/interfaces",
   "depends_on": [
@@ -15,11 +15,17 @@
   ],
   "questions": [],
   "decisions": [],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-payment-allocation-followups-followups-followups-followups-followups",
     "pr_number": 894,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/894",
     "pushed_at": "2026-12-30T15:13:16Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T15:13:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/894",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. ARCHITECTURE.md wording matches cmd/server/main.go (probes registered as GET /healthz, /readyz, /health on a mux behind the token check) and auth_test.go (POST /healthz expects 401). New task gap-025-invoicing-allocation-lock-order is well-formed, clear and actionable. Diff has no strays; merge-tree clean; board validates. No code changed, so coverage/checks/smoke not applicable."
   }
 }
