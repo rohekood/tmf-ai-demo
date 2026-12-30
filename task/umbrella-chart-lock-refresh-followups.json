@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from umbrella-chart-lock-refresh review",
+  "description": "Non-blocking findings from the review of PR #939 (task umbrella-chart-lock-refresh).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "releases/charts, scripts",
+  "depends_on": [
+    "umbrella-chart-lock-refresh"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-helm-charts.sh stale-lock FAIL messages tell the reader to run `helm dependency update releases/charts/tmf-platform` in the work tree, which leaves untracked charts/*.tgz (not git-ignored); point them at the temp-copy recipe in docs/KUBERNETES.md section 6 instead",
+      "done": false
+    }
+  ]
+}
