@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-b2b-order-sla-followups-followups review",
   "description": "Non-blocking findings from the review of PR #904 (task gap-025-assurance-b2b-order-sla-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/assurance",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T17:01:00Z",
@@ -47,5 +46,12 @@
     "pr_number": 908,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/908",
     "pushed_at": "2026-12-30T17:01:14Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:05:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/908",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests 100%, lint, modules, helm, merge-tree clean. Cache and migration mutations both fail tests. Backfill keeps the old heuristic for pre-000007 rows (a historic real close at placed_at is flagged tombstone); accepted."
   }
 }
