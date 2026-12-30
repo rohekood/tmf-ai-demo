@@ -64,9 +64,15 @@
       "recorded_by": "task-worker",
       "decision": "Item 6: already covered. The reason is persisted per dead letter (dead_lettered_completions.reason and detail, refreshed on every replay) and returned by the list API; task gap-025-customer-engagement-dead-letter-operator-ui (open) already lists \"the dead letters with their reason\" and a reason filter in its checklist. Nothing to persist or file; the alert on DLQ depth is the monitoring concern noted under item 2.",
       "rationale": "Verified in domain.ReasonOf, engagement.go RecordDeadLetter and dto.go; other tasks left untouched as instructed."
+    },
+    {
+      "timestamp": "2026-12-30T22:06:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: BreakerCooldown = (rabbitmq.DefaultRetryBackoff << (DefaultMaxRetries-1)) / 2 = 1s, derived from pkg/rabbitmq constants (the consumer uses the defaults; main.go sets no retry options), so every event last retry (2s after a fast failure) is a probe. Half-open limited to one concurrent probe, released when the caller cancels.",
+      "rationale": "The reviewer worked example (outage ends t=17s, circuit open to 31.5s, events dead-letter) cannot occur: the cool-down is shorter than the last backoff. Tests pin cooldown < final retry wait and replay the retry schedule against a recovered service (fails with a 15s cooldown). Trade-off: during an outage an event costs ~2 probes (10s) rather than 1 before; still half of the 20s+ without a breaker. Rejected: a final-attempt-always-probes flag (the port does not know the attempt number, so it would need a ports change and a consumer-side coupling), and a fixed 2-3s cooldown (hard-coded guess not tied to the retry config)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-points-followups",
     "pr_number": 935,

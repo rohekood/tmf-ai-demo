@@ -3,12 +3,14 @@ package customer_test
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-engagement/internal/adapter/customer"
 	"tmf/services/customer-engagement/internal/core/domain"
 )
@@ -156,4 +158,105 @@ func TestBreaker_ACancelledCallIsNotAnOutage(t *testing.T) {
 		assert.NotErrorIs(t, err, customer.ErrCircuitOpen)
 	}
 	assert.Equal(t, customer.BreakerThreshold+2, r.calls)
+}
+
+// finalRetryWait is how long pkg/rabbitmq waits before an event's last attempt.
+const finalRetryWait = rabbitmq.DefaultRetryBackoff << (rabbitmq.DefaultMaxRetries - 1)
+
+func TestBreaker_CooldownEndsBeforeTheLastRetry(t *testing.T) {
+	// If this fails the breaker can dead-letter events that Customer Management could answer.
+	assert.Less(t, customer.BreakerCooldown, finalRetryWait)
+}
+
+func TestBreaker_RecoversWithinTheRetryWindowOfAShortOutage(t *testing.T) {
+	r := &countingRequester{err: errors.New("timeout")}
+	clk := &clock{now: time.Unix(1000, 0)}
+	c := customer.New(r, customer.WithClock(clk.Now))
+	for i := 0; i < customer.BreakerThreshold; i++ {
+		_, _ = c.PartyType(context.Background(), "c1")
+	}
+	// Customer Management is back. An event arrives, fails fast, and is retried by the
+	// consumer on its backoff: its last attempt must reach the service and succeed.
+	r.err, r.reply = nil, `{"partyType":"Individual"}`
+	var got string
+	var err error
+	delay := rabbitmq.DefaultRetryBackoff
+	for attempt := 0; attempt <= rabbitmq.DefaultMaxRetries; attempt++ {
+		if got, err = c.PartyType(context.Background(), "c1"); err == nil {
+			break
+		}
+		require.ErrorIs(t, err, customer.ErrCircuitOpen)
+		clk.now = clk.now.Add(delay)
+		delay *= 2
+	}
+	require.NoError(t, err, "the event must not dead-letter once the service is back")
+	assert.Equal(t, "Individual", got)
+}
+
+func TestBreaker_StillFailsFastDuringAnOutage(t *testing.T) {
+	r := &countingRequester{err: errors.New("timeout")}
+	clk := &clock{now: time.Unix(1000, 0)}
+	c := customer.New(r, customer.WithClock(clk.Now))
+	for i := 0; i < customer.BreakerThreshold; i++ {
+		_, _ = c.PartyType(context.Background(), "c1")
+	}
+	// Within the cool-down nothing is sent, however many events arrive.
+	clk.now = clk.now.Add(customer.BreakerCooldown / 2)
+	for i := 0; i < 10; i++ {
+		_, err := c.PartyType(context.Background(), "c1")
+		require.ErrorIs(t, err, customer.ErrCircuitOpen)
+	}
+	assert.Equal(t, customer.BreakerThreshold, r.calls)
+}
+
+type blockingRequester struct {
+	entered chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (b *blockingRequester) RequestToExchange(ctx context.Context, _, _ string, _ any) ([]byte, error) {
+	if b.calls.Add(1) > int32(customer.BreakerThreshold) {
+		b.entered <- struct{}{}
+		<-b.release
+		return []byte(`{"partyType":"Individual"}`), nil
+	}
+	return nil, errors.New("timeout")
+}
+
+func TestBreaker_HalfOpenAllowsOneProbeAtATime(t *testing.T) {
+	r := &blockingRequester{entered: make(chan struct{}, 2), release: make(chan struct{})}
+	clk := &clock{now: time.Unix(1000, 0)}
+	c := customer.New(r, customer.WithClock(clk.Now))
+	for i := 0; i < customer.BreakerThreshold; i++ {
+		_, _ = c.PartyType(context.Background(), "c1")
+	}
+	clk.now = clk.now.Add(customer.BreakerCooldown)
+
+	done := make(chan error, 1)
+	go func() { _, err := c.PartyType(context.Background(), "c1"); done <- err }()
+	<-r.entered // the probe is in flight
+
+	_, err := c.PartyType(context.Background(), "c1")
+	require.ErrorIs(t, err, customer.ErrCircuitOpen, "a second query is not a second probe")
+	close(r.release)
+	require.NoError(t, <-done)
+	_, err = c.PartyType(context.Background(), "c1")
+	assert.NotErrorIs(t, err, customer.ErrCircuitOpen, "the probe's answer closed the circuit")
+}
+
+func TestBreaker_ACancelledProbeReleasesTheProbe(t *testing.T) {
+	r := &countingRequester{err: errors.New("timeout")}
+	clk := &clock{now: time.Unix(1000, 0)}
+	c := customer.New(r, customer.WithClock(clk.Now))
+	for i := 0; i < customer.BreakerThreshold; i++ {
+		_, _ = c.PartyType(context.Background(), "c1")
+	}
+	clk.now = clk.now.Add(customer.BreakerCooldown)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r.err = context.Canceled
+	_, _ = c.PartyType(ctx, "c1")
+	_, err := c.PartyType(context.Background(), "c1")
+	assert.NotErrorIs(t, err, customer.ErrCircuitOpen, "the next query probes")
 }

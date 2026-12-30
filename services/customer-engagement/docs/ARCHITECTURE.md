@@ -296,10 +296,17 @@ an unanswered query (5 s timeout, three attempts per event) would hold every oth
 `q.customer.engagement` for ~25 s per completed event for as long as the outage lasts. After 3
 consecutive failed lookups (no answer, an unreadable or erroneous reply) the client fails fast with
 `ErrCircuitOpen` (it wraps `ErrLookup`, so it is the same `customer_lookup_failed` dead letter)
-for 15 s, with no request sent; the next query after that is a probe, whose failure reopens the
-circuit and whose answer (even `NOT_FOUND`) closes it. During an outage an event then spends only
-the retry backoff (a few seconds) instead of ~25 s, and the operator's replay answers `502` at
-once while the circuit is open. A query cancelled by its caller (shutdown) is not counted. The
+for `BreakerCooldown`, with no request sent; the next query after that is a probe (one at a time,
+half-open), whose failure reopens the circuit and whose answer (even `NOT_FOUND`) closes it. The
+cool-down is derived from the consumer's retry policy (`pkg/rabbitmq`: 3 retries, backoff 500 ms
+doubling, so attempts at 0, 0.5, 1.5 and 3.5 s): the last retry waits 2 s after a fast failure,
+and the cool-down is half of that (1 s), so every event's last attempt is a probe and Customer
+Management coming back is never masked by an open circuit (a 15 s cool-down would have
+dead-lettered every event for up to 15 s after a short outage ended: worse than no breaker). A
+unit test pins `BreakerCooldown` below that wait and replays the retry schedule against a recovered
+service. During an outage an event then costs about two probes instead of four, and the
+operator's replay answers `502` at once while the circuit is open. A query cancelled by its caller
+(shutdown) is not counted. The
 state is per process (a few seconds of probing per replica after a restart). Rejected: a
 shorter RPC timeout alone (a slow but healthy Customer Management would then dead-letter events
 it could have answered), and an automatic re-drive of the DLQ (it needs broker credentials and
