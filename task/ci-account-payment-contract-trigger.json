@@ -64,6 +64,18 @@
       "recorded_by": "task-worker",
       "decision": "Rules file is parsed with a trailing \\r stripped from both fields (CRLF still works) rather than rejected; a directory rule without trailing slash is rejected at runtime when the path is a directory in the checkout. Added rule services/self-service/bff releases/charts/.",
       "rationale": "Stripping keeps a Windows-edited file working and cannot silently disable rules; rejecting would break the pipeline for a harmless editor setting. Re-grep of all *_test.go for reads outside the module (ReadFile/Open/Walk/runtime.Caller/go:embed/../ paths/exec/helm/chart and values files) found only the BFF chart walk as unmapped, besides tests/e2e (building services/*, left to the owner)."
+    },
+    {
+      "timestamp": "2026-12-30T23:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Correction to the earlier decision 'ci.yml is unchanged' and to the decision that mentioned the humanMergePath: ci.yml stays unchanged in this PR on purpose (.github/workflows/ is a humanMergePath; this PR stays pipeline-mergeable). Also, the earlier decision text 'missing path ... fail' is superseded by the 2026-12-30T22:54:30Z correction: path existence is checked only by ci-changed-modules.test.sh, never at runtime. The script header and scripts/ci-module-inputs.txt header were re-read and claim no runtime path-existence check.",
+      "rationale": "Decisions are append-only, so the stale wording is corrected by this entry rather than edited."
+    },
+    {
+      "timestamp": "2026-12-30T23:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "UI external inputs (OrderStatusRedirect.contract.test.tsx reads services/self-service/docs/contracts/saga-status-completed.json; claims.test.ts reads testdata/attachment-url/cases.json) are NOT fixed here; split into the new task ci-ui-trigger-external-inputs, which depends on this one.",
+      "rationale": "The ui trigger is a regex in the Plan step of .github/workflows/ci.yml (a human-merge path); the Plan step only consumes scripts/ci-changed-modules.sh output for Go modules, so no script-side change can extend the ui trigger without editing ci.yml. Rejected: editing ci.yml here (loses pipeline mergeability); adding a fake pseudo-module to go.work-derived output (would add a bogus matrix entry to the go job). The gap predates this PR (PR #929)."
     }
   ],
   "git": {
@@ -85,5 +97,5 @@
     ],
     "notes": "Round 2: BFF releases/charts rule added and verified; independent re-grep of Go tests found no other unmapped out-of-module reader (tests/e2e left to owner, tracked). Runtime dir-slash check only fires when the path is a directory in the checkout, so a deleted/renamed dir or sparse checkout cannot redden a PR. Mutants killed: CRLF strip removed (crlf-rules fails), bff rule removed (real-bff-walks-helm-charts fails), dir check disabled (dir-rule-without-slash fails). Self-tests, coverage-gate self-test, check-helm-charts, shellcheck v0.10.0 pass; CI green on head f4f6476f. Non-blocking items in ci-account-payment-contract-trigger-followups. pr-decision override: the 'no other unmapped reader' claim covered Go tests only; the non-Go UI consumer above was missed."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
