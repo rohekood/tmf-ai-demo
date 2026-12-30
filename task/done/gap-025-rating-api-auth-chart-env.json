@@ -1,0 +1,75 @@
+{
+  "title": "Chart and gitops env for the authenticated Rating API and Billing's Rating credential",
+  "description": "gap-025-rating-api-auth makes Rating refuse requests without a bearer token and start only with AUTH_ISSUER_URL and AUTH_AUDIENCE, and makes Billing and Invoicing read Rating with a client-credentials token (AUTH_TOKEN_URL, RATING_CLIENT_ID, RATING_CLIENT_SECRET, scope charge:read:any, see docs/architecture/API_AUTH.md). The Helm charts and the umbrella (edited by gap-025-invoicing-chart and gap-025-rating-chart at the time) were not touched. Add the settings so a deployment of either service starts and a bill run works.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-rating-api-auth",
+    "gap-025-invoicing-chart",
+    "gap-025-rating-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/rating: AUTH_ISSUER_URL and AUTH_AUDIENCE values (https issuer; the service refuses a plain-http one in Kubernetes) wired into the deployment; helm lint passes",
+      "done": true
+    },
+    {
+      "step": "releases/charts/billing-invoicing: AUTH_TOKEN_URL, RATING_CLIENT_ID and RATING_CLIENT_SECRET (secret reference, never a plain value) next to AUTH_ISSUER_URL/AUTH_AUDIENCE; umbrella values consistent",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops items recorded (gitops work is on hold): the Auth0 machine-to-machine application for Billing with only charge:read:any on the platform API, and the secret key holding its client secret (task raise-gitops-billing-rating-client-items)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T00:19:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 1 (rating chart AUTH_ISSUER_URL and AUTH_AUDIENCE) was delivered by #843 (gap-025-rating-chart); verified, not re-implemented.",
+      "rationale": "releases/charts/rating/templates/deployment.yaml sets AUTH_ISSUER_URL and AUTH_AUDIENCE from env.authIssuerUrl/authAudience and tmf-platform guards.yaml refuses rating.enabled=true without them; helm lint passes and scripts/check-helm-charts.sh asserts the render."
+    },
+    {
+      "timestamp": "2026-12-30T00:19:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Token URL is an explicit billing-invoicing.env.rating.tokenUrl value, not derived from an Auth0 domain.",
+      "rationale": "The bff derives it inside Go code from AUTH0_DOMAIN; no chart derives it. The nearest chart precedent, order-management env.productInventory.tokenUrl, is explicit, and billing-invoicing has no Auth0 domain value (only the issuer URL, which may be a non-Auth0 issuer). Rejected: deriving from authIssuerUrl + 'oauth/token' (Auth0-specific, wrong for other issuers)."
+    },
+    {
+      "timestamp": "2026-12-30T00:19:43Z",
+      "recorded_by": "task-worker",
+      "decision": "The required guard lives in the tmf-platform umbrella guards.yaml only (tokenUrl and clientId), not as helm `required` in the billing-invoicing subchart; the client secret is a secretKeyRef rendered with clientId, key default RATING_CLIENT_SECRET.",
+      "rationale": "authIssuerUrl and authAudience are likewise empty-by-default in the subchart and guarded only in the umbrella, because a subchart `required` would break helm lint and the standalone default render that scripts/check-helm-charts.sh relies on, and the subchart has no 'enabled' notion. main.go requires AUTH_TOKEN_URL, AUTH_AUDIENCE and RATING_CLIENT_ID only (secret may be empty for dev-auth), so the guard needs tokenUrl and clientId, matching the pr_decision notes of gap-025-rating-api-auth."
+    },
+    {
+      "timestamp": "2026-12-30T00:19:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops items go in a new task raise-gitops-billing-rating-client-items rather than editing raise-gitops-billing-invoicing-chart-items.",
+      "rationale": "That task is open, and a task never edits another task's checklist. The new task records the Auth0 M2M app with only charge:read:any and the RATING_CLIENT_SECRET key. The dev cluster (tmf-gitops clusters/dev tmf-platform.yaml) does not enable billing-invoicing, so its render is unaffected; the umbrella default render is byte-identical to origin/main (diffed)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-rating-api-auth-chart-env",
+    "pr_number": 845,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/845",
+    "pushed_at": "2026-12-30T00:20:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:21:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/845",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Env names match main.go (AUTH_TOKEN_URL, AUTH_AUDIENCE, RATING_CLIENT_ID required; RATING_CLIENT_SECRET optional). Umbrella default and dev-cluster renders byte-identical to main; enabled renders and both guards verified; Chart.lock reproduces with helm dependency build; 0.30.0 free; no other task checklist edited; helm lint, check-helm-charts.sh and shellcheck pass. Non-blocking findings in gap-025-rating-api-auth-chart-env-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:22:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint, scripts/check-helm-charts.sh and shellcheck (pass). Umbrella default render and dev-cluster values render (tmf-gitops clusters/dev) byte-identical to origin/main; billing enabled with rating settings renders AUTH_TOKEN_URL, RATING_CLIENT_ID and RATING_CLIENT_SECRET (secretKeyRef tmf-secrets); guards fail without tokenUrl, without clientId and with neither. Env names match services/billing-invoicing/cmd/server/main.go. 0.30.0 unused on main, Chart.lock reproduces with helm dependency build. Diff skimmed in full; only own task, followups and the new gitops task edited in task/."
+  }
+}

@@ -315,6 +315,18 @@ other ports. `networkPolicy.ingress.from` and `networkPolicy.egress.extra` accep
 rules. Kubelet probes originate from the node; CNIs that do not exempt host traffic need an
 ingress peer for the node CIDR.
 
+#### Billing and Invoicing reads Rating with a client-credentials token
+
+Rating answers a bearer token only, so the billing-invoicing chart sets three more variables next
+to `AUTH_ISSUER_URL` and `AUTH_AUDIENCE`: `AUTH_TOKEN_URL` (`env.rating.tokenUrl`, the issuer's
+token endpoint, for Auth0 `https://<tenant>/oauth/token`), `RATING_CLIENT_ID` (`env.rating.clientId`)
+and `RATING_CLIENT_SECRET`, always a `secretKeyRef` to the key `env.rating.clientSecretKey` (default
+`RATING_CLIENT_SECRET`) of `tmf-secrets` (or `env.rating.secretName`). The client is an Auth0
+machine-to-machine application granted only `charge:read:any` on the platform API; the audience is
+`env.authAudience`. The service does not start without the token URL and the client id, so the
+tmf-platform umbrella refuses to render `billing-invoicing.enabled=true` without
+`billing-invoicing.env.rating.tokenUrl` and `clientId`.
+
 #### Prometheus scraping and OTLP traces
 
 Only `customer-management` and `party-management` expose Prometheus metrics (`/metrics`, served on

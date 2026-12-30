@@ -62,6 +62,19 @@ spec:
             - name: AUTH_AUDIENCE
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.env.rating.tokenUrl }}
+            - name: AUTH_TOKEN_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.rating.clientId }}
+            - name: RATING_CLIENT_ID
+              value: {{ . | quote }}
+            - name: RATING_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default $.Values.env.secretName $.Values.env.rating.secretName }}
+                  key: {{ $.Values.env.rating.clientSecretKey }}
+            {{- end }}
             {{- with .Values.env.customerIdClaimKey }}
             - name: CUSTOMER_ID_CLAIM_KEY
               value: {{ . | quote }}

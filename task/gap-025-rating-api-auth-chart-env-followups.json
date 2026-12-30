@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-rating-api-auth-chart-env review",
+  "description": "Non-blocking findings from the review of gap-025-rating-api-auth-chart-env (PR https://github.com/rohekood/tmf-ai-demo/pull/845).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-rating-api-auth-chart-env"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/billing-invoicing/values.yaml: the env header comment lists RATING_CLIENT_SECRET under '(all required)' although main.go only requires AUTH_TOKEN_URL, AUTH_AUDIENCE and RATING_CLIENT_ID (the secret may be empty); reword and rewrap the over-long line",
+      "done": false
+    },
+    {
+      "step": "billing-invoicing env.rating.secretName/clientSecretKey are flat, while order-management uses productInventory.clientSecret.{secretName,secretKey} and allows an empty key for dev-auth; decide whether to align the shape (or document why Billing always renders a secretKeyRef)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
