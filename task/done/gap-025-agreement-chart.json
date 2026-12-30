@@ -77,5 +77,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Env, probes and port cross-checked against services/agreement/cmd/server/main.go, pkg/dbpool, pkg/rabbitmq (AGREEMENT_VALIDITY 720h, HTTP_PORT 8080, /healthz, /readyz). No rating leftovers, no 443 egress. Gitops items match scripts/rabbitmq/definitions.json and scripts/db-init.sql. Default umbrella render byte-identical to origin/main; Chart.lock reproduces via helm dependency build; board diff touches only this task and new tasks. helm lint, check-helm-charts.sh, shellcheck and agreement Go tests pass. Duplicate raise-gitops tasks are tracked by the follow-up item (no edit to the other task's checklist), which is acceptable. No non-blocking findings beyond follow-ups already filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:32:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint, scripts/check-helm-charts.sh, shellcheck v0.10.0 (all pass). helm template of umbrella: default and tmf-gitops dev values renders byte-identical to origin/main; agreement.enabled=true renders. Env names cross-checked against services/agreement/cmd/server/main.go and pkg/dbpool. 0.31.0 free, Chart.lock consistent (helm dependency build OK). Board diff edits no other task's checklist. Full diff skimmed. Review commit and PR review confirmed on origin."
   }
 }
