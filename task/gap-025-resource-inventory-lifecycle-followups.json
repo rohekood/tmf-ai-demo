@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-resource-inventory-lifecycle review",
   "description": "Non-blocking findings from the review of gap-025-resource-inventory-lifecycle (PR #781).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/resource-inventory",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "ReleaseResources with an empty item list inserts nothing and takes no lock: a cancellation that carries no items racing a concurrent CreateResources of the same order can leave the late resources reserved. Either take the activation/order lock there too or document that a cancellation always carries its items; add an interleaved test",
-      "done": false
+      "done": true
     },
     {
       "step": "ReleaseResources and CreateResources insert the same (order,item) rows in possibly different orders; two concurrent transactions can then deadlock on the unique index (Postgres aborts one, the broker retry recovers). Insert in a deterministic (item id) order in both, with a test",
-      "done": false
+      "done": true
     },
     {
       "step": "The interleaved lock tests wait a fixed 750 ms for the rendezvous to time out when the lock works; consider a lock-wait probe (pg_locks) instead of a sleep to keep the suite fast",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T18:36:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Added a per-resource-order advisory lock (namespace resource-inventory.order) taken first by both ReleaseResources (even with no items) and CreateResources; activation locks follow it in Create.",
+      "rationale": "Rejected documenting that a cancellation always carries items: the event schema does not guarantee it. Rejected locking on the activation external ids: an empty cancellation has none. Lock order order-then-activation, and ActivateResources takes only activation locks, so no cycle. Release-then-Create stays reserved by design (a cancel before the order exists is a different serial order); the lock only guarantees the outcome matches some serial order."
+    },
+    {
+      "timestamp": "2026-12-30T18:36:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Rows are sorted by resource_order_item_id inside insertIgnoringDuplicates (on a copy), shared by Create and Release.",
+      "rationale": "One place instead of two call sites; all rows of a call share one order so item id alone is the key. Rejected sorting in toRows (would not cover future callers of the insert helper)."
+    },
+    {
+      "timestamp": "2026-12-30T18:36:41Z",
+      "recorded_by": "task-worker",
+      "decision": "The rendezvous now ends when a pg_locks probe (advisory lock, not granted) shows a blocked backend, with a 15s upper bound, instead of a fixed 750ms timeout. The new cancellation test holds the completion's uncommitted insert until the cancellation is blocked or finished, which makes the outcome deterministic.",
+      "rationale": "Rejected shortening the sleep: still timing-based. Mutation-checked: removing the lock in ReleaseResources fails the test (reserved), removing the sort fails the order test."
     }
   ]
 }

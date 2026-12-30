@@ -470,17 +470,29 @@ func TestActivateResources_Failures(t *testing.T) {
 	})
 }
 
-// rendezvous makes two transactions meet right after their inserts: each waits, with its insert
-// uncommitted, until the other has also inserted. That is the interleaving of the lost update, where
-// both then update blind to the other's insert. With the per-external-id lock the second transaction
-// cannot reach its insert until the first commits, so the wait ends by timeout instead.
+// rendezvous makes two transactions meet right after a write: each waits, with its write
+// uncommitted, until the other has also written. That is the interleaving of the lost update, where
+// both then act blind to the other's write. With the lock the second transaction cannot reach its
+// write until the first commits, so the first stops waiting when a pg_locks probe shows another
+// backend blocked on a lock (bounded by rendezvousTimeout, so a missing probe hit cannot hang).
 type rendezvous struct {
 	mu      sync.Mutex
 	arrived int
 	both    chan struct{}
+	probe   *gorm.DB
 }
 
-func newRendezvous() *rendezvous { return &rendezvous{both: make(chan struct{})} }
+const rendezvousTimeout = 15 * time.Second
+
+func newRendezvous(probe *gorm.DB) *rendezvous {
+	return &rendezvous{both: make(chan struct{}), probe: probe}
+}
+
+// lockWaiting reports whether some backend is blocked on an advisory lock.
+func (r *rendezvous) lockWaiting() bool {
+	var n int
+	return r.probe.Raw("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted").Scan(&n).Error == nil && n > 0
+}
 
 func (r *rendezvous) meet() {
 	r.mu.Lock()
@@ -489,21 +501,46 @@ func (r *rendezvous) meet() {
 		close(r.both)
 	}
 	r.mu.Unlock()
-	select {
-	case <-r.both:
-	case <-time.After(750 * time.Millisecond):
+	deadline := time.After(rendezvousTimeout)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-r.both:
+			return
+		case <-deadline:
+			return
+		case <-tick.C:
+			if r.lockWaiting() {
+				return
+			}
+		}
 	}
+}
+
+// meetAfter makes the first statement of the given kind ("create" or "update") on table on db meet
+// the other transaction at r.
+func meetAfter(t *testing.T, db *gorm.DB, kind, table string, r *rendezvous) {
+	t.Helper()
+	var once sync.Once
+	fn := func(tx *gorm.DB) {
+		if tx.Statement.Table == table {
+			once.Do(r.meet)
+		}
+	}
+	var err error
+	if kind == "create" {
+		err = db.Callback().Create().After("gorm:create").Register("meet:"+kind+table, fn)
+	} else {
+		err = db.Callback().Update().After("gorm:update").Register("meet:"+kind+table, fn)
+	}
+	require.NoError(t, err)
 }
 
 // meetAfterInsert makes the first insert into table on db meet the other transaction at r.
 func meetAfterInsert(t *testing.T, db *gorm.DB, table string, r *rendezvous) {
 	t.Helper()
-	var once sync.Once
-	require.NoError(t, db.Callback().Create().After("gorm:create").Register("meet:"+table, func(tx *gorm.DB) {
-		if tx.Statement.Table == table {
-			once.Do(r.meet)
-		}
-	}))
+	meetAfter(t, db, "create", table, r)
 }
 
 // interleave runs a and b concurrently and requires both to succeed.
@@ -528,7 +565,7 @@ func TestActivateAndCreate_InterleavedNeverLeaveResourcesReserved(t *testing.T) 
 	ext := "so-" + uuid.NewString() + ":1"
 	res := withExternalID(newResource(uuid.NewString(), "1", "RS_RACE_"+uuid.NewString(), "reserved", t0), ext)
 	activateDB, createDB := setupDB(t), setupDB(t)
-	r := newRendezvous()
+	r := newRendezvous(setupDB(t))
 	meetAfterInsert(t, activateDB, "service_activations", r)
 	meetAfterInsert(t, createDB, "resources", r)
 
@@ -549,4 +586,121 @@ func TestCreateResources_LocksSeveralExternalIDsWithoutDeadlock(t *testing.T) {
 	interleave(t,
 		func() error { return repo.CreateResources(ctx, []domain.Resource{a1, a2, a3}) },
 		func() error { return repo.CreateResources(ctx, []domain.Resource{b1, b2}) })
+}
+
+// waitUntil polls cond every 10 ms until it holds or rendezvousTimeout passes.
+func waitUntil(cond func() bool) {
+	deadline := time.Now().Add(rendezvousTimeout)
+	for time.Now().Before(deadline) && !cond() {
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A cancellation that carries no items inserts nothing, so no unique-index conflict serialises it
+// with a racing completion of the same order. The cancellation is started while the completion has
+// inserted but not committed: without the order lock it retires nothing (the uncommitted rows are
+// invisible) and finishes, and the completion then commits reserved resources nobody retires. With
+// the lock it waits for the commit (seen through pg_locks) and then retires them.
+func TestReleaseWithoutItems_RacingCreateLeavesNothingReserved(t *testing.T) {
+	ctx := context.Background()
+	orderID := uuid.NewString()
+	res := newResource(orderID, "1", "RS_CANCEL_"+uuid.NewString(), "reserved", t0)
+	releaseDB, createDB := setupDB(t), setupDB(t)
+	probe := newRendezvous(setupDB(t))
+	inserted, released := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	require.NoError(t, createDB.Callback().Create().After("gorm:create").Register("hold:resources", func(tx *gorm.DB) {
+		if tx.Statement.Table != "resources" {
+			return
+		}
+		once.Do(func() {
+			close(inserted)
+			// Hold the uncommitted insert until the cancellation is blocked or has finished.
+			waitUntil(func() bool {
+				select {
+				case <-released:
+					return true
+				default:
+					return probe.lockWaiting()
+				}
+			})
+		})
+	}))
+
+	interleave(t,
+		func() error {
+			<-inserted
+			defer close(released)
+			return repository.NewRepository(releaseDB).ReleaseResources(ctx, orderID, nil, t0.Add(time.Hour))
+		},
+		func() error { return repository.NewRepository(createDB).CreateResources(ctx, []domain.Resource{res}) })
+
+	assert.Equal(t, "retired", stateOf(t, repository.NewRepository(setupDB(t)), res))
+}
+
+// recordInsertOrder returns a getter of the resource_order_item_id sequence of every row inserted
+// through db into resources, in statement order.
+func recordInsertOrder(t *testing.T, db *gorm.DB) func() []string {
+	t.Helper()
+	var mu sync.Mutex
+	var items []string
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("record:items", func(tx *gorm.DB) {
+		rows, ok := tx.Statement.Dest.(*[]repository.ResourceTable)
+		if !ok {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for _, row := range *rows {
+			items = append(items, row.ResourceOrderItemID)
+		}
+	}))
+	return func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), items...) }
+}
+
+func TestInserts_AreInDeterministicItemOrder(t *testing.T) {
+	ctx := context.Background()
+	spec := "RS_ORDER_" + uuid.NewString()
+	build := func(orderID string) []domain.Resource {
+		return []domain.Resource{
+			newResource(orderID, "3", spec, "reserved", t0),
+			newResource(orderID, "1", spec, "reserved", t0),
+			newResource(orderID, "2", spec, "reserved", t0),
+		}
+	}
+	t.Run("create", func(t *testing.T) {
+		db := setupDB(t)
+		got := recordInsertOrder(t, db)
+		in := build(uuid.NewString())
+		require.NoError(t, repository.NewRepository(db).CreateResources(ctx, in))
+		assert.Equal(t, []string{"1", "2", "3"}, got())
+		assert.Equal(t, []string{"3", "1", "2"}, []string{in[0].ResourceOrderItemID, in[1].ResourceOrderItemID, in[2].ResourceOrderItemID}, "the caller's slice is not reordered")
+	})
+	t.Run("release", func(t *testing.T) {
+		db := setupDB(t)
+		got := recordInsertOrder(t, db)
+		orderID := uuid.NewString()
+		require.NoError(t, repository.NewRepository(db).ReleaseResources(ctx, orderID, build(orderID), t0))
+		assert.Equal(t, []string{"1", "2", "3"}, got())
+	})
+}
+
+func TestOrderLock_FailureIsReported(t *testing.T) {
+	db := setupDB(t)
+	failWhen(t, db, "raw", "pg_advisory_xact_lock")
+	err := repository.NewRepository(db).ReleaseResources(context.Background(), uuid.NewString(), nil, t0)
+	assert.ErrorIs(t, err, errInjected)
+	assert.Contains(t, err.Error(), "db release resources failed")
+}
+
+// The order lock is taken first, so a failure of the activation locks that follow is a separate path.
+func TestCreateResources_ActivationLockFailureAfterTheOrderLock(t *testing.T) {
+	db := setupDB(t)
+	require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("fail:activation-lock", func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "pg_advisory_xact_lock") && len(tx.Statement.Vars) > 0 && tx.Statement.Vars[0] == "resource-inventory.activation" {
+			_ = tx.AddError(errInjected)
+		}
+	}))
+	r := newResource(uuid.NewString(), "1", "RS_PORT", "reserved", t0)
+	assert.ErrorIs(t, repository.NewRepository(db).CreateResources(context.Background(), []domain.Resource{r}), errInjected)
 }
