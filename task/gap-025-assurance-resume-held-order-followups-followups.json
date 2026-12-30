@@ -36,5 +36,11 @@
       "rationale": "Verified in domain.Transition (ErrInvalidRequest) and the order-management handler; stating only approved|rejected would hide the 4xx. Rejected keeping the older 'any other code leaves it held' wording since that no longer applies to orderHeld tickets."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-assurance-resume-held-order-followups-followups",
+    "pr_number": 891,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/891",
+    "pushed_at": "2026-12-30T14:53:07Z"
+  }
 }
