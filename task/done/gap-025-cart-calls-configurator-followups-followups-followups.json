@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only. Cleanup order verified (LIFO); hang mutation fails in ~10s; race x20, shopping-cart tests, 100% coverage, lint, board validation, merge-tree all clean. No smoke (no visible surface). No findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T15:35:57Z",
+    "verdict": "merge",
+    "notes": "Diff is test + task JSON only. Read the test: 10s timeouts, release closed via sync.Once in t.Cleanup. Re-ran configurator -race -count=10 (ok), golangci-lint (0 issues), shopping-cart ./... -race -p 1 (all ok), mutation removing openUntil extension (client.go:96) fails fast in ~1s (18 calls vs 3), reverted. Board validation clean, merge-tree clean."
   }
 }
