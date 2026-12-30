@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -64,11 +64,17 @@
       "rationale": "Reads are not audited in this service, so there is no audit user to take from the token sub."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-inventory-api-auth",
     "pr_number": 848,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/848",
     "pushed_at": "2026-12-30T00:44:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:48:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/848",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: gofmt, vet, golangci-lint, build, go test -race -p 1 (service-inventory 100% every package). 3 mutations (owns always true, foreign-filter check off, customer claim not required) all killed. Compose smoke (dev-auth issuer, seeded own/foreign/ownerless rows): 401 no/expired token and unknown path, probes open, 403 no scope/foreign filter, 400 empty filter (customer and operator), customer default list own, by-id foreign/ownerless 404, scope check before id/paging parse, operator reads all. No HTTP callers anywhere (grep of BFF, UI, services, pkg, scripts, tests, releases); RabbitMQ consumers are wired in main.go outside the HTTP mux. Ownership is the single customer_id column (relatedParty role always customer); claim compared exactly like siblings. Docs, interface json, ANALYSIS row, compose, go.mod/go.sum minimal; go.work.sum untouched; task diff only this task and the new chart-env task."
   }
 }
