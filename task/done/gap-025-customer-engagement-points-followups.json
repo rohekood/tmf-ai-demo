@@ -84,5 +84,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 verified. Cooldown 1s = (500ms<<2)/2 derived from pkg/rabbitmq constants; Retry has no jitter (500ms,1s,2s) and main.go passes no retry options for the engagement/bill consumers, so the derivation matches the real config. Steady state an event costs ~2 probes (10s) instead of 4 (20s), so the breaker still shortens head-of-line blocking. Half-open single probe is mutex-guarded; tests -race, count=50 pass; cancelled probe releases the slot. Tests -race -p 1, 100% per package, golangci-lint 0 issues, gofmt, vet, check-modules-standalone exit 0 pass. Mutations: cooldown *2 killed, single-probe check removed killed (hangs/fails), openUntil reset on success survived (equivalent). Non-blocking items on gap-025-customer-engagement-points-followups-followups (half-open item done and removed; added probe-slot defer on panic and a test tying the cooldown to the consumer's real retry options)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T22:18:11Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-engagement tests -race -p 1 (100% per package), breaker tests -count=50 -race, golangci-lint 0 issues, gofmt, vet, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (branch 1 commit behind). Skimmed full diff. Mutation: FormatMoney rounding half up killed by domain and usecase tests. Panic-in-RequestToExchange item: consumer invoke has no recover (pkg/rabbitmq/consumer.go:~409), so a panic on the consumer path crashes the process and resets state; Marshal of map[string]string and amqp publish cannot realistically panic; item is tracked in the followups task."
   }
 }
