@@ -104,6 +104,11 @@ type Ordering interface {
 	// that finds no service order yet is recorded, and CreateOrder honours it: the order it stores
 	// for that external id is cancelled at once.
 	CancelForProductOrder(ctx context.Context, productOrderID string) error
+	// RetryFailedOrder places a new service order, under the externalId derived from the ticket, with
+	// the items of the failed order of a resolved fallout ticket; idempotent per ticket. An order
+	// that did not fail, and a product order that was cancelled, are left alone; an order this
+	// service does not know is domain.ErrNotFound.
+	RetryFailedOrder(ctx context.Context, cmd domain.RetryCommand) error
 	GetOrder(ctx context.Context, id string) (domain.Order, error)
 	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
 }

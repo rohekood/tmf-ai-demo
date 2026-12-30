@@ -591,6 +591,21 @@ func TestHandleServiceOrderStateChanged_RecordsTheStateWithTheEventsLatestDate(t
 	}
 }
 
+// A retry of a failed service order has its own externalId (<orderId>:retry:<ticketId>); the product
+// order is the event's orderId, which wins over the externalId (docs/interfaces/service-ordering.json).
+func TestHandleServiceOrderStateChanged_TheProductOrderIsTheOrderIDWhenTheEventHasOne(t *testing.T) {
+	order := "11111111-1111-1111-1111-111111111111"
+	so := "22222222-2222-2222-2222-222222222222"
+	uc := &fakeUC{}
+	body := `{"serviceOrder":{"id":"` + so + `","externalId":"` + order + `:retry:33333333-3333-3333-3333-333333333333","orderId":"` + order + `","state":"acknowledged","orderDate":"2026-12-02T09:00:00Z"}}`
+
+	require.NoError(t, handler.NewOrderHandler(uc).HandleServiceOrderStateChanged(context.Background(), []byte(body)))
+
+	require.Len(t, uc.fulfils, 1)
+	assert.Equal(t, order, uc.fulfils[0].OrderID)
+	assert.Equal(t, so, uc.fulfils[0].ServiceOrderID)
+}
+
 func TestHandleServiceOrderStateChanged_ErrorClassification(t *testing.T) {
 	boom := errors.New("db down")
 	cases := []struct {

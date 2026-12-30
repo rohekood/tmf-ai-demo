@@ -677,6 +677,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "q.service.ordering.assurance.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -1637,6 +1646,22 @@
     },
     {
       "name": "q.order.management.assurance.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.service.ordering.assurance",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.service.ordering.assurance.dlx"
+      }
+    },
+    {
+      "name": "q.service.ordering.assurance.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -3056,6 +3081,22 @@
       "source": "q.order.management.assurance.dlx",
       "vhost": "/",
       "destination": "q.order.management.assurance.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.assurance",
+      "vhost": "/",
+      "destination": "q.service.ordering.assurance",
+      "destination_type": "queue",
+      "routing_key": "evt.troubleticket.resolved",
+      "arguments": {}
+    },
+    {
+      "source": "q.service.ordering.assurance.dlx",
+      "vhost": "/",
+      "destination": "q.service.ordering.assurance.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

@@ -382,6 +382,50 @@ func (e *Events) HandleProductOrderCancelled(ctx context.Context, payload []byte
 	return err
 }
 
+// HandleTicketResolved handles evt.troubleticket.resolved (docs/interfaces/assurance.json, published
+// by Assurance to ex.domain.assurance): the fallout ticket of a failed service order (source
+// serviceOrderFailed) resolved with resolutionCode retry places a new service order for it
+// (RetryFailedOrder, idempotent per ticket). Any other ticket (a held order's is Order Management's,
+// a manual one resumes nothing) and any other code (the operator fixed it another way) changes
+// nothing and is only logged. An event that can never be processed (not JSON, no ticket id, a ticket
+// or service order id that is no UUID, a service order this service does not know) is dead-lettered;
+// any other failure is returned, so the event is retried.
+//
+// The retry is a write of the system: the event's X-User-ID is the operator who resolved the ticket,
+// and the audit trail does not carry it.
+func (e *Events) HandleTicketResolved(ctx context.Context, payload []byte) error {
+	var evt struct {
+		TroubleTicket struct {
+			ID             string `json:"id"`
+			Source         string `json:"source"`
+			ServiceOrderID string `json:"serviceOrderId"`
+			ResolutionCode string `json:"resolutionCode"`
+		} `json:"troubleTicket"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	t := evt.TroubleTicket
+	if t.ID == "" {
+		return rabbitmq.Permanent(errors.New("evt.troubleticket.resolved without a troubleTicket id"))
+	}
+	if t.Source != domain.TicketSourceServiceOrderFailed {
+		return nil
+	}
+	if t.ResolutionCode != domain.ResolutionRetry {
+		slog.InfoContext(ctx, "fallout ticket resolved without the retry code, nothing retried",
+			"ticketId", t.ID, "serviceOrderId", t.ServiceOrderID, "resolutionCode", t.ResolutionCode)
+		return nil
+	}
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, "")
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUser, "")
+	err := e.svc.RetryFailedOrder(ctx, domain.RetryCommand{TicketID: t.ID, ServiceOrderID: t.ServiceOrderID})
+	if errors.Is(err, domain.ErrInvalidRequest) || errors.Is(err, domain.ErrNotFound) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}
+
 // Middleware carries the request's correlation id into its context and logs the request.
 // X-Correlation-ID is echoed (or generated when absent). Who acts is not decided here: the audit
 // user is the token's subject (identity), and X-User-ID is ignored. The probe paths are not logged.

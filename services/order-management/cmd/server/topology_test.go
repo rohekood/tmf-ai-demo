@@ -41,8 +41,9 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	// queue (it opens a fallout ticket for a failed service order) and Service Inventory's, and nothing else.
 	assert.Equal(t, []string{"q.assurance.service", "q.order.management.fulfilment", "q.service.inventory"}, topologytest.Routes(t, "ex.domain.service", "evt.service.order.state.changed"))
 	// The resolved tickets of Assurance (ex.domain.assurance) feed Order Management's own queue (the credit
-	// review of a held order), with its dead-letter chain, and nothing else consumes the event yet.
-	assert.Equal(t, []string{"q.order.management.assurance"}, topologytest.Routes(t, "ex.domain.assurance", "evt.troubleticket.resolved"))
+	// review of a held order), with its dead-letter chain, and Service Ordering's (the retry of a failed
+	// service order), and nothing else consumes the event.
+	assert.Equal(t, []string{"q.order.management.assurance", "q.service.ordering.assurance"}, topologytest.Routes(t, "ex.domain.assurance", "evt.troubleticket.resolved"))
 	topologytest.AssertDefinitions(t, "q.order.management.assurance")
 	assert.Equal(t, "ex.domain.assurance", assuranceExchange)
 	assert.Equal(t, "q.order.management.assurance", assuranceQueue)

@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-assurance-resume-failed-service-order review",
+  "description": "Non-blocking findings from the review of PR #922 (https://github.com/rohekood/tmf-ai-demo/pull/922) of gap-025-assurance-resume-failed-service-order.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering, scripts/rabbitmq/definitions.json",
+  "depends_on": [
+    "gap-025-assurance-resume-failed-service-order"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/service-ordering/values.yaml (comment near line 66) lists the queues the service consumes and omits q.service.ordering.assurance (evt.troubleticket.resolved from ex.domain.assurance); add it, with the chart and umbrella version bumps (umbrella >= 0.51.0 over main) and helm lint --strict plus scripts/check-helm-charts.sh",
+      "done": false
+    }
+  ]
+}

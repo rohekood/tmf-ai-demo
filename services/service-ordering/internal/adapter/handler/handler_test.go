@@ -60,6 +60,8 @@ type fakeSvc struct {
 	gotAnswer     domain.ResourceAnswer
 	gotResult     domain.ActivationResult
 	gotCancelled  []string
+	gotRetries    []domain.RetryCommand
+	gotRetryCtx   []context.Context
 	gotFilter     domain.OrderFilter
 	// gotUser is the audit user the context of the last create or transition carried; calls counts every use case call.
 	gotUser any
@@ -88,6 +90,11 @@ func (f *fakeSvc) ApplyActivationResult(_ context.Context, r domain.ActivationRe
 }
 func (f *fakeSvc) CancelForProductOrder(_ context.Context, id string) error {
 	f.gotCancelled = append(f.gotCancelled, id)
+	return f.err
+}
+func (f *fakeSvc) RetryFailedOrder(ctx context.Context, c domain.RetryCommand) error {
+	f.gotRetries = append(f.gotRetries, c)
+	f.gotRetryCtx = append(f.gotRetryCtx, ctx)
 	return f.err
 }
 func (f *fakeSvc) GetOrder(_ context.Context, id string) (domain.Order, error) {

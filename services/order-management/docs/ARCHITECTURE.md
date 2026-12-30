@@ -180,7 +180,9 @@ tracked in `task/raise-gitops-order-management-dlq-alert.json` (tmf-gitops, on h
 
 ### 1.4 Fulfilment (`evt.service.order.state.changed`)
 Service Ordering (`services/service-ordering`) publishes the state of the service order the decomposition created for a
-product order (`externalId` = the product order id). Order Management records it as the product order's **fulfilment**
+product order (the event's `orderId`, else its `externalId`, is the product order id; a **retry** of a failed service order,
+placed by Service Ordering when the fallout ticket is resolved with `retry`, has an `externalId` of its own,
+`<orderId>:retry:<ticketId>`, and `orderId` = the product order: `gap-025-assurance-resume-failed-service-order`). Order Management records it as the product order's **fulfilment**
 (`gap-025-service-order-state-to-order-management`).
 
 **Decision: the fulfilment is recorded beside the order's state, it does not map onto it.**
@@ -224,15 +226,22 @@ on `ex.domain.order`, and fulfilment progress must neither queue behind nor hold
 * **Idempotent on (serviceOrder.id, state)** and **ordered**: under the order's row lock `domain.ApplyFulfilment` decides.
   A state ahead of the recorded one (`acknowledged` < `inProgress` < `completed`, `failed`, `cancelled`) is recorded and
   notified; the same state again is a `duplicate`; an older state, a different final state after a final one, or an event of
-  another service order is `stale`; both change and queue nothing and are acked (Info log). States may be skipped (an
+  another service order is `stale` (except a retry, below); both change and queue nothing and are acked (Info log). States may be skipped (an
   `inProgress` before the delayed `acknowledged` is recorded, and the `acknowledged` is then stale).
 * **Ordered by the state machine, not by the event dates.** The event carries `orderDate`, `startDate`, `completionDate` and
   `cancellationDate` and a failed order has no date of its own (its latest date equals the `inProgress` event's), so dates
   alone cannot order `inProgress` and `failed`. The state machine is monotonic and Service Ordering's only moves forward, so
   the rank is exact; the latest date the event carries is stored as `fulfilment.updatedAt` / `date`. Rejected: ordering by
   `orderDate`/`updated_at` (ties, and clock reads that do not exist in the payload).
-* A payload that is not JSON, ids that are not UUIDs (a service order whose `externalId` is not a product order, e.g. one
-  posted by hand), an unknown state, no `orderDate`, or an `externalId` that names no product order is dead-lettered
+* **A retry supersedes a failed service order.** A failed service order is final, so Service Ordering places a new one for
+  the product order. When the recorded fulfilment is `failed`, the events of another service order **newer than the recorded
+  date** (`At`) are recorded in turn (the retry's `acknowledged` replaces the fallout, `fallout` is false again); the failed
+  order's events delivered again or late are not newer and stay stale, also after a second failure, and another service order never replaces a running,
+  completed or cancelled one. Rejected: ranking by service order creation (not in the event), and keeping the first service order
+  (the retry would be invisible and the fallout would never clear). The event's `orderId` names the product order because the retry's
+  `externalId` cannot (it is unique).
+* A payload that is not JSON, ids that are not UUIDs (a service order whose `orderId`, else `externalId`, is not a product order, e.g. one
+  posted by hand), an unknown state, no `orderDate`, or an `orderId`/`externalId` that names no product order is dead-lettered
   (`q.order.management.fulfilment.dlq`); any other failure is retried.
 * Deployment items **not done** (tmf-gitops work is on hold, nothing is raised there): the gitops mirror of the topology this
   slice added to `definitions.json`: the fanout exchange `q.order.management.fulfilment.dlx`, the queues

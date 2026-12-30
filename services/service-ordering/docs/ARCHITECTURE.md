@@ -129,8 +129,8 @@ ids and states, no characteristics. Contract: `docs/interfaces/service-ordering.
   mandatory, so an unrouted event is dropped by the broker (as `evt.resource.order.completed`).
 
 ## 5. Reporting back to Order Management
-Done by `gap-025-service-order-state-to-order-management`: Order Management consumes the event (`externalId` = the product
-order id) from `q.order.management.fulfilment` and records the service order's state as the product order's **fulfilment**,
+Done by `gap-025-service-order-state-to-order-management`: Order Management consumes the event (`orderId`, else `externalId` = the product
+order id; a retry of a failed order has its own `externalId`, section 9 "Retry of a failed order") from `q.order.management.fulfilment` and records the service order's state as the product order's **fulfilment**,
 beside its own state. The product order's `completed` keeps its meaning (the checkout saga completed) and its timing: it is
 what triggers the decomposition that creates this service order, so it cannot wait for it. A failed service order is
 recorded as fallout (`gap-025-assurance-sla-and-fallout` handles it). Events are applied idempotently on `(serviceOrder.id,
@@ -173,9 +173,9 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   keeps the system user.
 * **No service calls the REST API**: fulfilment flows over RabbitMQ (the decomposition's command, Resource
   Allocation's answers, Service Activation's results, Order Management's cancel event), so no calling service
-  needed a client-credentials token. The first HTTP caller (for example Assurance's retry of a failed order,
-  `gap-025-assurance-resume-failed-service-order`) mints one with `apiauth.ClientCredentials` and the
-  `serviceorder:update:any` scope.
+  needed a client-credentials token. Assurance's retry of a failed order does not call it either: it arrives
+  as an event (section 9, "Retry of a failed order"). The first HTTP caller mints a token with
+  `apiauth.ClientCredentials` and the scope it needs.
 
 | Method and path | |
 | :--- | :--- |
@@ -430,6 +430,63 @@ exchange `q.service.ordering.cancel.dlx`, the queues `q.service.ordering.cancel`
 bindings `ex.domain.order -> q.service.ordering.cancel` for `evt.order.management.cancelled` and
 `q.service.ordering.cancel.dlx -> q.service.ordering.cancel.dlq` (the exchange `ex.domain.order` exists).
 
+### Retry of a failed order (`gap-025-assurance-resume-failed-service-order`)
+**By an event.** Assurance opens a fulfilment fallout ticket (`source` `serviceOrderFailed`, `serviceOrderId` = the failed order)
+and publishes `evt.troubleticket.resolved` when an operator resolves it. Service Ordering consumes it from its own queue
+`q.service.ordering.assurance` (dead-letter exchange `q.service.ordering.assurance.dlx`, queue `.dlq`; bound on
+`ex.domain.assurance` for that key only; `scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go` and
+Assurance's own topology test). A ticket of another source (an `orderHeld` one is Order Management's, `manual` resumes nothing) is
+ignored; a `serviceOrderFailed` one with a `resolutionCode` other than exactly `retry` is ignored too and logged at Info (the
+operator fixed it another way). `retry` calls `RetryFailedOrder`, in one transaction:
+
+1. reads the failed order (`ErrNotFound`: dead-lettered; an order that is not `failed` is left alone, logged at Warn: a failed order is
+   final, so a ticket of a manual order that names another one resumes nothing);
+2. takes the advisory lock of the **product order id** (the one `CancelForProductOrder` takes) and checks the product order was not
+   cancelled (`cancelled_product_orders`): a cancelled product order is not retried (logged at Info);
+3. `CreateOrder` of the failed order's items (characteristics, relationships, delete targets included) under the new `externalId`, so
+   the retry starts fulfilment like any new order (acknowledged, then inProgress and the resource orders).
+
+**Decision: externalId = `<productOrderId>:retry:<ticketId>`** (`domain.RetryExternalID`). A failed order is final and `externalId` is
+unique, so the retry needs its own; deriving it from the ticket makes a redelivery, or two deliveries at once, find the order the first
+stored (the unique key and the advisory lock of `CreateOrder`: nothing is stored or announced twice,
+`TestConcurrentRetriesOfOneTicketPlaceOneOrderAndOneEvent`). The product order id, not the failed order's `externalId`, is the prefix
+(`ProductOrderID()`: its `orderId`, else its `externalId`), so a retry of a retry is `<orderId>:retry:<ticket2>`, not a growing chain.
+The id is at most 128 characters like any `externalId`; one that does not fit makes the event dead-lettered. Rejected: a counter
+(`:retry:2`), which two replicas would race on and a redelivery would advance; a random id, which is not idempotent.
+
+**Decision: how Order Management follows the retry.** It tied the fulfilment to `externalId` = the product order id, which a retry
+cannot have (unique). The retry carries `orderId` = the product order id (decomposition sets `orderId` = `externalId` today, so nothing
+changes for a normal order), and Order Management now reads `serviceOrder.orderId`, else `externalId`, as the product order
+(`services/order-management/docs/ARCHITECTURE.md` s.1.4). Its ordering rule, which ignored every other service order, accepts a new
+service order's newer events when the recorded one **failed** (a retry supersedes the fallout) and still ignores the events of the failed
+order delivered again. Service Inventory and Assurance already used `orderId`.
+
+**Decision: automatic once the operator says `retry`.** The operator's act is resolving the ticket with that code (PATCH
+`status: resolved`, `resolutionCode: retry`); there is no second confirmation step, and no retry limit beyond that each retry that fails
+opens a new ticket (`serviceOrder:<id>` source key) the operator must resolve again.
+
+**The cancel of the product order covers the retry.** The failed order is final, so a cancel used to leave it alone; but a retry of it is
+live. `CancelForProductOrder` now also cancels the other orders with the product order as `orderId` (`cancelRetries`: the retries,
+releasing their resources like any cancel; a final one stays) and records the cancel for a final order too, so a ticket resolved after the
+cancel retries nothing. The retry and the cancel take the same product order lock, so whichever comes second sees the first
+(`TestRetryRacingTheCancelOfTheProductOrderLeavesNothingAlive`).
+
+**Personal data.** The retry copies what the failed order holds: the opaque `customerId`/`sagaId`/`orderId` and the items with their
+characteristics (service parameters such as a profile id, no customer name or address; the event body itself carries none). It
+introduces no new personal data store and no free text of the operator: the write is audited as the system (the event's `X-User-ID`,
+the operator, is dropped, as Order Management does for the credit review). This service has no customer erasure consumer today; if it
+gains one, a retry order is found by the same `customerId` column as any other.
+
+**Known limitation (follow-up `gap-025-service-ordering-termination-after-retry`).** The termination of a product (a delete order
+resolved against the service order whose `externalId` is `terminates.orderId`) finds the failed original, not its completed retry, so it
+treats the original as "failed: nothing to undo" and skips the items.
+
+**Topology to mirror in tmf-gitops later** (on hold; tracked in `raise-gitops-service-ordering-assurance-queue`): the fanout exchange
+`q.service.ordering.assurance.dlx`, the queues `q.service.ordering.assurance`
+(`x-dead-letter-exchange: q.service.ordering.assurance.dlx`) and `q.service.ordering.assurance.dlq`, the bindings
+`ex.domain.assurance -> q.service.ordering.assurance` for `evt.troubleticket.resolved` and
+`q.service.ordering.assurance.dlx -> q.service.ordering.assurance.dlq`. No chart change.
+
 ### Completion: activation and the post-activation test (`gap-025-service-ordering-activation`)
 `completed` means **the service works**: its resources are allocated *and* every resource facing item was
 configured on the network and passed the post-activation test (`services/service-activation`).
@@ -527,6 +584,13 @@ REST `POST serviceOrder` takes the same body.
   terminated (the delete order fails with the reason above and Order Management refuses the termination: `409`).
 
 ### Tests
+The retry: `internal/core/domain/retry_test.go` (the id scheme, the copy), `internal/usecase/retry_test.go` and `cancel_test.go` (retry, redelivery,
+two tickets, a retry of a retry, orders that did not fail, a cancelled product order, failures; the cancel of a live retry),
+`internal/adapter/handler/ticket_test.go` (what is a retry and what is ignored, permanent and retried failures, the system user),
+`internal/adapter/publisher/retry_test.go` (against PostgreSQL: one order and one event for six concurrent deliveries held at a gate, the retry
+racing the cancel), `cmd/server/main_test.go` (`TestRun_RetriesTheFailedOrderOfAResolvedFalloutTicket` through a real broker) and
+`cmd/server/topology_test.go` (`TestDefinitionsBindTheResolvedTickets`).
+
 `internal/usecase/resource_test.go` (every row of the table, redelivery, out of order, failed, release
 on compensation, every failure path), `internal/adapter/publisher/resource_test.go` (the same against
 PostgreSQL, the command bodies, and deterministic race tests that hold the first racer at a gate under
