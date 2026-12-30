@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -58,11 +58,17 @@
       "rationale": "The first became false with this change; the second is the releases doc the task requires updated."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-activation-chart",
     "pr_number": 863,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/863",
     "pushed_at": "2026-12-30T11:18:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T11:19:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/863",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "helm lint --strict (chart and dependency-built umbrella) clean; scripts/check-helm-charts.sh OK; shellcheck clean; default umbrella render equals origin/main except version labels; dev render with tmf-gitops values equals origin/main; enabled render checked against main.go (DB_URL, RABBITMQ_URL, HTTP_PORT, outbox retention, three MOCK_FAIL_* names, auth settings; no NMS adapter selector, no outgoing HTTP, no in-repo HTTP caller); queue q.service.activation, dlx, dlq and both bindings match definitions.json and the consumer; Chart.lock consistent. No Go code changed (coverage and Go checks unaffected); no visible surface (no smoke run). Mock NMS documentation adequate; production guard tracked in gap-025-service-activation-chart-followups, as is closing gap-025-service-activation-api-auth-chart-env."
   }
 }
