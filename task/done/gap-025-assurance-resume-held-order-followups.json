@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-resume-held-order review",
   "description": "Non-blocking findings from the review of PR #880 (https://github.com/rohekood/tmf-ai-demo/pull/880), task gap-025-assurance-resume-held-order.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/order-management, services/assurance",
   "depends_on": [
@@ -42,7 +42,6 @@
       "rationale": "That table is a row-change trigger on product_orders, which stores no review reason; carrying it needs a new column, a migration and erasure-redaction handling, to repeat what the outbox event and the Assurance ticket (searchable by orderId) already hold. Not simple, so not widened; revisit if an auditor must start from audit.logged_actions alone."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-assurance-resume-held-order-followups",
     "pr_number": 884,
@@ -50,16 +49,10 @@
     "pushed_at": "2026-12-30T14:20:11Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T14:25:24Z",
+    "reviewed_at": "2026-12-30T14:38:30Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/884",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Merge conflict with main: umbrella is 0.43.1 on main (PR #883), this PR bumps 0.43.0 -> 0.44.0. Rebase on origin/main, resolve Chart.yaml (keep 0.44.0) and regenerate Chart.lock (on a temp copy), re-run helm lint --strict and scripts/check-helm-charts.sh. Only a rebase: no other finding, so this should not count as a review round.",
-        "file": "releases/charts/tmf-platform/Chart.yaml",
-        "line": 5
-      }
-    ],
-    "notes": "Everything else passes: assurance and order-management tests (-race -p 1) 100% coverage, golangci-lint 0 issues, gofmt clean, check-modules-standalone and check-helm-charts OK, helm lint --strict order-management OK, rendered PrometheusRule valid, mutation (disable the orderHeld code check) killed. Metric rabbitmq_detailed_queue_messages_ready{queue=...} matches the RabbitMQ prometheus plugin detailed endpoint (queue_coarse_metrics). The 400 only applies to source orderHeld on transition to resolved; no other client (BFF, UI, scripts) resolves tickets. Non-blocking findings are in gap-025-assurance-resume-held-order-followups-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after catch-up rebase: merge-tree with origin/main clean; range-diff vs reviewed commit shows only the rebase, the new task raise-gitops-order-management-dlq-alert and the ARCHITECTURE 1.3.2 link; helm lint --strict (umbrella on dependency-built temp copy) OK; check-helm-charts OK; default render identical to origin/main; board validates; assurance and order-management tests pass (-race -p 1). Non-blocking findings are in gap-025-assurance-resume-held-order-followups-followups. PR #885 (0.43.2) will conflict on tmf-platform Chart.yaml version line; whichever merges second must rebase."
   }
 }
