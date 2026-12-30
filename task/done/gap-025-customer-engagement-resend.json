@@ -1,7 +1,7 @@
 {
   "title": "Customer Engagement: operator re-send of a message left initial or failed",
   "description": "Split from gap-025-customer-engagement-followups. A message the channel refused is failed (and one whose mark-as-sent never happened stays initial); only an operator can send it again. Add an operator-only action (a TMF681-style action on the message, e.g. POST .../communicationMessage/{id}/resend) that puts a failed or initial message back through the channel and resets its attempts. It is a write on an API that is unauthenticated today, so it must not ship before gap-025-customer-engagement-api-auth gives the service an operator role.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "skill": "service-architecture-review",
@@ -56,11 +56,17 @@
       "rationale": "Umbrella chart 0.50.0 is claimed by another in-flight task; recorded as a follow-up in the service docs."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-resend",
     "pr_number": 919,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/919",
     "pushed_at": "2026-12-30T17:50:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:54:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/919",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race 100% coverage, golangci-lint 0 issues, gofmt, check-modules-standalone pass. Mutation (failure attempts 1->0) caught by TestResend_AChannelRefusalLeavesTheMessageFailedWithOneAttempt. Channel send inside the row-lock transaction is acceptable today (mock log channel cannot fail or block; account-payment also holds a lock across its gateway call) but must be bounded and made crash-safe when a real channel lands: tracked in gap-025-customer-engagement-resend-followups."
   }
 }
