@@ -1,0 +1,47 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-payment-reversal-followups review",
+  "description": "Non-blocking findings from the review of PR #889 (https://github.com/rohekood/tmf-ai-demo/pull/889) of gap-025-invoicing-payment-reversal-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-payment-reversal-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The concurrent reversal test does not catch removal of the account advisory lock in AllocatePayments alone (the FOR UPDATE row lock in ReverseAllocation still serialises); decide whether that is intended defence in depth, and if the advisory lock matters for the allocate-later path (new allocations racing), add a concurrent test that fails without it",
+      "done": true
+    },
+    {
+      "step": "Tidy payment_repo_test.go: rename the reverse2 helper (it duplicates reverse with a status fixed to refunded) and reuse reverse with an account parameter",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T15:02:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The account advisory lock in AllocatePayments stays: it is needed, not only defence in depth, but for the bill run, not for the paid amount.",
+      "rationale": "Two allocations of different payments to one bill, and an allocation against a reversal, are already serialised by the bill row locks (FOR UPDATE, taken in carry order by both paths), the payment unique index and the allocation row lock, so a concurrent test of those passes without the lock too (kept as a regression test). The lock matters against a bill run: the run reads OpenCreditBalances without row locks and then carries them onto the new bill, so an allocation committing in between would carry a stale credit. A deterministic test holds the account lock like a run, reads the balances, and shows AllocatePayments waits and the balances do not move; it fails when the lock is removed (verified). Rejected: a timing race of allocate vs reversal (cannot fail without the lock, would be a false guarantee)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-reversal-followups-followups",
+    "pr_number": 892,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/892",
+    "pushed_at": "2026-12-30T15:02:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T15:06:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/892",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only; lock test verified to fail without LockAccount in AllocatePayments; new tests stable at -count=5; 100% coverage; lint clean."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T15:09:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing tests with -race -p 1 (all packages ok, 100% coverage), the two new tests -count=3 (pass), golangci-lint (0 issues), board validation, merge-tree (clean). Read the diff (test + task JSON only) and RunBill: it takes LockAccount then reads OpenCreditBalances without row locks, so the lock test models it. Mutation: removing LockAccount from AllocatePayments fails the lock test; moving it after the allocation write survives, which is legitimate since the writes stay uncommitted until the lock is taken."
+  }
+}

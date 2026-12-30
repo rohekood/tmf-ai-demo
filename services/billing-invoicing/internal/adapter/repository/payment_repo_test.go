@@ -329,13 +329,13 @@ func reversalFixture(t *testing.T) (*gorm.DB, *repository.Repo, domain.Bill, str
 	return db, repo, b, payment
 }
 
-func reverse(t *testing.T, db *gorm.DB, repo *repository.Repo, payment, status string, at time.Time) (domain.Allocation, bool, error) {
+func reverse(t *testing.T, db *gorm.DB, repo *repository.Repo, account, payment, status string, at time.Time) (domain.Allocation, bool, error) {
 	t.Helper()
 	var a domain.Allocation
 	var done bool
 	err := run(t, db, func(ctx context.Context) error {
 		var err error
-		a, done, err = repo.ReverseAllocation(ctx, "c1", payment, status, at)
+		a, done, err = repo.ReverseAllocation(ctx, account, payment, status, at)
 		return err
 	})
 	return a, done, err
@@ -356,7 +356,7 @@ func TestReverseAllocation_PutsTheAmountBackOnTheBillOnceAndKeepsTheRecord(t *te
 	require.Equal(t, domain.StateSettled, got.State)
 	at := t0.Add(48 * time.Hour)
 
-	a, done, err := reverse(t, db, repo, p2, domain.PaymentRefunded, at)
+	a, done, err := reverse(t, db, repo, "c1", p2, domain.PaymentRefunded, at)
 
 	require.NoError(t, err)
 	assert.True(t, done)
@@ -371,7 +371,7 @@ func TestReverseAllocation_PutsTheAmountBackOnTheBillOnceAndKeepsTheRecord(t *te
 	require.Len(t, got.Allocations, 1, "the bill lists the payments that pay it, not the reversed one")
 	assert.Equal(t, p1, got.Allocations[0].PaymentID)
 
-	_, done, err = reverse(t, db, repo, p2, domain.PaymentRefunded, at.Add(time.Hour))
+	_, done, err = reverse(t, db, repo, "c1", p2, domain.PaymentRefunded, at.Add(time.Hour))
 	require.NoError(t, err)
 	assert.False(t, done, "a payment is reversed once")
 	got, _ = repo.GetBill(ctx, b.ID)
@@ -390,7 +390,7 @@ func TestReverseAllocation_PutsTheAmountBackOnTheBillOnceAndKeepsTheRecord(t *te
 	}))
 	assert.False(t, applied, "a reversed payment is never allocated again")
 
-	_, done, err = reverse(t, db, repo, p1, domain.PaymentVoided, at)
+	_, done, err = reverse(t, db, repo, "c1", p1, domain.PaymentVoided, at)
 	require.NoError(t, err)
 	assert.True(t, done)
 	got, _ = repo.GetBill(ctx, b.ID)
@@ -404,10 +404,10 @@ func TestReverseAllocation_OfAPaymentThatWasNeverAllocatedOrIsACheckoutOneChange
 	co.Allocations = []domain.Allocation{{PaymentID: uuid.NewString(), BillID: co.ID, Kind: domain.AllocCheckout, Amount: 11998, AllocatedAt: t0}}
 	require.NoError(t, create(t, db, co))
 
-	_, done, err := reverse(t, db, repo, uuid.NewString(), domain.PaymentRefunded, t0)
+	_, done, err := reverse(t, db, repo, "c1", uuid.NewString(), domain.PaymentRefunded, t0)
 	require.NoError(t, err)
 	assert.False(t, done)
-	_, done, err = reverse(t, db, repo, co.Allocations[0].PaymentID, domain.PaymentRefunded, t0)
+	_, done, err = reverse(t, db, repo, "c1", co.Allocations[0].PaymentID, domain.PaymentRefunded, t0)
 	require.NoError(t, err)
 	assert.False(t, done, "a checkout payment's refund is a whole-order matter, not a bill payment's")
 	got, _ := repo.GetBill(context.Background(), b.ID)
@@ -445,7 +445,7 @@ func TestReverseAllocation_UnwindsTheCreditBalanceDownTheCarryChain(t *testing.T
 		return got.AmountDue(), got.CarriedCredit, got.State
 	}
 
-	_, done, err := reverse(t, db, repo, p3, domain.PaymentRefunded, t0)
+	_, done, err := reverse(t, db, repo, "c1", p3, domain.PaymentRefunded, t0)
 	require.NoError(t, err)
 	require.True(t, done)
 	d, _, _ := due(first)
@@ -456,7 +456,7 @@ func TestReverseAllocation_UnwindsTheCreditBalanceDownTheCarryChain(t *testing.T
 	assert.Equal(t, [2]int64{350, 50}, [2]int64{d3, c3}, "third carries what second still owes")
 	assert.Equal(t, domain.StatePartiallyPaid, st)
 
-	_, done, err = reverse(t, db, repo, p2, domain.PaymentVoided, t0)
+	_, done, err = reverse(t, db, repo, "c1", p2, domain.PaymentVoided, t0)
 	require.NoError(t, err)
 	require.True(t, done)
 	d, _, st = due(first)
@@ -487,7 +487,7 @@ func TestReverseAllocation_Failures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			db, repo, _, p := reversalFixture(t)
 			boom := failOn(db, tc.kind, tc.table)
-			_, _, err := reverse(t, db, repo, p, domain.PaymentVoided, t0)
+			_, _, err := reverse(t, db, repo, "c1", p, domain.PaymentVoided, t0)
 			assert.ErrorIs(t, err, boom)
 		})
 	}
@@ -514,7 +514,7 @@ func TestReverseAllocation_Failures(t *testing.T) {
 				}
 			}
 		}))
-		_, _, err := reverse(t, db, repo, p, domain.PaymentVoided, t0)
+		_, _, err := reverse(t, db, repo, "c1", p, domain.PaymentVoided, t0)
 		assert.ErrorIs(t, err, boom)
 	})
 }
@@ -551,7 +551,7 @@ func TestMigration10_ChecksTheReversalAndDownDropsTheReversedAllocationsKeepingT
 			return err
 		}))
 	}
-	_, _, err := reverse(t, db, repo, undone, domain.PaymentRefunded, t0)
+	_, _, err := reverse(t, db, repo, "c1", undone, domain.PaymentRefunded, t0)
 	require.NoError(t, err)
 	assert.Error(t, db.Exec(`UPDATE payment_allocations SET reversed_status = 'x' WHERE payment_id = ?`, undone).Error, "a known status")
 	assert.Error(t, db.Exec(`UPDATE payment_allocations SET reversed_at = NULL WHERE payment_id = ?`, undone).Error, "a status needs a time")
@@ -573,7 +573,7 @@ func TestMigration10_ChecksTheReversalAndDownDropsTheReversedAllocationsKeepingT
 func TestReverseAllocation_OfAnotherAccountsPaymentChangesNothing(t *testing.T) {
 	db, repo, b, p := reversalFixture(t)
 
-	_, done, err := reverse2(t, db, repo, "c2", p)
+	_, done, err := reverse(t, db, repo, "c2", p, domain.PaymentRefunded, t0)
 
 	require.NoError(t, err)
 	assert.False(t, done, "c2 has no such payment")
@@ -584,21 +584,9 @@ func TestReverseAllocation_OfAnotherAccountsPaymentChangesNothing(t *testing.T) 
 	require.Len(t, rows, 1)
 	assert.False(t, rows[0].Reversed(), "the allocation is untouched")
 
-	_, done, err = reverse2(t, db, repo, "c1", p)
+	_, done, err = reverse(t, db, repo, "c1", p, domain.PaymentRefunded, t0)
 	require.NoError(t, err)
 	assert.True(t, done, "its own account reverses it")
-}
-
-func reverse2(t *testing.T, db *gorm.DB, repo *repository.Repo, account, payment string) (domain.Allocation, bool, error) {
-	t.Helper()
-	var a domain.Allocation
-	var done bool
-	err := run(t, db, func(ctx context.Context) error {
-		var err error
-		a, done, err = repo.ReverseAllocation(ctx, account, payment, domain.PaymentRefunded, t0)
-		return err
-	})
-	return a, done, err
 }
 
 type listedPayments []domain.Payment
@@ -661,4 +649,99 @@ func TestAllocatePayments_TwoConcurrentReversalsOfOnePaymentReverseOnce(t *testi
 		}
 	}
 	assert.Equal(t, 1, reversed, "one allocation is marked reversed, the other payment keeps its allocation")
+}
+
+// The account advisory lock in AllocatePayments is NOT defence in depth for the bill's paid amount:
+// two allocations (or an allocation and a reversal) of different payments are already serialised by
+// the bill's row lock, and a payment's own allocation by the unique index and the allocation's row
+// lock. It is NEEDED against a bill run, which reads the open credit balances (no row lock), then
+// carries them onto the new bill: an allocation committing in between would change a balance the run
+// has already read. This holds an account lock the way a bill run does, reads the balances, and
+// shows a racing AllocatePayments waits until the lock is released and the balance stayed what the
+// run read. Without the lock the allocation commits at once and the second read differs.
+func TestAllocatePayments_WaitsForTheAccountLockHeldByABillRun(t *testing.T) {
+	db, repo, b, _ := reversalFixture(t)
+	ctx := context.Background()
+	// Over-pay the bill so it holds a credit balance the run would carry on.
+	require.NoError(t, db.Exec(`UPDATE bills SET paid_minor = 13000 WHERE id = ?`, b.ID).Error)
+	p2 := uuid.NewString()
+	svc := usecase.New(repo, repository.NewTransactionManager(db), nil, listedPayments{
+		{ID: p2, Status: domain.PaymentDone, Currency: "EUR", Amount: 500, BillID: b.ID},
+	}, nil)
+	before := t0.AddDate(0, 3, 0)
+
+	locked, release, allocated := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	runDone := make(chan error, 1)
+	var first, second []domain.CreditBalance
+	go func() {
+		runDone <- run(t, db, func(ctx context.Context) error {
+			if err := repo.LockAccount(ctx, "c1"); err != nil {
+				return err
+			}
+			var err error
+			if first, err = repo.OpenCreditBalances(ctx, "c1", before); err != nil {
+				return err
+			}
+			close(locked)
+			<-release
+			second, err = repo.OpenCreditBalances(ctx, "c1", before)
+			return err
+		})
+	}()
+	<-locked
+	go func() { _, err := svc.AllocatePayments(ctx, "c1"); allocated <- err }()
+	select {
+	case err := <-allocated:
+		t.Fatalf("AllocatePayments did not wait for the account lock (err=%v)", err)
+	case <-time.After(1500 * time.Millisecond):
+	}
+	close(release)
+	require.NoError(t, <-runDone)
+	select {
+	case err := <-allocated:
+		require.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("AllocatePayments did not finish after the lock was released")
+	}
+
+	require.Len(t, first, 1)
+	assert.Equal(t, int64(1002), first[0].Amount)
+	assert.Equal(t, first, second, "the balances the run read did not move under it")
+	got, err := repo.GetBill(ctx, b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(13500), got.Paid, "the allocation landed once the run was done")
+}
+
+// Two AllocatePayments calls for different payments of one bill, at once: the bill's paid amount is
+// the sum of both (the row lock of the bill orders the updates, whatever the account lock does).
+func TestAllocatePayments_TwoConcurrentAllocationsToOneBillAddUp(t *testing.T) {
+	db, repo, b, _ := reversalFixture(t)
+	p2, p3 := uuid.NewString(), uuid.NewString()
+	mk := func(id string, amount int64) domain.Payment {
+		return domain.Payment{ID: id, Status: domain.PaymentDone, Currency: "EUR", Amount: amount, BillID: b.ID}
+	}
+	tm := repository.NewTransactionManager(db)
+	svcs := []*usecase.Service{
+		usecase.New(repo, tm, nil, listedPayments{mk(p2, 1000)}, nil),
+		usecase.New(repo, tm, nil, listedPayments{mk(p3, 2000)}, nil),
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, len(svcs))
+	start := make(chan struct{})
+	for i := range svcs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, errs[i] = svcs[i].AllocatePayments(context.Background(), "c1")
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	got, err := repo.GetBill(context.Background(), b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(8000), got.Paid, "5000 + 1000 + 2000, no update lost")
 }
