@@ -290,9 +290,10 @@ func (h HeldOrder) Request() (TicketRequest, error) {
 // Transition moves the ticket to the status to. It returns false and changes nothing when the
 // ticket is in that status already (so a repeated request is idempotent) and ErrInvalidTransition
 // when the machine does not allow it. A credit review ticket (source orderHeld) resolved with a
-// resolutionCode other than approved or rejected is ErrInvalidRequest and stays as it was: that code
-// is the decision Order Management applies, so a typo would leave the order held with nobody told. A resolved ticket records its resolution and code and the
-// resolution date; any other move records reason as the status change reason.
+// resolutionCode other than approved or rejected is ErrInvalidRequest and stays as it was: that
+// code is the decision Order Management applies, so a typo would leave the order held with nobody
+// told. A resolved ticket records its resolution and code and the resolution date; any other move
+// records reason as the status change reason.
 func (t *Ticket) Transition(to string, req TransitionRequest, now time.Time) (changed bool, err error) {
 	if t.Status == to {
 		return false, nil
