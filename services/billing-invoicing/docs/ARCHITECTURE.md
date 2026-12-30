@@ -208,8 +208,34 @@ resource). The body is strict: an unknown field is a 400.
   It is stored (`bills.state`) and moved by the allocation in the same transaction, and set from what was paid when a bill is made (so a bill whose
   recurring lines were all paid at checkout is `settled` from the start, and a bill with a one-time fee still due is `partiallyPaid`). No other state
   (`onHold`, `validated`, `sent`) is used yet.
-* **Known limits.** (1) An allocation is not reversed: a later payment that Account Payment refunds afterwards stays allocated (no refund of a bill
-  payment exists; the checkout refund is whole-order and the order's charges are then not billed). (2) Pay by instalments of one line, several
+* **A voided or refunded bill payment (decision, `gap-025-invoicing-payment-reversal`).** Account Payment keeps a captured payment that was
+  undone readable with status `voided` (the saga that took it was compensated) or `refunded` (its money was given back), and the payment list
+  Billing already reads shows it; no event of Account Payment says it. **Billing reads the status it pulls** instead of consuming an event
+  (none exists; a new one would be a second path to the same fact and could be lost, while the list is read at the start of every bill run and
+  every `paymentAllocation` call). In `allocateLater`, under the account's lock, every payment that names a bill and is `voided` or `refunded`
+  has its allocation reversed (`ReverseAllocation`), **once per payment id**: the allocation row stays (`reversed_at`, `reversed_status`,
+  migration 000010) and the unique index keeps a reversed payment from ever being allocated again; a payment reversed before Billing allocated it
+  has nothing to reverse and is never allocated (not `done`).
+  * **The bill.** `paid_minor` falls by the allocation's amount, so `amountDue`/`remainingAmount` rise by it, and `state` is recomputed in the
+    same transaction (`settled` -> `partiallyPaid` or `new`). The bill's `payment[]` lists the payments that pay it, so the reversed one drops
+    out and `paidAmount` equals the sum of `payment[]`. A settled bill is **reopened in place**: it asks for the money again on the same bill
+    (no new debit document), because the bill's books are what the payments say and nothing in the service closes a bill (there is no closed state or
+    period lock: the states are `new`, `partiallyPaid`, `settled`).
+  * **A carried credit chain is unwound consistently.** The allocation names the bill that held the money when it was allocated (the end of
+    the carry chain then). If that bill's credit balance was carried on since, the credit it lost (`domain.CreditShrink`: the credit before less
+    the credit after) is taken off the `carried_credit_minor` of the bill that took it over, then off that bill's carrier, and so on as far as
+    the credit went (a bill whose credit is used up stops the walk), each bill's state recomputed, all under row locks taken in carry order (the
+    order `AllocateToBill` takes them in). A later bill that was settled by credit that no longer exists asks for it again. Credit notes are
+    untouched: they are charges in the bill's gross, not payments.
+  * **Audited.** The change runs in the transaction manager's transaction, so the audit trigger on `payment_allocations` and `bills` records the
+    acting user (`pkg/audituser`: the token subject, else `system.billing-invoicing`); each reversal also logs at warn, and the answer of
+    `paymentAllocation` has `reversed[]` (`payment`, `bill`, `amount`, `status`).
+  * **Not covered.** A refund of a **checkout** payment (it names no bill) is a whole-order matter and unchanged: the order's charges are then not
+    billed (a bill already made keeps its prepaid amounts). A credit balance already **paid out** to the customer on request cannot be clawed back
+    (`real-product-termination-credit-payout` is not built); when it is, it must consult the reversals.
+* **Known limits.** (1) A reversal needs the bill run or `paymentAllocation` to read the list: a refund is taken off the bill at the next
+  run or operator call, not the moment Account Payment refunds, and a refund of a checkout payment is not reversed on a bill already made.
+  (2) Pay by instalments of one line, several
   payments naming one bill and a payment naming several bills are not modelled: each payment pays one bill whole. (3) The allocation is
   triggered by a run or an operator call; a scheduler (`gap-025-invoicing-periodic-run`) makes it periodic, and the allocation publishes no
   event of its own (`evt.bill.issued` is about a new bill, and no consumer needs to be told a payment arrived). (4) With the opt-in `mock-billing` stand-in

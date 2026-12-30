@@ -42,6 +42,14 @@ const (
 // is money received. A declined, voided or refunded payment is not allocated.
 const PaymentDone = "done"
 
+// The statuses of a payment that was captured and then undone: voided (the saga that took it was
+// compensated) or refunded (its money was given back). Account Payment shows them in the payment
+// list Billing already reads, so a reversal needs no event of its own (see ReversedStatus).
+const (
+	PaymentVoided   = "voided"
+	PaymentRefunded = "refunded"
+)
+
 // Allocation kinds: a checkout payment is allocated to the first bill of its order's recurring
 // lines, a later payment to the bill its payment item names.
 const (
@@ -80,6 +88,20 @@ type Allocation struct {
 	Amount      int64
 	Rounding    int64
 	AllocatedAt time.Time
+	// ReversedAt and ReversedStatus are when and why a later payment's allocation was taken off the
+	// bill again: the payment was voided or refunded. Zero and empty while the allocation stands.
+	ReversedAt     time.Time
+	ReversedStatus string
+}
+
+// Reversed reports whether the allocation was taken off its bill again.
+func (a Allocation) Reversed() bool { return !a.ReversedAt.IsZero() }
+
+// CreditShrink is how much of a bill's credit balance went away when its amount due moved from
+// oldDue to newDue (a payment taken off it): the credit is the negated amount due while negative,
+// and it is what the bill's later carrier took over, so the carrier's carried credit shrinks by it.
+func CreditShrink(oldDue, newDue int64) int64 {
+	return max(0, -oldDue) - max(0, -newDue)
 }
 
 // Consumed is what the allocation used of its payment: the amount it took off the bill plus the
@@ -138,6 +160,9 @@ type Skipped struct {
 type AllocationResult struct {
 	Allocated []Allocation
 	Skipped   []Skipped
+	// Reversed are the allocations taken off their bills because Account Payment voided or
+	// refunded the payment (BillID is the bill that held the money, not necessarily the one named).
+	Reversed []Allocation
 }
 
 // OrderCompletedEvent is evt.order.management.completed (docs/interfaces/order-management.json): the
@@ -283,6 +308,12 @@ func LaterAllocation(accountID string, p Payment, b Bill, found bool, now time.T
 // IsLater reports whether the payment is one to allocate to a bill by its reference: captured, and
 // naming a bill.
 func (p Payment) IsLater() bool { return p.Status == PaymentDone && p.BillID != "" }
+
+// IsReversed reports whether the payment names a bill and was captured and then undone (voided or
+// refunded): if Billing allocated it, the allocation is taken off the bill again.
+func (p Payment) IsReversed() bool {
+	return p.BillID != "" && (p.Status == PaymentVoided || p.Status == PaymentRefunded)
+}
 
 // BillState is the state of a bill by what was paid: new while nothing has, partiallyPaid while
 // something has (at checkout, by a later payment, or by credit carried from earlier bills) and

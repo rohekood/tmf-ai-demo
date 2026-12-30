@@ -304,6 +304,7 @@ type allocationDTO struct {
 	BillingAccount ref              `json:"billingAccount"`
 	Allocated      []allocatedDTO   `json:"allocated"`
 	Skipped        []skippedPayment `json:"skipped"`
+	Reversed       []reversedDTO    `json:"reversed"`
 	AtType         string           `json:"@type"`
 }
 
@@ -311,6 +312,15 @@ type allocatedDTO struct {
 	Payment ref   `json:"payment"`
 	Bill    ref   `json:"bill"`
 	Amount  money `json:"amount"`
+}
+
+// reversedDTO is a payment Account Payment voided or refunded after it was allocated: its
+// allocation was taken off the bill that held it again. Status is the payment's status.
+type reversedDTO struct {
+	Payment ref    `json:"payment"`
+	Bill    ref    `json:"bill"`
+	Amount  money  `json:"amount"`
+	Status  string `json:"status"`
 }
 
 type skippedPayment struct {
@@ -331,7 +341,15 @@ func fromAllocationResult(accountID string, r domain.AllocationResult) allocatio
 	for i, s := range r.Skipped {
 		skipped[i] = skippedPayment{PaymentID: s.PaymentID, Reason: s.Reason}
 	}
+	reversed := make([]reversedDTO, len(r.Reversed))
+	for i, a := range r.Reversed {
+		reversed[i] = reversedDTO{
+			Payment: ref{ID: a.PaymentID, Href: PaymentPath + "/" + a.PaymentID, ReferredType: "Payment"},
+			Bill:    ref{ID: a.BillID, Href: BillPath + "/" + a.BillID, ReferredType: "CustomerBill"},
+			Amount:  decimal(a.Amount, a.Currency), Status: a.ReversedStatus,
+		}
+	}
 	return allocationDTO{
-		BillingAccount: ref{ID: accountID, ReferredType: "BillingAccount"}, Allocated: allocated, Skipped: skipped, AtType: "PaymentAllocation",
+		BillingAccount: ref{ID: accountID, ReferredType: "BillingAccount"}, Allocated: allocated, Skipped: skipped, Reversed: reversed, AtType: "PaymentAllocation",
 	}
 }

@@ -1,0 +1,81 @@
+{
+  "title": "Billing: reverse the allocation of a bill payment that Account Payment refunds",
+  "description": "A later payment that names a bill is allocated whole and the allocation is never reversed (gap-025-invoicing-payment-allocation, ARCHITECTURE.md s.4a known limit 1). If such a payment is refunded or voided afterwards the bill stays paid. Decide how refunds of bill payments are recorded and make the bill ask for the money again (amountDue up, state back to partiallyPaid or new).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/account-payment",
+  "depends_on": [
+    "gap-025-invoicing-payment-allocation"
+  ],
+  "checklist": [
+    {
+      "step": "Decide how a refunded or voided bill payment is told to or read by Billing (the status shows in the payment list), and what happens to a bill that was already settled",
+      "done": true
+    },
+    {
+      "step": "A reversal is idempotent per payment id, moves amountDue and CustomerBill.state back, is audited; tests first, 100% coverage, a mutation that skips the reversal is caught",
+      "done": true
+    },
+    {
+      "step": "ARCHITECTURE.md s.4a and the docs/ANALYSIS.md row updated",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T12:27:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Own task, created by gap-025-invoicing-payment-allocation.",
+      "rationale": "Board rule: another task's checklist is never edited; this follow-up came out of that task's work."
+    },
+    {
+      "timestamp": "2026-12-30T14:25:43Z",
+      "recorded_by": "task-worker",
+      "decision": "A reversal reaches Billing by reading the payment status it already pulls (voided / refunded in the Account Payment payment list), not by an event.",
+      "rationale": "Account Payment exposes both statuses in the list and publishes no event for them; the list is read at the start of every bill run and paymentAllocation call. Rejected: a new Account Payment event and consumer (a second path to the same fact, can be lost or arrive before the allocation exists, needs a chart/topology change)."
+    },
+    {
+      "timestamp": "2026-12-30T14:25:43Z",
+      "recorded_by": "task-worker",
+      "decision": "A settled bill is reopened in place: paid_minor falls by the allocation, amountDue rises and state is recomputed (settled -> partiallyPaid/new). The allocation row stays, marked reversed (migration 000010), so the payment is never allocated again; bill payment[] lists only live allocations.",
+      "rationale": "The service has no closed bill state or period lock, so no closed-period case exists to decide; the bill's books are what the payments say. Rejected: a new debit document (a second mechanism for the same money) and deleting the allocation row (loses the audit record and lets the unique index admit the payment again)."
+    },
+    {
+      "timestamp": "2026-12-30T14:25:43Z",
+      "recorded_by": "task-worker",
+      "decision": "A carried credit chain is unwound: the credit the allocation's bill lost (domain.CreditShrink) is taken off carried_credit_minor of the bill that took it over, and onward while credit remains, under row locks in carry order. Credit notes untouched.",
+      "rationale": "Otherwise a later bill stays settled by credit that no longer exists. Rejected: leaving the carry as is (books drift from the allocations) and re-carrying (carries are once-only by design)."
+    },
+    {
+      "timestamp": "2026-12-30T14:25:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Only later (bill-naming) payments are reversed; a refund of a checkout payment is unchanged, and a credit already paid out on request cannot be clawed back (payout is not built).",
+      "rationale": "Checkout refund is whole-order and out of this task's scope; no money-paid-out mechanism exists yet. Documented in ARCHITECTURE.md s.4a; no owner question needed because the safe behaviour is fully defined by existing rules."
+    },
+    {
+      "timestamp": "2026-12-30T14:25:43Z",
+      "recorded_by": "task-worker",
+      "decision": "No compose smoke run.",
+      "rationale": "No client or wiring changed (paymentclient already carries status); the reversal, carry-chain unwinding, migration up/down and audit user are covered against real PostgreSQL by testcontainers. Mutations: skipping the reversal (usecase) and removing the reversed_at IS NULL guard (repository) were both caught."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-reversal",
+    "pr_number": 886,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/886",
+    "pushed_at": "2026-12-30T14:26:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:31:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/886",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Billing-invoicing tests (-race -p 1) pass, 100% coverage, gofmt/vet/golangci-lint/standalone-modules clean. Account Payment void/refund is done->voided|refunded in full only (no partial refund), so reversing the whole allocation is right. Carry-chain unwind conserves amounts (CreditShrink walked in carry order under row locks, same order as AllocateToBill; account advisory lock serialises runs; reversed_at IS NULL guard under the row lock). Mutations on the carry shrink and the paid_minor decrement were caught; skipping the reversal and removing the guard were caught by the worker. Migration 000010 up/down safe (down deletes reversed rows, bill books already exclude them). No compose smoke: no visible surface and no API path voids/refunds a bill-naming payment. 3 non-blocking findings tracked in gap-025-invoicing-payment-reversal-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:34:38Z",
+    "verdict": "merge",
+    "notes": "Merged view with origin/main clean (merge-tree + trial merge, aborted). Re-ran billing-invoicing tests -race -p 1: all packages ok, 100% coverage; golangci-lint 0 issues. Read the full service diff. Own mutation (skip state recompute in ReverseAllocation) killed by TestReverseAllocation_* tests. Cross-account: payments are read only from the customer's own Account Payment accounts (account.id filter), payment_allocations has global unique index on payment_id (kind=bill), so a payment id can only touch the allocation made from its own listing; no cross-account effect, the unscoped lookup is a follow-up not a blocker. Follow-ups already filed."
+  }
+}

@@ -202,6 +202,8 @@ type AllocationModel struct {
 	AmountMinor      int64
 	RoundingMinor    int64
 	AllocatedAt      time.Time
+	ReversedAt       *time.Time
+	ReversedStatus   *string
 }
 
 // TableName is the table of the model.
@@ -215,8 +217,12 @@ func allocationModel(a domain.Allocation, billingAccountID string) AllocationMod
 }
 
 func (m AllocationModel) toDomain() domain.Allocation {
-	return domain.Allocation{
+	a := domain.Allocation{
 		PaymentID: m.PaymentID, BillID: m.BillID, Kind: m.Kind, OrderID: m.OrderID, Amount: m.AmountMinor,
 		Rounding: m.RoundingMinor, AllocatedAt: m.AllocatedAt.UTC(),
 	}
+	if m.ReversedAt != nil {
+		a.ReversedAt, a.ReversedStatus = m.ReversedAt.UTC(), *m.ReversedStatus
+	}
+	return a
 }

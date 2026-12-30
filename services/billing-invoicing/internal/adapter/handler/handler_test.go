@@ -451,6 +451,7 @@ func TestPaymentAllocation_AnOperatorAllocatesTheLaterPaymentsOfAnAccount(t *tes
 	svc := &fakeSvc{alloc: domain.AllocationResult{
 		Allocated: []domain.Allocation{{PaymentID: "p1", BillID: "b1", Kind: domain.AllocBill, Amount: 700, AllocatedAt: at}},
 		Skipped:   []domain.Skipped{{PaymentID: "p2", Reason: domain.SkippedBillNotFound}},
+		Reversed:  []domain.Allocation{{PaymentID: "p3", BillID: "b2", Kind: domain.AllocBill, Currency: "EUR", Amount: 250, ReversedAt: at, ReversedStatus: domain.PaymentRefunded}},
 	}}
 
 	rec := doAs(serve(svc), token("auth0|op", handler.ScopeBillRunCreateAny), http.MethodPost, handler.PaymentAllocationPath, `{"billingAccount":{"id":"c1"}}`)
@@ -467,10 +468,17 @@ func TestPaymentAllocation_AnOperatorAllocatesTheLaterPaymentsOfAnAccount(t *tes
 		"amount":  map[string]any{"unit": "", "value": 7.0},
 	}}, got["allocated"])
 	assert.Equal(t, []any{map[string]any{"paymentId": "p2", "reason": "billNotFound"}}, got["skipped"])
+	assert.Equal(t, []any{map[string]any{
+		"payment": map[string]any{"id": "p3", "href": "/tmf-api/paymentManagement/v4/payment/p3", "@referredType": "Payment"},
+		"bill":    map[string]any{"id": "b2", "href": "/tmf-api/customerBillManagement/v4/customerBill/b2", "@referredType": "CustomerBill"},
+		"amount":  map[string]any{"unit": "EUR", "value": 2.5},
+		"status":  "refunded",
+	}}, got["reversed"])
 
 	empty := decode[map[string]any](t, doAs(serve(&fakeSvc{}), operatorToken(), http.MethodPost, handler.PaymentAllocationPath, `{"billingAccount":{"id":"c1"}}`))
 	assert.Equal(t, []any{}, empty["allocated"])
 	assert.Equal(t, []any{}, empty["skipped"])
+	assert.Equal(t, []any{}, empty["reversed"])
 }
 
 func TestPaymentAllocation_Failures(t *testing.T) {

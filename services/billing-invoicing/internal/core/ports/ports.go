@@ -74,6 +74,14 @@ type Repository interface {
 	// (its BillID is that bill). It is idempotent per payment: it returns false, changing nothing,
 	// when the payment is already allocated.
 	AllocateToBill(ctx context.Context, a domain.Allocation) (domain.Allocation, bool, error)
+	// ReverseAllocation takes the allocation of a later payment off the bill that holds it, because
+	// Account Payment voided or refunded the payment (status is that status): the bill's paid amount
+	// falls by it and its state follows, and when the bill's credit balance was carried on, the
+	// credit it lost is taken off the bills that carried it, down the carry chain, so the books
+	// stay what the allocations say. The allocation row stays, marked reversed. It is idempotent
+	// per payment: it returns false, changing nothing, when the payment has no allocation or its
+	// allocation is reversed already; otherwise the allocation as reversed.
+	ReverseAllocation(ctx context.Context, paymentID, status string, now time.Time) (domain.Allocation, bool, error)
 	// ListBills returns the billing account's bills, newest first, and their total.
 	ListBills(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.Bill, int64, error)
 }

@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-payment-reversal review",
+  "description": "Non-blocking findings from the review of PR #886 (https://github.com/rohekood/tmf-ai-demo/pull/886) of gap-025-invoicing-payment-reversal.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/account-payment",
+  "depends_on": [
+    "gap-025-invoicing-payment-reversal"
+  ],
+  "checklist": [
+    {
+      "step": "No test runs two reversals of one payment concurrently (two goroutines on ReverseAllocation, or two RunBill/AllocatePayments calls with a voided payment): exactly-once rests on the account advisory lock plus the reversed_at IS NULL guard, each tested only separately. Add a concurrent test against PostgreSQL asserting paid_minor falls once and one call reports reversed[]",
+      "done": false
+    },
+    {
+      "step": "ReverseAllocation finds the allocation by payment_id alone (unique among kind=bill rows) and does not check the billing account; the payment ids come from the account's own list so it is safe today, but add billing_account_id to the lookup as defence in depth, with a test that another account's payment id reverses nothing",
+      "done": false
+    },
+    {
+      "step": "A reversal is only seen at the next bill run or paymentAllocation call (documented known limit 1); decide whether the periodic run (gap-025-invoicing-periodic-run) or an evt.payment.voided/refunded consumer should trigger it sooner, and whether a bill-naming payment can be voided/refunded through Account Payment's API at all (void and refund are reached by saga id only), so the path can be smoke-tested end to end",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
