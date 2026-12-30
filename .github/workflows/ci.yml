@@ -1,0 +1,308 @@
+---
+# Quality gates on every pull request: Go (gofmt, vet, golangci-lint, build, race tests with the 100%
+# coverage gate, standalone module builds), the self-service UI (lint, build, vitest with coverage),
+# the Helm charts, the shell scripts (shellcheck, self-tests) and the workflows themselves (actionlint).
+#
+# One required status check covers all of it: "CI summary". It always runs and fails when any gate that
+# was needed for the change failed, so branch protection needs only that name, and jobs skipped by
+# change detection never leave a required check pending.
+#
+# Coverage gate: scripts/coverage-gate.sh enforces 100% statement coverage per module. It is enforced
+# from the start: the only coverage-100-* task still open (coverage-100-demo-ui-followups-smoke-wiring)
+# is about wiring a browser smoke, not about coverage. To soften the gate temporarily, set
+# `continue-on-error: true` on the "Race tests and coverage gate" and "UI tests and coverage gate" steps.
+#
+# Image build/push workflows (*-ci.yml, _service-ci-template.yml) are separate and unchanged.
+name: CI
+
+'on':
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOLANGCI_LINT_VERSION: v2.16.0
+  SHELLCHECK_IMAGE: koalaman/shellcheck:v0.10.0
+  ACTIONLINT_VERSION: v1.7.12
+  HELM_VERSION: v4.3.3
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      go_modules: ${{ steps.plan.outputs.go_modules }}
+      go: ${{ steps.plan.outputs.go }}
+      ui: ${{ steps.plan.outputs.ui }}
+      helm: ${{ steps.plan.outputs.helm }}
+      scripts: ${{ steps.plan.outputs.scripts }}
+      workflows: ${{ steps.plan.outputs.workflows }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          # Pull requests are checked against their merge base; every other event runs everything.
+          base=""
+          [ "$EVENT" = pull_request ] && base="$BASE"
+          modules="$(scripts/ci-changed-modules.sh ${base:+"$base"})"
+          changed=""
+          [ -n "$base" ] && changed="$(git diff --name-only "$base"...HEAD)"
+          # touched <extended regex>: true when running everything, or when a changed file matches.
+          touched() {
+            if [ -z "$base" ] || grep -qE "$1" <<<"$changed"; then echo true; else echo false; fi
+          }
+          {
+            echo "go_modules=$modules"
+            if [ "$modules" = "[]" ]; then echo "go=false"; else echo "go=true"; fi
+            echo "ui=$(touched '^(services/self-service/ui/|scripts/coverage-gate|\.github/workflows/ci\.yml)')"
+            echo "helm=$(touched '^(releases/|scripts/check-helm-charts\.sh|\.github/workflows/ci\.yml)')"
+            echo "scripts=$(touched '^(scripts/|\.github/workflows/ci\.yml)')"
+            echo "workflows=$(touched '^\.github/workflows/')"
+          } >>"$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  go:
+    name: Go (${{ matrix.module }})
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.changes.outputs.go_modules) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: |
+            **/go.sum
+            go.work.sum
+
+      - name: gofmt
+        working-directory: ${{ matrix.module }}
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt needed on:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        working-directory: ${{ matrix.module }}
+        run: go vet ./...
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          working-directory: ${{ matrix.module }}
+          args: ./...
+
+      - name: go build
+        working-directory: ${{ matrix.module }}
+        run: go build ./...
+
+      # Testcontainers-based tests use the runner's Docker daemon (no host override needed here).
+      - name: Race tests and coverage gate
+        env:
+          MODULE: ${{ matrix.module }}
+        run: |
+          COVERAGE_MODULES="$MODULE" RACE_MODULES="$MODULE" scripts/coverage-gate.sh go
+
+  go-standalone:
+    name: Go modules build standalone
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: |
+            **/go.sum
+            go.work.sum
+
+      - name: Check every module is tidy and builds on its own
+        run: scripts/check-modules-standalone.sh
+
+  ui:
+    name: Self-service UI
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/self-service/ui
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Yarn 4 comes from corepack (package.json "packageManager"); enable it before setup-node
+      # so its yarn cache can find the binary.
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: yarn
+          cache-dependency-path: services/self-service/ui/yarn.lock
+
+      - name: Install
+        run: yarn install --immutable
+
+      - name: Lint
+        run: yarn lint
+
+      - name: Build
+        run: yarn build
+
+      - name: UI tests and coverage gate
+        working-directory: .
+        run: scripts/coverage-gate.sh ui
+
+  helm:
+    name: Helm charts
+    needs: changes
+    if: needs.changes.outputs.helm == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Install PyYAML
+        run: python3 -m pip install --user pyyaml
+
+      - name: helm lint
+        run: |
+          for c in releases/charts/*/; do
+            helm lint "$c" || exit 1
+          done
+
+      - name: Render and assert every chart
+        run: scripts/check-helm-charts.sh
+
+  scripts:
+    name: Scripts
+    needs: changes
+    if: needs.changes.outputs.scripts == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+
+      # Pinned image, not the runner's apt package, so the findings do not change under us.
+      - name: shellcheck
+        run: |
+          docker run --rm -v "$PWD:/mnt" -w /mnt "$SHELLCHECK_IMAGE" -x scripts/*.sh scripts/seed/*.sh
+
+      - name: Script self-tests
+        env:
+          # The cgo case of the coverage-gate self-test needs the runner's C compiler; fail, do not skip.
+          REQUIRE_CGO: '1'
+        run: |
+          scripts/coverage-gate.test.sh
+          scripts/coverage-gate.test.selftest.sh
+          scripts/check-dockerfile-go-version.test.sh
+          scripts/ci-changed-modules.test.sh
+
+  actionlint:
+    name: Workflow lint
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+
+      - name: actionlint
+        run: go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}" -color
+
+  summary:
+    name: CI summary
+    # Always runs, so the required check is never left pending when jobs are skipped.
+    if: always()
+    needs: [changes, go, go-standalone, ui, helm, scripts, actionlint]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every needed job to have passed (skipped by change detection is fine)
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in
+              success | skipped) ;;
+              *) echo "::error::a CI job finished as '$r'"; exit 1 ;;
+            esac
+          done

@@ -94,7 +94,7 @@ jobs:
             TAGGED_COMMIT=$(git rev-list -n 1 "$EXISTING_TAG")
             if [ "$TAGGED_COMMIT" == "${{ github.sha }}" ]; then
               echo "already_released=true" >> "$GITHUB_OUTPUT"
-              echo "version=${EXISTING_TAG#${SERVICE_NAME}-v}" >> "$GITHUB_OUTPUT"
+              echo "version=${EXISTING_TAG#"${SERVICE_NAME}"-v}" >> "$GITHUB_OUTPUT"
               echo "Commit already tagged as ${EXISTING_TAG}, skipping semantic-release."
             else
               echo "already_released=false" >> "$GITHUB_OUTPUT"
@@ -130,7 +130,7 @@ jobs:
             if [ -z "$LATEST_TAG" ]; then
               NEW_TAG="${SERVICE_PREFIX}0.0.1"
             else
-              VERSION="${LATEST_TAG#${SERVICE_PREFIX}}"
+              VERSION="${LATEST_TAG#"${SERVICE_PREFIX}"}"
               IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
               PATCH=$((PATCH + 1))
               NEW_TAG="${SERVICE_PREFIX}${MAJOR}.${MINOR}.${PATCH}"

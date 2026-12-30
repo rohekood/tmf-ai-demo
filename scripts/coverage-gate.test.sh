@@ -117,6 +117,33 @@ if [ ! -s "$tmp/test-calls" ] || grep -qvE '^test (.* )?-count=1( |$)' "$tmp/tes
   failures=$((failures + 1))
 fi
 
+# COVERAGE_MODULES limits the go scope: a second, uncovered module is skipped when not listed and
+# fails the gate when listed.
+run_filter_case() {
+  local name="$1" want="$2" only="$3" d="$tmp/$1"
+  mkdir -p "$d/scripts" "$d/ok" "$d/bad"
+  cp "$here/coverage-gate.sh" "$d/scripts/"
+  printf 'go 1.22\n\nuse (\n\t./ok\n\t./bad\n)\n' >"$d/go.work"
+  printf 'module example.com/ok\n\ngo 1.22\n' >"$d/ok/go.mod"
+  printf 'module example.com/bad\n\ngo 1.22\n' >"$d/bad/go.mod"
+  printf 'package a\n\nfunc A() int { return 1 }\n' >"$d/ok/a.go"
+  printf 'package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = A() }\n' >"$d/ok/a_test.go"
+  printf 'package b\n\nfunc B() int { return 1 }\n' >"$d/bad/b.go"
+  printf 'package b\n\nimport "testing"\n\nfunc TestB(t *testing.T) {}\n' >"$d/bad/b_test.go"
+  (cd "$d" && COVERAGE_MODULES="$only" GOWORK="$d/go.work" scripts/coverage-gate.sh go >"$d/out" 2>&1)
+  local got=$?
+  if [ "$got" -ne "$want" ]; then
+    echo "FAIL: $name: exit $got, want $want"; sed 's/^/  /' "$d/out"; failures=$((failures + 1))
+  else
+    echo "ok: $name"
+  fi
+}
+run_filter_case filter-skips-unlisted 0 "ok"
+run_filter_case filter-runs-listed 1 "ok bad"
+if grep -q "bad" "$tmp/filter-skips-unlisted/out"; then
+  echo "FAIL: filter-skips-unlisted: the unlisted module must not run"; failures=$((failures + 1))
+fi
+
 if [ "$failures" -eq 0 ]; then
   if [ "$skipped" -gt 0 ]; then echo "all cases passed ($skipped skipped)"; else echo "all cases passed"; fi
 fi

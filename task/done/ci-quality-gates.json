@@ -1,0 +1,108 @@
+{
+  "title": "Add lint, test and coverage gates to CI",
+  "description": "CI (.github/workflows/*-ci.yml, _service-ci-template.yml, demo-ui-ci.yml) builds and releases but runs no lint, vet, test or coverage step, so the harness checks are only enforced locally. Add the .claude/harness.json checks and scripts/coverage-gate.sh to CI per service on pull requests (testcontainers work on GitHub-hosted runners). .github/workflows/ is a human-merge path: the PR is merged by a human.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": ".github/workflows/",
+  "depends_on": [
+    "go-format-lint-baseline",
+    "ui-lint-baseline",
+    "fix-ui-tests-node26-webstorage"
+  ],
+  "checklist": [
+    {
+      "step": "Go CI workflow (replaces the generic per-module item; confirmed by consumer-create-idempotency-followups-followups-followups): none of the 8 workflows in .github/workflows/ has a pull_request trigger; the 7 *-ci.yml run only on push to main, feature/**, feat/**, fix/** (the task/** branches the harness uses are not matched). Add a new workflow, e.g. .github/workflows/go-ci.yml, with `on: pull_request` (branches: main, paths: services/**, pkg/**, tests/**, go.work, go.work.sum, **/go.mod, **/go.sum, scripts/coverage-gate*.sh) plus `push: branches: [main]`, with a matrix job per go.work module (pkg, the six services/* modules, services/self-service/bff, tests/e2e) running gofmt, go vet, golangci-lint, go build and go test with coverage on PRs; do not rely on the reusable _service-ci-template.yml, which only builds and releases Docker images and has no test or lint step",
+      "done": true
+    },
+    {
+      "step": "UI: lint, build, vitest with coverage on PRs. The workflow must trigger on pull_request: demo-ui-ci.yml currently triggers only on push to main/feature/feat/fix, so UI PRs from task/* branches get no UI CI check, only CodeQL (moved from ui-component-detail-section-followups).",
+      "done": true
+    },
+    {
+      "step": "Coverage gate enforced once coverage-100-* tasks are closed (document the switch)",
+      "done": true
+    },
+    {
+      "step": "CI runs green on the PR",
+      "done": true
+    },
+    {
+      "step": "CI also runs the script self-tests scripts/coverage-gate.test.sh, scripts/coverage-gate.test.selftest.sh (needs a C compiler for its cgo-available case; from coverage-100-e2e-followups-followups-followups-followups) and scripts/check-dockerfile-go-version.test.sh (neither runs anywhere today; from coverage-100-e2e-followups-followups)",
+      "done": true
+    },
+    {
+      "step": "shellcheck linted on scripts/*.sh in CI (pinned v0.10.0 image); devcontainer/harness setup and local harness check moved to ci-shellcheck-devcontainer-setup",
+      "done": true
+    },
+    {
+      "step": "Wire scripts/check-helm-charts.sh into CI as a job on PRs touching releases/ or the script; install its prerequisites in the job: helm, and PyYAML (pip install pyyaml; the script exits with a clear message when PyYAML is missing); kubeconform optional (from gap-030-chart-resources-hpa-pdb-netpol-followups)",
+      "done": true
+    },
+    {
+      "step": "Extend scripts/check-helm-charts.sh to assert the umbrella HPA/PDB counts; the null-targets rejection moved to check-helm-charts-null-autoscaling-targets",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-23T23:29:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Took over the demo-ui-ci.yml pull_request trigger finding from ui-component-detail-section-followups into the UI checklist item.",
+      "rationale": "Its UI job on pull requests is exactly this finding; a separate task would duplicate it. ui-stories-tests-ci-wiring only adds a test:stories step and does not touch triggers."
+    },
+    {
+      "timestamp": "2026-12-30T20:46:10Z",
+      "recorded_by": "task-worker",
+      "decision": "One workflow .github/workflows/ci.yml (instead of go-ci.yml plus demo-ui-ci.yml triggers) with a single aggregate \"CI summary\" check.",
+      "rationale": "Branch protection needs one stable required name, and jobs skipped by change detection never leave a required check pending. Rejected one workflow per area: several required checks, some pending when skipped."
+    },
+    {
+      "timestamp": "2026-12-30T20:46:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Coverage gate (scripts/coverage-gate.sh) is enforced from the start.",
+      "rationale": "The only open coverage-100-* task is about browser smoke wiring, not coverage; the gate passed on CI. Softening is documented in the ci.yml header (continue-on-error on the two gate steps). Rejected delaying enforcement."
+    },
+    {
+      "timestamp": "2026-12-30T20:46:10Z",
+      "recorded_by": "task-worker",
+      "decision": "go test runs with -race on every module.",
+      "rationale": "Races are real defects; CI showed all modules green. Rejected race only on selected modules."
+    },
+    {
+      "timestamp": "2026-12-30T20:46:10Z",
+      "recorded_by": "task-worker",
+      "decision": "shellcheck pinned to v0.10.0 via the koalaman image; fixed SC2295 in _service-ci-template.yml (quoted nested expansions).",
+      "rationale": "actionlint reported two SC2295 infos in the existing template; quoting is behaviour-preserving for literal names. Newer shellcheck versions report SC2337; filed as follow-up instead of pinning latest."
+    },
+    {
+      "timestamp": "2026-12-30T20:46:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Left two checklist items open: shellcheck in devcontainer/harness setup + harness check, and the null autoscaling targets assertion.",
+      "rationale": "Both were split into follow-up tasks ci-shellcheck-devcontainer-setup and check-helm-charts-null-autoscaling-targets (also ci-shellcheck-sc2337-cleanup). HPA/PDB count assertion and CI shellcheck are done."
+    },
+    {
+      "timestamp": "2026-12-30T21:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Anchored the shared-input regex in ci-changed-modules.sh (exact files with $, pkg|scripts as directory prefixes), covered every shared input with its own test case, and made the go.work parser accept single-line use, comments.",
+      "rationale": "The unanchored go\\.work alternative also matched go.work.sum, so dropping go\\.work\\.sum alone could not fail a test. Mutation-checked by dropping each alternative in turn: every drop fails a case. Parser fix was small (awk), so done now rather than deferred."
+    }
+  ],
+  "git": {
+    "branch": "task/ci-quality-gates",
+    "pr_number": 929,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/929",
+    "pushed_at": "2026-12-30T20:46:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T21:16:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/929",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 6f1171b1). Each single-alternative mutation of the shared-input regex (go.work, go.work.sum, .golangci.yml, ci.yml, pkg|scripts prefix) now fails at least one case in ci-changed-modules.test.sh. Anchoring dropped nothing that should run all modules: old regex was only prefix-matched (go.work.sum, pkg/, scripts/ were all still covered; no root go.mod exists, the 33 go.work modules include tests/e2e and pkg nested modules; image workflows are separate). Parser yields the real 33 modules, matching go list -m. Odd inputs: CRLF, quoted paths, `use .` and inline `use (./a` are mishandled but the real go.work is plain; tracked as a follow-up. CI 45/45 green on head including CI summary. Local: all four script self-tests (REQUIRE_CGO=1), check-helm-charts.sh, actionlint v1.7.12 clean; shellcheck v0.10.0 clean (scripts fed on stdin, docker mounts denied). Prior review findings stand (summary job semantics, fail-closed selection, pinned actions, least-privilege permissions, non-vacuous HPA/PDB check). Non-blocking findings in ci-quality-gates-followups. Owner merges (touches .github/workflows/)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T21:30:05Z",
+    "verdict": "merge",
+    "notes": "Re-ran ci-changed-modules.test.sh, coverage-gate.test.sh, selftest REQUIRE_CGO=1, check-helm-charts.sh, actionlint (container, stdin): all pass; validate-task-board clean; merge-tree vs origin/main (1 task-JSON-only commit ahead) clean. Mutation: dropping go\\.work| from the shared-input regex fails go-work-change; dropping the trailing-comment strip in the awk parser survives (comment-only line in a use block would add a bogus module, not skip one; non-blocking, add to parser follow-up). Parser edge cases (CRLF, quoted paths) yield invalid matrix JSON so CI goes red (fail closed); `use .` selects everything; only inline `use (./a` could silently skip one module, and go work/gofmt never writes that: unrealistic, follow-up OK. CI 45/45 green on head after re-running Go (services/service-ordering), which failed once on a flaky pre-existing test (auth_test.go:35 empty WWW-Authenticate, not touched by this PR, passes locally 30x with -race); recommend a flaky-test follow-up. Owner merges (touches .github/workflows/)."
+  }
+}

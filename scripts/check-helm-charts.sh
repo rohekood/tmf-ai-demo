@@ -444,6 +444,15 @@ for c in */; do
   fi
   helm template r "$c" "${args[@]}" >"$tmp/$c.all.yaml" || fail "helm template $c (flags on)"
   [ "$(count NetworkPolicy "$tmp/$c.all.yaml")" -ge 1 ] || fail "$c: networkPolicy.enabled renders no NetworkPolicy"
+  if [ "$c" = tmf-platform ]; then
+    # The umbrella renders exactly one HPA / PDB per subchart its flags file switches them on for
+    # (the flags are written per subchart above, so the expected counts come from that file).
+    want_hpa=$(grep -c 'autoscaling: {enabled: true}' "$tmp/flags.yaml" || true)
+    want_pdb=$(grep -c 'podDisruptionBudget: {enabled: true}' "$tmp/flags.yaml" || true)
+    if [ "$want_hpa" -eq 0 ] || [ "$want_pdb" -eq 0 ]; then fail "tmf-platform flags enable no HPA/PDB (the count check would pass vacuously)"; fi
+    [ "$(count HorizontalPodAutoscaler "$tmp/tmf-platform.all.yaml")" = "$want_hpa" ] || fail "tmf-platform: expected $want_hpa HPAs, rendered $(count HorizontalPodAutoscaler "$tmp/tmf-platform.all.yaml")"
+    [ "$(count PodDisruptionBudget "$tmp/tmf-platform.all.yaml")" = "$want_pdb" ] || fail "tmf-platform: expected $want_pdb PDBs, rendered $(count PodDisruptionBudget "$tmp/tmf-platform.all.yaml")"
+  fi
   if [ "$c" != tmf-platform ]; then
     case "$mocks" in
       *" $c "*) ;;
