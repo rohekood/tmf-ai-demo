@@ -1044,7 +1044,7 @@ func TestRun_ErasesACustomerEndToEnd(t *testing.T) {
 
 	// No audit row written by the erase names the customer: the identity of the self-service message
 	// (the customer's own id) never reaches the attribution of the erase. Rows written before the
-	// erase keep their user_name (pseudonymised by the kit's separate task).
+	// erase have their user_name pseudonymised by the erase itself (see the repository tests).
 	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE original_data::text LIKE ? OR new_data::text LIKE ?`, "%"+customer+"%", "%"+customer+"%").Scan(&n).Error)
 	assert.Zero(t, n, "no audit copy holds the customer's data")
 	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE action = 'D' AND user_name = 'system.quote'`).Scan(&n).Error)
