@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Independently verified on origin/main: geo-address chart renders DB_URL from secretKeyRef GEO_ADDRESS_DB_URL, DB_* pool env from dbPool.*, optional GEO_ADDRESS_ID_KEY, Postgres 5432 egress; umbrella (dependency-built temp copy) renders with geo-address enabled and refuses without idKey; every env var the service and pkg/dbpool read is rendered except GEO_GIS_PROVIDER (single value); Dockerfile copies migrations; raise-gitops-geo-address-chart-items covers DB/role, secret keys, egress and enablement. helm lint --strict and scripts/check-helm-charts.sh pass. No visible surface, no smoke. One follow-up recorded (idKey guard vs optional key)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T11:52:26Z",
+    "verdict": "merge",
+    "notes": "Diff is task JSON only (close + followups). Rendered geo-address chart: DB_URL secretKeyRef GEO_ADDRESS_DB_URL, DB_* pool env, GEO_ADDRESS_ID_KEY secretKeyRef, NetworkPolicy 5432 egress. Service/pkg/dbpool read only DB_URL, GEO_ADDRESS_ID_KEY and the four DB_* vars. helm lint --strict and scripts/check-helm-charts.sh pass. raise-gitops-geo-address-chart-items holds DB/role, secret keys, egress, enablement. Gitops checklist item reworded from open-a-PR to deferred-to-that-task; wording honest."
   }
 }
