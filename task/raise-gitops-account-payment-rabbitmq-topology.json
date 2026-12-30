@@ -1,0 +1,30 @@
+{
+  "title": "Raise the Account Payment RabbitMQ topology and RABBITMQ_URL on the tmf-gitops board",
+  "description": "raise-gitops-account-payment-deployment-items says account-payment 'needs no RabbitMQ topology and no RABBITMQ_URL', which is no longer true: the service consumes evt.customer.* (and the saga commands) and publishes through an outbox. That task's checklist is not edited from here (board rule), so this task carries the corrected facts for the tmf-gitops board; tmf-gitops is on hold per the owner (2026-12-24), so it waits for gitops to resume.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-account-payment-deployment-items"
+  ],
+  "checklist": [
+    {
+      "step": "When the gitops task for account-payment is raised, it must also add RABBITMQ_URL to tmf-secrets (the key the chart's env.rabbitmq.secretKey reads) and allow broker egress on 5672/5671 when networkPolicy is enabled",
+      "done": false
+    },
+    {
+      "step": "It must mirror, from scripts/rabbitmq/definitions.json: queue q.account.payment (durable, x-dead-letter-exchange q.account.payment.dlx), durable fanout exchange q.account.payment.dlx, durable queue q.account.payment.dlq bound to it, and bindings of exchange customer.events (topic, durable; customer-management's outbox publishes there, not on tmf.events) to q.account.payment with routing keys evt.customer.created, evt.customer.updated, evt.customer.stateChange and evt.customer.deleted",
+      "done": false
+    },
+    {
+      "step": "Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> to confirm no drift; deploy the chart with RABBITMQ_PASSIVE_DECLARE=true under env.extra when gitops owns the topology. The saga queue (q.account.payment.saga) is covered by gap-025-account-payment-saga-cluster-enable",
+      "done": false
+    },
+    {
+      "step": "Correct the 'needs no RabbitMQ topology and no RABBITMQ_URL' wording where the gitops task is worked",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
