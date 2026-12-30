@@ -76,5 +76,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rebase onto origin/main d411a171. merge-tree clean; Chart.lock keeps account-payment 0.6.0 and has rating 0.2.0, umbrella 0.49.0; range-diff vs pre-rebase head a67a8cc5 shows code commit differs only in Chart.yaml/Chart.lock; helm lint --strict on dependency-built umbrella OK; check-helm-charts OK; default render identical to origin/main; rating tests -race 100% coverage on all packages; golangci-lint 0 issues. Non-blocking findings tracked in raise-gitops-rating-dlq-alert and gap-025-rating-followups-followups. No visible surface (backend and chart only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:37:03Z",
+    "verdict": "merge",
+    "notes": "Re-ran rating tests (-race -p 1, 100% all packages), golangci-lint 0 issues, check-helm-charts OK, helm lint --strict on dependency-built umbrella OK, merge-tree clean, umbrella 0.49.0 > main 0.48.0, diff has no strays. Checked free-item path: billing-invoicing reads charges from Rating and has no per-item charge count; replay idempotent via UNIQUE(order_id,item_key,type) + ON CONFLICT DO NOTHING; Gross>MaxMinor bound tested at max quantity x max price. Own mutation (disable post-net taxRate guard) killed by domain tests."
   }
 }
