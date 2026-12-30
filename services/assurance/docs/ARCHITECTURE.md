@@ -164,6 +164,7 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   `ASSURANCE_OUTBOX_RETENTION` (default 168h). The relay does not publish mandatory: no queue is
   bound to the ticket events yet, so the broker drops them until a consumer binds its queue (the
   topology test fails when one does without updating it).
+* **Upstream text in ticket descriptions.** The description of a held-order ticket (the Credit Check reason codes) and of a failed-service-order ticket (the service order's failure reason) is copied verbatim from the consumed event, cut to the description length limit and not otherwise sanitised. Both are codes or system text today, not customer text; if either event can carry customer text, the field must be sanitised or dropped before it is copied, and this note updated.
 * Event bodies carry ids, status and the operator's text, no customer data. The user (the token's
   subject, when a REST change made the event) and `X-Correlation-ID` are re-attached by the relay, never a credential.
 
@@ -329,6 +330,7 @@ decided, and what was not:
   microsecond, so the `000006` rollback deletes tombstones only. Rejected: a distinct tombstone status (the `000006` down would have to
   know it and the status check and every status switch change); changing the released `000006` down (it cannot read a column the
   `000007` down has dropped).
+  Plainly: rows written before `000007` with `customer_id = ''` and `closed_at = placed_at` in `fulfilled`/`cancelled` are backfilled as tombstones, so a historic real close in the placement instant is classified as a tombstone (the same rollback behaviour as before `000007`); new rows are exact.
 * Not here: erasure of `order_slas.customer_id` (`real-gdpr-erasure-assurance-order-sla`; pending rows, the retry of an erased customer
   and the audit redaction: `real-gdpr-erasure-assurance-order-sla-pending`), a notification of the breach, a
   TMF623 REST resource (as in section 8, the rules are configuration).
