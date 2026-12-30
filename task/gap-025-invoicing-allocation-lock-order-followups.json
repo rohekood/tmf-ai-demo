@@ -22,5 +22,11 @@
       "rationale": "Only one lock waiter is expected per test since the held lock is the account lock. Rejected pg_stat_activity wait_event polling: pg_locks states the not-granted advisory lock directly. Rejected a longer sleep: still timing based."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-allocation-lock-order-followups",
+    "pr_number": 899,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/899",
+    "pushed_at": "2026-12-30T15:38:32Z"
+  }
 }
