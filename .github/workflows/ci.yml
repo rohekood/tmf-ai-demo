@@ -63,24 +63,9 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          # Pull requests are checked against their merge base; every other event runs everything.
-          base=""
-          [ "$EVENT" = pull_request ] && base="$BASE"
-          modules="$(scripts/ci-changed-modules.sh ${base:+"$base"})"
-          changed=""
-          [ -n "$base" ] && changed="$(git diff --name-only "$base"...HEAD)"
-          # touched <extended regex>: true when running everything, or when a changed file matches.
-          touched() {
-            if [ -z "$base" ] || grep -qE "$1" <<<"$changed"; then echo true; else echo false; fi
-          }
-          {
-            echo "go_modules=$modules"
-            if [ "$modules" = "[]" ]; then echo "go=false"; else echo "go=true"; fi
-            echo "ui=$(touched '^(services/self-service/ui/|scripts/coverage-gate|\.github/workflows/ci\.yml)')"
-            echo "helm=$(touched '^(releases/|scripts/check-helm-charts\.sh|\.github/workflows/ci\.yml)')"
-            echo "scripts=$(touched '^(scripts/|\.github/workflows/ci\.yml)')"
-            echo "workflows=$(touched '^\.github/workflows/')"
-          } >>"$GITHUB_OUTPUT"
+          # The plan (which jobs a change needs, and the Go module matrix) lives in scripts/ci-plan.sh,
+          # where scripts/ci-plan.test.sh tests it. Edit the touched-path rules there, not here.
+          scripts/ci-plan.sh >>"$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
   go:
@@ -265,6 +250,11 @@ jobs:
           scripts/coverage-gate.test.selftest.sh
           scripts/check-dockerfile-go-version.test.sh
           scripts/ci-changed-modules.test.sh
+          scripts/ci-plan.test.sh
+          scripts/ci-summary.test.sh
+          scripts/check-rabbitmq-gitops-sync.test.sh
+          scripts/pg-backup.test.sh
+          scripts/review-held-order.test.sh
 
   actionlint:
     name: Workflow lint
@@ -295,14 +285,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Require every needed job to have passed (skipped by change detection is fine)
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "job results: $RESULTS"
-          for r in $RESULTS; do
-            case "$r" in
-              success | skipped) ;;
-              *) echo "::error::a CI job finished as '$r'"; exit 1 ;;
-            esac
-          done
+          # shellcheck disable=SC2086 # one argument per result, on purpose
+          scripts/ci-summary.sh $RESULTS

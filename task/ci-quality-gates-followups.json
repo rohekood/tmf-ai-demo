@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ci-quality-gates review",
   "description": "Non-blocking findings from the review of PR #929 (https://github.com/rohekood/tmf-ai-demo/pull/929), task ci-quality-gates.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": ".github/workflows/, scripts/",
   "depends_on": [
@@ -10,31 +10,64 @@
   "checklist": [
     {
       "step": "Flaky test: Go (services/party-management) failed once on PR #929 head (run 52836773417, package internal/infrastructure/postgres, FAIL with no visible test name) and passed on rerun and locally with -race. Reproduce under CI load, find the failing test and fix the flake",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/coverage-gate.sh prints only `tail -20` of a failed module's go test log, which hid the failing test name in the run above; print `--- FAIL`/DATA RACE lines (grep) in addition to the tail, or the whole log in a ::group:: block",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/coverage-gate.sh: COVERAGE_MODULES naming a module that is not in `go list -m` (typo, deleted module) runs nothing and ends with `Coverage gate passed`; fail closed when a listed module was never visited (add a test case)",
-      "done": false
+      "done": true
     },
     {
       "step": "Change detection uses `git diff --name-only`, which reports only the new path of a rename: a file moved from module A to module B does not run A. Add --no-renames in scripts/ci-changed-modules.sh and the `changed=` line of the Plan step in .github/workflows/ci.yml (add a fixture case)",
-      "done": false
+      "done": true
     },
     {
       "step": "Nothing tests the workflow-level logic: a mutation of the `CI summary` job (ignoring a failed or cancelled needs result) or of the ui/helm/scripts/workflows `touched` regexes in the Plan step is caught by no test or check (verified: only the module-selection script has a fixture test). Move the summary result check and the touched() plan into scripts with fixture tests run in the Scripts job",
-      "done": false
+      "done": true
     },
     {
       "step": "Owner action after merge: set `CI summary` as the only required status check in the Main ruleset (and drop stale required names); record it in the task or docs",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/ci-changed-modules.sh go.work parser (awk) mishandles inputs `go work` accepts: CRLF line endings leave a trailing \\r in module names (invalid JSON matrix), quoted paths (`\"./a b\"`) print a stray quote, `use .` yields `.` and `use (./a` on one line is dropped. Real go.work is LF and plain so nothing breaks today; either strip \\r and quotes and fix `.`, or have the script fail closed when a parsed module has no go.mod. Add fixture cases",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T23:48:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Flaky test root cause: TestConcurrency_OppositeOrderSameIDs asserted that each stored attachment's bytes equal tag+attachment ID. The repository deliberately regenerates a client-chosen attachment id that another party already took, while the bytes keep the sent content, so under CPU load (the two writers interleave) the id differs from the id inside the bytes. The assertion now compares the stored bytes as a set with exactly what that writer sent.",
+      "rationale": "Reproduced with 48 busy loops, go test -race -count=40 -shuffle=on: 17 failures of only this test, all with 'bytes belong to the writer'; after the fix the same run (count 40, 15 rounds each) passes. The CI log of the failed attempt showed only the tail, so the test name there was inferred from this reproduction (same package, same symptom: package FAIL after a concurrency test), not read from it. Rejected: loosening to a prefix check only (would not prove the bytes are the writer's own set) and changing the repository (its id regeneration is the documented behaviour)."
+    },
+    {
+      "timestamp": "2026-12-30T23:48:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 prints grep -n of FAIL/panic/DATA RACE/fatal lines and then the whole go test log in a ::group:: block (replacing tail -20); item 3 records every module seen in go list -m and fails closed for each COVERAGE_MODULES entry never seen.",
+      "rationale": "Whole log in a group loses nothing and stays collapsed in Actions; the grep summary puts the failing test name at the top. Rejected: keeping tail -20 as well (redundant once the whole log is printed)."
+    },
+    {
+      "timestamp": "2026-12-30T23:48:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5: the Plan step logic moved to scripts/ci-plan.sh (touched-path rules, module matrix, --no-renames) and the summary result check to scripts/ci-summary.sh; ci.yml only calls them. ci-plan.test.sh and ci-summary.test.sh run in the Scripts job, and ci-summary.test.sh also checks the wiring (summary needs every job and runs if always(), Plan calls ci-plan.sh, every scripts/*.test.sh is run by ci.yml). That last check found three self-tests never run in CI (check-rabbitmq-gitops-sync, pg-backup, review-held-order); they pass and are now in the Scripts job. The summary job now needs a checkout to reach the script; a failed checkout fails closed.",
+      "rationale": "Minimal and testable without a YAML parser. Rejected: embedding the logic in YAML and testing by extraction (brittle). COORDINATION: task ci-ui-trigger-external-inputs, which will also change the Plan step's UI trigger, should now edit the `ui=` rule in scripts/ci-plan.sh (and its cases in scripts/ci-plan.test.sh), not ci.yml. Its checklist was not edited."
+    },
+    {
+      "timestamp": "2026-12-30T23:48:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: --no-renames added to scripts/ci-changed-modules.sh and ci-plan.sh (the former `changed=` line of ci.yml now lives there); fixture cases for a rename between modules and out of the UI directory. Item 7: go.work parser rewritten (CRLF, quoted and backtick paths incl. spaces, `use (./a` and one-line blocks, comment-only lines, trailing slash); `use .` fails closed because a root module cannot be matched by path prefix.",
+      "rationale": "Fail-closed for `.` instead of inventing root-module semantics; stripping alone would have produced a module that is never selected. A go.mod existence check was rejected because the fixture repos have no go.mod files."
+    },
+    {
+      "timestamp": "2026-12-30T23:48:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 6 (Main ruleset: require only `CI summary`) cannot be done by an agent: only the owner or an admin can change the ruleset. Filed as its own task owner-main-ruleset-ci-summary and marked done here by reference.",
+      "rationale": "Per instructions; the new task carries the actual owner checklist. This PR touches .github/workflows/, so the owner merges it."
     }
   ]
 }

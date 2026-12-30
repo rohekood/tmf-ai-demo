@@ -26,11 +26,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 failed=()
+known=" "
 
 if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
   cd "$ROOT" || exit 1
   for dir in $(go list -m -f '{{.Dir}}'); do
     name="${dir#"$ROOT"/}"
+    known="$known$name "
     if [ -n "$ONLY_MODULES" ]; then
       case " $ONLY_MODULES " in *" $name "*) ;; *) continue ;; esac
     fi
@@ -40,7 +42,14 @@ if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
     # shellcheck disable=SC2086 # $race is empty or the single flag -race
     if ! (cd "$dir" && go test -count=1 $race -coverprofile="$profile" ./... >"$profile.log" 2>&1); then
       echo "[fail] $name: tests failed (see output below)"
-      tail -20 "$profile.log"
+      # The failing test's name and a race or panic report can be far above the tail of a long log
+      # (testcontainers and gorm log after it), so print those lines first, then the whole log in a
+      # collapsible group (plain text locally).
+      echo "failure lines:"
+      grep -nE -- '^[[:space:]]*(--- FAIL|=== FAIL|FAIL|panic:)|DATA RACE|^fatal error:' "$profile.log" | head -50 | sed 's/^/  /'
+      echo "::group::full go test log of $name"
+      cat "$profile.log"
+      echo "::endgroup::"
       failed+=("$name (tests)")
       continue
     fi
@@ -71,6 +80,19 @@ if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
       (cd "$dir" && go tool cover -func="$profile" | awk '$NF != "100.0%" && !/^total:/' | head -30)
       failed+=("$name (${total}%)")
     fi
+  done
+fi
+
+# Fail closed: a listed module that go list -m does not know (typo, deleted module) ran nothing.
+if [ -n "$ONLY_MODULES" ] && { [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; }; then
+  for want in $ONLY_MODULES; do
+    case "$known" in
+      *" $want "*) ;;
+      *)
+        echo "[fail] $want: listed in COVERAGE_MODULES but not a module of go list -m"
+        failed+=("$want (unknown module)")
+        ;;
+    esac
   done
 fi
 

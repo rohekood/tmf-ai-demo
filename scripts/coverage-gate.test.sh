@@ -42,6 +42,17 @@ run_case covered 0 "[ok]   mod: 100" \
 run_case uncovered 1 "[fail] mod:" \
   'a.go=package a\n\nfunc A() int { return 1 }\n\nfunc B() int { return 2 }\n' \
   'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = A() }\n'
+# A failing test must be named in the output even when more than 20 lines follow it (the old
+# `tail -20` hid it): the "failure lines" section carries grep -n output (":--- FAIL: <name>"),
+# which the tail alone never would. A panic is reported the same way.
+run_case failing-test-named 1 ":--- FAIL: TestBoom" \
+  'a.go=package a\n\nfunc A() int { return 1 }\n' \
+  'a_test.go=package a\n\nimport (\n\t"strings"\n\t"testing"\n)\n\nfunc TestBoom(t *testing.T) { _ = A(); t.Error(strings.Repeat("noise\\n", 40)) }\n'
+run_case panicking-test-named 1 ":panic: kaboom" \
+  'a.go=package a\n\nfunc A() int { return 1 }\n' \
+  'a_test.go=package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) { _ = A(); panic("kaboom") }\n'
+grep -qF "::group::full go test log of mod" "$tmp/failing-test-named/out" || {
+  echo "FAIL: failing-test-named: the full log group is missing"; failures=$((failures + 1)); }
 # Only a non-test file that declares no statements (types only): the profile is mode-only but
 # production code exists, so the gate must not report "no statements".
 run_case nontest-no-statements 1 "non-test .go files" 'a.go=package a\n\ntype T int\n' \
@@ -140,6 +151,11 @@ run_filter_case() {
 }
 run_filter_case filter-skips-unlisted 0 "ok"
 run_filter_case filter-runs-listed 1 "ok bad"
+# A listed name that is no module (typo, deleted module) must fail closed, also next to a real one.
+run_filter_case filter-unknown-module 1 "nope"
+run_filter_case filter-unknown-next-to-known 1 "ok nope"
+grep -qF "nope: listed in COVERAGE_MODULES but not a module" "$tmp/filter-unknown-module/out" || {
+  echo "FAIL: filter-unknown-module: the unknown module is not named"; failures=$((failures + 1)); }
 if grep -q "bad" "$tmp/filter-skips-unlisted/out"; then
   echo "FAIL: filter-skips-unlisted: the unlisted module must not run"; failures=$((failures + 1))
 fi

@@ -15,14 +15,33 @@ cd "$root"
 base="${1-}"
 
 # Module directories, from the `use` entries of go.work (no Go toolchain needed).
-# Handles `use ./x`, `use ( ... )` blocks and trailing // comments.
+# Handles `use ./x`, `use ( ... )` blocks (also `use (./x` on the opening line, comment-only lines
+# in the block), trailing // comments, CRLF line endings and quoted ("..." or `...`) paths.
 modules="$(awk '
-  { sub(/[ \t]*\/\/.*/, "") }
-  /^[ \t]*use[ \t]*\(/ { blk = 1; next }
+  # One path per directive line (a quoted path may contain spaces): trim, unquote, drop ./ and a trailing /.
+  function emit(p) {
+    gsub(/^[ \t]+|[ \t]+$/, "", p)
+    gsub(/^["`]|["`]$/, "", p)
+    sub(/^\.\//, "", p)
+    sub(/\/+$/, "", p)
+    if (p != "") print p
+  }
+  { sub(/\r$/, ""); sub(/[ \t]*\/\/.*/, "") }
   blk && /^[ \t]*\)/ { blk = 0; next }
-  blk && NF { sub(/^\.\//, "", $1); print $1; next }
-  /^[ \t]*use[ \t]+[^( \t]/ { sub(/^\.\//, "", $2); print $2 }
+  blk { emit($0); next }
+  /^[ \t]*use[ \t]*\(/ {
+    rest = $0; sub(/^[ \t]*use[ \t]*\(/, "", rest)
+    if (rest ~ /\)[ \t]*$/) sub(/\)[ \t]*$/, "", rest); else blk = 1
+    emit(rest)
+    next
+  }
+  /^[ \t]*use[ \t]+[^( \t]/ { rest = $0; sub(/^[ \t]*use[ \t]+/, "", rest); emit(rest) }
 ' go.work)"
+# A module at the repository root (`use .`) cannot be matched by its path prefix: fail closed.
+if grep -qxF '.' <<<"$modules"; then
+  echo "FAIL: go.work uses the repository root (use .); only sub-directory modules are supported" >&2
+  exit 1
+fi
 if [ -z "$modules" ]; then
   echo "FAIL: no modules found in go.work" >&2
   exit 1
@@ -30,7 +49,8 @@ fi
 
 selected="$modules"
 if [ -n "$base" ]; then
-  changed="$(git diff --name-only "$base"...HEAD)"
+  # --no-renames: a moved file must list its old path too, or the module it left would not run.
+  changed="$(git diff --name-only --no-renames "$base"...HEAD)"
 
   # Cross-module inputs: "<module|*> <path prefix>" lines of scripts/ci-module-inputs.txt, read (and
   # validated) even when a shared input already selects everything, so a typo cannot hide.
