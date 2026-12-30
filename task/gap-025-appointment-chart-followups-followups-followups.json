@@ -26,5 +26,11 @@
       "rationale": "Task allows skip or parse; skipping cannot misjudge, parsing bracketed hosts adds regex risk. Rejected: full parsing. Scheme is lower-cased before the https default."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-chart-followups-followups-followups",
+    "pr_number": 885,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/885",
+    "pushed_at": "2026-12-30T14:25:00Z"
+  }
 }
