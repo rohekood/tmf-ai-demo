@@ -359,18 +359,19 @@ func TestEraseCustomer_ABlankIdIsRefusedAndChangesNothing(t *testing.T) {
 }
 
 // The erase is a write of the system whoever asks for it: a self-service deletion carries the
-// customer's own id, and audit.redact_subject keeps user_name, so an erase run as the context user
+// customer's own id, which must not name the erase's own rows, so an erase run as the context user
 // would leave the id in the rows it writes itself.
 func TestEraseCustomer_RunsAsTheSystemWhoeverIsInTheContext(t *testing.T) {
 	db := setupDB(t)
 	customer := "cust-alice-" + uuid.NewString()
 	s := seeded(t, db, customer)
-	before := countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer)
-	require.Positive(t, before, "the customer's own writes before the erase are attributed to them (pseudonymised by the kit's separate task)")
+	require.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer),
+		"the customer's own writes before the erase are attributed to them")
 
 	require.NoError(t, newEraser(t, db).EraseCustomer(asCustomer(customer), customer))
 
-	assert.Equal(t, before, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer), "the erase wrote no row as the customer")
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer),
+		"the erase wrote no row as the customer and the customer's own earlier rows are pseudonymised")
 	assert.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'system.quote' AND action = 'U' AND new_data->>'id' = ?`, s.accepted.ID),
 		"the erase's own update is the system's")
 	assert.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = 'system.quote' AND action = 'D' AND original_data->>'id' = ?`, s.open.ID))
@@ -573,15 +574,80 @@ func TestErasureMigrations_AreTheKitsTemplatesRendered(t *testing.T) {
 	assert.Equal(t, up, read("000006_erased_customers.up.sql"))
 	assert.Equal(t, down, read("000006_erased_customers.down.sql"))
 
-	auditUp, auditDown, err := erasure.AuditRedactMigration(erasure.AuditRedactConfig{
+	auditUp, auditDown, err := erasure.AuditRedactMigration(auditRedactConfig())
+	require.NoError(t, err)
+	assert.Equal(t, auditUp, read("000007_audit_redact.up.sql"))
+	assert.Equal(t, auditDown, read("000007_audit_redact.down.sql"))
+}
+
+// auditRedactConfig is what this service decides about the audit redaction: what a redacted
+// quotes row keeps. 000007 renders it as is; 000008 renders it with the opt-in.
+func auditRedactConfig() erasure.AuditRedactConfig {
+	return erasure.AuditRedactConfig{
 		AppRole: "current_user",
 		Tables: []erasure.AuditTable{{Name: "quotes", Keep: []string{
 			"id", "cart_id", "cart_version", "state", "items", "net_amount", "tax_amount", "gross_amount", "tax_rate",
 			"currency", "one_time", "valid_until", "accepted_at", "created_at", "updated_at"}}},
-	})
+	}
+}
+
+// 000008 re-creates audit.redact_subject with PseudonymiseActor (PERSONAL_DATA.md 4.8): the same
+// whitelist rendered with the opt-in, as a new migration because 000007 is applied. Its down
+// restores the body 000007 created, so it is 000007's up.
+func TestErasureMigration000008_IsTheKitsTemplateWithTheOptIn(t *testing.T) {
+	dir := "../../../internal/infrastructure/postgres/migrations/"
+	read := func(name string) string {
+		b, err := os.ReadFile(dir + name)
+		require.NoError(t, err)
+		return string(b)
+	}
+	cfg := auditRedactConfig()
+	cfg.PseudonymiseActor = true
+	up, _, err := erasure.AuditRedactMigration(cfg)
 	require.NoError(t, err)
-	assert.Equal(t, auditUp, read("000007_audit_redact.up.sql"))
-	assert.Equal(t, auditDown, read("000007_audit_redact.down.sql"))
+	assert.Equal(t, up, read("000008_audit_redact_pseudonymise_actor.up.sql"))
+	assert.Contains(t, up, "PseudonymiseActor is on")
+	assert.Equal(t, read("000007_audit_redact.up.sql"), read("000008_audit_redact_pseudonymise_actor.down.sql"), "down restores the previous body")
+}
+
+// The erase pseudonymises the audit user_name of the customer's own self-service writes
+// (PERSONAL_DATA.md 4.8, owner decision 2026-12-29): the customer's pre-erase row gets the tombstone
+// id, a staff name stays. The near-miss actor differs only in case and sits on a row that is found
+// by its data: it is a different user, so its name stays (an exact match, not lower()).
+func TestEraseCustomer_PseudonymisesTheCustomersOwnAuditUserNameAndKeepsOthers(t *testing.T) {
+	db := setupDB(t)
+	repo := newRepo(t, db)
+	customer := "cust-" + uuid.NewString()
+	nearMiss := strings.ToUpper(customer)
+	require.NotEqual(t, customer, nearMiss)
+
+	quotes := map[string]domain.Quote{} // the actor the row was written as -> the quote
+	for _, actor := range []string{customer, "staff.bob", nearMiss} {
+		q := newQuote(customer, t0)
+		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, actor)
+		require.NoError(t, repo.CreateQuote(ctx, q))
+		quotes[actor] = q
+	}
+	userName := func(actor string) string {
+		var u string
+		require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'quotes' AND action = 'I' AND new_data->>'id' = ?`,
+			quotes[actor].ID).Scan(&u).Error)
+		return u
+	}
+	require.Equal(t, customer, userName(customer), "the fixture wrote the row as the customer")
+	// An accepted quote is kept anonymised: its tombstone id is the one the audit rows name.
+	require.NoError(t, repo.MarkAccepted(context.Background(), quotes["staff.bob"].ID, t0, func(q domain.Quote) domain.OutboxEvent {
+		return domain.AcceptedEvent(uuid.NewString(), q, time.Now())
+	}))
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+
+	tombstone := customerOf(t, db, quotes["staff.bob"].ID)
+	require.True(t, erasure.IsTombstoneID(tombstone), tombstone)
+	assert.Equal(t, tombstone, userName(customer), "the customer's own write names the tombstone")
+	assert.Equal(t, "staff.bob", userName("staff.bob"), "staff on the customer's quote stays")
+	assert.Equal(t, nearMiss, userName(nearMiss), "a name that differs in case is another user")
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer))
 }
 
 // The outbox status column has no CHECK constraint, so the terminal status the scrub writes (DEAD)
@@ -613,12 +679,12 @@ func TestMigrations000006And000007_DownThenUpRoundTrip(t *testing.T) {
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
 
-	require.NoError(t, m.Steps(-2), "000007 and 000006 down")
+	require.NoError(t, m.Steps(-3), "000008, 000007 and 000006 down")
 	assert.Zero(t, ledger())
 	assert.Zero(t, redact())
 	assert.EqualValues(t, 1, countOf(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'audit' AND table_name = 'logged_actions'`))
 
-	require.NoError(t, m.Steps(2), "both up again")
+	require.NoError(t, m.Steps(3), "all three up again")
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
 }

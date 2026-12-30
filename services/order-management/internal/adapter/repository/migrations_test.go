@@ -68,8 +68,8 @@ func TestMigration000004_DownThenUpRoundTrip(t *testing.T) {
 	}
 
 	require.NoError(t, m.Up())
-	require.EqualValues(t, 9, version())
-	require.NoError(t, m.Steps(-5), "000009 to 000005 down")
+	require.EqualValues(t, 10, version())
+	require.NoError(t, m.Steps(-6), "000010 to 000005 down")
 	require.EqualValues(t, 4, version())
 	want := indexDef()
 	assert.Contains(t, want, "(created_at)")
@@ -193,16 +193,41 @@ func TestErasureMigrations_AreTheKitsTemplatesRendered(t *testing.T) {
 	assert.Equal(t, up, read("000008_erased_customers.up.sql"))
 	assert.Equal(t, down, read("000008_erased_customers.down.sql"))
 
-	auditUp, auditDown, err := erasure.AuditRedactMigration(erasure.AuditRedactConfig{
+	auditUp, auditDown, err := erasure.AuditRedactMigration(auditRedactConfig())
+	require.NoError(t, err)
+	assert.Equal(t, auditUp, read("000009_audit_redact.up.sql"))
+	assert.Equal(t, auditDown, read("000009_audit_redact.down.sql"))
+}
+
+// auditRedactConfig is what this service decides about the audit redaction: what a redacted
+// product_orders row keeps. 000009 renders it as is; 000010 renders it with the opt-in.
+func auditRedactConfig() erasure.AuditRedactConfig {
+	return erasure.AuditRedactConfig{
 		AppRole: "current_user",
 		Tables: []erasure.AuditTable{{Name: "product_orders", Keep: []string{
 			"id", "saga_id", "cart_id", "state", "kind", "created_at", "updated_at",
 			"fulfilment_service_order_id", "fulfilment_state", "fulfilment_at",
 			"installation_work_order_id", "installation_completed_at"}}},
-	})
+	}
+}
+
+// 000010 re-creates audit.redact_subject with PseudonymiseActor (PERSONAL_DATA.md 4.8): the same
+// whitelist, rendered with the opt-in, as a new migration because 000009 is applied. Its down
+// restores the body 000009 created, so it is 000009's up.
+func TestErasureMigration000010_IsTheKitsTemplateWithTheOptIn(t *testing.T) {
+	dir := "../../../internal/infrastructure/postgres/migrations/"
+	read := func(name string) string {
+		b, err := os.ReadFile(dir + name)
+		require.NoError(t, err)
+		return string(b)
+	}
+	cfg := auditRedactConfig()
+	cfg.PseudonymiseActor = true
+	up, _, err := erasure.AuditRedactMigration(cfg)
 	require.NoError(t, err)
-	assert.Equal(t, auditUp, read("000009_audit_redact.up.sql"))
-	assert.Equal(t, auditDown, read("000009_audit_redact.down.sql"))
+	assert.Equal(t, up, read("000010_audit_redact_pseudonymise_actor.up.sql"))
+	assert.Contains(t, up, "PseudonymiseActor is on")
+	assert.Equal(t, read("000009_audit_redact.up.sql"), read("000010_audit_redact_pseudonymise_actor.down.sql"), "down restores the previous body")
 }
 
 // The outbox status column has no CHECK constraint, so the terminal status the scrub writes (DEAD)
@@ -216,9 +241,9 @@ func TestOutboxStatus_IsUnconstrainedSoDeadNeedsNoMigration(t *testing.T) {
 	require.NoError(t, db.Exec(`INSERT INTO outbox_events (id, topic, payload, status) VALUES (gen_random_uuid(), 't', '{}', ?)`, erasure.TerminalOutboxStatus).Error)
 }
 
-// 000008 and 000009 go up and down: the ledger table and the redaction functions come and go, and the
-// audit schema the order table's trigger writes to stays.
-func TestMigrations000008And000009_DownThenUpRoundTrip(t *testing.T) {
+// 000008, 000009 and 000010 go up and down: the ledger table and the redaction functions come and go
+// (000010 down restores 000009's body), and the audit schema the order table's trigger writes to stays.
+func TestMigrations000008To000010_DownThenUpRoundTrip(t *testing.T) {
 	url := freshDBURL(t, "migration_erasure")
 	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", url)
 	require.NoError(t, err)
@@ -235,17 +260,26 @@ func TestMigrations000008And000009_DownThenUpRoundTrip(t *testing.T) {
 	redact := func() int64 {
 		return count(`SELECT count(*) FROM pg_proc WHERE proname IN ('redact_subject', 'redact_row')`)
 	}
+	pseudonymises := func() bool {
+		return count(`SELECT count(*) FROM pg_proc WHERE proname = 'redact_subject' AND prosrc LIKE '%user_name     = CASE%'`) == 1
+	}
 
 	require.NoError(t, m.Up())
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
+	assert.True(t, pseudonymises())
+
+	require.NoError(t, m.Steps(-1), "000010 down")
+	assert.EqualValues(t, 2, redact(), "the functions of 000009 are back")
+	assert.False(t, pseudonymises())
 
 	require.NoError(t, m.Steps(-2), "000009 and 000008 down")
 	assert.Zero(t, ledger())
 	assert.Zero(t, redact())
 	assert.EqualValues(t, 1, count(`SELECT count(*) FROM information_schema.tables WHERE table_schema = 'audit' AND table_name = 'logged_actions'`))
 
-	require.NoError(t, m.Steps(2), "both up again")
+	require.NoError(t, m.Steps(3), "all up again")
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
+	assert.True(t, pseudonymises())
 }

@@ -125,7 +125,7 @@ was sold is the product order (order-management), not the cart.
     (dead-lettered without retries); a database failure is retried and the message acknowledged only after the commit.
 *   **One transaction** (`repository.Eraser.EraseCustomer`, port `ports.CustomerEraser`), under a per-customer advisory lock. The erase is
     itself audited as `system.shopping-cart`: `app.current_user` is set to it as the first statement, whoever is in the request context (a
-    self-service deletion carries the customer's own id, and `audit.redact_subject` keeps `user_name`). Then:
+    self-service deletion carries the customer's own id, and the erase's own audit rows name the system, not the customer). Then:
     1.  the customer's `carts` and their `cart_items` are deleted (matched on `customer_id::text`, so an id that is not a uuid is
         `nothing_found`, not an error);
     2.  `audit.redact_subject` (migration 000009, rendered from the kit) redacts the audit rows in place, after the data change (the trigger
@@ -158,9 +158,9 @@ was sold is the product order (order-management), not the cart.
         system. The transaction's `app.current_user` is switched to `system.shopping-cart` before the first write and the outbox row is
         stored without `user` / `X-User-ID` (the correlation id stays), so neither the audit row nor the row's headers name the customer;
     *   an `evt.cart.item.add_failed` addressed to an erased user (the dead-letter hook, `eventStore.SaveEvents`) is not stored.
-    The `user_name` of audit rows written **before** the erase is the kit's pseudonymisation task, not this service's.
+    The `user_name` of audit rows written **before** the erase (migration `000010`, the kit's `PseudonymiseActor` opt-in, owner decision 2026-12-29): `audit.redact_subject` replaces a `user_name` equal to the customer's id (exact, case-sensitive match) with the tombstone id; staff and system names stay.
 *   **Not kept, and what is.** Nothing of the customer's cart is kept. Kept: the `erased_customers` ledger (HMAC only), the redacted audit
-    rows (ids, status, totals, timestamps, a tombstone id, `user_name` until the kit task), the `evt.privacy.customer.erased` outbox row and
+    rows (ids, status, totals, timestamps, a tombstone id, the customer's own `user_name` as the tombstone id), the `evt.privacy.customer.erased` outbox row and
     its published copy.
 *   **Keys.** `ERASURE_REF_KEY` is required (`erasure.LoadConsumerKeys`): the service does not start without it unless `APP_ENV` is `dev`,
     `development`, `test` or `local` (a public development key and a warning); docker compose sets `APP_ENV=local`, the Helm chart reads the

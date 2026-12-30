@@ -182,7 +182,7 @@ without retries, a database failure is retried, the message is acknowledged afte
 `Eraser.EraseCustomer` (`internal/adapter/repository/erase.go`) is **one transaction**, idempotent:
 1. `set_config('app.current_user', 'system.quote')` is its **first statement**: the erase is a write of the
    system whoever is in the message context (a self-service deletion carries the customer's own id, and
-   `audit.redact_subject` keeps `audit.user_name`), then the customer's advisory lock.
+   the audit row of the erase names the system, never the customer), then the customer's advisory lock.
 2. The customer's quote rows are locked (`FOR UPDATE`), then accepted quotes are **anonymised** (`customer_id` becomes
    one `erased-<uuid>` per run; items, prices, state and times are not personal and stay; `cart_id` is a
    **kept link column**, the cart itself is erased by shopping-cart) and every other quote (approved, rejected,
@@ -212,6 +212,10 @@ the same per-customer advisory lock the erase takes, so there is no race:
 statement with its arguments, the customer's id among them); the errors it returns are the driver's and name no
 customer; the refusal above names none.
 
-Not done here, on purpose: `audit.user_name` rows written **before** the erase that equal the customer's id are
-pseudonymised by a separate kit task (owner decision 2026-12-29); the topology mirror of
+Audit `user_name` (migration `000008`, the kit's `PseudonymiseActor` opt-in, owner decision 2026-12-29): `audit.redact_subject`
+replaces an `audit.logged_actions.user_name` equal to the customer's id (exact, case-sensitive match) with the tombstone id, so the
+customer's own self-service writes made before the erase no longer name them; a staff or system name stays. `erase_test.go` pins the
+migration against the kit's template and proves it on Postgres, including a case-different actor that stays.
+
+Not done here, on purpose: the topology mirror of
 `q.quote.customer.erasure` in `tmf-gitops` (on hold).

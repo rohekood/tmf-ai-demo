@@ -1291,7 +1291,9 @@ func TestRun_ErasesACustomerEndToEnd(t *testing.T) {
 	var lateRows int64
 	require.NoError(t, db.Raw(`SELECT (SELECT count(*) FROM carts WHERE id = ?) + (SELECT count(*) FROM cart_items WHERE cart_id = ?)`, late, late).Scan(&lateRows).Error)
 	assert.Zero(t, lateRows, "the late add stored nothing")
-	var namedAfter int64
+	var namedAfter, tombstoned int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer).Scan(&namedAfter).Error)
-	assert.Equal(t, namedBefore, namedAfter, "no audit row was written as the erased customer")
+	assert.Zero(t, namedAfter, "no audit row names the erased customer: the earlier ones are pseudonymised, none was written since")
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE user_name LIKE 'erased-%'`).Scan(&tombstoned).Error)
+	assert.Equal(t, namedBefore, tombstoned, "every row that named the customer now names the tombstone")
 }

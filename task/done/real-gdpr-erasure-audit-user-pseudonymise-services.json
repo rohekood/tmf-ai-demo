@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: already-erasing services opt in to the audit.user_name pseudonymisation",
   "description": "Priority: P1. real-gdpr-erasure-audit-user-pseudonymise (owner decision 2026-12-29) added an opt-in to the kit's audit.redact_subject template: erasure.AuditRedactConfig.PseudonymiseActor. Off (the default) the render is byte-identical to the old template, so the five services' applied migrations and template-match tests are unchanged; on, an erase also rewrites audit.logged_actions.user_name equal to the erased customer to the tombstone id. order-management, product-inventory, quote, shopping-cart and customer-management have migrations rendered with the option off, whose redact function keeps user_name; each must opt in: a new migration that re-creates the function from AuditRedactMigration with PseudonymiseActor: true (not an edit of the applied migration), plus a test pinning that migration. Until a service does, it keeps user_name (PERSONAL_DATA.md 5, per-service status). Split from the kit task because five services with testcontainers suites at 100% coverage make one PR too big to review safely; the services are independent and can be done in parallel, one worktree each.",
-  "status": "open",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/order-management, services/product-inventory, services/quote, services/shopping-cart, services/customer-management, docs",
   "skill": "service-architecture-review",
@@ -11,27 +11,71 @@
   "checklist": [
     {
       "step": "order-management: new migration 000010 re-creates audit.redact_subject from the kit template with the opt-in (pkg/erasure AuditRedactMigration with PseudonymiseActor: true; CREATE OR REPLACE, down restores the previous body); the existing template-match test stays as is for the old migration, and a new one pins the new migration against the opted-in render; real Postgres test that a pre-erase row written as the customer gets the tombstone as user_name and a staff name is kept; docs updated (PERSONAL_DATA.md 5 status row of the service set to adopted; services/order-management migration 000009_audit_redact (and its quiet()/anonymousCtx tests in internal/adapter/repository/migrations_test.go, erase_test.go)); 100% coverage with -race for the module",
-      "done": false
+      "done": true
     },
     {
       "step": "product-inventory: new migration 000008 re-creates audit.redact_subject from the kit template with the opt-in (pkg/erasure AuditRedactMigration with PseudonymiseActor: true; CREATE OR REPLACE, down restores the previous body); the existing template-match test stays as is for the old migration, and a new one pins the new migration against the opted-in render; real Postgres test that a pre-erase row written as the customer gets the tombstone as user_name and a staff name is kept; docs updated (PERSONAL_DATA.md 5 status row of the service set to adopted; services/product-inventory migration 000007_audit_redact_subject; drop confirmationContext in internal/usecase/product.go now that the kit strips identity); 100% coverage with -race for the module",
-      "done": false
+      "done": true
     },
     {
       "step": "quote: new migration 000008 re-creates audit.redact_subject from the kit template with the opt-in (pkg/erasure AuditRedactMigration with PseudonymiseActor: true; CREATE OR REPLACE, down restores the previous body); the existing template-match test stays as is for the old migration, and a new one pins the new migration against the opted-in render; real Postgres test that a pre-erase row written as the customer gets the tombstone as user_name and a staff name is kept; docs updated (PERSONAL_DATA.md 5 status row of the service set to adopted; services/quote migration 000007_audit_redact (TestErasureMigrations_AreTheKitsTemplatesRendered)); 100% coverage with -race for the module",
-      "done": false
+      "done": true
     },
     {
       "step": "shopping-cart: new migration 000010 re-creates audit.redact_subject from the kit template with the opt-in (pkg/erasure AuditRedactMigration with PseudonymiseActor: true; CREATE OR REPLACE, down restores the previous body); the existing template-match test stays as is for the old migration, and a new one pins the new migration against the opted-in render; real Postgres test that a pre-erase row written as the customer gets the tombstone as user_name and a staff name is kept; docs updated (PERSONAL_DATA.md 5 status row of the service set to adopted; services/shopping-cart migration 000009_audit_redact (migration_000009_test.go); drop confirmationContext in internal/adapter/worker/outbox_worker.go; pass erasure.CanonicalCustomerID to the carts statements (followup: canonical form)); 100% coverage with -race for the module",
-      "done": false
+      "done": true
     },
     {
       "step": "customer-management: new migration 000018 (next free number at the time of writing) re-creates audit.redact_subject from the kit template with the opt-in (pkg/erasure AuditRedactMigration with PseudonymiseActor: true; CREATE OR REPLACE, down restores the previous body); the existing template-match test stays as is for the old migration, and a new one pins the new migration against the opted-in render; real Postgres test that a pre-erase row written as the customer gets the tombstone as user_name and a staff name is kept; docs updated (PERSONAL_DATA.md 5 status row of the service set to adopted; services/customer-management migration 000016_audit_redact_subject (erasure_migration_test.go); settle user_name = customer id versus Auth0 sub (real-auth0-customer-id-claim); purge or document the user header of already relayed evt.customer.created|updated); 100% coverage with -race for the module",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks, check-coverage and the board validator pass for every service touched; the per-service followups files are ticked by their owners, not edited here",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-29T23:47:54Z",
+      "recorded_by": "task-worker",
+      "decision": "shopping-cart keeps confirmationContext in outbox_worker.go.",
+      "rationale": "The outbox relay publishes the confirmation through the generic publisher, not erasure.ConfirmationPublisher, so the kit's identity stripping does not apply; removing it would relay user headers. Rejected: dropping it as in product-inventory, where the usecase used the kit publisher and its copy was redundant (dropped)."
+    },
+    {
+      "timestamp": "2026-12-29T23:47:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Each new migration's down file is the previous migration's up body (CREATE OR REPLACE of audit.redact_subject).",
+      "rationale": "Restores exactly what was applied before; a test pins down == previous up. Rejected: dropping the function, which would remove redaction."
+    },
+    {
+      "timestamp": "2026-12-29T23:47:54Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management's migration is 000018.",
+      "rationale": "000017 (erasure_requests) was already taken; the up/down/up test and the wiring schema_migrations version expectation (17 to 18) were updated."
+    },
+    {
+      "timestamp": "2026-12-29T23:47:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Reworded the stale 'redact_subject keeps audit.user_name' comments in order-management, quote and shopping-cart erase code and tests; shopping-cart's EraseCustomer canonicalises the id (erasure.CanonicalCustomerID) before every statement.",
+      "rationale": "With the opt-in the sentence is false; the real reason for running as the system is that the customer's id must not name the erase's own rows. Canonicalisation covers the checklist's canonical-form item; tested with an upper-case uuid."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-user-pseudonymise-services",
+    "pr_number": 840,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/840",
+    "pushed_at": "2026-12-29T23:51:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:36:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/840",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1. All 5 modules green with -race -p 1 -count=1 (38 ok lines, no FAIL), 100.0% statements in every package; shopping-cart cmd/server end-to-end erase test now expects zero rows named as the customer and a tombstone count equal to the count before. go-format, go-vet, go-build and golangci-lint clean on the 5 modules. Mutation: replacing the user_name pseudonymise assignment in quote migration 000008 fails 4 tests (migration template match, system-actor, pseudonymise, second delivery); reverted. Leak classes: erase sets app.current_user to the system user as its first statement (order-management, quote, shopping-cart); shopping-cart canonicalises the id and takes the ledger advisory lock; confirmations are published through the kit's ConfirmationPublisher which blanks X-User-ID, user and Authorization; no customer id in error or log text. No visible surface, so no smoke run. Non-blocking items stay in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:50:57Z",
+    "verdict": "merge",
+    "notes": "Re-ran ./... of customer-management, order-management, product-inventory, quote, shopping-cart (-race -p 1 -count=1, all ok, 100% coverage) and golangci-lint (0 issues). customer-management and order-management 000018/000010 up equals the kit template (pinned by tests), down equals the previous up byte for byte; redact UPDATE scoped to user_name = subject (exact match). Mutation in order-management (erase no longer sets the system user) killed by TestEraseCustomer_RunsAsTheSystemWhoeverIsInTheContext, reverted. Leak classes checked in the diff: system user first, no new log/error text with ids, confirmations via kit publisher (strips identity), docs match. Board diff edits only this task and its followups file. The shopping-cart upper-case actor item is tracked in the followups task and accepted as a follow-up: ids are canonical lower-case uuids and the exact match is the documented kit behaviour in all five services."
+  }
 }

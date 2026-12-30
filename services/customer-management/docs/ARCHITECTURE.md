@@ -177,7 +177,7 @@ other command) come first. Then:
 3. **Journal entry** (`erasure.Writer.AppendRequest`, confirmed, idempotent key `requests/<ref>/<request id>`) **before** the delete. If the bucket cannot be written the
    request fails and the row stays `committed`, with `attempts` and `last_error` (no values, only causes).
 4. **Delete**, one transaction through `erasure.GuardedDelete` (row lock, re-reads the state, does nothing for `voided` or `deleted`):
-   `DeleteCustomer` (the children cascade), then `audit.redact_subject` (migration 16), then `evt.customer.deleted`, then the removal of the `user` header from every outbox row that names the customer (the new row included), then the scrub of the customer's `evt.customer.created|updated|stateChange` outbox rows (`payload->>'id'`; the row becomes the never-relayed `DEAD`
+   `DeleteCustomer` (the children cascade), then `audit.redact_subject` (migrations 16 and 18), then `evt.customer.deleted`, then the removal of the `user` header from every outbox row that names the customer (the new row included), then the scrub of the customer's `evt.customer.created|updated|stateChange` outbox rows (`payload->>'id'`; the row becomes the never-relayed `DEAD`
    status, migrations 14 and 15), then state `deleted`. All or nothing.
 5. **Confirmations** (`evt.privacy.customer.erased`) are stored per service; when every service in `expected_services` confirmed, the request is `completed`.
 
@@ -185,9 +185,10 @@ other command) come first. Then:
 A failure that will not go away (the customer was deleted by another request after the intent) appends a signed **void entry** and marks the request `voided` (`erasure.GuardedVoid`); a database, bucket or broker failure is never voided, it stays pending and raises the alert.
 The `erasure-void` command voids by hand (named reason, second approver, audited under the operator, refused once the delete committed).
 
-**Audit redaction (migration 16).** Generated from `erasure.AuditRedactMigration` (a test fails if the committed SQL drifts from the kit). Per table it keeps only non-personal keys (state, type, timestamps; no name, contact,
+**Audit redaction (migrations 16 and 18).** Generated from `erasure.AuditRedactMigration` (a test fails if the committed SQL drifts from the kit). Per table it keeps only non-personal keys (state, type, timestamps; no name, contact,
 address, token, free text, score or child id) and replaces the customer id by an `erased-<uuid>` tombstone; the tables dropped since (`tax_exemptions`, with its certificate number, and `applied_billing_rates`) are covered too. The function
 grants `EXECUTE` to `CURRENT_USER`, the role that runs the migrations and that the service connects as (a literal role name would break a database whose login is not that role, such as the local compose database).
+Migration 18 re-creates it with the kit's `PseudonymiseActor` opt-in (owner decision 2026-12-29): an `audit.logged_actions.user_name` equal to the customer's id (exact, case-sensitive match) becomes the tombstone id, so the customer's own self-service writes made before the erase no longer name them; staff and system names stay (a test with a case-different actor pins the exact match). Its down restores the body of migration 16.
 
 **Observability.** Gauges `customer_erasures_pending` and `customer_erasures_overdue` (open requests older than 72 hours) are read from the ledger at scrape time on `/metrics`; the alert is `customer_erasures_overdue > 0`.
 

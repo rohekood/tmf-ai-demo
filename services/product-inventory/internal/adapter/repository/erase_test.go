@@ -405,14 +405,39 @@ func TestMigrations000006And000007AreTheKitsTemplates(t *testing.T) {
 	up, down := erasure.LedgerMigration()
 	assert.Equal(t, up, read("000006_erased_customers.up.sql"))
 	assert.Equal(t, down, read("000006_erased_customers.down.sql"))
-	auditUp, auditDown, err := erasure.AuditRedactMigration(erasure.AuditRedactConfig{
-		AppRole: "CURRENT_USER",
-		Tables: []erasure.AuditTable{{Name: "products", Keep: []string{
-			"id", "order_id", "order_item_id", "offering_id", "quantity", "status", "created_at", "updated_at", "termination_date"}}},
-	})
+	auditUp, auditDown, err := erasure.AuditRedactMigration(auditRedactConfig())
 	require.NoError(t, err)
 	assert.Equal(t, auditUp, read("000007_audit_redact_subject.up.sql"))
 	assert.Equal(t, auditDown, read("000007_audit_redact_subject.down.sql"))
+}
+
+// auditRedactConfig is what this service decides about the audit redaction: what a redacted
+// products row keeps. 000007 renders it as is; 000008 renders it with the opt-in.
+func auditRedactConfig() erasure.AuditRedactConfig {
+	return erasure.AuditRedactConfig{
+		AppRole: "CURRENT_USER",
+		Tables: []erasure.AuditTable{{Name: "products", Keep: []string{
+			"id", "order_id", "order_item_id", "offering_id", "quantity", "status", "created_at", "updated_at", "termination_date"}}},
+	}
+}
+
+// 000008 re-creates audit.redact_subject with PseudonymiseActor (PERSONAL_DATA.md 4.8): the same
+// whitelist rendered with the opt-in, as a new migration because 000007 is applied. Its down
+// restores the body 000007 created, so it is 000007's up.
+func TestMigration000008IsTheKitsTemplateWithTheOptIn(t *testing.T) {
+	dir := filepath.Join("..", "..", "infrastructure", "postgres", "migrations")
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		require.NoError(t, err)
+		return string(b)
+	}
+	cfg := auditRedactConfig()
+	cfg.PseudonymiseActor = true
+	up, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, up, read("000008_audit_redact_pseudonymise_actor.up.sql"))
+	assert.Contains(t, up, "PseudonymiseActor is on")
+	assert.Equal(t, read("000007_audit_redact_subject.up.sql"), read("000008_audit_redact_pseudonymise_actor.down.sql"), "down restores the previous body")
 }
 
 // The whitelist keeps every column of products except the personal and linking ones.
@@ -469,4 +494,44 @@ func TestMigrations000006And000007RoundTrip(t *testing.T) {
 	assert.False(t, exists(table))
 	require.NoError(t, m.Up())
 	assert.True(t, exists(fn))
+}
+
+// The erase pseudonymises the audit user_name of the customer's own self-service writes
+// (PERSONAL_DATA.md 4.8, owner decision 2026-12-29): the customer's pre-erase row gets the tombstone
+// id, a staff name stays. The near-miss actor differs only in case and sits on a row that is found
+// by its data: it is a different user, so its name stays (an exact match, not lower()).
+func TestEraseCustomer_PseudonymisesTheCustomersOwnAuditUserNameAndKeepsOthers(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, testKeys)
+	customer := "cust-" + uuid.NewString()
+	nearMiss := strings.ToUpper(customer)
+	require.NotEqual(t, customer, nearMiss)
+
+	products := map[string]domain.Product{} // the actor the row was written as -> the product
+	for _, actor := range []string{customer, "staff.bob", nearMiss} {
+		p := newProduct(uuid.NewString(), "i1", customer, t0)
+		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, actor)
+		require.NoError(t, repo.CreateProducts(ctx, []domain.Product{p}))
+		products[actor] = p
+	}
+	userName := func(actor string) string {
+		var u string
+		require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'products' AND action = 'I' AND new_data->>'id' = ?`,
+			products[actor].ID).Scan(&u).Error)
+		return u
+	}
+	require.Equal(t, customer, userName(customer), "the fixture wrote the row as the customer")
+
+	_, err := repo.EraseCustomer(context.Background(), customer)
+	require.NoError(t, err)
+
+	got, err := repo.GetProduct(context.Background(), products[customer].ID)
+	require.NoError(t, err)
+	require.True(t, erasure.IsTombstoneID(got.CustomerID), got.CustomerID)
+	assert.Equal(t, got.CustomerID, userName(customer), "the customer's own write names the tombstone")
+	assert.Equal(t, "staff.bob", userName("staff.bob"), "staff on the customer's product stays")
+	assert.Equal(t, nearMiss, userName(nearMiss), "a name that differs in case is another user")
+	var n int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer).Scan(&n).Error)
+	assert.Zero(t, n)
 }

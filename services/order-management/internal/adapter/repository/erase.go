@@ -80,7 +80,7 @@ func (e *Eraser) EraseCustomer(ctx context.Context, customerID string) error {
 	ref := e.keys.CustomerRef(customerID)
 	tombstone := erasure.NewTombstoneID()
 	// The erase is always a write of the system, whoever is in the context: a self-service deletion
-	// carries the customer's own id, and redact_subject keeps audit.user_name, so the identity is set
+	// carries the customer's own id, which must not name the rows the erase writes itself, so the identity is set
 	// before any statement. The confirmation row carries the correlation id and no user.
 	return e.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", systemUser).Error; err != nil {

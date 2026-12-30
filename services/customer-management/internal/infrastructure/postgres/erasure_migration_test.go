@@ -68,6 +68,24 @@ func TestErasureMigrationsAreTheKitsRenderedTemplates(t *testing.T) {
 	}
 }
 
+// 000018 re-creates audit.redact_subject with PseudonymiseActor: the same whitelist rendered with the
+// opt-in, as a new migration because 000016 is applied. Its down restores the body 000016 created.
+func TestErasureMigration000018IsTheKitsTemplateWithTheOptIn(t *testing.T) {
+	cfg := auditRedactConfig()
+	cfg.PseudonymiseActor = true
+	up, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	got, err := migrationSQL("000018_audit_redact_pseudonymise_actor.up.sql")
+	require.NoError(t, err)
+	assert.Equal(t, up, got)
+	assert.Contains(t, up, "PseudonymiseActor is on")
+	previous, err := migrationSQL("000016_audit_redact_subject.up.sql")
+	require.NoError(t, err)
+	down, err := migrationSQL("000018_audit_redact_pseudonymise_actor.down.sql")
+	require.NoError(t, err)
+	assert.Equal(t, previous, down, "down restores the previous body")
+}
+
 func migrateOnFreshDatabase(t *testing.T) (*migrate.Migrate, *gorm.DB) {
 	t.Helper()
 	ctx := context.Background()
@@ -129,7 +147,12 @@ func TestErasureMigrations_UpDownUp(t *testing.T) {
 	require.NoError(t, db.Exec(`INSERT INTO erasure_requests (request_id, customer_ref, id_encrypted, key_version, state, requested_by) VALUES ('c', 'r', 's', '1', 'voided', 'self')`).Error,
 		"a voided one does not count")
 
+	require.NoError(t, mig.Steps(1)) // 18
+	assert.True(t, exists(t, db, `SELECT 1 FROM pg_proc WHERE proname = 'redact_subject' AND prosrc LIKE '%a.user_name = p_subject%'`), "redact_subject pseudonymises the actor")
+
 	// Down all the way (the DEAD row must go first, as the template says), then up again.
+	require.NoError(t, mig.Steps(-1)) // 18
+	assert.True(t, exists(t, db, `SELECT 1 FROM pg_proc WHERE proname = 'redact_subject'`), "000016's body is back")
 	require.NoError(t, mig.Steps(-1))
 	assert.False(t, exists(t, db, `SELECT 1 FROM information_schema.tables WHERE table_name = 'erasure_requests'`))
 	require.NoError(t, mig.Steps(-1))
