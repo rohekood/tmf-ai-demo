@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-appointment-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/741).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -26,11 +26,17 @@
       "rationale": "An export_test.go seam does not reach the publisher adapter tests (different package) and a build tag would hide the hook from the default go test run and need tag plumbing for coverage; both are contortions, so documentation was chosen. Verified by mutation: removing FOR UPDATE from LockWorkOrderByAppointment fails all three reschedule race tests; removing the technician FOR SHARE and FOR UPDATE fails the shift-edit test (removing only one of the two is not a real mutation, the other still blocks)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-followups-followups-followups",
     "pr_number": 903,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/903",
     "pushed_at": "2026-12-30T16:16:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T16:22:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/903",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. Diff is test-only plus a package doc comment and ARCHITECTURE.md wording; no strays. Waiter query (not-granted transactionid/tuple in pg_locks joined to pg_stat_activity, current_database()) cannot be satisfied by an unrelated waiter: each race test has its own database and one contender, and the first call/the blocking edit hold locks rather than wait. Mutation: removing FOR UPDATE in LockWorkOrderByAppointment fails the reschedule race tests (second transaction got past the lock). Shift-edit test: removing only the booking FOR SHARE, or only UpdateTechnician FOR UPDATE, still passes (the FK insert queues on the edit and the stand-in Dispatch re-check rejects the stale booking); the same gap existed with the old fixed window, so tracked as a follow-up, not blocking. Verified: -race -count=10 on race tests, appointment tests -race -p 1 100% coverage, go vet, gofmt, golangci-lint 0 issues, check-modules-standalone ok, merge-tree clean."
   }
 }
