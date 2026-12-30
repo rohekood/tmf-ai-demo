@@ -116,6 +116,11 @@ func (s *Service) priceAccrual(ctx context.Context, e domain.OrderEvent) (domain
 	if err != nil {
 		return domain.Accrual{}, err
 	}
+	return s.priceFor(ctx, e, customerType)
+}
+
+// priceFor prices the completed order's points for a customer of the type already decided.
+func (s *Service) priceFor(ctx context.Context, e domain.OrderEvent, customerType string) (domain.Accrual, error) {
 	points, basis, currency, err := domain.PointsRule(e.Items, customerType == domain.CustomerB2C)
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidEvent) {
@@ -161,18 +166,38 @@ func (s *Service) ListDeadLetters(ctx context.Context, state, reason string, off
 	return s.repo.ListDeadLetters(ctx, state, reason, offset, limit)
 }
 
-// ReplayCompleted re-accrues a dead-lettered completed order, as the operator's action. The dead
-// letter row is locked for the whole step (lock, look the customer up, accrue, settle in one
-// transaction), so a second replay either finds the row held (domain.ErrReplayInProgress) or, once
-// the first committed, finds the order accrued and changes nothing; the accrual's unique key per
-// order is the backstop. The customer's type is read now, so a customer fixed in Customer
-// Management since the dead letter earns on the basis of today's type. The order-completed
-// notification is not repeated: it is sent before the points, so it went out at the first attempt.
-// A cause that still stands leaves the dead letter open with its (new) reason and answers a
-// *domain.ReplayRefused; any other failure rolls everything back.
+// ReplayCompleted re-accrues a dead-lettered completed order, as the operator's action. The
+// customer is looked up in Customer Management (5 s timeout) before the transaction, not inside
+// it: the dead letter row lock is one pooled connection and must not wait on a remote call. The
+// transaction (lock, accrue, settle) then re-validates what the lookup assumed (the order is
+// still unaccrued, the dead letter still names the customer looked up), so a second replay either
+// finds the row held (domain.ErrReplayInProgress) or, once the first committed, finds the order
+// accrued and changes nothing; the accrual's unique key per order is the backstop. The customer's
+// type is read now, so a customer fixed in Customer Management since the dead letter earns on the
+// basis of today's type. The order-completed notification is not repeated: it is sent before the
+// points, so it went out at the first attempt. A cause that still stands leaves the dead letter
+// open with its (new) reason and answers a *domain.ReplayRefused; any other failure rolls
+// everything back.
 func (s *Service) ReplayCompleted(ctx context.Context, orderID string) (domain.Replay, error) {
 	if _, err := uuid.Parse(orderID); err != nil {
 		return domain.Replay{}, domain.ErrNotFound
+	}
+	seen, err := s.repo.GetDeadLetter(ctx, orderID)
+	if err != nil {
+		return domain.Replay{}, err
+	}
+	var looked bool
+	var customerType string
+	var lookupErr error
+	if seen.State == domain.DeadLetterOpen {
+		done, err := s.repo.HasAccrual(ctx, orderID)
+		if err != nil {
+			return domain.Replay{}, err
+		}
+		if !done {
+			customerType, lookupErr = s.customerType(ctx, seen.CustomerID)
+			looked = true
+		}
 	}
 	var out domain.Replay
 	var refused error
@@ -199,8 +224,16 @@ func (s *Service) ReplayCompleted(ctx context.Context, orderID string) (domain.R
 		if done {
 			return settle(domain.DeadLetterAccrued, d.Reason, d.Detail)
 		}
-		a, err := s.priceAccrual(ctx, d.Event())
-		if err != nil {
+		if !looked || d.CustomerID != seen.CustomerID {
+			// Re-validation failed: the dead letter changed under the lookup (the event was
+			// dead-lettered again for another customer), so look up again, now under the lock.
+			customerType, lookupErr = s.customerType(ctx, d.CustomerID)
+		}
+		var a domain.Accrual
+		if lookupErr == nil {
+			a, lookupErr = s.priceFor(ctx, d.Event(), customerType)
+		}
+		if err := lookupErr; err != nil {
 			if reason := domain.ReasonOf(err); reason != domain.ReasonOther {
 				refused = &domain.ReplayRefused{Reason: reason, Err: err}
 				return settle(domain.DeadLetterOpen, reason, err.Error())

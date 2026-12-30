@@ -33,6 +33,9 @@ type Repository interface {
 	// first one is inserted open; one that dead-letters again refreshes the reason, detail and
 	// time of an open one and leaves an accrued one as it is.
 	SaveDeadLetter(ctx context.Context, d domain.DeadLetter) error
+	// GetDeadLetter reads the order's dead letter without locking it (the replay looks the customer
+	// up between this read and the lock). domain.ErrNotFound when the order has none.
+	GetDeadLetter(ctx context.Context, orderID string) (domain.DeadLetter, error)
 	// LockDeadLetter locks the order's dead letter until the transaction ends and returns it, so
 	// one replay at a time holds it. domain.ErrNotFound when the order has none,
 	// domain.ErrReplayInProgress when another transaction holds it.

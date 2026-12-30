@@ -302,10 +302,15 @@ cannot be priced at all) and `other` (a database failure, a failed notification)
   replay") and the event can be re-driven from the DLQ by hand (the replay then finds the row the
   consumer writes again). An event with no valid `orderId`/`customerId` is not kept (nothing to replay
   by id).
-* **Replay** (`POST .../completedOrderDeadLetter/{orderId}/replay`, section 5.1): one transaction takes
-  the row lock (`SELECT ... FOR UPDATE SKIP LOCKED`), checks whether the order already accrued, reads
-  the customer's type **now** and accrues on that basis (B2C gross, B2B net: the same `priceAccrual`
-  the consumer uses), and settles the row. Replaying again after it accrued is a no-op (`credited:
+* **Replay** (`POST .../completedOrderDeadLetter/{orderId}/replay`, section 5.1): the row is read
+  without a lock, and when it is still open and unaccrued the customer's type is read **now** from
+  Customer Management (5 s timeout) *before* any transaction, so the row lock (one pooled connection)
+  never waits on a remote call. One transaction then takes the row lock (`SELECT ... FOR UPDATE SKIP
+  LOCKED`), re-validates (the row is not accrued meanwhile, the order has no accrual, the row still
+  names the customer that was looked up; otherwise the lookup is redone under the lock, a rare race
+  with an event dead-lettered again), accrues on the type read (B2C gross, B2B net: the same pricing
+  the consumer uses), and settles the row. Concurrent replays may each look the customer up (a
+  read-only call); only one wins the lock and credits. Replaying again after it accrued is a no-op (`credited:
   false`, no lookup). Concurrent replays credit **once**: the loser of the lock is `409`, one arriving
   after the commit finds it accrued; the accrual's unique key per order is the backstop under the
   lock. A cause that still stands answers `422 replayRefused` (or `502 customerLookupFailed` for a

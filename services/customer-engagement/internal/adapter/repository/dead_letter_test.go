@@ -260,7 +260,10 @@ func TestReplay_ConcurrentReplaysCreditOnce(t *testing.T) {
 
 	assert.EqualValues(t, 1, credited.Load(), "credited exactly once")
 	assert.EqualValues(t, workers, credited.Load()+noop.Load()+inProgress.Load())
-	assert.EqualValues(t, 1, cs.lookups.Load(), "only the winner looked the customer up")
+	// The lookup runs before the lock (so the row lock never waits on Customer Management): every
+	// replay that read the open row before the winner committed has looked the customer up.
+	assert.GreaterOrEqual(t, cs.lookups.Load(), int32(1))
+	assert.LessOrEqual(t, cs.lookups.Load(), int32(workers))
 	accounts, err := repo.ListAccounts(context.Background(), "c1")
 	require.NoError(t, err)
 	require.Len(t, accounts, 1)
@@ -314,4 +317,41 @@ func TestReplay_IsAuditedAsTheOperator(t *testing.T) {
 	require.NoError(t, db.Raw(`SELECT DISTINCT user_name FROM audit.logged_actions
 		WHERE action = 'I' AND table_name = 'loyalty_accruals'`).Scan(&users).Error)
 	assert.Equal(t, []string{"op-9"}, users)
+}
+
+// The replay reads the dead letter without its lock, so a held row is still readable.
+func TestGetDeadLetter_ReadsWithoutTheLock(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	d := aDeadLetter(domain.ReasonUnknownVAT)
+	save(t, db, repo, d)
+
+	_, err := repo.GetDeadLetter(ctx, uuid.NewString())
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	held, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- run(t, db, func(ctx context.Context) error {
+			if _, err := repo.LockDeadLetter(ctx, d.OrderID); err != nil {
+				return err
+			}
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	got, err := repo.GetDeadLetter(ctx, d.OrderID)
+	require.NoError(t, err)
+	assert.Equal(t, d.OrderID, got.OrderID)
+	assert.Equal(t, "c1", got.CustomerID)
+	assert.Equal(t, domain.DeadLetterOpen, got.State)
+	close(release)
+	require.NoError(t, <-done)
+
+	require.NoError(t, db.Exec("DROP TABLE dead_lettered_completions").Error)
+	_, err = repo.GetDeadLetter(ctx, d.OrderID)
+	assert.Error(t, err)
+	assert.NotErrorIs(t, err, domain.ErrNotFound)
 }
