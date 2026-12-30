@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from gap-025-cart-calls-configurator-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-cart-calls-configurator-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/895).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-025-cart-calls-configurator-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Harden TestCheck_HalfOpenLetsOnlyOneProbeThroughWhileItIsInFlight (services/shopping-cart/internal/adapter/configurator/client_test.go) against hanging instead of failing: `<-entered` waits forever if the probe never reaches the server (the test only ends at the go test timeout), and a require failure before close(release) leaves the held handler blocking the srv.Close cleanup. Select on entered / probeErr / a short timeout, and register t.Cleanup(close(release)) guarded by sync.Once.",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-cart-calls-configurator-followups-followups-followups",
+    "pr_number": 898,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/898",
+    "pushed_at": "2026-12-30T15:30:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T15:33:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/898",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Cleanup order verified (LIFO); hang mutation fails in ~10s; race x20, shopping-cart tests, 100% coverage, lint, board validation, merge-tree all clean. No smoke (no visible surface). No findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T15:35:57Z",
+    "verdict": "merge",
+    "notes": "Diff is test + task JSON only. Read the test: 10s timeouts, release closed via sync.Once in t.Cleanup. Re-ran configurator -race -count=10 (ok), golangci-lint (0 issues), shopping-cart ./... -race -p 1 (all ok), mutation removing openUntil extension (client.go:96) fails fast in ~1s (18 calls vs 3), reverted. Board validation clean, merge-tree clean."
+  }
+}

@@ -229,7 +229,12 @@ func TestCheck_HalfOpenLetsOnlyOneProbeThroughWhileItIsInFlight(t *testing.T) {
 			w.WriteHeader(http.StatusBadGateway)
 		}
 	}))
+	// Registered after (so run before) srv.Close: a failing require must not leave the held handler
+	// blocking the server shutdown.
 	t.Cleanup(srv.Close)
+	var releaseOnce sync.Once
+	releaseProbe := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseProbe)
 	now := time.Unix(1000, 0)
 	clock := func() time.Time { return now }
 	c := configurator.NewClient(srv.URL, 10*time.Second,
@@ -241,7 +246,13 @@ func TestCheck_HalfOpenLetsOnlyOneProbeThroughWhileItIsInFlight(t *testing.T) {
 
 	probeErr := make(chan error, 1)
 	go func() { probeErr <- c.Check(ctx, lines) }()
-	<-entered // the probe is in flight
+	select { // the probe is in flight; fail fast if it never gets there
+	case <-entered:
+	case err := <-probeErr:
+		t.Fatalf("the probe returned before reaching the configurator: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the probe to reach the configurator")
+	}
 
 	var wg sync.WaitGroup
 	errs := make([]error, others)
@@ -256,8 +267,13 @@ func TestCheck_HalfOpenLetsOnlyOneProbeThroughWhileItIsInFlight(t *testing.T) {
 	}
 	assert.EqualValues(t, 3, calls.Load(), "only the one probe reached the configurator")
 
-	close(release)
-	require.NoError(t, <-probeErr)
+	releaseProbe()
+	select {
+	case err := <-probeErr:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the probe to finish")
+	}
 	healthy.Store(true)
 	require.NoError(t, c.Check(ctx, lines), "the probe's verdict closed the breaker")
 }
