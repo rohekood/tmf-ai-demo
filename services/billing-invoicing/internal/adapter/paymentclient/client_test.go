@@ -83,6 +83,46 @@ func TestPayments_ACustomerWithoutAnAccountHasNoPayments(t *testing.T) {
 	assert.False(t, asked, "no account, no payment list")
 }
 
+// Account Payment keeps one account per customer today, but the lookup lists the accounts of the
+// related party: every one of them is read, so the payments of a second account are never ignored.
+func TestPayments_ReadsThePaymentsOfEveryAccountOfTheCustomer(t *testing.T) {
+	other := "22222222-2222-4222-8222-222222222222"
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if strings.HasSuffix(r.URL.Path, "billingAccount") {
+			assert.Equal(t, "500", q.Get("limit"), "the accounts are read in one page, not just the first")
+			_, _ = fmt.Fprint(w, `[{"id":"`+accountID+`"},{"id":"`+other+`"}]`)
+			return
+		}
+		asked = append(asked, q.Get("account.id")+"@"+q.Get("offset"))
+		switch q.Get("account.id") {
+		case accountID:
+			items := make([]string, 500)
+			for i := range items {
+				items[i] = payment(fmt.Sprintf("a%d", i), "done", fmt.Sprintf("s%d", i), "1.00", "")
+			}
+			if q.Get("offset") == "0" {
+				_, _ = fmt.Fprint(w, "["+strings.Join(items, ",")+"]")
+				return
+			}
+			_, _ = fmt.Fprint(w, "["+payment("a500", "done", "s500", "1.00", "")+"]")
+		case other:
+			_, _ = fmt.Fprint(w, "["+payment("b1", "done", "saga-b", "7.50", "")+"]")
+		default:
+			t.Errorf("unexpected account %s", q.Get("account.id"))
+		}
+	}))
+	defer srv.Close()
+
+	got, err := paymentclient.New(srv.URL, 2*time.Second).Payments(context.Background(), "c1")
+
+	require.NoError(t, err)
+	require.Len(t, got, 502)
+	assert.Equal(t, domain.Payment{ID: "b1", CorrelatorID: "saga-b", Status: "done", Currency: "EUR", Amount: 750}, got[501], "the second account's payment is read")
+	assert.Equal(t, []string{accountID + "@0", accountID + "@500", other + "@0"}, asked, "each account is paged from its own offset 0")
+}
+
 func TestPayments_ReadsEveryPageAndPassesTheCorrelationId(t *testing.T) {
 	var offsets []string
 	page := func(n int, from int) string {

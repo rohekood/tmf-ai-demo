@@ -127,6 +127,13 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 	if err != nil {
 		return domain.BillRunResult{}, err
 	}
+	result.WrittenOff = domain.WriteOffs(result.Bills)
+	if result.State == domain.RunCreated {
+		for _, w := range result.WrittenOff {
+			slog.WarnContext(ctx, "cents written off as checkout rounding", "billingAccountId", accountID, "billId", w.BillID,
+				"paymentId", w.PaymentID, "orderId", w.OrderID, "amountMinor", w.Amount, "currency", w.Currency)
+		}
+	}
 	for _, h := range result.Held {
 		slog.WarnContext(ctx, "charge held back from the bill run", "billingAccountId", accountID, "chargeId", h.ChargeID, "reason", h.Reason)
 	}
@@ -161,7 +168,7 @@ func (s *Service) checkoutPayments(ctx context.Context, charges []domain.RatedCh
 	}
 	taken := map[string]int64{}
 	for _, a := range allocations {
-		taken[a.PaymentID] += a.Amount
+		taken[a.PaymentID] += a.Consumed()
 	}
 	return domain.NewCheckoutPayments(sagas, payments, taken), nil
 }
@@ -205,12 +212,12 @@ func (s *Service) allocateLater(ctx context.Context, accountID string, payments 
 			res.Skipped = append(res.Skipped, domain.Skipped{PaymentID: p.ID, Reason: why})
 			continue
 		}
-		applied, err := s.repo.AllocateToBill(ctx, a)
+		placed, applied, err := s.repo.AllocateToBill(ctx, a)
 		if err != nil {
 			return res, err
 		}
 		if applied {
-			res.Allocated = append(res.Allocated, a)
+			res.Allocated = append(res.Allocated, placed)
 		}
 	}
 	return res, nil

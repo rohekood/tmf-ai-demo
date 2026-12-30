@@ -197,12 +197,14 @@ func (b Bill) TaxItems() []TaxItem {
 }
 
 // BillRunResult is what a bill run did: its outcome (Run* constants), the bills of the period (the
-// ones it created, or the ones that already existed) and the charges it held back.
+// ones it created, or the ones that already existed), the charges it held back and the cents the
+// bills wrote off as checkout rounding (WriteOffs of Bills).
 type BillRunResult struct {
-	Period string
-	State  string
-	Bills  []Bill
-	Held   []HeldCharge
+	Period     string
+	State      string
+	Bills      []Bill
+	Held       []HeldCharge
+	WrittenOff []WriteOff
 }
 
 // Period is a billing period: a calendar month in UTC, [Start, End).

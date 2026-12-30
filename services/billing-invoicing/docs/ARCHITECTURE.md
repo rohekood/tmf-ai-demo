@@ -60,6 +60,12 @@ the customer, in two steps (`internal/adapter/paymentclient`, `ACCOUNT_PAYMENT_U
 1. `GET /tmf-api/accountManagement/v4/billingAccount?relatedParty.id=<customerId>` (the bill's `billingAccount.id`) gives the account's uuid;
 2. `GET /tmf-api/paymentManagement/v4/payment?account.id=<uuid>` (paged 500 at a time, up to 100,000) lists its payments.
 
+**Several accounts (decision, `gap-025-invoicing-payment-allocation-followups`).** Today a customer has exactly one account (the unique
+`customer_id` is a database constraint, so the question has an answer: no). The client still reads **every** account the lookup lists (one
+page of up to 500, each account's payments paged from offset 0) and returns all their payments together, instead of `limit=1`: if that
+constraint is ever relaxed no account's payments are ignored (charges held for ever, later payments never allocated). Rejected: keeping
+`limit=1` (silent loss), and failing when there are two (a billing outage for money that is in fact readable).
+
 * **Pull, not events (decision).** The bill run reads the payments when it runs, as it reads the charges (section 1). Account Payment
   publishes no payment event and has no outbox (its `ARCHITECTURE.md` s.5 explains why), and a bill is made once per period, over all
   of its charges: a payment event per payment would only fill a second table the run would read. Rejected: a payment event from Account
@@ -162,9 +168,17 @@ resource). The body is strict: an unknown field is a 400.
     charge's type. What a payment has left is its amount less what earlier bills took (`payment_allocations`, kind `checkout`), so an order
     whose charges reach two bills pays each once.
   * the **cent difference (decision)**. Checkout paid the cart's gross (Pricing rounds the VAT per rate over the cart), the charge's gross
-    is rounded per line (Rating): they can differ by a cent per line. **Within a cent per recurring line of the order in the bill the lines
-    count as paid in full** and the difference is recorded on the allocation as `rounding` (positive: the payment was short and the bill
-    wrote the cents off; negative: the payment was more and the cents stay with the payment, **not credited**). The payment is allocated whole.
+    is rounded per line (Rating): they can differ by a few cents. **Within `domain.RoundingBound` the lines count as paid in full**: the bound
+    is what rounding can explain, `(k+1)/2` cents for each VAT rate of `k` recurring lines of the order in the bill (each line is off by at most
+    half a cent, the cart's rounding by half a cent), summed over the rates; it replaces the earlier "a cent per line", which let an order of many
+    lines be written off by many cents. The difference is recorded on the allocation as `rounding` (positive: the payment was short and the bill
+    wrote the cents off; negative: the payment was more and the cents stay with the payment, **not credited**).
+    **The books reconcile (invariant).** `amount_minor` is always **what the allocation took off the bill** (the lines' gross in the rounding case),
+    so the allocations of a bill add up to `bills.prepaid_minor`; the cents live in `rounding_minor` only. What the allocation used of its payment is
+    `amount_minor - rounding_minor` (`Allocation.Consumed`): a payment a cent over is used up whole, so that cent never prepays the order's next bill.
+    Migration 000009 moves the cents of allocations made earlier (`amount_minor += rounding_minor` on checkout rows). **The write-off is reported**:
+    the bill run answer has `writtenOff[]` (`bill`, `payment`, `orderId`, `amount`: the positive roundings of the bills in the answer, a re-run
+    included) and a run that makes a bill logs each at warn.
     **Beyond** that, the payment decides: a smaller one pays the oldest lines and leaves the rest due, a larger one pays every line and keeps
     the remainder for the order's other charges (a held one, a later bill). Rejected: trusting the charge and ignoring the payment (the old
     rule: no record of the cent), and crediting an overpayment of a cent as account credit (it would turn a rounding artefact into a
@@ -182,6 +196,13 @@ resource). The body is strict: an unknown field is a 400.
   `taxIncludedAmount` - `paidAtCheckoutAmount` - `paidAmount` - `carriedCreditAmount`. A payment above what the bill asks leaves a negative
   amount due: **account credit** like any other (section 9, owner decision 2026-12-28): carried to the next bill of the currency and refunded on request only.
   A payment that names no bill, a bill of another customer, or no bill that exists changes nothing.
+  **A payment naming a bill whose credit was already carried on (decision, `...-followups`).** The bill's credit balance now sits on the later bill
+  (`carried_to_bill_id`), which nothing offers for refund on the first. The repository therefore follows `carried_to_bill_id` to the end of the carry
+  chain (under row locks, inside the account's lock) and allocates the payment to **that** bill: its `paid_minor` grows, so the money is part of the
+  open bill's credit balance, carried on or refunded on request like the rest. The allocation row (and `allocated[]` of `paymentAllocation`) names the bill
+  that holds the credit, not the one the payment named; the carried bill keeps its books as they were. Rejected: growing the carried bill's own
+  `paid_minor` (its negative balance is already carried, so the extra credit would be unreachable, the very problem), and a new credit-balance record
+  (a second mechanism beside the bill's amount due).
 * **`CustomerBill.state` (decision).** `new` while nothing is paid (nothing at checkout, by a later payment or by carried credit),
   `partiallyPaid` while something is and something is still due, `settled` when nothing is due any more (a bill that owes the customer is settled too).
   It is stored (`bills.state`) and moved by the allocation in the same transaction, and set from what was paid when a bill is made (so a bill whose
@@ -217,7 +238,7 @@ run, `gap-025-invoicing-periodic-run`, would use client-credentials tokens).
 
 | Method and path | Answer |
 | --- | --- |
-| `POST .../customerBillManagement/v4/billRun` | `{billingAccount, period, state, customerBill[], heldCharge[], @type: "BillRun"}`; 201 when it created bills, 200 otherwise; 400 invalid body, account id (1-128 chars) or period; 502 `chargesUnavailable` or `paymentsUnavailable` |
+| `POST .../customerBillManagement/v4/billRun` | `{billingAccount, period, state, customerBill[], heldCharge[], writtenOff[], @type: "BillRun"}`; 201 when it created bills, 200 otherwise; 400 invalid body, account id (1-128 chars) or period; 502 `chargesUnavailable` or `paymentsUnavailable` |
 | `POST .../customerBillManagement/v4/paymentAllocation` | body `{"billingAccount":{"id":"<customer id>"}}`: `{billingAccount, allocated[{payment, bill, amount}], skipped[{paymentId, reason}], @type: "PaymentAllocation"}` (200; `reason` is `billNotFound`, `billOfAnotherAccount` or `currencyMismatch`); 400 invalid body or account id; 502 `paymentsUnavailable` |
 | `GET .../customerBill?billingAccount.id=` (+ `offset`, `limit` 1-500, `X-Total-Count`) | the account's bills, newest first; 400 without an account id |
 | `GET .../customerBill/{id}` | one bill; 404 otherwise |

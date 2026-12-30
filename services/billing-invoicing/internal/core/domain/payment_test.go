@@ -71,19 +71,93 @@ func TestSelect_TheCentBetweenTheCartGrossAndTheLineGrossIsRecorded(t *testing.T
 	assert.Equal(t, int64(11998), short.Lines[0].Prepaid, "a cent short of the line: the line counts as paid in full")
 	assert.Zero(t, short.AmountDue())
 	assert.Equal(t, domain.StateSettled, short.State)
-	assert.Equal(t, int64(11997), short.Allocations[0].Amount, "the payment is allocated whole")
-	assert.Equal(t, int64(1), short.Allocations[0].Rounding, "the cent the bill wrote off is on the allocation")
+	assert.Equal(t, int64(11998), short.Allocations[0].Amount, "the allocation is what the bill took: the lines' gross")
+	assert.Equal(t, int64(1), short.Allocations[0].Rounding, "the cent the bill wrote off is on the allocation only")
+	assert.Equal(t, int64(11997), short.Allocations[0].Consumed(), "the payment is used up whole")
+	assert.Equal(t, short.Prepaid, short.Allocations[0].Amount, "the allocations add up to the prepaid amount")
 
 	over := bill(t, checkout(11999, 0), rated(1))
 	assert.Equal(t, int64(11998), over.Lines[0].Prepaid)
 	assert.Zero(t, over.AmountDue(), "the extra cent is not credited")
-	assert.Equal(t, int64(11999), over.Allocations[0].Amount)
+	assert.Equal(t, int64(11998), over.Allocations[0].Amount, "what the bill took, not the payment")
 	assert.Equal(t, int64(-1), over.Allocations[0].Rounding, "the cent that stays with the payment")
+	assert.Equal(t, int64(11999), over.Allocations[0].Consumed(), "and is not left to prepay a later bill")
+	assert.Equal(t, over.Prepaid, over.Allocations[0].Amount)
 
-	// The tolerance is a cent per line of the order: two lines may be two cents apart.
-	two := bill(t, checkout(2*11998-2, 0), rated(1), rated(2))
+	// Two lines of one rate may be one cent apart ((2+1)/2), not two.
+	two := bill(t, checkout(2*11998-1, 0), rated(1), rated(2))
 	assert.Zero(t, two.AmountDue())
-	assert.Equal(t, int64(2), two.Allocations[0].Rounding)
+	assert.Equal(t, int64(1), two.Allocations[0].Rounding)
+	assert.Equal(t, two.Prepaid, two.Allocations[0].Amount)
+}
+
+// The cents of a negative rounding are consumed with the payment: they cannot prepay the order's
+// next bill.
+func TestSelect_TheCentsOfANegativeRoundingAreNotLeftForALaterBill(t *testing.T) {
+	first := checkout(11999, 0)
+	b := bill(t, first, rated(1))
+	require.Len(t, b.Allocations, 1)
+
+	taken := map[string]int64{"pay-1": b.Allocations[0].Consumed()}
+	later := rated(2)
+	next := bill(t, domain.NewCheckoutPayments(map[string]string{"o1": "saga-1"}, []domain.Payment{
+		{ID: "pay-1", CorrelatorID: "saga-1", Status: domain.PaymentDone, Currency: "EUR", Amount: 11999},
+	}, taken), later)
+
+	assert.Zero(t, next.Prepaid, "nothing is left of the payment, not even the extra cent")
+	assert.Empty(t, next.Allocations)
+}
+
+// The tolerance is what rounding can explain, not a cent per line: an order of many lines of one
+// rate may be off by (k+1)/2 cents, so a bigger gap is a real one and the payment decides.
+func TestSelect_TheRoundingToleranceIsCappedAtWhatRoundingCanExplain(t *testing.T) {
+	lines := []domain.RatedCharge{rated(1), rated(2), rated(3), rated(4), rated(5), rated(6)}
+	gross := int64(6 * 11998)
+
+	within := bill(t, checkout(gross-3, 0), lines...)
+	assert.Zero(t, within.AmountDue(), "6 lines: up to 3 cents are rounding")
+	assert.Equal(t, int64(3), within.Allocations[0].Rounding)
+
+	beyond := bill(t, checkout(gross-4, 0), lines...)
+	assert.Equal(t, int64(4), beyond.AmountDue(), "a fourth cent is not rounding: the newest line is billed what the payment did not cover")
+	assert.Zero(t, beyond.Allocations[0].Rounding)
+	assert.Equal(t, gross-4, beyond.Allocations[0].Amount)
+}
+
+func TestRoundingBound(t *testing.T) {
+	line := func(rate string) domain.Line { return domain.Line{TaxRate: rate} }
+	assert.Zero(t, domain.RoundingBound(nil))
+	assert.Equal(t, int64(1), domain.RoundingBound([]domain.Line{line("0.2000")}))
+	assert.Equal(t, int64(1), domain.RoundingBound([]domain.Line{line("0.2000"), line("0.2000")}))
+	assert.Equal(t, int64(2), domain.RoundingBound([]domain.Line{line("0.2000"), line("0.2000"), line("0.2000")}))
+	assert.Equal(t, int64(2), domain.RoundingBound([]domain.Line{line("0.2000"), line("0.0000")}), "the rates add up: the cart rounds each")
+	assert.Equal(t, int64(4), domain.RoundingBound([]domain.Line{line("0.2000"), line("0.2000"), line("0.2000"), line("0.2000"), line("0.2000"), line("0.1000")}), "3 for five lines of one rate, 1 for the other")
+}
+
+// What a bill wrote off is reported: the positive rounding of its checkout allocations, nothing for
+// the cents that stayed with a payment or for a later payment.
+func TestWriteOffs(t *testing.T) {
+	bills := []domain.Bill{
+		{ID: "b1", Currency: "EUR", Allocations: []domain.Allocation{
+			{PaymentID: "p1", OrderID: "o1", Kind: domain.AllocCheckout, Amount: 100, Rounding: 2},
+			{PaymentID: "p2", OrderID: "o2", Kind: domain.AllocCheckout, Amount: 100, Rounding: -1},
+			{PaymentID: "p3", OrderID: "o3", Kind: domain.AllocCheckout, Amount: 100},
+			{PaymentID: "p4", Kind: domain.AllocBill, Amount: 100, Rounding: 3},
+		}},
+		{ID: "b2", Currency: "USD", Allocations: []domain.Allocation{{PaymentID: "p5", OrderID: "o5", Kind: domain.AllocCheckout, Amount: 9, Rounding: 1}}},
+	}
+
+	assert.Equal(t, []domain.WriteOff{
+		{BillID: "b1", PaymentID: "p1", OrderID: "o1", Currency: "EUR", Amount: 2},
+		{BillID: "b2", PaymentID: "p5", OrderID: "o5", Currency: "USD", Amount: 1},
+	}, domain.WriteOffs(bills))
+	assert.Empty(t, domain.WriteOffs(nil))
+}
+
+func TestAllocation_Consumed(t *testing.T) {
+	assert.Equal(t, int64(100), domain.Allocation{Amount: 100}.Consumed())
+	assert.Equal(t, int64(98), domain.Allocation{Amount: 100, Rounding: 2}.Consumed())
+	assert.Equal(t, int64(101), domain.Allocation{Amount: 100, Rounding: -1}.Consumed())
 }
 
 // Beyond rounding the payment decides: a smaller one pays the oldest lines first and leaves the rest
@@ -218,4 +292,20 @@ func TestSelect_APaymentThatNamesABillIsNotACheckoutPayment(t *testing.T) {
 
 	assert.Empty(t, bills)
 	assert.Equal(t, []domain.HeldCharge{{ChargeID: chargeID(1), Reason: domain.HeldPaymentNotFound}}, held)
+}
+
+// Two orders paid by one saga share its payment: the cent the first order left with the payment is
+// consumed with it, so it does not prepay a cent of the second order.
+func TestSelect_TheCentsOfARoundingAreConsumedBeforeTheNextOrderOfTheSamePayment(t *testing.T) {
+	second := rated(2)
+	second.OrderID = "o2"
+	pay := domain.NewCheckoutPayments(map[string]string{"o1": "saga-1", "o2": "saga-1"}, []domain.Payment{
+		{ID: "pay-1", CorrelatorID: "saga-1", Status: domain.PaymentDone, Currency: "EUR", Amount: 11999},
+	}, nil)
+
+	b := bill(t, pay, rated(1), second)
+
+	assert.Equal(t, int64(11998), b.Prepaid, "only the first order is paid; the extra cent is not left for the second")
+	require.Len(t, b.Allocations, 1)
+	assert.Equal(t, "o1", b.Allocations[0].OrderID)
 }

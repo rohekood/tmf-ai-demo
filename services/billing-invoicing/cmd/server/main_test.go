@@ -1281,8 +1281,12 @@ func TestRun_TheBillLinksItsPaymentsAndLaterPaymentsSettleIt(t *testing.T) {
 	assert.Equal(t, checkout["id"], link["id"], "the bill names the payment that paid it")
 	assert.Equal(t, "checkout", link["kind"])
 	assert.Equal(t, "o1", link["orderId"])
-	assert.Equal(t, 119.97, amountOf(t, link, "allocatedAmount"))
+	assert.Equal(t, 119.98, amountOf(t, link, "allocatedAmount"), "what the bill took: the allocations add up to paidAtCheckoutAmount")
 	assert.Equal(t, 0.01, amountOf(t, link, "roundingAmount"), "the cent the bill wrote off is recorded")
+	written := out["writtenOff"].([]any)
+	require.Len(t, written, 1, "and reported in the bill run")
+	assert.Equal(t, 0.01, amountOf(t, written[0].(map[string]any), "amount"))
+	assert.Equal(t, "o1", written[0].(map[string]any)["orderId"])
 
 	allocate := func() map[string]any {
 		t.Helper()

@@ -64,12 +64,13 @@ type Payment struct {
 }
 
 // Allocation is a payment (or part of one) applied to a bill: the link the bill keeps to the money
-// that paid it. Amount is what it takes off the bill's amount due. A checkout allocation's Rounding
-// is the cent difference between the payment and the gross of the order's recurring lines that
-// payment covered, when it is within rounding (see CheckoutPayments): positive when the lines'
-// gross is more than the payment (the bill treats the lines as paid in full and the cents are
-// written off), negative when the payment is more (the cents stay with the payment, they are not
-// credited). Zero otherwise.
+// that paid it. Amount is what it takes off the bill's amount due, so the Amounts of a bill's
+// checkout allocations always add up to the bill's Prepaid. A checkout allocation's Rounding is the
+// cent difference between the gross of the order's recurring lines that payment covered and what
+// the payment still had, when it is within rounding (see CheckoutPayments): positive when the
+// lines' gross is more than the payment (the bill treats the lines as paid in full and the cents
+// are written off), negative when the payment is more (the cents stay with the payment, they are
+// not credited). Zero otherwise. The payment is used up by Consumed, not by Amount.
 type Allocation struct {
 	PaymentID   string
 	BillID      string
@@ -79,6 +80,52 @@ type Allocation struct {
 	Amount      int64
 	Rounding    int64
 	AllocatedAt time.Time
+}
+
+// Consumed is what the allocation used of its payment: the amount it took off the bill plus the
+// cents of rounding the payment had over (or less the cents the bill wrote off). A payment is used
+// up by what it consumed, so the cents of a negative rounding are not left to prepay a later bill.
+func (a Allocation) Consumed() int64 { return a.Amount - a.Rounding }
+
+// RoundingBound is the most the gross of the recurring lines of one order can differ from the
+// cart's gross that paid for them, and so the cents a bill may write off or leave with the payment.
+// Pricing rounds the VAT once per rate over the cart and Rating rounds it per line: the lines of
+// one rate (k of them) are off by half a cent each at most, and the cart by half a cent, so by at
+// most (k+1)/2 whole cents; the rates add up. Beyond it the difference is a real one (a line missing
+// from the bill, a different payment) and the payment decides.
+func RoundingBound(lines []Line) int64 {
+	perRate := map[string]int64{}
+	for _, l := range lines {
+		perRate[l.TaxRate]++
+	}
+	var bound int64
+	for _, k := range perRate {
+		bound += (k + 1) / 2
+	}
+	return bound
+}
+
+// WriteOff is what a bill wrote off of an order's recurring lines because the checkout payment was
+// a few cents short of them (rounding, see Allocation).
+type WriteOff struct {
+	BillID    string
+	PaymentID string
+	OrderID   string
+	Currency  string
+	Amount    int64
+}
+
+// WriteOffs lists what the bills wrote off: the positive rounding of each checkout allocation.
+func WriteOffs(bills []Bill) []WriteOff {
+	var out []WriteOff
+	for _, b := range bills {
+		for _, a := range b.Allocations {
+			if a.Kind == AllocCheckout && a.Rounding > 0 {
+				out = append(out, WriteOff{BillID: b.ID, PaymentID: a.PaymentID, OrderID: a.OrderID, Currency: b.Currency, Amount: a.Rounding})
+			}
+		}
+	}
+	return out
 }
 
 // Skipped is a payment that names a bill it cannot be allocated to, and why (Skipped* constants).
@@ -163,9 +210,9 @@ func (c *CheckoutPayments) holdReason(l Line, currency string) string {
 // line first: a line is prepaid by what its order's payment still has left. A payment is the cart's
 // gross of the first period and pays the first period's lines only: recurring charges of later
 // periods find the payment used up and are billed in full. The cart gross (Pricing rounds the VAT
-// per rate over the cart) and the lines' gross (Rating rounds per line) can differ by a cent per
-// line: within that, the lines count as paid in full and the cents are the allocation's Rounding;
-// beyond it, a smaller payment pays the oldest lines first and a larger one pays all the lines and
+// per rate over the cart) and the lines' gross (Rating rounds per line) can differ by a few cents:
+// within RoundingBound, the lines count as paid in full and the cents are the allocation's
+// Rounding (the Amount is what the lines asked, so Amounts add up to Prepaid); beyond it, a smaller payment pays the oldest lines first and a larger one pays all the lines and
 // keeps the rest for the order's other lines (a charge held back, a later bill).
 func (c *CheckoutPayments) allocate(b *Bill) {
 	var orders []string
@@ -188,15 +235,17 @@ func (c *CheckoutPayments) allocate(b *Bill) {
 			continue
 		}
 		var gross int64
-		for _, i := range lines[order] {
+		orderLines := make([]Line, len(lines[order]))
+		for n, i := range lines[order] {
 			gross += b.Lines[i].Gross
+			orderLines[n] = b.Lines[i]
 		}
-		diff, tolerance := gross-remaining, int64(len(lines[order]))
+		diff, tolerance := gross-remaining, RoundingBound(orderLines)
 		a := Allocation{PaymentID: p.ID, BillID: b.ID, Kind: AllocCheckout, OrderID: order, Currency: b.Currency, AllocatedAt: b.BillDate}
 		left := remaining
 		switch {
 		case diff >= -tolerance && diff <= tolerance:
-			a.Amount, a.Rounding = remaining, diff
+			a.Amount, a.Rounding = gross, diff
 			left = gross
 		case diff > 0:
 			a.Amount = remaining
@@ -209,7 +258,7 @@ func (c *CheckoutPayments) allocate(b *Bill) {
 			left -= l.Prepaid
 			b.Prepaid += l.Prepaid
 		}
-		c.allocated[p.ID] += a.Amount
+		c.allocated[p.ID] += a.Consumed()
 		b.Allocations = append(b.Allocations, a)
 	}
 }

@@ -60,7 +60,7 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -8))
+	require.NoError(t, repository.Steps(url, -9))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines', 'terminated_items', 'credit_notes', 'order_sagas', 'payment_allocations')`).Scan(&n).Error)
 	assert.Zero(t, n)
@@ -86,6 +86,31 @@ func TestMigration3_MarksEarlierRecurringLinesPrepaid(t *testing.T) {
 	var bills int64
 	require.NoError(t, db.Raw(`SELECT prepaid_minor FROM bills`).Scan(&bills).Error)
 	assert.Equal(t, int64(12000), bills)
+}
+
+// A checkout allocation made before migration 000009 stored the payment's remaining amount; it now
+// stores what it took off the bill (the lines' gross), so the amounts add up to the bill's prepaid,
+// and the migration moves the rounding cents over (and back).
+func TestMigration9_CheckoutAllocationAmountIsWhatTheBillTook(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Steps(url, 8))
+	db := openDB(t, url)
+	require.NoError(t, db.Exec(`INSERT INTO bills (id, billing_account_id, period, period_start, period_end, currency, net_minor, tax_minor, gross_minor, prepaid_minor, bill_date)
+		VALUES ('00000000-0000-0000-0000-000000000001', 'c1', '2026-12', now(), now(), 'EUR', 9998, 2000, 11998, 11998, now())`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO payment_allocations (payment_id, bill_id, billing_account_id, kind, order_id, amount_minor, rounding_minor, allocated_at) VALUES
+		('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-000000000001', 'c1', 'checkout', 'o1', 11997, 1, now()),
+		('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-000000000001', 'c1', 'checkout', 'o2', 500, -2, now()),
+		('00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-000000000001', 'c1', 'checkout', 'o3', 700, 0, now())`).Error)
+	amounts := func() []int64 {
+		var got []int64
+		require.NoError(t, db.Raw(`SELECT amount_minor FROM payment_allocations ORDER BY order_id`).Scan(&got).Error)
+		return got
+	}
+
+	require.NoError(t, repository.Migrate(url))
+	assert.Equal(t, []int64{11998, 498, 700}, amounts())
+	require.NoError(t, repository.Steps(url, -1))
+	assert.Equal(t, []int64{11997, 500, 700}, amounts())
 }
 
 // outbox_events is the one table without the trigger, on purpose (migration 000004); its test
@@ -706,7 +731,7 @@ func TestMigration6_DownRestoresTheNonNegativeSchemaAndTotalsTheRemainingLines(t
 	only.Period = "2027-02"
 	require.NoError(t, create(t, db, mixed, only))
 
-	require.NoError(t, repository.Steps(url, -3))
+	require.NoError(t, repository.Steps(url, -4))
 
 	var bills []string
 	require.NoError(t, db.Raw(`SELECT id FROM bills`).Scan(&bills).Error)
@@ -811,7 +836,7 @@ func TestMigration7_DownDropsTheCarryAndKeepsTheBills(t *testing.T) {
 	db := openDB(t, url)
 	require.NoError(t, create(t, db, bill("c1", "2026-12", "EUR", uuid.NewString())))
 
-	require.NoError(t, repository.Steps(url, -2))
+	require.NoError(t, repository.Steps(url, -3))
 
 	var n, cols int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM bills`).Scan(&n).Error)

@@ -77,7 +77,9 @@ type fakeRepo struct {
 	allocations []domain.Allocation
 	allocated   []domain.Allocation
 	notApplied  bool
-	getErr      error
+	// redirectTo makes AllocateToBill place the payment on that bill (the end of a carry chain).
+	redirectTo string
+	getErr     error
 }
 
 func (f *fakeRepo) RecordOrder(_ context.Context, account, order, saga string) error {
@@ -90,9 +92,12 @@ func (f *fakeRepo) OrderSagas(context.Context, []string) (map[string]string, err
 func (f *fakeRepo) AllocatedPayments(context.Context, []string) ([]domain.Allocation, error) {
 	return f.allocations, f.step("allocated")
 }
-func (f *fakeRepo) AllocateToBill(_ context.Context, a domain.Allocation) (bool, error) {
+func (f *fakeRepo) AllocateToBill(_ context.Context, a domain.Allocation) (domain.Allocation, bool, error) {
 	f.allocated = append(f.allocated, a)
-	return !f.notApplied, f.step("allocate")
+	if f.redirectTo != "" {
+		a.BillID = f.redirectTo
+	}
+	return a, !f.notApplied, f.step("allocate")
 }
 
 func (f *fakeRepo) OpenCreditBalances(context.Context, string, time.Time) ([]domain.CreditBalance, error) {
@@ -573,6 +578,45 @@ func TestRunBill_AllocatesTheCheckoutPaymentToTheBillOfItsOrder(t *testing.T) {
 	assert.Equal(t, repo.created, res.Bills, "the allocation is stored with the bill")
 }
 
+// The cents a bill wrote off because the checkout payment was a cent short of the line are in the
+// result of the run that made the bill and of a re-run that finds it.
+func TestRunBill_ReportsTheCentsWrittenOffAsCheckoutRounding(t *testing.T) {
+	pay := &fakePayments{payments: []domain.Payment{{ID: "pay-1", CorrelatorID: "saga-1", Status: domain.PaymentDone, Currency: "EUR", Amount: 1199}}}
+	repo := &fakeRepo{}
+
+	res, err := newServiceFull(&fakeSource{charges: []domain.RatedCharge{charge()}}, repo, &fakePub{}, pay).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	require.Len(t, res.Bills, 1)
+	assert.Equal(t, []domain.WriteOff{{BillID: res.Bills[0].ID, PaymentID: "pay-1", OrderID: "o1", Currency: "EUR", Amount: 1}}, res.WrittenOff)
+	assert.Zero(t, res.Bills[0].AmountDue())
+
+	again := &fakeRepo{existing: res.Bills}
+	res2, err := newServiceFull(&fakeSource{charges: []domain.RatedCharge{charge()}}, again, &fakePub{}, pay).RunBill(context.Background(), "c1", "")
+	require.NoError(t, err)
+	assert.Equal(t, domain.RunAlreadyBilled, res2.State)
+	assert.Equal(t, res.WrittenOff, res2.WrittenOff, "a re-run reports what its bills wrote off too")
+
+	exact := &fakePayments{payments: []domain.Payment{{ID: "pay-1", CorrelatorID: "saga-1", Status: domain.PaymentDone, Currency: "EUR", Amount: 1200}}}
+	res3, err := newServiceFull(&fakeSource{charges: []domain.RatedCharge{charge()}}, &fakeRepo{}, &fakePub{}, exact).RunBill(context.Background(), "c1", "")
+	require.NoError(t, err)
+	assert.Empty(t, res3.WrittenOff)
+}
+
+// An allocation used up what the payment had, the cents it left with the payment included: a
+// payment a cent over the line it paid has nothing left for the order's next bill.
+func TestRunBill_TheCentsOfANegativeRoundingAreNotLeftToPrepayTheNextBill(t *testing.T) {
+	repo := &fakeRepo{allocations: []domain.Allocation{{PaymentID: "pay-1", Kind: domain.AllocCheckout, Amount: 1200, Rounding: -1}}}
+	pay := &fakePayments{payments: []domain.Payment{{ID: "pay-1", CorrelatorID: "saga-1", Status: domain.PaymentDone, Currency: "EUR", Amount: 1201}}}
+
+	res, err := newServiceFull(&fakeSource{charges: []domain.RatedCharge{charge()}}, repo, &fakePub{}, pay).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	require.Len(t, res.Bills, 1)
+	assert.Zero(t, res.Bills[0].Prepaid)
+	assert.Equal(t, int64(1200), res.Bills[0].AmountDue())
+}
+
 func TestRunBill_AChargeOfAnOrderNotRecordedYetIsHeldNotBilledTwice(t *testing.T) {
 	repo := &fakeRepo{sagas: map[string]string{}}
 
@@ -651,6 +695,19 @@ func TestAllocatePayments_SkipsAPaymentWhoseBillItCannotPay(t *testing.T) {
 			assert.Empty(t, tc.repo.allocated, "it is never forced onto a bill")
 		})
 	}
+}
+
+// A payment that names a bill whose credit was carried on is placed by the repository on the bill that
+// holds the credit now; the result says where the money went.
+func TestAllocatePayments_ReportsTheBillThatHoldsTheCreditTheRepositoryPlacedThePaymentOn(t *testing.T) {
+	repo := &fakeRepo{get: domain.Bill{ID: "b1", BillingAccountID: "c1", Currency: "EUR"}, redirectTo: "b3"}
+
+	res, err := newServiceFull(&fakeSource{}, repo, &fakePub{}, &fakePayments{payments: []domain.Payment{laterPayment("p", "b1", 700)}}).AllocatePayments(context.Background(), "c1")
+
+	require.NoError(t, err)
+	require.Len(t, res.Allocated, 1)
+	assert.Equal(t, "b3", res.Allocated[0].BillID)
+	assert.Equal(t, "b1", repo.allocated[0].BillID, "the service asks for the bill the payment names")
 }
 
 func TestAllocatePayments_AConcurrentAllocationOfTheSamePaymentIsNotCountedTwice(t *testing.T) {
