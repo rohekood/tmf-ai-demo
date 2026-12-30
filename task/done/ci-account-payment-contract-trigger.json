@@ -1,0 +1,99 @@
+{
+  "title": "CI: run account-payment when customer-management changes (cross-module contract test)",
+  "description": "account-payment's TestCustomerManagementPublishesNoStateChangeYet reads services/customer-management sources, and exists to fail when customer-management starts publishing evt.customer.stateChange. scripts/ci-changed-modules.sh (ci-quality-gates, PR #929) only selects a module when a file under its own directory changed, so a PR that changes only services/customer-management would skip the account-payment job and the guard would never fire in CI. The checkout in ci.yml is full (no sparse-checkout, default fetch-depth), so reading the sources is fine; only the trigger is missing. Add a cross-module dependency rule to the change detection (customer-management changes also select account-payment) and a case in scripts/ci-changed-modules.test.sh. Touches scripts/ only (ci.yml is unchanged); scripts/ is not a humanMergePath in .claude/harness.json, so pr-merger may merge it.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "scripts/, .github/workflows/",
+  "depends_on": [
+    "ci-quality-gates"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/ci-changed-modules.sh selects services/account-payment when a file under services/customer-management changed",
+      "done": true
+    },
+    {
+      "step": "scripts/ci-changed-modules.test.sh covers that rule",
+      "done": true
+    },
+    {
+      "step": "scripts/ci-module-inputs.txt maps services/self-service/bff to releases/charts/ (TestHelmChartsNeverEnableLocalIssuer walks the charts), with a real-* case; CRLF rules, directory rules without a trailing slash and substring matches are covered by self-test cases; the self-test checks every mapped path exists",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T22:48:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Cross-module test inputs are declared in scripts/ci-module-inputs.txt (lines '<module|*> <path prefix>'), read by ci-changed-modules.sh, instead of a special case for account-payment/customer-management.",
+      "rationale": "A grep of the Go tests found many more cross-module reads (saga fixtures, shopping-cart sources read by quote, pocv ARCHITECTURE.md read by order-management, repo-walking import guards, docs/interfaces, testdata). A data file keeps the script small and the next dependency one line. Rejected: hard-coding in the script (not declarative); a go-list based derivation (tests read files, not packages)."
+    },
+    {
+      "timestamp": "2026-12-30T22:48:19Z",
+      "recorded_by": "task-worker",
+      "decision": "The rules file is validated on every run with a base (unknown module, missing path or missing file fail), even when a shared input already selects every module. Paths ending in / are directory prefixes, others exact files. Root shared dirs docs/interfaces/ and testdata/ select every module (*).",
+      "rationale": "Fail closed, as the script already does: a typo must not silently drop a trigger. docs/interfaces and testdata are read by too many modules (pkg/contract.Dir, pocv contract.Load, usecase/handler contract tests, attachment-url and customer-status fixtures) to enumerate and keep correct; selecting all is the safe choice."
+    },
+    {
+      "timestamp": "2026-12-30T22:48:19Z",
+      "recorded_by": "task-worker",
+      "decision": "pkg and services/pocv (and via pkg, nothing else) are selected by any change under services/ and tests/; pkg/erasure/pgtest by customer-management migrations; the pocv rule for self-service contracts is left to the services/ rule.",
+      "rationale": "pkg/rabbitmq, pkg/writeguard, pkg/dbpool/gormpool and pkg/rabbitmq/topologytest, and pocv's contract import guard, walk every non-test .go file of the repo. Cost: every service change also runs the pkg and pocv jobs; rejected: dropping those guards from CI triggers, since a new offending import in any service would then merge unchecked. A redundant pocv-saga-fixture rule was removed because a mutation showed no case could tell it apart from the services/ rule."
+    },
+    {
+      "timestamp": "2026-12-30T22:48:19Z",
+      "recorded_by": "task-worker",
+      "decision": "tests/e2e building services/* (go build of their sources) is not mapped.",
+      "rationale": "It builds rather than reads files, is outside the task's 'tests that read another module's files' scope, and mapping it would add the e2e job to every service change. Reported for the owner to decide."
+    },
+    {
+      "timestamp": "2026-12-30T22:48:19Z",
+      "recorded_by": "task-worker",
+      "decision": "ci.yml is unchanged.",
+      "rationale": "It already calls scripts/ci-changed-modules.sh; the change is script and data only (scripts/ changes select every module, so the PR runs the full matrix)."
+    },
+    {
+      "timestamp": "2026-12-30T22:54:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Correction to earlier decisions: at runtime ci-changed-modules.sh fails on an unknown module, an empty prefix, a missing rules file and a directory rule without a trailing slash, but NOT on a missing path. Path existence is checked by ci-changed-modules.test.sh against the real checkout. Also, scripts/ is not a humanMergePath: the PR needs no human merge.",
+      "rationale": "The old decision text claimed a missing path fails at runtime; a runtime existence check would also fail legitimately sparse or partial checkouts and a deleted input is better caught in the self-test that runs on every scripts/ change. Rejected: runtime existence check."
+    },
+    {
+      "timestamp": "2026-12-30T22:54:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Rules file is parsed with a trailing \\r stripped from both fields (CRLF still works) rather than rejected; a directory rule without trailing slash is rejected at runtime when the path is a directory in the checkout. Added rule services/self-service/bff releases/charts/.",
+      "rationale": "Stripping keeps a Windows-edited file working and cannot silently disable rules; rejecting would break the pipeline for a harmless editor setting. Re-grep of all *_test.go for reads outside the module (ReadFile/Open/Walk/runtime.Caller/go:embed/../ paths/exec/helm/chart and values files) found only the BFF chart walk as unmapped, besides tests/e2e (building services/*, left to the owner)."
+    },
+    {
+      "timestamp": "2026-12-30T23:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Correction to the earlier decision 'ci.yml is unchanged' and to the decision that mentioned the humanMergePath: ci.yml stays unchanged in this PR on purpose (.github/workflows/ is a humanMergePath; this PR stays pipeline-mergeable). Also, the earlier decision text 'missing path ... fail' is superseded by the 2026-12-30T22:54:30Z correction: path existence is checked only by ci-changed-modules.test.sh, never at runtime. The script header and scripts/ci-module-inputs.txt header were re-read and claim no runtime path-existence check.",
+      "rationale": "Decisions are append-only, so the stale wording is corrected by this entry rather than edited."
+    },
+    {
+      "timestamp": "2026-12-30T23:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "UI external inputs (OrderStatusRedirect.contract.test.tsx reads services/self-service/docs/contracts/saga-status-completed.json; claims.test.ts reads testdata/attachment-url/cases.json) are NOT fixed here; split into the new task ci-ui-trigger-external-inputs, which depends on this one.",
+      "rationale": "The ui trigger is a regex in the Plan step of .github/workflows/ci.yml (a human-merge path); the Plan step only consumes scripts/ci-changed-modules.sh output for Go modules, so no script-side change can extend the ui trigger without editing ci.yml. Rejected: editing ci.yml here (loses pipeline mergeability); adding a fake pseudo-module to go.work-derived output (would add a bogus matrix entry to the go job). The gap predates this PR (PR #929)."
+    }
+  ],
+  "git": {
+    "branch": "task/ci-account-payment-contract-trigger",
+    "pr_number": 937,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/937",
+    "pushed_at": "2026-12-30T22:48:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T23:20:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/937",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. UI trigger gap confirmed pre-existing (origin/main ci.yml Plan step ui regex; PR changes no workflow file) and split into ci-ui-trigger-external-inputs (owner merge). Independent re-grep of UI TS/JS tests and scripts, shell self-tests and helm script found exactly the two UI external reads listed; the scripts-job gap (ci-changed-modules.test.sh reads real go.work and mapped paths; scripts regex only matches scripts/ and ci.yml) is real and recorded in the new task. ci-changed-modules.test.sh, coverage-gate.test.sh pass; CI green on head 02b8fc4f (ui/helm/workflow-lint skipped as expected). Remaining non-blocking items in ci-account-payment-contract-trigger-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T23:29:15Z",
+    "verdict": "merge",
+    "notes": "Round 3. #937 touches no workflow; ui/helm/scripts regexes at ci.yml:79-81 on origin/main pre-exist (PR #929), tracked in task/ci-ui-trigger-external-inputs.json (owner merge), whose two UI external reads (saga-status-completed.json, testdata/attachment-url/cases.json) match my grep of ui/src. Re-ran ci-changed-modules.test.sh, coverage-gate.test.sh, check-helm-charts.sh: pass. validate-task-board clean. merge-tree vs origin/main clean, branch not behind. Mutation: dropped exact-file match in ci-changed-modules.sh:58 -> input-file, real-order-management-reads-pocv-doc and real-pkg-erasure-docs-personal-data cases fail; reverted. CI all 42 pass, 3 skipping on head."
+  }
+}

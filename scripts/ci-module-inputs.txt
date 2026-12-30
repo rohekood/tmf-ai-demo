@@ -1,0 +1,40 @@
+# Source files that Go tests of one module read from outside its own directory.
+# scripts/ci-changed-modules.sh selects <module> when a changed file starts with <path>, in
+# addition to a change under the module's own directory.
+#
+# Format: <module, as listed in go.work, or * for every module> <path prefix, repo-relative>
+# A path ending in / is a directory, anything else a single file. Blank lines and # comments are ignored.
+# Add a line here whenever a test starts reading another module's files (os.ReadFile("../../..."),
+# a runtime.Caller repo-root helper, a repo walk). An unknown module is an error, not ignored.
+
+# account-payment's customer_contract_test.go scans customer-management's sources for evt.customer.stateChange.
+services/account-payment services/customer-management/
+
+# The saga-status fixtures live in the self-service docs; the BFF (services/self-service/bff), pocv (via the services/ rule below) and
+# order-management tests read them. order-management also reads pocv's ARCHITECTURE.md.
+services/self-service/bff services/self-service/docs/contracts/
+services/order-management services/self-service/docs/contracts/
+services/order-management services/pocv/docs/ARCHITECTURE.md
+
+# The BFF's TestHelmChartsNeverEnableLocalIssuer walks every file of every chart.
+services/self-service/bff releases/charts/
+
+# quote's contract test reads the shopping-cart sources that define the cart it consumes.
+services/quote services/shopping-cart/internal/
+
+# Import guards walk every non-test .go file of the repository.
+pkg services/
+pkg tests/
+services/pocv services/
+services/pocv tests/
+
+# pkg/erasure cites documents, and pgtest reads customer-management's audit migration.
+pkg docs/architecture/PERSONAL_DATA.md
+pkg docs/PRODUCTION_SECRETS.md
+pkg docs/BACKUP_RESTORE.md
+pkg/erasure/pgtest services/customer-management/internal/infrastructure/postgres/migrations/
+
+# Interface contracts and shared fixtures read by many modules (pkg/contract.Dir, pocv's contract.Load,
+# the usecase/handler contract tests, the attachment-url and customer-status fixtures).
+* docs/interfaces/
+* testdata/
