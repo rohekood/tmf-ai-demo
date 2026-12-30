@@ -1,0 +1,40 @@
+{
+  "title": "Fix Dependabot alerts in self-service UI lockfile: minimatch (GHSA-p9q2-3w37-w9wr) and tar (GHSA-q375-c72j-q2hj)",
+  "description": "Dependabot alerts #679 (minimatch >=11.0.0 <11.0.25, medium, superlinear CPU DoS in mergeRows) and #678 (tar <=8.2.0, low, Windows drive root bypasses preservePaths) on services/self-service/ui/yarn.lock. Both are transitive (minimatch via eslint, @eslint/config-array and typescript-estree; tar via node-gyp) with caret ranges that already admit the patched releases, so the fix is a minimal lockfile re-resolution with the pinned yarn 4.0.2 (yarn up -R minimatch tar), no resolutions entry needed. The 3.x minimatch line (eslint-plugin-jsx-a11y) is outside the vulnerable range and stays.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service/ui",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "yarn.lock resolves minimatch 11.x to >= 11.0.25 and tar to >= 8.2.1 (yarn why shows only patched versions in the affected lines); no unrelated upgrades",
+      "done": true
+    },
+    {
+      "step": "yarn install --immutable, yarn lint, yarn build, yarn test and scripts/coverage-gate.sh ui pass",
+      "done": true
+    },
+    {
+      "step": "UI Docker image still builds",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/self-service-ui-dependabot-minimatch-tar",
+    "pr_number": 875,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/875",
+    "pushed_at": "2026-12-30T13:22:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T13:24:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/875",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lockfile-only. minimatch 11.0.31 (>=11.0.25), 3.1.5 outside >=11.0.0 range; tar 8.2.3 (>8.2.0), sole tar entry. Diff limited to minimatch, tar, @isaacs/nonrecursive-glob-match and a brace-expansion descriptor merge. yarn install --immutable, lint, build, UI coverage gate (100%) pass. No runtime surface beyond build; no smoke needed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T13:26:40Z",
+    "verdict": "merge",
+    "notes": "Read advisories 679 (minimatch >=11.0.0 <11.0.25) and 678 (tar <=8.2.0). Read the full yarn.lock diff: only minimatch 11.0.31, tar 8.2.3, nonrecursive-glob-match 1.1.14, brace-expansion descriptor merge; PR touches only yarn.lock and the task JSON. yarn why shows minimatch 11.0.31 plus 3.1.5 (out of range) and tar 8.2.3 only. Re-ran yarn install --immutable, yarn build and scripts/coverage-gate.sh ui (100%): all pass."
+  }
+}
