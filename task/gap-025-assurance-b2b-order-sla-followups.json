@@ -39,6 +39,12 @@
       "recorded_by": "task-worker",
       "decision": "Out-of-order end-before-created: an end event with no row inserts a closed tombstone row (empty customer) into order_slas, ON CONFLICT DO NOTHING on the unique order_id; the created/reviewed event finds a row and starts nothing; if the clock wins the race the end event closes it. Tombstones are not pruned.",
       "rationale": "The unique key alone settles the race on any number of replicas, no advisory locks or second table. Rejected: a separate tombstone table (needs a second lock order), checking order state in Order Management (an RPC that does not exist). Cost: one small row per ended B2C order; pruning left for later, no created event arrives long after an end."
+    },
+    {
+      "timestamp": "2026-12-30T16:03:57Z",
+      "recorded_by": "task-worker",
+      "decision": "customer_id is cleared in the row when a pending row resolves (not_b2b/unclassified) or is closed by an end event; an open B2B clock keeps it. Migration 000006 is unchanged.",
+      "rationale": "The column is NOT NULL without a non-empty constraint (tombstones already store ''), so no migration change; the 000006 down already deletes rows with an empty customer_id. Rejected: a nullable column (needless schema change). The unclassified error log keeps the id (logged before clearing) so operators still see which customer failed."
     }
   ],
   "git": {
@@ -65,5 +71,5 @@
     ],
     "notes": "Tests -race -p 1 pass, assurance 100% coverage, golangci-lint 0 issues, modules-standalone and helm charts OK, merge-tree clean. Own mutations: Close of pending, due from placement, inserted flag, reviewed decision filter all killed; the OrderLookupDelay attempts>=16 guard survives. Verified: 000006 up is additive with a wider CHECK, down deletes only rows the old constraint rejects (and tombstones); pending retry is safe across replicas (SKIP LOCKED plus re-check of status and due date, ON CONFLICT unique order_id), end event on a pending row closes it, a tombstone wins over a later created/reviewed event, redelivery is idempotent. Non-blocking findings (observability of pending rows, tombstone growth, GDPR coverage of new statuses, stale deploy note, delay-cap test, duplicate RPCs) tracked in gap-025-assurance-b2b-order-sla-followups-followups. No compose smoke run: no HTTP/UI surface, the binding is covered by topology tests. pr-decision override (2026-12-30): accept does not hold. The GDPR finding filed as non-blocking is blocking: the PR itself starts keeping the ids of B2C customers that are not needed after resolution, and the PERSONAL_DATA.md row becomes false. Tests, coverage, lint and an own mutation (Resolve keeping next_attempt_at, killed) were fine. Other follow-ups (uncapped retry observability, attempts>=16 mutant, tombstone growth) stay deferred. See PR comment 8226554680."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

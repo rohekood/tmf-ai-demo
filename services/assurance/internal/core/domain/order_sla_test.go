@@ -90,7 +90,7 @@ func TestNewOrderSLA(t *testing.T) {
 
 func TestOrderSLA_BreachesOnceAndOnlyWhileOpen(t *testing.T) {
 	fresh := func() domain.OrderSLA {
-		s, err := domain.NewOrderSLA(domain.PlacedOrder{OrderID: orderUUID}, tNow, domain.OrderSLARules{"*": time.Hour})
+		s, err := domain.NewOrderSLA(domain.PlacedOrder{OrderID: orderUUID, CustomerID: "org-1"}, tNow, domain.OrderSLARules{"*": time.Hour})
 		require.NoError(t, err)
 		return s
 	}
@@ -103,6 +103,7 @@ func TestOrderSLA_BreachesOnceAndOnlyWhileOpen(t *testing.T) {
 	for _, end := range []string{domain.OrderSLAFulfilled, domain.OrderSLACancelled} {
 		s := fresh()
 		assert.True(t, s.Close(end, tNow.Add(time.Minute)))
+		assert.NotEmpty(t, s.CustomerID, "an open B2B clock keeps its customer id")
 		assert.False(t, s.MarkBreached(tNow.Add(9*time.Hour)), end)
 		assert.Nil(t, s.BreachedAt)
 		assert.False(t, s.Close(domain.OrderSLACancelled, tNow.Add(time.Hour)), "final")
@@ -153,12 +154,18 @@ func TestPendingOrderLifecycle(t *testing.T) {
 	assert.True(t, resolved.Resolve(domain.OrderSLANotB2B, tNow))
 	assert.Equal(t, domain.OrderSLANotB2B, resolved.Status)
 	assert.Nil(t, resolved.NextAttemptAt)
+	assert.Empty(t, resolved.CustomerID, "a row that never becomes a clock keeps no customer id")
+	assert.NotEmpty(t, p.CustomerID)
+	unclassified := p
+	assert.True(t, unclassified.Resolve(domain.OrderSLAUnclassified, tNow))
+	assert.Empty(t, unclassified.CustomerID)
 	assert.False(t, resolved.Resolve(domain.OrderSLAUnclassified, tNow), "final")
 	assert.False(t, resolved.Close(domain.OrderSLACancelled, tNow), "final")
 
 	closed := p
 	assert.True(t, closed.Close(domain.OrderSLACancelled, tNow), "an end event closes a pending order")
 	assert.Nil(t, closed.NextAttemptAt)
+	assert.Empty(t, closed.CustomerID, "a pending row closed by an end event keeps no customer id")
 	open := opened
 	assert.False(t, open.Resolve(domain.OrderSLANotB2B, tNow), "an open clock is not resolved")
 }

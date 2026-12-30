@@ -297,5 +297,11 @@ decided, and what was not:
   with `q.assurance.order.sla.dlx` / `.dlq` (`scripts/rabbitmq/definitions.json`; the topology test pins the bindings and the dead-letter
   chain; gitops: `raise-gitops-assurance-order-sla-items`, and the `reviewed` binding `raise-gitops-assurance-order-sla-reviewed-binding`). A separate queue so an event that cannot be classified
   never sits in front of a credit review ticket. Customer Management's `query.customer.get` binding exists already.
+* **Personal data of pending rows.** A pending row holds the `customer_id` of any customer (a B2C individual too) from the placement
+  until a lookup succeeds, with an uncapped retry while Customer Management is down. The id is cleared (`OrderSLA.Resolve`, and
+  `Close` of a still pending row; persisted by `SaveOrderSLAClassification` / `SaveOrderSLAClose`) when the row resolves to
+  `not_b2b` / `unclassified` or an end event closes it; an open B2B clock keeps its id, a tombstone never has one. The `unclassified`
+  error log carries the id (logged before it is cleared). The audit trigger copies the row, so `audit.logged_actions` keeps the
+  pending-time id until the redact step of the erasure follow-up.
 * Not here: erasure of `order_slas.customer_id` (`real-gdpr-erasure-assurance-order-sla`), a notification of the breach, a
   TMF623 REST resource (as in section 8, the rules are configuration).

@@ -167,8 +167,8 @@ func (s *OrderSLA) decide(ctx context.Context, id, partyType string, lookupErr e
 		}
 		switch b2b, classErr := domain.IsB2B(partyType); {
 		case errors.Is(lookupErr, domain.ErrNotFound) || (lookupErr == nil && classErr != nil):
-			clock.Resolve(domain.OrderSLAUnclassified, now)
 			slog.ErrorContext(ctx, "pending order cannot be classified, no SLA clock", "orderId", clock.OrderID, "customerId", clock.CustomerID)
+			clock.Resolve(domain.OrderSLAUnclassified, now) // clears the id: the log is its only trace
 		case lookupErr != nil:
 			clock.Defer(now)
 			slog.WarnContext(ctx, "customer lookup failed again, order SLA start is retried", "orderId", clock.OrderID,

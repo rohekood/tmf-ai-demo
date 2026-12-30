@@ -558,6 +558,7 @@ func TestStartPending_Verdicts(t *testing.T) {
 		assert.Equal(t, tc.want, got.Status, name)
 		assert.NotNil(t, got.ClosedAt, name)
 		assert.Nil(t, got.NextAttemptAt, name)
+		assert.Empty(t, got.CustomerID, "no customer id is kept: "+name)
 		n, err = e.uc.StartPending(ctx)
 		require.NoError(t, err, name)
 		assert.Zero(t, n, "a decided order is not asked again: "+name)
@@ -571,6 +572,7 @@ func TestStartPending_AnEndedOrSkippedOrderIsLeftAlone(t *testing.T) {
 	_, err := e.uc.EndOrderClock(ctx, orderID, domain.OrderSLACancelled)
 	require.NoError(t, err)
 	assert.Equal(t, domain.OrderSLACancelled, e.repo.clocks[orderID].Status, "an end event closes a pending order")
+	assert.Empty(t, e.repo.clocks[orderID].CustomerID, "and drops the customer id")
 	*e.clock = at.Add(time.Hour)
 	e.cust.calls = 0
 	n, err := e.uc.StartPending(ctx)

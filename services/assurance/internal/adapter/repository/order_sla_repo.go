@@ -112,16 +112,16 @@ func (r *OrderSLARepo) updateColumns(ctx context.Context, s domain.OrderSLA, col
 }
 
 // SaveOrderSLAClose stores the status and the close date of s (and clears the retry date of an
-// order closed while it was pending).
+// order closed while it was pending, and its customer id).
 func (r *OrderSLARepo) SaveOrderSLAClose(ctx context.Context, s domain.OrderSLA) error {
-	return r.updateColumns(ctx, s, map[string]any{"status": s.Status, "closed_at": s.ClosedAt, "next_attempt_at": s.NextAttemptAt, "updated_at": s.UpdatedAt})
+	return r.updateColumns(ctx, s, map[string]any{"status": s.Status, "closed_at": s.ClosedAt, "next_attempt_at": s.NextAttemptAt, "customer_id": s.CustomerID, "updated_at": s.UpdatedAt})
 }
 
 // SaveOrderSLAClassification stores the outcome of a lookup of a pending order.
 func (r *OrderSLARepo) SaveOrderSLAClassification(ctx context.Context, s domain.OrderSLA) error {
 	return r.updateColumns(ctx, s, map[string]any{
 		"status": s.Status, "due_at": s.DueAt, "closed_at": s.ClosedAt, "attempts": s.Attempts,
-		"next_attempt_at": s.NextAttemptAt, "updated_at": s.UpdatedAt,
+		"next_attempt_at": s.NextAttemptAt, "customer_id": s.CustomerID, "updated_at": s.UpdatedAt,
 	})
 }
 

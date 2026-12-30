@@ -148,6 +148,28 @@ func TestOrderSLA_CloseAndBreachAreStored(t *testing.T) {
 	assert.Equal(t, domain.OrderSLAFulfilled, got.Status)
 	require.NotNil(t, got.ClosedAt)
 	assert.Equal(t, t0.Add(3*time.Hour), *got.ClosedAt)
+	assert.Equal(t, s.CustomerID, got.CustomerID, "an open clock keeps its B2B id when it closes")
+	assert.NotEmpty(t, got.CustomerID)
+}
+
+func TestOrderSLA_ClosingAPendingRowClearsTheCustomerID(t *testing.T) {
+	_, repo, tm := orderRepo(t)
+	ctx := context.Background()
+	s := pendingRow(t, t0)
+	require.NotEmpty(t, s.CustomerID)
+	createClock(t, repo, tm, s)
+	require.NoError(t, tm.Run(ctx, func(ctx context.Context) error {
+		locked, err := repo.LockOrderSLA(ctx, s.OrderID)
+		if err != nil {
+			return err
+		}
+		assert.True(t, locked.Close(domain.OrderSLACancelled, t0.Add(time.Hour)))
+		return repo.SaveOrderSLAClose(ctx, locked)
+	}))
+	got, err := repo.FindOrderSLA(ctx, s.OrderID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.OrderSLACancelled, got.Status)
+	assert.Empty(t, got.CustomerID)
 }
 
 func TestOrderSLA_SaveFailures(t *testing.T) {
@@ -342,6 +364,7 @@ func TestOrderSLA_ClassificationIsStoredAndLockPendingSkipsHeldOrDecidedRows(t *
 	}))
 	got, _ = repo.FindOrderSLA(ctx, s.OrderID)
 	assert.Equal(t, domain.OrderSLAUnclassified, got.Status)
+	assert.Empty(t, got.CustomerID, "the id is cleared in the row")
 	assert.Nil(t, got.NextAttemptAt)
 	require.NotNil(t, got.ClosedAt)
 

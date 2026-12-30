@@ -248,21 +248,26 @@ func (s *OrderSLA) Defer(now time.Time) {
 }
 
 // Resolve ends a pending order without a clock: not_b2b or unclassified. It reports whether it
-// did; only a pending order resolves.
+// did; only a pending order resolves. The row keeps no customer id: nothing needs it any more
+// and it may be a private individual's.
 func (s *OrderSLA) Resolve(status string, now time.Time) bool {
 	if s.Status != OrderSLAPending {
 		return false
 	}
-	s.Status, s.ClosedAt, s.NextAttemptAt, s.UpdatedAt = status, &now, nil, now
+	s.Status, s.ClosedAt, s.NextAttemptAt, s.UpdatedAt, s.CustomerID = status, &now, nil, now, ""
 	return true
 }
 
 // Close ends an open (or still pending) clock as fulfilled or cancelled and reports whether it
 // changed: a clock that is already final stays as it is (a repeated or contradicting event
-// changes nothing).
+// changes nothing). A pending row drops its customer id (it never became a clock); an open B2B
+// clock keeps it.
 func (s *OrderSLA) Close(status string, now time.Time) bool {
 	if s.Status != OrderSLAOpen && s.Status != OrderSLAPending {
 		return false
+	}
+	if s.Status == OrderSLAPending {
+		s.CustomerID = ""
 	}
 	s.Status, s.ClosedAt, s.NextAttemptAt, s.UpdatedAt = status, &now, nil, now
 	return true

@@ -17,7 +17,7 @@
       "done": false
     },
     {
-      "step": "GDPR: not_b2b and pending rows now store customer_id of B2C individuals (before 000006 only B2B ids were stored), and a pending row of an erased customer would be retried against Customer Management with the tombstoned id (ending unclassified). real-gdpr-erasure-assurance-order-sla and the order_slas row of docs/architecture/PERSONAL_DATA.md name only the clock; extend them (a new task, since another task's checklist is not edited here) so erasure covers pending, not_b2b and unclassified rows, ends or stops the retry of a pending row of the erased customer, and redacts their audit rows",
+      "step": "GDPR: a pending order_slas row holds the customer_id of any customer (B2C individuals included) until the Customer Management lookup succeeds, and its retry is uncapped. Rows that resolve (not_b2b/unclassified) or close while pending already have the id cleared (this PR). Remaining, in a new task (real-gdpr-erasure-assurance-order-sla is another task's checklist and is not edited here): erase pending rows by customer_id (any status), stop the retry of a pending row of an erased customer, and redact audit.logged_actions rows that keep the pending-time customer_id",
       "done": false
     },
     {
