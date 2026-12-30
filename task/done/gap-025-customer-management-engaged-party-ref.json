@@ -1,7 +1,7 @@
 {
   "title": "Customer Management: model the party type as TMF629 engagedParty (id + @referredType)",
   "description": "Owner decision 2026-12-30 (raised on PR #921): follow TMF. In TMF629 a Customer points to its person or company through engagedParty, a reference holding the party id and @referredType (Individual or Organization). In TMF632 Individual and Organization are separate resources with separate ids, so a party never changes type; a sole trader who becomes a company is a new Organization party and the customer is re-pointed to it. Customer Management today stores the plain partyType and party_id fields, which are TMF's reference under non-TMF names. Customer Management keeps the type fixed per party id and does not re-read it from Party Management.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-management",
   "depends_on": [],
@@ -51,7 +51,6 @@
       "rationale": "A nack (requeue=false) dead-letters the command and the BFF edit form times out. Rejected: keeping plain errors and nacking (caller hangs); replying and still returning the error (the listener would nack and dead-letter a command that was already answered). With no ReplyTo the rejection is logged and dropped (acked), as create does. Failures inside the transaction (patch, event publish) still nack so they can be retried. The BFF already forwards the envelope via writeServiceReply as 422, so no BFF change."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-management-engaged-party-ref",
     "pr_number": 928,
@@ -59,16 +58,10 @@
     "pushed_at": "2026-12-30T19:58:44Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T20:21:01Z",
+    "reviewed_at": "2026-12-30T20:35:56Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/928",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "cmd.customer.update returns validation errors raw (HandleUpdateCustomer: resolveEngagedParty, repointedPartyType) instead of replying through logAndReply as create does; the listener nacks without requeue, so a conflict, unknown @referredType, type mismatch, deleted/unknown new party or Party Management failure sends the message to the DLQ and the caller (BFF edit form) gets no reply and times out. The owner decision and ARCHITECTURE.md 3.5 say these are INVALID_INPUT. Reply with the classified error envelope on the update path (keep tests asserting the reply code, not just ErrorIs).",
-        "file": "services/customer-management/internal/transport/rabbitmq/handlers.go",
-        "line": 403
-      }
-    ],
-    "notes": "Tests -race -p 1 pass, customer-management 100% per package (also via coverage-gate row), gofmt/vet/golangci-lint clean, check-modules-standalone exit 0, mutation (drop type-mismatch compare) killed. Party-management sends @type Individual/Organization on query.party.get (embedded Party); consumers parse additively. Full coverage-gate.sh go was stopped after geo-address because only customer-management changed."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1. HandleUpdateCustomer now replies via logAndReply (INVALID_INPUT/NOT_FOUND/INTERNAL) and acks; no ReplyTo drops; in-transaction failures still nack. BFF update customer uses writeServiceReply (INVALID_INPUT->422, NOT_FOUND->404, INTERNAL->502). customer-management tests -race -p 1 pass, 100% per package, golangci-lint 0 issues, gofmt/vet clean, check-modules-standalone exit 0. Mutation (return raw err from resolveEngagedParty on update) killed by TestHandleUpdateCustomer_Repoint. Only consumer of CheckParty signature change are the two handler call sites; party-management emits @type Individual/Organization. No non-blocking findings."
   }
 }
