@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-cart-calls-configurator-followups review",
   "description": "Non-blocking findings from the review of gap-025-cart-calls-configurator-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/893).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -10,15 +10,24 @@
   "checklist": [
     {
       "step": "Test the breaker's half-open guarantee: with the cooldown passed, concurrent Check calls let exactly one through to the configurator while the others fail fast (a hung probe must not let a second one in). Review mutation removing the 'c.openUntil = c.now().Add(c.cooldown)' line in Client.allow survived with 100% coverage; add a concurrent test (run under -race) that kills it.",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs wording: services/shopping-cart/docs/ARCHITECTURE.md says 'A refusal or a 4xx counts as up'; 'refusal' reads as 'connection refused', which does NOT count as up (it is a no-verdict and trips the breaker). Say 'a configuration refusal (state invalid)' and state that connection refused and timeouts count as failures.",
-      "done": false
+      "done": true
     },
     {
       "step": "AddItem now reads the cart and calls the configurator before the lock and before the cart-ownership/validation in addItem; note (or test) that a re-check under the lock after a concurrent change still performs HTTP inside the lock (bounded by the breaker) and that a retryable no-verdict there requeues the command.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T15:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 done as both a doc note in ARCHITECTURE.md and a usecase test (in-lock re-check calls the checker with inLock=true; a no-verdict there is retryable, not permanent, nothing saved).",
+      "rationale": "A test pins the behaviour better than a note alone. Half-open test uses a fixed clock and a server holding the probe, rather than sleeps; verified it fails with the openUntil extension removed."
     }
   ]
 }

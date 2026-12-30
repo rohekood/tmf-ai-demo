@@ -156,6 +156,24 @@ func TestAddItem_ConfigurationCheck(t *testing.T) {
 		repo.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
 	})
 
+	t.Run("the re-check under the lock still makes the HTTP call inside the lock; a no-verdict there is retryable (requeues the command) and nothing is saved", func(t *testing.T) {
+		repo, chk := new(MockCartRepository), &fakeChecker{}
+		inLock, checkedInLock := false, []bool{}
+		chk.onCheck = func() { checkedInLock = append(checkedInLock, inLock) }
+		chk.errAt = map[int]error{1: errors.Join(ports.ErrConfiguratorUnavailable, errors.New("timeout"))}
+		changed := configuratorCart()
+		changed.Items = changed.Items[:1]
+		repo.On("Get", ctx, "c").Return(configuratorCart(), nil).Once()
+		repo.On("Get", ctx, "c").Return(changed, nil).Once()
+
+		err := newUC(&lockSpyRepo{MockCartRepository: repo, inLock: &inLock}, chk).AddItem(ctx, "c", "", "new", "", 1)
+
+		assert.Equal(t, []bool{false, true}, checkedInLock, "the second check is an HTTP call under the lock (bounded by the breaker)")
+		require.ErrorIs(t, err, ports.ErrConfiguratorUnavailable)
+		assert.False(t, rabbitmq.IsPermanent(err), "retryable: the consumer requeues the command")
+		repo.AssertNotCalled(t, "Save", mock.Anything, mock.Anything, mock.Anything)
+	})
+
 	t.Run("a failing snapshot read fails the add before any check", func(t *testing.T) {
 		repo, chk := new(MockCartRepository), &fakeChecker{}
 		repo.On("Get", ctx, "c").Return(nil, errors.New("db down"))

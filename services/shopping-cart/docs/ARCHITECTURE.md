@@ -246,7 +246,7 @@ new one** may be bought together (`internal/adapter/configurator`, `usecase.With
   `ErrConfiguratorUnavailable` (no HTTP call, still retryable and dead-lettered into
   `CONFIGURATOR_UNAVAILABLE`), then one probe is let through; a verdict closes it, no verdict keeps it
   open for another 15s. A hanging configurator costs the queue one burst of about 9s per 15s window,
-  then only the backoff of a command. A refusal or a 4xx counts as "up" (a 5xx is no verdict). Per replica,
+  then only the backoff of a command. A configuration refusal (`state: "invalid"`) or a 4xx counts as "up" (the service answered); connection refused, timeouts and 5xx count as failures (no verdict). The in-lock re-check in `AddItem` (when a concurrent command changed the cart after the pre-check) still makes an HTTP call, inside the cart lock and bounded by the breaker; a no-verdict there is retryable and requeues the command. Per replica,
   in memory; thresholds are constants (`configurator.DefaultBreakerThreshold`, `DefaultBreakerCooldown`).
   A 4xx is permanent (the same request is rejected
   again). Nothing is ever added on a guess.

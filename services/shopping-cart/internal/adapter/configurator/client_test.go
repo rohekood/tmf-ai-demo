@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -201,4 +203,61 @@ func TestCheck_CallerGivingUpDoesNotCountTowardTheBreaker(t *testing.T) {
 		require.ErrorIs(t, c.Check(ctx, lines), ports.ErrConfiguratorUnavailable)
 	}
 	require.NoError(t, c.Check(context.Background(), lines), "five cancelled checks did not open it")
+}
+
+// With the cooldown passed, exactly one probe reaches the configurator while it hangs; concurrent
+// checks fail fast. Deterministic: the clock is fixed, the probe is held in the server until the
+// others have all returned.
+func TestCheck_HalfOpenLetsOnlyOneProbeThroughWhileItIsInFlight(t *testing.T) {
+	const others = 20
+	var calls atomic.Int32
+	var healthy atomic.Bool
+	entered, release := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		switch calls.Add(1) {
+		case 1, 2: // the two failures that open the breaker
+			w.WriteHeader(http.StatusBadGateway)
+		case 3: // the probe: hangs until released
+			close(entered)
+			<-release
+			_, _ = w.Write([]byte(`{"state":"valid"}`))
+		default: // a second probe leaking through (the bug) answers at once; after the probe, healthy
+			if healthy.Load() {
+				_, _ = w.Write([]byte(`{"state":"valid"}`))
+				return
+			}
+			w.WriteHeader(http.StatusBadGateway)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	now := time.Unix(1000, 0)
+	clock := func() time.Time { return now }
+	c := configurator.NewClient(srv.URL, 10*time.Second,
+		configurator.WithBreaker(2, 10*time.Second), configurator.WithClock(func() time.Time { return clock() }))
+	ctx := context.Background()
+	require.Error(t, c.Check(ctx, lines))
+	require.Error(t, c.Check(ctx, lines))
+	now = now.Add(11 * time.Second) // cooldown passed; no goroutine runs yet, so this write is ordered
+
+	probeErr := make(chan error, 1)
+	go func() { probeErr <- c.Check(ctx, lines) }()
+	<-entered // the probe is in flight
+
+	var wg sync.WaitGroup
+	errs := make([]error, others)
+	for i := range errs {
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[i] = c.Check(ctx, lines) }()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.ErrorIs(t, err, ports.ErrConfiguratorUnavailable)
+		assert.Contains(t, err.Error(), "circuit open", "must fail fast, not probe")
+	}
+	assert.EqualValues(t, 3, calls.Load(), "only the one probe reached the configurator")
+
+	close(release)
+	require.NoError(t, <-probeErr)
+	healthy.Store(true)
+	require.NoError(t, c.Check(ctx, lines), "the probe's verdict closed the breaker")
 }
