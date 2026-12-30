@@ -38,5 +38,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Lock matches all 32 subcharts (clean temp copy: build ok, update reproduces identical Chart.lock, helm lint --strict ok). Mutations: old lock fails on version check, tampered digest fails on helm dependency build, legit subchart bump + refreshed lock passes. No CI or release check requires a version bump on a lock-only change. Convention matches #938/#918. check-helm-charts.sh, shellcheck v0.10.0 clean. One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T23:41:00Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Clean temp copy: helm dependency build (32 charts) + helm lint --strict ok. scripts/check-helm-charts.sh passes and leaves tree clean. shellcheck v0.10.0 clean. validate-task-board clean. merge-tree vs origin/main (branch 3 behind) conflict-free. CI on head: all 43 checks pass incl. Helm charts. Own mutations: lock entry for a dependency removed from Chart.yaml, and a dependency in Chart.yaml with no lock entry; both caught by helm dependency build (out of sync), rc=1."
   }
 }
