@@ -46,5 +46,11 @@
       "rationale": "Grep over services, BFF, pkg, tests/e2e, charts and compose found no HTTP use of service-activation (fulfilment is RabbitMQ). Charts not edited because another task is editing releases/charts."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-activation-api-auth",
+    "pr_number": 859,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/859",
+    "pushed_at": "2026-12-30T10:57:00Z"
+  }
 }
