@@ -2,6 +2,8 @@ package domain_test
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 	"testing"
@@ -301,4 +303,57 @@ func TestMessageRef_NamesTheBillOrTheOrder(t *testing.T) {
 	assert.Equal(t, [2]string{"orderId", "o1"}, [2]string{key, id})
 	key, id = domain.Message{BillID: "b1"}.Ref()
 	assert.Equal(t, [2]string{"billId", "b1"}, [2]string{key, id})
+}
+
+func TestReasonOf_NamesWhyAnErrorDeadLettered(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"unclassified customer", domain.ErrUnclassifiedCustomer, domain.ReasonUnclassifiedCustomer},
+		{"wrapped unclassified customer", fmt.Errorf("order o1: %w", domain.ErrUnclassifiedCustomer), domain.ReasonUnclassifiedCustomer},
+		{"unknown VAT wins over the invalid event it comes with", errors.Join(domain.ErrInvalidEvent, domain.ErrUnknownVAT), domain.ReasonUnknownVAT},
+		{"customer lookup", domain.ErrCustomerLookup, domain.ReasonCustomerLookupFailed},
+		{"invalid event", domain.ErrInvalidEvent, domain.ReasonInvalidEvent},
+		{"anything else", errors.New("database down"), domain.ReasonOther},
+		{"nil", nil, domain.ReasonOther},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := domain.ReasonOf(tc.err)
+			assert.Equal(t, tc.want, got)
+			assert.True(t, domain.ValidReason(got))
+		})
+	}
+}
+
+func TestValidReason(t *testing.T) {
+	for _, r := range []string{
+		domain.ReasonUnclassifiedCustomer, domain.ReasonUnknownVAT, domain.ReasonCustomerLookupFailed,
+		domain.ReasonInvalidEvent, domain.ReasonOther,
+	} {
+		assert.True(t, domain.ValidReason(r), r)
+	}
+	for _, r := range []string{"", "Other", "unknown", "dead_lettered"} {
+		assert.False(t, domain.ValidReason(r), r)
+	}
+}
+
+func TestDeadLetter_EventKeepsWhatTheAccrualNeeds(t *testing.T) {
+	items := json.RawMessage(`[{"id":"i1"}]`)
+	d := domain.DeadLetter{OrderID: "o1", CustomerID: "c1", Items: items, Reason: domain.ReasonOther, Detail: "x"}
+
+	assert.Equal(t, domain.OrderEvent{OrderID: "o1", CustomerID: "c1", Items: items}, d.Event())
+}
+
+func TestReplayRefused_ReportsReasonAndUnwrapsCause(t *testing.T) {
+	var err error = &domain.ReplayRefused{Reason: domain.ReasonUnclassifiedCustomer, Err: domain.ErrUnclassifiedCustomer}
+
+	assert.Equal(t, "replay refused (unclassified_customer): "+domain.ErrUnclassifiedCustomer.Error(), err.Error())
+	assert.ErrorIs(t, err, domain.ErrUnclassifiedCustomer)
+	assert.NotErrorIs(t, err, domain.ErrCustomerLookup)
+	var refused *domain.ReplayRefused
+	require.ErrorAs(t, fmt.Errorf("wrapped: %w", err), &refused)
+	assert.Equal(t, domain.ReasonUnclassifiedCustomer, refused.Reason)
 }

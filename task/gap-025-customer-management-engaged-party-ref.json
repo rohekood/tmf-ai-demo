@@ -1,0 +1,29 @@
+{
+  "title": "Customer Management: model the party type as TMF629 engagedParty (id + @referredType)",
+  "description": "Owner decision 2026-12-30 (raised on PR #921): follow TMF. In TMF629 a Customer points to its person or company through engagedParty, a reference holding the party id and @referredType (Individual or Organization). In TMF632 Individual and Organization are separate resources with separate ids, so a party never changes type; a sole trader who becomes a company is a new Organization party and the customer is re-pointed to it. Customer Management today stores the plain partyType and party_id fields, which are TMF's reference under non-TMF names. Customer Management keeps the type fixed per party id and does not re-read it from Party Management.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-management",
+  "depends_on": [],
+  "skill": "service-architecture-review",
+  "checklist": [
+    {
+      "step": "Expose engagedParty {id, @referredType, href?} on the TMF629 Customer API per spec, keeping the query.customer.get partyType summary field compatible for Pricing, Recommendation and Customer Engagement (or migrate those consumers in the same task with contract tests)",
+      "done": false
+    },
+    {
+      "step": "Validate @referredType is Individual or Organization; reject anything else",
+      "done": false
+    },
+    {
+      "step": "Document in services/customer-management/docs/ARCHITECTURE.md that the type is fixed per party id, and how a customer is re-pointed to a new party and what that does to consumers",
+      "done": false
+    },
+    {
+      "step": "Tests at 100% coverage for the module",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

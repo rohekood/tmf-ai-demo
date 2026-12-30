@@ -32,7 +32,9 @@
       "timestamp": "2026-12-30T18:11:11Z",
       "raised_by": "task-worker",
       "question": "When a customer's party type changes later in Party Management (e.g. Individual to Organization), should Customer Management re-read it, so that Customer Engagement's query.customer.get returns the new type?",
-      "context": "Product call about Customer Management, not this service. Customer Engagement reads whatever Customer Management answers at replay time, so the replay is correct either way; only the freshness of Customer Management's partyType copy (set at onboarding) is at stake. The service docs state today that the type is not re-read and that party type does not change in practice. Not blocking: the task is complete without it."
+      "context": "Product call about Customer Management, not this service. Customer Engagement reads whatever Customer Management answers at replay time, so the replay is correct either way; only the freshness of Customer Management's partyType copy (set at onboarding) is at stake. The service docs state today that the type is not re-read and that party type does not change in practice. Not blocking: the task is complete without it.",
+      "answer": "Follow TMF. In TMF629 the customer's type is part of its engagedParty reference (id + @referredType); TMF632 Individual and Organization are separate resources, so a party never changes type (a sole trader becoming a company is a new Organization party and the customer is re-pointed). Customer Management keeps the type fixed per party id; no re-read. A follow-up task models it as engagedParty and documents re-pointing.",
+      "answered_at": "2026-12-30T19:02:44Z"
     }
   ],
   "decisions": [
@@ -73,7 +75,7 @@
       "rationale": "Charts and the umbrella chart are claimed by other tasks; the instruction was to file a follow-up rather than change them."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-unclassified-replay",
     "pr_number": 921,
