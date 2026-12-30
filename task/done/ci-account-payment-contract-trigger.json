@@ -90,5 +90,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 3. UI trigger gap confirmed pre-existing (origin/main ci.yml Plan step ui regex; PR changes no workflow file) and split into ci-ui-trigger-external-inputs (owner merge). Independent re-grep of UI TS/JS tests and scripts, shell self-tests and helm script found exactly the two UI external reads listed; the scripts-job gap (ci-changed-modules.test.sh reads real go.work and mapped paths; scripts regex only matches scripts/ and ci.yml) is real and recorded in the new task. ci-changed-modules.test.sh, coverage-gate.test.sh pass; CI green on head 02b8fc4f (ui/helm/workflow-lint skipped as expected). Remaining non-blocking items in ci-account-payment-contract-trigger-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T23:29:15Z",
+    "verdict": "merge",
+    "notes": "Round 3. #937 touches no workflow; ui/helm/scripts regexes at ci.yml:79-81 on origin/main pre-exist (PR #929), tracked in task/ci-ui-trigger-external-inputs.json (owner merge), whose two UI external reads (saga-status-completed.json, testdata/attachment-url/cases.json) match my grep of ui/src. Re-ran ci-changed-modules.test.sh, coverage-gate.test.sh, check-helm-charts.sh: pass. validate-task-board clean. merge-tree vs origin/main clean, branch not behind. Mutation: dropped exact-file match in ci-changed-modules.sh:58 -> input-file, real-order-management-reads-pocv-doc and real-pkg-erasure-docs-personal-data cases fail; reverted. CI all 42 pass, 3 skipping on head."
   }
 }
