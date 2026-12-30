@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T16:51:11Z",
@@ -25,5 +25,11 @@
       "decision": "Keep UpdateTechnician's FOR UPDATE and document it as deliberate (UpdateTechnician comment, ARCHITECTURE.md, test comment). The lock-wait polls now filter on the waiter's query text.",
       "rationale": "FOR UPDATE conflicts with the FK key share lock, so any insert referencing the technician queues behind an open edit; relaxing to FOR NO KEY UPDATE would weaken that for no gain (edits are rare). Rejected: relaxing. Polls: flow.waitingQueries/awaitLockWaiter take query fragments (technicians + FOR SHARE), the repo test filters on technicians + FOR UPDATE. Mutations verified: NO KEY UPDATE fails the repo test, a non-matching fragment fails the booking test."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-followups-followups-followups-followups-followups",
+    "pr_number": 907,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/907",
+    "pushed_at": "2026-12-30T16:51:24Z"
+  }
 }
