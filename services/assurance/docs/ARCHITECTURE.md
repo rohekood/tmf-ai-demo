@@ -283,7 +283,7 @@ decided, and what was not:
   them after a retention is not done yet, no `created` event comes long after an end).
 * **Model** (`order_slas`, migration `000005_order_sla`, `down` drops the table and its audit trigger): `order_id`
   (unique: one clock per order), `saga_id`, `customer_id`, `status` (`open`, `pending`, `fulfilled`, `cancelled`, `not_b2b`, `unclassified`), `placed_at`,
-  `due_at`, `closed_at`, `breached_at`, `attempts`, `next_attempt_at` (migration `000006_order_sla_followups`); audit trigger like `trouble_tickets`. The clock row is created in its own
+  `due_at`, `closed_at`, `breached_at`, `attempts`, `next_attempt_at` (migration `000006_order_sla_followups`), `tombstone` (`000007_order_sla_tombstone`); audit trigger like `trouble_tickets`. The clock row is created in its own
   transaction with `ON CONFLICT DO NOTHING`, so a redelivered or concurrent event starts nothing and **an ended clock is never
   reopened**. A fulfilment or cancel of an order without a row writes the tombstone above.
 * **Monitor and breach (the same worker as section 8, `usecase.Monitors`).** Each tick lists open, unmarked clocks with `due_at` before
@@ -312,7 +312,7 @@ decided, and what was not:
   a per-attempt warning. `GET /metrics` (open like the probes: counts and an age, no personal data; the API stays behind the token)
   serves `assurance_order_sla_pending` (rows with status `pending`, due or not) and `assurance_order_sla_pending_oldest_age_seconds`
   (the oldest `placed_at`, 0 when none), read from Postgres at each scrape (a failed read is a scrape error, never a made-up 0) on a
-  registry of its own with the Go runtime collectors. The chart ships the alert `AssuranceOrderSlaPending` (`prometheusRule`, off by
+  registry of its own with the Go runtime collectors. The read is cached for 5 seconds (`statsTTL`, a failure too) and one query runs at a time, so a scrape storm on the open route costs one `count(*)`/`min(placed_at)` per 5s and a gauge is at most 5s stale; the age is computed from the cached oldest `placed_at` with the replica's own clock at scrape time, while the claim lease compares app-side timestamps across replicas, so clock skew only shortens or lengthens a lease and never lets two replicas decide one row (the claim is a locked compare-and-set). The route is a deliberate open exemption, listed in `docs/architecture/API_AUTH.md`. No partial index on `placed_at WHERE status = 'pending'` yet: the pending rows are few (they resolve as soon as Customer Management answers) and `order_slas_pending_idx` already narrows the scan to them; add it if the table's pending set ever grows. The chart ships the alert `AssuranceOrderSlaPending` (`prometheusRule`, off by
   default: oldest pending older than `pendingOrderAgeSeconds`, 30 minutes, for 10 minutes, severity page); with Customer Management
   down the age grows without bound, a healthy system keeps it at the first retry delay at most. Runbook: check that Customer Management
   answers `query.customer.get` on `customer.events` and the assurance log for `customer lookup failed`; the rows resolve by themselves
@@ -323,6 +323,12 @@ decided, and what was not:
   decision, tracked as `real-data-retention-assurance-order-sla`. **Migration `000006` down** deletes the rows of the new statuses
   (the old constraint rejects them) and tombstones (no customer and `closed_at = placed_at`, as `NewOrderTombstone` writes them); a pending
   row closed by an end event also has no customer but was closed after its placement, so it stays (the old schema accepts its status).
+  That timestamp test alone is ambiguous (a pending row closed in its placement instant, a frozen clock or `WithOrderClock`, would match),
+  so **migration `000007_order_sla_tombstone`** adds `tombstone boolean` (set only by `NewOrderTombstone`; backfilled from the same
+  test) and its `down`, which runs before the `000006` down, moves the close of every row that is not a tombstone but matches by one
+  microsecond, so the `000006` rollback deletes tombstones only. Rejected: a distinct tombstone status (the `000006` down would have to
+  know it and the status check and every status switch change); changing the released `000006` down (it cannot read a column the
+  `000007` down has dropped).
 * Not here: erasure of `order_slas.customer_id` (`real-gdpr-erasure-assurance-order-sla`; pending rows, the retry of an erased customer
   and the audit redaction: `real-gdpr-erasure-assurance-order-sla-pending`), a notification of the breach, a
   TMF623 REST resource (as in section 8, the rules are configuration).

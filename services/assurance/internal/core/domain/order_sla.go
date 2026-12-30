@@ -178,6 +178,9 @@ type OrderSLA struct {
 	// Attempts and NextAttemptAt are the lookup retry state of a pending order.
 	Attempts      int
 	NextAttemptAt *time.Time
+	// Tombstone marks a row written by NewOrderTombstone and nothing else, so a tombstone is never
+	// mistaken for a pending row closed in the same instant it was placed.
+	Tombstone bool
 }
 
 // PlacedOrder is what evt.order.management.created says of an order.
@@ -227,7 +230,7 @@ func NewPendingOrderSLA(o PlacedOrder, now time.Time) OrderSLA {
 func NewOrderTombstone(orderID, status string, now time.Time) OrderSLA {
 	return OrderSLA{
 		ID: uuid.NewString(), OrderID: orderID, Status: status,
-		PlacedAt: now, DueAt: now, ClosedAt: &now, CreatedAt: now, UpdatedAt: now,
+		PlacedAt: now, DueAt: now, ClosedAt: &now, CreatedAt: now, UpdatedAt: now, Tombstone: true,
 	}
 }
 

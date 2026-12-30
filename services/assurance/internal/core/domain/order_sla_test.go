@@ -191,6 +191,15 @@ func TestNewOrderTombstone(t *testing.T) {
 	assert.Equal(t, domain.OrderSLAFulfilled, s.Status)
 	assert.Empty(t, s.CustomerID)
 	assert.Equal(t, &tNow, s.ClosedAt)
+	assert.True(t, s.Tombstone)
 	assert.False(t, s.MarkBreached(tNow.Add(99*time.Hour)))
 	assert.False(t, s.Close(domain.OrderSLACancelled, tNow), "final")
+}
+
+func TestOrderSLA_ACloseInThePlacementInstantIsNotATombstone(t *testing.T) {
+	s := domain.NewPendingOrderSLA(domain.PlacedOrder{OrderID: orderUUID, CustomerID: "org-1"}, tNow)
+	require.True(t, s.Close(domain.OrderSLACancelled, tNow), "a frozen clock closes in the placement instant")
+	assert.Empty(t, s.CustomerID)
+	assert.Equal(t, *s.ClosedAt, s.PlacedAt, "indistinguishable from a tombstone by its timestamps")
+	assert.False(t, s.Tombstone, "only NewOrderTombstone sets the marker")
 }

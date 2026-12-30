@@ -28,6 +28,7 @@ type OrderSLAModel struct {
 
 	Attempts      int
 	NextAttemptAt *time.Time
+	Tombstone     bool
 }
 
 // TableName is the table of the model.
@@ -37,7 +38,7 @@ func orderSLAModel(s domain.OrderSLA) OrderSLAModel {
 	return OrderSLAModel{
 		ID: s.ID, OrderID: s.OrderID, SagaID: s.SagaID, CustomerID: s.CustomerID, Status: s.Status,
 		PlacedAt: s.PlacedAt, DueAt: s.DueAt, ClosedAt: s.ClosedAt, BreachedAt: s.BreachedAt,
-		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, Attempts: s.Attempts, NextAttemptAt: s.NextAttemptAt,
+		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, Attempts: s.Attempts, NextAttemptAt: s.NextAttemptAt, Tombstone: s.Tombstone,
 	}
 }
 
@@ -45,7 +46,7 @@ func (m OrderSLAModel) toDomain() domain.OrderSLA {
 	return domain.OrderSLA{
 		ID: m.ID, OrderID: m.OrderID, SagaID: m.SagaID, CustomerID: m.CustomerID, Status: m.Status,
 		PlacedAt: m.PlacedAt.UTC(), DueAt: m.DueAt.UTC(), ClosedAt: utc(m.ClosedAt), BreachedAt: utc(m.BreachedAt),
-		CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(), Attempts: m.Attempts, NextAttemptAt: utc(m.NextAttemptAt),
+		CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(), Attempts: m.Attempts, NextAttemptAt: utc(m.NextAttemptAt), Tombstone: m.Tombstone,
 	}
 }
 

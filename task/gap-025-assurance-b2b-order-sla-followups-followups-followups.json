@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-b2b-order-sla-followups-followups review",
   "description": "Non-blocking findings from the review of PR #904 (task gap-025-assurance-b2b-order-sla-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/assurance",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "GET /metrics is open on the API port and each scrape runs count(*)/min(placed_at) over order_slas with no cache or singleflight (5s timeout only). The chart has no ingress and networkPolicy restricts peers, and customer-management has the same open pattern, but any in-cluster peer (or any peer when networkPolicy is off) can drive one DB query per request. Add a short cache (or singleflight) of the stats, and a partial index on order_slas(placed_at) WHERE status = 'pending' if the table grows, with a test",
-      "done": false
+      "done": true
     },
     {
       "step": "Document the open /metrics exemption where the auth exemptions are listed (the other services return 401 for GET /metrics because they serve none; assurance is the first service with a token check and an open /metrics), so a later services-wide auth guard does not flag it, and note that the gauge query uses the replica's clock for the age while the claim lease compares app-side timestamps across replicas (skew only shortens or lengthens a lease, never double-decides)",
-      "done": false
+      "done": true
     },
     {
       "step": "Migration 000006 down marker (customer_id = '' AND closed_at = placed_at) relies on the tombstone being written with the same instant for both columns; a pending row closed in the very same microsecond as placed (a frozen test clock, or WithOrderClock in a production build) would be deleted by a rollback. Persist an explicit marker (or a tombstone status) in a later migration if the rollback path ever matters, or leave as accepted",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Stats cache is a mutex-guarded 5s TTL on the collector (errors cached too), one query in flight; no partial index on placed_at.",
+      "rationale": "A mutex serialises concurrent scrapes so waiters reuse the first result (singleflight effect) with less code; caching failures stops a down DB being queried per request. Rejected: x/sync singleflight (new dependency, no staleness bound). A partial index on placed_at WHERE status='pending' was skipped: the pending set is small and order_slas_pending_idx already restricts to pending rows; documented as add-if-it-grows."
+    },
+    {
+      "timestamp": "2026-12-30T17:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Tombstone made explicit with migration 000007 (tombstone boolean, backfilled from the old heuristic); its down nudges non-tombstone rows matching the 000006 heuristic by 1 microsecond before dropping the column.",
+      "rationale": "000006 is released and its down cannot read a column the 000007 down drops, so the 000006 down is left unchanged and 000007 down makes its heuristic unambiguous. Rejected: a distinct tombstone status (touches the status check, every switch and the 000006 down); editing the 000006 down; only documenting the risk. Tests cover down/up with populated tables, backfill, and the real close in the placement instant surviving."
+    },
+    {
+      "timestamp": "2026-12-30T17:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart change, so no chart/umbrella version bump.",
+      "rationale": "Only Go code, a migration embedded in the binary and docs changed; the chart values and templates are untouched."
     }
   ]
 }
