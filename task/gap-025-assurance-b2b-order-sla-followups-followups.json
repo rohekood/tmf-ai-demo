@@ -80,6 +80,12 @@
       "recorded_by": "task-worker",
       "decision": "The OrderLookupDelay cap is asserted for every attempt count 0..70 against a shift-free doubling; the attempts>=16 mutant (guard removed) now fails it (overflow wraps to 0 from attempt 55).",
       "rationale": "The old test checked 40 only, where the wrapped value happened to exceed the cap."
+    },
+    {
+      "timestamp": "2026-12-30T16:41:00Z",
+      "recorded_by": "task-worker",
+      "decision": "claim() reads the clock per row for both the due check and the lease; decide() also reads the clock after the lookup (retry delay, resolve time), and the compare-and-set still uses the claimed value returned by claim. The tick-start now is kept only for the due-row listing. Test TestStartPending_EachRowGetsAFullLeaseFromItsOwnClaim advances the fake clock past the lease inside each lookup; reverting to the tick-start clock fails it.",
+      "rationale": "Rejected keeping a tick-start now in decide: Defer would then schedule the retry from a stale time, shortening the backoff after a slow tick. Rejected a second-replica listing in the test: the in-flight row's lease being a full lease from its own claim is the exact property a second replica's due check depends on."
     }
   ],
   "git": {
@@ -100,5 +106,5 @@
     ],
     "notes": "Ran: assurance tests -race -p 1 (all ok, 100 percent every package), golangci-lint 0 issues, check-modules-standalone, check-helm-charts, helm lint --strict on a dependency-built umbrella copy; default umbrella render identical to origin/main (assurance not rendered by default); opt-in rule renders. Mutations killed: LockPendingOrder compare-and-set removed (repo test fails), 000006 down narrowing reverted (migrate test fails). merge-tree clean. client_golang v1.25.0 already used by customer-management and party-management (aligned). Chart 0.3.0 > main 0.2.0, umbrella 0.46.0 > main 0.45.0, lock regenerated. /metrics: customer-management already serves an open /metrics with a scrape-time ledger gauge; other services serve none (their GET /metrics 401 tests are for a missing path); the assurance route is GET-only on the shared port, API stays 401, the POST /metrics 401 test is a legitimate narrowing. Non-blocking findings tracked in gap-025-assurance-b2b-order-sla-followups-followups-followups: claim lease from tick start (later rows of a slow 100-row tick get an expired lease; CAS keeps it safe), no cache on the open scrape, exemption doc, tombstone marker residual.\n\npr-decision override: accept reverted. The claim lease is computed once from the tick start, so under slow Customer Management (the condition the claim exists for) later rows get an expired lease and replicas duplicate the RPC; the checklist item is not met as written. Not re-run: full test suite, since the defect is by code reading and the fix is small."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

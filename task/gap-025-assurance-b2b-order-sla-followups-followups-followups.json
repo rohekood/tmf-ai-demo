@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Claim lease is computed from the tick start, not from each claim: StartPending takes now once and claim() uses until = now + OrderLookupClaimLease (1 minute) for every row, while rows are claimed and looked up one after the other (up to 100 per tick, each RPC up to customer.Timeout of 5s, so up to about 500s when Customer Management hangs, the case the claim exists for). From about the 13th row the lease is already in the past when it is set, so another replica lists and claims the row again and makes a second RPC. The compare-and-set in LockPendingOrder keeps the outcome safe (one decision, no double attempts increment); only the one-RPC-per-row goal is lost. Take a fresh clock reading per claim (and decide the lease from it), with a test where an earlier slow lookup does not shorten a later row's lease",
-      "done": false
-    },
-    {
       "step": "GET /metrics is open on the API port and each scrape runs count(*)/min(placed_at) over order_slas with no cache or singleflight (5s timeout only). The chart has no ingress and networkPolicy restricts peers, and customer-management has the same open pattern, but any in-cluster peer (or any peer when networkPolicy is off) can drive one DB query per request. Add a short cache (or singleflight) of the stats, and a partial index on order_slas(placed_at) WHERE status = 'pending' if the table grows, with a test",
       "done": false
     },
