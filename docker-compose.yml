@@ -796,7 +796,8 @@ services:
     # resourcepool:read:any for operators, resourcepool:manage:any for operators only, see
     # services/resource-allocation/docs/ARCHITECTURE.md s.6): with --profile dev-auth mint one at
     # http://localhost:9000/token. No service calls the REST API
-    # (fulfilment flows over RabbitMQ). Service Ordering requests the allocation (one cmd.resource.order.create per RFS item of a service order) and
+    # (fulfilment flows over RabbitMQ). Service Ordering requests the allocation (one
+    # cmd.resource.order.create per RFS item of a service order) and
     # consumes evt.resource.order.completed|failed. It also answers the checkout saga's INVENTORY step
     # (gap-025-checkout-capacity-hold): cmd.inventory.resource.reserve and .release on ex.domain.order ->
     # q.resource.checkout, a capacity check of the access pools (evt.inventory.resource.reserved |

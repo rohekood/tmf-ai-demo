@@ -94,10 +94,11 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL and RABBITMQ_URL (both required) with AUTH_ISSUER_URL and AUTH_AUDIENCE (pkg/apiauth), HTTP_PORT (default 8080), the DB_* pool settings of
-// pkg/dbpool, and the network inventory adapter: RESOURCE_INVENTORY_PROVIDER (default "standin",
-// the only one) with APP_ENV and RESOURCE_INVENTORY_ALLOW_STANDIN, RESOURCE_INVENTORY_TIMEOUT, and
-// the stand-in's RESOURCE_STANDIN_SEED_POOLS (see readInventoryConfig).
+// DB_URL and RABBITMQ_URL (both required) with AUTH_ISSUER_URL and AUTH_AUDIENCE (pkg/apiauth),
+// HTTP_PORT (default 8080), the DB_* pool settings of pkg/dbpool, and the network inventory
+// adapter: RESOURCE_INVENTORY_PROVIDER (default "standin", the only one) with APP_ENV and
+// RESOURCE_INVENTORY_ALLOW_STANDIN, RESOURCE_INVENTORY_TIMEOUT, and the stand-in's
+// RESOURCE_STANDIN_SEED_POOLS (see readInventoryConfig).
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)

@@ -43,8 +43,8 @@ type E2ESuite struct {
 	processes    map[string]*exec.Cmd
 	// resourcePort is the HTTP port of resource-allocation, whose pools a test may drain.
 	resourcePort string
-	// issuer is the token issuer Order Management and Resource Allocation trust (AUTH_ISSUER_URL); the saga path needs no
-	// token, but the service refuses to start without it.
+	// issuer is the token issuer Order Management and Resource Allocation trust (AUTH_ISSUER_URL);
+	// the saga path needs no token, but the service refuses to start without it.
 	issuer     *apiauthtest.Issuer
 	stopIssuer func()
 }
@@ -106,7 +106,10 @@ func (s *E2ESuite) SetupSuite() {
 	s.buildService("mock-billing", "../../services/pocv/cmd/mock-billing", "")
 
 	// 5. Start Services
-	s.startService("customer-management", "customer", "starting customer management service")
+	// customer-management refuses to start without the services whose erasure confirmation completes a
+	// request; the suite erases no customer, so any name will do.
+	s.startService("customer-management", "customer", "starting customer management service",
+		"ERASURE_EXPECTED_SERVICES=e2e-consumer")
 	s.startService("party-management", "party", "party management service is running")
 	s.startService("product-catalog-management", "catalog", "Product Catalog Management Service Started")
 	// Resource Allocation answers the checkout saga's capacity hold (cmd.inventory.resource.reserve
@@ -205,6 +208,10 @@ func (s *E2ESuite) startService(name, dbName, waitForLog string, extraEnv ...str
 	}
 	cmd.Env = os.Environ()
 	cmd.Env = append(cmd.Env, fmt.Sprintf("RABBITMQ_URL=%s", s.rabbitURL))
+	// The suite is a test environment: APP_ENV=test lets the services that load erasure keys
+	// (shopping-cart, order-management, ...) start on the public development key instead of
+	// refusing without ERASURE_REF_KEY. Production defaults are untouched; extraEnv may override.
+	cmd.Env = append(cmd.Env, "APP_ENV=test")
 	// Every service answers its probes on its own port: they all run on this host, and their
 	// defaults (8080, 8081) would collide.
 	cmd.Env = append(cmd.Env, fmt.Sprintf("HTTP_PORT=%s", s.freePort()))
