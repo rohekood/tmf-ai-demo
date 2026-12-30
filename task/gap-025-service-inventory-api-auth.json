@@ -64,5 +64,11 @@
       "rationale": "Reads are not audited in this service, so there is no audit user to take from the token sub."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-inventory-api-auth",
+    "pr_number": 848,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/848",
+    "pushed_at": "2026-12-30T00:44:48Z"
+  }
 }
