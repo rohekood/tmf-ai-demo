@@ -458,6 +458,14 @@ describe('CheckoutPage credit refusal', () => {
         expect(screen.queryByRole('heading', { name: /could not place/ })).not.toBeInTheDocument();
         expect(screen.getByText('Failed to check credit.')).toBeInTheDocument();
     });
+
+    it('shows the error text as a toast for a currency without a credit policy (422, no decision)', async () => {
+        const text = 'Credit cannot be checked in SEK: no credit policy is configured for that currency.';
+        await submitWith({ response: { status: 422, data: { code: 'CREDIT_CURRENCY_UNSUPPORTED', error: text } } });
+        expect(screen.queryByRole('heading', { name: /could not place/ })).not.toBeInTheDocument();
+        expect(screen.getByText(text)).toBeInTheDocument();
+        expect(mockNavigate).not.toHaveBeenCalled();
+    });
 });
 
 describe('CheckoutPage payment method', () => {

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-currency-policy review",
   "description": "Non-blocking findings from the review of gap-025-credit-currency-policy (PR #691).",
-  "status": "open",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/credit-check, services/self-service/bff",
   "depends_on": [
@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "Add a CheckoutPage test for a 422 with code CREDIT_CURRENCY_UNSUPPORTED and no decision: the toast shows the error text (the UI relies on that generic path and no test names it)",
-      "done": false
+      "done": true
     },
     {
       "step": "NewPolicy trusts its limits argument; validate or document that only ParseCurrencyLimits output is valid (a direct caller can pass zero or inverted limits)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [
@@ -33,6 +33,30 @@
       "recorded_by": "task-worker",
       "decision": "Owner answer recorded: Still refuse: an exempt customer in a currency without configured limits is refused (owner, 2026-12-26).",
       "rationale": "The owner answered on 2026-12-26; recorded here so the worker implements it. Rejected: keeping the question open."
+    },
+    {
+      "timestamp": "2026-12-30T15:55:05Z",
+      "recorded_by": "task-worker",
+      "decision": "NewPolicy now validates its limits and returns (Policy, error): 3-letter code, every limit positive, large-arrears under hard limit, the same rule as ParseCurrencyLimits via a shared validateLimits. run in cmd/server passes the error up through a newPolicy seam; tests use a mustPolicy helper per package.",
+      "rationale": "Rejected documenting 'only ParseCurrencyLimits output is valid': a direct caller passing zero or inverted limits would silently get a policy that declines or approves everyone, and the compiler cannot enforce a doc comment. Rejected a Must-style exported constructor: test-only API in production code."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-currency-policy-followups",
+    "pr_number": 902,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/902",
+    "pushed_at": "2026-12-30T15:55:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T16:04:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/902",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "credit-check tests (-race, -p 1) pass at 100%, golangci-lint clean, standalone modules ok; UI coverage gate 100%, lint and build pass; mutations (skip validation in NewPolicy, ignore newPolicy error in main) both caught; all NewPolicy callers updated; merge-tree clean. No blocking or non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T16:07:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran credit-check tests (-race -p 1, 100% all pkgs), golangci-lint clean, gofmt clean, CheckoutPage tests 40 pass. Redid the ignore-newPolicy-error mutation: TestRun_FailsWhenThePolicyIsRefused fails with expected 'policy refused' vs actual 'AUTH_ISSUER_URL environment variable is required' (right reason, not environmental). Diff skimmed, no strays, merge-tree clean, no other NewPolicy callers."
+  }
 }

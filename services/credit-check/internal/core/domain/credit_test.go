@@ -18,7 +18,7 @@ func clean() domain.Application {
 // The rule table is the contract: every row pins a decision, the score it comes from and the
 // reasons that explain it, so a threshold or weight change is a visible test change.
 func TestAssess(t *testing.T) {
-	policy := domain.NewPolicy([]string{"vip-1"}, nil)
+	policy := mustPolicy([]string{"vip-1"}, nil)
 	tests := []struct {
 		name    string
 		mutate  func(*domain.Application)
@@ -65,7 +65,7 @@ func TestAssess(t *testing.T) {
 }
 
 func TestAssessIsDeterministic(t *testing.T) {
-	policy := domain.NewPolicy(nil, nil)
+	policy := mustPolicy(nil, nil)
 	app := clean()
 	app.TenureMonths, app.ArrearsAmount = 30, 120
 	first, err := policy.Assess(app)
@@ -78,7 +78,7 @@ func TestAssessIsDeterministic(t *testing.T) {
 }
 
 func TestAssessRejectsAnInvalidApplication(t *testing.T) {
-	policy := domain.NewPolicy(nil, nil)
+	policy := mustPolicy(nil, nil)
 	tests := []struct {
 		name   string
 		mutate func(*domain.Application)
@@ -103,7 +103,7 @@ func TestAssessRejectsAnInvalidApplication(t *testing.T) {
 }
 
 func TestNewPolicyIgnoresBlankExemptions(t *testing.T) {
-	policy := domain.NewPolicy([]string{"", "  ", " vip-2 "}, nil)
+	policy := mustPolicy([]string{"", "  ", " vip-2 "}, nil)
 	app := clean()
 	app.CustomerID = "vip-2"
 	got, err := policy.Assess(app)
@@ -112,7 +112,7 @@ func TestNewPolicyIgnoresBlankExemptions(t *testing.T) {
 }
 
 func TestNewPolicyNeverExemptsTheBlankCustomer(t *testing.T) {
-	policy := domain.NewPolicy([]string{""}, nil)
+	policy := mustPolicy([]string{""}, nil)
 	app := clean()
 	app.CustomerID = ""
 	_, err := policy.Assess(app)
@@ -125,7 +125,7 @@ func assessIn(t *testing.T, limits map[string]domain.Limits, mutate func(*domain
 	t.Helper()
 	app := clean()
 	mutate(&app)
-	got, err := domain.NewPolicy(nil, limits).Assess(app)
+	got, err := mustPolicy(nil, limits).Assess(app)
 	require.NoError(t, err)
 	return got
 }
@@ -169,7 +169,7 @@ func TestAssessRefusesACurrencyWithoutLimits(t *testing.T) {
 	for _, currency := range []string{"GBP", "USD"} {
 		app := clean()
 		app.Currency = currency
-		_, err := domain.NewPolicy(nil, map[string]domain.Limits{"SEK": gbp["GBP"]}).Assess(app)
+		_, err := mustPolicy(nil, map[string]domain.Limits{"SEK": gbp["GBP"]}).Assess(app)
 		require.ErrorIs(t, err, domain.ErrUnsupportedCurrency)
 		assert.NotErrorIs(t, err, domain.ErrInvalidApplication)
 		assert.Contains(t, err.Error(), currency)
@@ -180,6 +180,30 @@ func TestConfiguredLimitsCanOverrideEUR(t *testing.T) {
 	got := assessIn(t, map[string]domain.Limits{"eur": {ArrearsLargeFrom: 10, ArrearsHardLimit: 20, HighCommitmentFrom: 30}},
 		func(a *domain.Application) { a.MonthlyAmount = 31 })
 	assert.Equal(t, []domain.Reason{domain.ReasonHighCommitment}, got.Reasons)
+}
+
+func TestNewPolicyRejectsInvalidLimits(t *testing.T) {
+	ok := domain.Limits{ArrearsLargeFrom: 85, ArrearsHardLimit: 430, HighCommitmentFrom: 215}
+	bad := map[string]map[string]domain.Limits{
+		"bad code":      {"POUND": ok},
+		"zero limit":    {"GBP": {ArrearsLargeFrom: 0, ArrearsHardLimit: 430, HighCommitmentFrom: 215}},
+		"zero high":     {"GBP": {ArrearsLargeFrom: 85, ArrearsHardLimit: 430}},
+		"negative":      {"GBP": {ArrearsLargeFrom: -1, ArrearsHardLimit: 430, HighCommitmentFrom: 215}},
+		"inverted":      {"GBP": {ArrearsLargeFrom: 500, ArrearsHardLimit: 430, HighCommitmentFrom: 215}},
+		"equal":         {"GBP": {ArrearsLargeFrom: 430, ArrearsHardLimit: 430, HighCommitmentFrom: 215}},
+		"EUR overriden": {"eur": {ArrearsLargeFrom: 10, ArrearsHardLimit: 5, HighCommitmentFrom: 1}},
+	}
+	for name, limits := range bad {
+		t.Run(name, func(t *testing.T) {
+			_, err := domain.NewPolicy(nil, limits)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "credit policy limits")
+		})
+	}
+	t.Run("valid limits", func(t *testing.T) {
+		_, err := domain.NewPolicy(nil, map[string]domain.Limits{" gbp ": ok})
+		require.NoError(t, err)
+	})
 }
 
 func TestParseCurrencyLimits(t *testing.T) {
@@ -240,7 +264,7 @@ func TestCreditHistoryTenureMonths(t *testing.T) {
 // stand-in one; Scored says no lookup is needed, but only after the request and its currency
 // were accepted.
 func TestApplicationExemptIsApprovedWithoutScoring(t *testing.T) {
-	policy := domain.NewPolicy(nil, gbp)
+	policy := mustPolicy(nil, gbp)
 	app := clean()
 	app.DefaultsLast24Months, app.ArrearsAmount, app.Exempt = 5, 900, true
 	got, err := policy.Assess(app)

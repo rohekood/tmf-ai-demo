@@ -62,6 +62,9 @@ var (
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
 	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned.
 	listenProbes = health.Listen
+	// newPolicy builds the credit policy; tests make it fail, since ParseCurrencyLimits already
+	// vets the limits run passes.
+	newPolicy = domain.NewPolicy
 )
 
 // defaultHealthPort is the probe server's port unless HTTP_PORT says otherwise; a variable so
@@ -110,7 +113,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	policy := domain.NewPolicy(standInExempt, limits)
+	policy, err := newPolicy(standInExempt, limits)
+	if err != nil {
+		return err
+	}
 	// The credit bureau adapter is chosen with the rest of the config (CREDIT_BUREAU_PROVIDER, the
 	// stand-in refused in production: bureau.go), so a bad choice stops the start before the
 	// database or the broker is opened.

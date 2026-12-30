@@ -75,7 +75,7 @@ func handlerOver(store fakeStore, pub *fakePublisher, exempt ...string) *handler
 }
 
 func handlerWithBureau(store fakeStore, bureau fakeBureau, pub *fakePublisher, exempt ...string) *handler.CreditHandler {
-	uc := usecase.NewAssessCredit(domain.NewPolicy(exempt, nil), store, noExemptions{}, bureau, time.Second, slog.New(slog.DiscardHandler), func() time.Time { return testNow })
+	uc := usecase.NewAssessCredit(mustPolicy(exempt, nil), store, noExemptions{}, bureau, time.Second, slog.New(slog.DiscardHandler), func() time.Time { return testNow })
 	return handler.NewCreditHandler(uc, pub, slog.New(slog.DiscardHandler))
 }
 
@@ -268,7 +268,7 @@ func TestBindReportsASubscribeFailure(t *testing.T) {
 // The correlation ids of the command reach the decision log line, whoever asked.
 func TestHandleCreditCheckLogsTheCommandsCorrelationIDs(t *testing.T) {
 	var buf bytes.Buffer
-	uc := usecase.NewAssessCredit(domain.NewPolicy(nil, nil), fakeStore{}, noExemptions{}, fakeBureau{}, time.Second, slog.New(slog.NewJSONHandler(&buf, nil)), func() time.Time { return testNow })
+	uc := usecase.NewAssessCredit(mustPolicy(nil, nil), fakeStore{}, noExemptions{}, fakeBureau{}, time.Second, slog.New(slog.NewJSONHandler(&buf, nil)), func() time.Time { return testNow })
 	pub := &fakePublisher{}
 	h := handler.NewCreditHandler(uc, pub, slog.New(slog.DiscardHandler))
 

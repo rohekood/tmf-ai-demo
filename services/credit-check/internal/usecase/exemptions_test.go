@@ -19,7 +19,7 @@ import (
 func ptr[T any](v T) *T { return &v }
 
 func ucWithExemptions(store *fakeStore, bureau *fakeBureau, ex *fakeExemptions) *usecase.AssessCredit {
-	return usecase.NewAssessCredit(domain.NewPolicy(nil, map[string]domain.Limits{"GBP": {ArrearsLargeFrom: 85, ArrearsHardLimit: 430, HighCommitmentFrom: 215}}),
+	return usecase.NewAssessCredit(mustPolicy(nil, map[string]domain.Limits{"GBP": {ArrearsLargeFrom: 85, ArrearsHardLimit: 430, HighCommitmentFrom: 215}}),
 		store, ex, bureau, time.Second, discard(), func() time.Time { return now })
 }
 
@@ -107,7 +107,7 @@ func TestAssessFailsClosedWhenTheExemptionsCannotBeRead(t *testing.T) {
 // The stand-in list still approves in every currency and does not read the store.
 func TestAssessStandInExemptionSkipsTheStore(t *testing.T) {
 	ex := &fakeExemptions{err: errors.New("never read")}
-	uc := usecase.NewAssessCredit(domain.NewPolicy([]string{"vip"}, nil), &fakeStore{}, ex, &fakeBureau{}, time.Second, discard(), func() time.Time { return now })
+	uc := usecase.NewAssessCredit(mustPolicy([]string{"vip"}, nil), &fakeStore{}, ex, &fakeBureau{}, time.Second, discard(), func() time.Time { return now })
 	got, err := uc.Assess(context.Background(), domain.Request{CustomerID: "vip"})
 	require.NoError(t, err)
 	assert.Equal(t, domain.Approved, got.Decision)
