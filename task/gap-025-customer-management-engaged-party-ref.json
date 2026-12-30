@@ -45,5 +45,11 @@
       "rationale": "Validates beyond the Individual|Organization enum so a wrong type cannot be stored; Party Management is authoritative for a party id. Rejected emitting href: optional in TMF and there is no stable public URL for it here."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-management-engaged-party-ref",
+    "pr_number": 928,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/928",
+    "pushed_at": "2026-12-30T19:58:44Z"
+  }
 }
