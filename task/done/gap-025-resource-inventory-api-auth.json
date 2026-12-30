@@ -64,5 +64,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Resource Inventory module tests (-race, -p 1) pass at 100% coverage; gofmt, vet, golangci-lint and build clean. Mutations (scope check dropped in get, catch-all left open, probes mounted as prefix patterns) each caught by tests. Compose smoke (project g025rirev, dev-auth issuer): probes 200, POST on a probe path/unknown path/no token/garbage token 401, wrong scope 403 before query parsing (WWW-Authenticate insufficient_scope), operator scope 200/400/404; consumers running. Repo-wide grep: no HTTP caller of the service (resource-allocation RESOURCE_INVENTORY_* belong to its own stand-in network-inventory adapter). Same probe and mux wiring and 401/403 shapes as service-inventory. Board diff touches only this task and the new chart-env follow-up. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T10:18:08Z",
+    "verdict": "merge",
+    "notes": "Re-ran resource-inventory tests with -race -p 1 (all packages 100% coverage), gofmt, vet, golangci-lint, build clean. Read full diff: apiauth.FromEnv before DB open, exact GET health paths open, catch-all behind middleware (401), scope check before query/id parsing with 403 insufficient_scope, no audit user (read-only API). Mutation dropping the list scope check is caught by handler tests. Follow-up chart-env task exists."
   }
 }
