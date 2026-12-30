@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-config-chart-issuer-guard-exemptions review",
   "description": "Non-blocking findings from the review of bff-config-chart-issuer-guard-exemptions (PR #874, https://github.com/rohekood/tmf-ai-demo/pull/874).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -10,15 +10,24 @@
   "checklist": [
     {
       "step": "checkChartIssuerGuard (services/self-service/bff/internal/config/config_test.go): a values file using YAML flow style (env: {authIssuerUrl: \"http://localhost:9000/\"}) is not seen by issuerValuesLine (^\\s*authIssuerUrl:), so an http default slips through; match the key anywhere on the line (or parse values files with a YAML parser, they are valid YAML) and add a fixture case",
-      "done": false
+      "done": true
     },
     {
       "step": "checkChartIssuerGuard: a template that builds the banned name dynamically (name: AUTH_ISSUER_{{ \"MODE\" }}) bypasses the literal AUTH_ISSUER_MODE ban; also flag any templated env name starting AUTH_ISSUER_ and add a fixture case",
-      "done": false
+      "done": true
     },
     {
       "step": "gofmt flags services/self-service/bff/internal/transport/http/product_terminate.go on main (from #870): run gofmt -w on it. No GitHub workflow runs gofmt or the go-format check (ci-quality-gates already tracks Go CI workflows; add gofmt -l to that item rather than a new task)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T13:30:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept the regex approach: key matched anywhere on the line (block or flow, quoted), scalar value captured up to a flow separator/comment; all non-template files in a chart are scanned for authIssuerUrl (not only values*), while only values* files count as the 'default present' check. Templated names matching AUTH_ISS\\w*{{ are flagged.",
+      "rationale": "Rejected a YAML parser: gopkg.in/yaml.v3 is not in go.mod (only go.yaml.in/yaml/v3 indirect), making it direct is a dependency change for a mistake-guard, and a parser would not see commented/templated files uniformly. Rejected restricting to ci/*.yaml: scanning every non-template file is simpler and covers any name."
     }
   ]
 }

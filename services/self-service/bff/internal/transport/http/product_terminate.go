@@ -30,7 +30,9 @@ const (
 
 // EnableTermination points POST /api/me/products/{id}/terminate at Order Management's base URL;
 // empty keeps the route off. The route also needs Product Inventory (Enable), for the ownership check.
-func (h *ProductHandler) EnableTermination(orderManagementURL string) { h.orderURL = orderManagementURL }
+func (h *ProductHandler) EnableTermination(orderManagementURL string) {
+	h.orderURL = orderManagementURL
+}
 
 // SetTerminationTokenSource sets the service credential presented to Order Management to end a
 // product (scope order:create:any); without one Order Management refuses the call.
