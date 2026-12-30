@@ -89,6 +89,37 @@
 {{- fail "bff.env.orderManagement.url is set but order-management.enabled=false: this release renders no order-management Service for the bff to call (enable order-management, or set bff.env.orderManagement.external=true if the url points at an order-management of another release or namespace)" }}
 {{- end }}
 
+{{- /*
+  The shopping cart calls the Product Configurator (CART_CONFIGURATOR_URL). The configurator's
+  NetworkPolicy admits the cart pods only with networkPolicy.ingress.cartPods, the cart's own policy
+  lets the call out only with networkPolicy.egress.configurator.enabled, and the cart calls it only
+  with shopping-cart.env.configuratorUrl: with the configurator NetworkPolicy on, the pieces must agree.
+  The cart counts as admitted with cartPods or with any ingress.from peer (a cart of another namespace).
+  The guard applies only to a configurator this release renders (enabled=true): a cart pointed at an
+  external configurator is not blocked by a policy that is not rendered.
+*/ -}}
+{{- $pcNp := (index .Values "product-configurator").networkPolicy | default dict }}
+{{- $cartV := index .Values "shopping-cart" }}
+{{- $cartNp := $cartV.networkPolicy | default dict }}
+{{- $cartEgressPc := (($cartNp.egress | default dict).configurator | default dict) }}
+{{- $cartPcUrl := ($cartV.env | default dict).configuratorUrl }}
+{{- $pcIngress := $pcNp.ingress | default dict }}
+{{- $pcAdmitsCart := or $pcIngress.cartPods $pcIngress.from }}
+{{- if and (index .Values "product-configurator").enabled $pcNp.enabled }}
+{{- if and $cartV.enabled $cartPcUrl (not $pcAdmitsCart) }}
+{{- fail "shopping-cart.env.configuratorUrl is set and product-configurator.networkPolicy.enabled=true, but the policy admits no cart (neither product-configurator.networkPolicy.ingress.cartPods=true nor ingress.from): it would deny the cart's calls" }}
+{{- end }}
+{{- if and $pcIngress.cartPods (not (and $cartV.enabled $cartPcUrl)) }}
+{{- fail "product-configurator.networkPolicy.ingress.cartPods=true needs shopping-cart.enabled=true and shopping-cart.env.configuratorUrl (the cart is the caller it admits; set the url, e.g. http://<release>-product-configurator:8080)" }}
+{{- end }}
+{{- if and $cartEgressPc.enabled (not $pcAdmitsCart) }}
+{{- fail "shopping-cart.networkPolicy.egress.configurator.enabled=true and product-configurator.networkPolicy.enabled=true, but the configurator policy admits no cart (set product-configurator.networkPolicy.ingress.cartPods=true or list the cart under ingress.from): it would deny the cart" }}
+{{- end }}
+{{- if and $cartV.enabled $cartNp.enabled $cartPcUrl $pcAdmitsCart (not $cartEgressPc.enabled) }}
+{{- fail "product-configurator.networkPolicy admits the cart (ingress.cartPods or ingress.from), but shopping-cart.networkPolicy.enabled=true without shopping-cart.networkPolicy.egress.configurator.enabled=true: the cart's policy would deny the call (set it to true)" }}
+{{- end }}
+{{- end }}
+
 {{- if index .Values "geo-address" "enabled" }}
 {{- if index .Values "mock-gis" "enabled" }}
 {{- fail "geo-address.enabled=true and mock-gis.enabled=true: both answer every query.gis.geography.check and the first reply wins (the service refuses to run next to mock-gis); enable only one" }}

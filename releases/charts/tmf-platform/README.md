@@ -21,7 +21,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - pocv
 - pricing (disabled by default)
 - product-catalog-management
-- product-configurator (disabled by default)
+- product-configurator (disabled by default; the cart calls it with shopping-cart.env.configuratorUrl, see values.yaml for the NetworkPolicy pairing)
 - qualification
 - quote (disabled by default)
 - rating (disabled by default; needs rating.env.authIssuerUrl and authAudience)

@@ -61,7 +61,16 @@ spec:
             - name: APP_ENV
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.env.configuratorUrl }}
+            - name: CART_CONFIGURATOR_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.extra }}
+            {{- range $e := . }}
+            {{- if and $.Values.env.configuratorUrl (eq (toString (get $e "name")) "CART_CONFIGURATOR_URL") }}
+            {{- fail "env.extra sets CART_CONFIGURATOR_URL while env.configuratorUrl is set: the chart already renders it (a duplicate env name, last one wins); drop the extra entry or unset env.configuratorUrl" }}
+            {{- end }}
+            {{- end }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- if .Values.probes.enabled }}

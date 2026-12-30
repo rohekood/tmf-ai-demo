@@ -119,7 +119,12 @@ product-catalog-management:
 # database (tmf_configurator_db and its role), the CONFIGURATOR_DB_URL secret key and RabbitMQ
 # permissions for the catalog queries on catalog_events (tmf-gitops) before it can run, and its APIs
 # have no authentication yet (gap-025-configurator-api-auth): enable it in the environment that
-# provides them. The shopping cart reaches it by CART_CONFIGURATOR_URL (not wired by the chart yet).
+# provides them. The shopping cart reaches it by CART_CONFIGURATOR_URL:
+# set shopping-cart.env.configuratorUrl (e.g. http://<release>-product-configurator:8080). With the
+# cart and configurator NetworkPolicies both on, the cart needs shopping-cart.networkPolicy.egress.
+# configurator.enabled=true and the configurator needs networkPolicy.ingress.cartPods=true (or the cart
+# listed under networkPolicy.ingress.from); the render fails unless the two agree. A cart pointed at an
+# external configurator (product-configurator.enabled=false) is not checked.
 product-configurator:
   enabled: false
 qualification:
