@@ -1,0 +1,47 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-payment-reversal-trigger-followups review",
+  "description": "Non-blocking findings of the review of PR #910 (https://github.com/rohekood/tmf-ai-demo/pull/910), task gap-025-invoicing-payment-reversal-trigger-followups.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/account-payment, releases/charts",
+  "depends_on": [
+    "gap-025-invoicing-payment-reversal-trigger-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Give the account-payment chart a named knob for ACCOUNT_PAYMENT_OUTBOX_RETENTION (outboxRetention, default 168h, as billing-invoicing's chart has) or document it next to env.extra in values.yaml; today the variable is only in ARCHITECTURE.md and main.go, so an operator of the chart has no hint it exists. Cover it in scripts/check-helm-charts.sh",
+      "done": true
+    },
+    {
+      "step": "Fix the copied header comment of services/account-payment/internal/infrastructure/postgres/migrations/000007_outbox_events.up.sql: it still says 'every bill a bill run makes writes its evt.bill.issued here' (billing-invoicing's text); it should name the operator refund's evt.payment.refunded",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:44:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Edited the comment header of migration 000007_outbox_events.up.sql in place; bumped account-payment chart 0.6.0 -> 0.7.0 and tmf-platform 0.49.0 -> 0.50.0.",
+      "rationale": "The service migrates with golang-migrate (file source), which records only the version number, no checksum, so a comment-only edit is safe and the SQL is unchanged. A new value is a minor chart bump. account-payment is disabled by default in the umbrella, so the default and the tmf-gitops dev renders are identical to origin/main apart from helm.sh/chart labels (verified by diff). Rejected documenting env.extra only: a named knob matches billing-invoicing."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-reversal-trigger-followups-followups",
+    "pr_number": 918,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/918",
+    "pushed_at": "2026-12-30T17:44:55Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:48:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/918",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Template identical to billing-invoicing's pattern (before env.extra, so an extra entry of the same name comes later and wins, same as billing). Service parses via envconfig.PositiveDuration; chart value is a quoted string. check-helm-charts.sh OK; helm lint --strict OK on a dependency-built umbrella; default and tmf-gitops dev renders equal origin/main apart from helm.sh/chart labels; Chart.lock regenerates identically (digest); umbrella 0.50.0 > main 0.49.0; migration change is comment-only. account-payment tests pass with -race, 100% coverage everywhere, golangci-lint 0 issues. No smoke surface (chart value and SQL comment only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:49:25Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (OK); helm lint --strict on dependency-built umbrella temp copy (0 failed); account-payment render vs origin/main differs only by helm.sh/chart labels 0.6.0->0.7.0 plus the new ACCOUNT_PAYMENT_OUTBOX_RETENTION=168h env (intended); override 24h renders; umbrella 0.50.0 > main 0.49.0, Chart.lock updated; merge-tree with origin/main clean; migration 000007 diff comment-only; no Go diffs."
+  }
+}
