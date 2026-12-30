@@ -65,5 +65,11 @@
       "rationale": "Never edit another task's checklist; tmf-gitops is on hold."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-order-decomposition-chart",
+    "pr_number": 864,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/864",
+    "pushed_at": "2026-12-30T11:29:51Z"
+  }
 }
