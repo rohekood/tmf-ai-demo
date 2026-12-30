@@ -27,7 +27,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -68,11 +68,17 @@
       "rationale": "POCV's reaction to the reviewed answer is untouched by this task and tested there; the whole checkout needs ~15 services unrelated to the change."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-assurance-resume-held-order",
     "pr_number": 880,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/880",
     "pushed_at": "2026-12-30T13:47:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:05:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/880",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "order-management and assurance suites pass with -race (100% of statements in all packages), golangci-lint/vet/gofmt clean, check-modules-standalone passes, six handler mutations all caught. Unknown order dead-letter is correct (the ticket is opened from the held event, which is published from the outbox after the order row commits, so the order always exists first). Review runs under the order row lock so two replicas and redeliveries are safe (already_applied/conflict). Audit actor system is acceptable: the human is recorded on the Assurance ticket (audit user = token subject); linking via ticket id in the reason is tracked in the follow-ups. Compose smoke not run: TestRun_ResolvedHeldOrderTicketDecidesTheReview drives the real wiring against real RabbitMQ and PostgreSQL; non-blocking findings in gap-025-assurance-resume-held-order-followups."
   }
 }
