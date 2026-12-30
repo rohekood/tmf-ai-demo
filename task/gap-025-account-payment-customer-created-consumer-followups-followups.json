@@ -60,5 +60,11 @@
       "rationale": "Every gateway call is already bounded by GATEWAY_TIMEOUT (default 10s, refused at 30s or above) via usecase.WithGatewayTimeout, documented in the gateway section; added the FOR SHARE / lock order (advisory lock -> account row) paragraph next to the idempotency lock, including the consumer UPDATE waiting and the 30s retry/dead-letter path."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-account-payment-customer-created-consumer-followups-followups",
+    "pr_number": 920,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/920",
+    "pushed_at": "2026-12-30T17:57:28Z"
+  }
 }
