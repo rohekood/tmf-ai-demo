@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-audit-user-pseudonymise-services review",
+  "description": "Non-blocking findings from the review of PR 840 (task real-gdpr-erasure-audit-user-pseudonymise-services).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management, services/product-inventory, services/quote, services/shopping-cart, services/customer-management, docs",
+  "depends_on": [
+    "real-gdpr-erasure-audit-user-pseudonymise-services"
+  ],
+  "checklist": [
+    {
+      "step": "product-inventory: dropping confirmationContext removed the only test that the confirmation carries no user headers; add a wiring test in cmd/server that the use case is built with erasure.ConfirmationPublisher (identity stripping is otherwise only the kit's guarantee)",
+      "done": false
+    },
+    {
+      "step": "shopping-cart: user_name is matched exactly, so a self-service actor recorded in upper case (the canonical id is lower case) is not pseudonymised while its data row is; document or normalise how the actor is recorded (PERSONAL_DATA.md 4.8)",
+      "done": false
+    }
+  ]
+}

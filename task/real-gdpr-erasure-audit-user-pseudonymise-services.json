@@ -34,7 +34,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-29T23:47:54Z",
@@ -66,5 +66,18 @@
     "pr_number": 840,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/840",
     "pushed_at": "2026-12-29T23:51:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:07:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/840",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "shopping-cart cmd/server TestRun_ErasesACustomerEndToEnd fails deterministically (race, real Postgres): it still asserts namedBefore == namedAfter for audit rows with user_name = customer, but migration 000010 pseudonymises the customer's earlier rows, so namedAfter is 0. Update the test to expect zero rows named as the customer (and tombstone rows) like the repository tests; this module's tests must be green.",
+        "file": "services/shopping-cart/cmd/server/main_test.go",
+        "line": 1296
+      }
+    ],
+    "notes": "order-management, product-inventory, quote and customer-management: tests green with -race -p 1, 100% coverage. shopping-cart: all packages green and 100% except cmd/server (the finding). Migrations 000008/10/18 diff to the same re-render, each down equals the previous up byte for byte. Mutation run, run-checks and smoke not done after the blocking failure; redo on the next pass."
   }
 }
