@@ -30,8 +30,15 @@ func (r *Repo) LockAccount(ctx context.Context, billingAccountID string) error {
 	if err != nil {
 		return err
 	}
-	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "billing-account:"+billingAccountID).Error
+	return tx.Exec("SELECT pg_advisory_xact_lock("+AccountLockHashSQL+")", AccountLockName(billingAccountID)).Error
 }
+
+// AccountLockHashSQL is the SQL expression that turns AccountLockName into the advisory lock's
+// bigint key; the one place both LockAccount and the tests that watch pg_locks derive it from.
+const AccountLockHashSQL = "hashtextextended(?, 0)"
+
+// AccountLockName is the text hashed into the advisory lock key of a billing account.
+func AccountLockName(billingAccountID string) string { return "billing-account:" + billingAccountID }
 
 // BillsOfPeriod returns the billing account's bills of the period, by currency.
 func (r *Repo) BillsOfPeriod(ctx context.Context, billingAccountID, period string) ([]domain.Bill, error) {

@@ -1,0 +1,43 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-allocation-lock-order-followups review",
+  "description": "Non-blocking findings from the review of gap-025-invoicing-allocation-lock-order-followups (PR #899).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-allocation-lock-order-followups"
+  ],
+  "checklist": [
+    {
+      "step": "awaitAdvisoryLockWaiter counts every non-granted advisory lock in pg_locks, which is cluster-wide; restrict it to the current database (AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) or to the account's key (classid/objid of hashtextextended('billing-account:c1', 0)) so a waiter from another database or test cannot satisfy it",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:04:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Narrowed the waiter to the current database AND the account's key, and exported AccountLockHashSQL/AccountLockName from the repository package so LockAccount and the test share one key derivation.",
+      "rationale": "Database-only filtering would still let another account's waiter in the same database satisfy it; duplicating the hash formula in the test could drift from production. Rejected: database-only filter, copy of the formula."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-allocation-lock-order-followups-followups",
+    "pr_number": 909,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/909",
+    "pushed_at": "2026-12-30T17:05:07Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:09:23Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/909",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Key split verified (classid = high 32 bits, objid = low 32, objsubid 1, masks handle negative bigints). Wrong-account mutation fails with the 30s timeout. -race -count=10 on both lock tests passes; billing-invoicing 100% coverage; golangci-lint 0 issues; modules-standalone clean; board valid; merge-tree clean. Production exports are used by LockAccount, so not test-only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:12:48Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing tests -race -p 1 (100% all pkgs), golangci-lint 0 issues, merge-tree clean, diff has no strays. Read diff: LockAccount SQL text and arg identical to before via exported const/func. Key split matches Postgres (classid=high32, objid=low32, objsubid=1; arithmetic shift plus 32-bit mask handles negative keys, oid is unsigned). Own mutation swapping classid/objid halves makes the lock-wait test fail."
+  }
+}
