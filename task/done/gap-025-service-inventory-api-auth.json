@@ -76,5 +76,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ran: gofmt, vet, golangci-lint, build, go test -race -p 1 (service-inventory 100% every package). 3 mutations (owns always true, foreign-filter check off, customer claim not required) all killed. Compose smoke (dev-auth issuer, seeded own/foreign/ownerless rows): 401 no/expired token and unknown path, probes open, 403 no scope/foreign filter, 400 empty filter (customer and operator), customer default list own, by-id foreign/ownerless 404, scope check before id/paging parse, operator reads all. No HTTP callers anywhere (grep of BFF, UI, services, pkg, scripts, tests, releases); RabbitMQ consumers are wired in main.go outside the HTTP mux. Ownership is the single customer_id column (relatedParty role always customer); claim compared exactly like siblings. Docs, interface json, ANALYSIS row, compose, go.mod/go.sum minimal; go.work.sum untouched; task diff only this task and the new chart-env task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:50:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-inventory ./... with -race -p 1 (100% every package) and golangci-lint (0 issues). Skimmed full diff. Claim compared exactly, same as product-inventory/billing/rating/customer-engagement (no canonicalisation in pkg/apiauth); customer_id stored verbatim from events; a mismatch can only hide a customer's own data, never expose another's; ownerless rows match no non-empty claim. Ownership derivation identical to product-inventory. Docs match code. Only this task and the new chart-env task touched."
   }
 }
