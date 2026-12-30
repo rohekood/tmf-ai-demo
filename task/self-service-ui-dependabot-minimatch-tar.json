@@ -1,0 +1,23 @@
+{
+  "title": "Fix Dependabot alerts in self-service UI lockfile: minimatch (GHSA-p9q2-3w37-w9wr) and tar (GHSA-q375-c72j-q2hj)",
+  "description": "Dependabot alerts #679 (minimatch >=11.0.0 <11.0.25, medium, superlinear CPU DoS in mergeRows) and #678 (tar <=8.2.0, low, Windows drive root bypasses preservePaths) on services/self-service/ui/yarn.lock. Both are transitive (minimatch via eslint, @eslint/config-array and typescript-estree; tar via node-gyp) with caret ranges that already admit the patched releases, so the fix is a minimal lockfile re-resolution with the pinned yarn 4.0.2 (yarn up -R minimatch tar), no resolutions entry needed. The 3.x minimatch line (eslint-plugin-jsx-a11y) is outside the vulnerable range and stays.",
+  "status": "inprogress",
+  "stage": "implementing",
+  "milestone": "M5",
+  "area": "services/self-service/ui",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "yarn.lock resolves minimatch 11.x to >= 11.0.25 and tar to >= 8.2.1 (yarn why shows only patched versions in the affected lines); no unrelated upgrades",
+      "done": true
+    },
+    {
+      "step": "yarn install --immutable, yarn lint, yarn build, yarn test and scripts/coverage-gate.sh ui pass",
+      "done": true
+    },
+    {
+      "step": "UI Docker image still builds",
+      "done": true
+    }
+  ]
+}
