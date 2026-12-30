@@ -72,5 +72,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1. All 5 modules green with -race -p 1 -count=1 (38 ok lines, no FAIL), 100.0% statements in every package; shopping-cart cmd/server end-to-end erase test now expects zero rows named as the customer and a tombstone count equal to the count before. go-format, go-vet, go-build and golangci-lint clean on the 5 modules. Mutation: replacing the user_name pseudonymise assignment in quote migration 000008 fails 4 tests (migration template match, system-actor, pseudonymise, second delivery); reverted. Leak classes: erase sets app.current_user to the system user as its first statement (order-management, quote, shopping-cart); shopping-cart canonicalises the id and takes the ledger advisory lock; confirmations are published through the kit's ConfirmationPublisher which blanks X-User-ID, user and Authorization; no customer id in error or log text. No visible surface, so no smoke run. Non-blocking items stay in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:50:57Z",
+    "verdict": "merge",
+    "notes": "Re-ran ./... of customer-management, order-management, product-inventory, quote, shopping-cart (-race -p 1 -count=1, all ok, 100% coverage) and golangci-lint (0 issues). customer-management and order-management 000018/000010 up equals the kit template (pinned by tests), down equals the previous up byte for byte; redact UPDATE scoped to user_name = subject (exact match). Mutation in order-management (erase no longer sets the system user) killed by TestEraseCustomer_RunsAsTheSystemWhoeverIsInTheContext, reverted. Leak classes checked in the diff: system user first, no new log/error text with ids, confirmations via kit publisher (strips identity), docs match. Board diff edits only this task and its followups file. The shopping-cart upper-case actor item is tracked in the followups task and accepted as a follow-up: ids are canonical lower-case uuids and the exact match is the documented kit behaviour in all five services."
   }
 }
