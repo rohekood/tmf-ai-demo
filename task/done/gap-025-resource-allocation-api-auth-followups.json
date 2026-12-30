@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-ran tests/e2e: 12 of 24 pass, 12 fail (Test4-7, 9-12, 14-16, 19) because customer-management exits with ERASURE_JOURNAL_ENDPOINT is required; matches the decision and follow-up gap-025-e2e-erasure-journal. APP_ENV=test only changes the erasure key fallback (pkg/erasure); apiauth and the stand-in/mock guards only react to production/prod, so nothing the e2e exercises is masked. Item 1 is partial (suite starts again, half green) with the rest scoped in gap-025-e2e-erasure-journal. Item 2: the admin task is untouched; the assessment is accurate (add-path audit asserted in cmd/server/auth_test.go; no end-to-end retire audit assertion). Item 3: comment-only changes. Non-blocking findings tracked in gap-025-resource-allocation-api-auth-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T11:39:07Z",
+    "verdict": "merge",
+    "notes": "Read the full PR diff: harness/comment-only (APP_ENV=test and ERASURE_EXPECTED_SERVICES in tests/e2e, comment rewraps, task files). Re-ran go build, go vet in services/resource-allocation and tests/e2e, and go test -race -p 1 ./cmd/... in services/resource-allocation (ok, 73s). APP_ENV=test only enables the erasure dev-key fallback (pkg/erasure); the production-guard checks react only to production/prod. Task JSON honestly records the partial e2e status (12/24, follow-up gap-025-e2e-erasure-journal). The admin-api-auth task file is not in the PR file list. Did not re-run tests/e2e (relied on the review's run)."
   }
 }
