@@ -82,5 +82,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "helm lint, scripts/check-helm-charts.sh and shellcheck pass. Env vars cross-checked against services/rating main.go, pkg/apiauth, pkg/dbpool: complete, no outbox, probes /healthz and /readyz on http port. Plain-http issuer refusal is service-side (KUBERNETES_SERVICE_HOST, unaffected by automountServiceAccountToken=false), so no chart enforcement is needed. NetworkPolicy billingPods selector matches billing-invoicing selectorLabels; egress DNS/5432/5672/5671/443 correct; not pinning billing egress and not defaulting ratingUrl are sound. Gitops items match definitions.json (one inaccuracy about a db-init role, filed). Default umbrella render is identical to origin/main; Chart.lock consistent after helm dependency build; 0.29.0 free; board diff touches only this task and new tasks. Template inspection with rating enabled/disabled and guard failures confirmed. Non-blocking items in gap-025-rating-chart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:15:03Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint (rating), scripts/check-helm-charts.sh and shellcheck: pass. Umbrella helm template (dependency build on temp copies): default render byte-identical to origin/main; tmf-gitops dev cluster values (top level) byte-identical to main; rating.enabled with auth renders; rating.enabled without auth fails (guard). Rating env names (DB_URL, RABBITMQ_URL, HTTP_PORT, AUTH_ISSUER_URL, AUTH_AUDIENCE, CUSTOMER_ID_CLAIM_KEY, APP_ENV, DB_* pool) match services/rating main.go and pkg/apiauth; probes /healthz,/readyz exist. Umbrella 0.29.0 free on origin/main (0.28.0 there); Chart.lock matches a fresh helm dependency build. Task diff edits only this task and two new tasks, no other task checklist. Skimmed full diff (chart, netpol, guards, docs, check script); no stray charts/ dirs."
   }
 }
