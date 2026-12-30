@@ -31,5 +31,11 @@
       "rationale": "On origin/main releases/charts/geo-address renders DB_URL from secretKeyRef GEO_ADDRESS_DB_URL, DB_MAX_OPEN_CONNS/DB_MAX_IDLE_CONNS/DB_CONN_MAX_LIFETIME/DB_CONN_MAX_IDLE_TIME from dbPool.*, GEO_ADDRESS_ID_KEY optional from env.idKey (the umbrella guard requires it when enabled), Postgres 5432 egress in the NetworkPolicy, and the Dockerfile copies the migrations; check-helm-charts.sh already asserts DB_URL and the id key. The service reads exactly DB_URL, RABBITMQ_URL, HTTP_PORT, APP_ENV, GEO_* and the DB_* pool variables, all rendered (GEO_GIS_PROVIDER has a single value, so it is left unexposed). raise-gitops-geo-address-chart-items already lists the database and role, both secret keys, the Postgres/RabbitMQ egress pin and enablement, so a new raise-gitops-geo-address-database-items task would duplicate it (rejected). The dev render is unchanged by construction: nothing in the chart or umbrella changes, so the dev deployment is unaffected. No legacy id key beyond GEO_ADDRESS_ID_KEY exists in the service."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-chart-database",
+    "pr_number": 867,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/867",
+    "pushed_at": "2026-12-30T11:50:30Z"
+  }
 }
