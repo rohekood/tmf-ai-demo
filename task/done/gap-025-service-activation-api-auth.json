@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -46,11 +46,17 @@
       "rationale": "Grep over services, BFF, pkg, tests/e2e, charts and compose found no HTTP use of service-activation (fulfilment is RabbitMQ). Charts not edited because another task is editing releases/charts."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-activation-api-auth",
     "pr_number": 859,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/859",
     "pushed_at": "2026-12-30T10:57:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T10:58:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/859",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Module tests with -race: all packages 100%. vet, golangci-lint, gofmt, build, helm lint clean. Mutations (scope check dropped; catch-all left open; extra open /metrics probe) each fail the tests. Fail-fast before DB open, exact GET probes only, catch-all 401, 403 before parsing, X-User-ID dropped (read-only, no HTTP audit writes) confirmed. No HTTP caller of service-activation found outside its own module and compose. Chart env tracked in gap-025-service-activation-api-auth-chart-env. Compose smoke not re-run: the cmd/server test drives the real service over HTTP."
   }
 }
