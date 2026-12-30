@@ -58,5 +58,11 @@
       "rationale": "The first became false with this change; the second is the releases doc the task requires updated."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-activation-chart",
+    "pr_number": 863,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/863",
+    "pushed_at": "2026-12-30T11:18:11Z"
+  }
 }
