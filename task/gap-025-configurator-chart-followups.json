@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T00:54:07Z",
@@ -41,5 +41,11 @@
       "decision": "Umbrella 0.32.0 guard (only when product-configurator.networkPolicy.enabled): fails for cart url without cartPods, cartPods without the cart url, cart egress enabled without cartPods, and cartPods with a cart policy lacking the egress. ingress.from is not accepted as a substitute, matching the bff/order-management guard's strictness.",
       "rationale": "Rejected a guard on the configurator being disabled while the url is set: not asked, and an external configurator is legitimate. The gitops side (setting env.configuratorUrl in dev) is not needed: dev enables neither the configurator nor the cart policy; the dev render changes only chart version labels."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-configurator-chart-followups",
+    "pr_number": 849,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/849",
+    "pushed_at": "2026-12-30T00:54:39Z"
+  }
 }
