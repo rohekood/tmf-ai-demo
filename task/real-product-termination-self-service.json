@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T12:17:00Z",
@@ -64,5 +64,11 @@
       "decision": "Verification notes: the checklist's last item 'scripts/coverage-gate.sh all' was run per module: UI gate 100%; BFF module 100% statements, but its internal/config test TestHelmChartsNeverEnableLocalIssuer fails on main (follow-up bff-config-chart-issuer-guard-exemptions), so the full go gate cannot be green until that lands. The compose smoke (dev-auth, project ptss1230) ordered a product through the UI, ended it (confirmation, notice, terminated badge). No credit note had been written in billing at the time of the check (the charge is settled by the billing flow, outside this task).",
       "rationale": "Recorded so the reviewer does not read the failing config test or the absent credit note as caused by this change. The first end attempt got 502 because the smoke env lacked AUTH_TOKEN_URL for Order Management (a smoke setup issue, fixed by exporting it); the BFF mapping was correct."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-termination-self-service",
+    "pr_number": 870,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/870",
+    "pushed_at": "2026-12-30T12:40:05Z"
+  }
 }
