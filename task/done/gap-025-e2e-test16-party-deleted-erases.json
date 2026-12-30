@@ -1,0 +1,49 @@
+{
+  "title": "e2e Test16: evt.party.deleted now erases the customers, update the test",
+  "description": "Found running tests/e2e in gap-025-e2e-erasure-journal. Test16_PartyDeletedEvent_ClosesTheLinkedCustomerAndIsAudited waits 60s for the customer to be closed with status_reason 'Linked party was deleted', but customer-management's handlePartyDeleted (services/customer-management/internal/transport/rabbitmq/handlers.go) now erases the party's customers through the erasure path (intent, journal entry, delete, evt.customer.deleted; PERSONAL_DATA.md 4.2) so the row is deleted, never closed. The test is stale, not a service bug. Rewrite it to assert the erasure (customer row gone, journal entry, evt.customer.deleted) and the audit attribution that still applies. Coordinate with the in-flight audit-user work (pkg/audituser, erasure replaces audit.user_name with a tombstone).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "tests/e2e",
+  "depends_on": [
+    "gap-025-e2e-erasure-journal"
+  ],
+  "checklist": [
+    {
+      "step": "Test16 asserts the erasure of the linked customer on evt.party.deleted instead of a closed status, with and without a command user; tests/e2e passes 24/24",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T12:54:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Test16 observes the erasure journal by reading it with pkg/erasure/s3journal (added to tests/e2e/go.mod with a replace) and derives the customer_ref with erasure.LoadConsumerKeys under APP_ENV=test (the public dev ref key the service also uses).",
+      "rationale": "Rejected: counting new erasure_requests rows only (cannot tie a row to the customer without the ref) and a hand-rolled SigV4 S3 client (more code, no extra coverage). The journal and ledger are asserted by ref, and the journal entry must not contain the id in clear."
+    },
+    {
+      "timestamp": "2026-12-30T12:54:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit-user pseudonymisation is asserted by seeding a self-service write (app.current_user = customer id) before the event and requiring no audit row to name the customer afterwards, with tombstone-actor redacted rows remaining.",
+      "rationale": "The seed insert alone is audited as the db login, so without a customer-actor row the pseudonymisation would not be exercised."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-e2e-test16-party-deleted-erases",
+    "pr_number": 871,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/871",
+    "pushed_at": "2026-12-30T12:55:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T12:57:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/871",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "tests/e2e 24/24 pass; gofmt, go vet (workspace and GOWORK=off), golangci-lint clean; scripts/check-modules-standalone.sh passes for all modules incl. tests/e2e; go.mod/replace consistent with customer-management (tmf/pkg v0.0.0, logrus 1.10.2). Assertions non-vacuous: precondition checks the customer-actor audit row exists, tombstone count must be positive, journal key list is exact and must not contain the id. No UI surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T13:03:08Z",
+    "verdict": "merge",
+    "notes": "Re-ran full tests/e2e suite (24/24 pass incl. Test16, 112s); gofmt, go vet, golangci-lint clean; GOWORK=off go build and go mod tidy -diff clean for tests/e2e. Read the Test16 diff against handlePartyDeleted (Record then Process): precondition (customer-actor audit row) is asserted before the event; assertions on deleted customer, ledger row, signed journal entry without clear id, no audit row naming customer, redacted/tombstone rows positive, system.customer-management audit are non-vacuous. Note: check-modules-standalone.sh fails on services/billing-invoicing go.sum ordering, unrelated to this PR (tests/e2e passes)."
+  }
+}

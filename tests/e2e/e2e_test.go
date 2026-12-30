@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"tmf/pkg/apiauth/apiauthtest"
+	"tmf/pkg/erasure"
+	"tmf/pkg/erasure/s3journal"
 	"tmf/pkg/rabbitmq"
 
 	"github.com/google/uuid"
@@ -1858,24 +1860,126 @@ func (s *E2ESuite) Test15_PartyUpdatedEvent_PatchesTheLinkedCustomerAndIsAudited
 	}
 }
 
-// Test16: evt.party.deleted closes the customer linked to the party, audited like Test15.
-func (s *E2ESuite) Test16_PartyDeletedEvent_ClosesTheLinkedCustomerAndIsAudited() {
+// Test16: evt.party.deleted erases the customers of the party through the erasure path
+// (PERSONAL_DATA.md 4.2): intent in the completion ledger, a signed entry in the erasure journal,
+// the delete, the redaction of the audit copies (the customer's own actor name pseudonymised, 4.8),
+// and every write of the erase attributed to system.customer-management whoever sent the event.
+func (s *E2ESuite) Test16_PartyDeletedEvent_ErasesTheLinkedCustomerAndIsAudited() {
 	custDB := s.dbConn("customer")
 	defer func() { _ = custDB.Close(s.ctx) }()
+	journal, err := s3journal.New(s3journal.Config{
+		Endpoint: s.journalEndpoint, Bucket: journalBucket, AccessKey: journalAccessKey, SecretKey: journalSecretKey, Insecure: true,
+	})
+	s.Require().NoError(err)
+	// customer-management runs under APP_ENV=test, so it uses the public development ref key.
+	keys, err := erasure.LoadConsumerKeys(func(k string) string {
+		if k == erasure.EnvAppEnv {
+			return "test"
+		}
+		return ""
+	})
+	s.Require().NoError(err)
 
 	for _, tc := range customerAuditCases {
 		partyID := uuid.New().String()
 		customerID := s.seedPartyCustomer(partyID, "active")
+		ref := keys.CustomerRef(customerID)
+
+		// A self-service write of the customer: its audit row names the customer as the actor.
+		tx, err := custDB.Begin(s.ctx)
+		s.Require().NoError(err)
+		_, err = tx.Exec(s.ctx, "SELECT set_config('app.current_user', $1, true)", customerID)
+		s.Require().NoError(err)
+		_, err = tx.Exec(s.ctx, "UPDATE customers SET name = 'Self Service Rename' WHERE id = $1", customerID)
+		s.Require().NoError(err)
+		s.Require().NoError(tx.Commit(s.ctx))
+		s.Equal([]string{customerID}, s.customerAuditedUsers(custDB, "customers", "U", customerID),
+			"%s: precondition: the customer's own write is audited under its id", tc.name)
+
 		s.publishPartyEvent("evt.party.deleted", fmt.Sprintf(`{"id":%q}`, partyID), tc.user)
 
+		// The customer is deleted, never closed.
 		s.Require().Eventually(func() bool {
-			var status, reason string
-			return custDB.QueryRow(s.ctx, "SELECT status, coalesce(status_reason, '') FROM customers WHERE id = $1", customerID).Scan(&status, &reason) == nil &&
-				strings.EqualFold(status, "closed") && reason == "Linked party was deleted"
-		}, 60*time.Second, 200*time.Millisecond, "%s: the customer must be closed", tc.name)
-		s.Equal([]string{tc.wantAudit}, distinct(s.customerAuditedUsers(custDB, "customers", "U", customerID)),
-			"%s: the closing must be audited as %s", tc.name, tc.wantAudit)
+			var n int
+			return custDB.QueryRow(s.ctx, "SELECT count(*) FROM customers WHERE id = $1", customerID).Scan(&n) == nil && n == 0
+		}, 60*time.Second, 200*time.Millisecond, "%s: the customer must be erased", tc.name)
+
+		// The completion ledger: one request, deleted (the expected consumer has not confirmed), asked
+		// for by the kind of the actor (never the actor's id).
+		wantKind := "system"
+		if tc.user != "" {
+			wantKind = "staff"
+		}
+		var requestID, state, requestedBy string
+		s.Require().NoError(custDB.QueryRow(s.ctx,
+			"SELECT request_id, state, requested_by FROM erasure_requests WHERE customer_ref = $1", ref).Scan(&requestID, &state, &requestedBy), tc.name)
+		s.Equal("deleted", state, tc.name)
+		s.Equal(wantKind, requestedBy, tc.name)
+
+		// The journal holds the signed request entry, and not the customer's id in clear.
+		keysUnder, err := journal.List(s.ctx, "requests/"+ref+"/")
+		s.Require().NoError(err, tc.name)
+		s.Equal([]string{erasure.RequestKey(ref, requestID)}, keysUnder, "%s: one journal entry for the request", tc.name)
+		entry, err := journal.Get(s.ctx, keysUnder[0])
+		s.Require().NoError(err, tc.name)
+		var logged erasure.RequestEntry
+		s.Require().NoError(json.Unmarshal(entry, &logged), string(entry))
+		s.Equal(requestID, logged.RequestID, tc.name)
+		s.Equal(ref, logged.CustomerRef, tc.name)
+		s.NotEmpty(logged.Signature, tc.name)
+		s.NotContains(string(entry), customerID, "%s: the journal never holds the id in clear", tc.name)
+
+		// The audit trail of the customer is redacted in place: no row names the customer as the
+		// actor or in its data, and the redacted rows remain.
+		var named, redacted int
+		s.Require().NoError(custDB.QueryRow(s.ctx, `
+			SELECT count(*) FILTER (WHERE user_name = $1 OR original_data::text LIKE '%'||$1||'%' OR new_data::text LIKE '%'||$1||'%'),
+			       count(*) FILTER (WHERE (original_data->>'redacted' = 'true' OR new_data->>'redacted' = 'true') AND table_name = 'customers')
+			FROM audit.logged_actions`, customerID).Scan(&named, &redacted))
+		s.Zero(named, "%s: no audit row may still name the erased customer", tc.name)
+		s.Positive(redacted, "%s: the customer's audit rows are redacted, not deleted", tc.name)
+		var tombstoned int
+		s.Require().NoError(custDB.QueryRow(s.ctx,
+			"SELECT count(*) FROM audit.logged_actions WHERE table_name = 'customers' AND action = 'U' AND user_name LIKE 'erased-%' AND new_data->>'redacted' = 'true' AND new_data->>'id' LIKE 'erased-%'").Scan(&tombstoned))
+		s.Positive(tombstoned, "%s: the customer's own write keeps a tombstone actor", tc.name)
+
+		// The erase itself is audited as the service's system user, never the event's user: the
+		// ledger's insert and update and the customer's delete, which shares the update's transaction.
+		s.Equal([]string{"system.customer-management"}, distinct(s.requestAuditedUsers(custDB, ref)),
+			"%s: the erasure ledger writes must be audited as the system user", tc.name)
+		var deleteUsers []string
+		rows, err := custDB.Query(s.ctx, `
+			SELECT d.user_name FROM audit.logged_actions d
+			WHERE d.table_name = 'customers' AND d.action = 'D' AND d.transaction_id IN (
+				SELECT transaction_id FROM audit.logged_actions
+				WHERE table_name = 'erasure_requests' AND action = 'U' AND new_data->>'customer_ref' = $1)`, ref)
+		s.Require().NoError(err)
+		for rows.Next() {
+			var u string
+			s.Require().NoError(rows.Scan(&u))
+			deleteUsers = append(deleteUsers, u)
+		}
+		s.Require().NoError(rows.Err())
+		s.Equal([]string{"system.customer-management"}, deleteUsers, "%s: the delete must be audited as the system user", tc.name)
 	}
+}
+
+// requestAuditedUsers lists the users the audit trigger recorded for the erasure ledger rows of one
+// customer reference.
+func (s *E2ESuite) requestAuditedUsers(custDB *pgx.Conn, ref string) []string {
+	rows, err := custDB.Query(s.ctx, `
+		SELECT user_name FROM audit.logged_actions
+		WHERE table_name = 'erasure_requests' AND new_data->>'customer_ref' = $1`, ref)
+	s.Require().NoError(err)
+	defer rows.Close()
+	var users []string
+	for rows.Next() {
+		var u string
+		s.Require().NoError(rows.Scan(&u))
+		users = append(users, u)
+	}
+	s.Require().NoError(rows.Err())
+	return users
 }
 
 // replyQueue is an exclusive queue for RPC replies.
