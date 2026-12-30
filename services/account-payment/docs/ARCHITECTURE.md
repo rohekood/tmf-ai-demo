@@ -74,7 +74,9 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   with `{"id"}`. `evt.customer.stateChange` is declared in its constants but never published, so no
   real event carries it today (`TestCustomerManagementPublishesNoStateChangeYet` in `cmd/server` fails when
   customer-management's sources start to reference it, as the reminder to check the body; the binding stays
-  until the owner says to drop it); it is consumed all the same (same handler as `updated`, entity body) so
+  until the owner says to drop it; the test reads `services/customer-management` from the repository root it
+  finds above its own file, so it needs a full checkout, never a sparse one, and fails with a message saying so
+  otherwise); it is consumed all the same (same handler as `updated`, entity body) so
   that publishing it later needs no change here. All four keys are bound from `customer.events` to
   `q.account.payment` in `definitions.json`; `cmd/server/topology_test.go` checks that every key the
   service subscribes to routes to the queue there.
