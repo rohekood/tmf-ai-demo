@@ -46,5 +46,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests 100% coverage all packages (-race -p 1); concurrency test -race -count=10 green; mutation (return err instead of nil on ErrNotFound) makes TestSendFailed_AMessageSettledMeanwhileIsNotAnError fail; golangci-lint 0 issues; modules-standalone ok; merge-tree clean; compose diff comment-only. ErrNotFound from RecordSendFailure means only 'no row with that id in state initial'; msg.ID comes from CreateMessage in the same call, so a wrong id cannot occur, and a settled/erased message has nothing to count, so swallowing is safe. Held/rejected event test names the remaining no-customer case. No smoke (no visible surface)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:37:52Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-engagement tests (-race -p 1, 100% all packages) and golangci-lint (0 issues). Verified RecordSendFailure ErrNotFound only from RowsAffected==0 on WHERE id AND state='initial'; msg.ID comes from the committed CreateMessage tx so the row is visible; ErrNotFound means settled (completed/failed), so ack loses nothing. Mutations (drop state filter; return err instead of nil) both fail the new tests. docker-compose diff comment-only. merge-tree clean, no stray files."
   }
 }
