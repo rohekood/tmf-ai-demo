@@ -40,5 +40,11 @@
       "rationale": "Never edit another task's checklist; the reviewer or orchestrator can close it. Its gitops item (issuer and audience values) is also in raise-gitops-resource-inventory-chart-items."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-inventory-chart",
+    "pr_number": 860,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/860",
+    "pushed_at": "2026-12-30T10:59:33Z"
+  }
 }
