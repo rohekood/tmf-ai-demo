@@ -200,6 +200,23 @@ for c in */; do
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.networkPolicy.enabled=true --set bff.env.orderManagement.url=http://r-order-management:8080 --set bff.env.orderManagement.clientId=bff >/dev/null 2>&1 && fail "tmf-platform renders the bff url with an order-management policy that denies the bff"
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.networkPolicy.enabled=true --set order-management.networkPolicy.ingress.bffPods=true --set bff.env.orderManagement.url=http://r-order-management:8080 --set bff.env.orderManagement.clientId=bff >"$tmp/umb.om.bff.yaml" || fail "tmf-platform does not render order-management wired to the bff"
     grep -q 'name: ORDER_MANAGEMENT_URL$' "$tmp/umb.om.bff.yaml" || fail "tmf-platform order-management wired: the bff has no ORDER_MANAGEMENT_URL"
+    # bff.env.appointment.url: needs appointment.enabled (or external=true) and the order-management url; the bff egress port must match appointment.service.port.
+    A_ON="--set appointment.enabled=true --set appointment.env.authIssuerUrl=https://t.example/ --set appointment.env.authAudience=aud"
+    A_BFF="--set bff.env.appointment.url=http://r-appointment:8080 --set bff.env.appointment.clientId=bff"
+    O_BFF="--set bff.env.orderManagement.url=http://om.other:8080 --set bff.env.orderManagement.clientId=bff --set bff.env.orderManagement.external=true"
+    # shellcheck disable=SC2086
+    {
+      helm template r tmf-platform $A_BFF $O_BFF >/dev/null 2>&1 && fail "tmf-platform renders the bff appointment url with appointment disabled"
+      helm template r tmf-platform $A_BFF $O_BFF --set bff.env.appointment.external=true >/dev/null 2>&1 || fail "tmf-platform refuses an external bff appointment url"
+      helm template r tmf-platform $A_ON $A_BFF >/dev/null 2>&1 && fail "tmf-platform renders the bff appointment url without the order-management url"
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF >"$tmp/umb.appt.bff.yaml" || fail "tmf-platform does not render appointment wired to the bff"
+      grep -q 'name: APPOINTMENT_URL$' "$tmp/umb.appt.bff.yaml" || fail "tmf-platform appointment wired to the bff: no APPOINTMENT_URL"
+      helm template r tmf-platform $A_ON $A_BFF --set 'bff.env.extra[0].name=ORDER_MANAGEMENT_URL' --set 'bff.env.extra[0].value=http://om:8080' >/dev/null 2>&1 || fail "tmf-platform refuses ORDER_MANAGEMENT_URL from bff.env.extra"
+      # Appointment enabled with an empty bff url stays allowed (documented: rolled out before the bff is wired).
+      helm template r tmf-platform $A_ON >/dev/null 2>&1 || fail "tmf-platform refuses appointment enabled with an empty bff url"
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.networkPolicy.enabled=true --set appointment.service.port=9090 >/dev/null 2>&1 && fail "tmf-platform renders a bff egress port that differs from appointment.service.port"
+      helm template r tmf-platform $A_ON $A_BFF $O_BFF --set bff.networkPolicy.enabled=true --set appointment.service.port=9090 --set 'bff.networkPolicy.egress.appointment.ports={9090}' --set bff.env.appointment.url=http://r-appointment:9090 >/dev/null 2>&1 || fail "tmf-platform refuses matching bff egress and appointment.service.port"
+    }
     # The cart and the configurator NetworkPolicies must agree: cartPods needs the cart url, the url needs cartPods, the cart egress needs cartPods, cartPods needs the cart egress.
     pc_np="--set product-configurator.enabled=true --set product-configurator.networkPolicy.enabled=true"
     pc_url="--set shopping-cart.env.configuratorUrl=http://r-product-configurator:8080"

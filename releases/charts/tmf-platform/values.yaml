@@ -20,6 +20,13 @@ agreement:
 # token: enabling it REQUIRES appointment.env.authIssuerUrl and appointment.env.authAudience (the
 # render fails without them), and the BFF reaches it through bff.env.appointment (url, clientId and
 # the APPOINTMENT_CLIENT_SECRET secret key). Enable it in the environment that provides them.
+# The render fails when bff.env.appointment.url is set while appointment.enabled=false, unless
+# bff.env.appointment.external=true (an appointment of another release; read by the guard only), and
+# when it is set without bff.env.orderManagement.url (or ORDER_MANAGEMENT_URL in bff.env.extra): the
+# routes check order ownership through Order Management. With bff.networkPolicy.enabled=true and a
+# release-local appointment, appointment.service.port must be listed in
+# bff.networkPolicy.egress.appointment.ports (both default to 8080) or the render fails. Appointment
+# enabled with an empty bff url is allowed (the service can be rolled out before the bff is wired).
 appointment:
   enabled: false
 # Assurance (TMF621 trouble tickets) needs its own database (tmf_assurance_db and its role), the

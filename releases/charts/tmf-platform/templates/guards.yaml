@@ -130,3 +130,39 @@
 {{- fail "geo-address.enabled=true needs geo-address.env.idKey.secretKey (the key of GEO_ADDRESS_ID_KEY in the secret, e.g. GEO_ADDRESS_ID_KEY; set env.idKey.secretName if it is not env.secretName): the secret the sealed address ids are opened with, shared by every replica, never a literal" }}
 {{- end }}
 {{- end }}
+
+{{- /*
+  bff.env.appointment.url names a Service the BFF calls (the appointment routes). Same rule as the
+  order-management url above: with appointment.enabled=false this release renders none, so the url
+  must point at an appointment of another release or namespace, allowed only with the explicit
+  bff.env.appointment.external=true (read by this guard only; the bff chart ignores it).
+  The routes also read the order (ownership check) through Order Management: the bff refuses nothing
+  without bff.env.orderManagement.url, the routes would fail at run time, so the url is required
+  (or ORDER_MANAGEMENT_URL in bff.env.extra). The reverse (appointment.enabled with an empty bff url)
+  is allowed: the service may be rolled out before the bff is wired to it.
+  With the bff NetworkPolicy on and a release-local appointment, the bff egress ports must include
+  appointment.service.port (the egress default is 8080, the service default too).
+*/ -}}
+{{- $bffEnv := .Values.bff.env | default dict }}
+{{- $bffAppt := $bffEnv.appointment | default dict }}
+{{- if and .Values.bff.enabled $bffAppt.url }}
+{{- if and (not .Values.appointment.enabled) (not $bffAppt.external) }}
+{{- fail "bff.env.appointment.url is set but appointment.enabled=false: this release renders no appointment Service for the bff to call (enable appointment, or set bff.env.appointment.external=true if the url points at an appointment of another release or namespace)" }}
+{{- end }}
+{{- $omUrl := ($bffEnv.orderManagement | default dict).url }}
+{{- range $e := ($bffEnv.extra | default list) }}
+{{- if eq (toString (get $e "name")) "ORDER_MANAGEMENT_URL" }}{{- $omUrl = "extra" }}{{- end }}
+{{- end }}
+{{- if not $omUrl }}
+{{- fail "bff.env.appointment.url is set without bff.env.orderManagement.url: the appointment routes check order ownership through Order Management (set bff.env.orderManagement url, clientId and the client secret key)" }}
+{{- end }}
+{{- $bffNp := .Values.bff.networkPolicy | default dict }}
+{{- if and .Values.appointment.enabled (not $bffAppt.external) $bffNp.enabled }}
+{{- $ports := list }}
+{{- range ((($bffNp.egress | default dict).appointment | default dict).ports | default list) }}{{- $ports = append $ports (toString .) }}{{- end }}
+{{- $svcPort := toString ((.Values.appointment.service | default dict).port | default 8080) }}
+{{- if not (has $svcPort $ports) }}
+{{- fail (printf "appointment.service.port=%s is not in bff.networkPolicy.egress.appointment.ports: the bff egress rule would deny the call (add the port, and keep bff.env.appointment.url on it)" $svcPort) }}
+{{- end }}
+{{- end }}
+{{- end }}
