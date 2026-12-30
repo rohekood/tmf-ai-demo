@@ -1,12 +1,29 @@
 {
   "title": "Follow-ups from bff-config-chart-issuer-guard-exemptions-followups review",
   "description": "Non-blocking findings from the review of bff-config-chart-issuer-guard-exemptions-followups (PR #877, https://github.com/rohekood/tmf-ai-demo/pull/877).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service/bff",
-  "depends_on": ["bff-config-chart-issuer-guard-exemptions-followups"],
+  "depends_on": [
+    "bff-config-chart-issuer-guard-exemptions-followups"
+  ],
   "checklist": [
-    {"step": "checkChartIssuerGuard fixtures (services/self-service/bff/internal/config/config_test.go): no fixture has a bare (unquoted) value directly before a flow separator, e.g. env: {authIssuerUrl: https://t.auth0.com/} (must pass) and {authIssuerUrl: http://x/} with no space before the closing brace (must fail); mutating the bare-value class [^,}#\\s]* to [^#\\s]* leaves every test green. Add both fixtures", "done": false},
-    {"step": "checkChartIssuerGuard now scans every non-template file under releases/charts regardless of extension (README.md, NOTES.txt, docs): prose such as 'authIssuerUrl: x' in tmf-platform/README.md would be parsed as a default and could false-positive. Restrict the authIssuerUrl scan to .yaml/.yml/.tpl-free files (or skip *.md/*.txt) and add a fixture with a README mentioning 'authIssuerUrl: http://x/' that passes", "done": false}
+    {
+      "step": "checkChartIssuerGuard fixtures (services/self-service/bff/internal/config/config_test.go): no fixture has a bare (unquoted) value directly before a flow separator, e.g. env: {authIssuerUrl: https://t.auth0.com/} (must pass) and {authIssuerUrl: http://x/} with no space before the closing brace (must fail); mutating the bare-value class [^,}#\\s]* to [^#\\s]* leaves every test green. Add both fixtures",
+      "done": true
+    },
+    {
+      "step": "checkChartIssuerGuard now scans every non-template file under releases/charts regardless of extension (README.md, NOTES.txt, docs): prose such as 'authIssuerUrl: x' in tmf-platform/README.md would be parsed as a default and could false-positive. Restrict the authIssuerUrl scan to .yaml/.yml/.tpl-free files (or skip *.md/*.txt) and add a fixture with a README mentioning 'authIssuerUrl: http://x/' that passes",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T13:43:46Z",
+      "recorded_by": "task-worker",
+      "decision": "Used host-only fixture https://t.auth0.com} as the passing flow-separator case, scan only .yaml/.yml (case-insensitive) outside templates",
+      "rationale": "A path-ful https URL with a trailing brace still parses, so the [^,}#\\s]* -> [^#\\s]* mutation survived; a host-only URL makes the brace an invalid host char and kills it. Rejected an allowlist-free skip of *.md/*.txt only: an extension allowlist is stricter against README/NOTES/other prose."
+    }
   ]
 }

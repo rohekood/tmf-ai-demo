@@ -215,8 +215,9 @@ func checkChartIssuerGuard(root string) ([]string, int) {
 			declared[chart] += len(issuerEnvDecl.FindAllString(text, -1))
 			wired[chart] += len(issuerEnvWired.FindAllString(text, -1))
 		}
-		// Every non-template file (values.yaml, ci/overrides.yaml, ...) can override the default.
-		if !inTemplates {
+		// Every non-template YAML file (values.yaml, ci/overrides.yaml, ...) can override the default;
+		// prose files (README.md, NOTES.txt) only mention it and are not parsed.
+		if ext := strings.ToLower(filepath.Ext(path)); !inTemplates && (ext == ".yaml" || ext == ".yml") {
 			isValues := strings.HasPrefix(filepath.Base(path), "values")
 			for _, m := range issuerValuesKey.FindAllStringSubmatch(text, -1) {
 				if isValues {
@@ -310,6 +311,11 @@ func TestChartIssuerGuardFixtures(t *testing.T) {
 		{"flow style https default", map[string]string{"a/values.yaml": "env: {authIssuerUrl: \"https://t.auth0.com/\"}\n", "a/templates/deployment.yaml": goodDeployment}, ""},
 		{"http default in non-values file", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/ci/overrides.yaml": "env:\n  authIssuerUrl: http://example.com/\n", "a/templates/deployment.yaml": goodDeployment}, "a/ci/overrides.yaml: authIssuerUrl"},
 		{"https override in non-values file", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/ci/overrides.yml": "env:\n  authIssuerUrl: https://t.auth0.com/\n", "a/templates/deployment.yaml": goodDeployment}, ""},
+		{"bare value before closing brace passes", map[string]string{"a/values.yaml": "env: {authIssuerUrl: https://t.auth0.com/}\n", "a/templates/deployment.yaml": goodDeployment}, ""},
+		{"bare host-only value before closing brace passes", map[string]string{"a/values.yaml": "env: {authIssuerUrl: https://t.auth0.com}\n", "a/templates/deployment.yaml": goodDeployment}, ""},
+		{"bare value before closing brace fails", map[string]string{"a/values.yaml": "env: {authIssuerUrl: http://x/}\n", "a/templates/deployment.yaml": goodDeployment}, "must be empty or an https URL"},
+		{"readme mention ignored", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/README.md": "Set authIssuerUrl: http://x/ for dev\n", "a/templates/NOTES.txt": "authIssuerUrl: http://x/\n", "a/templates/deployment.yaml": goodDeployment}, ""},
+		{"non-values yml still scanned", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/ci/o.YML": "authIssuerUrl: http://x/\n", "a/templates/deployment.yaml": goodDeployment}, "a/ci/o.YML: authIssuerUrl"},
 		{"dynamic env name", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/templates/deployment.yaml": goodDeployment + "- name: AUTH_ISSUER_{{ \"MODE\" }}\n  value: local\n"}, "builds an AUTH_ISS* env name"},
 		{"dynamic env name other suffix", map[string]string{"a/templates/deployment.yaml": "- name: AUTH_ISS{{ .Values.x }}\n"}, "builds an AUTH_ISS* env name"},
 		{"no default to check", map[string]string{"a/values.yaml": "env: {}\n", "a/templates/deployment.yaml": goodDeployment}, "no authIssuerUrl default"},
