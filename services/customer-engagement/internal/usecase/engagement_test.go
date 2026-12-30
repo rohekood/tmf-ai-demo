@@ -535,6 +535,32 @@ func TestHeldCancelledAndReviewedAreTriaged(t *testing.T) {
 	assert.EqualError(t, s.OrderHeld(ctx, unknown), "db", "a failed lookup is retried, not dropped")
 }
 
+// Since gap-025-order-management-customer-id-on-order-events the held, reviewed and cancelled events
+// carry the customerId, so an order is only dropped when the event has none and no message of the
+// order is stored (an event published before that change, or an order without a customer). The
+// event is acknowledged and nothing is written or sent; if this fails, the consumer started to
+// notify such orders and this test (and the triage doc) must change with it.
+func TestHeldAndRejectedWithoutAnyCustomerAreAckedAndWriteNothing(t *testing.T) {
+	ctx := context.Background()
+	s, repo, ch := setup()
+	orderID := uuid.NewString()
+
+	assert.NoError(t, s.OrderHeld(ctx, domain.OrderEvent{OrderID: orderID}))
+	assert.NoError(t, s.OrderReviewed(ctx, domain.OrderEvent{OrderID: orderID, Decision: domain.DecisionRejected, Result: domain.ResultApplied}))
+
+	assert.Empty(t, repo.messages, "no message is stored")
+	assert.Empty(t, ch.sent, "nothing is sent")
+	assert.Empty(t, repo.accruals)
+}
+
+func TestSendFailed_AMessageSettledMeanwhileIsNotAnError(t *testing.T) {
+	s, repo, ch := setup()
+	ch.err = errors.New("channel down")
+	repo.failErr = domain.ErrNotFound // a concurrent consumer already settled the message
+
+	assert.NoError(t, s.OrderCreated(context.Background(), event("")), "already settled: acknowledged, not retried")
+}
+
 func TestOrderCompleted_UsesTheConfiguredRules(t *testing.T) {
 	s, repo, _, _ := setupCustomers(WithRules(domain.Rules{ExpiryDays: 30}))
 	items := `[{"quantity": 1, "currency": "EUR", "itemPrice": [{"priceType": "recurring", "unitPrice": 100, "taxRate": 0.25}]}]`

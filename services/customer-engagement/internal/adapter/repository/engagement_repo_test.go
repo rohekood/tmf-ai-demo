@@ -254,6 +254,48 @@ func TestRecordSendFailure_CountsAndFailsAtTheCeiling(t *testing.T) {
 	assert.ErrorIs(t, err, repository.ErrNoTransaction)
 }
 
+// Many consumers failing the same message at once, each in its own transaction: the single UPDATE
+// serialises on the row, so the count stops at the ceiling and every later one finds it settled.
+func TestRecordSendFailure_ConcurrentFailuresStopAtTheCeiling(t *testing.T) {
+	const ceiling, workers = 3, 12
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	m := domain.NewMessage(domain.TypeOrderCreated, "c1", uuid.NewString(), t0)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateMessage(ctx, m); return err }))
+
+	var counted, settled atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			err := run(t, db, func(ctx context.Context) error {
+				_, err := repo.RecordSendFailure(ctx, m.ID, ceiling)
+				return err
+			})
+			switch {
+			case err == nil:
+				counted.Add(1)
+			case errors.Is(err, domain.ErrNotFound):
+				settled.Add(1)
+			default:
+				t.Errorf("unexpected error: %v", err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	got, err := repo.GetMessage(context.Background(), m.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ceiling, got.Attempts, "never above the ceiling")
+	assert.Equal(t, domain.StateFailed, got.State)
+	assert.EqualValues(t, ceiling, counted.Load(), "exactly the ceiling's worth of failures is counted")
+	assert.EqualValues(t, workers-ceiling, settled.Load(), "the rest find the message settled")
+}
+
 func TestOrderCustomer_IsTheCustomerOfTheOrdersFirstMessage(t *testing.T) {
 	db := newDB(t)
 	repo := repository.NewRepo(db)

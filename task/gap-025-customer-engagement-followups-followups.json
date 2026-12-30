@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-followups (PR #752).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -10,21 +10,29 @@
   "checklist": [
     {
       "step": "Add a concurrency test for RecordSendFailure (N goroutines or two transactions failing the same message at once ends with attempts == ceiling and state failed, never above): the single UPDATE is atomic by construction and mutation-tested sequentially, but no test runs it concurrently",
-      "done": false
+      "done": true
     },
     {
       "step": "notify (nit, not a defect): when a concurrent consumer already settled the message, RecordSendFailure returns domain.ErrNotFound, which sendFailed returns as a plain error. The consumer retries in-process (ErrNotFound is not Permanent), the retry sees a non-initial message and acks, so it neither loops nor dead-letters; it only costs one backoff and a transient-failure warning. Treat ErrNotFound as 'already settled' (return nil) to skip that",
-      "done": false
+      "done": true
     },
     {
       "step": "Reflow the over-long comment line in docker-compose.yml (customer-engagement service, 'completed, on hold, cancelled or not approved notification per type through the mock log channel ...')",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a use-case test that a held (and a rejected) event for an order with no stored message and no customerId is acknowledged (nil) and writes nothing, named after the 'inert until gap-025-order-management-customer-id-on-order-events' consequence, so the test fails loudly when that task makes it work",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:31:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4's test asserts the current behaviour after gap-025-order-management-customer-id-on-order-events (closed): held/rejected events with no customerId and no stored order message are still acked and write nothing (events now carry customerId, so this only covers legacy events or customer-less orders). Item 2 returns nil on ErrNotFound only from RecordSendFailure in sendFailed.",
+      "rationale": "The 'inert until' premise no longer holds, so the test is named for the remaining no-customer case rather than the removed dependency. Rejected: swallowing ErrNotFound elsewhere (CreateMessage/MarkMessageSent), which would hide real problems."
+    }
+  ],
+  "stage": "implementing"
 }
