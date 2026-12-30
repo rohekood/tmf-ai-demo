@@ -169,6 +169,20 @@ networkPolicy:
     # Extra raw egress rules (list of NetworkPolicyEgressRule).
     extra: []
 
+# Alert on a message in q.rating.dlq (a completed order that could not be rated, so its customer is
+# not billed for it; runbook: services/rating/docs/ARCHITECTURE.md section 5). Needs the Prometheus
+# Operator CRDs and a scrape of the RabbitMQ Prometheus plugin's per-queue metrics (its /metrics/detailed
+# endpoint with queue_coarse_metrics, or per-object metrics for the metric you set), so it is off by
+# default. The rule is not limited to this namespace: the broker usually runs in another one.
+prometheusRule:
+  enabled: false
+  for: 5m
+  severity: page
+  labels: {}
+  dlq:
+    metric: rabbitmq_detailed_queue_messages_ready
+    queue: q.rating.dlq
+
 nodeSelector: {}
 tolerations: []
 affinity: {}

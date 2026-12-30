@@ -193,24 +193,30 @@ func rateEntry(base Charge, typ string, p priceEntry, itemCurrency string) (c Ch
 	if len(c.Currency) != 3 || strings.ToUpper(c.Currency) != c.Currency {
 		return c, false, invalid("item %q has no three-letter currency", c.ItemKey)
 	}
-	if p.UnitPrice == nil || p.TaxRate == nil {
-		return c, false, invalid("the %s price of item %q lacks its unitPrice or taxRate", typ, c.ItemKey)
+	if p.UnitPrice == nil {
+		return c, false, invalid("the %s price of item %q lacks its unitPrice", typ, c.ItemKey)
 	}
 	if c.UnitAmount, err = minorOf(*p.UnitPrice, c.ItemKey, "unitPrice"); err != nil {
 		return c, false, err
 	}
-	rate, err := rateOf(*p.TaxRate, c.ItemKey)
-	if err != nil {
-		return c, false, err
+	// The rate is optional for a free entry only: a zero price has no charge, so no VAT to know
+	// (a pre-migration cart's free line must not block its order). A rate that is present must
+	// still be valid, and a charge without one is refused below.
+	var rate *big.Rat
+	if p.TaxRate != nil {
+		if rate, err = rateOf(*p.TaxRate, c.ItemKey); err != nil {
+			return c, false, err
+		}
+		c.TaxRate = rate.FloatString(4)
 	}
-	c.TaxRate = rate.FloatString(4)
 
 	if typ == TypeRecurring {
+		// unitAmount <= MaxMinor and quantity <= maxQuantity: the product cannot overflow int64,
+		// the range is checked on the gross below.
 		c.Net = c.UnitAmount * c.Quantity
-		if c.Net > MaxMinor {
-			return c, false, invalid("the amount of item %q is out of range", c.ItemKey)
+		if rate != nil {
+			c.Tax = roundHalfAway(new(big.Rat).Mul(big.NewRat(c.Net, 1), rate))
 		}
-		c.Tax = roundHalfAway(new(big.Rat).Mul(big.NewRat(c.Net, 1), rate))
 	} else {
 		if p.NetAmount == nil || p.TaxAmount == nil {
 			return c, false, invalid("the oneTime price of item %q lacks its netAmount or taxAmount", c.ItemKey)
@@ -224,6 +230,9 @@ func rateEntry(base Charge, typ string, p priceEntry, itemCurrency string) (c Ch
 	}
 	if c.Net == 0 {
 		return c, false, nil
+	}
+	if rate == nil {
+		return c, false, invalid("the %s price of item %q lacks its taxRate", typ, c.ItemKey)
 	}
 	c.Gross = c.Net + c.Tax
 	if c.Gross > MaxMinor {

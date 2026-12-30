@@ -112,6 +112,11 @@ func TestRate_WhatHasNoChargeIsSkipped(t *testing.T) {
 		"free recurring":           `[{"id":"i","itemPrice":[{"priceType":"recurring","unitPrice":0,"currency":"EUR","taxRate":0.2}]}]`,
 		"recurring rounds to zero": `[{"id":"i","itemPrice":[{"priceType":"recurring","unitPrice":0.004,"currency":"EUR","taxRate":0.2}]}]`,
 		"zero fee":                 `[{"id":"i","itemPrice":[{"priceType":"oneTime","unitPrice":0,"currency":"EUR","taxRate":0.2,"netAmount":0,"taxAmount":0}]}]`,
+		// A free entry has no charge, so it needs no VAT rate (a pre-migration cart's free line must not block its order).
+		"free recurring without taxRate":   `[{"id":"i","itemPrice":[{"priceType":"recurring","unitPrice":0,"currency":"EUR"}]}]`,
+		"free recurring with null taxRate": `[{"id":"i","itemPrice":[{"priceType":"recurring","unitPrice":0,"currency":"EUR","taxRate":null}]}]`,
+		"rounds to zero without taxRate":   `[{"id":"i","itemPrice":[{"priceType":"recurring","unitPrice":0.004,"currency":"EUR"}]}]`,
+		"zero fee without taxRate":         `[{"id":"i","itemPrice":[{"priceType":"oneTime","unitPrice":0,"currency":"EUR","netAmount":0,"taxAmount":0}]}]`,
 	} {
 		got, err := domain.Rate(event(items), now)
 		require.NoError(t, err, name)
@@ -234,4 +239,26 @@ func TestRate_GrossLimitIsExact(t *testing.T) {
 	got, err := domain.Rate(event(fee("999999999.98")), now)
 	require.NoError(t, err)
 	assert.Equal(t, domain.MaxMinor, got[0].Gross)
+}
+
+// Only a free entry may omit taxRate: a charge without a rate is refused, whatever the type, and a
+// rate that is present is validated even on a free entry.
+func TestRate_TaxRateIsOptionalOnlyWhenThereIsNoCharge(t *testing.T) {
+	for name, items := range map[string]string{
+		"fee with net but no rate":      `[{"id":"i","itemPrice":[{"priceType":"oneTime","unitPrice":0,"currency":"EUR","netAmount":5,"taxAmount":1}]}]`,
+		"free recurring bad rate":       `[{"id":"i","itemPrice":[{"priceType":"recurring","unitPrice":0,"currency":"EUR","taxRate":2}]}]`,
+		"free recurring no unit price":  `[{"id":"i","itemPrice":[{"priceType":"recurring","currency":"EUR"}]}]`,
+		"max quantity of the max price": `[{"id":"i","quantity":1000000,"itemPrice":[{"priceType":"recurring","unitPrice":999999999.99,"currency":"EUR","taxRate":0.2}]}]`,
+	} {
+		got, err := domain.Rate(event(items), now)
+		assert.ErrorIs(t, err, domain.ErrInvalidEvent, name)
+		assert.Nil(t, got, name)
+	}
+	// A free line does not hide the charged one next to it.
+	got, err := domain.Rate(event(`[{"id":"free","itemPrice":[{"priceType":"recurring","unitPrice":0,"currency":"EUR"}]},
+		{"id":"paid","itemPrice":[{"priceType":"recurring","unitPrice":10,"currency":"EUR","taxRate":0.2}]}]`), now)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "paid", got[0].ItemKey)
+	assert.EqualValues(t, 1200, got[0].Gross)
 }
