@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-sla-and-fallout review",
   "description": "Non-blocking findings from the review of PR #765 (https://github.com/rohekood/tmf-ai-demo/pull/765), parent task gap-025-assurance-sla-and-fallout.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/assurance",
   "depends_on": [
@@ -14,15 +14,28 @@
     },
     {
       "step": "Held-order and failed-service-order ticket descriptions embed the upstream free text (Credit Check reason codes, the service order failure reason) verbatim. They are codes/system text today; when the held event or the failure reason can carry customer text, sanitise or restrict it (add a note to services/assurance/docs/ARCHITECTURE.md s.5 that these two fields are copied from the events)",
-      "done": false
+      "done": true
     },
     {
       "step": "tests/e2e (testcontainers suite importing scripts/rabbitmq/definitions.json) was not run in the review of PR #765; run it once on main after the assurance topology lands and record the result",
-      "done": false
+      "done": true
     },
     {
       "step": "Go comments still describe resuming in present tense: services/assurance/cmd/server/main_test.go:662 ('Resolving the ticket resumes the process'), internal/core/domain/domain.go:40-41 and internal/usecase/assurance.go:69 ('has resumed the process already'), internal/adapter/publisher/outbox_publisher_test.go:161; reword to 'signals the resume (no consumer yet)'",
       "done": true
+    },
+    {
+      "step": "services/assurance/docs/ARCHITECTURE.md (migration 000007 tombstone backfill): state plainly that pre-000007 rows with customer_id='' and closed_at=placed_at in fulfilled/cancelled are backfilled as tombstones, so a historic real close in the placement instant is classified as a tombstone (same rollback behaviour as before 000007; new rows are exact); from the PR #908 review",
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:14:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1 and 4 were already done on main (ARCHITECTURE.md s.3 wording, Go comments reworded; no present-tense 'resumes the process' left except a test message 'resumes the process only once', accurate since resume is implemented). Item 2 satisfied by a documented note in ARCHITECTURE.md s.5, no code sanitising. Item 3: tests/e2e run on main state (1e623213): ok, 116.9s.",
+      "rationale": "The item allows a note instead of sanitising while the fields are codes/system text; adding sanitising code with no customer-text source would be speculative. Rejected: stripping/escaping in domain.Request (no threat today, would change ticket text consumers rely on)."
+    }
+  ],
+  "stage": "implementing"
 }
