@@ -15,7 +15,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T13:12:55Z",
@@ -23,5 +23,11 @@
       "decision": "Guard is structural: per chart, AUTH_ISSUER_URL may only be wired from .Values.env.authIssuerUrl (never a literal), every authIssuerUrl values default must be empty or an https URL with a non-local host, and AUTH_ISSUER_MODE/devissuer/token-issuer stay banned everywhere. Logic lives in checkChartIssuerGuard, tested with fixtures.",
       "rationale": "Rejected a hard-coded chart allowlist (new charts would need edits) and a YAML parser (templates are not valid YAML). Existing credit-check default test kept. No chart defaulted to a dev/http issuer, so no chart changes."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-config-chart-issuer-guard-exemptions",
+    "pr_number": 874,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/874",
+    "pushed_at": "2026-12-30T13:13:11Z"
+  }
 }
