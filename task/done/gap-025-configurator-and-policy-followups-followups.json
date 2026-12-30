@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Configurator tests -race 100% coverage on all packages; new tests stable at -count=10 -race; golangci-lint 0 issues; standalone-modules check ok; merge-tree clean. Derived ctx is from the request ctx with deferred cancel; deadline vs caller-cancel distinguished via cctx.Err and ctx.Err. No interface doc lists the warning texts (only service ARCHITECTURE.md, updated). Mutation: raising the deadline to 40s fails the hung-catalog test. No UI surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:25:10Z",
+    "verdict": "merge",
+    "notes": "Re-ran configurator tests -race -p 1 (all packages 100.0%), golangci-lint 0 issues, merge-tree clean, diff has no strays. Read policies.go and tests: row is stored (repo.Create/Update) before warnings(), so deadline or cancel never aborts the write. Own mutations: deadline 2s->0 fails hung-catalog test; dropping the ctx.Err()==nil guard survives. Guard only differs when the caller ctx carries its own expired deadline; no handler/server request timeout exists, so it is defensive and accepted untested (no mutation gate in repo, 100% line coverage met). Nit only."
   }
 }
