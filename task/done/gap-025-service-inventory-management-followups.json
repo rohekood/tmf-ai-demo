@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "questions": [],
   "decisions": [
@@ -46,11 +46,17 @@
       "rationale": "Uses Go 1.22 mux precedence (GET patterns win); keeps the API non-enumerable without a token."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-inventory-management-followups",
     "pr_number": 925,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/925",
     "pushed_at": "2026-12-30T18:49:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T18:51:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/925",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race -p 1 pass, 100% per package, golangci-lint 0 issues, gofmt clean, check-modules-standalone exit 0. Mutation (completed-no-service log condition forced true) killed by TestStateChanged_NothingToLogWhenEveryItemIsAnAdd. 405 routes sit behind the token check (401 first), GET patterns win, probes use specific GET patterns so are unaffected. Logs carry ids and action only, one per skipped item, once per order. docs/interfaces JSON valid and contract tests pass. No non-blocking findings worth a task."
   }
 }
