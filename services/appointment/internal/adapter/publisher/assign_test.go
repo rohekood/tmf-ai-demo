@@ -44,13 +44,36 @@ func within(t *testing.T, what string, fn func() error) error {
 	}
 }
 
-// lockWaiters is how many backends of this test's database are waiting for a lock right now.
+// lockWaiters is how many backends of this test's database are waiting right now for a row lock
+// (a not-granted transactionid or tuple lock in pg_locks, joined to pg_stat_activity so that only
+// this database counts). Each race test has its own database and exactly one contender, so the
+// waiter is the second call.
 func (f flow) lockWaiters(t *testing.T) int {
 	t.Helper()
 	var n int
-	require.NoError(t, f.db.Raw(`SELECT count(*) FROM pg_stat_activity
-		WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&n).Error)
+	require.NoError(t, f.db.Raw(`SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+		WHERE NOT l.granted AND l.locktype IN ('transactionid', 'tuple')
+		AND a.datname = current_database() AND a.wait_event_type = 'Lock'`).Scan(&n).Error)
 	return n
+}
+
+// awaitLockWaiter blocks until lockWaiters reports a backend queued on a row lock, and fails the
+// test after boundedWait, or as soon as early delivers (the waiting call finished instead).
+func (f flow) awaitLockWaiter(t *testing.T, what string, early <-chan error) {
+	t.Helper()
+	deadline := time.After(boundedWait)
+	for {
+		select {
+		case err := <-early:
+			t.Fatalf("%s finished while the lock was held: %v", what, err)
+		case <-deadline:
+			t.Fatalf("%s never showed up waiting for a lock within %s", what, boundedWait)
+		case <-time.After(10 * time.Millisecond):
+			if f.lockWaiters(t) > 0 {
+				return
+			}
+		}
+	}
 }
 
 // raceBlocked runs first until it holds the work order lock inside its transaction (the gate), then

@@ -1,4 +1,10 @@
 // Package usecase implements slot search, booking, cancel, reschedule and work order handling.
+//
+// WithAfterLockHook and WithBeforeTechnicianLockHook are test seams: they exist so that race tests
+// in other packages (the adapter tests drive this package from outside, so an export_test.go
+// seam would not reach them, and a build tag would hide them from the default test run) can hold a
+// transaction open at a known point. Production wiring (cmd/.../main.go) must never pass them; both
+// are nil by default and the package is internal/, so nothing outside this module can.
 package usecase
 
 import (

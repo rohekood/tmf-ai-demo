@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-appointment-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/741).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -10,13 +10,21 @@
   "checklist": [
     {
       "step": "The race tests watch the second call for a fixed 750ms (leakWindow) while the first holds the lock, about 2.3s of idle wait over the three tests. On a very slow machine a lock-less mutation could slip past the window (a false pass, never a false failure on correct code). Consider replacing the fixed window with an observable signal, e.g. poll pg_locks/pg_stat_activity until the second backend reports waiting on the lock, then assert, so the test is both faster and independent of machine speed.",
-      "done": false
+      "done": true
     },
     {
       "step": "WithAfterLockHook is a test seam exported from the usecase package (internal/, so unreachable outside the module, nil by default). Consider moving it to an export_test.go-style or build-tagged option, or note in the package doc that production wiring must never call it, so a future main.go change cannot set it by accident.",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T16:16:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Race tests now reuse raceBlocked (poll pg_locks joined to pg_stat_activity for a not-granted transactionid/tuple lock in current_database(), 10ms poll, 20s bound that fails) instead of the fixed 750ms leakWindow; raceHeld and leakWindow removed. The shift-edit booking test uses the same wait. WithAfterLockHook stays exported and is documented in the usecase package doc as a test seam production wiring must never set.",
+      "rationale": "An export_test.go seam does not reach the publisher adapter tests (different package) and a build tag would hide the hook from the default go test run and need tag plumbing for coverage; both are contortions, so documentation was chosen. Verified by mutation: removing FOR UPDATE from LockWorkOrderByAppointment fails all three reschedule race tests; removing the technician FOR SHARE and FOR UPDATE fails the shift-edit test (removing only one of the two is not a real mutation, the other still blocks)."
+    }
+  ],
+  "stage": "implementing"
 }

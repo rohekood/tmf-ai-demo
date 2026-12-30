@@ -478,10 +478,6 @@ func (g *lockGate) hook(_ context.Context, _ string) {
 
 func (g *lockGate) open() { g.once.Do(func() { close(g.release) }) }
 
-// leakWindow is how long the second call is watched while the first holds the lock. A correct
-// lock makes it wait for the whole window; without the lock it is through within milliseconds.
-const leakWindow = 750 * time.Millisecond
-
 // newGatedFlow is newFlow with the gate's hook installed.
 func newGatedFlow(t *testing.T) (flow, *lockGate) {
 	t.Helper()
@@ -490,47 +486,6 @@ func newGatedFlow(t *testing.T) (flow, *lockGate) {
 	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), standin.New(repository.NewRepo(db)),
 		usecase.WithClock(func() time.Time { return now }), usecase.WithLocalCrew(), usecase.WithAfterLockHook(g.hook))
 	return flow{db: db, uc: uc}, g
-}
-
-// raceHeld runs first, waits until it holds the work order lock inside its transaction, then starts
-// second and watches it for leakWindow: second must neither reach the lock point nor finish while
-// first is held. It then lets first go and returns both results.
-func raceHeld(t *testing.T, g *lockGate, first, second func() error) (firstErr, secondErr error) {
-	t.Helper()
-	defer g.open()
-	res1, res2 := make(chan error, 1), make(chan error, 1)
-	go func() { res1 <- first() }()
-	select {
-	case n := <-g.entered:
-		require.EqualValues(t, 1, n)
-	case <-time.After(30 * time.Second):
-		t.Fatal("the first call never reached the lock point")
-	}
-	go func() { res2 <- second() }()
-	var got2 bool
-	select {
-	case <-g.entered:
-		t.Error("the second transaction got past the work order lock while the first was open")
-	case secondErr = <-res2:
-		got2 = true
-		t.Error("the second call finished while the first transaction was open")
-	case <-time.After(leakWindow):
-	}
-	g.open()
-	timeout := time.After(30 * time.Second)
-	select {
-	case firstErr = <-res1:
-	case <-timeout:
-		t.Fatal("the first call did not finish: deadlock")
-	}
-	if !got2 {
-		select {
-		case secondErr = <-res2:
-		case <-timeout:
-			t.Fatal("the second call did not finish: deadlock")
-		}
-	}
-	return firstErr, secondErr
 }
 
 // A reschedule holding the work order lock, a cancel arriving meanwhile: the cancel waits, then
@@ -544,7 +499,7 @@ func TestConcurrentRescheduleAndCancel_OfOneAppointmentEndConsistent(t *testing.
 	require.NoError(t, err)
 	require.Len(t, f.outbox(t), 2)
 
-	rescheduleErr, cancelErr := raceHeld(t, g,
+	rescheduleErr, cancelErr := raceBlocked(t, f, g,
 		func() error {
 			_, err := f.uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed, End: wed.Add(2 * time.Hour)})
 			return err
@@ -591,7 +546,7 @@ func TestConcurrentReschedules_ToDifferentSlotsApplySeriallyAndAgree(t *testing.
 	a, _, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
 	require.NoError(t, err)
 
-	err1, err2 := raceHeld(t, g,
+	err1, err2 := raceBlocked(t, f, g,
 		func() error {
 			_, err := f.uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed, End: wed.Add(2 * time.Hour)})
 			return err
@@ -640,7 +595,7 @@ func TestConcurrentReschedules_ToTheSameSlotApplyOnce(t *testing.T) {
 		_, err := f.uc.Reschedule(ctx, a.ID, ports.RescheduleRequest{Start: wed, End: wed.Add(2 * time.Hour)})
 		return err
 	}
-	err1, err2 := raceHeld(t, g, move, move)
+	err1, err2 := raceBlocked(t, f, g, move, move)
 	require.NoError(t, err1)
 	require.NoError(t, err2)
 
