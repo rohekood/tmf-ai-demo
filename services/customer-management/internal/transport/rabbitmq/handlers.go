@@ -401,17 +401,24 @@ func (h *Handlers) HandleUpdateCustomer(ctx context.Context, d amqp.Delivery) er
 	}
 	// Re-pointing the customer to another party: id and type change together (a party id never
 	// changes type), so the type cannot be patched on its own.
+	//
+	// A rejected re-point is answered with the classified error envelope and acked, like create:
+	// the caller (the self-service edit form) is waiting on the reply and a nack would dead-letter
+	// the command and leave it to time out.
+	reject := func(err error) error {
+		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
+	}
 	partyID, partyType, err := resolveEngagedParty(payload.EngagedParty, payload.PartyID, payload.PartyType)
 	if err != nil {
-		return err
+		return reject(err)
 	}
 	if partyID == "" && partyType != "" {
-		return fmt.Errorf("the party type cannot change without a party id: %w", domain.ErrInvalidPayload)
+		return reject(fmt.Errorf("the party type cannot change without a party id: %w", domain.ErrInvalidPayload))
 	}
 	if partyID != "" {
 		partyType, err = h.repointedPartyType(ctx, payload.ID, partyID, partyType)
 		if err != nil {
-			return err
+			return reject(err)
 		}
 		updates["party_id"] = partyID
 		updates["party_type"] = partyType

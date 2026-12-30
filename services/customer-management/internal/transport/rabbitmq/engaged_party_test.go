@@ -129,15 +129,23 @@ func TestHandleOnboardCustomer_EngagedParty(t *testing.T) {
 	})
 }
 
-func patchHandlers(t *testing.T, checker *mockPartyChecker, existing *domain.Customer) (*Handlers, *MockRepository, *mockEventPublisher) {
+// replyBox records the last error-envelope reply a handler published.
+type replyBox struct{ m map[string]string }
+
+func patchHandlers(t *testing.T, checker *mockPartyChecker, existing *domain.Customer) (*Handlers, *MockRepository, *mockEventPublisher, *replyBox) {
 	t.Helper()
 	h, repo, pub, evt := newFlowHandlers()
 	if checker != nil {
 		h.WithPartyChecker(checker)
 	}
 	repo.On("GetCustomer", mock.Anything, "c-1").Return(existing, nil)
-	pub.On("Publish", mock.Anything, "", "reply", mock.Anything).Return(nil).Maybe()
-	return h, repo, evt
+	box := &replyBox{}
+	pub.On("Publish", mock.Anything, "", "reply", mock.Anything).Run(func(args mock.Arguments) {
+		if m, ok := args.Get(3).(map[string]string); ok {
+			box.m = m
+		}
+	}).Return(nil).Maybe()
+	return h, repo, evt, box
 }
 
 func TestHandleUpdateCustomer_Repoint(t *testing.T) {
@@ -145,7 +153,7 @@ func TestHandleUpdateCustomer_Repoint(t *testing.T) {
 		return h.HandleUpdateCustomer(context.Background(), amqp.Delivery{Body: []byte(body), ReplyTo: "reply"})
 	}
 	t.Run("re-point to a new party stores id and type together and publishes evt.customer.updated", func(t *testing.T) {
-		h, repo, evt := patchHandlers(t, &mockPartyChecker{partyType: "Organization"}, &domain.Customer{ID: "c-1", PartyID: "p-old", PartyType: "Individual"})
+		h, repo, evt, _ := patchHandlers(t, &mockPartyChecker{partyType: "Organization"}, &domain.Customer{ID: "c-1", PartyID: "p-old", PartyType: "Individual"})
 		repo.On("PatchCustomer", mock.Anything, "c-1", map[string]any{"party_id": "p-new", "party_type": "Organization"}).Return(nil)
 		evt.On("Publish", mock.Anything, EvtCustomerUpdated, mock.Anything).Return(nil).Once()
 		require.NoError(t, update(h, `{"id":"c-1","engagedParty":{"id":"p-new","@referredType":"Organization"}}`))
@@ -153,37 +161,72 @@ func TestHandleUpdateCustomer_Repoint(t *testing.T) {
 		evt.AssertExpectations(t)
 	})
 	t.Run("a flat partyId alone takes the type from the party", func(t *testing.T) {
-		h, repo, evt := patchHandlers(t, &mockPartyChecker{partyType: "Organization"}, &domain.Customer{ID: "c-1", PartyID: "p-old", PartyType: "Individual"})
+		h, repo, evt, _ := patchHandlers(t, &mockPartyChecker{partyType: "Organization"}, &domain.Customer{ID: "c-1", PartyID: "p-old", PartyType: "Individual"})
 		repo.On("PatchCustomer", mock.Anything, "c-1", map[string]any{"party_id": "p-new", "party_type": "Organization"}).Return(nil)
 		evt.On("Publish", mock.Anything, EvtCustomerUpdated, mock.Anything).Return(nil)
 		require.NoError(t, update(h, `{"id":"c-1","partyId":"p-new"}`))
 		repo.AssertExpectations(t)
 	})
 	t.Run("the same party id cannot change type", func(t *testing.T) {
-		h, _, _ := patchHandlers(t, nil, &domain.Customer{ID: "c-1", PartyID: "p1", PartyType: "Individual"})
-		err := update(h, `{"id":"c-1","engagedParty":{"id":"p1","@referredType":"Organization"}}`)
-		assert.ErrorIs(t, err, domain.ErrPartyTypeMismatch)
+		h, repo, _, box := patchHandlers(t, nil, &domain.Customer{ID: "c-1", PartyID: "p1", PartyType: "Individual"})
+		require.NoError(t, update(h, `{"id":"c-1","engagedParty":{"id":"p1","@referredType":"Organization"}}`))
+		assert.Equal(t, CodeInvalidInput, box.m["code"])
+		assert.Equal(t, domain.ErrPartyTypeMismatch.Error(), box.m["error"])
+		repo.AssertNotCalled(t, "PatchCustomer", mock.Anything, mock.Anything, mock.Anything)
 	})
 	t.Run("the type must match the new party's", func(t *testing.T) {
-		h, _, _ := patchHandlers(t, &mockPartyChecker{partyType: "Individual"}, &domain.Customer{ID: "c-1", PartyID: "p-old", PartyType: "Individual"})
-		err := update(h, `{"id":"c-1","engagedParty":{"id":"p-new","@referredType":"Organization"}}`)
-		assert.ErrorIs(t, err, domain.ErrPartyTypeMismatch)
+		h, _, _, box := patchHandlers(t, &mockPartyChecker{partyType: "Individual"}, &domain.Customer{ID: "c-1", PartyID: "p-old", PartyType: "Individual"})
+		require.NoError(t, update(h, `{"id":"c-1","engagedParty":{"id":"p-new","@referredType":"Organization"}}`))
+		assert.Equal(t, CodeInvalidInput, box.m["code"])
+		assert.Equal(t, domain.ErrPartyTypeMismatch.Error(), box.m["error"])
 	})
 	t.Run("a deleted party cannot be re-pointed to", func(t *testing.T) {
-		h, _, _ := patchHandlers(t, &mockPartyChecker{err: domain.ErrPartyDeleted}, &domain.Customer{ID: "c-1"})
-		assert.ErrorIs(t, update(h, `{"id":"c-1","partyId":"p-new"}`), domain.ErrPartyDeleted)
+		h, _, _, box := patchHandlers(t, &mockPartyChecker{err: domain.ErrPartyDeleted}, &domain.Customer{ID: "c-1"})
+		require.NoError(t, update(h, `{"id":"c-1","partyId":"p-new"}`))
+		assert.Equal(t, CodeInvalidInput, box.m["code"])
+		assert.Equal(t, domain.ErrPartyDeleted.Error(), box.m["error"])
+	})
+	t.Run("an unknown party cannot be re-pointed to", func(t *testing.T) {
+		h, _, _, box := patchHandlers(t, &mockPartyChecker{err: domain.ErrPartyNotFound}, &domain.Customer{ID: "c-1"})
+		require.NoError(t, update(h, `{"id":"c-1","partyId":"p-new"}`))
+		assert.Equal(t, CodeInvalidInput, box.m["code"])
+	})
+	t.Run("Party Management being down is the same INTERNAL reply create gives", func(t *testing.T) {
+		h, _, _, box := patchHandlers(t, &mockPartyChecker{err: errors.New("connection refused")}, &domain.Customer{ID: "c-1"})
+		require.NoError(t, update(h, `{"id":"c-1","partyId":"p-new"}`))
+		assert.Equal(t, CodeInternal, box.m["code"])
+		assert.Equal(t, msgInternal, box.m["error"])
 	})
 	t.Run("an unknown referred type is rejected", func(t *testing.T) {
-		h, _, _ := patchHandlers(t, nil, &domain.Customer{ID: "c-1"})
-		assert.ErrorIs(t, update(h, `{"id":"c-1","engagedParty":{"id":"p","@referredType":"Person"}}`), domain.ErrInvalidReferredType)
+		h, _, _, box := patchHandlers(t, nil, &domain.Customer{ID: "c-1"})
+		require.NoError(t, update(h, `{"id":"c-1","engagedParty":{"id":"p","@referredType":"Person"}}`))
+		assert.Equal(t, CodeInvalidInput, box.m["code"])
+		assert.Equal(t, domain.ErrInvalidReferredType.Error(), box.m["error"])
+	})
+	t.Run("engagedParty conflicting with the flat fields is rejected", func(t *testing.T) {
+		h, _, _, box := patchHandlers(t, nil, &domain.Customer{ID: "c-1"})
+		require.NoError(t, update(h, `{"id":"c-1","engagedParty":{"id":"p1"},"partyId":"p2"}`))
+		assert.Equal(t, CodeInvalidInput, box.m["code"])
+		assert.Equal(t, msgInvalidPayload, box.m["error"])
 	})
 	t.Run("a type without a party id is rejected", func(t *testing.T) {
-		h, _, _ := patchHandlers(t, nil, &domain.Customer{ID: "c-1"})
-		assert.ErrorIs(t, update(h, `{"id":"c-1","partyType":"Organization"}`), domain.ErrInvalidPayload)
+		h, _, _, box := patchHandlers(t, nil, &domain.Customer{ID: "c-1"})
+		require.NoError(t, update(h, `{"id":"c-1","partyType":"Organization"}`))
+		assert.Equal(t, CodeInvalidInput, box.m["code"])
+		assert.Equal(t, msgInvalidPayload, box.m["error"])
 	})
-	t.Run("an unknown customer", func(t *testing.T) {
-		h, _, _, _ := newFlowHandlers2()
-		assert.ErrorIs(t, update(h, `{"id":"c-1","partyId":"p"}`), domain.ErrNotFound)
+	t.Run("an unknown customer is NOT_FOUND", func(t *testing.T) {
+		h, _, pub, _ := newFlowHandlers2()
+		var reply map[string]string
+		pub.On("Publish", mock.Anything, "", "reply", mock.Anything).Run(func(args mock.Arguments) {
+			reply, _ = args.Get(3).(map[string]string)
+		}).Return(nil)
+		require.NoError(t, update(h, `{"id":"c-1","partyId":"p"}`))
+		assert.Equal(t, CodeNotFound, reply["code"])
+	})
+	t.Run("without a reply queue a rejected update is dropped, not dead-lettered", func(t *testing.T) {
+		h, _, _, _ := patchHandlers(t, nil, &domain.Customer{ID: "c-1"})
+		require.NoError(t, h.HandleUpdateCustomer(context.Background(), amqp.Delivery{Body: []byte(`{"id":"c-1","engagedParty":{"id":"p","@referredType":"Person"}}`)}))
 	})
 }
 

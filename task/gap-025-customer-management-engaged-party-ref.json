@@ -43,9 +43,15 @@
       "recorded_by": "task-worker",
       "decision": "PartyChecker.CheckParty now returns the party's @type; a given @referredType must equal it (and the stored type for the same id), a missing one is filled from it. Update now checks the new party like create does. href is accepted and ignored, not emitted.",
       "rationale": "Validates beyond the Individual|Organization enum so a wrong type cannot be stored; Party Management is authoritative for a party id. Rejected emitting href: optional in TMF and there is no stable public URL for it here."
+    },
+    {
+      "timestamp": "2026-12-30T20:27:32Z",
+      "recorded_by": "task-worker",
+      "decision": "HandleUpdateCustomer replies with the classified error envelope (logAndReply) for engagedParty/flat conflict, type without id, unknown @referredType, type mismatch, deleted/unknown party, unknown customer and Party Management failure (INTERNAL, as create), and returns the replyTo result (ack), exactly like create.",
+      "rationale": "A nack (requeue=false) dead-letters the command and the BFF edit form times out. Rejected: keeping plain errors and nacking (caller hangs); replying and still returning the error (the listener would nack and dead-letter a command that was already answered). With no ReplyTo the rejection is logged and dropped (acked), as create does. Failures inside the transaction (patch, event publish) still nack so they can be retried. The BFF already forwards the envelope via writeServiceReply as 422, so no BFF change."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-management-engaged-party-ref",
     "pr_number": 928,
