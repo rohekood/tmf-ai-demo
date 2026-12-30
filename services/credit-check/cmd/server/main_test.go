@@ -17,6 +17,7 @@ import (
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
+	"tmf/services/credit-check/internal/core/domain"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
@@ -257,6 +258,21 @@ func TestRun_RejectsAnInvalidHealthPortBeforeConnecting(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
+}
+
+func TestRun_FailsWhenThePolicyIsRefused(t *testing.T) {
+	old := newPolicy
+	t.Cleanup(func() { newPolicy = old })
+	newPolicy = func([]string, map[string]domain.Limits) (domain.Policy, error) {
+		return domain.Policy{}, errors.New("policy refused")
+	}
+	err := run(context.Background(), func(k string) string {
+		if k == "DB_URL" {
+			return "postgres://unreachable.invalid/db"
+		}
+		return ""
+	})
+	require.EqualError(t, err, "policy refused")
 }
 
 func TestRun_RejectsInvalidCurrencyLimitsBeforeConnecting(t *testing.T) {

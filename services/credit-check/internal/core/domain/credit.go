@@ -111,13 +111,8 @@ func ParseCurrencyLimits(raw string) (map[string]Limits, error) {
 	}
 	for code, l := range in {
 		code = strings.ToUpper(strings.TrimSpace(code))
-		switch {
-		case len(code) != 3:
-			return nil, fmt.Errorf("currency limits: %q is not a 3-letter currency code", code)
-		case l.ArrearsLargeFrom <= 0 || l.ArrearsHardLimit <= 0 || l.HighCommitmentFrom <= 0:
-			return nil, fmt.Errorf("currency limits: %s: every limit must be positive", code)
-		case l.ArrearsLargeFrom >= l.ArrearsHardLimit:
-			return nil, fmt.Errorf("currency limits: %s: arrearsLargeFrom must be under arrearsHardLimit", code)
+		if err := validateLimits(code, l); err != nil {
+			return nil, fmt.Errorf("currency limits: %w", err)
 		}
 		if _, dup := out[code]; dup {
 			return nil, fmt.Errorf("currency limits: %s is listed twice", code)
@@ -125,6 +120,21 @@ func ParseCurrencyLimits(raw string) (map[string]Limits, error) {
 		out[code] = l
 	}
 	return out, nil
+}
+
+// validateLimits is the one rule for limits, shared by ParseCurrencyLimits and NewPolicy: the
+// code (already upper-cased and trimmed) has 3 letters, every limit is positive and the
+// large-arrears limit is under the hard limit.
+func validateLimits(code string, l Limits) error {
+	switch {
+	case len(code) != 3:
+		return fmt.Errorf("%q is not a 3-letter currency code", code)
+	case l.ArrearsLargeFrom <= 0 || l.ArrearsHardLimit <= 0 || l.HighCommitmentFrom <= 0:
+		return fmt.Errorf("%s: every limit must be positive", code)
+	case l.ArrearsLargeFrom >= l.ArrearsHardLimit:
+		return fmt.Errorf("%s: arrearsLargeFrom must be under arrearsHardLimit", code)
+	}
+	return nil
 }
 
 // Request is what a caller of the credit check sends: who is asking and for how much. The facts
@@ -214,18 +224,24 @@ type Policy struct {
 // scoring in every currency: the stand-in list of CREDIT_EXEMPT_CUSTOMER_IDS, for tests and
 // staging (the real exemptions are Exemption data); blank entries are ignored and ids are trimmed. limits are the amount thresholds per currency (see
 // ParseCurrencyLimits); EUR has DefaultEURLimits unless listed, any other currency is refused
-// with ErrUnsupportedCurrency unless listed.
-func NewPolicy(exempt []string, limits map[string]Limits) Policy {
+// with ErrUnsupportedCurrency unless listed. Limits get the same validation as
+// ParseCurrencyLimits (3-letter code, positive amounts, large under hard): a zero, negative or
+// inverted limit is an error, never a policy that would decline or approve everyone.
+func NewPolicy(exempt []string, limits map[string]Limits) (Policy, error) {
 	p := Policy{exempt: map[string]struct{}{}, limits: map[string]Limits{DefaultCurrency: DefaultEURLimits}}
 	for code, l := range limits {
-		p.limits[strings.ToUpper(strings.TrimSpace(code))] = l
+		code = strings.ToUpper(strings.TrimSpace(code))
+		if err := validateLimits(code, l); err != nil {
+			return Policy{}, fmt.Errorf("credit policy limits: %w", err)
+		}
+		p.limits[code] = l
 	}
 	for _, id := range exempt {
 		if id = strings.TrimSpace(id); id != "" {
 			p.exempt[id] = struct{}{}
 		}
 	}
-	return p
+	return p, nil
 }
 
 func (a Application) validate() error {

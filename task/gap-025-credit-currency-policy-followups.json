@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-currency-policy review",
   "description": "Non-blocking findings from the review of gap-025-credit-currency-policy (PR #691).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/credit-check, services/self-service/bff",
   "depends_on": [
@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "Add a CheckoutPage test for a 422 with code CREDIT_CURRENCY_UNSUPPORTED and no decision: the toast shows the error text (the UI relies on that generic path and no test names it)",
-      "done": false
+      "done": true
     },
     {
       "step": "NewPolicy trusts its limits argument; validate or document that only ParseCurrencyLimits output is valid (a direct caller can pass zero or inverted limits)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [
@@ -33,6 +33,13 @@
       "recorded_by": "task-worker",
       "decision": "Owner answer recorded: Still refuse: an exempt customer in a currency without configured limits is refused (owner, 2026-12-26).",
       "rationale": "The owner answered on 2026-12-26; recorded here so the worker implements it. Rejected: keeping the question open."
+    },
+    {
+      "timestamp": "2026-12-30T15:55:05Z",
+      "recorded_by": "task-worker",
+      "decision": "NewPolicy now validates its limits and returns (Policy, error): 3-letter code, every limit positive, large-arrears under hard limit, the same rule as ParseCurrencyLimits via a shared validateLimits. run in cmd/server passes the error up through a newPolicy seam; tests use a mustPolicy helper per package.",
+      "rationale": "Rejected documenting 'only ParseCurrencyLimits output is valid': a direct caller passing zero or inverted limits would silently get a policy that declines or approves everyone, and the compiler cannot enforce a doc comment. Rejected a Must-style exported constructor: test-only API in production code."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

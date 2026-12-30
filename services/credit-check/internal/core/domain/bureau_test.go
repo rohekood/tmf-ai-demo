@@ -45,7 +45,7 @@ func TestNormalizeCurrency(t *testing.T) {
 }
 
 func TestPolicyScored(t *testing.T) {
-	p := domain.NewPolicy([]string{"vip"}, nil)
+	p := mustPolicy([]string{"vip"}, nil)
 	for name, tc := range map[string]struct {
 		app    domain.Application
 		scored bool
