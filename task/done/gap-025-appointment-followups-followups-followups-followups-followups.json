@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-appointment-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/906).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T16:51:11Z",
@@ -31,5 +30,12 @@
     "pr_number": 907,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/907",
     "pushed_at": "2026-12-30T16:51:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T16:53:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/907",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Diff limited to appointment code/docs and the task file. Fragment filtering (technicians + FOR SHARE / FOR UPDATE) matches only the intended waiter. Mutation NO KEY UPDATE fails the repo test. -race -count=10 on both lock tests, full appointment tests, 100% coverage, lint, standalone modules, merge-tree all clean. raceBlocked tests still use unfiltered lockWaiters (not in scope, no follow-up filed)."
   }
 }
