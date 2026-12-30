@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-appointment-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/903).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -22,11 +22,17 @@
       "rationale": "Removing FOR SHARE makes the booking wait at the appointment insert's FK check instead, so the wait's SQL text is the discriminator. The name update alone takes FOR NO KEY UPDATE, which still conflicts with FOR SHARE, so the booking path cannot see a missing FOR UPDATE; FOR UPDATE only differs against key share locks (the FK check), hence the repository test. Rejected: a stand-in Dispatch without a re-check, which would test the stand-in rather than the lock. Verified by single-lock mutations: each fails exactly its test(s)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-followups-followups-followups-followups",
     "pr_number": 906,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/906",
     "pushed_at": "2026-12-30T16:38:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T16:40:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/906",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Appointment tests -race -p 1 pass, 100% coverage, lint 0 issues, standalone modules ok, -race -count=10 of both tests green. Mutations reproduced: removing the FOR SHARE lock fails TestBook_WaitsForAnOpenShiftEditAndSeesIt and the LockTechnicianShared repo test; UPDATE->NO KEY UPDATE fails only TestUpdateTechnician_WaitsForAKeyShareHolder. Non-blocking findings tracked in gap-025-appointment-followups-followups-followups-followups-followups. No visible surface, smoke not applicable."
   }
 }
