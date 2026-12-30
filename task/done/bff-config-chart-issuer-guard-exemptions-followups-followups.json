@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-config-chart-issuer-guard-exemptions-followups review",
   "description": "Non-blocking findings from the review of bff-config-chart-issuer-guard-exemptions-followups (PR #877, https://github.com/rohekood/tmf-ai-demo/pull/877).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T13:43:46Z",
@@ -31,5 +30,12 @@
     "pr_number": 879,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/879",
     "pushed_at": "2026-12-30T13:44:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T13:45:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/879",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "go test -race ./internal/config 100%; golangci-lint 0 issues; gofmt clean; guard passes on real charts; mutations [^,}#\\s]*->[^#\\s]* and dropping the yaml/yml filter both killed. Task JSON re-indent is noise only. No visible surface."
   }
 }
