@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-resource-inventory-lifecycle review",
   "description": "Non-blocking findings from the review of gap-025-resource-inventory-lifecycle (PR #781).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-inventory",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T18:36:41Z",
@@ -47,5 +46,12 @@
     "pr_number": 924,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/924",
     "pushed_at": "2026-12-30T18:37:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T18:40:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/924",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests, 100% coverage, lint, gofmt, standalone modules pass; lock order order->activation has no cycle; mutation (drop order lock in Release) killed. Non-blocking: pg_locks probe not filtered by database; sort.Slice not stable."
   }
 }
