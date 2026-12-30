@@ -57,6 +57,17 @@ func (f flow) lockWaiters(t *testing.T) int {
 	return n
 }
 
+// waitingQueries is the SQL text of every backend of this test's database that is waiting right now
+// for a row lock: it says what the waiter was doing (the technician read FOR SHARE, or the insert
+// whose foreign key check queues on the technician row).
+func (f flow) waitingQueries(t *testing.T) []string {
+	t.Helper()
+	var qs []string
+	require.NoError(t, f.db.Raw(`SELECT a.query FROM pg_stat_activity a
+		WHERE a.datname = current_database() AND a.wait_event_type = 'Lock'`).Scan(&qs).Error)
+	return qs
+}
+
 // awaitLockWaiter blocks until lockWaiters reports a backend queued on a row lock, and fails the
 // test after boundedWait, or as soon as early delivers (the waiting call finished instead).
 func (f flow) awaitLockWaiter(t *testing.T, what string, early <-chan error) {

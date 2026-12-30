@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-appointment-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/903).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -10,9 +10,17 @@
   "checklist": [
     {
       "step": "TestBook_WaitsForAnOpenShiftEditAndSeesIt does not catch removal of the booking's FOR SHARE (repository.read lock=true in LockTechnicianShared): without it the booking still queues on the edit (the appointment insert's foreign key check waits on the technician row held FOR UPDATE) and the stand-in Dispatch re-check then rejects the stale booking with ErrSlotUnavailable, so the test passes (reproduced; the plain read inside the transaction saw 5 shifts). The documented guard for a real workforce system is the FOR SHARE read, so make the test fail without it, e.g. assert on the in-transaction technician read (a workforce fake that records the shifts it was given, or a check that the booking's wait is on the technician row before the appointment insert), or add a repository test that LockTechnicianShared blocks behind an open UpdateTechnician. The same gap existed with the old fixed window, so it is not a regression of this PR.",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T16:36:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The booking test asserts that the waiting backend's SQL is the technician read FOR SHARE (pg_stat_activity query), and a new repository test holds FOR KEY SHARE on the technician row and requires UpdateTechnician to wait.",
+      "rationale": "Removing FOR SHARE makes the booking wait at the appointment insert's FK check instead, so the wait's SQL text is the discriminator. The name update alone takes FOR NO KEY UPDATE, which still conflicts with FOR SHARE, so the booking path cannot see a missing FOR UPDATE; FOR UPDATE only differs against key share locks (the FK check), hence the repository test. Rejected: a stand-in Dispatch without a re-check, which would test the stand-in rather than the lock. Verified by single-lock mutations: each fails exactly its test(s)."
+    }
+  ],
+  "stage": "implementing"
 }
