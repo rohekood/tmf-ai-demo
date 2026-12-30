@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T01:01:55Z",
@@ -25,5 +25,11 @@
       "decision": "shopping-cart: canonicalise the audit actor when app.current_user is set (WithUser uses erasure.CanonicalCustomerID), keep the exact user_name match, no kit or migration change. A non-uuid actor (staff, operator) is recorded as given.",
       "rationale": "The actor is the consumed X-User-ID (the BFF takes it from the token sub), recorded raw, so it could be upper case, braced or unhyphenated while customer_id is the canonical lower-case uuid. Normalising at record time makes the exact match right at one place. Rejected: a case-insensitive match in the kit template, which would change all five services, need five migrations (down.sql equal to the previous up) and template-match tests, and would also fold case for non-uuid names (staff.bob vs Staff.Bob) that are other users. The other four services were not changed: only shopping-cart records the customer's own id as actor from a consumed header. Updated the near-miss test that asserted an upper-case actor survives."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-user-pseudonymise-services-followups",
+    "pr_number": 851,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/851",
+    "pushed_at": "2026-12-30T01:02:06Z"
+  }
 }
