@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -34,11 +34,17 @@
       "rationale": "The service reads no ERASURE_REF_KEY and consumes no erasure event, calls no service over HTTP (no client credentials, no egress beyond DNS, Postgres, RabbitMQ and 443 for the JWKS) and no service in the repository calls its API (docker-compose comment, ARCHITECTURE s.6), so a named caller peer would be invented. Rejected: bffPods/orderManagementPods flags with no caller; tmf-gitops edits (on hold)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-ordering-chart",
     "pr_number": 857,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/857",
     "pushed_at": "2026-12-30T10:42:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T10:43:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/857",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "helm lint --strict clean (chart and umbrella on a dependency-built copy); scripts/check-helm-charts.sh and shellcheck pass; default umbrella render identical to origin/main; dev values render checked: env names, secretKeyRefs, probes, port and NetworkPolicy match services/service-ordering (reads no ERASURE_REF_KEY, makes no HTTP calls, no in-repo HTTP caller); queues, exchanges, bindings and scopes match scripts/rabbitmq/definitions.json and the service; Chart.lock consistent; gitops items task covers DB/role/secret keys, four queues with dlx/dlq, enablement with auth scopes. No Go changes, no visible surface (no smoke run). No non-blocking findings."
   }
 }
