@@ -37,6 +37,11 @@ func (u *serviceUseCase) ServiceOrderStateChanged(ctx context.Context, evt domai
 	if err != nil {
 		return err
 	}
+	logSkipped(ctx, evt)
+	if len(services) == 0 {
+		slog.InfoContext(ctx, "completed service order creates no service", "serviceOrderId", evt.ServiceOrderID,
+			"productOrderId", evt.ProductOrderID, "items", len(evt.Items), "terminating", len(targets))
+	}
 	if len(targets) > 0 {
 		n, err := u.repo.TerminateServices(ctx, targets, u.now())
 		if err != nil {
@@ -72,4 +77,17 @@ func (u *serviceUseCase) GetService(ctx context.Context, id string) (domain.Serv
 
 func (u *serviceUseCase) ListServices(ctx context.Context, f domain.Filter, offset, limit int) ([]domain.Service, int, error) {
 	return u.repo.ListServices(ctx, f, offset, limit)
+}
+
+// logSkipped logs each item that is neither an add (creates a service) nor a delete (terminates
+// one), the actions the order can carry today (modify is a follow-up). Without it an operator cannot
+// tell why a completed order has no service. Ids only, no personal data.
+func logSkipped(ctx context.Context, evt domain.ServiceOrderEvent) {
+	for _, it := range evt.Items {
+		if it.Action == domain.ActionAdd || it.Action == domain.ActionDelete {
+			continue
+		}
+		slog.InfoContext(ctx, "service order item skipped: its action creates or terminates no service",
+			"serviceOrderId", evt.ServiceOrderID, "itemId", it.ID, "action", it.Action)
+	}
 }

@@ -53,14 +53,23 @@ func NewRestHandler(uc ports.ServiceUseCase, auth apiauth.Authenticator) *RestHa
 	return &RestHandler{uc: uc, auth: auth}
 }
 
-// Register mounts the routes (the collection, one service) and a JSON 404 for every other path on
+// Register mounts the routes (the collection, one service), a 405 for any other verb on them, and a JSON 404 for every other path on
 // mux, each behind the token check, so no path is reachable without a token.
 func (h *RestHandler) Register(mux *http.ServeMux) {
 	h.route(mux, "GET "+BasePath, h.list)
 	h.route(mux, "GET "+BasePath+"/{id}", h.get)
+	// The same paths for every other verb: 405 with Allow, behind the token check like the rest.
+	h.route(mux, BasePath, methodNotAllowed)
+	h.route(mux, BasePath+"/{id}", methodNotAllowed)
 	h.route(mux, "/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
+}
+
+// methodNotAllowed answers a verb the read-only API does not route on a known path.
+func methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Allow", http.MethodGet)
+	writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed: use GET")
 }
 
 func (h *RestHandler) route(mux *http.ServeMux, pattern string, fn http.HandlerFunc) {

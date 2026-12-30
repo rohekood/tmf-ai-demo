@@ -289,6 +289,28 @@ func TestRest_UnknownPathIsAJSON404(t *testing.T) {
 	assert.JSONEq(t, `{"code":"notFound","reason":"no such resource"}`, body)
 }
 
+func TestRest_UnroutedVerbsOnTheKnownPathsAre405WithAllowGET(t *testing.T) {
+	h := serve(&fakeUC{})
+	for _, path := range []string{handler.BasePath, handler.BasePath + "/s1"} {
+		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+			req := httptest.NewRequest(method, path, nil)
+			req.Header.Set("Authorization", "Bearer "+operatorToken())
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			assert.Equal(t, http.StatusMethodNotAllowed, rec.Code, method+" "+path)
+			assert.Equal(t, "GET", rec.Header().Get("Allow"), method+" "+path)
+			assert.JSONEq(t, `{"code":"methodNotAllowed","reason":"method not allowed: use GET"}`, rec.Body.String())
+		}
+	}
+}
+
+func TestRest_UnroutedVerbWithoutATokenIs401(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, handler.BasePath, nil)
+	rec := httptest.NewRecorder()
+	serve(&fakeUC{}).ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
 type failingWriter struct{ header http.Header }
 
 func (w *failingWriter) Header() http.Header       { return w.header }
