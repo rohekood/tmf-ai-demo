@@ -86,6 +86,22 @@ spec:
           port: {{ . }}
         {{- end }}
     {{- end }}
+    {{- if .Values.env.productInventory.url }}
+    - to:
+        {{- with .Values.networkPolicy.egress.productInventory.to }}
+        {{- toYaml . | nindent 8 }}
+        {{- else }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: product-inventory
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- end }}
+      ports:
+        {{- range .Values.networkPolicy.egress.productInventory.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+    {{- end }}
     {{- with .Values.networkPolicy.egress.extra }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

@@ -112,6 +112,35 @@
 {{- end }}
 
 {{- /*
+  The BFF reads the customer's products from Product Inventory (/api/me/products). Its NetworkPolicy
+  admits the bff pods only with networkPolicy.ingress.bffPods, and the BFF calls it only with
+  bff.env.productInventory.url: with the product-inventory NetworkPolicy on (and a release-local
+  product-inventory), the two must agree. bffPods=true also needs the bff url whenever the policy is on.
+  A caller admitted through ingress.from (a bff of another release) needs no bffPods, so a url alone
+  is accepted when ingress.from is set.
+*/ -}}
+{{- $bffPi := (.Values.bff.env | default dict).productInventory | default dict }}
+{{- if and (index .Values "product-inventory").enabled $piNp.enabled }}
+{{- if and .Values.bff.enabled $bffPi.url (not $bffPi.external) (not $piIngress.bffPods) (not $piIngress.from) }}
+{{- fail "bff.env.productInventory.url is set and product-inventory.networkPolicy.enabled=true, but the policy admits no bff (neither product-inventory.networkPolicy.ingress.bffPods=true nor ingress.from): it would deny the bff's calls" }}
+{{- end }}
+{{- if and $piIngress.bffPods (not (and .Values.bff.enabled $bffPi.url)) }}
+{{- fail "product-inventory.networkPolicy.ingress.bffPods=true needs bff.enabled=true and bff.env.productInventory.url (the bff is the caller it admits; set the url, e.g. http://<release>-product-inventory:8080, with clientId and the client secret key)" }}
+{{- end }}
+{{- end }}
+
+{{- /*
+  bff.env.productInventory.url names a Service the BFF calls. With product-inventory.enabled=false
+  this release renders none, so the url must point at a product-inventory of another release or
+  namespace: allowed only with the explicit bff.env.productInventory.external=true (read by this
+  guard only; the bff chart ignores it). Otherwise a forgotten enabled flag leaves the BFF calling a
+  Service that does not exist.
+*/ -}}
+{{- if and .Values.bff.enabled $bffPi.url (not (index .Values "product-inventory" "enabled")) (not $bffPi.external) }}
+{{- fail "bff.env.productInventory.url is set but product-inventory.enabled=false: this release renders no product-inventory Service for the bff to call (enable product-inventory, or set bff.env.productInventory.external=true if the url points at a product-inventory of another release or namespace)" }}
+{{- end }}
+
+{{- /*
   The shopping cart calls the Product Configurator (CART_CONFIGURATOR_URL). The configurator's
   NetworkPolicy admits the cart pods only with networkPolicy.ingress.cartPods, the cart's own policy
   lets the call out only with networkPolicy.egress.configurator.enabled, and the cart calls it only

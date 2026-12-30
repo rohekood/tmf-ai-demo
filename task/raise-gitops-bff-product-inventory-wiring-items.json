@@ -1,0 +1,30 @@
+{
+  "title": "Raise the BFF to Product Inventory wiring items on the tmf-gitops board",
+  "description": "releases/charts/bff now has env.productInventory and the umbrella guards agree it with product-inventory.networkPolicy.ingress.bffPods (gap-008-bff-product-inventory-chart-wiring). Configuring them in the cluster is in the tmf-gitops repository, which this board must not edit (and which is on hold); this task tracks getting the items onto the tmf-gitops board (a task file there, done through its own pipeline).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-008-bff-product-inventory-chart-wiring"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board for: Auth0 machine-to-machine application for the BFF allowed only product:read:any on the Product Inventory API audience (it may be the same application as the BFF's order-management client if the audience matches)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: secret key PRODUCT_INVENTORY_CLIENT_SECRET in tmf-secrets (the key bff env.productInventory.clientSecretKey reads)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: values in clusters/dev/release/apps/tmf-platform.yaml: bff.env.productInventory.url (http://<release>-product-inventory:8080), clientId; and, when networkPolicy is enabled, product-inventory.networkPolicy.ingress.bffPods=true (the umbrella refuses bffPods without the bff url, and the url without bffPods or ingress.from, once product-inventory.networkPolicy.enabled); then drop any PRODUCT_INVENTORY_* entries from bff.env.extra",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
