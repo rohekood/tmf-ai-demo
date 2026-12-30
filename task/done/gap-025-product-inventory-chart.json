@@ -1,7 +1,7 @@
 {
   "title": "Deploy Product Inventory: Helm chart, umbrella wiring and gitops items",
   "description": "services/product-inventory exists (gap-025-product-inventory-management) and runs in docker-compose.yml, but there is no releases/charts/product-inventory and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, no ORDER_MANAGEMENT_URL (the service consumes evt.order.management.completed and calls nobody, gap-025-product-inventory-order-completed-event), probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, RabbitMQ topology q.product.inventory with q.product.inventory.dlx and q.product.inventory.dlq, binding ex.domain.order evt.order.management.completed, as in scripts/rabbitmq/definitions.json). The BFF/UI access to products and authentication of the read API are separate follow-ups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -52,7 +52,6 @@
       "rationale": "The API is authenticated now (the original 'unauthenticated' wording is outdated), the service needs ERASURE_REF_KEY and consumes a termination queue binding and the erasure queue too, and Order Management calls it, so ingress admits both callers. Rejected: a bff-only policy (would block Order Management's termination check); touching tmf-gitops (on hold)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-product-inventory-chart",
     "pr_number": 854,
@@ -60,16 +59,10 @@
     "pushed_at": "2026-12-30T10:23:24Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T10:25:30Z",
+    "reviewed_at": "2026-12-30T10:27:22Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/854",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Checklist items 3 and 5 are left done:false, but 'Closed means every checklist item is done' (CLAUDE.md). The gitops work is rightly deferred to raise-gitops-product-inventory-chart-items (tmf-gitops on hold, which lists every cluster item), so reword both items as in gap-025-agreement-chart / gap-025-rating-chart (item 3: 'listed in task raise-gitops-product-inventory-chart-items; no tmf-gitops PR now (gitops on hold)', done:true; item 5: run-checks passes, the tmf-gitops PR is tracked and closed in raise-gitops-product-inventory-chart-items, done:true) so the task can close.",
-        "file": "task/gap-025-product-inventory-chart.json",
-        "line": 1
-      }
-    ],
-    "notes": "Chart, umbrella wiring, guards and check script verified: helm lint --strict (new chart, order-management, umbrella on a dependency-built copy) pass; scripts/check-helm-charts.sh OK; shellcheck 0.10.0 clean; default umbrella render byte-identical to origin/main; Chart.lock consistent; enabled render and dev-values render checked (env DB_URL/RABBITMQ_URL/ERASURE_REF_KEY secretKeyRefs, AUTH_*, probes /healthz,/readyz, NetworkPolicy ingress bff/order-management, egress DNS/5432/5672/5671/443) against services/product-inventory and the queues in scripts/rabbitmq/definitions.json. The only blocker is the open checklist items. Non-blocking findings are in gap-025-product-inventory-chart-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework since fe4bee2d touches only this task JSON: checklist items 3 and 5 reworded to defer to raise-gitops-product-inventory-chart-items (gitops on hold) and ticked, matching the agreement/rating chart precedent. Re-verified: scripts/check-helm-charts.sh OK; helm lint --strict on the dependency-built umbrella passes; default umbrella render equals the merge base except version labels; board validator clean. Non-blocking findings are in gap-025-product-inventory-chart-followups."
   }
 }
