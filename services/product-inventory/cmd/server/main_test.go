@@ -945,3 +945,80 @@ func TestRun_ErasesTheCustomerEndToEnd(t *testing.T) {
 		return err == nil && dlq.Messages == 1
 	}, 30*time.Second, 200*time.Millisecond, "the malformed body was not dead-lettered")
 }
+
+// contextRecorder is the publisher the service is wired with in the wiring test: it keeps the
+// context each publish received, instead of sending anything.
+type contextRecorder struct {
+	prabbit.Publisher
+	got chan context.Context
+}
+
+func (r *contextRecorder) Publish(ctx context.Context, _, _ string, _ any) error {
+	select {
+	case r.got <- ctx:
+	default:
+	}
+	return nil
+}
+
+func (r *contextRecorder) Close() error { return nil }
+
+// The service has no outbox: the use case publishes the confirmation itself, and the identity of the
+// message being handled (a self-service erase carries the customer's own id and token) must not reach
+// the confirmation's headers. That is the kit's guarantee, and holds only if run builds the use case
+// with erasure.ConfirmationPublisher rather than the plain publisher.
+func TestRun_BuildsTheErasureUseCaseWithTheConfirmationPublisher(t *testing.T) {
+	recorder := &contextRecorder{got: make(chan context.Context, 1)}
+	orig := newPublisher
+	newPublisher = func(string) (prabbit.Publisher, error) { return recorder, nil }
+	defer func() { newPublisher = orig }()
+
+	dbURL := newDatabase(t, "product_confirm_wiring")
+	customer := "cust-" + uuid.NewString()
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	probePort()
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	asCustomer := context.WithValue(context.WithValue(context.WithValue(context.Background(),
+		prabbit.Key(prabbit.HeaderUserID), customer),
+		prabbit.ContextKeyUser, customer),
+		prabbit.Key(prabbit.HeaderAuthorization), "Bearer "+customer)
+	asCustomer = context.WithValue(asCustomer, prabbit.ContextKeyCorrelationID, "corr-"+customer)
+
+	var published context.Context
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(asCustomer, "customer.events", "evt.customer.deleted", map[string]string{"id": customer})
+		select {
+		case published = <-recorder.got:
+			return true
+		case <-time.After(time.Second):
+			return false
+		}
+	}, 30*time.Second, 100*time.Millisecond, "no confirmation was published")
+
+	for _, k := range []any{
+		prabbit.ContextKeyUserID, prabbit.ContextKeyUser,
+		prabbit.Key(prabbit.HeaderUserID), prabbit.Key(prabbit.HeaderUser), prabbit.Key(prabbit.HeaderAuthorization),
+	} {
+		assert.Empty(t, published.Value(k), "the confirmation's context carries no identity under %v", k)
+	}
+	assert.Equal(t, "corr-"+customer, published.Value(prabbit.ContextKeyCorrelationID), "the correlation id stays")
+}

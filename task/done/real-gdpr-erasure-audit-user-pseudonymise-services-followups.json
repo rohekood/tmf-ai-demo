@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-audit-user-pseudonymise-services review",
+  "description": "Non-blocking findings from the review of PR 840 (task real-gdpr-erasure-audit-user-pseudonymise-services).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/order-management, services/product-inventory, services/quote, services/shopping-cart, services/customer-management, docs",
+  "depends_on": [
+    "real-gdpr-erasure-audit-user-pseudonymise-services"
+  ],
+  "checklist": [
+    {
+      "step": "product-inventory: dropping confirmationContext removed the only test that the confirmation carries no user headers; add a wiring test in cmd/server that the use case is built with erasure.ConfirmationPublisher (identity stripping is otherwise only the kit's guarantee)",
+      "done": true
+    },
+    {
+      "step": "shopping-cart: user_name is matched exactly, so a self-service actor recorded in upper case (the canonical id is lower case) is not pseudonymised while its data row is; document or normalise how the actor is recorded (PERSONAL_DATA.md 4.8)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T01:01:55Z",
+      "recorded_by": "task-worker",
+      "decision": "shopping-cart: canonicalise the audit actor when app.current_user is set (WithUser uses erasure.CanonicalCustomerID), keep the exact user_name match, no kit or migration change. A non-uuid actor (staff, operator) is recorded as given.",
+      "rationale": "The actor is the consumed X-User-ID (the BFF takes it from the token sub), recorded raw, so it could be upper case, braced or unhyphenated while customer_id is the canonical lower-case uuid. Normalising at record time makes the exact match right at one place. Rejected: a case-insensitive match in the kit template, which would change all five services, need five migrations (down.sql equal to the previous up) and template-match tests, and would also fold case for non-uuid names (staff.bob vs Staff.Bob) that are other users. The other four services were not changed: only shopping-cart records the customer's own id as actor from a consumed header. Updated the near-miss test that asserted an upper-case actor survives."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-user-pseudonymise-services-followups",
+    "pr_number": 851,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/851",
+    "pushed_at": "2026-12-30T01:02:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T01:07:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/851",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "shopping-cart and product-inventory ./... pass with -race -p 1; both modules 100.0% total; golangci-lint 0 issues; mutation (drop the CanonicalCustomerID call in WithUser) killed by 3 tests. The canonical actor is only read by the audit trigger (user_name); outbox headers, erase.go and worker use the raw ctx value, so no ownership/created_by compare is affected. CanonicalCustomerID returns the same uuid in canonical form for a staff uuid sub, harmless. Near-miss test still covers staff.bob kept. Follow-up filed for the other services using audituser.FromContext."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T10:20:49Z",
+    "verdict": "merge",
+    "notes": "Re-ran shopping-cart and product-inventory ./... with -race -p 1: pass, both 100.0% total. gofmt, go vet and golangci-lint clean. Read the full diff. Mutation (drop CanonicalCustomerID in WithUser) failed 3 tests. Non-blocking finding has a follow-up task (-followups-followups). No decisions gap."
+  }
+}

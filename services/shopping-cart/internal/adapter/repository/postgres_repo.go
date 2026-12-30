@@ -50,13 +50,18 @@ func NewCartRepository(db *gorm.DB, opts ...Option) ports.CartRepository {
 	return &postgresCartRepo{db: db, keys: resolve(opts).keys}
 }
 
-// WithUser executes the function within a transaction context that has app.current_user set.
+// WithUser executes the function within a transaction context that has app.current_user set to
+// the acting user, a uuid in its canonical form.
 func (r *postgresCartRepo) WithUser(ctx context.Context, fn func(tx *gorm.DB) error) error {
 	// The consumer stores the X-User-ID header under the typed rabbitmq.ContextKeyUserID.
 	userID, _ := ctx.Value(rabbitmq.ContextKeyUserID).(string)
 	if userID == "" {
 		userID = "system"
 	}
+	// A customer's own writes record the customer's id as user_name, and the erase matches it exactly
+	// (PERSONAL_DATA.md 4.8): a uuid actor is recorded in the canonical form (lower case, hyphenated),
+	// the form customer_id has. Any other subject (staff, operator) is recorded as given.
+	userID = erasure.CanonicalCustomerID(userID)
 
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", userID).Error; err != nil {

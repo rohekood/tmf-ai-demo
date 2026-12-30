@@ -618,6 +618,7 @@ func TestEraseCustomer_PseudonymisesTheCustomersOwnAuditUserNameAndKeepsOthers(t
 	customer := uuid.NewString()
 	nearMiss := strings.ToUpper(customer)
 	require.NotEqual(t, customer, nearMiss)
+	// the exact match is right because the actor is canonicalised when recorded (WithUser)
 
 	carts := map[string]*domain.Cart{} // the actor the row was written as -> the cart
 	for _, actor := range []string{customer, "staff.bob", nearMiss} {
@@ -638,7 +639,9 @@ func TestEraseCustomer_PseudonymisesTheCustomersOwnAuditUserNameAndKeepsOthers(t
 	require.Len(t, own, 1)
 	assert.True(t, erasure.IsTombstoneID(own[0]), "the customer's own write names the tombstone: %v", own)
 	assert.Equal(t, []string{"staff.bob"}, userNames("staff.bob"), "staff on the customer's cart stays")
-	assert.Equal(t, []string{nearMiss}, userNames(nearMiss), "a name that differs in case is another user")
+	upper := userNames(nearMiss)
+	require.Len(t, upper, 1)
+	assert.True(t, erasure.IsTombstoneID(upper[0]), "an actor that arrived in upper case was recorded canonical, so it is pseudonymised too: %v", upper)
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer))
 }
 
@@ -654,4 +657,39 @@ func TestEraseCustomer_ANonCanonicalUuidErasesTheSameCustomer(t *testing.T) {
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM carts WHERE customer_id::text = ?`, customer))
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ? OR new_data::text LIKE ?`, customer, "%"+customer+"%"))
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM carts WHERE id = ?`, mine[0].cart.ID))
+}
+
+// The audit actor is the customer id as the audit trigger records it, and the erase matches it
+// exactly: the id is canonicalised (lower case, hyphenated) when app.current_user is set, so an actor
+// that arrived in another case is still pseudonymised.
+func TestWithUser_RecordsAUuidActorInCanonicalForm(t *testing.T) {
+	db := setupDB(t)
+	customer := uuid.NewString()
+	for name, actor := range map[string]string{
+		"upper case": strings.ToUpper(customer), "braced": "{" + customer + "}", "unhyphenated": strings.ReplaceAll(customer, "-", ""),
+	} {
+		cart, ev := personalCart(customer)
+		require.NoError(t, newRepo(t, db).Save(asUser(actor), cart, []domain.OutboxEvent{ev}), name)
+		assert.Equal(t, []string{customer}, distinct(t, db, `SELECT DISTINCT user_name FROM audit.logged_actions
+			WHERE table_name = 'carts' AND new_data->>'id' = ?`, cart.ID), name)
+	}
+
+	// An actor that is not a uuid (a staff or operator subject) is recorded as given.
+	cart, ev := personalCart(customer)
+	require.NoError(t, newRepo(t, db).Save(asUser("Auth0|Staff-1"), cart, []domain.OutboxEvent{ev}))
+	assert.Equal(t, []string{"Auth0|Staff-1"}, distinct(t, db, `SELECT DISTINCT user_name FROM audit.logged_actions
+		WHERE table_name = 'carts' AND new_data->>'id' = ?`, cart.ID))
+}
+
+func TestEraseCustomer_PseudonymisesAnActorRecordedInAnotherCase(t *testing.T) {
+	db := setupDB(t)
+	customer := uuid.NewString()
+	cart, ev := personalCart(customer)
+	require.NoError(t, newRepo(t, db).Save(asUser(strings.ToUpper(customer)), cart, []domain.OutboxEvent{ev}))
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(asUser(customer), customer))
+
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE lower(user_name) = ?`, customer),
+		"no audit row names the customer, whatever the case it was recorded in")
+	assert.NotZero(t, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name LIKE 'erased-%' AND table_name = 'carts'`))
 }
