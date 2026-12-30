@@ -23,6 +23,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - product-configurator (disabled by default)
 - qualification
 - quote (disabled by default)
+- rating (disabled by default; needs rating.env.authIssuerUrl and authAudience)
 - service-catalog (disabled by default)
 - shopping-cart
 
@@ -59,6 +60,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `product-configurator`
 - `qualification`
 - `quote`
+- `rating`
 - `service-catalog`
 - `shopping-cart`
 

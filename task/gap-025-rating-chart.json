@@ -1,7 +1,7 @@
 {
   "title": "Deploy Rating: Helm chart, umbrella wiring and gitops items",
   "description": "services/rating exists (gap-025-rating) and runs in docker-compose.yml (service rating, port 8098), but there is no releases/charts/rating and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values) and enable it in the umbrella (default false until gitops items exist). Raise the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: queue q.rating (x-dead-letter-exchange q.rating.dlx), the fanout exchange q.rating.dlx, queue q.rating.dlq, the binding ex.domain.order -> q.rating for evt.order.management.completed and q.rating.dlx -> q.rating.dlq; plus the database tmf_rating_db and its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. tmf-gitops work is on hold: record the items, do not edit that repository. Also deploy shopping-cart's migration 000006 (cart_items.tax_rate) before Rating is enabled: it carries the recurring VAT rate Rating reads.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,22 +9,66 @@
   ],
   "checklist": [
     {
-      "step": "releases/charts/rating modelled on releases/charts/service-catalog; helm lint passes",
-      "done": false
+      "step": "releases/charts/rating modelled on the newest charts (order-management, billing-invoicing, customer-engagement); helm lint passes",
+      "done": true
     },
     {
       "step": "tmf-platform umbrella: rating dependency, default enabled false",
-      "done": false
+      "done": true
     },
     {
-      "step": "tmf-gitops items listed (queue, dead-letter exchange and queue, two bindings, database and role, secret key) or a PR opened once gitops work resumes; check-rabbitmq-gitops-sync.sh clean",
-      "done": false
+      "step": "tmf-gitops items listed in task raise-gitops-rating-chart-items (queue, dead-letter exchange and queue, two bindings, database and role, secret key, auth scopes, values); scripts/check-rabbitmq-gitops-sync.sh reports nothing for Rating (re-run once gitops deploys it, tracked there)",
+      "done": true
     },
     {
       "step": "harness:run-checks passes (helm lint)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T00:11:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No outbox retention env and no RATING_URL in the rating chart; env values are exactly those services/rating/cmd/server/main.go and pkg/apiauth read: DB_URL, RABBITMQ_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE, CUSTOMER_ID_CLAIM_KEY, APP_ENV, HTTP_PORT and the four DB_* pool vars.",
+      "rationale": "Rating has no outbox (ARCHITECTURE.md) and calls no service, so the template charts' outbox retention and upstream URL would be invented settings. Rejected copying them for symmetry. RABBITMQ_PASSIVE_DECLARE is read by pkg/rabbitmq, not main.go, so it is documented for env.extra as in billing-invoicing rather than given a value."
+    },
+    {
+      "timestamp": "2026-12-30T00:11:30Z",
+      "recorded_by": "task-worker",
+      "decision": "This PR satisfies item 1 of gap-025-rating-api-auth-chart-env (AUTH_ISSUER_URL and AUTH_AUDIENCE wired in releases/charts/rating, plus the umbrella auth guard). That task's file is not edited; its billing-invoicing item, gitops item and checks stay with it.",
+      "rationale": "Board rule: never edit another task's checklist. The reviewer or its next worker can tick item 1 after this merges."
+    },
+    {
+      "timestamp": "2026-12-30T00:11:30Z",
+      "recorded_by": "task-worker",
+      "decision": "NetworkPolicy ingress: opt-in networkPolicy.ingress.billingPods (default false) selecting app.kubernetes.io/name=billing-invoicing and instance=<release>, plus ingress.from; egress DNS, Postgres, RabbitMQ and 443 (JWKS), no rating or upstream egress.",
+      "rationale": "Billing's ratingclient is the only HTTP caller. A default-true peer was rejected like customer-engagement/order-management (it needs billing deployed under the same release). No umbrella consistency guard was added: billing's RATING_URL is explicit and may point outside the release."
+    },
+    {
+      "timestamp": "2026-12-30T00:11:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Billing-invoicing's networkPolicy.egress.rating.to was NOT pinned to the rating pods; left to gap-025-invoicing-chart-followups (its third item).",
+      "rationale": "Pinning there is not clean: a default selector of the release's rating pods would break a billing release whose env.ratingUrl points to Rating in another release or namespace, so it needs a values switch and a billing chart version bump plus its own check-script cases, which that follow-up owns."
+    },
+    {
+      "timestamp": "2026-12-30T00:11:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella tmf-platform 0.28.0 -> 0.29.0 with rating (enabled: false), a guard requiring rating.env.authIssuerUrl and authAudience, and Chart.lock regenerated on a temp copy (only Chart.lock copied back). A default render is byte-identical to origin/main's.",
+      "rationale": "Convention for a new dependency. Checked with helm template on both trees."
+    },
+    {
+      "timestamp": "2026-12-30T00:11:30Z",
+      "recorded_by": "task-worker",
+      "decision": "billing-invoicing.env.ratingUrl is NOT defaulted from rating.enabled in the umbrella; it stays required and explicit.",
+      "rationale": "Helm cannot template a parent's values into a subchart's values, so a default would need a global or a guard that rewrites values; and the two releases may be deployed apart. A guard still refuses billing without ratingUrl. Umbrella values comments now point at http://<release>-rating:8080. Rejected a global.ratingUrl as new surface."
+    },
+    {
+      "timestamp": "2026-12-30T00:11:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The gitops items live in new task raise-gitops-rating-chart-items and this task's gitops step was reworded to point at it. The tmf-gitops repository was not touched.",
+      "rationale": "gitops work is on hold. scripts/check-rabbitmq-gitops-sync.sh against the local tmf-gitops checkout exits 1 on other services' missing objects but has zero Rating lines: gitops has no rabbitmq/rating folder, so the reverse pass does not cover Rating. The item list was cross-checked by hand against scripts/rabbitmq/definitions.json (q.rating with x-dead-letter-exchange q.rating.dlx, fanout q.rating.dlx, q.rating.dlq, bindings ex.domain.order->q.rating evt.order.management.completed and q.rating.dlx->q.rating.dlq)."
+    }
+  ],
+  "stage": "implementing"
 }

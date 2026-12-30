@@ -1,0 +1,6 @@
+apiVersion: v2
+name: rating
+description: Rating (TMF678 appliedCustomerBillingRate), the charge records rated from completed product orders and the read API Billing and Invoicing bills from
+type: application
+version: 0.1.0
+appVersion: "latest"

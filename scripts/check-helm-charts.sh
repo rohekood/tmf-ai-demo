@@ -170,6 +170,13 @@ for c in */; do
     helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without env.ratingUrl"
     helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud >"$tmp/umb.bi.yaml" || fail "tmf-platform does not render with billing-invoicing on"
     grep -q '^  name: .*billing-invoicing$' "$tmp/umb.bi.yaml" || fail "tmf-platform billing-invoicing on: no billing-invoicing workload rendered"
+    # rating: off by default; enabling it needs the auth settings (its API validates bearer tokens).
+    grep -q '^  name: .*-rating$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders rating by default"
+    helm template r tmf-platform --set rating.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders rating without settings"
+    helm template r tmf-platform --set rating.enabled=true --set rating.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders rating without env.authAudience"
+    helm template r tmf-platform --set rating.enabled=true --set rating.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders rating without env.authIssuerUrl"
+    helm template r tmf-platform --set rating.enabled=true --set rating.env.authIssuerUrl=https://t.example/ --set rating.env.authAudience=aud >"$tmp/umb.rating.yaml" || fail "tmf-platform does not render with rating on"
+    grep -q '^  name: .*-rating$' "$tmp/umb.rating.yaml" || fail "tmf-platform rating on: no rating workload rendered"
     # order-management: off by default; enabling it needs the auth settings, and a Product Inventory URL needs its credential.
     grep -q '^  name: .*order-management$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders order-management by default"
     helm template r tmf-platform --set order-management.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders order-management without settings"
@@ -199,6 +206,8 @@ for c in */; do
         [ "$s" = geo-address ] && echo "  env: {idKey: {secretKey: GEO_ADDRESS_ID_KEY}}"
         # billing-invoicing: the umbrella refuses it without an issuer, an audience and the rating URL.
         [ "$s" = billing-invoicing ] && echo "  env: {ratingUrl: 'http://rating:8080', authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        # rating: the umbrella refuses it without an issuer and an audience.
+        [ "$s" = rating ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # order-management: the umbrella refuses it without an issuer and an audience.
         [ "$s" = order-management ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         [ "$s" = appointment ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
@@ -291,6 +300,30 @@ for c in */; do
       [ "$(env_value "$tmp/billing-invoicing.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "billing-invoicing env.authAudience not rendered as AUTH_AUDIENCE"
       [ "$(env_value "$tmp/billing-invoicing.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "billing-invoicing env.customerIdClaimKey not rendered"
       [ "$(env_value "$tmp/billing-invoicing.auth.yaml" APP_ENV)" = production ] || fail "billing-invoicing env.appEnv not rendered as APP_ENV"
+    fi
+    if [ "$c" = rating ]; then
+      # No ingress by default; the billing-invoicing pods are an opt-in peer and a peer opens only service.port.
+      grep -q '^  ingress:' "$tmp/rating.all.yaml" && fail "rating networkPolicy admits ingress by default"
+      helm template r rating --set networkPolicy.enabled=true --set networkPolicy.ingress.billingPods=true >"$tmp/rating.billing.yaml" || fail "rating networkPolicy.ingress.billingPods does not render"
+      grep -q '^  ingress:' "$tmp/rating.billing.yaml" || fail "rating billingPods renders no ingress rule"
+      grep -q 'app.kubernetes.io/name: billing-invoicing$' "$tmp/rating.billing.yaml" || fail "rating billingPods does not select the billing-invoicing pods"
+      helm template r rating --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/rating.from.yaml" || fail "rating networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/rating.from.yaml" || fail "rating networkPolicy.ingress.from renders no ingress rule"
+      # Egress: the broker (5672/5671) and the issuer's JWKS (443) next to DNS and Postgres.
+      for p in 443 5432 5672 5671; do grep -q "port: $p\$" "$tmp/rating.all.yaml" || fail "rating networkPolicy egress lacks port $p"; done
+      # No setting is rendered until named; the service has no outbox and calls no service.
+      for v in AUTH_ISSUER_URL AUTH_AUDIENCE CUSTOMER_ID_CLAIM_KEY APP_ENV; do
+        grep -q "name: $v\$" "$tmp/rating.default.yaml" && fail "rating default renders $v"
+      done
+      grep -q 'OUTBOX_RETENTION' "$tmp/rating.default.yaml" && fail "rating default renders an outbox retention (the service has no outbox)"
+      grep -q 'name: RATING_URL$' "$tmp/rating.default.yaml" && fail "rating default renders RATING_URL"
+      grep -A5 'name: DB_URL$' "$tmp/rating.default.yaml" | grep -q 'key: RATING_DB_URL$' || fail "rating DB_URL is not from RATING_DB_URL"
+      grep -A5 'name: RABBITMQ_URL$' "$tmp/rating.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "rating RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      helm template r rating --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.customerIdClaimKey=https://c.example/cid --set env.appEnv=production >"$tmp/rating.auth.yaml" || fail "rating settings do not render"
+      [ "$(env_value "$tmp/rating.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "rating env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/rating.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "rating env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/rating.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "rating env.customerIdClaimKey not rendered"
+      [ "$(env_value "$tmp/rating.auth.yaml" APP_ENV)" = production ] || fail "rating env.appEnv not rendered as APP_ENV"
     fi
     if [ "$c" = order-management ]; then
       # No ingress by default; the bff pods are an opt-in peer and a peer opens only service.port.
