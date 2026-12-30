@@ -70,5 +70,11 @@
       "rationale": "Recorded so the reviewer knows what was and was not run; the full scripts/coverage-gate.sh over every module was not run, only the two modules this change touches (pkg/ is untouched)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-allocation",
+    "pr_number": 869,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/869",
+    "pushed_at": "2026-12-30T12:35:40Z"
+  }
 }
