@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "questions": [],
   "decisions": [
@@ -59,17 +59,10 @@
     "pushed_at": "2026-12-30T18:49:23Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T18:56:00Z",
+    "reviewed_at": "2026-12-30T19:41:42Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/925",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision (more_work, overriding the accepted review): services/service-inventory/internal/usecase/service_test.go:247 asserts NotContains(out, \"c1\") but the log carries random UUIDs (serviceOrderId, productOrderId) that contain \"c1\" about 1 run in 6 (5 of 30 runs failed). Use a customer id that cannot occur in hex, e.g. \"cust-secret-42\", and check the other log tests for substring checks against random ids.",
-        "file": "services/service-inventory/internal/usecase/service_test.go",
-        "line": 247
-      }
-    ],
-    "notes": "Previous verdict accepted; superseded by pr-decision more_work (flaky test)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: flaky NotContains(c1) fixed (customer id cust-secret-42; other log/handler tests match only fixed strings or the test's own id). go test -race -count=50 on usecase and handler passes. service-inventory 100%, lint/gofmt/vet clean, check-modules-standalone exit 0. Gate-wide failures in self-service/bff (helm chart account-payment AUTH_ISSUER_URL test) and ui (node_modules not installed) are in files this PR does not touch."
+  }
 }
