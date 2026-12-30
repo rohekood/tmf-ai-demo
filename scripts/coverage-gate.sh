@@ -12,9 +12,13 @@
 # Modules listed in RACE_MODULES (space-separated, paths relative to the repo root) are also run
 # with the race detector (-race). It is a per-module opt-in: add a module once it is race-clean,
 # so a module with a known race does not break the gate for everyone.
+#
+# COVERAGE_MODULES (space-separated module paths relative to the repo root, default: every module)
+# limits the go scope to those modules; CI runs the gate once per changed module this way.
 set -uo pipefail
 
 RACE_MODULES=" ${RACE_MODULES-services/party-management} "
+ONLY_MODULES="${COVERAGE_MODULES-}"
 
 THRESHOLD=100
 SCOPE="${1:-all}"
@@ -27,6 +31,9 @@ if [ "$SCOPE" = go ] || [ "$SCOPE" = all ]; then
   cd "$ROOT" || exit 1
   for dir in $(go list -m -f '{{.Dir}}'); do
     name="${dir#"$ROOT"/}"
+    if [ -n "$ONLY_MODULES" ]; then
+      case " $ONLY_MODULES " in *" $name "*) ;; *) continue ;; esac
+    fi
     profile="$OUT/$(echo "$name" | tr '/' '_').out"
     race=""
     case "$RACE_MODULES" in *" $name "*) race="-race" ;; esac
