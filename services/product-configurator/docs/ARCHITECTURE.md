@@ -65,12 +65,16 @@ Errors are the TMF error body `{code, reason, message, status}`.
 | `PATCH /policy/{id}` | 200; merge patch of `name`, `description`, `lifecycleStatus`, `policyRule` (the whole list is replaced); the version is bumped; an empty patch is 400 |
 | `DELETE /policy/{id}` | 204 or 404 |
 
-POST and PATCH answers carry `"warning": [...]` (absent when empty) naming every rule reference
-(`policyRule[i].subject|target`) that the catalog has no offering (id or name) or category for, or
-one warning that the catalog was unavailable and nothing was checked. A warning never fails the
-write (see the decisions below). 400 for an invalid policy (the message names the field, e.g. `policyRule[0].max`), 404 for an unknown
-id or an id that cannot be one (1 to 64 characters of `A-Za-z0-9_.:-`). Last write wins (no
-`If-Match`).
+POST and PATCH answers carry a `warning` list, described below; it never fails the write (see the
+decisions below).
+
+| Field | Meaning |
+|-------|---------|
+| `warning` (POST 201 and PATCH 200 only, absent when empty, never on a read) | One entry per rule reference (`policyRule[i].subject\|target`) that the catalog has no offering (id or name) or category for. When the check could not run, one entry says so: "the catalog is unavailable" (the catalog call failed) or "the catalog did not answer in time" (the check has its own deadline of 2 seconds for both catalog calls, `usecase.WarningDeadline`, so a hung catalog delays the answer by at most 2 seconds, not by two 5-second RPC timeouts). Either way nothing was checked and the row is stored. |
+
+Errors: 400 for an invalid policy (the message names the field, e.g. `policyRule[0].max`), 404 for
+an unknown id or an id that cannot be one (1 to 64 characters of `A-Za-z0-9_.:-`). Last write wins
+(no `If-Match`).
 
 ### Configuration check, `POST /tmf-api/productConfigurationManagement/v4/checkProductConfiguration`
 The shape follows TMF760 Product Configuration's `checkProductConfiguration`, reduced.
@@ -145,7 +149,10 @@ the database pool are closed.
   after a create or patch and `domain.UnknownReferences` (pure) lists what matches nothing. Rejected:
   a 422, because the catalog gains offerings after policies are written (the seeding migration runs
   before the demo catalog exists) and a policy write must not depend on a catalog round trip being up.
-  The write is stored first; the catalog read after it only adds warnings.
+  The write is stored first; the catalog read after it only adds warnings, and it has its own
+  2-second deadline (`usecase.WarningDeadline`): on expiry the answer is the "did not answer in time"
+  warning. Rejected: waiting for the two RPC timeouts (up to 10 seconds) or a setting for the deadline
+  (the repo's catalog timeout, `rpc.Timeout`, is a constant too).
 * **A self-referencing offering rule is a 400, not a warning**: it is wrong whatever the catalog holds
   (see section 1), unlike a missing name which can become right.
 * **Policies are seeded by a migration**, not by a seed script or an env switch: they work in any

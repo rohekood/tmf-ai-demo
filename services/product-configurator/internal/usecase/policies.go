@@ -3,6 +3,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -27,12 +28,23 @@ func NewPolicies(repo ports.PolicyRepository, catalog ports.Catalog, newID func(
 	return &Policies{repo: repo, catalog: catalog, newID: newID, now: now}
 }
 
+// WarningDeadline bounds the whole catalog check after a policy write (both catalog RPCs
+// together; each RPC alone may take rpc.Timeout, 5s). The row is already stored, so a slow catalog
+// must not hold up the answer: on the deadline the answer carries a "not checked" warning.
+const WarningDeadline = 2 * time.Second
+
 // warnings checks the rule references against the catalog. A policy is still stored when the
 // catalog lacks a name (the catalog may gain the offering later, and writing policies must not
 // depend on the catalog being up), so the answer is a list of warnings, not an error.
 func (u *Policies) warnings(ctx context.Context, rules []domain.Rule) []string {
-	offerings, err := u.catalog.Offerings(ctx)
+	cctx, cancel := context.WithTimeout(ctx, WarningDeadline)
+	defer cancel()
+	offerings, err := u.catalog.Offerings(cctx)
 	if err != nil {
+		if errors.Is(cctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			slog.WarnContext(ctx, "policy references not checked: catalog too slow", "deadline", WarningDeadline)
+			return []string{"the catalog did not answer in time: the offerings and categories named by the rules were not checked"}
+		}
 		slog.WarnContext(ctx, "policy references not checked: catalog unavailable", "error", err)
 		return []string{"the catalog is unavailable: the offerings and categories named by the rules were not checked"}
 	}
