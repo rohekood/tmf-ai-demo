@@ -34,5 +34,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only. Appointment tests -race -p 1 pass, 100% coverage, lint 0 issues, standalone modules ok, -race -count=10 of both tests green. Mutations reproduced: removing the FOR SHARE lock fails TestBook_WaitsForAnOpenShiftEditAndSeesIt and the LockTechnicianShared repo test; UPDATE->NO KEY UPDATE fails only TestUpdateTechnician_WaitsForAKeyShareHolder. Non-blocking findings tracked in gap-025-appointment-followups-followups-followups-followups-followups. No visible surface, smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T16:42:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran appointment tests -race -p 1 (100% coverage all packages), golangci-lint 0 issues, -race -count=10 of both new tests green; reproduced FOR SHARE removal mutation: TestBook_WaitsForAnOpenShiftEditAndSeesIt fails alone (0 share reads); skimmed full test-only diff; merge-tree clean; follow-up task present."
   }
 }
