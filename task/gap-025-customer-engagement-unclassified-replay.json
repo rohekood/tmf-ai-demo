@@ -73,11 +73,24 @@
       "rationale": "Charts and the umbrella chart are claimed by other tasks; the instruction was to file a follow-up rather than change them."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-customer-engagement-unclassified-replay",
     "pr_number": 921,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/921",
     "pushed_at": "2026-12-30T18:14:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T18:18:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/921",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Coverage gate fails: scripts/coverage-gate.sh runs go test -coverprofile ./... per module (no -coverpkg), so the customer-engagement module total is 98.9% < 100%. internal/core/domain is only 89.7% from its own tests: ReasonOf, ValidReason, DeadLetter.Event, ReplayRefused.Error and ReplayRefused.Unwrap (all added by this PR) have 0% there and are exercised only from other packages. Add unit tests in domain_test.go.",
+        "file": "services/customer-engagement/internal/core/domain/domain.go",
+        "line": 506
+      }
+    ],
+    "notes": "Everything else checked and sound: hook is an existing pkg/rabbitmq option, runs before Nack with panic recovery so it cannot change message handling; SaveDeadLetter upsert keyed on order_id refreshes only open rows; accrual idempotent at DB level (loyalty_accruals unique order_id, ON CONFLICT DO NOTHING); 422 refusal commits the refreshed reason (refused error captured outside the tx closure); API_AUTH.md and PERSONAL_DATA.md rows correct; gofmt, vet, golangci-lint, check-modules-standalone clean; all tests pass with -race; mutation (SaveDeadLetter guard flipped) killed by TestSaveDeadLetter_KeepsItAndRefreshesAnOpenOne. The unanswered owner question is left untouched."
   }
 }
