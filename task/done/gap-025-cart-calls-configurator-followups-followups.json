@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-cart-calls-configurator-followups review",
   "description": "Non-blocking findings from the review of gap-025-cart-calls-configurator-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/893).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T15:16:35Z",
@@ -35,5 +34,12 @@
     "pr_number": 895,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/895",
     "pushed_at": "2026-12-30T15:16:47Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T15:19:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/895",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Diff is tests+docs only. Half-open test passes -race -count=20 and fails when the openUntil extension is removed (restored). Shopping-cart tests pass, 100% coverage, lint clean, docs match client.go. One non-blocking finding tracked in the followups task."
   }
 }
