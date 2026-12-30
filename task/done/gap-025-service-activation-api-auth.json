@@ -58,5 +58,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Module tests with -race: all packages 100%. vet, golangci-lint, gofmt, build, helm lint clean. Mutations (scope check dropped; catch-all left open; extra open /metrics probe) each fail the tests. Fail-fast before DB open, exact GET probes only, catch-all 401, 403 before parsing, X-User-ID dropped (read-only, no HTTP audit writes) confirmed. No HTTP caller of service-activation found outside its own module and compose. Chart env tracked in gap-025-service-activation-api-auth-chart-env. Compose smoke not re-run: the cmd/server test drives the real service over HTTP."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T11:01:17Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-activation module tests with -race -p 1 (all packages 100%), go vet, golangci-lint, gofmt clean. Read the diff (rest.go, main.go, compose): AuthFromEnv before DB open, exact GET probes only, catch-all 401, scope check before parsing, X-User-ID dropped. Mutation (scope check disabled) fails handler tests. No HTTP caller of the API outside the module; no service-activation Helm chart exists on origin/main (only task gap-025-service-activation-chart), so the chart-env follow-up suffices; compose carries AUTH_* env."
   }
 }
