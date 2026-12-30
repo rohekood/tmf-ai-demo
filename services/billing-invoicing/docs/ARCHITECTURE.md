@@ -251,7 +251,7 @@ resource). The body is strict: an unknown field is a 400.
   order is recorded (nothing replays the old events).
 
 ## 5. API (bearer token, `gap-025-invoicing-api-auth`)
-Every path but the probes (`GET /healthz`, `/readyz`, `/health`) needs a valid bearer JWT (`pkg/apiauth`, see
+Every path but a GET of the probes (`/healthz`, `/readyz`, `/health`; any other method on them, such as `POST /healthz`, is a 401) needs a valid bearer JWT (`pkg/apiauth`, see
 `docs/architecture/API_AUTH.md`); an unknown path is a `401` too. The service does not start without `AUTH_ISSUER_URL` and
 `AUTH_AUDIENCE` (checked before the database is opened). The scope is checked before the query string, the id or the body is read.
 
