@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "helm lint --strict (chart and dependency-built umbrella) clean; scripts/check-helm-charts.sh OK; shellcheck clean; default umbrella render equals origin/main except version labels; dev render with tmf-gitops values equals origin/main; enabled render checked against main.go (DB_URL, RABBITMQ_URL, HTTP_PORT, outbox retention, three MOCK_FAIL_* names, auth settings; no NMS adapter selector, no outgoing HTTP, no in-repo HTTP caller); queue q.service.activation, dlx, dlq and both bindings match definitions.json and the consumer; Chart.lock consistent. No Go code changed (coverage and Go checks unaffected); no visible surface (no smoke run). Mock NMS documentation adequate; production guard tracked in gap-025-service-activation-chart-followups, as is closing gap-025-service-activation-api-auth-chart-env."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T11:21:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint --strict (chart, dependency-built umbrella) and scripts/check-helm-charts.sh: clean. Chart.lock regenerated on a temp copy is identical. Default and dev (tmf-gitops values, read-only) renders are identical to origin/main (chart off by default). Enabled render checked against services/service-activation main.go: DB_URL/RABBITMQ_URL secretKeyRefs, HTTP_PORT, outbox retention, auth env, probes on /healthz and /readyz, NetworkPolicy egress DNS/Postgres/RabbitMQ/443. Guard fires without auth values. Skimmed full diff: no stray edits; tmf-gitops untouched. Gitops items task and follow-up task (mock NMS production decision) exist. No Go code changed; no smoke run needed."
   }
 }
