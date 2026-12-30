@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests (-race -p 1) pass, 100% coverage on all product-configurator packages, golangci-lint/vet/gofmt clean, check-modules-standalone OK, merge-tree clean. Mutations (case-sensitive self-ref compare, skipping unknown-reference check, dropping warnings from Create) all killed by tests. No other callers of ports.Policies outside the service. No new env var: catalog uses the existing RABBITMQ_URL client, so no chart change needed. Non-blocking findings tracked in gap-025-configurator-and-policy-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T15:47:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran product-configurator tests (-race -p 1 -count=1, TESTCONTAINERS_HOST_OVERRIDE) all pass, 100% coverage every package; golangci-lint 0 issues; diff stat has no strays, merge-tree clean. Read use case, handler, domain changes: policy stored before the catalog read, outage gives one warning, self-reference is 400. Own mutation (disable self-reference check) killed by TestPolicyValidate. Hung-catalog latency: one Offerings RPC per write bounded by 5s (rpc.Timeout), no in-repo caller of POST/PATCH /policy (shopping-cart only calls the configuration API), POST is not idempotent anyway (new id per call) so a retry duplicates regardless of this change; acceptable, tracked in the followups task."
   }
 }
