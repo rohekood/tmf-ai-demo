@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-chart-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-appointment-chart-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/883).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "releases/charts",
   "depends_on": [
@@ -10,13 +10,21 @@
   "checklist": [
     {
       "step": "Guard (c) url-port parsing in releases/charts/tmf-platform/templates/guards.yaml falsely rejects valid urls: userinfo (http://u:p@host:8080), bracketed IPv6 (http://[::1]:8080) and an upper-case portless scheme (HTTPS://host against service port 443) all resolve to port 80 and fail. Skip the comparison (or parse them) when the authority holds '@' or '[' and lower-case the scheme before the https test; add check-helm-charts.sh cases.",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/check-helm-charts.sh has no case for a portless https bff appointment url against appointment.service.port=443 (mutating the 443 default to 80 passes the script); add it.",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T14:22:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard (c) skips the url-port comparison when the authority has '@' or '[' instead of parsing userinfo/IPv6 ports.",
+      "rationale": "Task allows skip or parse; skipping cannot misjudge, parsing bracketed hosts adds regex risk. Rejected: full parsing. Scheme is lower-cased before the https default."
+    }
+  ],
+  "stage": "implementing"
 }
