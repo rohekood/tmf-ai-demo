@@ -140,10 +140,11 @@ func (h *SagaHandler) HandleVoid(ctx context.Context, payload []byte) error {
 // that does not answer or one that answers after its deadline is returned and retried.
 func (h *SagaHandler) HandleOrderCancelled(ctx context.Context, payload []byte) error {
 	var evt struct {
-		SagaID  string `json:"sagaId"`
-		OrderID string `json:"orderId"`
-		Result  string `json:"result"`
-		Reason  string `json:"reason"`
+		SagaID     string `json:"sagaId"`
+		OrderID    string `json:"orderId"`
+		CustomerID string `json:"customerId"`
+		Result     string `json:"result"`
+		Reason     string `json:"reason"`
 	}
 	if err := json.Unmarshal(payload, &evt); err != nil {
 		return rabbitmq.Permanent(err)
@@ -165,11 +166,31 @@ func (h *SagaHandler) HandleOrderCancelled(ctx context.Context, payload []byte) 
 	slog.InfoContext(ctx, "order cancelled event handled", "sagaId", sagaID, "orderId", evt.OrderID, "outcome", res.Outcome)
 	switch res.Outcome {
 	case domain.CancelRefunded, domain.CancelAlreadyRefunded:
-		return h.out.Publish(ctx, SagaExchange, rabbitmq.EvtPaymentRefunded, map[string]any{
-			"sagaId": sagaID, "orderId": evt.OrderID, "paymentId": res.Payment.ID, "result": res.Outcome,
-			"amount":    map[string]string{"value": domain.FormatAmount(res.Payment.AmountMinor), "currency": res.Payment.Currency},
-			"reference": res.Payment.RefundReference,
-		})
+		body := refundedEvent(res.Payment, res.Outcome, evt.CustomerID)
+		body["sagaId"], body["orderId"] = sagaID, evt.OrderID
+		return h.out.Publish(ctx, SagaExchange, rabbitmq.EvtPaymentRefunded, body)
 	}
 	return h.out.Publish(ctx, SagaExchange, rabbitmq.EvtPaymentVoided, map[string]string{"sagaId": sagaID, "result": res.Outcome})
+}
+
+// refundedEvent is the body of evt.payment.refunded (docs/interfaces/account-payment.json) shared by
+// the refund of a cancelled order and the operator's refund of a bill payment: the payment, the
+// result and the refund's amount and reference, and the account the money was booked on, so a
+// consumer knows whose payments changed without reading the payment back. billingAccountId is this
+// service's billing account; customerId is the customer, which is how Billing and Invoicing names
+// the same account. customerId is left out when it is not known (an order event without one);
+// billId only when the payment pays a bill.
+func refundedEvent(p domain.Payment, result, customerID string) map[string]any {
+	body := map[string]any{
+		"paymentId": p.ID, "billingAccountId": p.AccountID, "result": result,
+		"amount":    map[string]string{"value": domain.FormatAmount(p.AmountMinor), "currency": p.Currency},
+		"reference": p.RefundReference,
+	}
+	if customerID != "" {
+		body["customerId"] = customerID
+	}
+	if p.BillID != "" {
+		body["billId"] = p.BillID
+	}
+	return body
 }

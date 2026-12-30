@@ -163,6 +163,11 @@ for c in */; do
     helm template r tmf-platform --set geo-address.enabled=true --set geo-address.env.idKey.secretKey=GEO_ADDRESS_ID_KEY >"$tmp/umb.geo.yaml" || fail "tmf-platform does not render with geo-address on"
     grep -q '^  name: .*geo-address$' "$tmp/umb.geo.yaml" || fail "tmf-platform geo-address on: no geo-address workload rendered"
     grep -q '^  name: .*mock-gis$' "$tmp/umb.geo.yaml" && fail "tmf-platform geo-address on renders mock-gis"
+    # account-payment: off by default; enabling it needs the auth settings of the operator's refund route.
+    helm template r tmf-platform --set account-payment.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders account-payment without settings"
+    helm template r tmf-platform --set account-payment.enabled=true --set account-payment.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders account-payment without env.authAudience"
+    helm template r tmf-platform --set account-payment.enabled=true --set account-payment.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders account-payment without env.authIssuerUrl"
+    helm template r tmf-platform --set account-payment.enabled=true --set account-payment.env.authIssuerUrl=https://t.example/ --set account-payment.env.authAudience=aud >/dev/null 2>&1 || fail "tmf-platform does not render with account-payment on"
     # billing-invoicing: off by default; enabling it needs the auth settings and env.ratingUrl (no rating chart yet).
     grep -q '^  name: .*billing-invoicing$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders billing-invoicing by default"
     helm template r tmf-platform --set billing-invoicing.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without settings"
@@ -398,6 +403,8 @@ for c in */; do
         [ "$s" = geo-address ] && echo "  env: {idKey: {secretKey: GEO_ADDRESS_ID_KEY}}"
         # billing-invoicing: the umbrella refuses it without an issuer, an audience and the rating URL.
         [ "$s" = billing-invoicing ] && echo "  env: {ratingUrl: 'http://rating:8080', accountPaymentUrl: 'http://account-payment:8080', authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com', rating: {tokenUrl: 'https://tenant.example.auth0.com/oauth/token', clientId: bill}}"
+        # account-payment: the umbrella refuses it without an issuer and an audience (the operator's refund route).
+        [ "$s" = account-payment ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # rating: the umbrella refuses it without an issuer and an audience.
         [ "$s" = rating ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # product-inventory: the umbrella refuses it without an issuer and an audience.
@@ -501,6 +508,13 @@ for c in */; do
       grep -q 'app.kubernetes.io/name: product-configurator$' "$tmp/cart.pc.np.yaml" || fail "shopping-cart configurator egress does not select the product-configurator pods"
       grep -q 'app.kubernetes.io/instance: r$' "$tmp/cart.pc.np.yaml" || fail "shopping-cart configurator egress is not scoped to the release (app.kubernetes.io/instance)"
       grep -A12 'app.kubernetes.io/name: product-configurator$' "$tmp/cart.pc.np.yaml" | grep -q 'port: 8080$' || fail "shopping-cart configurator egress lacks port 8080"
+    fi
+    if [ "$c" = account-payment ]; then
+      helm template r account-payment --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud >"$tmp/ap.auth.yaml" || fail "account-payment auth settings do not render"
+      [ "$(env_value "$tmp/ap.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "account-payment env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/ap.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "account-payment env.authAudience not rendered as AUTH_AUDIENCE"
+      grep -q "name: AUTH_ISSUER_URL\$" "$tmp/account-payment.default.yaml" && fail "account-payment default renders AUTH_ISSUER_URL"
+      grep -q "port: 443\$" "$tmp/account-payment.all.yaml" || fail "account-payment networkPolicy egress lacks the issuer's port 443"
     fi
     if [ "$c" = billing-invoicing ]; then
       # No ingress peer by default (no in-cluster HTTP caller yet); a peer opens only service.port.

@@ -330,6 +330,36 @@ type RefundRequest struct {
 // RefundReasonOrderCancelled is the Reason of the refund a cancelled product order causes.
 const RefundReasonOrderCancelled = "OrderCancelled"
 
+// RefundReasonOperator is the Reason of the refund an authenticated operator makes of a bill
+// payment. It is a fixed code, never the operator's free text: the refund's gateway idempotency
+// key is derived from the payment and the request must be the same on every repeat.
+const RefundReasonOperator = "OperatorRefund"
+
+// ErrNotBillPayment is returned when an operator refund names a payment that pays no customer bill
+// (a checkout payment, which the order's own cancel gives back under the saga's lock).
+var ErrNotBillPayment = errors.New("the payment does not pay a customer bill")
+
+// ErrNotRefundable is returned when an operator refund names a payment that is not captured and
+// not already refunded (declined, or voided).
+var ErrNotRefundable = errors.New("the payment was not captured, or was voided, so there is nothing to refund")
+
+// The outcomes of an operator refund of a bill payment.
+const (
+	// BillRefunded: the money was given back by this call.
+	BillRefunded = "refunded"
+	// BillAlreadyRefunded: an earlier call (or a retry of this one) already gave it back.
+	BillAlreadyRefunded = "already_refunded"
+)
+
+// BillRefundResult is the outcome of an operator refund: the refunded payment (also on
+// BillAlreadyRefunded) and the customer whose billing account it was booked on, which is the key
+// Billing and Invoicing names the account by.
+type BillRefundResult struct {
+	Outcome    string
+	Payment    Payment
+	CustomerID string
+}
+
 // RefundKeyFor is the idempotency key of the refund of a payment: derived from the payment id, so
 // every repeat of the refund of one payment (a redelivered event, a retry after a failed commit)
 // asks the gateway with the same key.

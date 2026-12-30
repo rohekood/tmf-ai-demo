@@ -1213,7 +1213,8 @@ services:
     # cmd.payment.transaction.authorize and cmd.payment.void from ex.domain.order (queue
     # q.account.payment.saga) and answers evt.payment.transaction.authorized / .declined and
     # evt.payment.voided (SAGA_PAYMENT_CONSUMER=false turns that off, for the mock-billing profile). API (no authentication yet,
-    # cluster-internal only):
+    # cluster-internal only, but for the operator's refund of a bill payment, POST .../payment/{id}/refund,
+    # which needs a token with the scope payment:refund:any):
     # http://localhost:${ACCOUNT_PAYMENT_PORT:-8089}/tmf-api/accountManagement/v4/billingAccount
     # http://localhost:${ACCOUNT_PAYMENT_PORT:-8089}/tmf-api/paymentManagement/v4/payment
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres volume
@@ -1236,6 +1237,11 @@ services:
       - GATEWAY_ALLOW_MOCK=${GATEWAY_ALLOW_MOCK:-}
       # Deadline of each gateway call (a Go duration, below 30s); empty: the default, 10s.
       - GATEWAY_TIMEOUT=${GATEWAY_TIMEOUT:-}
+      # The operator's refund route validates the bearer token (signature from the issuer's JWKS,
+      # issuer, audience, expiry) and the service does not start without these two. For dev-auth runs
+      # AUTH_ISSUER_URL=http://token-issuer:9000/ (refused when APP_ENV=production or in Kubernetes).
+      - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/}
+      - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
     depends_on:
       postgres:
         condition: service_healthy

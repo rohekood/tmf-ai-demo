@@ -1,7 +1,9 @@
 # Enable/disable subcharts
 # Account Payment needs its own database and the ACCOUNT_PAYMENT_DB_URL secret key (tmf-gitops)
 # before it can run (no RabbitMQ), and its APIs have no authentication yet
-# (gap-025-account-payment-api-auth): enable it in the environment that provides them.
+# (gap-025-account-payment-api-auth) but for the operator's refund of a bill payment, which needs a
+# bearer token: enabling it REQUIRES account-payment.env.authIssuerUrl and authAudience (the render
+# fails without them). Enable it in the environment that provides them.
 account-payment:
   enabled: false
 # Agreement Management (TMF651): stores one customer agreement per completed product order. It stays

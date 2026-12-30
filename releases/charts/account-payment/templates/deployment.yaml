@@ -68,6 +68,14 @@ spec:
             - name: GATEWAY_TIMEOUT
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.env.authIssuerUrl }}
+            - name: AUTH_ISSUER_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.authAudience }}
+            - name: AUTH_AUDIENCE
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

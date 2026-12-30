@@ -71,7 +71,8 @@ func TestRun_SagaPaymentSetupFailures(t *testing.T) {
 		defer func() { newConsumerFunc = orig }()
 		err := run(context.Background(), envWith(map[string]string{"DB_URL": newDatabase(t, "nosagasubscribe")}))
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "failed to subscribe q.account.payment.saga to cmd.payment")
+		// The keys are subscribed in map order, so whichever is first is the one that fails.
+		assert.Regexp(t, `failed to subscribe q\.account\.payment\.saga to (cmd\.payment\.transaction\.authorize|cmd\.payment\.void|evt\.order\.management\.cancelled): bind refused`, err.Error())
 	})
 }
 

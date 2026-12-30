@@ -23,6 +23,7 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 	for _, route := range []string{
 		"POST " + AccountPath, "GET " + AccountPath, "GET " + AccountPath + "/{id}",
 		"POST " + PaymentPath, "GET " + PaymentPath, "GET " + PaymentPath + "/{id}",
+		"POST " + PaymentPath + "/{id}/refund",
 	} {
 		_, ok := doc[route]
 		assert.True(t, ok, "account-payment.json documents %s", route)
@@ -50,6 +51,11 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 	for _, decision := range []string{"refund-<payment id>", "evt.payment.refunded", "already_refunded", "already_voided", "SagaVoided", "GATEWAY_TIMEOUT", "dead-lettered"} {
 		assert.Contains(t, cancelled, decision, "the order cancel's decisions are documented")
 	}
+	refund := doc["POST "+PaymentPath+"/{id}/refund"].Description
+	for _, decision := range []string{ScopeRefundAny, "401", "403", "insufficient_scope", "audit user", "refund-<payment id>", "notBillPayment", "notRefundable",
+		"refundDeclined", "noticeNotPublished", "evt.payment.refunded", "billingAccountId", "customerId", "Idempotent-Replayed"} {
+		assert.Contains(t, refund, decision, "the operator refund's decisions are documented")
+	}
 	assert.Contains(t, doc["GET "+AccountPath].Description, CustomerFilter)
 	assert.Contains(t, doc["GET "+PaymentPath].Description, AccountFilter)
 }
@@ -66,7 +72,7 @@ func TestBillingContractDocumentsTheRefundEvent(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &doc))
 	refunded, ok := doc["evt.payment.refunded"]
 	require.True(t, ok, "billing.json documents evt.payment.refunded")
-	for _, field := range []string{"sagaId", "orderId", "paymentId", "result", "amount", "reference"} {
+	for _, field := range []string{"sagaId", "orderId", "paymentId", "billingAccountId", "customerId", "billId", "result", "amount", "reference"} {
 		assert.Contains(t, refunded.Payload, field)
 	}
 	assert.Contains(t, refunded.Description, "duplicate")

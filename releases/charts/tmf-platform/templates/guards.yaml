@@ -28,6 +28,13 @@
 {{- end }}
 {{- end }}
 
+{{- if index .Values "account-payment" "enabled" }}
+{{- $env := (index .Values "account-payment").env | default dict }}
+{{- if not (and $env.authIssuerUrl $env.authAudience) }}
+{{- fail "account-payment.enabled=true needs account-payment.env.authIssuerUrl (the exact token issuer, trailing slash included) and account-payment.env.authAudience: the operator's refund route validates bearer tokens and the service does not start without them" }}
+{{- end }}
+{{- end }}
+
 {{- if index .Values "billing-invoicing" "enabled" }}
 {{- $env := (index .Values "billing-invoicing").env | default dict }}
 {{- if not (and $env.authIssuerUrl $env.authAudience) }}

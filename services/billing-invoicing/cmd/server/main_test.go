@@ -795,7 +795,7 @@ func TestRun_ConsumerFailures(t *testing.T) {
 	t.Run("subscribe", func(t *testing.T) {
 		orig := newConsumerFunc
 		defer func() { newConsumerFunc = orig }()
-		for _, key := range []string{rabbitmq.EvtOrderManagementTerminationRequested, rabbitmq.EvtOrderManagementCompleted} {
+		for _, key := range []string{rabbitmq.EvtOrderManagementTerminationRequested, rabbitmq.EvtOrderManagementCompleted, rabbitmq.EvtPaymentRefunded} {
 			newConsumerFunc = func(*amqp.Connection, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
 				return fakeConsumer{failOn: key}, nil
 			}
@@ -1358,4 +1358,75 @@ func idOf(r *fakeRating, order string) string {
 		}
 	}
 	return ""
+}
+
+// publishPaymentRefunded sends evt.payment.refunded through the broker the way Account Payment does
+// after an operator refunded a bill payment.
+func publishPaymentRefunded(t *testing.T, customer, paymentID, billID string) {
+	t.Helper()
+	conn, err := amqp.Dial(brokerURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil))
+	body := fmt.Sprintf(`{"paymentId":%q,"billingAccountId":%q,"customerId":%q,"billId":%q,"result":"refunded","amount":{"value":"5.00","currency":"EUR"},"reference":"rf-1"}`,
+		paymentID, uuid.NewString(), customer, billID)
+	require.NoError(t, ch.PublishWithContext(context.Background(), "ex.domain.order", rabbitmq.EvtPaymentRefunded, false, false,
+		amqp.Publishing{ContentType: "application/json", Body: []byte(body)}))
+}
+
+// A refunded bill payment is taken off its bill when the notice arrives, without any bill run or
+// paymentAllocation call: the amount due goes back up and the state follows. The notice redelivered,
+// and delivered while bill runs race for the same account, reverses it once.
+func TestRun_ARefundNoticeTakesThePaymentOffItsBillWithoutABillRun(t *testing.T) {
+	now := time.Now().UTC()
+	rating := &fakeRating{charges: map[string][]map[string]any{"c1": {
+		ratedCharge("oneTime", now.Add(-time.Minute), 10.00, 2.00, 0.2, "o1", "i1"), // 12.00
+	}}}
+	rs := httptest.NewServer(rating)
+	defer rs.Close()
+	ap := &fakeAccountPayment{}
+	aps := httptest.NewServer(ap)
+	defer aps.Close()
+	dbURL := newDatabase(t, "inv_refund")
+	a := startServiceWith(t, dbURL, map[string]string{"RATING_URL": rs.URL, "ACCOUNT_PAYMENT_URL": aps.URL})
+	publishOrderCompleted(t, dbURL, map[string]string{"o1": "saga-1"})
+	ap.add("c1", payment("saga-1", "done", 0.01, ""))
+
+	code, out := a.run("c1", "")
+	require.Equal(t, http.StatusCreated, code, out)
+	billID := out["customerBill"].([]any)[0].(map[string]any)["id"].(string)
+	paid := payment("key-a", "done", 5.00, billID)
+	ap.add("c1", paid)
+	readBill := func() map[string]any {
+		t.Helper()
+		code, _, raw := a.do(http.MethodGet, "/tmf-api/customerBillManagement/v4/customerBill/"+billID, "")
+		require.Equal(t, http.StatusOK, code, string(raw))
+		var b map[string]any
+		require.NoError(t, json.Unmarshal(raw, &b))
+		return b
+	}
+	code, _, raw := a.do(http.MethodPost, "/tmf-api/customerBillManagement/v4/paymentAllocation", `{"billingAccount":{"id":"c1"}}`)
+	require.Equal(t, http.StatusOK, code, string(raw))
+	require.Equal(t, 7.00, amountOf(t, readBill(), "amountDue"), "the payment is allocated")
+
+	// Account Payment refunds it and says so. Nobody calls Billing's API.
+	ap.mu.Lock()
+	paid["status"] = "refunded"
+	ap.mu.Unlock()
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Add(2)
+		go func() { defer wg.Done(); publishPaymentRefunded(t, "c1", paid["id"].(string), billID) }()
+		go func() { defer wg.Done(); a.run("c1", "") }()
+	}
+	wg.Wait()
+
+	require.Eventually(t, func() bool { return amountOf(t, readBill(), "amountDue") == 12.00 }, 30*time.Second, 100*time.Millisecond,
+		"the refunded payment came off the bill without a bill run being asked for it")
+	time.Sleep(500 * time.Millisecond) // let the redelivered notices and the racing runs finish
+	b := readBill()
+	assert.Equal(t, 12.00, amountOf(t, b, "amountDue"), "taken off once, however many notices and runs")
+	assert.Zero(t, amountOf(t, b, "paidAmount"))
 }

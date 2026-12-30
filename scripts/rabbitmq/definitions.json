@@ -3021,6 +3021,14 @@
       "arguments": {}
     },
     {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.billing.invoicing",
+      "destination_type": "queue",
+      "routing_key": "evt.payment.refunded",
+      "arguments": {}
+    },
+    {
       "source": "privacy.events",
       "vhost": "/",
       "destination": "q.customer.management.erasure.confirmations",

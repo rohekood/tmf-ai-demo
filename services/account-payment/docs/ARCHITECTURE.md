@@ -280,7 +280,7 @@ topology carries the queue.
   the DLQ), with the transaction rolled back. **No outbox**, as for the replies above: the refund is
   stored before the event is published, and a failed publish retries the whole event, which finds the
   stored refund and publishes again, so a consumer of `evt.payment.refunded` must tolerate a duplicate.
-  No service consumes `evt.payment.refunded` yet (a customer notice is a follow-up). The cluster does
+  Billing and Invoicing consumes `evt.payment.refunded` (section 3a); a customer notice is a follow-up. The cluster does
   not run this path until `sagaPayment.enabled` is on and the tmf-gitops topology carries the queue
   and this binding (tmf-gitops is on hold). Not done: a cancellation fee, and the pro-rata credit for
   a terminated product (Billing credits the unused days on the next bill, `real-product-termination-refund-policy`; a credit balance stays as account credit; refunding it on request or account closure, as a partial refund, is `real-product-termination-credit-payout`).
@@ -296,13 +296,57 @@ topology carries the queue.
 ## 3. Interfaces
 Contract: `docs/interfaces/account-payment.json` (pinned by
 `internal/adapter/handler/contract_test.go`). Errors are `{code, reason}`: 400 `badRequest`, 404
-`notFound`, 409 `accountExists`, 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused`, 500 `internalError`.
+`notFound`, 409 `accountExists` / `notRefundable`, 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused` / `notBillPayment` / `refundDeclined`, 500 `internalError`, 502 `noticeNotPublished`.
 
-**No authentication yet.** No backend service validates a JWT, so, like Agreement and Quote, the API is
+**Authentication: one route only.** The operator's refund of a bill payment (section 3a) is behind a bearer token
+(`pkg/apiauth`, scope `payment:refund:any`); the rest of the API is open, as below, until `gap-025-account-payment-api-auth`.
+
+**No authentication yet (but for that route).** No backend service validates a JWT, so, like Agreement and Quote, the API is
 published on `127.0.0.1` in the compose stack only and must not be exposed beyond the cluster; since it
 moves (mock) money this matters more than for a read-only service. Authentication and
 customer-scoped access wait for `gap-010-backend-scope-enforcement` and are the follow-up task
 `gap-025-account-payment-api-auth`.
+
+## 3a. The operator's refund of a bill payment (`gap-025-invoicing-payment-reversal-trigger`)
+`POST /tmf-api/paymentManagement/v4/payment/{id}/refund` with `{"reason": "<why>"}` gives a payment that names a customer bill
+(`payments.bill_id`) back to the payer. It exists so that a bill payment can be undone at all (before it, void was by saga id and refund only
+on an order cancel) and so that Billing and Invoicing can notice it (`docs/interfaces/billing-invoicing.json`, `evt.payment.refunded`).
+* **Who may (decision, from the platform's role model, `docs/architecture/API_AUTH.md`).** A valid token of the configured issuer and
+  audience (`AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, both required: the service does not start without them, so the money-moving route is never
+  open) carrying the operator scope `payment:refund:any` (the `<resource>:<verb>:any` convention, operators only, no customer variant, granted
+  to named operators and never to a customer-facing or service credential). 401 without a token, 403 (`insufficient_scope`) without the scope,
+  checked before the id or body is read. Only this route is behind the token: the rest of the API stays open until
+  `gap-025-account-payment-api-auth`, so the middleware is mounted per route (`handler.WithOperatorRefund`) and, without it, the route is not
+  registered at all (a 404), never served unauthenticated. **Not in this decision:** a refund limit, a second approver (four eyes) or a
+  per-operator quota. The refund is always the payment's whole amount, of a payment that exists and was captured, so there is nothing to size;
+  the owner's earlier decision ("Refund on request only", on the credit payout task) is about credit balances, not payments. Rejected:
+  inventing a limit or an approval flow nobody asked for (add it when the owner names one: it would sit in `RefundBillPayment`'s caller).
+* **Audit (decision).** The change of the payment (`done -> refunded`) is audited by the existing trigger with `audit.logged_actions.user_name`
+  = the token's `sub` (the handler puts it on the context the way a message's `X-User-ID` is carried, `audituser.FromContext`; a request header
+  is never read). The operator's free-text reason (required, at most 255 characters) is logged at Warn with the actor, payment, account and
+  bill; it is not stored (rejected: a `refund_reason` column and migration, for a text the audit trail and the log already hold with the actor)
+  and not sent to the gateway (its refund request is fingerprinted and must be identical on every repeat, so it carries the fixed code
+  `OperatorRefund`).
+* **What it does.** `RefundBillPayment` reads the payment (a payment that names no bill is 422 `notBillPayment`: a checkout payment is given
+  back by the order's cancel under the saga's lock, and an operator refund of it would race that lock), takes the payment's capture lock
+  (account and idempotency key), reads it again, and refunds a `done` payment in full through `Gateway.Refund` with the key `refund-<payment
+  id>` (the same `refund` as the order cancel, reason code `OperatorRefund`). A payment already `refunded` is answered again with the stored
+  refund (`Idempotent-Replayed: true`); a declined or voided one is 409 `notRefundable`; a gateway refusal is 422 `refundDeclined` (Error log,
+  the payment stays `done`); a gateway that does not answer stores nothing and a repeat asks again with the same key. Void and refund are not
+  the operator's choice: as for the cancel, a captured payment is refunded.
+* **The notice.** `evt.payment.refunded {paymentId, billingAccountId, customerId, billId, result, amount, reference}` on `ex.domain.order`,
+  published by the handler after the use case, with no outbox (as for the saga's replies). `billingAccountId` is this service's account;
+  **`customerId` is the key Billing and Invoicing names the same account by** (its billing account id is the customer id), so that is what its
+  consumer calls `AllocatePayments` with. When the publish fails the answer is 502 `noticeNotPublished` although the money is back; repeating
+  the request is safe and announces again. The order cancel's `evt.payment.refunded` now carries `billingAccountId` and (copied from the order
+  event, when present) `customerId` too. `evt.payment.voided` is not changed: nothing voids a bill payment (the saga's void is by saga id and a
+  checkout payment's), so there is no account to name.
+* **Tests.** Use case with a fake repository (`usecase/refund_test.go`), the route with a test issuer (`handler/refund_handler_test.go`:
+  401/403 before anything is read, the audit subject, the notice, every refusal), and the real service on PostgreSQL and RabbitMQ
+  (`cmd/server/refund_test.go`: eight concurrent refunds refund once and announce eight times, the audit user is the operator's, the notice
+  names the account). Deployment: chart `env.authIssuerUrl`/`env.authAudience` (required by the umbrella guard), compose `AUTH_ISSUER_URL` and
+  `AUTH_AUDIENCE`; the broker binding on Billing's queue is in `scripts/rabbitmq/definitions.json` and its gitops mirror is
+  `raise-gitops-payment-refund-notice-items`.
 
 ## 4. Operation
 * `DB_URL` (required), `RABBITMQ_URL` (default `amqp://guest:guest@localhost:5672/`),
@@ -311,10 +355,13 @@ customer-scoped access wait for `gap-010-backend-scope-enforcement` and are the 
   supervisor's current broker connection and that the `q.account.payment` consumer is subscribed), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_account_payment_db` (`scripts/db-init.sql`, fresh volume only), host port
   `ACCOUNT_PAYMENT_PORT` (default 8089; 8088 is the demo UI).
+* `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (both required, `pkg/apiauth`; a plain-http issuer is refused in Kubernetes and with `APP_ENV=production`;
+  `CUSTOMER_ID_CLAIM_KEY` is not used) validate the token of the operator's refund route. The publisher is created at start whether or not
+  the saga consumer is on, because the refund notice needs it.
 * `SAGA_PAYMENT_CONSUMER` (default on; `false` turns the saga's payment consumer and publisher off).
 * `GATEWAY_TIMEOUT` (default `10s`): the deadline of each gateway call, a Go duration above 0 and below
   30s; anything else stops the start.
 * Not covered here: the gitops deployment (`raise-gitops-account-payment-deployment-items`, which also
   carries the RabbitMQ topology, now including `q.account.payment.saga`), authentication
-  (`gap-025-account-payment-api-auth`), a REST void or refund (there is no authenticated caller for either), partial refunds, a cancellation fee, account update,
+  (`gap-025-account-payment-api-auth`, for everything but the refund route), a REST void (the platform chooses void versus refund), partial refunds, a cancellation fee, account update,
   payment methods as a resource, BFF/UI access, Customer Bill / invoicing.

@@ -19,7 +19,7 @@ GET customerBill?billingAccount.id= | customerBill/{id}
 Hexagonal like `services/rating` (`internal/core`, `internal/usecase`, `internal/adapter`),
 PostgreSQL via GORM and golang-migrate. The service publishes one event, `evt.bill.issued`, through the
 transactional outbox (section 8), and consumes two, `evt.order.management.termination.requested`
-(section 9) and `evt.order.management.completed` (section 4a), from `q.billing.invoicing`. A bill run also reads the customer's
+(section 9) and `evt.order.management.completed` (section 4a), and Account Payment's `evt.payment.refunded` (section 4a, "A voided or refunded bill payment"), from `q.billing.invoicing`. A bill run also reads the customer's
 payments from Account Payment (section 2). The probes report the database, the broker connection and the consumer
 (`/healthz` liveness, `/readyz` and `/health` readiness): a broker outage makes the service not ready and
 delays the event, it never makes a bill run wrong, because the termination is applied under the account's lock.
@@ -245,13 +245,19 @@ resource). The body is strict: an unknown field is a 400.
     (`real-product-termination-credit-payout` is not built); when it is, it must consult the reversals.
 * **Known limits.** (1) A reversal needs the bill run or `paymentAllocation` to read the list: a refund is taken off the bill at the next
   run or operator call, not the moment Account Payment refunds, and a refund of a checkout payment is not reversed on a bill already made.
-  **Decision (`gap-025-invoicing-payment-reversal-followups`): it stays pull-based for now.** An `evt.payment.voided/refunded` consumer is
-  not built because those events carry the saga id and payment id but no billing account (a bill payment has no saga), and no path
-  produces a void or refund of a bill-naming payment: void is by saga id only (`cmd.payment.void`), refund is only on order cancel (checkout
-  payments), and Account Payment's REST API deliberately has no void/refund (no authentication; it moves money). So there is nothing to notice
-  sooner today; the periodic run (`gap-025-invoicing-periodic-run`) will read every account's list at each cycle. When an authenticated
-  operator refund of a bill payment exists, the follow-up `gap-025-invoicing-payment-reversal-trigger` makes it publish the billing account
-  and has Billing call `AllocatePayments` for it on that event (idempotent and locked, so a redelivery or a race with a run is safe).
+  **Decision (`gap-025-invoicing-payment-reversal-trigger`): the refund notice triggers it.** The earlier decision (`...-followups`) kept it
+  pull-based because no path refunded a bill-naming payment and the events named no account. Account Payment now has an authenticated operator
+  refund of a bill payment (`services/account-payment/docs/ARCHITECTURE.md` s.3a) whose `evt.payment.refunded` carries `customerId` (Billing's
+  billing account id; `billingAccountId` is Account Payment's own uuid and is not used here), and `HandlePaymentRefunded` (queue
+  `q.billing.invoicing`, binding `ex.domain.order` -> `evt.payment.refunded`, pinned by `cmd/server/topology_test.go`) calls
+  `AllocatePayments(customerId)`: the same reconciliation `paymentAllocation` does, so the reversal is noticed when the refund happens. No new
+  use case or table: `AllocatePayments` is idempotent (a payment is reversed once per id) and takes the account's lock first, so a
+  redelivery, two notices and a bill run racing the notice change nothing twice (proved against PostgreSQL through the broker:
+  `TestRun_ARefundNoticeTakesThePaymentOffItsBillWithoutABillRun`). The notice also arrives for the refund of a cancelled order; the
+  reconciliation then finds nothing of a bill payment to reverse and costs one read of Account Payment. A notice that is lost, or whose
+  reconciliation fails after the retries (Account Payment down), is dead-lettered and the next bill run or `paymentAllocation` reverses it all
+  the same. The periodic run (`gap-025-invoicing-periodic-run`) will read every account's list at each cycle. `evt.payment.voided` is not
+  consumed: nothing voids a bill payment.
   (2) Pay by instalments of one line, several
   payments naming one bill and a payment naming several bills are not modelled: each payment pays one bill whole. (3) The allocation is
   triggered by a run or an operator call; a scheduler (`gap-025-invoicing-periodic-run`) makes it periodic, and the allocation publishes no
@@ -319,7 +325,7 @@ Environment: `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the
 (default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
 `pkg/dbpool`. Compose: service `billing-invoicing`, port
 8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).
-The consumer needs the queue `q.billing.invoicing` and its two bindings, `evt.order.management.termination.requested` and `evt.order.management.completed` (`scripts/rabbitmq/definitions.json`). Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL`, `ACCOUNT_PAYMENT_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL`, `RATING_CLIENT_ID` and `RATING_CLIENT_SECRET`; the
+The consumer needs the queue `q.billing.invoicing` and its three bindings, `evt.order.management.termination.requested`, `evt.order.management.completed` and `evt.payment.refunded` (`scripts/rabbitmq/definitions.json`). Helm chart: `gap-025-invoicing-chart` (the service needs a database, `RATING_URL`, `ACCOUNT_PAYMENT_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL`, `RATING_CLIENT_ID` and `RATING_CLIENT_SECRET`; the
 broker topology of section 8, an exchange, a queue with its dead-letter chain and a binding, must be
 provisioned in tmf-gitops too, as the queue is declared passively in production).
 

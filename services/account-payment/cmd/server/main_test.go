@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
@@ -31,6 +32,9 @@ import (
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
+
+// testIssuer is the token issuer the service under test trusts, started by runTests.
+var testIssuer *apiauthtest.Issuer
 
 var (
 	testDBURL     string
@@ -97,6 +101,10 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 
+	var stopIssuer func()
+	testIssuer, stopIssuer = apiauthtest.Start()
+	defer stopIssuer()
+
 	defaultHealthPort = testProbePort
 	listenProbes = kernelAssignedPort(listenProbes)
 	return m.Run()
@@ -138,6 +146,10 @@ func testEnv(k string) string {
 		return testProbePort
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	case "AUTH_ISSUER_URL":
+		return testIssuer.URL
+	case "AUTH_AUDIENCE":
+		return apiauthtest.Audience
 	}
 	return ""
 }
@@ -284,6 +296,8 @@ func TestMain_FatalErrorExitsWithOne(t *testing.T) {
 func TestMain_StopsOnSignal(t *testing.T) {
 	t.Setenv("DB_URL", newDatabase(t, "signal"))
 	t.Setenv("RABBITMQ_URL", testRabbitURL)
+	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
+	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		if p, err := os.FindProcess(os.Getpid()); err == nil {

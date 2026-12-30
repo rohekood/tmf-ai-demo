@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -143,15 +142,16 @@ func TestRun_EverySubscribedKeyIsBoundInDefinitions(t *testing.T) {
 	}
 }
 
-// With SAGA_PAYMENT_CONSUMER=false the service consumes customer events only: no saga queue, no
-// publisher.
+// With SAGA_PAYMENT_CONSUMER=false the service consumes customer events only: no saga queue. The
+// publisher is still made: the operator's refund announces itself with it.
 func TestRun_SagaPaymentConsumerCanBeSwitchedOff(t *testing.T) {
 	var rec topologytest.Recorder
 	orig, origPub := newConsumerFunc, newPublisher
 	newConsumerFunc = rec.NewConsumerWithConnection
-	newPublisher = func(string) (prabbit.Publisher, error) {
-		t.Error("no publisher is needed")
-		return nil, errors.New("unexpected")
+	published := false
+	newPublisher = func(url string) (prabbit.Publisher, error) {
+		published = true
+		return origPub(url)
 	}
 	defer func() { newConsumerFunc, newPublisher = orig, origPub }()
 
@@ -165,4 +165,5 @@ func TestRun_SagaPaymentConsumerCanBeSwitchedOff(t *testing.T) {
 	cancel()
 	require.NoError(t, <-done)
 	assert.Equal(t, []string{"q.account.payment"}, rec.Queues())
+	assert.True(t, published, "the refund notice needs the publisher whether or not the saga consumer is on")
 }
