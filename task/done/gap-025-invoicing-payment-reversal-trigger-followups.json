@@ -66,5 +66,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ran account-payment tests (-race -p 1, testcontainers): all packages 100.0% incl. cmd/server; gofmt, go vet, golangci-lint (account-payment) clean; check-modules-standalone and check-helm-charts OK (shellcheck not installed, not run); helm lint --strict on dependency-built umbrella copy clean; default and tmf-gitops dev umbrella renders identical to origin/main apart from chart version labels (account-payment not enabled in either); merge-tree clean. Mutation: removing the ErrNoTransaction guard in SaveOutboxEvent fails the repository tests. Outbox row is written on the lock transaction with the refund (tested commit and abort); relay is a byte-for-byte copy of billing-invoicing's apart from the repository import; billing-invoicing's HandlePaymentRefunded re-reads and reconciles allocations, so a repeat notice does no double reversal. Callers: no BFF/self-service code uses the refund route. Non-blocking nits tracked in the follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:19:09Z",
+    "verdict": "merge",
+    "notes": "Re-ran account-payment tests (-race -p 1, testcontainers): all packages 100.0%; golangci-lint 0 issues, gofmt/vet clean; check-helm-charts OK; helm lint --strict on dependency-built umbrella copy clean; merge-tree with origin/main clean, umbrella 0.48.0 above origin/main 0.47.0. Read the diff: refund and SaveOutboxEvent share the payment-lock tx (ErrNoTransaction guard); relay claims with FOR UPDATE SKIP LOCKED; billing-invoicing HandlePaymentRefunded only runs the idempotent AllocatePayments, so a re-announce cannot double-reverse; migration 000007 only adds/drops outbox_events. Mutations caught: relay treating failed publish as published (3 worker tests fail), outbox write on the pool instead of the tx (repository test fails). No caller of the refund route relies on the 502."
   }
 }
