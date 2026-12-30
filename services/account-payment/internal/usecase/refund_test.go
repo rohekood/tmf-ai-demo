@@ -42,15 +42,20 @@ func TestRefundBillPaymentGivesTheWholePaymentBack(t *testing.T) {
 	assert.Equal(t, domain.PaymentRefunded, stored.Status)
 	assert.Equal(t, "rf-1", stored.RefundReference)
 	assert.Equal(t, stored, res.Payment)
+	assert.Equal(t, []outboxRow{{"evt.payment.refunded", domain.RefundedEventBody(stored, domain.BillRefunded, "cust-1")}}, repo.outbox,
+		"the notice is stored with the refund")
 }
 
 func TestRefundBillPaymentTwiceRefundsOnce(t *testing.T) {
-	_, gw, uc, _, p := billPayment(t)
+	repo, gw, uc, _, p := billPayment(t)
 	_, err := uc.RefundBillPayment(context.Background(), p.ID)
 	require.NoError(t, err)
 
+	repo.outbox = nil
 	again, err := uc.RefundBillPayment(context.Background(), p.ID)
 	require.NoError(t, err)
+	require.Len(t, repo.outbox, 1, "a repeat stores the notice again")
+	assert.Equal(t, "already_refunded", repo.outbox[0].event.(map[string]any)["result"])
 
 	assert.Equal(t, domain.BillAlreadyRefunded, again.Outcome)
 	assert.Equal(t, "rf-1", again.Payment.RefundReference, "the repeat still names the refund")
@@ -135,6 +140,13 @@ func TestRefundBillPaymentStorageFailures(t *testing.T) {
 		},
 		"account": func(r *fakeRepo, _ string) { r.fail["GetAccount"] = errBoom },
 		"store":   func(r *fakeRepo, _ string) { r.fail["RefundPayment"] = errBoom },
+		"notice":  func(r *fakeRepo, _ string) { r.fail["SaveOutboxEvent"] = errBoom },
+		"notice of a repeat": func(r *fakeRepo, id string) {
+			p := r.payments[id]
+			p.Status = domain.PaymentRefunded
+			r.payments[id] = p
+			r.fail["SaveOutboxEvent"] = errBoom
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo, _, uc, _, p := billPayment(t)
@@ -143,4 +155,22 @@ func TestRefundBillPaymentStorageFailures(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+}
+
+// A commit that fails after the refund and its notice were written loses both: no notice for a
+// refund that is not stored, and the repeat (same gateway key) stores them together.
+func TestRefundBillPaymentLosesRefundAndNoticeTogether(t *testing.T) {
+	repo, gw, uc, _, p := billPayment(t)
+	repo.commitErr = errBoom
+
+	_, err := uc.RefundBillPayment(context.Background(), p.ID)
+	require.ErrorIs(t, err, errBoom)
+	assert.Empty(t, repo.outbox)
+	assert.Equal(t, domain.PaymentDone, repo.payments[p.ID].Status)
+
+	res, err := uc.RefundBillPayment(context.Background(), p.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.BillRefunded, res.Outcome)
+	assert.Len(t, repo.outbox, 1)
+	assert.Equal(t, gw.refunds[0].IdempotencyKey, gw.refunds[1].IdempotencyKey, "the provider refunds once")
 }

@@ -38,6 +38,15 @@ type fakeRepo struct {
 	afterLock func()
 	// voids are the keys RecordVoid remembered.
 	voids map[string]bool
+	// outbox are the events SaveOutboxEvent stored, in order; a failed commit loses them with the
+	// payments.
+	outbox []outboxRow
+}
+
+// outboxRow is an event stored in the fake outbox.
+type outboxRow struct {
+	key   string
+	event any
 }
 
 func newFakeRepo() *fakeRepo {
@@ -149,10 +158,11 @@ func (r *fakeRepo) WithPaymentLock(ctx context.Context, _, _ string, fn func(con
 	for id, p := range r.payments {
 		before[id] = p
 	}
+	outboxBefore := len(r.outbox)
 	if err := fn(ctx); err != nil {
 		return err
 	}
-	r.payments = before
+	r.payments, r.outbox = before, r.outbox[:outboxBefore]
 	err := r.commitErr
 	r.commitErr = nil // only the first commit fails
 	return err
@@ -233,6 +243,14 @@ func (r *fakeRepo) RecordVoid(_ context.Context, key, _ string, _ time.Time) err
 		return err
 	}
 	r.voids[key] = true
+	return nil
+}
+
+func (r *fakeRepo) SaveOutboxEvent(_ context.Context, key string, event any) error {
+	if err := r.fail["SaveOutboxEvent"]; err != nil {
+		return err
+	}
+	r.outbox = append(r.outbox, outboxRow{key, event})
 	return nil
 }
 

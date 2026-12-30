@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/account-payment/internal/core/domain"
 )
 
@@ -41,13 +42,26 @@ func (u *useCase) refundBillUnderLock(ctx context.Context, paymentID string) (do
 	}
 	switch p.Status {
 	case domain.PaymentRefunded:
-		return domain.BillRefundResult{Outcome: domain.BillAlreadyRefunded, Payment: p, CustomerID: acc.CustomerID}, nil
+		return u.announceRefund(ctx, domain.BillRefundResult{Outcome: domain.BillAlreadyRefunded, Payment: p, CustomerID: acc.CustomerID})
 	case domain.PaymentDone:
 		refunded, err := u.refund(ctx, p, domain.RefundReasonOperator)
 		if err != nil {
 			return domain.BillRefundResult{}, err
 		}
-		return domain.BillRefundResult{Outcome: domain.BillRefunded, Payment: refunded, CustomerID: acc.CustomerID}, nil
+		return u.announceRefund(ctx, domain.BillRefundResult{Outcome: domain.BillRefunded, Payment: refunded, CustomerID: acc.CustomerID})
 	}
 	return domain.BillRefundResult{}, domain.ErrNotRefundable
+}
+
+// announceRefund stores evt.payment.refunded in the outbox, on the lock's transaction that also
+// holds the refund: both commit together, so a stored refund always has its notice and the relay
+// publishes it whenever the broker is reachable, with no operator retry. A repeat of an earlier
+// refund stores the notice again (a refund whose notice was lost before the outbox existed is
+// healed by repeating it); consumers tolerate the duplicate.
+func (u *useCase) announceRefund(ctx context.Context, res domain.BillRefundResult) (domain.BillRefundResult, error) {
+	body := domain.RefundedEventBody(res.Payment, res.Outcome, res.CustomerID)
+	if err := u.repo.SaveOutboxEvent(ctx, rabbitmq.EvtPaymentRefunded, body); err != nil {
+		return domain.BillRefundResult{}, err
+	}
+	return res, nil
 }

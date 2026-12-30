@@ -227,3 +227,18 @@ func TestRefundHelpers(t *testing.T) {
 		assert.NotEqual(t, base.Hash(), r.Hash(), name)
 	}
 }
+
+func TestRefundedEventBody(t *testing.T) {
+	p := Payment{ID: "p1", AccountID: "a1", Currency: "EUR", AmountMinor: 1250, RefundReference: "rf-1"}
+
+	assert.Equal(t, map[string]any{
+		"paymentId": "p1", "billingAccountId": "a1", "result": "refunded",
+		"amount": map[string]string{"value": "12.50", "currency": "EUR"}, "reference": "rf-1",
+	}, RefundedEventBody(p, "refunded", ""), "no customer and no bill: both left out")
+
+	p.BillID = "b1"
+	body := RefundedEventBody(p, "already_refunded", "c1")
+	assert.Equal(t, "c1", body["customerId"])
+	assert.Equal(t, "b1", body["billId"])
+	assert.Equal(t, "already_refunded", body["result"])
+}

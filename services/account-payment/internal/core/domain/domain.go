@@ -393,3 +393,25 @@ func isUUID(s string) bool {
 	_, err := uuid.Parse(s)
 	return err == nil
 }
+
+// RefundedEventBody is the body of evt.payment.refunded (docs/interfaces/account-payment.json)
+// shared by the refund of a cancelled order and the operator's refund of a bill payment: the
+// payment, the result and the refund's amount and reference, and the account the money was booked
+// on, so a consumer knows whose payments changed without reading the payment back. billingAccountId
+// is this service's billing account; customerId is the customer, which is how Billing and
+// Invoicing names the same account. customerId is left out when it is not known (an order event
+// without one); billId only when the payment pays a bill.
+func RefundedEventBody(p Payment, result, customerID string) map[string]any {
+	body := map[string]any{
+		"paymentId": p.ID, "billingAccountId": p.AccountID, "result": result,
+		"amount":    map[string]string{"value": FormatAmount(p.AmountMinor), "currency": p.Currency},
+		"reference": p.RefundReference,
+	}
+	if customerID != "" {
+		body["customerId"] = customerID
+	}
+	if p.BillID != "" {
+		body["billId"] = p.BillID
+	}
+	return body
+}

@@ -4,10 +4,14 @@ package ports
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"tmf/services/account-payment/internal/core/domain"
 )
+
+// ErrNoTransaction is returned by Repository.SaveOutboxEvent outside WithPaymentLock.
+var ErrNoTransaction = errors.New("ports: outbox event saved outside WithPaymentLock: no transaction in context")
 
 // Repository is the secondary port: the stored billing accounts and payments.
 type Repository interface {
@@ -69,6 +73,12 @@ type Repository interface {
 	RecordVoid(ctx context.Context, key, reason string, now time.Time) error
 	// IsVoided reports whether the key was recorded by RecordVoid.
 	IsVoided(ctx context.Context, key string) (bool, error)
+	// SaveOutboxEvent stores an event for the relay to publish (transactional outbox), on the
+	// transaction of the surrounding WithPaymentLock: it commits or rolls back with the changes made
+	// there, so a stored change and its announcement are never apart. Outside WithPaymentLock it
+	// fails with ErrNoTransaction. The event is marshalled to JSON; the acting user and correlation
+	// id of ctx are kept as headers, never a credential. Delivery is at least once.
+	SaveOutboxEvent(ctx context.Context, routingKey string, event any) error
 }
 
 // Gateway is the secondary port to the payment gateway that captures the money, an external
@@ -159,11 +169,13 @@ type UseCase interface {
 	// RefundBillPayment is the operator's refund of a payment that names a customer bill: the whole
 	// payment is given back through the gateway under the payment's lock (the key of its capture),
 	// idempotently: a payment already refunded is domain.BillAlreadyRefunded, answered again with the
-	// stored refund, so a caller whose notice failed to publish can repeat the call. An unknown or
+	// stored refund (and announced again). An unknown or
 	// malformed id is domain.ErrNotFound, a payment that names no bill domain.ErrNotBillPayment
 	// (checkout payments are given back by the order's cancel), one declined or voided
 	// domain.ErrNotRefundable, a definite gateway refusal domain.ErrRefundDeclined; a gateway that
-	// does not answer is an error and nothing is stored. The acting operator is carried by the
-	// context (the audit trigger records it).
+	// does not answer is an error and nothing is stored. The refund and its evt.payment.refunded are
+	// stored in one transaction (the outbox), so an answer without an error means the notice will be
+	// delivered even if the broker is down now. The acting operator is carried by the context (the
+	// audit trigger records it).
 	RefundBillPayment(ctx context.Context, paymentID string) (domain.BillRefundResult, error)
 }
