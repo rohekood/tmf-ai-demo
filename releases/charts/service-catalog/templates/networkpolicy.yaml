@@ -12,10 +12,18 @@ spec:
   policyTypes:
     - Ingress
     - Egress
-  {{- if .Values.networkPolicy.ingress.from }}
+  {{- if or .Values.networkPolicy.ingress.orderDecompositionPods .Values.networkPolicy.ingress.from }}
   ingress:
     - from:
-        {{- toYaml .Values.networkPolicy.ingress.from | nindent 8 }}
+        {{- if .Values.networkPolicy.ingress.orderDecompositionPods }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: order-decomposition
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- end }}
+        {{- with .Values.networkPolicy.ingress.from }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       ports:
         - protocol: TCP
           port: {{ .Values.service.port }}

@@ -38,6 +38,9 @@ dependencies:
 - name: mock-gis
   repository: file://../mock-gis
   version: 0.3.0
+- name: order-decomposition
+  repository: file://../order-decomposition
+  version: 0.1.0
 - name: order-management
   repository: file://../order-management
   version: 0.1.0
@@ -79,7 +82,7 @@ dependencies:
   version: 0.1.0
 - name: service-catalog
   repository: file://../service-catalog
-  version: 0.3.0
+  version: 0.4.0
 - name: service-inventory
   repository: file://../service-inventory
   version: 0.1.0
@@ -89,5 +92,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.6.0
-digest: sha256:eae3097fbe238c8d4911ca907df2ecf4884c2445f694c748bcf3c965e83e6861
-generated: "2026-12-30T11:16:24.418162809Z"
+digest: sha256:46cc8bb31ea3299eb9e9bb09f2ef040ea70f8157915e5c220c56281e77178eb0
+generated: "2026-12-30T11:27:18.801698954Z"

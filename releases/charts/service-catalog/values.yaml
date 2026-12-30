@@ -123,8 +123,14 @@ podDisruptionBudget:
 networkPolicy:
   enabled: false
   ingress:
-    # Ingress stays denied until peers are listed: add the callers of the REST API here (the BFF or
-    # the order-decomposition service once they use it), e.g. a podSelector for their pods.
+    # Ingress stays denied until peers are admitted. The only in-cluster caller is the
+    # order-decomposition service (the initial load and resync of its catalog replica,
+    # SERVICE_CATALOG_URL): set orderDecompositionPods to true so the release's order-decomposition
+    # pods may reach the API on service.port (it needs the matching egress, order-decomposition
+    # networkPolicy.egress.serviceCatalog.enabled; the tmf-platform umbrella refuses a mismatch).
+    # Other callers (the BFF, an operator tool) go under `from` (list of NetworkPolicyPeer); with
+    # orderDecompositionPods false and `from` empty the policy denies all ingress.
+    orderDecompositionPods: false
     from: []
   egress:
     dns:

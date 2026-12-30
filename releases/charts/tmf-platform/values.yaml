@@ -71,6 +71,24 @@ billing-invoicing:
 # bff.env.orderManagement.external=true (the url points at an order-management of another release).
 order-management:
   enabled: false
+# Order Decomposition (TMF622 to TMF641): consumes the completed product orders (and their
+# termination requests), maps each order item to its service specifications by the rules of a local
+# replica of the service catalog and publishes the decomposed service order (cmd.service.order.create)
+# through the outbox. It serves only the probes: no REST API, no authentication, no Service object and
+# no in-cluster HTTP caller, so there is nothing to protect with an issuer and the umbrella has no auth
+# guard. It stays off until the deployment provides what it needs: its own database
+# (tmf_order_decomposition_db and its role, the ORDER_DECOMPOSITION_DB_URL secret key), the
+# RABBITMQ_URL secret key, the broker topology (q.order.decomposition and q.order.decomposition.catalog
+# with their .dlx and .dlq, tmf-gitops) and a service catalog to load the replica from: enabling it
+# REQUIRES order-decomposition.env.serviceCatalogUrl (e.g. http://<release>-service-catalog:8080; the
+# render fails without it, and while service-catalog.enabled=false unless
+# order-decomposition.env.serviceCatalogExternal=true, a catalog of another release; read by the
+# guard only). With order-decomposition.networkPolicy.enabled=true the render fails unless the
+# catalog egress is on (networkPolicy.egress.serviceCatalog.enabled=true), and with the
+# service-catalog policy on it also fails unless service-catalog.networkPolicy.ingress.
+# orderDecompositionPods=true (or ingress.from) admits order-decomposition, and the reverse.
+order-decomposition:
+  enabled: false
 # Credit Check needs its own database (the credit-history store), the CREDIT_CHECK_DB_URL secret key,
 # the ex.domain.sales exchange and the q.credit.rpc queue bindings (tmf-gitops) before it can run.
 # The BFF's checkout credit pre-check is ON by default in the bff chart (owner decision 2026-12-28)
@@ -220,8 +238,9 @@ resource-inventory:
 service-activation:
   enabled: false
 # Service Catalog Management needs its own database and the SERVICE_CATALOG_DB_URL secret key
-# (tmf-gitops) before it can run, and nothing calls its REST API yet (order decomposition is the
-# first consumer): enable it in the environment that provides them.
+# (tmf-gitops) before it can run. Its only in-cluster HTTP caller is order-decomposition (the load of
+# its catalog replica): see order-decomposition above for the NetworkPolicy agreement the render
+# enforces. Enable it in the environment that provides them.
 service-catalog:
   enabled: false
 # Service Inventory (TMF638): records the services a completed service order created

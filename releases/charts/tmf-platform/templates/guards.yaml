@@ -252,3 +252,45 @@
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{- /*
+  Order Decomposition serves only the probes (no API, no authentication: no auth guard). It loads the
+  replica of its decomposition rules from the service catalog (SERVICE_CATALOG_URL) and the service's own
+  default is a local-stack value, so the url is required. As with the BFF's urls, a url with
+  service-catalog.enabled=false must point at a catalog of another release or namespace: allowed only
+  with the explicit order-decomposition.env.serviceCatalogExternal=true (read by this guard only).
+  The NetworkPolicies must agree (same rules as the cart and the configurator): with the order-decomposition
+  policy on, its catalog egress must be on (or egress.extra must carry the rule); a release-local catalog
+  whose policy is on must admit order-decomposition (ingress.orderDecompositionPods or ingress.from);
+  orderDecompositionPods needs order-decomposition enabled with the url; and the egress needs a catalog
+  policy that admits it.
+*/ -}}
+{{- $od := index .Values "order-decomposition" }}
+{{- $odEnv := $od.env | default dict }}
+{{- $odNp := $od.networkPolicy | default dict }}
+{{- $odEgress := $odNp.egress | default dict }}
+{{- $odEgressSc := $odEgress.serviceCatalog | default dict }}
+{{- $scV := index .Values "service-catalog" }}
+{{- $scNp := $scV.networkPolicy | default dict }}
+{{- $scIngress := $scNp.ingress | default dict }}
+{{- $scAdmitsOd := or $scIngress.orderDecompositionPods $scIngress.from }}
+{{- if $od.enabled }}
+{{- if not $odEnv.serviceCatalogUrl }}
+{{- fail "order-decomposition.enabled=true needs order-decomposition.env.serviceCatalogUrl (the base URL of the service catalog, e.g. http://<release>-service-catalog:8080): the service loads the replica of its decomposition rules from it and its own default (http://localhost:8083) is a local-stack value" }}
+{{- end }}
+{{- if and (not $scV.enabled) (not $odEnv.serviceCatalogExternal) }}
+{{- fail "order-decomposition.env.serviceCatalogUrl is set but service-catalog.enabled=false: this release renders no service-catalog Service for it to call (enable service-catalog, or set order-decomposition.env.serviceCatalogExternal=true if the url points at a service catalog of another release or namespace)" }}
+{{- end }}
+{{- if and $odNp.enabled (not $odEgressSc.enabled) (not $odEgress.extra) }}
+{{- fail "order-decomposition.networkPolicy.enabled=true without order-decomposition.networkPolicy.egress.serviceCatalog.enabled=true (or an egress.extra rule): the policy would deny the calls to the service catalog and the replica would never load" }}
+{{- end }}
+{{- if and $scV.enabled $scNp.enabled (not $odEnv.serviceCatalogExternal) (not $scAdmitsOd) }}
+{{- fail "order-decomposition.enabled=true and service-catalog.networkPolicy.enabled=true, but the policy admits no order-decomposition (neither service-catalog.networkPolicy.ingress.orderDecompositionPods=true nor ingress.from): it would deny the replica's calls" }}
+{{- end }}
+{{- end }}
+{{- if and $scNp.enabled $scIngress.orderDecompositionPods (not (and $od.enabled $odEnv.serviceCatalogUrl)) }}
+{{- fail "service-catalog.networkPolicy.ingress.orderDecompositionPods=true needs order-decomposition.enabled=true and order-decomposition.env.serviceCatalogUrl (order-decomposition is the caller it admits; use ingress.from for one of another release)" }}
+{{- end }}
+{{- if and $od.enabled $odEgressSc.enabled $scV.enabled $scNp.enabled (not $scAdmitsOd) }}
+{{- fail "order-decomposition.networkPolicy.egress.serviceCatalog.enabled=true and service-catalog.networkPolicy.enabled=true, but the catalog policy admits no order-decomposition (set service-catalog.networkPolicy.ingress.orderDecompositionPods=true or list it under ingress.from): it would deny the calls" }}
+{{- end }}

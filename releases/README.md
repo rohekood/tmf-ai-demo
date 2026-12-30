@@ -189,6 +189,23 @@ helm template customer-management releases/charts/customer-management \
   --set image.tag=latest
 ```
 
+## Order Decomposition (off by default)
+
+`order-decomposition` (TMF622 to TMF641) consumes the completed product orders and their termination
+requests, maps each order item to its service specifications with the rules of a local replica of the
+service catalog and publishes the decomposed service order; it is a sub-chart of `tmf-platform` with
+`order-decomposition.enabled=false`. It serves only the probes (`/healthz`, `/readyz`): no REST API, no
+authentication, no Service, so there is no issuer setting and the chart must stay off every ingress,
+route and gateway mapping. Enabling it needs `order-decomposition.env.serviceCatalogUrl` (the render
+fails without it, and while `service-catalog.enabled=false` unless `serviceCatalogExternal=true`), the
+`ORDER_DECOMPOSITION_DB_URL` and `RABBITMQ_URL` keys of `tmf-secrets`, the database
+`tmf_order_decomposition_db` and the queues `q.order.decomposition` and `q.order.decomposition.catalog`
+with their `.dlx` and `.dlq` (tmf-gitops). The service catalog's API is unauthenticated, so the call
+carries no credentials. With `networkPolicy.enabled=true` set
+`order-decomposition.networkPolicy.egress.serviceCatalog.enabled=true`, and with the service-catalog
+policy on, `service-catalog.networkPolicy.ingress.orderDecompositionPods=true`; the umbrella refuses
+a mismatch.
+
 ## Service Activation (off by default)
 
 `service-activation` (TMF640 monitor, TMF653 service test) activates the RFS items of a service order
