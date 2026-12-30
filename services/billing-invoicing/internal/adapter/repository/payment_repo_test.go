@@ -690,7 +690,7 @@ func TestAllocatePayments_WaitsForTheAccountLockHeldByABillRun(t *testing.T) {
 	}()
 	<-locked
 	go func() { _, err := svc.AllocatePayments(ctx, "c1"); allocated <- err }()
-	awaitAdvisoryLockWaiter(t, db)
+	awaitAdvisoryLockWaiter(t, db, "c1")
 	select {
 	case err := <-allocated:
 		t.Fatalf("AllocatePayments did not wait for the account lock (err=%v)", err)
@@ -713,14 +713,22 @@ func TestAllocatePayments_WaitsForTheAccountLockHeldByABillRun(t *testing.T) {
 	assert.Equal(t, int64(13500), got.Paid, "the allocation landed once the run was done")
 }
 
-// awaitAdvisoryLockWaiter blocks until some backend waits for an advisory lock (pg_locks, not
-// granted), seen from another connection of the pool, and fails the test after 30 seconds. It
-// replaces a fixed sleep: the caller knows the lock is held, so the waiter is the allocation.
-func awaitAdvisoryLockWaiter(t *testing.T, db *gorm.DB) {
+// awaitAdvisoryLockWaiter blocks until some backend of the current database waits for the advisory
+// lock of the billing account (pg_locks, not granted), seen from another connection of the pool, and
+// fails the test after 30 seconds. It replaces a fixed sleep: the caller knows the lock is held, so
+// the waiter is the allocation. pg_locks is cluster-wide, so the wait is narrowed to this database
+// and to the account's key (a bigint split into classid, the high 32 bits, and objid, the low 32,
+// with objsubid 1), derived with the expression LockAccount uses.
+func awaitAdvisoryLockWaiter(t *testing.T, db *gorm.DB, billingAccountID string) {
 	t.Helper()
+	query := `WITH k AS (SELECT ` + repository.AccountLockHashSQL + ` AS key)
+		SELECT count(*) FROM pg_locks, k
+		WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1
+		AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+		AND classid::bigint = (k.key >> 32) & 4294967295 AND objid::bigint = k.key & 4294967295`
 	require.Eventually(t, func() bool {
 		var n int64
-		err := db.Raw(`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).Scan(&n).Error
+		err := db.Raw(query, repository.AccountLockName(billingAccountID)).Scan(&n).Error
 		return err == nil && n > 0
 	}, 30*time.Second, 10*time.Millisecond, "no backend ever waited for the account's advisory lock")
 }
@@ -767,7 +775,7 @@ func TestAllocatePayments_TakesTheAccountLockBeforeAnyBillRowLock(t *testing.T) 
 	// The allocation has done everything that does not need the lock (with the lock taken late, that
 	// includes the bill's row lock) once its backend waits for the advisory lock; releasing the run
 	// now makes it reach for the bill's row, and PostgreSQL (deadlock_timeout 1s) notices a cycle.
-	awaitAdvisoryLockWaiter(t, db)
+	awaitAdvisoryLockWaiter(t, db, "c1")
 	close(release)
 
 	select {

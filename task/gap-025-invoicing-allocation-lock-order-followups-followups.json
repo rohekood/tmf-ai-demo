@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-allocation-lock-order-followups review",
   "description": "Non-blocking findings from the review of gap-025-invoicing-allocation-lock-order-followups (PR #899).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,9 +10,17 @@
   "checklist": [
     {
       "step": "awaitAdvisoryLockWaiter counts every non-granted advisory lock in pg_locks, which is cluster-wide; restrict it to the current database (AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) or to the account's key (classid/objid of hashtextextended('billing-account:c1', 0)) so a waiter from another database or test cannot satisfy it",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:04:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Narrowed the waiter to the current database AND the account's key, and exported AccountLockHashSQL/AccountLockName from the repository package so LockAccount and the test share one key derivation.",
+      "rationale": "Database-only filtering would still let another account's waiter in the same database satisfy it; duplicating the hash formula in the test could drift from production. Rejected: database-only filter, copy of the formula."
+    }
+  ],
+  "stage": "implementing"
 }
