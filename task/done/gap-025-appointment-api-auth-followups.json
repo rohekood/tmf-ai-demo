@@ -1,0 +1,47 @@
+{
+  "title": "Follow-ups from gap-025-appointment-api-auth review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-api-auth (PR https://github.com/rohekood/tmf-ai-demo/pull/826).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "Schedule gap-025-appointment-bff-client-credentials first and correct its description (the installation step showed a generic 502, not a 401, until it landed); already delivered: the task is closed and the BFF calls Appointment with client credentials (verified on origin/main, no task change needed)",
+      "done": true
+    },
+    {
+      "step": "gap-025-appointment-chart sets AUTH_ISSUER_URL and AUTH_AUDIENCE (the service refuses to start without them) and a network policy so only the BFF reaches the service; already delivered by gap-025-appointment-chart (verified by rendering the umbrella; no chart change needed)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T13:37:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No code, chart or version change, and the done tasks are left untouched: both follow-up items are already delivered on origin/main.",
+      "rationale": "(1) services/self-service/bff/cmd/server/main.go wires handler.SetAppointmentTokenSource(&apiauth.ClientCredentials{... Scope: appointmentScope}) when APPOINTMENT_URL is set; MeAppointmentHandler presents that service token (never the caller's); config.go refuses APPOINTMENT_URL without APPOINTMENT_CLIENT_ID; main_test pins the scope to appointment:read:any and appointment:create:any. So the installation step no longer fails for a missing token, and gap-025-appointment-bff-client-credentials is already in task/done. (2) Rendered the umbrella (dependency-built temp copy): appointment.enabled=true without authIssuerUrl/authAudience fails with the guard in guards.yaml; with both set the Deployment renders AUTH_ISSUER_URL and AUTH_AUDIENCE. With appointment.networkPolicy.enabled=true the NetworkPolicy ingress admits only pods app.kubernetes.io/name=bff of the same release on the service port (8080), plus optional networkPolicy.ingress.from (empty by default). Real callers: grep shows no other HTTP caller of the Appointment API (order-management only consumes appointment/work-order events over RabbitMQ), so BFF-only is right. The policy is off by default (networkPolicy.enabled=false), as in the other charts; enabling it is a deployment setting, not a chart gap. Rejected: a new follow-up task for default-on policy, since that diverges from the other service charts without a stated need."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-appointment-api-auth-followups",
+    "pr_number": 878,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/878",
+    "pushed_at": "2026-12-30T13:37:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T13:39:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/878",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Independently verified on origin/main (PR is task-JSON only). (1) BFF: main.go SetAppointmentTokenSource with ClientCredentials scope 'appointment:read:any appointment:create:any'; config.Validate refuses APPOINTMENT_URL without APPOINTMENT_CLIENT_ID; MeAppointmentHandler sets Authorization from the service token source. go test -race -p 1 -count=1 of bff cmd/server, devissuer, internal/config, internal/transport/http all pass. The done record of gap-025-appointment-bff-client-credentials describes the pre-fix 502 as the problem and was accepted with a compose smoke, so it accurately records what shipped; no correction needed. (2) Chart: umbrella (dependency-built temp copy) with appointment.enabled=true and no issuer/audience fails with the guards.yaml message; with both set the Deployment renders AUTH_ISSUER_URL and AUTH_AUDIENCE; networkPolicy.enabled=true renders ingress only from bff pods of the same release on 8080 (plus empty optional from). Grep finds no other HTTP caller of Appointment (order-management and resource-allocation only mention it in comments/events). helm lint --strict and scripts/check-helm-charts.sh pass. No visible surface, no smoke. No findings, so no follow-up task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T13:47:02Z",
+    "verdict": "merge",
+    "notes": "Diff is task JSON only (done file added, open file removed). Verified on the branch: BFF main.go SetAppointmentTokenSource with scope appointment:read:any appointment:create:any (TestAppointmentScopeIsReadAndCreateOnly passes alone); config.go refuses APPOINTMENT_URL without APPOINTMENT_CLIENT_ID (config tests pass). helm template of appointment chart with networkPolicy.enabled=true renders ingress only from bff pods of the same release on 8080 and AUTH_ISSUER_URL/AUTH_AUDIENCE from env.*; umbrella with appointment.enabled=true and no issuer/audience fails with the guards.yaml message, and renders AUTH_ISSUER_URL with both set. Full cmd/server run had one unrelated testcontainers RabbitMQ failure (TestEventConsumer_BrokerKilled_ReportsLoss), not touched by this task-JSON-only change. Checklist and decision wording are honest."
+  }
+}
