@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -361,7 +362,17 @@ func TestLockOverdue(t *testing.T) {
 		})
 	}()
 	<-holder
-	_, err = lock(tk.ID)
+	// Bounded, so that a lock that waits fails the assertion instead of hanging the test.
+	locked := make(chan error, 1)
+	go func() {
+		_, err := lock(tk.ID)
+		locked <- err
+	}()
+	select {
+	case err = <-locked:
+	case <-time.After(20 * time.Second):
+		err = errors.New("LockOverdue is waiting for the held row")
+	}
 	close(release)
 	require.NoError(t, <-held)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "locked by another transaction")

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-sla-clock review",
   "description": "Non-blocking findings from the review of PR #778 (https://github.com/rohekood/tmf-ai-demo/pull/778), parent task gap-025-assurance-sla-clock.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/assurance",
   "depends_on": [
@@ -10,9 +10,17 @@
   "checklist": [
     {
       "step": "Add a real Postgres test that runs a resolve (PATCH transition holding the row) concurrently with BreachOverdue and asserts no breach after the resolution commits, and make the SKIP LOCKED repository test fail by assertion (a bounded wait) instead of hanging when SKIP LOCKED is removed",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T13:11:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Resolve-vs-monitor race is made deterministic with the gated publisher (the resolution holds the row uncommitted) and a bounded wait on BreachOverdue/LockOverdue; a second test resolves the ticket between ListOverdue and LockOverdue through a repository wrapper to cover the re-check.",
+      "rationale": "Rejected sleeps and pg_stat_activity polling: the gate and a bounded channel select need no timing guess. The re-check test only fails when the SQL re-check and the domain status guard (MarkBreached) are both removed, because the guard is defence in depth; removing the SQL re-check alone is caught by TestLockOverdue."
+    }
+  ],
+  "stage": "implementing"
 }
