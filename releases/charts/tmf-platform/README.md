@@ -22,6 +22,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - pricing (disabled by default)
 - product-catalog-management
 - product-configurator (disabled by default; the cart calls it with shopping-cart.env.configuratorUrl, see values.yaml for the NetworkPolicy pairing)
+- product-inventory (disabled by default; needs product-inventory.env.authIssuerUrl and authAudience; ClusterIP only, no ingress; networkPolicy.ingress.bffPods and orderManagementPods need bff and order-management enabled in this release)
 - qualification
 - quote (disabled by default)
 - rating (disabled by default; needs rating.env.authIssuerUrl and authAudience)
@@ -60,6 +61,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `pricing`
 - `product-catalog-management`
 - `product-configurator`
+- `product-inventory`
 - `qualification`
 - `quote`
 - `rating`

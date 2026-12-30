@@ -108,9 +108,8 @@ env:
   outboxRetention: "168h"
   # Terminating a product (POST /productOrder with delete items) checks that the product exists and
   # belongs to the caller: the service reads Product Inventory as itself (OAuth2 client credentials,
-  # scope product:read:any). Product Inventory has no chart yet (gap-025-product-inventory-chart):
-  # no default. Empty url = not set in the pod: the API then answers 501 to a termination. With
-  # url set, tokenUrl and clientId are REQUIRED (the service does not start without them; the
+  # scope product:read:any). The product-inventory chart exists, but there is no
+  # default. Empty url = not set in the pod: the API then answers 501 to a termination. With url set, tokenUrl and clientId are REQUIRED (the service does not start without them; the
   # umbrella refuses to render without them). The audience is env.authAudience.
   productInventory:
     # PRODUCT_INVENTORY_URL: the base URL of the Product Inventory Service, e.g.
@@ -205,7 +204,7 @@ networkPolicy:
       to: []
       ports: [5672, 5671]
     # Product Inventory (the port of env.productInventory.url), read for a termination. Pin `to` to
-    # its pods once the chart exists (gap-025-product-inventory-chart).
+    # the Product Inventory pods (the product-inventory chart).
     productInventory:
       to: []
       ports: [8080]

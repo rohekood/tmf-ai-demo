@@ -1,0 +1,6 @@
+apiVersion: v2
+name: product-inventory
+description: Product Inventory (TMF637 product), the products of each customer created from completed product orders and the read API the self-service BFF and Order Management read them through
+type: application
+version: 0.1.0
+appVersion: "latest"

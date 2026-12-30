@@ -1,6 +1,6 @@
 {{- /*
   Render-time guards for settings that span subcharts. Renders no object.
-  Appointment's, Assurance's, Billing Invoicing's, Customer Engagement's, Order Management's and Rating's REST APIs are authenticated: the services do not start without
+  Appointment's, Assurance's, Billing Invoicing's, Customer Engagement's, Order Management's, Product Inventory's and Rating's REST APIs are authenticated: the services do not start without
   AUTH_ISSUER_URL and AUTH_AUDIENCE, so enabling any of them without them is refused here instead of
   crash-looping in the cluster.
   Rating's REST API is authenticated the same way. Billing Invoicing reads the charges from Rating
@@ -47,6 +47,28 @@
 {{- if not (and $env.authIssuerUrl $env.authAudience) }}
 {{- fail "rating.enabled=true needs rating.env.authIssuerUrl (the exact token issuer, trailing slash included) and rating.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
 {{- end }}
+{{- end }}
+
+{{- if index .Values "product-inventory" "enabled" }}
+{{- $env := (index .Values "product-inventory").env | default dict }}
+{{- if not (and $env.authIssuerUrl $env.authAudience) }}
+{{- fail "product-inventory.enabled=true needs product-inventory.env.authIssuerUrl (the exact token issuer, trailing slash included) and product-inventory.env.authAudience: its API validates bearer tokens and the service does not start without them" }}
+{{- end }}
+{{- end }}
+
+{{- /*
+  Product Inventory's NetworkPolicy admits the bff and order-management pods only with
+  networkPolicy.ingress.bffPods and orderManagementPods (opt-in, selected by release name). A peer flag
+  is accepted only while its caller is rendered by this release; a caller of another release or
+  namespace goes under networkPolicy.ingress.from instead.
+*/ -}}
+{{- $piNp := (index .Values "product-inventory").networkPolicy | default dict }}
+{{- $piIngress := $piNp.ingress | default dict }}
+{{- if and $piNp.enabled $piIngress.bffPods (not .Values.bff.enabled) }}
+{{- fail "product-inventory.networkPolicy.ingress.bffPods=true needs bff.enabled=true (the bff is the caller it admits; use ingress.from for a bff of another release)" }}
+{{- end }}
+{{- if and $piNp.enabled $piIngress.orderManagementPods (not (index .Values "order-management" "enabled")) }}
+{{- fail "product-inventory.networkPolicy.ingress.orderManagementPods=true needs order-management.enabled=true (order-management is the caller it admits; use ingress.from for one of another release)" }}
 {{- end }}
 
 {{- if index .Values "order-management" "enabled" }}

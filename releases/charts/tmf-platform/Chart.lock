@@ -56,6 +56,9 @@ dependencies:
 - name: product-configurator
   repository: file://../product-configurator
   version: 0.1.0
+- name: product-inventory
+  repository: file://../product-inventory
+  version: 0.1.0
 - name: qualification
   repository: file://../qualification
   version: 0.4.0
@@ -71,5 +74,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.6.0
-digest: sha256:4da7a8d5d0fa43c32677dbfced10746b3342952569c8d21c8a5e15708f0528bb
-generated: "2026-12-30T00:53:34.563339638Z"
+digest: sha256:63ebc7c4c9526d4fbe65af0b36e3625e4b9f1f2a2e90d0340cc31c7eb4e9ae15
+generated: "2026-12-30T10:21:58.612913679Z"

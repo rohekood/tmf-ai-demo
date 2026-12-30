@@ -1,7 +1,7 @@
 {
   "title": "Deploy Product Inventory: Helm chart, umbrella wiring and gitops items",
   "description": "services/product-inventory exists (gap-025-product-inventory-management) and runs in docker-compose.yml, but there is no releases/charts/product-inventory and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, no ORDER_MANAGEMENT_URL (the service consumes evt.order.management.completed and calls nobody, gap-025-product-inventory-order-completed-event), probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, RabbitMQ topology q.product.inventory with q.product.inventory.dlx and q.product.inventory.dlq, binding ex.domain.order evt.order.management.completed, as in scripts/rabbitmq/definitions.json). The BFF/UI access to products and authentication of the read API are separate follow-ups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -12,22 +12,22 @@
   "checklist": [
     {
       "step": "releases/charts/product-inventory (Deployment, Service, probes, dbPool values, secret refs (no ORDER_MANAGEMENT_URL)) modelled on releases/charts/pricing; helm lint passes",
-      "done": false
+      "done": true
     },
     {
       "step": "tmf-platform umbrella: product-inventory dependency, default enabled false until the gitops items exist",
-      "done": false
+      "done": true
     },
     {
-      "step": "Open a PR on the tmf-gitops board for: tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, the RabbitMQ topology and binding above, product-inventory.enabled=true, network policy egress if enabled",
+      "step": "Open a PR on the tmf-gitops board for: tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, the RabbitMQ topology and binding above, product-inventory.enabled=true, network policy egress if enabled (tracked as raise-gitops-product-inventory-chart-items: tmf-gitops is on hold and this board must not edit it)",
       "done": false
     },
     {
       "step": "Network exposure (moved from gap-025-product-inventory-read-api-auth-followups): the Service is ClusterIP only, a NetworkPolicy allows ingress only from the BFF (demo-ui bff pods), and there is no Ingress/route for product-inventory, because the read API is unauthenticated and trusts the BFF-supplied customer scope; keep the gap-010 service-side check on the list",
-      "done": false
+      "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
+      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged (the link lives on raise-gitops-product-inventory-chart-items)",
       "done": false
     }
   ],
@@ -44,6 +44,13 @@
       "recorded_by": "task-worker",
       "decision": "Amended for gap-025-product-inventory-order-completed-event: no ORDER_MANAGEMENT_URL, no egress to order-management, binding key evt.order.management.completed; depends on that task.",
       "rationale": "Product Inventory no longer calls Order Management and no longer binds the saga status event; the chart and the gitops item must not reintroduce either. Small additive text edit on another open task, as in earlier PRs."
+    },
+    {
+      "timestamp": "2026-12-30T10:22:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart modelled on rating and order-management (auth, ERASURE_REF_KEY secretKeyRef, bffPods and orderManagementPods opt-in peers, umbrella auth guard and peer guards); the gitops item moved to raise-gitops-product-inventory-chart-items, step 3 and 5 stay open for it. Updated two stale 'no chart yet' comments in order-management/values.yaml.",
+      "rationale": "The API is authenticated now (the original 'unauthenticated' wording is outdated), the service needs ERASURE_REF_KEY and consumes a termination queue binding and the erasure queue too, and Order Management calls it, so ingress admits both callers. Rejected: a bff-only policy (would block Order Management's termination check); touching tmf-gitops (on hold)."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
