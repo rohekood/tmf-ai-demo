@@ -72,7 +72,9 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   customer entity (`id`, `name`, `status` Active/Suspended/Closed, ...) for every update, a status
   change included (there is no other way to change a status over its RPC), and `evt.customer.deleted`
   with `{"id"}`. `evt.customer.stateChange` is declared in its constants but never published, so no
-  real event carries it today; it is consumed all the same (same handler as `updated`, entity body) so
+  real event carries it today (`TestCustomerManagementPublishesNoStateChangeYet` in `cmd/server` fails when
+  customer-management's sources start to reference it, as the reminder to check the body; the binding stays
+  until the owner says to drop it); it is consumed all the same (same handler as `updated`, entity body) so
   that publishing it later needs no change here. All four keys are bound from `customer.events` to
   `q.account.payment` in `definitions.json`; `cmd/server/topology_test.go` checks that every key the
   service subscribes to routes to the queue there.
@@ -83,7 +85,15 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   comparing the current name with a name computed from the old customer name (the event does not carry
   the old name, and a customer renamed twice would stop matching), and renaming every account (it would
   overwrite a name somebody chose). Accounts that existed before the migration are derived when their name
-  starts with `Billing account of `. A customer update without a name keeps the name.
+  starts with `Billing account of `. **Known limit of that backfill (decision,
+  `gap-025-account-payment-customer-created-consumer-followups-followups`):** the heuristic cannot tell a name a
+  client chose that happens to start with `Billing account of ` from one the service made up, so such an
+  account counts as derived and a later customer rename overwrites its name. Rejected: tightening it with a
+  corrective migration (000003 is applied in the environments and is not edited; a new one would have to
+  clear `name_derived` on accounts whose name is not `Billing account of customer <customer_id>`, but the
+  customer's name, which the other derived names are built from, is not stored here, so it would wrongly
+  freeze every account derived from an event, which then never follows a rename). Only accounts that
+  existed when 000003 ran are affected; every account created since sets the flag from how its name was made. A customer update without a name keeps the name.
 * **Which state (decision).** TMF666 `BillingAccount.state` is a lifecycle: Active -> `active`,
   Suspended -> `inactive`, Closed -> `closed`; a deleted customer's account is `closed`. The account is
   never deleted: payments reference it (`payments.account_id` is a foreign key) and must stay readable.
@@ -185,6 +195,17 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
     timeout and a 409 "in progress" response for waiters, a new contract state) and a plain
     `ON CONFLICT DO NOTHING` (kept as the last-line guard, but it lets every racer reach the gateway).
     The lock holds one pooled connection per waiting request, bounded by the server's concurrency.
+  * **Lock order (decision).** Inside the lock transaction `CapturePayment` reads the account with
+    `LockAccount` (`SELECT ... FOR SHARE` on the account row), so the customer consumer's state `UPDATE`
+    of that row waits for the capture, and a capture that starts after the update commits sees the new
+    state (an `inactive` or `closed` account is refused). The order is always **advisory lock, then account
+    row**; the state change and the rename take only the row, so there is no cycle. A later writer that
+    takes the account row lock before the advisory lock (or a second row lock in the other order) would
+    deadlock against a capture: keep the order. The consumer's `UPDATE` waits for the gateway call's
+    duration, which is why `GATEWAY_TIMEOUT` (see "The gateway is an external system") stays well
+    under the consumers' 30 s message timeout; a real adapter must not lengthen it, and a message whose
+    `UPDATE` is still blocked at 30 s fails transiently, is retried 3 times with backoff and is then
+    dead-lettered.
   * A gateway error stores nothing (500), so the retry with the same key asks the gateway again.
   * The header is required: missing or malformed (1-255 visible ASCII characters) is 400. An unknown or
     non-UUID account is 422 `unknownAccount`.
