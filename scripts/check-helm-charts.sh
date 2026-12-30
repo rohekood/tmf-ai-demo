@@ -178,6 +178,11 @@ for c in */; do
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.env.productInventory.url=http://pi:8080 >/dev/null 2>&1 && fail "tmf-platform renders order-management with a Product Inventory URL and no credential"
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud >"$tmp/umb.om.yaml" || fail "tmf-platform does not render with order-management on"
     grep -q '^  name: .*order-management$' "$tmp/umb.om.yaml" || fail "tmf-platform order-management on: no order-management workload rendered"
+    # The bff and the order-management NetworkPolicy must agree: bffPods needs the bff url, and the bff url needs bffPods.
+    helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.networkPolicy.enabled=true --set order-management.networkPolicy.ingress.bffPods=true >/dev/null 2>&1 && fail "tmf-platform renders order-management bffPods without the bff url"
+    helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.networkPolicy.enabled=true --set bff.env.orderManagement.url=http://r-order-management:8080 --set bff.env.orderManagement.clientId=bff >/dev/null 2>&1 && fail "tmf-platform renders the bff url with an order-management policy that denies the bff"
+    helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.networkPolicy.enabled=true --set order-management.networkPolicy.ingress.bffPods=true --set bff.env.orderManagement.url=http://r-order-management:8080 --set bff.env.orderManagement.clientId=bff >"$tmp/umb.om.bff.yaml" || fail "tmf-platform does not render order-management wired to the bff"
+    grep -q 'name: ORDER_MANAGEMENT_URL$' "$tmp/umb.om.bff.yaml" || fail "tmf-platform order-management wired: the bff has no ORDER_MANAGEMENT_URL"
     : >"$tmp/flags.yaml"
     for s in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue
@@ -382,6 +387,17 @@ for c in */; do
       helm template r bff --set env.appointment.url=http://a:8080 --set env.appointment.clientId=bff >"$tmp/bff.appt.yaml" || fail "bff appointment settings do not render"
       for v in APPOINTMENT_URL APPOINTMENT_CLIENT_ID APPOINTMENT_CLIENT_SECRET; do grep -q "name: $v\$" "$tmp/bff.appt.yaml" || fail "bff does not render $v"; done
       grep -A4 'name: APPOINTMENT_CLIENT_SECRET' "$tmp/bff.appt.yaml" | grep -q secretKeyRef || fail "bff APPOINTMENT_CLIENT_SECRET is not from a secret"
+      # Order Management: off by default; a url needs a clientId; the secret comes from a Secret; the egress follows the url.
+      grep -q 'name: ORDER_MANAGEMENT_' "$tmp/bff.default.yaml" && fail "bff default renders ORDER_MANAGEMENT_*"
+      helm template r bff --set env.orderManagement.url=http://om:8080 >/dev/null 2>&1 && fail "bff renders ORDER_MANAGEMENT_URL without a clientId"
+      helm template r bff --set env.orderManagement.url=http://om:8080 --set env.orderManagement.clientId=bff >"$tmp/bff.om.yaml" || fail "bff order management settings do not render"
+      [ "$(env_value "$tmp/bff.om.yaml" ORDER_MANAGEMENT_URL)" = http://om:8080 ] || fail "bff env.orderManagement.url not rendered as ORDER_MANAGEMENT_URL"
+      [ "$(env_value "$tmp/bff.om.yaml" ORDER_MANAGEMENT_CLIENT_ID)" = bff ] || fail "bff env.orderManagement.clientId not rendered as ORDER_MANAGEMENT_CLIENT_ID"
+      grep -A4 'name: ORDER_MANAGEMENT_CLIENT_SECRET' "$tmp/bff.om.yaml" | grep -q secretKeyRef || fail "bff ORDER_MANAGEMENT_CLIENT_SECRET is not from a secret"
+      helm template r bff --set networkPolicy.enabled=true >"$tmp/bff.np.yaml" || fail "bff networkPolicy does not render"
+      grep -q 'app.kubernetes.io/name: order-management$' "$tmp/bff.np.yaml" && fail "bff networkPolicy has egress to order-management without a url"
+      helm template r bff --set networkPolicy.enabled=true --set env.orderManagement.url=http://om:8080 --set env.orderManagement.clientId=bff >"$tmp/bff.om.np.yaml" || fail "bff networkPolicy with order management does not render"
+      grep -q 'app.kubernetes.io/name: order-management$' "$tmp/bff.om.np.yaml" || fail "bff networkPolicy lacks egress to the order-management pods"
     fi
     missing=$(containers_missing_resources "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"
     [ -z "$missing" ] || fail "$c: $missing"

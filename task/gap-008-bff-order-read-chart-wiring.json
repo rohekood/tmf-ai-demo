@@ -1,7 +1,7 @@
 {
   "title": "Wire the BFF chart to Order Management (and Product Inventory) for the order read",
   "description": "The demo-ui BFF reads orders (GET /api/me/orders/{id}, used by the order confirmation page) through ORDER_MANAGEMENT_URL, and products through PRODUCT_INVENTORY_URL, but releases/charts/bff sets neither, so a Helm-deployed demo shows 'The order summary is not available right now'. Split out of gap-008-onetime-fee-ui-followups-followups because releases/charts has no order-management chart yet (gap-002-order-management-chart adds it).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "releases/charts/bff",
   "depends_on": [
@@ -10,13 +10,45 @@
   "checklist": [
     {
       "step": "releases/charts/bff: ORDER_MANAGEMENT_URL env (values-driven, defaulting to the order-management Service name and port from its chart) in the deployment, and egress to order-management in the networkpolicy; helm lint and helm template (checked for the env var and the egress rule) pass",
-      "done": false
+      "done": true
     },
     {
       "step": "If releases/charts/product-inventory exists by then (gap-025-product-inventory-chart), wire PRODUCT_INVENTORY_URL and its egress the same way; otherwise record in a decision that it waits for that chart and add a follow-up depending on it",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T00:02:30Z",
+      "recorded_by": "task-worker",
+      "decision": "bff env.orderManagement defaults to an empty url (off) with a required-clientId guard, not to the order-management Service name.",
+      "rationale": "Same shape as env.appointment (#830). The Service name depends on the release name and the chart's fullname, which a bff default cannot know; a wrong default would also make every bff deployment without order-management call a missing host and the BFF refuses to start with a url but no client id. Rejected: a hard-coded http://order-management:8080 default."
+    },
+    {
+      "timestamp": "2026-12-30T00:02:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Egress to order-management is rendered when env.orderManagement.url is set; default selector is the pods named order-management of the same release, port 8080 from networkPolicy.egress.orderManagement.ports.",
+      "rationale": "Mirrors the appointment egress rule; ports must match the URL, as documented in values."
+    },
+    {
+      "timestamp": "2026-12-30T00:02:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella guard in templates/guards.yaml: with order-management.networkPolicy.enabled, both bffPods=true without bff.enabled+bff.env.orderManagement.url, and the bff url without bffPods, fail the render. order-management.networkPolicy.ingress.bffPods keeps defaulting to false.",
+      "rationale": "The guard is only evaluated when the order-management policy is on, so the umbrella default render is unchanged. Defaulting bffPods to true would make the policy admit a caller that is not configured by default, and the guard would then force the bff url on every policy-enabled install; opt-in with the guard is simpler and catches both directions. Gitops enables it by setting both values (listed in the raise-gitops task)."
+    },
+    {
+      "timestamp": "2026-12-30T00:02:30Z",
+      "recorded_by": "task-worker",
+      "decision": "PRODUCT_INVENTORY_URL is not wired: there is no releases/charts/product-inventory.",
+      "rationale": "The product-inventory chart is gap-025-product-inventory-chart (still open). Follow-up gap-008-bff-product-inventory-chart-wiring depends on it. Other tasks' checklists are not edited."
+    },
+    {
+      "timestamp": "2026-12-30T00:02:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Version bumps: bff 0.8.0 to 0.9.0, tmf-platform 0.27.0 to 0.28.0; Chart.lock regenerated on a temp copy and only Chart.lock copied back.",
+      "rationale": "Chart convention; a default umbrella render differs from main only in the bff chart version label."
+    }
+  ],
+  "stage": "in_review"
 }

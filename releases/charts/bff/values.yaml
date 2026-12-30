@@ -30,8 +30,7 @@ env:
   # token endpoint, derived from the Auth0 domain; scopes appointment:read:any and
   # appointment:create:any) and refuses to start without the client id. Appointment answers a bearer
   # token only, so the client secret MUST be set too (the secret key below must exist).
-  # The routes also need ORDER_MANAGEMENT_URL (the ownership check), which this chart does not wire
-  # yet: set it, with ORDER_MANAGEMENT_CLIENT_ID/_SECRET, through env.extra.
+  # The routes also need env.orderManagement (below): the ownership check reads the order.
   #   url: APPOINTMENT_URL, e.g. http://<release>-appointment:8080 (the appointment chart's Service).
   #   clientId: APPOINTMENT_CLIENT_ID, the Auth0 machine-to-machine application's id (not secret).
   #   secretName, clientSecretKey: the Secret key holding APPOINTMENT_CLIENT_SECRET (secretName
@@ -41,6 +40,24 @@ env:
     clientId: ""
     secretName: ""
     clientSecretKey: APPOINTMENT_CLIENT_SECRET
+  # Order Management (the order confirmation page's order read, GET /api/me/orders/{id}; the
+  # appointment ownership check; cancel). Off while url is empty: no ORDER_MANAGEMENT_* variable is
+  # set, and those routes answer that the order is not available. With url set, the BFF calls Order
+  # Management as itself (OAuth2 client credentials at the issuer's token endpoint, derived from the
+  # Auth0 domain; scopes order:read:any and order:cancel:any) and refuses to start without the
+  # client id; Order Management answers a bearer token only, so the client secret MUST be set too
+  # (the secret key below must exist). The render fails when url is set without clientId.
+  #   url: ORDER_MANAGEMENT_URL, e.g. http://<release>-order-management:8080 (the order-management
+  #     chart's Service). Enabling the order-management chart's networkPolicy needs this set too
+  #     (the tmf-platform umbrella refuses the mismatch).
+  #   clientId: ORDER_MANAGEMENT_CLIENT_ID, the Auth0 machine-to-machine application's id (not secret).
+  #   secretName, clientSecretKey: the Secret key holding ORDER_MANAGEMENT_CLIENT_SECRET (secretName
+  #     empty = env.secretName, tmf-secrets).
+  orderManagement:
+    url: ""
+    clientId: ""
+    secretName: ""
+    clientSecretKey: ORDER_MANAGEMENT_CLIENT_SECRET
   extra: []
   # How the bff receives the events it pushes to /ws/events (EVENTS_QUEUE_MODE).
   #   shared (default): consume the one durable queue q.bff.events that the broker topology
@@ -222,6 +239,12 @@ networkPolicy:
     # selects the appointment pods of the same release (chart name appointment); use ipBlock or
     # selectors if it runs elsewhere. Ports must match the URL.
     appointment:
+      to: []
+      ports: [8080]
+    # Order Management (env.orderManagement.url), rendered only when that is set. Empty `to`
+    # selects the order-management pods of the same release (chart name order-management); use
+    # ipBlock or selectors if it runs elsewhere. Ports must match the URL.
+    orderManagement:
       to: []
       ports: [8080]
     # Extra raw egress rules (list of NetworkPolicyEgressRule).

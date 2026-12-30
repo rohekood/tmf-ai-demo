@@ -117,6 +117,17 @@ spec:
                   name: {{ default $.Values.env.secretName $.Values.env.appointment.secretName }}
                   key: {{ $.Values.env.appointment.clientSecretKey }}
             {{- end }}
+            {{- with .Values.env.orderManagement.url }}
+            - name: ORDER_MANAGEMENT_URL
+              value: {{ . | quote }}
+            - name: ORDER_MANAGEMENT_CLIENT_ID
+              value: {{ required "env.orderManagement.clientId is required when env.orderManagement.url is set" $.Values.env.orderManagement.clientId | quote }}
+            - name: ORDER_MANAGEMENT_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default $.Values.env.secretName $.Values.env.orderManagement.secretName }}
+                  key: {{ $.Values.env.orderManagement.clientSecretKey }}
+            {{- end }}
             - name: PORT
               value: {{ .Values.service.port | quote }}
             {{- with .Values.env.extra }}
