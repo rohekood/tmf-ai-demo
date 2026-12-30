@@ -1,0 +1,22 @@
+{
+  "title": "Correct the failed-lookup deploy note on the tmf-gitops board for the Assurance order SLA",
+  "description": "Raised by gap-025-assurance-b2b-order-sla-followups-followups (review of PR #901). raise-gitops-assurance-order-sla-items says in its deploy-order step that a failed Customer Management lookup is retried, then dead-lettered. Migration 000006 made that untrue: a failed lookup (Customer Management down, no answer) is stored as a pending order_slas row that the monitor retries with a growing delay (15s up to 10 minutes, no cap, no dead letter); only a customer Customer Management does not know, or whose party type is neither Individual nor Organization, is dead-lettered to q.assurance.order.sla.dlq. That item's checklist is not edited here. This task tracks getting the corrected deploy note onto the tmf-gitops board (a task file under that repository's task board, done through its own pipeline); tmf-gitops work is on hold, so it only needs to be recorded for now.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-assurance-order-sla-items"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board whose deploy-order note says: Customer Management should be running for orders of a new customer to start a clock at once, but an outage no longer loses them: the order is kept as a pending row and retried by the assurance monitor with a growing delay (15s up to 10 minutes) until the lookup answers, the SLA counted from the placement; only an unknown customer or an unclassifiable party type is dead-lettered to q.assurance.order.sla.dlq",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

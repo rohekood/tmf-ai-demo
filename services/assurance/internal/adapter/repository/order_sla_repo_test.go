@@ -307,23 +307,40 @@ func TestOrderSLA_PendingRoundTripsAndListsOnlyDueOnesOldestFirst(t *testing.T) 
 	assert.ErrorIs(t, err, boom)
 }
 
-func TestOrderSLA_ClassificationIsStoredAndLockPendingSkipsHeldOrDecidedRows(t *testing.T) {
+// claimPending claims the order in a transaction of its own, as the use case does.
+func claimPending(t *testing.T, repo *repository.OrderSLARepo, tm *repository.GormTransactionManager, id string, now, until time.Time) (domain.OrderSLA, error) {
+	t.Helper()
+	var got domain.OrderSLA
+	err := tm.Run(context.Background(), func(ctx context.Context) error {
+		var err error
+		got, err = repo.ClaimPendingOrder(ctx, id, now, until)
+		return err
+	})
+	return got, err
+}
+
+func TestOrderSLA_ClaimMovesTheNextAttemptAndLockPendingNeedsTheClaim(t *testing.T) {
 	db, repo, tm := orderRepo(t)
 	ctx := context.Background()
 	now := t0.Add(time.Hour)
+	until := now.Add(domain.OrderLookupClaimLease)
 	s := pendingRow(t, now.Add(-time.Minute))
 	createClock(t, repo, tm, s)
-	lock := func(id string) (domain.OrderSLA, error) {
+	lock := func(id string, claimed time.Time) (domain.OrderSLA, error) {
 		var got domain.OrderSLA
 		err := tm.Run(ctx, func(ctx context.Context) error {
 			var err error
-			got, err = repo.LockPendingOrder(ctx, id, now)
+			got, err = repo.LockPendingOrder(ctx, id, claimed)
 			return err
 		})
 		return got, err
 	}
-	_, err := lock(uuid.NewString())
+	_, err := claimPending(t, repo, tm, uuid.NewString(), now, until)
 	assert.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = lock(s.ID, s.NextAttemptAt.UTC())
+	require.NoError(t, err, "a row can be locked by its next attempt")
+	_, err = claimPending(t, repo, tm, s.ID, now.Add(-time.Hour), until)
+	assert.ErrorIs(t, err, domain.ErrNotFound, "not due")
 
 	holder, release, held := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
@@ -337,26 +354,44 @@ func TestOrderSLA_ClassificationIsStoredAndLockPendingSkipsHeldOrDecidedRows(t *
 		})
 	}()
 	<-holder
-	_, err = lock(s.ID)
+	_, err = claimPending(t, repo, tm, s.ID, now, until)
+	_, lockErr := lock(s.ID, *s.NextAttemptAt)
 	close(release)
 	require.NoError(t, <-held)
 	assert.ErrorIs(t, err, domain.ErrNotFound, "a row another transaction holds is skipped, not waited for")
+	assert.ErrorIs(t, lockErr, domain.ErrNotFound)
+
+	claimed, err := claimPending(t, repo, tm, s.ID, now, until)
+	require.NoError(t, err)
+	assert.Equal(t, until, *claimed.NextAttemptAt)
+	assert.Equal(t, s.ID, claimed.ID)
+	got, err := repo.FindOrderSLA(ctx, s.OrderID)
+	require.NoError(t, err)
+	assert.Equal(t, until, *got.NextAttemptAt, "the claim is stored")
+	assert.Zero(t, got.Attempts, "a claim is not an attempt")
+	_, err = claimPending(t, repo, tm, s.ID, now, until.Add(time.Hour))
+	assert.ErrorIs(t, err, domain.ErrNotFound, "a claimed row is not claimed again until its lease ends")
+	listed, err := repo.ListPendingOrders(ctx, now, 10)
+	require.NoError(t, err)
+	assert.Empty(t, listed, "and another replica does not list it")
+	_, err = lock(s.ID, until.Add(time.Second))
+	assert.ErrorIs(t, err, domain.ErrNotFound, "another claim is not this one")
 
 	require.NoError(t, tm.Run(ctx, func(ctx context.Context) error {
-		locked, err := repo.LockPendingOrder(ctx, s.ID, now)
+		locked, err := repo.LockPendingOrder(ctx, s.ID, until)
 		if err != nil {
 			return err
 		}
-		assert.Equal(t, s, locked)
+		assert.Equal(t, claimed, locked)
 		locked.Defer(now)
 		return repo.SaveOrderSLAClassification(ctx, locked)
 	}))
-	got, err := repo.FindOrderSLA(ctx, s.OrderID)
+	got, err = repo.FindOrderSLA(ctx, s.OrderID)
 	require.NoError(t, err)
 	assert.Equal(t, 1, got.Attempts)
 	assert.Equal(t, now.Add(domain.OrderLookupDelay(1)), *got.NextAttemptAt)
-	_, err = lock(s.ID)
-	assert.ErrorIs(t, err, domain.ErrNotFound, "not due again yet")
+	_, err = lock(s.ID, until)
+	assert.ErrorIs(t, err, domain.ErrNotFound, "the claim is spent")
 
 	require.NoError(t, tm.Run(ctx, func(ctx context.Context) error {
 		got.Resolve(domain.OrderSLAUnclassified, now)
@@ -369,9 +404,46 @@ func TestOrderSLA_ClassificationIsStoredAndLockPendingSkipsHeldOrDecidedRows(t *
 	require.NotNil(t, got.ClosedAt)
 
 	boom := failOn(db, "query", "order_slas")
-	_, err = lock(s.ID)
+	_, err = lock(s.ID, until)
+	assert.ErrorIs(t, err, boom)
+	_, err = claimPending(t, repo, tm, s.ID, now, until)
 	assert.ErrorIs(t, err, boom)
 	assert.ErrorIs(t, repo.SaveOrderSLAClassification(ctx, got), repository.ErrNoTransaction)
+}
+
+func TestOrderSLA_ClaimFailsWhenTheRowCannotBeUpdated(t *testing.T) {
+	db, repo, tm := orderRepo(t)
+	now := t0.Add(time.Hour)
+	s := pendingRow(t, now.Add(-time.Minute))
+	createClock(t, repo, tm, s)
+	boom := failOn(db, "update", "order_slas")
+	_, err := claimPending(t, repo, tm, s.ID, now, now.Add(time.Minute))
+	assert.ErrorIs(t, err, boom)
+}
+
+func TestOrderSLA_PendingOrderStatsCountsPendingRowsAndFindsTheOldestPlacement(t *testing.T) {
+	db, repo, tm := orderRepo(t)
+	ctx := context.Background()
+	n, oldest, err := repo.PendingOrderStats(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	assert.Nil(t, oldest, "no pending row, no age")
+
+	older, newer := pendingRow(t, t0), pendingRow(t, t0.Add(time.Hour))
+	older.PlacedAt = t0.Add(-3 * time.Hour)
+	newer.PlacedAt = t0.Add(-time.Hour)
+	for _, s := range []domain.OrderSLA{newer, older, orderClock(t, t0.Add(time.Hour))} {
+		createClock(t, repo, tm, s)
+	}
+	n, oldest, err = repo.PendingOrderStats(ctx)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, n, "only pending rows, due or not")
+	require.NotNil(t, oldest)
+	assert.Equal(t, older.PlacedAt, *oldest)
+
+	boom := failOn(db, "row", "order_slas")
+	_, _, err = repo.PendingOrderStats(ctx)
+	assert.ErrorIs(t, err, boom)
 }
 
 func TestOrderSLA_ActivationKeepsTheDueDateFromThePlacement(t *testing.T) {
@@ -379,12 +451,16 @@ func TestOrderSLA_ActivationKeepsTheDueDateFromThePlacement(t *testing.T) {
 	ctx := context.Background()
 	s := pendingRow(t, t0)
 	createClock(t, repo, tm, s)
+	now := t0.Add(time.Hour)
+	until := now.Add(time.Minute)
+	_, err := claimPending(t, repo, tm, s.ID, now, until)
+	require.NoError(t, err)
 	require.NoError(t, tm.Run(ctx, func(ctx context.Context) error {
-		locked, err := repo.LockPendingOrder(ctx, s.ID, t0.Add(time.Hour))
+		locked, err := repo.LockPendingOrder(ctx, s.ID, until)
 		if err != nil {
 			return err
 		}
-		ok, err := locked.Activate(domain.OrderSLARules{"*": 5 * time.Hour}, t0.Add(time.Hour))
+		ok, err := locked.Activate(domain.OrderSLARules{"*": 5 * time.Hour}, now)
 		assert.True(t, ok)
 		assert.NoError(t, err)
 		return repo.SaveOrderSLAClassification(ctx, locked)

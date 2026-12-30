@@ -99,7 +99,7 @@ func TestRun_AuthenticatesAndAuthorisesTheAPI(t *testing.T) {
 		{http.MethodGet, "/no/such/path", ""},
 		{http.MethodGet, "/", ""},
 		{http.MethodPost, "/healthz", ""},
-		{http.MethodGet, "/metrics", ""},
+		{http.MethodPost, "/metrics", ""}, // only the scrape (GET) is open: see TestRun_ServesThePendingOrderGaugesWithoutAToken
 	} {
 		code, _ := do(tc.method, tc.url, tc.tok, `{"name":"x"}`)
 		assert.Equal(t, http.StatusUnauthorized, code, "%s %s", tc.method, tc.url)

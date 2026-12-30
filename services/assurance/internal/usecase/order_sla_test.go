@@ -83,12 +83,25 @@ func (r *memOrderRepo) ListPendingOrders(_ context.Context, now time.Time, limit
 	return out, nil
 }
 
-func (r *memOrderRepo) LockPendingOrder(_ context.Context, id string, now time.Time) (domain.OrderSLA, error) {
-	if err := r.fail("lockPending"); err != nil {
+func (r *memOrderRepo) ClaimPendingOrder(_ context.Context, id string, now, until time.Time) (domain.OrderSLA, error) {
+	if err := r.fail("claimPending"); err != nil {
 		return domain.OrderSLA{}, err
 	}
 	c, _ := r.byID(id)
 	if r.lockedByOther[id] || c.Status != domain.OrderSLAPending || c.NextAttemptAt.After(now) {
+		return domain.OrderSLA{}, domain.ErrNotFound
+	}
+	c.NextAttemptAt = &until
+	r.clocks[c.OrderID] = c
+	return c, nil
+}
+
+func (r *memOrderRepo) LockPendingOrder(_ context.Context, id string, claimedUntil time.Time) (domain.OrderSLA, error) {
+	if err := r.fail("lockPending"); err != nil {
+		return domain.OrderSLA{}, err
+	}
+	c, _ := r.byID(id)
+	if r.lockedByOther[id] || c.Status != domain.OrderSLAPending || c.NextAttemptAt == nil || !c.NextAttemptAt.Equal(claimedUntil) {
 		return domain.OrderSLA{}, domain.ErrNotFound
 	}
 	return c, nil
@@ -193,10 +206,16 @@ type customers struct {
 	types map[string]string
 	err   error
 	calls int
+	// onCall, when set, runs once inside the next call (the RPC in flight).
+	onCall func()
 }
 
 func (c *customers) PartyType(_ context.Context, id string) (string, error) {
 	c.calls++
+	if f := c.onCall; f != nil {
+		c.onCall = nil
+		f()
+	}
 	if c.err != nil {
 		return "", c.err
 	}
@@ -592,7 +611,7 @@ func TestStartPending_AnEndedOrSkippedOrderIsLeftAlone(t *testing.T) {
 
 func TestStartPending_Failures(t *testing.T) {
 	ctx := context.Background()
-	for _, op := range []string{"listPending", "lockPending", "saveClassification"} {
+	for _, op := range []string{"listPending", "claimPending", "lockPending", "saveClassification"} {
 		e := newOrderEnv(nil)
 		pendingClock(t, e, "org-1")
 		*e.clock = at.Add(time.Hour)
@@ -693,4 +712,49 @@ func TestStartOrderClock_AReleasedHeldOrderStartsLikeAPlacedOne(t *testing.T) {
 	started, err := e.uc.StartOrderClock(context.Background(), domain.PlacedOrder{OrderID: orderID, SagaID: "s", CustomerID: "org-1"})
 	require.NoError(t, err)
 	assert.True(t, started)
+}
+
+// A pending order is claimed (its next attempt moves to the end of the lease) before the lookup, so
+// another replica that lists it later finds it not due and asks nobody.
+func TestStartPending_AClaimedOrderIsNotAskedByAnotherTick(t *testing.T) {
+	ctx := context.Background()
+	e := newOrderEnv(nil)
+	pendingClock(t, e, "org-1")
+	*e.clock = at.Add(time.Hour)
+	var during int
+	e.cust.onCall = func() {
+		// what a second replica's tick does while the first one's RPC is in flight
+		c := e.repo.clocks[orderID]
+		require.NotNil(t, c.NextAttemptAt)
+		assert.Equal(t, e.clock.Add(domain.OrderLookupClaimLease), *c.NextAttemptAt, "claimed for the lease")
+		before := e.cust.calls
+		n, err := e.uc.StartPending(ctx)
+		require.NoError(t, err)
+		assert.Zero(t, n)
+		during = e.cust.calls - before
+	}
+	n, err := e.uc.StartPending(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.Zero(t, during, "the second tick made no Customer Management call")
+	assert.Equal(t, domain.OrderSLAOpen, e.repo.clocks[orderID].Status)
+}
+
+func TestStartPending_AClaimThatExpiredDuringTheLookupIsNotDecided(t *testing.T) {
+	ctx := context.Background()
+	e := newOrderEnv(nil)
+	pendingClock(t, e, "org-1")
+	*e.clock = at.Add(time.Hour)
+	e.cust.onCall = func() {
+		// the lease ended and another replica claimed the row again
+		c := e.repo.clocks[orderID]
+		later := c.NextAttemptAt.Add(time.Hour)
+		c.NextAttemptAt = &later
+		e.repo.clocks[orderID] = c
+	}
+	n, err := e.uc.StartPending(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	assert.Equal(t, domain.OrderSLAPending, e.repo.clocks[orderID].Status, "the newer claim decides, not this one")
+	assert.Zero(t, e.repo.clocks[orderID].Attempts)
 }

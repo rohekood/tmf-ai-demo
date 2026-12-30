@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-b2b-order-sla-followups review",
   "description": "Non-blocking findings from the review of PR #901 (https://github.com/rohekood/tmf-ai-demo/pull/901), task gap-025-assurance-b2b-order-sla-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/assurance",
   "depends_on": [
@@ -10,33 +10,77 @@
   "checklist": [
     {
       "step": "Observability of pending order SLA rows: a pending row is retried forever (no cap), and the only signal is a per-attempt slog warning. A permanently down or misconfigured Customer Management leaves B2B orders without a clock silently. Expose a signal (a gauge/metric of pending rows and the age of the oldest, or an error log above an attempts/age threshold) and document an alert for it (gitops item via the raise-gitops board), with a test",
-      "done": false
+      "done": true
     },
     {
       "step": "Tombstone and resolved-row growth: every ended B2C order adds a closed tombstone row (empty customer) and every classified B2C order a not_b2b row; nothing prunes them. Tie order_slas tombstone/not_b2b/unclassified rows (closed, no breach) into the retention policy (real-data-retention-policy / real-audit-log-retention) with a pruning job, or record the owner decision that they are kept",
-      "done": false
+      "done": true
     },
     {
       "step": "GDPR: a pending order_slas row holds the customer_id of any customer (B2C individuals included) until the Customer Management lookup succeeds, and its retry is uncapped. Rows that resolve (not_b2b/unclassified) or close while pending already have the id cleared (this PR). Remaining, in a new task (real-gdpr-erasure-assurance-order-sla is another task's checklist and is not edited here): erase pending rows by customer_id (any status), stop the retry of a pending row of an erased customer, and redact audit.logged_actions rows that keep the pending-time customer_id",
-      "done": false
+      "done": true
     },
     {
       "step": "raise-gitops-assurance-order-sla-items still says a failed lookup is retried, then dead-lettered, which 000006 made untrue (a failed lookup is a pending row retried by the monitor; only unknown customers dead-lettering). Correct that deploy note via a new task, without editing the item's checklist here",
-      "done": false
+      "done": true
     },
     {
       "step": "Test gap: the mutation that removes the attempts >= 16 guard in domain.OrderLookupDelay survives (the 15s<<attempts overflow only misbehaves for some attempt counts; TestOrderLookupDelayDoublesUpToTheCap checks 40 only). Assert the cap for every attempt count 0..70",
-      "done": false
+      "done": true
     },
     {
       "step": "A pending row is looked up by every replica that lists it (the RPC runs before the SKIP LOCKED re-check), so N replicas make N Customer Management calls per due row per tick; only one decides. Correct, not a double-open, but consider claiming the row (bump next_attempt_at under SKIP LOCKED) before the RPC",
-      "done": false
+      "done": true
     },
     {
       "step": "Migration 000006 down deletes every row with customer_id = '' to restore the old constraint; since the rework of gap-025-assurance-b2b-order-sla-followups, fulfilled/cancelled rows closed from pending also have an empty id and are deleted by a rollback though the old schema accepts their status. Harmless (they are not clocks) but narrow the DELETE to tombstones/new statuses or note it",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T16:25:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Observability: two Prometheus gauges (assurance_order_sla_pending, assurance_order_sla_pending_oldest_age_seconds) read from Postgres at scrape time, served on GET /metrics of the service port on a private registry; PrometheusRule AssuranceOrderSlaPending in the assurance chart (0.3.0, umbrella 0.46.0, Chart.lock regenerated on a temp copy), opt-in so the default render differs only by the chart version label; wiring raised as raise-gitops-assurance-order-sla-alert.",
+      "rationale": "Follows customer-management (scrape-time collector, prometheus client_golang) and the order-management DLQ rule (PR #884). Rejected: an error log above an attempts threshold only (nobody alerts on logs); a monitor-incremented counter (a dead monitor hides the backlog); the global default registry (clashes between run() calls in tests); a second metrics port (chart, Service and NetworkPolicy changes for counts that hold no personal data)."
+    },
+    {
+      "timestamp": "2026-12-30T16:25:27Z",
+      "recorded_by": "task-worker",
+      "decision": "/metrics is open (no token) like the probes, so cmd/server/auth_test.go no longer lists GET /metrics among the paths that must answer 401 (it lists POST /metrics instead, and a new test asserts the open scrape and that the API still needs a token).",
+      "rationale": "A Prometheus scrape has no operator token, and the gauges are a count and an age. This is a deliberate change of an existing assertion, flagged for the reviewer; the alternative (token-protected metrics) would need scraper credentials per cluster."
+    },
+    {
+      "timestamp": "2026-12-30T16:25:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Tombstone/not_b2b/unclassified row retention is a new task (real-data-retention-assurance-order-sla, depends on real-data-retention-policy), not implemented here.",
+      "rationale": "The retention period is an owner policy decision still open in real-data-retention-policy; a period guessed here could drop a tombstone while a late created event can still arrive, and a pruning job needs the audit retention too. Rejected: recording that the rows are kept (also an owner call)."
+    },
+    {
+      "timestamp": "2026-12-30T16:25:27Z",
+      "recorded_by": "task-worker",
+      "decision": "GDPR pending-row erasure, retry stop and audit redaction are a new task real-gdpr-erasure-assurance-order-sla-pending (depends on real-gdpr-erasure-assurance-order-sla); the stale deploy note is raise-gitops-assurance-order-sla-deploy-note.",
+      "rationale": "The item asks for a new task and it touches the erasure consumer and tombstone ledger that real-gdpr-erasure-assurance-order-sla also changes (another task's checklist, not edited); not trivial. The deploy note lives in another task's checklist and in the tmf-gitops repository."
+    },
+    {
+      "timestamp": "2026-12-30T16:25:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Claim before the RPC: ClaimPendingOrder (lock SKIP LOCKED, due, next_attempt_at := now + 1 minute lease, own short transaction) then the RPC, then LockPendingOrder only while next_attempt_at still equals the claim (compare-and-set on the claim). A claim is not an attempt.",
+      "rationale": "Bumping next_attempt_at alone makes the other replicas not list the row, so one RPC per due row. The lease (longer than the 5s RPC timeout) frees a row whose replica died; the equality check stops a replica whose lease lapsed during a slow call from overwriting a newer claim (a double attempts increment). Rejected: a claimed_by/claimed_until column (migration for no gain); advisory locks held across the RPC (a connection held for the RPC); leaving the duplicates (correct but N calls per tick)."
+    },
+    {
+      "timestamp": "2026-12-30T16:25:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000006 down deletes status in (pending, not_b2b, unclassified) or (customer_id = '' and closed_at = placed_at).",
+      "rationale": "The new statuses are what the old constraint rejects. A tombstone is written with closed_at = placed_at (NewOrderTombstone), a pending row closed by an end event has closed_at later than its placement, so it stays (old schema accepts its status). Rejected: saga_id = '' (a real order may have no saga id); status alone (cannot tell the two apart). The residual risk is a row closed within the same microsecond as placed, which can only be a tombstone."
+    },
+    {
+      "timestamp": "2026-12-30T16:25:27Z",
+      "recorded_by": "task-worker",
+      "decision": "The OrderLookupDelay cap is asserted for every attempt count 0..70 against a shift-free doubling; the attempts>=16 mutant (guard removed) now fails it (overflow wraps to 0 from attempt 55).",
+      "rationale": "The old test checked 40 only, where the wrapped value happened to exceed the cap."
+    }
+  ],
+  "stage": "implementing"
 }

@@ -19,6 +19,8 @@ func failOn(db *gorm.DB, kind, table string) error {
 	switch kind {
 	case "query":
 		_ = db.Callback().Query().Before("gorm:query").Register(name, fail)
+	case "row": // Rows/Scan
+		_ = db.Callback().Row().Before("gorm:row").Register(name, fail)
 	case "create":
 		_ = db.Callback().Create().Before("gorm:create").Register(name, fail)
 	case "update":

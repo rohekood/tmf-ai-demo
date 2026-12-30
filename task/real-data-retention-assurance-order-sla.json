@@ -1,0 +1,26 @@
+{
+  "title": "Retention and pruning of the resolved Assurance order SLA rows",
+  "description": "Raised by gap-025-assurance-b2b-order-sla-followups-followups (review of PR #901). services/assurance writes a closed tombstone row (empty customer) for every B2C order that ends before it was seen placed and a not_b2b row for every classified B2C order (and unclassified rows for unknown customers); nothing prunes them, so order_slas grows with every order. The retention of these rows is part of the per-table policy (real-data-retention-policy, real-audit-log-retention), which is still open and not yet decided, so the pruning is its own task instead of guessing a period here. The rows are not clocks: closed, no breach, no customer id. Their only use is to make the unique order id stop a late created event, so a row may be pruned once no created/reviewed event can still arrive (bounded by the broker's message retention and the DLQ replay window).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/assurance, docs",
+  "depends_on": [
+    "real-data-retention-policy"
+  ],
+  "checklist": [
+    {
+      "step": "Decide (owner, through the per-table retention policy) how long a tombstone, not_b2b and unclassified order_slas row is kept, record it in the policy doc and in services/assurance/docs/ARCHITECTURE.md section 9; a period shorter than the longest redelivery window of q.assurance.order.sla and its DLQ is refused",
+      "done": false
+    },
+    {
+      "step": "A pruning job in services/assurance deletes closed order_slas rows of status fulfilled/cancelled with no customer (tombstones), not_b2b and unclassified older than the retention (never open, pending or breached rows, never a closed B2B clock that holds a customer id), configurable like ASSURANCE_OUTBOX_RETENTION (chart env and values documented), run on the existing hourly pruner schedule, batched, with logs of the count",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: a populated table where only the old resolved rows go and every other row stays; the audit trigger rows of the pruned rows follow the audit retention (real-audit-log-retention); every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

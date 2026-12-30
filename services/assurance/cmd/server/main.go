@@ -26,6 +26,7 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/assurance/internal/adapter/customer"
 	"tmf/services/assurance/internal/adapter/handler"
+	"tmf/services/assurance/internal/adapter/metrics"
 	"tmf/services/assurance/internal/adapter/publisher"
 	"tmf/services/assurance/internal/adapter/repository"
 	"tmf/services/assurance/internal/adapter/worker"
@@ -186,7 +187,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	tm, outboxPub := repository.NewTransactionManager(db), publisher.NewOutboxPublisher()
 	uc := usecase.New(repository.NewRepo(db), tm, outboxPub, usecase.WithSLARules(slaRules))
-	orderSLA := usecase.NewOrderSLA(repository.NewOrderSLARepo(db), tm, outboxPub, customer.New(rpc),
+	orderSLARepo := repository.NewOrderSLARepo(db)
+	orderSLA := usecase.NewOrderSLA(orderSLARepo, tm, outboxPub, customer.New(rpc),
 		usecase.WithOrderSLARules(orderRules))
 	events := handler.NewEvents(uc)
 	orderEvents := handler.NewOrderEvents(orderSLA)
@@ -245,7 +247,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = sup.Close() }()
 
 	// One HTTP server on one mux: the probes (/healthz is liveness, /readyz and /health report the
-	// database, the broker connection and the consumers) are the only open paths; every other path,
+	// database, the broker connection and the consumers) and /metrics are the only open paths; every other path,
 	// the REST API under /tmf-api/ and an unknown one alike, is behind the token check (a 401 without
 	// a valid token, so an unknown path is not a map of the API).
 	mux := http.NewServeMux()
@@ -254,6 +256,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	for _, p := range []string{"GET /healthz", "GET /readyz", "GET /health"} {
 		mux.Handle(p, probes)
 	}
+	// /metrics is open like the probes (the gauges are counts and an age, no personal data): the
+	// pending order SLA rows and the age of the oldest, read at scrape time.
+	mux.Handle("GET /metrics", metrics.Handler(orderSLARepo))
 	srv, err := listen(":"+port, handler.Middleware(mux, logger))
 	if err != nil {
 		return fmt.Errorf("failed to start http server: %w", err)

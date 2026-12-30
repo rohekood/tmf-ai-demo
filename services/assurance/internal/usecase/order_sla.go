@@ -125,8 +125,11 @@ func (s *OrderSLA) keepPending(ctx context.Context, o domain.PlacedOrder, lookup
 }
 
 // StartPending retries the lookup of every pending order that is due (100 per tick, oldest
-// first) and returns how many clocks it opened. Each lookup runs outside any transaction (it is
-// an RPC); the row is then locked SKIP LOCKED and re-checked, so another replica or a fulfilment
+// first) and returns how many clocks it opened. Each order is claimed first, in a short
+// transaction: SKIP LOCKED, and the next attempt moves to the end of a lease
+// (domain.OrderLookupClaimLease), so of any number of replicas only the one that claimed the row
+// makes the Customer Management call. The lookup then runs outside any transaction (it is an RPC);
+// the row is locked again SKIP LOCKED and checked to be still the caller's claim, so a fulfilment
 // that holds it wins and a row is decided once. The outcome: B2B opens the clock, due from when
 // the order was placed; B2C ends the row (not_b2b); an unknown customer or party type ends it
 // (unclassified, logged at error: the order has no clock); a failed lookup schedules the next
@@ -141,24 +144,42 @@ func (s *OrderSLA) StartPending(ctx context.Context) (int, error) {
 	started := 0
 	var errs []error
 	for _, p := range pending {
-		partyType, lookupErr := s.customers.PartyType(ctx, p.CustomerID)
-		opened, err := s.decide(ctx, p.ID, partyType, lookupErr, now)
+		claimed, ok, err := s.claim(ctx, p.ID, now)
+		if err == nil && ok {
+			partyType, lookupErr := s.customers.PartyType(ctx, claimed.CustomerID)
+			var opened bool
+			if opened, err = s.decide(ctx, claimed.ID, *claimed.NextAttemptAt, partyType, lookupErr, now); err == nil && opened {
+				started++
+			}
+		}
 		if err != nil {
 			slog.ErrorContext(ctx, "failed to start a pending order SLA", "orderSlaId", p.ID, "error", err)
 			errs = append(errs, err)
-			continue
-		}
-		if opened {
-			started++
 		}
 	}
 	return started, errors.Join(errs...)
 }
 
-func (s *OrderSLA) decide(ctx context.Context, id, partyType string, lookupErr error, now time.Time) (bool, error) {
+// claim takes the pending order for this replica's lookup; ok is false when another replica, a
+// fulfilment or an earlier tick got there first.
+func (s *OrderSLA) claim(ctx context.Context, id string, now time.Time) (claimed domain.OrderSLA, ok bool, err error) {
+	// Postgres keeps microseconds: the claim is compared for equality when the row is locked again.
+	until := now.Add(domain.OrderLookupClaimLease).UTC().Truncate(time.Microsecond)
+	err = s.tm.Run(ctx, func(ctx context.Context) error {
+		var err error
+		claimed, err = s.repo.ClaimPendingOrder(ctx, id, now, until)
+		return err
+	})
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.OrderSLA{}, false, nil
+	}
+	return claimed, err == nil, err
+}
+
+func (s *OrderSLA) decide(ctx context.Context, id string, claimedUntil time.Time, partyType string, lookupErr error, now time.Time) (bool, error) {
 	opened := false
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
-		clock, err := s.repo.LockPendingOrder(ctx, id, now)
+		clock, err := s.repo.LockPendingOrder(ctx, id, claimedUntil)
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil
 		}
