@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T18:15:13Z",
@@ -41,5 +41,11 @@
       "decision": "cache.Catalog.lead: widened the guard. A single defer always detaches the flight (if still current) and closes f.done; f.abandoned is true from the start and set false only when settle completes, so a panic anywhere (read, cloneOfferings, c.now) releases followers who re-lead, and nothing is stored.",
       "rationale": "Cost is small and it removes a wedge-forever failure mode; accepting it was rejected since it is a production service. The post-RPC section moved into settle() (which unlocks via its own defer before the release defer runs). Test panics from the injected clock during store and asserts the follower is released and re-leads."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-recommendation-followups-followups",
+    "pr_number": 923,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/923",
+    "pushed_at": "2026-12-30T18:15:36Z"
+  }
 }
