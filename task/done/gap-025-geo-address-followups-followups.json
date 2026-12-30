@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-geo-address-followups review",
   "description": "Non-blocking findings from the review of PR #725 (gap-025-geo-address-followups) that stay out of it: chart key handling and the guard restart-loop backlog. The compose dev key, id version prefix and length cap were folded into the parent task; the equality leak is already documented.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -50,11 +50,17 @@
       "rationale": "RabbitMQ refuses redeclaring with other arguments and the queued content is worthless, so a delete is safe; no gitops change here as instructed."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-followups-followups",
     "pr_number": 930,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/930",
     "pushed_at": "2026-12-30T20:37:02Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T21:08:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/930",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests, 100% coverage (pkg/rabbitmq, topologytest, geo-address), all service topology tests, lint, vet, gofmt, standalone modules, helm charts pass; mutation (DLQ args dropped from declare) killed by the broker integration test. Non-blocking findings tracked in gap-025-geo-address-followups-followups-followups."
   }
 }
