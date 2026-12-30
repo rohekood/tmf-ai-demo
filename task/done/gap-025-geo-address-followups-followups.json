@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests, 100% coverage (pkg/rabbitmq, topologytest, geo-address), all service topology tests, lint, vet, gofmt, standalone modules, helm charts pass; mutation (DLQ args dropped from declare) killed by the broker integration test. Non-blocking findings tracked in gap-025-geo-address-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T22:12:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran pkg/rabbitmq (+rabbittest, topologytest) and services/geo-address with -race -p 1: all pass, 100.0% per package; topology tests of quote, rating, qualification, agreement, pricing pass; gofmt, go vet, golangci-lint clean; check-modules-standalone exit 0; check-helm-charts OK; merge-tree vs origin/main clean. Skimmed full diff. Mutation: removed WithQueueMessageTTL from geo-address consumer options: cmd/server tests FAIL (topology compare); restored. The RABBITMQ_PASSIVE_DECLARE / queues-first gap in raise-gitops-geo-address-rpc-queue-ttl is incomplete (not wrong: its migration step already orders queues before starting geo-address; ARCHITECTURE.md documents passive mode) and is tracked with an owner in gap-025-geo-address-followups-followups-followups, nothing deploys geo-address today: acceptable as follow-up."
   }
 }
