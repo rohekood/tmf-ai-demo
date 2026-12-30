@@ -27,6 +27,10 @@
     {
       "step": "pkg and pocv now run on every services/ or tests/ change; acceptable but watch CI minutes, and consider narrowing to *.go and go.mod changes",
       "done": false
+    },
+    {
+      "step": "Decision 2 of ci-account-payment-contract-trigger still says a missing path or missing file fails at runtime; the later correction entry supersedes it. Harmless, but the ci-module-inputs.txt header and script header should be re-read once to make sure no text still claims a runtime existence check",
+      "done": false
     }
   ]
 }
