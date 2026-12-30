@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/resource-allocation/internal/adapter/handler"
 	"tmf/services/resource-allocation/internal/core/domain"
@@ -53,49 +54,69 @@ type fakeSvc struct {
 	pool                           *domain.Pool
 	gotSpec, gotValue, gotResource string
 	gotResourceFilter              domain.PoolResourceFilter
+
+	// calls counts the use case calls, user is the audit user the last one carried.
+	calls int
+	user  string
 }
 
-func (f *fakeSvc) CreateOrder(_ context.Context, r domain.OrderRequest) (domain.Order, bool, error) {
+func (f *fakeSvc) note(ctx context.Context) {
+	f.calls++
+	f.user, _ = ctx.Value(rabbitmq.ContextKeyUserID).(string)
+}
+
+func (f *fakeSvc) CreateOrder(ctx context.Context, r domain.OrderRequest) (domain.Order, bool, error) {
+	f.note(ctx)
 	f.gotRequest = r
 	return f.order, f.created, f.err
 }
-func (f *fakeSvc) CancelOrder(_ context.Context, r domain.CancelRequest) (domain.Order, error) {
+func (f *fakeSvc) CancelOrder(ctx context.Context, r domain.CancelRequest) (domain.Order, error) {
+	f.note(ctx)
 	f.gotCancel = r
 	return f.order, f.err
 }
-func (f *fakeSvc) GetOrder(_ context.Context, id string) (domain.Order, error) {
+func (f *fakeSvc) GetOrder(ctx context.Context, id string) (domain.Order, error) {
+	f.note(ctx)
 	f.gotID = id
 	return f.order, f.err
 }
-func (f *fakeSvc) ListOrders(_ context.Context, fl domain.OrderFilter) ([]domain.Order, int64, error) {
+func (f *fakeSvc) ListOrders(ctx context.Context, fl domain.OrderFilter) ([]domain.Order, int64, error) {
+	f.note(ctx)
 	f.gotFilter = fl
 	return []domain.Order{f.order}, 42, f.err
 }
-func (f *fakeSvc) ListSpecifications(context.Context) ([]domain.Specification, error) {
+func (f *fakeSvc) ListSpecifications(ctx context.Context) ([]domain.Specification, error) {
+	f.note(ctx)
 	return []domain.Specification{{ID: "RS_PORT", Name: "Port", Type: "port"}, {ID: "RS_VLAN", Name: "VLAN", Type: "vlan"}}, f.err
 }
-func (f *fakeSvc) GetSpecification(_ context.Context, id string) (domain.Specification, error) {
+func (f *fakeSvc) GetSpecification(ctx context.Context, id string) (domain.Specification, error) {
+	f.note(ctx)
 	return domain.Specification{ID: id, Name: "Port", Type: "port", Description: "d"}, f.err
 }
-func (f *fakeSvc) ListPools(context.Context) ([]domain.Pool, error) {
+func (f *fakeSvc) ListPools(ctx context.Context) ([]domain.Pool, error) {
+	f.note(ctx)
 	return []domain.Pool{{SpecificationID: "RS_PORT", Name: "Port", Total: 8, Allocated: 3}}, f.err
 }
-func (f *fakeSvc) GetPool(_ context.Context, id string) (domain.Pool, error) {
+func (f *fakeSvc) GetPool(ctx context.Context, id string) (domain.Pool, error) {
+	f.note(ctx)
 	if f.pool != nil {
 		return *f.pool, f.err
 	}
 	return domain.Pool{SpecificationID: id, Name: "Port", Total: 8, Allocated: 3}, f.err
 }
 
-func (f *fakeSvc) ListPoolResources(_ context.Context, spec string, fl domain.PoolResourceFilter) ([]domain.PoolResource, int64, error) {
+func (f *fakeSvc) ListPoolResources(ctx context.Context, spec string, fl domain.PoolResourceFilter) ([]domain.PoolResource, int64, error) {
+	f.note(ctx)
 	f.gotSpec, f.gotResourceFilter = spec, fl
 	return []domain.PoolResource{poolResource()}, 9, f.err
 }
-func (f *fakeSvc) AddPoolResource(_ context.Context, spec, value string) (domain.PoolResource, error) {
+func (f *fakeSvc) AddPoolResource(ctx context.Context, spec, value string) (domain.PoolResource, error) {
+	f.note(ctx)
 	f.gotSpec, f.gotValue = spec, value
 	return poolResource(), f.err
 }
-func (f *fakeSvc) RetirePoolResource(_ context.Context, spec, id string) (domain.PoolResource, error) {
+func (f *fakeSvc) RetirePoolResource(ctx context.Context, spec, id string) (domain.PoolResource, error) {
+	f.note(ctx)
 	f.gotSpec, f.gotResource = spec, id
 	r := poolResource()
 	r.RetiredAt = &at
@@ -109,13 +130,34 @@ func poolResource() domain.PoolResource {
 }
 
 func serve(svc *fakeSvc) http.Handler {
+	authn, err := apiauth.New(testIssuer.Config())
+	if err != nil {
+		panic(err)
+	}
 	mux := http.NewServeMux()
-	handler.NewREST(svc).Register(mux)
+	handler.NewREST(svc, authn).Register(mux)
 	return mux
 }
 
+// call sends the request as a caller holding every scope of the API.
 func call(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	return callAs(h, allScopesToken(), method, path, body)
+}
+
+// callAs sends the request with the bearer token tok (none when empty).
+func callAs(h http.Handler, tok, method, path, body string) *httptest.ResponseRecorder {
+	return callAsHeader(h, tok, method, path, body, "", "")
+}
+
+// callAsHeader is callAs with one more request header (none when its name is empty).
+func callAsHeader(h http.Handler, tok, method, path, body, header, value string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	if header != "" {
+		req.Header.Set(header, value)
+	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
@@ -318,7 +360,7 @@ func TestEvents_Cancel(t *testing.T) {
 	assert.ErrorIs(t, ev.HandleCancel(context.Background(), []byte(`{}`)), errBoom)
 }
 
-func TestMiddleware_CarriesTheIdentityAndLogsTheRequest(t *testing.T) {
+func TestMiddleware_CarriesTheCorrelationIdAndLogsTheRequest(t *testing.T) {
 	var logs bytes.Buffer
 	var gotCtx context.Context
 	h := handler.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -334,12 +376,12 @@ func TestMiddleware_CarriesTheIdentityAndLogsTheRequest(t *testing.T) {
 
 	assert.Equal(t, "corr-1", rec.Header().Get(rabbitmq.HeaderCorrelationID))
 	assert.Equal(t, "corr-1", gotCtx.Value(rabbitmq.ContextKeyCorrelationID))
-	assert.Equal(t, "alice", gotCtx.Value(rabbitmq.ContextKeyUserID))
+	assert.Nil(t, gotCtx.Value(rabbitmq.ContextKeyUserID), "X-User-ID is not the audit user")
 	assert.Contains(t, logs.String(), `"status":418`)
-	assert.Contains(t, logs.String(), `"user":"alice"`)
+	assert.NotContains(t, logs.String(), "alice")
 	assert.NotContains(t, logs.String(), "secret", "only the path is logged")
 
-	// Without headers a correlation id is generated and no user is carried; probes are not logged.
+	// Without headers a correlation id is generated probes are not logged.
 	logs.Reset()
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -354,7 +396,9 @@ func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestWriteJSON_ALostClientIsOnlyLogged(t *testing.T) {
 	rec := httptest.NewRecorder()
-	serve(&fakeSvc{}).ServeHTTP(brokenWriter{rec}, httptest.NewRequest(http.MethodGet, handler.PoolPath, nil))
+	req := httptest.NewRequest(http.MethodGet, handler.PoolPath, nil)
+	req.Header.Set("Authorization", "Bearer "+allScopesToken())
+	serve(&fakeSvc{}).ServeHTTP(brokenWriter{rec}, req)
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 }

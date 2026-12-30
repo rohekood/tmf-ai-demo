@@ -1,0 +1,27 @@
+{
+  "title": "Chart and gitops env for the authenticated Resource Allocation API",
+  "description": "gap-025-resource-allocation-api-auth makes Resource Allocation refuse requests without a bearer token and start only with AUTH_ISSUER_URL and AUTH_AUDIENCE (docs/architecture/API_AUTH.md). The Helm chart (gap-025-resource-allocation-chart) was not touched by that task. Wire the two settings so a deployment of the service starts; no service calls the REST API (fulfilment flows over RabbitMQ), so there is no client credential to add.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-resource-allocation-api-auth",
+    "gap-025-resource-allocation-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/resource-allocation: AUTH_ISSUER_URL and AUTH_AUDIENCE values (https issuer; the service refuses a plain-http one in Kubernetes) wired into the deployment, and the umbrella guard refuses resource-allocation.enabled=true without them, as for rating; helm lint passes",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops items recorded (gitops work is on hold): the issuer and audience values for the service",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

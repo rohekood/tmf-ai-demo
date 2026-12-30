@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
 	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
@@ -35,7 +36,37 @@ import (
 var (
 	testDBURL     string
 	testRabbitURL string
+	// testIssuer is the token issuer the service under test trusts, started by runTests.
+	testIssuer *apiauthtest.Issuer
 )
+
+// allScopes are the scopes of the API; operatorToken holds all of them.
+var allScopes = []string{
+	"resourceorder:read:any", "resourceorder:create:any", "resourceorder:cancel:any",
+	"resourcespecification:read:any", "resourcepool:read:any", "resourcepool:manage:any",
+}
+
+// token mints a token of sub with the scopes given.
+func token(sub string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Scopes: scopes})
+}
+
+func operatorToken() string { return token("test-operator", allScopes...) }
+
+// operatorTransport sends the operator's token on every request that carries no Authorization
+// header, so the tests that drive the API through http.DefaultClient (http.Get, http.Post) need no
+// header of their own. A test of the refusals uses a client without it (anonymousClient).
+type operatorTransport struct{ next http.RoundTripper }
+
+func (o operatorTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Header.Get("Authorization") == "" {
+		r = r.Clone(r.Context())
+		r.Header.Set("Authorization", "Bearer "+operatorToken())
+	}
+	return o.next.RoundTrip(r)
+}
+
+var anonymousClient = &http.Client{Transport: &http.Transport{}}
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -44,6 +75,11 @@ func TestMain(m *testing.M) {
 // runTests starts the containers and runs the tests. The containers are terminated by defers,
 // so one that already started is cleaned up even when the other fails to start.
 func runTests(m *testing.M) int {
+	var stopIssuer func()
+	testIssuer, stopIssuer = apiauthtest.Start()
+	defer stopIssuer()
+	http.DefaultClient.Transport = operatorTransport{next: http.DefaultTransport}
+
 	ctx := context.Background()
 
 	pgContainer, err := postgres.Run(ctx,
@@ -151,6 +187,10 @@ func testEnv(k string) string {
 	case "RESOURCE_STANDIN_SEED_POOLS":
 		// The migrations seed no pool: the tests want the fixture stock the service used to have.
 		return "true"
+	case "AUTH_ISSUER_URL":
+		return testIssuer.URL
+	case "AUTH_AUDIENCE":
+		return apiauthtest.Audience
 	}
 	return ""
 }
@@ -367,6 +407,8 @@ func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("DB_URL", newDatabase(t, "allocation_main"))
 	t.Setenv("RABBITMQ_URL", testRabbitURL)
 	t.Setenv("HTTP_PORT", testProbePort)
+	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
+	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
 		if p, err := os.FindProcess(os.Getpid()); err == nil {

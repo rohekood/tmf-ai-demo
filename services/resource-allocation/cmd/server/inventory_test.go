@@ -91,7 +91,9 @@ func TestRun_RefusesTheStandInInProductionBeforeOpeningAnything(t *testing.T) {
 
 	err := run(context.Background(), envWith(map[string]string{
 		"APP_ENV": "production",
-		"DB_URL":  "postgres://nobody:nothing@unreachable.invalid:5432/none?sslmode=disable&connect_timeout=1",
+		// A production issuer is https: the plain-http test issuer would be refused first.
+		"AUTH_ISSUER_URL": "https://issuer.example/",
+		"DB_URL":          "postgres://nobody:nothing@unreachable.invalid:5432/none?sslmode=disable&connect_timeout=1",
 	}))
 
 	require.Error(t, err)
@@ -114,6 +116,7 @@ func TestRun_RefusesTheSeedInProductionBeforeOpeningAnything(t *testing.T) {
 
 	err := run(context.Background(), envWith(map[string]string{
 		"APP_ENV":                          "production",
+		"AUTH_ISSUER_URL":                  "https://issuer.example/",
 		"RESOURCE_INVENTORY_ALLOW_STANDIN": "true",
 		"RESOURCE_STANDIN_SEED_POOLS":      "true",
 		"DB_URL":                           "postgres://nobody:nothing@unreachable.invalid:5432/none?sslmode=disable&connect_timeout=1",
