@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests -race 100% per package, lint, gofmt, vet, check-modules-standalone all pass. Mutations (drop customer-id re-validation; always look up under lock) are killed by tests. Credit-once stays strictly asserted; lookups now 1..workers is an intended consequence of lookup before lock. Erased customer: row deleted before lock gives 404; pricing uses the locked row. Items 1 and 2 done by reference to open tasks that exist and depend correctly."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T21:39:27Z",
+    "verdict": "merge",
+    "notes": "Skimmed the full diff. Mutations that compile: pricing from the unlocked row (seen.Event()) fails TestReplay_ALookupOfAnotherCustomerIsRedoneUnderTheLock; skipping the under-lock 'order already accrued' re-validation fails TestReplay_AnOrderThatAccruedMeanwhileIsSettledNotCreditedTwice. customer-engagement tests with -race -p 1 pass, 100% coverage in every package; gofmt, go vet, golangci-lint clean; check-modules-standalone.sh exit 0; validate-task-board clean; merge-tree vs origin/main clean; branch up to date with main. Follow-up tasks exist for the GDPR and operator-UI items."
   }
 }
