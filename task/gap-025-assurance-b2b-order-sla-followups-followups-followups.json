@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T17:01:00Z",
@@ -41,5 +41,11 @@
       "decision": "No chart change, so no chart/umbrella version bump.",
       "rationale": "Only Go code, a migration embedded in the binary and docs changed; the chart values and templates are untouched."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-assurance-b2b-order-sla-followups-followups-followups",
+    "pr_number": 908,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/908",
+    "pushed_at": "2026-12-30T17:01:14Z"
+  }
 }
