@@ -1,0 +1,25 @@
+{
+  "title": "BFF config chart issuer guard rejects the account-payment chart's required form of AUTH_ISSUER_URL",
+  "description": "Found while re-reviewing PR #921 (gap-025-customer-engagement-unclassified-replay); not caused by it. services/self-service/bff TestHelmChartsNeverEnableLocalIssuer fails identically on origin/main and on that branch (the chart and test files are the same on both): 'account-payment: AUTH_ISSUER_URL must only be set from .Values.env.authIssuerUrl, never a literal'. releases/charts/account-payment/templates/deployment.yaml sets AUTH_ISSUER_URL as value: {{ required \"...\" .Values.env.authIssuerUrl | quote }}, which is correctly wired to the value but not the {{- with .Values.env.authIssuerUrl }} shape the guard's issuerEnvWired regexp (services/self-service/bff/internal/config/config_test.go) accepts. It breaks coverage-gate.sh for the bff module, so it is also blocking every PR that runs the full gate.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [],
+  "skill": "go-test-coverage-validation",
+  "checklist": [
+    {
+      "step": "Extend the guard in services/self-service/bff/internal/config/config_test.go so a template that sets AUTH_ISSUER_URL from .Values.env.authIssuerUrl through required (value: {{ required \"...\" .Values.env.authIssuerUrl | quote }}) counts as wired, while a literal value or any other value expression still fails",
+      "done": false
+    },
+    {
+      "step": "Test cases for the guard itself: the with form passes, the required form passes, a literal value fails, a required form on a different value key fails",
+      "done": false
+    },
+    {
+      "step": "cd services/self-service/bff && go test ./... passes, and scripts/coverage-gate.sh reports services/self-service/bff at 100%",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
