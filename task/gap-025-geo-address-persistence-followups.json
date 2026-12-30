@@ -22,5 +22,11 @@
       "rationale": "geo-address has no transaction manager and its writes already set the audit user in their own transaction (withAuditUser), like party; a bare context is attributed to system.geo-address rather than refused. Rejected: adding WriteTx/ErrNoTransaction (would change production behaviour for no gain) and recording 'not wanted' (the scan is cheap and prevents a future write on r.db bypassing the audit user). FlagBareArguments is off because withAuditUser (exempt) legitimately receives db; gazetteer_ranges is audited but has no write path, which the scan covers."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-persistence-followups",
+    "pr_number": 927,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/927",
+    "pushed_at": "2026-12-30T19:55:29Z"
+  }
 }
