@@ -1,7 +1,7 @@
 {
   "title": "CI: run account-payment when customer-management changes (cross-module contract test)",
   "description": "account-payment's TestCustomerManagementPublishesNoStateChangeYet reads services/customer-management sources, and exists to fail when customer-management starts publishing evt.customer.stateChange. scripts/ci-changed-modules.sh (ci-quality-gates, PR #929) only selects a module when a file under its own directory changed, so a PR that changes only services/customer-management would skip the account-payment job and the guard would never fire in CI. The checkout in ci.yml is full (no sparse-checkout, default fetch-depth), so reading the sources is fine; only the trigger is missing. Add a cross-module dependency rule to the change detection (customer-management changes also select account-payment) and a case in scripts/ci-changed-modules.test.sh. Touches .github and scripts, which are humanMergePaths: a human merges the PR.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "scripts/, .github/workflows/",
   "depends_on": [
@@ -10,13 +10,45 @@
   "checklist": [
     {
       "step": "scripts/ci-changed-modules.sh selects services/account-payment when a file under services/customer-management changed",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/ci-changed-modules.test.sh covers that rule",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T22:48:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Cross-module test inputs are declared in scripts/ci-module-inputs.txt (lines '<module|*> <path prefix>'), read by ci-changed-modules.sh, instead of a special case for account-payment/customer-management.",
+      "rationale": "A grep of the Go tests found many more cross-module reads (saga fixtures, shopping-cart sources read by quote, pocv ARCHITECTURE.md read by order-management, repo-walking import guards, docs/interfaces, testdata). A data file keeps the script small and the next dependency one line. Rejected: hard-coding in the script (not declarative); a go-list based derivation (tests read files, not packages)."
+    },
+    {
+      "timestamp": "2026-12-30T22:48:19Z",
+      "recorded_by": "task-worker",
+      "decision": "The rules file is validated on every run with a base (unknown module, missing path or missing file fail), even when a shared input already selects every module. Paths ending in / are directory prefixes, others exact files. Root shared dirs docs/interfaces/ and testdata/ select every module (*).",
+      "rationale": "Fail closed, as the script already does: a typo must not silently drop a trigger. docs/interfaces and testdata are read by too many modules (pkg/contract.Dir, pocv contract.Load, usecase/handler contract tests, attachment-url and customer-status fixtures) to enumerate and keep correct; selecting all is the safe choice."
+    },
+    {
+      "timestamp": "2026-12-30T22:48:19Z",
+      "recorded_by": "task-worker",
+      "decision": "pkg and services/pocv (and via pkg, nothing else) are selected by any change under services/ and tests/; pkg/erasure/pgtest by customer-management migrations; the pocv rule for self-service contracts is left to the services/ rule.",
+      "rationale": "pkg/rabbitmq, pkg/writeguard, pkg/dbpool/gormpool and pkg/rabbitmq/topologytest, and pocv's contract import guard, walk every non-test .go file of the repo. Cost: every service change also runs the pkg and pocv jobs; rejected: dropping those guards from CI triggers, since a new offending import in any service would then merge unchecked. A redundant pocv-saga-fixture rule was removed because a mutation showed no case could tell it apart from the services/ rule."
+    },
+    {
+      "timestamp": "2026-12-30T22:48:19Z",
+      "recorded_by": "task-worker",
+      "decision": "tests/e2e building services/* (go build of their sources) is not mapped.",
+      "rationale": "It builds rather than reads files, is outside the task's 'tests that read another module's files' scope, and mapping it would add the e2e job to every service change. Reported for the owner to decide."
+    },
+    {
+      "timestamp": "2026-12-30T22:48:19Z",
+      "recorded_by": "task-worker",
+      "decision": "ci.yml is unchanged.",
+      "rationale": "It already calls scripts/ci-changed-modules.sh; the change is script and data only (scripts/ changes select every module, so the PR runs the full matrix)."
+    }
+  ],
+  "stage": "implementing"
 }

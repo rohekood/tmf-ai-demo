@@ -7,16 +7,25 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 failures=0
 
+# new_repo <dir> <go.work file> <inputs file>: a git repo with the script, those two files and one commit on main.
+new_repo() {
+  local repo="$1"
+  mkdir -p "$repo/scripts"
+  cp "$here/ci-changed-modules.sh" "$repo/scripts/"
+  cp "$2" "$repo/go.work"
+  cp "$3" "$repo/scripts/ci-module-inputs.txt"
+  git -C "$repo" init -q -b main
+  git -C "$repo" config user.email t@example.com
+  git -C "$repo" config user.name t
+  git -C "$repo" config commit.gpgsign false
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m base
+}
+
+printf 'go 1.22\n\nuse (\n\t./pkg\n\t./services/a\n\t./services/b\n)\n' >"$tmp/go.work"
+printf '# comment\n\nservices/b services/a/shared/\nservices/b services/a/one.txt\n* docs/interfaces/\n' >"$tmp/inputs.txt"
+new_repo "$tmp/repo" "$tmp/go.work" "$tmp/inputs.txt"
 repo="$tmp/repo"
-mkdir -p "$repo/scripts" "$repo/pkg" "$repo/services/a" "$repo/services/b"
-cp "$here/ci-changed-modules.sh" "$repo/scripts/"
-printf 'go 1.22\n\nuse (\n\t./pkg\n\t./services/a\n\t./services/b\n)\n' >"$repo/go.work"
-git -C "$repo" init -q -b main
-git -C "$repo" config user.email t@example.com
-git -C "$repo" config user.name t
-git -C "$repo" config commit.gpgsign false
-git -C "$repo" add -A
-git -C "$repo" commit -q -m base
 
 # run_case <name> <expected stdout> <base-ref or ""> <file to change, "" for none>
 run_case() {
@@ -53,6 +62,40 @@ run_case scripts-change "$all" main scripts/coverage-gate.sh
 run_case workflow-change "$all" main .github/workflows/ci.yml
 run_case golangci-change "$all" main .golangci.yml
 
+# Cross-module inputs (scripts/ci-module-inputs.txt of the fixture).
+run_case input-dir '["services/a","services/b"]' main services/a/shared/x.go
+run_case input-dir-only-consumer-added '["services/b"]' main services/b/q.go
+run_case input-file '["services/a","services/b"]' main services/a/one.txt
+run_case input-file-lookalike '["services/a"]' main services/a/one.txt2
+run_case input-dir-lookalike '["services/a"]' main services/a/sharedx/y.go
+run_case input-star "$all" main docs/interfaces/x.json
+run_case input-star-lookalike '[]' main docs/interfaces.md
+
+# A bad or missing rules file fails closed, also when a shared input selects everything anyway.
+for bad in 'services/nope services/a/' 'services/b'; do
+  printf '%s\n' "$bad" >"$tmp/bad.txt"
+  new_repo "$tmp/bad" "$tmp/go.work" "$tmp/bad.txt"
+  mkdir -p "$tmp/bad/pkg"
+  echo x >>"$tmp/bad/pkg/x.go"
+  git -C "$tmp/bad" add -A
+  git -C "$tmp/bad" commit -q -m change
+  if "$tmp/bad/scripts/ci-changed-modules.sh" main~1 >/dev/null 2>&1; then
+    echo "FAIL: bad-rule '$bad' must fail"; failures=$((failures + 1))
+  else
+    echo "ok: bad-rule '$bad'"
+  fi
+  rm -rf "$tmp/bad"
+done
+new_repo "$tmp/bad" "$tmp/go.work" "$tmp/inputs.txt"
+git -C "$tmp/bad" rm -q -f scripts/ci-module-inputs.txt
+git -C "$tmp/bad" commit -q -m rm
+if "$tmp/bad/scripts/ci-changed-modules.sh" main~1 >/dev/null 2>&1; then
+  echo "FAIL: missing-inputs-file must fail"; failures=$((failures + 1))
+else
+  echo "ok: missing-inputs-file"
+fi
+rm -rf "$tmp/bad"
+
 # go.work syntax variants: single-line use, trailing comments.
 printf 'go 1.22\n\nuse ./pkg // shared\nuse ./services/a\n\nuse (\n\t./services/b // last\n)\n' >"$repo/go.work"
 got="$("$repo/scripts/ci-changed-modules.sh" 2>&1)"
@@ -75,6 +118,51 @@ if "$repo/scripts/ci-changed-modules.sh" no-such-ref >/dev/null 2>&1; then
   echo "FAIL: unknown-base must fail"; failures=$((failures + 1))
 else
   echo "ok: unknown-base"
+fi
+
+# The repository's own rules against its own go.work: every cross-module read found in the Go tests.
+new_repo "$tmp/real" "$here/../go.work" "$here/ci-module-inputs.txt"
+repo="$tmp/real"
+# real_case <name> <file changed> <modules that must be selected, comma separated>
+real_case() {
+  local name="$1" file="$2" want="$3" got m
+  git -C "$repo" checkout -q -B "real-$name" main
+  mkdir -p "$repo/$(dirname "$file")"
+  echo "$name" >>"$repo/$file"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "$name"
+  got="$("$repo/scripts/ci-changed-modules.sh" main 2>&1)"
+  for m in ${want//,/ }; do
+    if ! grep -qF "\"$m\"" <<<"$got"; then
+      echo "FAIL: real-$name: $m not selected in $got"; failures=$((failures + 1)); return
+    fi
+  done
+  echo "ok: real-$name"
+}
+real_case account-payment-reads-customer-management services/customer-management/internal/domain/x.go services/account-payment,services/customer-management
+real_case bff-reads-saga-fixtures services/self-service/docs/contracts/saga-status-completed.json services/self-service/bff,services/pocv,services/order-management
+real_case order-management-reads-pocv-doc services/pocv/docs/ARCHITECTURE.md services/order-management
+real_case quote-reads-shopping-cart services/shopping-cart/internal/core/domain/cart.go services/quote,services/shopping-cart
+real_case import-guards-walk-services services/rating/internal/x.go pkg,services/pocv,services/rating
+real_case import-guards-walk-tests tests/e2e/x.go pkg,services/pocv
+real_case pkg-erasure-docs-personal-data docs/architecture/PERSONAL_DATA.md pkg
+real_case pkg-erasure-docs-secrets docs/PRODUCTION_SECRETS.md pkg
+real_case pkg-erasure-docs-backup docs/BACKUP_RESTORE.md pkg
+real_case pgtest-reads-audit-migration services/customer-management/internal/infrastructure/postgres/migrations/x.sql pkg/erasure/pgtest,services/customer-management
+real_case interface-contracts docs/interfaces/billing.json services/account-payment,services/quote,pkg
+real_case shared-fixtures testdata/customer-status/statuses.json services/party-management,services/customer-management,services/product-catalog-management
+# A customer-management change selects exactly its readers, not unrelated services.
+git -C "$repo" checkout -q -B real-narrow main
+mkdir -p "$repo/services/customer-management"
+echo n >>"$repo/services/customer-management/x.go"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m narrow
+want='["pkg","services/account-payment","services/customer-management","services/pocv"]'
+got="$("$repo/scripts/ci-changed-modules.sh" main 2>&1)"
+if [ "$got" != "$want" ]; then
+  echo "FAIL: real-narrow: got $got, want $want"; failures=$((failures + 1))
+else
+  echo "ok: real-narrow"
 fi
 
 [ "$failures" -eq 0 ] && echo "all cases passed"
