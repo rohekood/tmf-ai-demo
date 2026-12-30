@@ -8,23 +8,43 @@
   "checklist": [
     {
       "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs and docs/ANALYSIS.md row updated",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T00:13:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Scopes serviceorder:read:any (operators only), serviceorder:create:any, serviceorder:update:any, serviceorder:cancel:any (fulfilment service identity and operators); no customer variant. Create, PATCH and cancel each get their own scope.",
+      "rationale": "Follows assurance (#829) and API_AUTH.md :any conventions; a service order has no customer ownership to match. Separate update and cancel scopes (rather than one write scope) so a credential can be limited to creating. Rejected a single serviceorder:write:any: coarser and unlike the sibling resource-scoped names. The fulfilment identity is a token holding the three write scopes, not a special case in code."
+    },
+    {
+      "timestamp": "2026-12-30T00:13:08Z",
+      "recorded_by": "task-worker",
+      "decision": "No client-credentials token added to any caller: nothing calls service-ordering over HTTP.",
+      "rationale": "Grepped the whole repo (pocv, order-decomposition, order-management, assurance, BFF, e2e, scripts, compose, tests): the only references are comments, docs and the service's own tests. Fulfilment flows over RabbitMQ (cmd.service.order.create, resource and activation events, evt.order.management.cancelled). Assurance's resume-failed-service-order is not built yet; its future HTTP call would use apiauth.ClientCredentials with serviceorder:update:any (noted in the service ARCHITECTURE.md s.6). Chart env for AUTH_ISSUER_URL/AUTH_AUDIENCE is not touched (no chart exists for this service, gap-025-service-ordering-chart; releases/ is off limits here)."
+    },
+    {
+      "timestamp": "2026-12-30T00:13:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Middleware no longer reads X-User-ID; the audit user is the token subject set by a per-route identity step.",
+      "rationale": "Same as assurance: a caller-supplied header must never name the audit user. The broker consumers keep the system user (no HTTP token)."
+    }
+  ],
+  "stage": "implementing"
 }

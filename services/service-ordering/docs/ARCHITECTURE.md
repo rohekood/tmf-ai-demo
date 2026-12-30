@@ -144,7 +144,35 @@ accepts `cancelled` after `inProgress` (both are forward moves, `cancelled` fina
 `services/order-management/docs/ARCHITECTURE.md` s.1.4.
 
 ## 6. REST API (`internal/adapter/handler`)
-Unauthenticated until `gap-025-service-ordering-api-auth`, like the other first-slice services.
+Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by default (`gap-025-service-ordering-api-auth`):
+* **The service does not start without `AUTH_ISSUER_URL` and `AUTH_AUDIENCE`** (and refuses a plain-http
+  issuer with `APP_ENV=production` or in Kubernetes). The refusal comes before the database is opened.
+  `handler.NewREST` takes the `Authenticator`, so a handler cannot be built without one.
+* **Every path but the three probes needs a valid token**, including an unknown path and a wrong method
+  (all `401` with `WWW-Authenticate: Bearer`, so the API is not mapped by its 404s). One mux serves both:
+  `GET /healthz`, `/readyz` and `/health` are the only open entries.
+* **Scopes**, all `:any` (a service order carries no ownership a customer could be matched on, so there is
+  no customer variant): reads are operators only, the writes belong to the fulfilment service identity and
+  operators.
+
+| Route | Scope |
+| --- | --- |
+| `GET serviceOrder`, `GET serviceOrder/{id}` | `serviceorder:read:any` (operators) |
+| `POST serviceOrder` | `serviceorder:create:any` |
+| `PATCH serviceOrder/{id}` | `serviceorder:update:any` |
+| `POST cancelServiceOrder` | `serviceorder:cancel:any` |
+
+  A missing scope is `403` with `error="insufficient_scope"`, answered before the path id, the query or the
+  body is looked at. The scopes are granted to the fulfilment client and the operators' role by an
+  administrator (`gap-010-jwt-roles-scopes-authorization` defines the role model); a customer token holds none.
+* **The audit user is the token's subject** (`sub`, or the client id of a calling service), never
+  `X-User-ID`, which is ignored (and no longer logged). The command from the broker carries no HTTP token and
+  keeps the system user.
+* **No service calls the REST API**: fulfilment flows over RabbitMQ (the decomposition's command, Resource
+  Allocation's answers, Service Activation's results, Order Management's cancel event), so no calling service
+  needed a client-credentials token. The first HTTP caller (for example Assurance's retry of a failed order,
+  `gap-025-assurance-resume-failed-service-order`) mints one with `apiauth.ClientCredentials` and the
+  `serviceorder:update:any` scope.
 
 | Method and path | |
 | :--- | :--- |
@@ -154,14 +182,14 @@ Unauthenticated until `gap-025-service-ordering-api-auth`, like the other first-
 | `POST .../cancelServiceOrder` | 201 with the CancelServiceOrder task, state `done` (the cancel is applied synchronously; the task is not stored, so it has no href or GET route; the order's `cancelled` state is on `GET serviceOrder/{id}`); `serviceOrder.id` or the `externalId` extension; 404, 400, 409 once in progress |
 
 Probes on the same port: `/healthz` (liveness), `/readyz` and `/health` (database, broker connection,
-consumer). Request bodies are capped at 1 MiB, unknown fields ignored. `X-User-ID` is the acting
-user the audit trigger records (the system user for a command).
+consumer), open without a token. Request bodies are capped at 1 MiB, unknown fields ignored. The token's
+subject is the acting user the audit trigger records (the system user for a command).
 
 ## 7. Persistence and operations
 * Tables: `service_orders`, `service_order_items`, `resource_requests`, `activation_requests`,
   `outbox_events`; the first four have the audit trigger (`audit.logged_actions`), the outbox does not. Migrations are embedded and applied at
   startup.
-* Configuration: `DB_URL`, `RABBITMQ_URL` (required), `HTTP_PORT` (8080), the `DB_*` pool settings of
+* Configuration: `DB_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE` (required), `HTTP_PORT` (8080), the `DB_*` pool settings of
   `pkg/dbpool`, `SERVICE_ORDERING_OUTBOX_RETENTION`, `SERVICE_ORDERING_RESOURCE_ALLOCATION` (default
   `true`; `false` leaves a new order `acknowledged` for REST to drive, as before section 9),
   `SERVICE_ORDERING_FULFILMENT_TIMEOUT` (default `30m`) and `SERVICE_ORDERING_FULFILMENT_INTERVAL`
@@ -193,7 +221,7 @@ user the audit trigger records (the system user for a command).
 
 ## 8. Not in this slice
 Per-item states and fulfilment reports, the TMF641 `modify` and `delete` actions, service order
-notifications over the TMF hub, authentication, a chart, deactivating a
+notifications over the TMF hub, a chart, deactivating a
 service whose order was cancelled or timed out after its activation passed (Service Activation has no such command), and undoing a completed service order when its product order is
 cancelled (a return or a `delete`; section 9, "Product order cancel"). The timeout for an order whose resource
 answer never comes is section 9 (`gap-025-service-order-fulfilment-timeout`).
