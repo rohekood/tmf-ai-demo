@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: already-erasing services opt in to the audit.user_name pseudonymisation",
   "description": "Priority: P1. real-gdpr-erasure-audit-user-pseudonymise (owner decision 2026-12-29) added an opt-in to the kit's audit.redact_subject template: erasure.AuditRedactConfig.PseudonymiseActor. Off (the default) the render is byte-identical to the old template, so the five services' applied migrations and template-match tests are unchanged; on, an erase also rewrites audit.logged_actions.user_name equal to the erased customer to the tombstone id. order-management, product-inventory, quote, shopping-cart and customer-management have migrations rendered with the option off, whose redact function keeps user_name; each must opt in: a new migration that re-creates the function from AuditRedactMigration with PseudonymiseActor: true (not an edit of the applied migration), plus a test pinning that migration. Until a service does, it keeps user_name (PERSONAL_DATA.md 5, per-service status). Split from the kit task because five services with testcontainers suites at 100% coverage make one PR too big to review safely; the services are independent and can be done in parallel, one worktree each.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/order-management, services/product-inventory, services/quote, services/shopping-cart, services/customer-management, docs",
   "skill": "service-architecture-review",
@@ -34,7 +34,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-29T23:47:54Z",
@@ -68,16 +67,10 @@
     "pushed_at": "2026-12-29T23:51:23Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T00:07:50Z",
+    "reviewed_at": "2026-12-30T00:36:05Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/840",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "shopping-cart cmd/server TestRun_ErasesACustomerEndToEnd fails deterministically (race, real Postgres): it still asserts namedBefore == namedAfter for audit rows with user_name = customer, but migration 000010 pseudonymises the customer's earlier rows, so namedAfter is 0. Update the test to expect zero rows named as the customer (and tombstone rows) like the repository tests; this module's tests must be green.",
-        "file": "services/shopping-cart/cmd/server/main_test.go",
-        "line": 1296
-      }
-    ],
-    "notes": "order-management, product-inventory, quote and customer-management: tests green with -race -p 1, 100% coverage. shopping-cart: all packages green and 100% except cmd/server (the finding). Migrations 000008/10/18 diff to the same re-render, each down equals the previous up byte for byte. Mutation run, run-checks and smoke not done after the blocking failure; redo on the next pass."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1. All 5 modules green with -race -p 1 -count=1 (38 ok lines, no FAIL), 100.0% statements in every package; shopping-cart cmd/server end-to-end erase test now expects zero rows named as the customer and a tombstone count equal to the count before. go-format, go-vet, go-build and golangci-lint clean on the 5 modules. Mutation: replacing the user_name pseudonymise assignment in quote migration 000008 fails 4 tests (migration template match, system-actor, pseudonymise, second delivery); reverted. Leak classes: erase sets app.current_user to the system user as its first statement (order-management, quote, shopping-cart); shopping-cart canonicalises the id and takes the ledger advisory lock; confirmations are published through the kit's ConfirmationPublisher which blanks X-User-ID, user and Authorization; no customer id in error or log text. No visible surface, so no smoke run. Non-blocking items stay in the followups task."
   }
 }
