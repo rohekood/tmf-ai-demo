@@ -56,9 +56,15 @@
       "recorded_by": "task-worker",
       "decision": "Chart versions: rating 0.1.0 -> 0.2.0, tmf-platform 0.47.0 -> 0.49.0 (0.48.0 is claimed by open PR #910); Chart.lock regenerated on a temp copy.",
       "rationale": "Default render is identical to origin/main (the rule is off by default)."
+    },
+    {
+      "timestamp": "2026-12-30T17:30:49Z",
+      "recorded_by": "task-worker",
+      "decision": "Addressed the needs_work review (merge conflict with main) by rebasing onto origin/main only: umbrella tmf-platform kept at 0.49.0 (main is 0.48.0), Chart.lock regenerated with helm dependency update on a temp copy (rating 0.2.0, other deps as main). No code changes.",
+      "rationale": "The review's only blocking finding was the Chart.yaml/Chart.lock conflict; merging instead of rebasing was rejected to keep the PR history linear and the code commits unchanged."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-followups",
     "pr_number": 913,
