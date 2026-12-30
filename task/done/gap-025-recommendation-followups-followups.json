@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-recommendation-followups review",
   "description": "Non-blocking findings from the review of gap-025-recommendation-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/749).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/recommendation",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T18:15:13Z",
@@ -47,5 +46,12 @@
     "pr_number": 923,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/923",
     "pushed_at": "2026-12-30T18:15:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T18:22:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/923",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race-clean (-race, -count=20 on cache), 100% coverage both modules, lint/fmt/vet and check-modules-standalone (exit 0) pass. Mutation (stale leader always stores) killed by 3 tests. A panicking source is re-raised to each leader, so followers never spin. Reverting onboarding to Error contradicts no recorded decision; docs only record Info for query.customer.get."
   }
 }
