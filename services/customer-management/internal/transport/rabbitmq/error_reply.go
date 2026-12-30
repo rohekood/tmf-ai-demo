@@ -82,15 +82,25 @@ func errorReply(err error) map[string]string {
 	return reply
 }
 
-// logAndReply logs the raw error with the request's correlation id and returns
-// the safe envelope for the caller. An expected NOT_FOUND (a caller asked for a customer that
-// does not exist) is logged at Info: it is the caller's 404, not a fault of this service, and
-// must not fill error dashboards. Everything else stays at Error.
+// logAndReply logs the raw error at Error with the request's correlation id and returns the safe
+// envelope for the caller. Use it for handlers where a missing record is not an expected answer
+// (onboarding, any patch or delete reply): a NOT_FOUND there is worth seeing on dashboards.
 func logAndReply(ctx context.Context, correlationID string, err error) map[string]string {
+	return logAndReplyAt(ctx, slog.LevelError, correlationID, err)
+}
+
+// logAndReplyRead is logAndReply for the read handler: an unknown customer is an expected
+// NOT_FOUND (callers probe ids), the caller's 404 and not a fault of this service, so it is
+// logged at Info and does not fill error dashboards. Everything else stays at Error.
+func logAndReplyRead(ctx context.Context, correlationID string, err error) map[string]string {
 	level := slog.LevelError
 	if errors.Is(err, domain.ErrNotFound) {
 		level = slog.LevelInfo
 	}
+	return logAndReplyAt(ctx, level, correlationID, err)
+}
+
+func logAndReplyAt(ctx context.Context, level slog.Level, correlationID string, err error) map[string]string {
 	slog.Log(ctx, level, "rpc request failed", "correlation_id", correlationID, "error", err)
 	return errorReply(err)
 }

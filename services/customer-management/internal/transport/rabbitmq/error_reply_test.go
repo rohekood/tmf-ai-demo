@@ -136,3 +136,33 @@ func TestGetCustomer_NotFoundIsNotLoggedAsError(t *testing.T) {
 		})
 	}
 }
+
+// Only the read path treats an unknown customer as an expected answer (Info). A not-found
+// reaching any other handler's reply (onboarding, a future patch or delete) stays at Error,
+// so an unexpected missing record there is not hidden from dashboards.
+func TestLogAndReply_NotFoundLevelDependsOnTheHandlerKind(t *testing.T) {
+	notFound := fmt.Errorf("customer c: %w", domain.ErrNotFound)
+	for name, tc := range map[string]struct {
+		reply func(context.Context, string, error) map[string]string
+		level string
+	}{
+		"read":      {logAndReplyRead, "level=INFO"},
+		"non-read":  {logAndReply, "level=ERROR"},
+		"read-fail": {logAndReplyRead, "level=ERROR"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			defer slog.SetDefault(prev)
+
+			err := notFound
+			if name == "read-fail" {
+				err = errors.New("pq: connection refused")
+			}
+			got := tc.reply(context.Background(), "corr-1", err)
+			assert.Contains(t, logs.String(), tc.level)
+			assert.Equal(t, errorReply(err), got)
+		})
+	}
+}

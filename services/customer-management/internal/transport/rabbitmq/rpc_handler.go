@@ -86,7 +86,8 @@ func (h *RPCHandler) HandleGetCustomer(ctx context.Context, payload []byte) erro
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), response)
 }
 
-// replyError sends the standard error envelope; the raw error is logged, never sent.
+// replyError sends the standard error envelope for the read handler; the raw error is logged
+// (a NOT_FOUND at Info), never sent.
 func (h *RPCHandler) replyError(ctx context.Context, err error) error {
 	replyTo := ctx.Value(rabbitmq.ContextKeyReplyTo)
 	correlationID := ctx.Value(rabbitmq.ContextKeyAMQPCorrelationID)
@@ -95,7 +96,7 @@ func (h *RPCHandler) replyError(ctx context.Context, err error) error {
 		return errMissingReply
 	}
 
-	errResponse := logAndReply(ctx, correlationID.(string), err)
+	errResponse := logAndReplyRead(ctx, correlationID.(string), err)
 	// Publisher marshals the body
 	return h.publisher.PublishToQueue(ctx, replyTo.(string), correlationID.(string), errResponse)
 }

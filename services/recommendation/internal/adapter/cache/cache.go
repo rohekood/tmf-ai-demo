@@ -26,8 +26,12 @@ import (
 // while waiting. If the leader's own ctx is cancelled the flight is abandoned: its error is
 // not shared, and the live followers read again (one of them leads a new flight).
 //
-// If the read panics, the flight is abandoned the same way (nothing is stored, the followers
-// read again) and the panic propagates to the leader's caller.
+// If the leader panics (in the read or while storing it), the flight is abandoned the same way
+// (nothing is stored, the followers read again) and the panic propagates to the leader's caller.
+//
+// Invalidate detaches the running flight: callers that arrive after it start a fresh read, so
+// none gets data read before the Invalidate. Callers already waiting on the old flight keep its
+// result, which is not stored.
 //
 // Offerings are copied deeply (Categories included) when stored and when returned, so callers
 // may modify what they get.
@@ -97,46 +101,54 @@ func (c *Catalog) Offerings(ctx context.Context) ([]domain.Offering, error) {
 	}
 }
 
-// lead reads the catalog for the flight f and publishes the result to its followers.
+// lead reads the catalog for the flight f and publishes the result to its followers. Whatever
+// happens (a result, an error, a panic in the read or while storing), the deferred release
+// detaches f (if Invalidate has not already) and closes f.done, so followers are never left
+// waiting; f counts as abandoned unless settle completed.
 func (c *Catalog) lead(ctx context.Context, f *flight, gen int) ([]domain.Offering, error) {
-	returned := false
+	f.abandoned = true // read by followers only after f.done is closed
 	defer func() {
-		if returned {
-			return
-		}
-		// next.Offerings panicked: abandon the flight (nothing is stored) so the cache is not
-		// wedged and live followers re-lead; the panic goes on to the caller.
 		c.mu.Lock()
-		defer c.mu.Unlock()
-		c.flight = nil
-		f.abandoned = true
+		if c.flight == f {
+			c.flight = nil
+		}
+		c.mu.Unlock()
 		close(f.done)
 	}()
 	offers, err := c.next.Offerings(ctx)
-	returned = true
+	return c.settle(ctx, f, gen, offers, err)
+}
 
+// settle records the finished read in f and, when no Invalidate happened since f started,
+// in the cache. A flight that Invalidate detached never touches the cache: a fresher flight
+// may already own it.
+func (c *Catalog) settle(ctx context.Context, f *flight, gen int, offers []domain.Offering, err error) ([]domain.Offering, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.flight = nil
+	current := gen == c.gen
 	if err != nil {
-		c.valid, c.offers = false, nil
+		if current {
+			c.valid, c.offers = false, nil
+		}
 		f.err, f.abandoned = err, ctx.Err() != nil
-		close(f.done)
 		return nil, err
 	}
 	f.offers = cloneOfferings(offers)
-	if gen == c.gen {
+	if current {
 		c.offers, c.valid, c.expires = cloneOfferings(offers), true, c.now().Add(c.ttl)
 	}
-	close(f.done)
+	f.abandoned = false
 	return cloneOfferings(offers), nil
 }
 
-// Invalidate drops the cached read; the next call reads the catalog.
+// Invalidate drops the cached read and detaches the running flight, so a caller arriving after
+// it starts a fresh read instead of joining one that began before the change. Callers already
+// waiting on the detached flight still get its result; it is not stored.
 func (c *Catalog) Invalidate() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.valid, c.offers = false, nil
+	c.flight = nil
 	c.gen++
 }
 
