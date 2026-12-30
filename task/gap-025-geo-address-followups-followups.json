@@ -50,5 +50,11 @@
       "rationale": "RabbitMQ refuses redeclaring with other arguments and the queued content is worthless, so a delete is safe; no gitops change here as instructed."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-followups-followups",
+    "pr_number": 930,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/930",
+    "pushed_at": "2026-12-30T20:37:02Z"
+  }
 }
