@@ -27,5 +27,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. ARCHITECTURE.md wording matches cmd/server/main.go (probes registered as GET /healthz, /readyz, /health on a mux behind the token check) and auth_test.go (POST /healthz expects 401). New task gap-025-invoicing-allocation-lock-order is well-formed, clear and actionable. Diff has no strays; merge-tree clean; board validates. No code changed, so coverage/checks/smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T15:14:16Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Diffstat has no strays (ARCHITECTURE.md, new lock-order task, task file move). Wording checked against cmd/server/main.go (probes registered as GET /healthz, /readyz, /health) and auth_test.go (POST /healthz expects 401). New task well-formed and actionable. Board validates clean (884 files); merge-tree clean. No code changed so coverage/checks/smoke not applicable."
   }
 }
