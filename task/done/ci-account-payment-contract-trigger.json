@@ -1,7 +1,7 @@
 {
   "title": "CI: run account-payment when customer-management changes (cross-module contract test)",
   "description": "account-payment's TestCustomerManagementPublishesNoStateChangeYet reads services/customer-management sources, and exists to fail when customer-management starts publishing evt.customer.stateChange. scripts/ci-changed-modules.sh (ci-quality-gates, PR #929) only selects a module when a file under its own directory changed, so a PR that changes only services/customer-management would skip the account-payment job and the guard would never fire in CI. The checkout in ci.yml is full (no sparse-checkout, default fetch-depth), so reading the sources is fine; only the trigger is missing. Add a cross-module dependency rule to the change detection (customer-management changes also select account-payment) and a case in scripts/ci-changed-modules.test.sh. Touches scripts/ only (ci.yml is unchanged); scripts/ is not a humanMergePath in .claude/harness.json, so pr-merger may merge it.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "scripts/, .github/workflows/",
   "depends_on": [
@@ -85,17 +85,10 @@
     "pushed_at": "2026-12-30T22:48:56Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T23:08:23Z",
+    "reviewed_at": "2026-12-30T23:20:14Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/937",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: UI tests read files outside services/self-service/ui with no CI trigger: services/self-service/ui/src/features/ordering/OrderStatusRedirect.contract.test.tsx:22 reads services/self-service/docs/contracts/saga-status-completed.json and services/self-service/ui/src/lib/claims.test.ts:61 reads testdata/attachment-url/cases.json, but the ui output in .github/workflows/ci.yml only matches services/self-service/ui/, scripts/coverage-gate and ci.yml, so a PR changing only those inputs skips the UI job. Map them (ui trigger driven by the rules file or the ci.yml regex) and add self-test cases.",
-        "file": "services/self-service/ui/src/features/ordering/OrderStatusRedirect.contract.test.tsx",
-        "line": 22
-      }
-    ],
-    "notes": "Round 2: BFF releases/charts rule added and verified; independent re-grep of Go tests found no other unmapped out-of-module reader (tests/e2e left to owner, tracked). Runtime dir-slash check only fires when the path is a directory in the checkout, so a deleted/renamed dir or sparse checkout cannot redden a PR. Mutants killed: CRLF strip removed (crlf-rules fails), bff rule removed (real-bff-walks-helm-charts fails), dir check disabled (dir-rule-without-slash fails). Self-tests, coverage-gate self-test, check-helm-charts, shellcheck v0.10.0 pass; CI green on head f4f6476f. Non-blocking items in ci-account-payment-contract-trigger-followups. pr-decision override: the 'no other unmapped reader' claim covered Go tests only; the non-Go UI consumer above was missed."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3. UI trigger gap confirmed pre-existing (origin/main ci.yml Plan step ui regex; PR changes no workflow file) and split into ci-ui-trigger-external-inputs (owner merge). Independent re-grep of UI TS/JS tests and scripts, shell self-tests and helm script found exactly the two UI external reads listed; the scripts-job gap (ci-changed-modules.test.sh reads real go.work and mapped paths; scripts regex only matches scripts/ and ci.yml) is real and recorded in the new task. ci-changed-modules.test.sh, coverage-gate.test.sh pass; CI green on head 02b8fc4f (ui/helm/workflow-lint skipped as expected). Remaining non-blocking items in ci-account-payment-contract-trigger-followups."
+  }
 }
