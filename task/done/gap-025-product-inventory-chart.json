@@ -1,0 +1,73 @@
+{
+  "title": "Deploy Product Inventory: Helm chart, umbrella wiring and gitops items",
+  "description": "services/product-inventory exists (gap-025-product-inventory-management) and runs in docker-compose.yml, but there is no releases/charts/product-inventory and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, no ORDER_MANAGEMENT_URL (the service consumes evt.order.management.completed and calls nobody, gap-025-product-inventory-order-completed-event), probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, RabbitMQ topology q.product.inventory with q.product.inventory.dlx and q.product.inventory.dlq, binding ex.domain.order evt.order.management.completed, as in scripts/rabbitmq/definitions.json). The BFF/UI access to products and authentication of the read API are separate follow-ups.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-product-inventory-management",
+    "gap-002-order-management-chart",
+    "gap-025-product-inventory-order-completed-event"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/product-inventory (Deployment, Service, probes, dbPool values, secret refs (no ORDER_MANAGEMENT_URL)) modelled on releases/charts/pricing; helm lint passes",
+      "done": true
+    },
+    {
+      "step": "tmf-platform umbrella: product-inventory dependency, default enabled false until the gitops items exist",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops items (tmf_product_inventory_db database and role, PRODUCT_INVENTORY_DB_URL in tmf-secrets, RabbitMQ topology and binding, product-inventory.enabled=true, network policy egress if enabled) are listed in raise-gitops-product-inventory-chart-items; no tmf-gitops PR now (gitops on hold, this board must not edit it)",
+      "done": true
+    },
+    {
+      "step": "Network exposure (moved from gap-025-product-inventory-read-api-auth-followups): the Service is ClusterIP only, a NetworkPolicy allows ingress only from the BFF (demo-ui bff pods), and there is no Ingress/route for product-inventory, because the read API is unauthenticated and trusts the BFF-supplied customer scope; keep the gap-010 service-side check on the list",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (helm lint); the gitops items and the link to the eventual tmf-gitops PR live in raise-gitops-product-inventory-chart-items (no tmf-gitops PR now, gitops on hold)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T19:16:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Added the ClusterIP-only / BFF-only NetworkPolicy / no-ingress step here from gap-025-product-inventory-read-api-auth-followups.",
+      "rationale": "This task creates the chart, so the exposure rule belongs with it; the follow-up task could not complete it before the chart exists."
+    },
+    {
+      "timestamp": "2026-12-24T20:27:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Amended for gap-025-product-inventory-order-completed-event: no ORDER_MANAGEMENT_URL, no egress to order-management, binding key evt.order.management.completed; depends on that task.",
+      "rationale": "Product Inventory no longer calls Order Management and no longer binds the saga status event; the chart and the gitops item must not reintroduce either. Small additive text edit on another open task, as in earlier PRs."
+    },
+    {
+      "timestamp": "2026-12-30T10:22:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart modelled on rating and order-management (auth, ERASURE_REF_KEY secretKeyRef, bffPods and orderManagementPods opt-in peers, umbrella auth guard and peer guards); the gitops item moved to raise-gitops-product-inventory-chart-items, step 3 and 5 stay open for it. Updated two stale 'no chart yet' comments in order-management/values.yaml.",
+      "rationale": "The API is authenticated now (the original 'unauthenticated' wording is outdated), the service needs ERASURE_REF_KEY and consumes a termination queue binding and the erasure queue too, and Order Management calls it, so ingress admits both callers. Rejected: a bff-only policy (would block Order Management's termination check); touching tmf-gitops (on hold)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-product-inventory-chart",
+    "pr_number": 854,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/854",
+    "pushed_at": "2026-12-30T10:23:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T10:27:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/854",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework since fe4bee2d touches only this task JSON: checklist items 3 and 5 reworded to defer to raise-gitops-product-inventory-chart-items (gitops on hold) and ticked, matching the agreement/rating chart precedent. Re-verified: scripts/check-helm-charts.sh OK; helm lint --strict on the dependency-built umbrella passes; default umbrella render equals the merge base except version labels; board validator clean. Non-blocking findings are in gap-025-product-inventory-chart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T10:28:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint --strict (product-inventory chart; umbrella on a temp dependency-built copy), scripts/check-helm-charts.sh OK. Default umbrella render differs from origin/main only in version labels. Enabled render (dev values from tmf-gitops, read-only, plus enabled and auth env) checked: DB_URL/RABBITMQ_URL/ERASURE_REF_KEY secretKeyRefs, AUTH_* env, probes /healthz and /readyz, no ORDER_MANAGEMENT_URL; matches the service's env reads. NetworkPolicy checked with bffPods and orderManagementPods (labels match bff and order-management); the umbrella guards fire as designed. Chart.lock change only adds product-inventory. Skimmed the full diff, no stray edits. tmf-gitops is clean. raise-gitops-product-inventory-chart-items covers the DB, secret, RabbitMQ, enable/auth and networkPolicy items."
+  }
+}

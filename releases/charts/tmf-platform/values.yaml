@@ -154,6 +154,20 @@ quote:
 # rating.networkPolicy.ingress.billingPods=true so Rating admits the billing-invoicing pods.
 rating:
   enabled: false
+# Product Inventory (TMF637 product): the products of each customer, created from completed product
+# orders (evt.order.management.completed), read by the BFF (/api/me/products) and by Order Management
+# (the termination check). It stays off until the deployment provides what it needs: enabling it
+# REQUIRES product-inventory.env.authIssuerUrl and authAudience (its API needs a bearer token; the
+# render fails without them), its own database (tmf_product_inventory_db and its role, the
+# PRODUCT_INVENTORY_DB_URL secret key), the RABBITMQ_URL and ERASURE_REF_KEY secret keys and the
+# broker topology (q.product.inventory with q.product.inventory.dlx and q.product.inventory.dlq bound
+# to ex.domain.order for evt.order.management.completed and .termination.requested, and
+# q.product-inventory.customer.erasure with its dead-letter pair, tmf-gitops). Callers reach it through
+# a ClusterIP Service only: it has no ingress, and with its networkPolicy on set
+# product-inventory.networkPolicy.ingress.bffPods and orderManagementPods (each needs its caller
+# enabled in this release; the render fails otherwise).
+product-inventory:
+  enabled: false
 # Service Catalog Management needs its own database and the SERVICE_CATALOG_DB_URL secret key
 # (tmf-gitops) before it can run, and nothing calls its REST API yet (order decomposition is the
 # first consumer): enable it in the environment that provides them.

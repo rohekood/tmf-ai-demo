@@ -2,7 +2,7 @@ apiVersion: v2
 name: tmf-platform
 description: Umbrella chart for deploying all TMF AI Demo application services
 type: application
-version: 0.33.0
+version: 0.34.0
 appVersion: "latest"
 
 dependencies:
@@ -101,6 +101,11 @@ dependencies:
     repository: file://../product-configurator
     alias: product-configurator
     condition: product-configurator.enabled
+  - name: product-inventory
+    version: ">=0.0.0-0"
+    repository: file://../product-inventory
+    alias: product-inventory
+    condition: product-inventory.enabled
   - name: qualification
     version: ">=0.0.0-0"
     repository: file://../qualification

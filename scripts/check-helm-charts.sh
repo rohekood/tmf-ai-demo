@@ -184,6 +184,22 @@ for c in */; do
     helm template r tmf-platform --set rating.enabled=true --set rating.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders rating without env.authIssuerUrl"
     helm template r tmf-platform --set rating.enabled=true --set rating.env.authIssuerUrl=https://t.example/ --set rating.env.authAudience=aud >"$tmp/umb.rating.yaml" || fail "tmf-platform does not render with rating on"
     grep -q '^  name: .*-rating$' "$tmp/umb.rating.yaml" || fail "tmf-platform rating on: no rating workload rendered"
+    # product-inventory: off by default; enabling it needs the auth settings (its API validates bearer tokens).
+    grep -q '^  name: .*-product-inventory$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders product-inventory by default"
+    helm template r tmf-platform --set product-inventory.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders product-inventory without settings"
+    helm template r tmf-platform --set product-inventory.enabled=true --set product-inventory.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders product-inventory without env.authAudience"
+    helm template r tmf-platform --set product-inventory.enabled=true --set product-inventory.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders product-inventory without env.authIssuerUrl"
+    PI_ON="--set product-inventory.enabled=true --set product-inventory.env.authIssuerUrl=https://t.example/ --set product-inventory.env.authAudience=aud"
+    # shellcheck disable=SC2086
+    {
+      helm template r tmf-platform $PI_ON >"$tmp/umb.pi.yaml" || fail "tmf-platform does not render with product-inventory on"
+      grep -q '^  name: .*-product-inventory$' "$tmp/umb.pi.yaml" || fail "tmf-platform product-inventory on: no product-inventory workload rendered"
+      # The caller peers are opt-in and each needs its caller rendered by this release.
+      helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.bffPods=true --set bff.enabled=false >/dev/null 2>&1 && fail "tmf-platform renders product-inventory bffPods with the bff disabled"
+      helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.bffPods=true >/dev/null 2>&1 || fail "tmf-platform refuses product-inventory bffPods with the bff enabled"
+      helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true >/dev/null 2>&1 && fail "tmf-platform renders product-inventory orderManagementPods with order-management disabled"
+      helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud >/dev/null 2>&1 || fail "tmf-platform refuses product-inventory orderManagementPods with order-management enabled"
+    }
     # order-management: off by default; enabling it needs the auth settings, and a Product Inventory URL needs its credential.
     grep -q '^  name: .*order-management$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders order-management by default"
     helm template r tmf-platform --set order-management.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders order-management without settings"
@@ -258,6 +274,8 @@ for c in */; do
         [ "$s" = billing-invoicing ] && echo "  env: {ratingUrl: 'http://rating:8080', authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com', rating: {tokenUrl: 'https://tenant.example.auth0.com/oauth/token', clientId: bill}}"
         # rating: the umbrella refuses it without an issuer and an audience.
         [ "$s" = rating ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        # product-inventory: the umbrella refuses it without an issuer and an audience.
+        [ "$s" = product-inventory ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # order-management: the umbrella refuses it without an issuer and an audience.
         [ "$s" = order-management ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         [ "$s" = appointment ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
@@ -417,6 +435,36 @@ for c in */; do
       [ "$(env_value "$tmp/rating.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "rating env.authAudience not rendered as AUTH_AUDIENCE"
       [ "$(env_value "$tmp/rating.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "rating env.customerIdClaimKey not rendered"
       [ "$(env_value "$tmp/rating.auth.yaml" APP_ENV)" = production ] || fail "rating env.appEnv not rendered as APP_ENV"
+    fi
+    if [ "$c" = product-inventory ]; then
+      # No ingress by default; the bff and order-management pods are opt-in peers and a peer opens only service.port.
+      grep -q '^  ingress:' "$tmp/product-inventory.all.yaml" && fail "product-inventory networkPolicy admits ingress by default"
+      helm template r product-inventory --set networkPolicy.enabled=true --set networkPolicy.ingress.bffPods=true >"$tmp/pi.bff.yaml" || fail "product-inventory networkPolicy.ingress.bffPods does not render"
+      grep -q 'app.kubernetes.io/name: bff$' "$tmp/pi.bff.yaml" || fail "product-inventory bffPods does not select the bff pods"
+      grep -q 'app.kubernetes.io/name: order-management$' "$tmp/pi.bff.yaml" && fail "product-inventory bffPods admits order-management"
+      helm template r product-inventory --set networkPolicy.enabled=true --set networkPolicy.ingress.orderManagementPods=true >"$tmp/pi.om.yaml" || fail "product-inventory networkPolicy.ingress.orderManagementPods does not render"
+      grep -q 'app.kubernetes.io/name: order-management$' "$tmp/pi.om.yaml" || fail "product-inventory orderManagementPods does not select the order-management pods"
+      grep -q 'app.kubernetes.io/name: bff$' "$tmp/pi.om.yaml" && fail "product-inventory orderManagementPods admits the bff"
+      helm template r product-inventory --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/pi.from.yaml" || fail "product-inventory networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/pi.from.yaml" || fail "product-inventory networkPolicy.ingress.from renders no ingress rule"
+      # Egress: the broker and the issuer's JWKS (443) next to DNS and Postgres; it calls no service.
+      for p in 443 5432 5672 5671; do grep -q "port: $p\$" "$tmp/product-inventory.all.yaml" || fail "product-inventory networkPolicy egress lacks port $p"; done
+      # No Ingress object; ClusterIP only.
+      grep -q 'kind: Ingress' "$tmp/product-inventory.all.yaml" && fail "product-inventory renders an Ingress"
+      grep -q 'type: ClusterIP' "$tmp/product-inventory.default.yaml" || fail "product-inventory Service is not ClusterIP"
+      for v in AUTH_ISSUER_URL AUTH_AUDIENCE CUSTOMER_ID_CLAIM_KEY APP_ENV ORDER_MANAGEMENT_URL; do
+        grep -q "name: $v\$" "$tmp/product-inventory.default.yaml" && fail "product-inventory default renders $v"
+      done
+      grep -q 'OUTBOX_RETENTION' "$tmp/product-inventory.default.yaml" && fail "product-inventory default renders an outbox retention (the service has no outbox)"
+      grep -A5 'name: DB_URL$' "$tmp/product-inventory.default.yaml" | grep -q 'key: PRODUCT_INVENTORY_DB_URL$' || fail "product-inventory DB_URL is not from PRODUCT_INVENTORY_DB_URL"
+      grep -A5 'name: RABBITMQ_URL$' "$tmp/product-inventory.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "product-inventory RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      grep -A5 'name: ERASURE_REF_KEY$' "$tmp/product-inventory.default.yaml" | grep -q 'key: ERASURE_REF_KEY$' || fail "product-inventory ERASURE_REF_KEY is not a secretKeyRef to ERASURE_REF_KEY"
+      grep -A3 'name: ERASURE_REF_KEY$' "$tmp/product-inventory.default.yaml" | grep -q 'secretKeyRef:' || fail "product-inventory ERASURE_REF_KEY is not a secretKeyRef"
+      helm template r product-inventory --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.customerIdClaimKey=https://c.example/cid --set env.appEnv=production >"$tmp/pi.auth.yaml" || fail "product-inventory settings do not render"
+      [ "$(env_value "$tmp/pi.auth.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "product-inventory env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
+      [ "$(env_value "$tmp/pi.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "product-inventory env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/pi.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "product-inventory env.customerIdClaimKey not rendered"
+      [ "$(env_value "$tmp/pi.auth.yaml" APP_ENV)" = production ] || fail "product-inventory env.appEnv not rendered as APP_ENV"
     fi
     if [ "$c" = order-management ]; then
       # No ingress by default; the bff pods are an opt-in peer and a peer opens only service.port.
