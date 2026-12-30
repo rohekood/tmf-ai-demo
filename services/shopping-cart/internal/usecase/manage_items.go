@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"tmf/pkg/rabbitmq"
@@ -36,8 +37,9 @@ func WithExternalPricing() Option {
 }
 
 // WithConfigurationChecker makes every add ask the Product Configurator whether the cart's lines
-// plus the new one may be bought together (CART_CONFIGURATOR_URL). The check runs under the cart
-// lock, against the lines the cart holds at that moment, so two concurrent adds cannot each pass
+// plus the new one may be bought together (CART_CONFIGURATOR_URL). The HTTP call runs before the
+// cart lock, on a snapshot of the cart; under the lock the lines are compared with the checked ones
+// and, if a concurrent command changed them, checked again, so two concurrent adds cannot each pass
 // against a cart the other one is about to change. A refusal or a missing verdict fails the add
 // (see ports.ConfigurationChecker); without the option nothing is checked.
 func WithConfigurationChecker(c ports.ConfigurationChecker) Option {
@@ -181,8 +183,16 @@ func (u *manageItemsUseCase) AddItem(ctx context.Context, cartID, customerID, of
 		}
 	}
 
+	// The configuration check is an HTTP call: it runs before the lock, on a snapshot of the cart,
+	// so a slow configurator holds no pooled connection and no cart row lock. Under the lock the
+	// lines are compared with the checked ones and only a changed cart is checked again.
+	checked, err := u.preCheckConfiguration(ctx, cartID, offeringID, qty)
+	if err != nil {
+		return err
+	}
+
 	return u.repo.WithCartLock(ctx, cartID, func(ctx context.Context) error {
-		return u.addItem(ctx, cartID, customerID, offeringID, qty, unitAmount, currency)
+		return u.addItem(ctx, cartID, customerID, offeringID, qty, unitAmount, currency, checked)
 	})
 }
 
@@ -223,7 +233,7 @@ func (u *manageItemsUseCase) inlinePrice(ctx context.Context, cartID, offeringID
 	return price.UnitAmount, price.Currency, nil
 }
 
-func (u *manageItemsUseCase) addItem(ctx context.Context, cartID, customerID, offeringID string, qty int, unitAmount float64, currency string) error {
+func (u *manageItemsUseCase) addItem(ctx context.Context, cartID, customerID, offeringID string, qty int, unitAmount float64, currency string, checked []ports.ConfigurationLine) error {
 	// 2. Load Cart
 	cart, err := u.repo.Get(ctx, cartID)
 	if err != nil {
@@ -244,8 +254,12 @@ func (u *manageItemsUseCase) addItem(ctx context.Context, cartID, customerID, of
 		cart.CustomerID = customerID
 	}
 
-	if err := u.checkConfiguration(ctx, cart, offeringID, qty); err != nil {
-		return err
+	// Under the lock the cart can no longer change: the verdict obtained before it holds if the
+	// lines are the ones that were checked, else (a concurrent command got in between) ask again.
+	if lines := configurationLines(cart, offeringID, qty); !slices.Equal(lines, checked) {
+		if err := u.checkConfiguration(ctx, cart.ID, offeringID, lines); err != nil {
+			return err
+		}
 	}
 
 	// 3. Add Item Logic
@@ -287,21 +301,43 @@ func (u *manageItemsUseCase) addItem(ctx context.Context, cartID, customerID, of
 	return nil
 }
 
-// checkConfiguration asks the configurator about the cart's lines plus the one being added. A
-// refused configuration is permanent (the same command is refused again); no verdict is returned
-// as the checker's retryable error, and the add never proceeds on it (fail closed).
-func (u *manageItemsUseCase) checkConfiguration(ctx context.Context, cart *domain.Cart, offeringID string, qty int) error {
-	if u.configurator == nil {
-		return nil
-	}
+// configurationLines is the cart's lines plus the one being added: what the configurator is asked.
+func configurationLines(cart *domain.Cart, offeringID string, qty int) []ports.ConfigurationLine {
 	lines := make([]ports.ConfigurationLine, 0, len(cart.Items)+1)
 	for _, item := range cart.Items {
 		lines = append(lines, ports.ConfigurationLine{OfferingID: item.OfferingID, Quantity: item.Quantity})
 	}
-	lines = append(lines, ports.ConfigurationLine{OfferingID: offeringID, Quantity: qty})
+	return append(lines, ports.ConfigurationLine{OfferingID: offeringID, Quantity: qty})
+}
+
+// preCheckConfiguration checks the cart as it is now (read outside the cart lock) plus the new line
+// and returns the lines it checked, or nil when no checker is configured. A cart that does not
+// exist yet is checked as an empty one.
+func (u *manageItemsUseCase) preCheckConfiguration(ctx context.Context, cartID, offeringID string, qty int) ([]ports.ConfigurationLine, error) {
+	if u.configurator == nil {
+		return nil, nil
+	}
+	cart, err := u.repo.Get(ctx, cartID)
+	if err != nil {
+		return nil, err
+	}
+	if cart == nil {
+		cart = &domain.Cart{ID: cartID}
+	}
+	lines := configurationLines(cart, offeringID, qty)
+	return lines, u.checkConfiguration(ctx, cartID, offeringID, lines)
+}
+
+// checkConfiguration asks the configurator about the lines. A refused configuration is permanent
+// (the same command is refused again); no verdict is returned as the checker's retryable error, and
+// the add never proceeds on it (fail closed).
+func (u *manageItemsUseCase) checkConfiguration(ctx context.Context, cartID, offeringID string, lines []ports.ConfigurationLine) error {
+	if u.configurator == nil {
+		return nil
+	}
 	err := u.configurator.Check(ctx, lines)
 	if errors.Is(err, ports.ErrConfigurationInvalid) {
-		slog.WarnContext(ctx, "Item not added: configuration refused", "cartId", cart.ID, "offeringId", offeringID)
+		slog.WarnContext(ctx, "Item not added: configuration refused", "cartId", cartID, "offeringId", offeringID)
 		return rabbitmq.Permanent(err)
 	}
 	return err

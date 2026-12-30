@@ -124,3 +124,81 @@ func TestCheck_UnbuildableRequestFailsClosed(t *testing.T) {
 
 	require.ErrorIs(t, err, ports.ErrConfiguratorUnavailable)
 }
+
+// breakerClient is a client with a fake clock whose server counts calls and answers by status.
+func breakerClient(t *testing.T, status *int, calls *int, now *time.Time) *configurator.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		*calls++
+		if *status == http.StatusOK {
+			_, _ = w.Write([]byte(`{"state":"valid"}`))
+			return
+		}
+		w.WriteHeader(*status)
+	}))
+	t.Cleanup(srv.Close)
+	return configurator.NewClient(srv.URL, time.Second,
+		configurator.WithBreaker(2, 10*time.Second), configurator.WithClock(func() time.Time { return *now }))
+}
+
+func TestCheck_BreakerFailsFastThenProbesAndCloses(t *testing.T) {
+	status, calls, now := http.StatusBadGateway, 0, time.Unix(1000, 0)
+	c := breakerClient(t, &status, &calls, &now)
+	ctx := context.Background()
+
+	require.ErrorIs(t, c.Check(ctx, lines), ports.ErrConfiguratorUnavailable)
+	require.ErrorIs(t, c.Check(ctx, lines), ports.ErrConfiguratorUnavailable)
+	assert.Equal(t, 2, calls, "two failures open the breaker")
+
+	err := c.Check(ctx, lines)
+	require.ErrorIs(t, err, ports.ErrConfiguratorUnavailable)
+	assert.False(t, rabbitmq.IsPermanent(err), "retryable: the configurator may come back")
+	assert.Contains(t, err.Error(), "circuit open")
+	assert.Equal(t, 2, calls, "open: no call")
+
+	now = now.Add(9 * time.Second)
+	require.ErrorIs(t, c.Check(ctx, lines), ports.ErrConfiguratorUnavailable)
+	assert.Equal(t, 2, calls, "still inside the cooldown")
+
+	now = now.Add(2 * time.Second) // cooldown passed: one probe
+	require.ErrorIs(t, c.Check(ctx, lines), ports.ErrConfiguratorUnavailable)
+	assert.Equal(t, 3, calls)
+	require.ErrorIs(t, c.Check(ctx, lines), ports.ErrConfiguratorUnavailable)
+	assert.Equal(t, 3, calls, "a failed probe reopens it for another cooldown")
+
+	now = now.Add(11 * time.Second)
+	status = http.StatusOK
+	require.NoError(t, c.Check(ctx, lines))
+	require.NoError(t, c.Check(ctx, lines))
+	assert.Equal(t, 5, calls, "a verdict closes the breaker")
+}
+
+func TestCheck_BreakerCountsOnlyConsecutiveNoVerdicts(t *testing.T) {
+	status, calls, now := http.StatusBadGateway, 0, time.Unix(1000, 0)
+	c := breakerClient(t, &status, &calls, &now)
+	ctx := context.Background()
+
+	require.Error(t, c.Check(ctx, lines))
+	status = http.StatusBadRequest // answered: the service is up, the request is refused
+	err := c.Check(ctx, lines)
+	require.Error(t, err)
+	assert.True(t, rabbitmq.IsPermanent(err))
+	status = http.StatusBadGateway
+	require.Error(t, c.Check(ctx, lines))
+	require.Error(t, c.Check(ctx, lines)) // this is the second consecutive failure: opens
+	assert.Equal(t, 4, calls)
+	require.Error(t, c.Check(ctx, lines))
+	assert.Equal(t, 4, calls)
+}
+
+func TestCheck_CallerGivingUpDoesNotCountTowardTheBreaker(t *testing.T) {
+	status, calls, now := http.StatusOK, 0, time.Unix(1000, 0)
+	c := breakerClient(t, &status, &calls, &now)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	for i := 0; i < 5; i++ {
+		require.ErrorIs(t, c.Check(ctx, lines), ports.ErrConfiguratorUnavailable)
+	}
+	require.NoError(t, c.Check(context.Background(), lines), "five cancelled checks did not open it")
+}
