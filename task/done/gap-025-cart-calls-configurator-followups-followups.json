@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Diff is tests+docs only. Half-open test passes -race -count=20 and fails when the openUntil extension is removed (restored). Shopping-cart tests pass, 100% coverage, lint clean, docs match client.go. One non-blocking finding tracked in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T15:23:23Z",
+    "verdict": "merge",
+    "notes": "Diff is tests+docs only (no production code). Re-ran shopping-cart tests -race -p 1: all pass, 100% coverage; half-open test -race -count=10 passes; golangci-lint 0 issues; board valid; merge-tree clean. Own mutation (breaker allow(): Before->After) fails the half-open test (killed, via test timeout hang). Hang-on-failure risk accepted: CI still fails, tracked in the followups-followups-followups task."
   }
 }
