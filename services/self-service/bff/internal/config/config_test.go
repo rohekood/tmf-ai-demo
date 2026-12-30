@@ -1,9 +1,14 @@
 package config
 
 import (
+	"fmt"
 	"io/fs"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -143,14 +148,44 @@ func TestValidate_UsesProcessEnvironment(t *testing.T) {
 	}
 }
 
-// The Helm charts must never configure the local issuer: Auth0 stays the only
-// issuer outside local development.
-func TestHelmChartsNeverEnableLocalIssuer(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..", "..", "releases", "charts")
-	if _, err := os.Stat(root); err != nil {
-		t.Fatalf("charts dir not found: %v", err)
+const chartsRoot = "../../../../../releases/charts"
+
+var (
+	issuerEnvDecl    = regexp.MustCompile(`name:\s*AUTH_ISSUER_URL\b`)
+	issuerEnvWired   = regexp.MustCompile(`\{\{-?\s*with\s+\.Values\.env\.authIssuerUrl\s*-?\}\}\s*-\s*name:\s*AUTH_ISSUER_URL\s*value:\s*\{\{\s*\.\s*\|\s*quote\s*\}\}`)
+	issuerValuesLine = regexp.MustCompile(`^\s*authIssuerUrl:\s*(.*)$`)
+	bannedChartWords = []string{"AUTH_ISSUER_MODE", "devissuer", "token-issuer"}
+)
+
+// issuerDefaultProblem reports why a chart default for authIssuerUrl is unacceptable: it must be
+// empty or an https URL whose host is not a local/dev issuer.
+func issuerDefaultProblem(v string) string {
+	if v == "" {
+		return ""
 	}
+	u, err := url.Parse(v)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return fmt.Sprintf("default %q must be empty or an https URL", v)
+	}
+	h := strings.ToLower(u.Hostname())
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") || net.ParseIP(h) != nil && net.ParseIP(h).IsLoopback() ||
+		strings.Contains(h, "devissuer") || strings.Contains(h, "token-issuer") {
+		return fmt.Sprintf("default %q names a local dev issuer", v)
+	}
+	return ""
+}
+
+// checkChartIssuerGuard scans every chart under root and returns each violation of the rule that
+// a chart never points at the BFF's local dev issuer: no AUTH_ISSUER_MODE, devissuer or
+// token-issuer anywhere; AUTH_ISSUER_URL only wired from .Values.env.authIssuerUrl (never a
+// literal); and every authIssuerUrl default empty or https, never localhost. The second return is
+// the number of files scanned.
+func checkChartIssuerGuard(root string) ([]string, int) {
+	var problems []string
 	scanned := 0
+	wired := map[string]int{}    // chart -> AUTH_ISSUER_URL env entries wired correctly
+	declared := map[string]int{} // chart -> AUTH_ISSUER_URL env entries
+	defaults := map[string]int{} // chart -> authIssuerUrl defaults seen in values files
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -160,55 +195,137 @@ func TestHelmChartsNeverEnableLocalIssuer(t *testing.T) {
 			return err
 		}
 		scanned++
-		for _, banned := range []string{"AUTH_ISSUER_MODE", "AUTH_ISSUER_URL", "devissuer", "token-issuer"} {
-			// credit-check's admin API takes its (real) issuer from AUTH_ISSUER_URL, the name that
-			// service's apiauth uses; the BFF's local-issuer switch is AUTH_ISSUER_MODE, still banned
-			// everywhere, as are the dev issuer's name and package.
-			if banned == "AUTH_ISSUER_URL" && isCreditCheckIssuerFile(path) {
-				continue
+		text := string(data)
+		rel, _ := filepath.Rel(root, path)
+		chart := strings.SplitN(filepath.ToSlash(rel), "/", 2)[0]
+		for _, banned := range bannedChartWords {
+			if strings.Contains(text, banned) {
+				problems = append(problems, fmt.Sprintf("%s mentions %q: the local dev issuer must never be configured in a chart", rel, banned))
 			}
-			if strings.Contains(string(data), banned) {
-				t.Errorf("%s mentions %q: the local dev issuer must never be configured in a chart", path, banned)
+		}
+		if strings.Contains(filepath.ToSlash(rel), "/templates/") {
+			declared[chart] += len(issuerEnvDecl.FindAllString(text, -1))
+			wired[chart] += len(issuerEnvWired.FindAllString(text, -1))
+		}
+		if strings.HasPrefix(filepath.Base(path), "values") {
+			for _, line := range strings.Split(text, "\n") {
+				m := issuerValuesLine.FindStringSubmatch(line)
+				if m == nil {
+					continue
+				}
+				defaults[chart]++
+				v := strings.Trim(strings.TrimSpace(strings.SplitN(m[1], " #", 2)[0]), `"'`)
+				if msg := issuerDefaultProblem(v); msg != "" {
+					problems = append(problems, fmt.Sprintf("%s: authIssuerUrl %s", rel, msg))
+				}
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		t.Fatal(err)
+		problems = append(problems, err.Error())
+	}
+	for chart, n := range declared {
+		if n == 0 {
+			continue
+		}
+		if wired[chart] != n {
+			problems = append(problems, fmt.Sprintf("%s: AUTH_ISSUER_URL must only be set from .Values.env.authIssuerUrl, never a literal", chart))
+		}
+		if defaults[chart] == 0 {
+			problems = append(problems, fmt.Sprintf("%s: sets AUTH_ISSUER_URL but values.yaml has no authIssuerUrl default to check", chart))
+		}
+	}
+	sort.Strings(problems)
+	return problems, scanned
+}
+
+// The Helm charts must never configure the local issuer: Auth0 (or another real https issuer)
+// stays the only issuer outside local development. Service charts may set AUTH_ISSUER_URL for
+// their real issuer; the rule is structural, so new charts are covered without an allowlist.
+func TestHelmChartsNeverEnableLocalIssuer(t *testing.T) {
+	if _, err := os.Stat(chartsRoot); err != nil {
+		t.Fatalf("charts dir not found: %v", err)
+	}
+	problems, scanned := checkChartIssuerGuard(chartsRoot)
+	for _, p := range problems {
+		t.Error(p)
 	}
 	if scanned == 0 {
 		t.Fatal("no chart files scanned")
 	}
 }
 
-// isCreditCheckIssuerFile reports whether path is one of the two credit-check chart files that
-// may name AUTH_ISSUER_URL: its values.yaml (documentation) and templates/deployment.yaml (the
-// env var itself). Nothing else under that chart, or any other chart, is exempt.
-func isCreditCheckIssuerFile(path string) bool {
-	p := filepath.ToSlash(path)
-	return strings.HasSuffix(p, "/charts/credit-check/values.yaml") ||
-		strings.HasSuffix(p, "/charts/credit-check/templates/deployment.yaml")
+func TestIssuerDefaultProblem(t *testing.T) {
+	for _, ok := range []string{"", "https://tenant.eu.auth0.com/"} {
+		if msg := issuerDefaultProblem(ok); msg != "" {
+			t.Errorf("%q rejected: %s", ok, msg)
+		}
+	}
+	for _, bad := range []string{"http://token-issuer:9000/", "http://example.com/", "::bad", "https://", "https://localhost/", "https://app.localhost/", "https://127.0.0.1/", "https://devissuer.svc/", "https://token-issuer/"} {
+		if issuerDefaultProblem(bad) == "" {
+			t.Errorf("%q accepted", bad)
+		}
+	}
 }
 
-// The credit-check chart's default issuer must stay empty or https, so a dev issuer URL can
-// never be committed as its default.
-func TestCreditCheckChartDefaultIssuerIsEmptyOrHTTPS(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "releases", "charts", "credit-check", "values.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "authIssuerUrl:") {
-			continue
+func writeChartFixture(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, content := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
 		}
-		v := strings.Trim(strings.TrimSpace(strings.SplitN(strings.TrimPrefix(trimmed, "authIssuerUrl:"), "#", 2)[0]), `"'`)
-		if v != "" && !strings.HasPrefix(v, "https://") {
-			t.Errorf("credit-check chart default authIssuerUrl = %q, must be empty or https", v)
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
 		}
-		return
 	}
-	t.Fatal("authIssuerUrl default not found in the credit-check chart values.yaml")
+	return root
+}
+
+const goodDeployment = "{{- with .Values.env.authIssuerUrl }}\n- name: AUTH_ISSUER_URL\n  value: {{ . | quote }}\n{{- end }}\n"
+
+func TestChartIssuerGuardFixtures(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  string // substring of a violation; empty = clean
+	}{
+		{"empty default", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/templates/deployment.yaml": goodDeployment}, ""},
+		{"https default", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"https://t.auth0.com/\" # real\n", "a/templates/deployment.yaml": goodDeployment}, ""},
+		{"http dev issuer default", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"http://token-issuer:9000/\"\n", "a/templates/deployment.yaml": goodDeployment}, "must be empty or an https URL"},
+		{"https localhost default", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: https://localhost/\n", "a/templates/deployment.yaml": goodDeployment}, "local dev issuer"},
+		{"literal env value", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/templates/deployment.yaml": "- name: AUTH_ISSUER_URL\n  value: \"https://x/\"\n"}, "never a literal"},
+		{"no default to check", map[string]string{"a/values.yaml": "env: {}\n", "a/templates/deployment.yaml": goodDeployment}, "no authIssuerUrl default"},
+		{"issuer mode", map[string]string{"a/templates/deployment.yaml": "- name: AUTH_ISSUER_MODE\n  value: local\n"}, "AUTH_ISSUER_MODE"},
+		{"devissuer", map[string]string{"a/values.yaml": "# see devissuer\n"}, "devissuer"},
+		{"no issuer at all", map[string]string{"a/values.yaml": "replicas: 1\n"}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			problems, scanned := checkChartIssuerGuard(writeChartFixture(t, c.files))
+			if scanned != len(c.files) {
+				t.Fatalf("scanned %d files, want %d", scanned, len(c.files))
+			}
+			if c.want == "" {
+				if len(problems) != 0 {
+					t.Fatalf("unexpected violations: %v", problems)
+				}
+				return
+			}
+			if !strings.Contains(strings.Join(problems, "\n"), c.want) {
+				t.Fatalf("violations %v do not contain %q", problems, c.want)
+			}
+		})
+	}
+}
+
+func TestChartIssuerGuardWalkError(t *testing.T) {
+	problems, _ := checkChartIssuerGuard(filepath.Join(t.TempDir(), "missing"))
+	if len(problems) == 0 {
+		t.Fatal("a missing root must be reported")
+	}
 }
 
 func TestLoad_WSAllowedOrigins(t *testing.T) {
