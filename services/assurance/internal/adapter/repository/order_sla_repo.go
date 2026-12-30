@@ -25,6 +25,9 @@ type OrderSLAModel struct {
 	BreachedAt *time.Time
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+
+	Attempts      int
+	NextAttemptAt *time.Time
 }
 
 // TableName is the table of the model.
@@ -34,7 +37,7 @@ func orderSLAModel(s domain.OrderSLA) OrderSLAModel {
 	return OrderSLAModel{
 		ID: s.ID, OrderID: s.OrderID, SagaID: s.SagaID, CustomerID: s.CustomerID, Status: s.Status,
 		PlacedAt: s.PlacedAt, DueAt: s.DueAt, ClosedAt: s.ClosedAt, BreachedAt: s.BreachedAt,
-		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
+		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, Attempts: s.Attempts, NextAttemptAt: s.NextAttemptAt,
 	}
 }
 
@@ -42,7 +45,7 @@ func (m OrderSLAModel) toDomain() domain.OrderSLA {
 	return domain.OrderSLA{
 		ID: m.ID, OrderID: m.OrderID, SagaID: m.SagaID, CustomerID: m.CustomerID, Status: m.Status,
 		PlacedAt: m.PlacedAt.UTC(), DueAt: m.DueAt.UTC(), ClosedAt: utc(m.ClosedAt), BreachedAt: utc(m.BreachedAt),
-		CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
+		CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(), Attempts: m.Attempts, NextAttemptAt: utc(m.NextAttemptAt),
 	}
 }
 
@@ -108,9 +111,51 @@ func (r *OrderSLARepo) updateColumns(ctx context.Context, s domain.OrderSLA, col
 	return nil
 }
 
-// SaveOrderSLAClose stores the status and the close date of s.
+// SaveOrderSLAClose stores the status and the close date of s (and clears the retry date of an
+// order closed while it was pending).
 func (r *OrderSLARepo) SaveOrderSLAClose(ctx context.Context, s domain.OrderSLA) error {
-	return r.updateColumns(ctx, s, map[string]any{"status": s.Status, "closed_at": s.ClosedAt, "updated_at": s.UpdatedAt})
+	return r.updateColumns(ctx, s, map[string]any{"status": s.Status, "closed_at": s.ClosedAt, "next_attempt_at": s.NextAttemptAt, "updated_at": s.UpdatedAt})
+}
+
+// SaveOrderSLAClassification stores the outcome of a lookup of a pending order.
+func (r *OrderSLARepo) SaveOrderSLAClassification(ctx context.Context, s domain.OrderSLA) error {
+	return r.updateColumns(ctx, s, map[string]any{
+		"status": s.Status, "due_at": s.DueAt, "closed_at": s.ClosedAt, "attempts": s.Attempts,
+		"next_attempt_at": s.NextAttemptAt, "updated_at": s.UpdatedAt,
+	})
+}
+
+// duePending selects the pending orders whose next lookup is due.
+func duePending(q *gorm.DB, now time.Time) *gorm.DB {
+	return q.Where("status = ? AND next_attempt_at <= ?", domain.OrderSLAPending, now)
+}
+
+// ListPendingOrders returns the pending orders due for a lookup, oldest attempt first.
+func (r *OrderSLARepo) ListPendingOrders(ctx context.Context, now time.Time, limit int) ([]domain.OrderSLA, error) {
+	var ms []OrderSLAModel
+	if err := duePending(GetTx(ctx, r.db), now).Order("next_attempt_at, id").Limit(limit).Find(&ms).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.OrderSLA, len(ms))
+	for i, m := range ms {
+		out[i] = m.toDomain()
+	}
+	return out, nil
+}
+
+// LockPendingOrder locks the order if it is still pending and due; SKIP LOCKED makes a row
+// somebody else holds count as not found.
+func (r *OrderSLARepo) LockPendingOrder(ctx context.Context, id string, now time.Time) (domain.OrderSLA, error) {
+	var m OrderSLAModel
+	err := duePending(GetTx(ctx, r.db).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}), now).
+		First(&m, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.OrderSLA{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.OrderSLA{}, err
+	}
+	return m.toDomain(), nil
 }
 
 // SaveOrderSLABreach stores the breach date of s.

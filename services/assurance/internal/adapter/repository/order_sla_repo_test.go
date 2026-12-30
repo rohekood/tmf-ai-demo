@@ -249,3 +249,164 @@ func TestOrderSLA_LockOverdueSkipsARowAnotherTransactionHolds(t *testing.T) {
 	_, err = lock(s.ID)
 	assert.ErrorIs(t, err, boom)
 }
+
+func pendingRow(t *testing.T, next time.Time) domain.OrderSLA {
+	t.Helper()
+	s := domain.NewPendingOrderSLA(domain.PlacedOrder{OrderID: uuid.NewString(), SagaID: "saga-1", CustomerID: "org-1"}, t0)
+	s.NextAttemptAt = &next
+	return s
+}
+
+func TestOrderSLA_PendingRoundTripsAndListsOnlyDueOnesOldestFirst(t *testing.T) {
+	db, repo, tm := orderRepo(t)
+	ctx := context.Background()
+	now := t0.Add(time.Hour)
+	first := pendingRow(t, now.Add(-2*time.Minute))
+	second := pendingRow(t, now.Add(-time.Minute))
+	notDue := pendingRow(t, now.Add(time.Minute))
+	for _, s := range []domain.OrderSLA{second, first, notDue} {
+		assert.True(t, createClock(t, repo, tm, s))
+	}
+	createClock(t, repo, tm, orderClock(t, now.Add(-time.Hour))) // open: never listed as pending
+	got, err := repo.FindOrderSLA(ctx, first.OrderID)
+	require.NoError(t, err)
+	assert.Equal(t, first, got, "attempts and the next attempt round trip")
+
+	list, err := repo.ListPendingOrders(ctx, now, 10)
+	require.NoError(t, err)
+	require.Len(t, list, 2)
+	assert.Equal(t, []string{first.ID, second.ID}, []string{list[0].ID, list[1].ID})
+	list, err = repo.ListPendingOrders(ctx, now, 1)
+	require.NoError(t, err)
+	assert.Len(t, list, 1, "the limit bounds a call")
+
+	boom := failOn(db, "query", "order_slas")
+	_, err = repo.ListPendingOrders(ctx, now, 10)
+	assert.ErrorIs(t, err, boom)
+}
+
+func TestOrderSLA_ClassificationIsStoredAndLockPendingSkipsHeldOrDecidedRows(t *testing.T) {
+	db, repo, tm := orderRepo(t)
+	ctx := context.Background()
+	now := t0.Add(time.Hour)
+	s := pendingRow(t, now.Add(-time.Minute))
+	createClock(t, repo, tm, s)
+	lock := func(id string) (domain.OrderSLA, error) {
+		var got domain.OrderSLA
+		err := tm.Run(ctx, func(ctx context.Context) error {
+			var err error
+			got, err = repo.LockPendingOrder(ctx, id, now)
+			return err
+		})
+		return got, err
+	}
+	_, err := lock(uuid.NewString())
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	holder, release, held := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		held <- tm.Run(ctx, func(ctx context.Context) error {
+			if _, err := repo.LockOrderSLA(ctx, s.OrderID); err != nil {
+				return err
+			}
+			close(holder)
+			<-release
+			return nil
+		})
+	}()
+	<-holder
+	_, err = lock(s.ID)
+	close(release)
+	require.NoError(t, <-held)
+	assert.ErrorIs(t, err, domain.ErrNotFound, "a row another transaction holds is skipped, not waited for")
+
+	require.NoError(t, tm.Run(ctx, func(ctx context.Context) error {
+		locked, err := repo.LockPendingOrder(ctx, s.ID, now)
+		if err != nil {
+			return err
+		}
+		assert.Equal(t, s, locked)
+		locked.Defer(now)
+		return repo.SaveOrderSLAClassification(ctx, locked)
+	}))
+	got, err := repo.FindOrderSLA(ctx, s.OrderID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, got.Attempts)
+	assert.Equal(t, now.Add(domain.OrderLookupDelay(1)), *got.NextAttemptAt)
+	_, err = lock(s.ID)
+	assert.ErrorIs(t, err, domain.ErrNotFound, "not due again yet")
+
+	require.NoError(t, tm.Run(ctx, func(ctx context.Context) error {
+		got.Resolve(domain.OrderSLAUnclassified, now)
+		return repo.SaveOrderSLAClassification(ctx, got)
+	}))
+	got, _ = repo.FindOrderSLA(ctx, s.OrderID)
+	assert.Equal(t, domain.OrderSLAUnclassified, got.Status)
+	assert.Nil(t, got.NextAttemptAt)
+	require.NotNil(t, got.ClosedAt)
+
+	boom := failOn(db, "query", "order_slas")
+	_, err = lock(s.ID)
+	assert.ErrorIs(t, err, boom)
+	assert.ErrorIs(t, repo.SaveOrderSLAClassification(ctx, got), repository.ErrNoTransaction)
+}
+
+func TestOrderSLA_ActivationKeepsTheDueDateFromThePlacement(t *testing.T) {
+	_, repo, tm := orderRepo(t)
+	ctx := context.Background()
+	s := pendingRow(t, t0)
+	createClock(t, repo, tm, s)
+	require.NoError(t, tm.Run(ctx, func(ctx context.Context) error {
+		locked, err := repo.LockPendingOrder(ctx, s.ID, t0.Add(time.Hour))
+		if err != nil {
+			return err
+		}
+		ok, err := locked.Activate(domain.OrderSLARules{"*": 5 * time.Hour}, t0.Add(time.Hour))
+		assert.True(t, ok)
+		assert.NoError(t, err)
+		return repo.SaveOrderSLAClassification(ctx, locked)
+	}))
+	got, _ := repo.FindOrderSLA(ctx, s.OrderID)
+	assert.Equal(t, domain.OrderSLAOpen, got.Status)
+	assert.Equal(t, t0.Add(5*time.Hour), got.DueAt)
+	ids, _ := repo.ListOverdueOrders(ctx, t0.Add(6*time.Hour), 10)
+	assert.Equal(t, []string{s.ID}, ids, "an activated order is watched like any clock")
+}
+
+// The tombstone and the clock of one order race on the unique order id: exactly one row, and a
+// clock inserted after the tombstone does nothing.
+func TestOrderSLA_ATombstoneStopsALaterClockAndTheRaceLeavesOneRow(t *testing.T) {
+	_, repo, tm := orderRepo(t)
+	ctx := context.Background()
+	clock := orderClock(t, t0.Add(time.Hour))
+	tomb := domain.NewOrderTombstone(clock.OrderID, domain.OrderSLACancelled, t0)
+
+	assert.True(t, createClock(t, repo, tm, tomb))
+	assert.False(t, createClock(t, repo, tm, clock), "the clock of an ended order is not started")
+	got, err := repo.FindOrderSLA(ctx, clock.OrderID)
+	require.NoError(t, err)
+	assert.Equal(t, tomb, got)
+	ids, _ := repo.ListOverdueOrders(ctx, t0.Add(9*time.Hour), 10)
+	assert.Empty(t, ids, "a tombstone never breaches")
+
+	for i := 0; i < 5; i++ {
+		c := orderClock(t, t0.Add(time.Hour))
+		tb := domain.NewOrderTombstone(c.OrderID, domain.OrderSLAFulfilled, t0)
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		inserted := 0
+		for _, row := range []domain.OrderSLA{c, tb} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if createClock(t, repo, tm, row) {
+					mu.Lock()
+					inserted++
+					mu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+		assert.Equal(t, 1, inserted, "exactly one of the clock and the tombstone is stored")
+	}
+}

@@ -165,3 +165,71 @@ func TestRun_OrderSLABreachEndToEnd(t *testing.T) {
 		return err == nil && q.Messages == 1
 	}, 30*time.Second, 100*time.Millisecond, "the order of the unknown customer is dead-lettered")
 }
+
+// TestRun_OrderSLAFollowUpsEndToEnd: a held order approved by the credit review starts its clock
+// (evt.order.management.reviewed, which carries the customer), and an order cancelled before its
+// created event is processed gets no clock from that event, so it never breaches falsely.
+func TestRun_OrderSLAFollowUpsEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "assurance_order_sla_followups")
+	purgeSharedQueues(t)
+	startCustomerManagement(t)
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{
+			"DB_URL": dbURL, "HTTP_PORT": testProbePort,
+			"ASSURANCE_ORDER_SLA_RULES": "*=2s", "ASSURANCE_SLA_INTERVAL": "100ms",
+		}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	probePort()
+
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	defer func() { _ = ch.Close() }()
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.assurance", "topic", true, false, false, false, nil))
+	evq, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(evq.Name, "evt.order.sla.breached", "ex.domain.assurance", false, nil))
+	events, err := ch.Consume(evq.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	body := func(m map[string]any) []byte {
+		raw, err := json.Marshal(m)
+		require.NoError(t, err)
+		return raw
+	}
+	released, rejected, early := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	publishRouted(t, conn, "ex.domain.order", "evt.order.management.reviewed", body(map[string]any{
+		"sagaId": uuid.NewString(), "orderId": rejected, "customerId": "org-1", "decision": "rejected", "result": "applied"}))
+	publishRouted(t, conn, "ex.domain.order", "evt.order.management.reviewed", body(map[string]any{
+		"sagaId": uuid.NewString(), "orderId": released, "customerId": "org-2", "decision": "approved", "result": "applied"}))
+	// the cancel overtakes the created event of the same order
+	publishRouted(t, conn, "ex.domain.order", "evt.order.management.cancelled", body(map[string]any{
+		"sagaId": uuid.NewString(), "orderId": early, "result": "cancelled"}))
+	publishRouted(t, conn, "ex.domain.order", "evt.order.management.created", body(map[string]any{
+		"sagaId": uuid.NewString(), "orderId": early, "customerId": "org-3"}))
+
+	select {
+	case d := <-events:
+		var evt struct {
+			OrderSLA map[string]any `json:"orderSla"`
+		}
+		require.NoError(t, json.Unmarshal(d.Body, &evt))
+		assert.Equal(t, released, evt.OrderSLA["orderId"], "the approved held order has a clock; the rejected and the already cancelled ones do not")
+	case <-time.After(30 * time.Second):
+		t.Fatal("no breach event within 30s")
+	}
+	select {
+	case d := <-events:
+		t.Fatalf("unexpected second breach event %s", d.Body)
+	case <-time.After(3 * time.Second):
+	}
+}

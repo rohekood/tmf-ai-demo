@@ -42,6 +42,29 @@ func (e *OrderEvents) HandleOrderCreated(ctx context.Context, payload []byte) er
 	return permanent(err)
 }
 
+// HandleOrderReviewed handles evt.order.management.reviewed (docs/interfaces/order-management.json):
+// the credit review of a held order approved it (result applied or already_applied), which
+// releases the order without a created event, so the clock of a B2B order starts now. A rejection,
+// a conflict and an order without a customer start nothing. The payload carries the customerId.
+func (e *OrderEvents) HandleOrderReviewed(ctx context.Context, payload []byte) error {
+	var evt struct {
+		OrderID    string `json:"orderId"`
+		SagaID     string `json:"sagaId"`
+		CustomerID string `json:"customerId"`
+		Decision   string `json:"decision"`
+		Result     string `json:"result"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	released := evt.Decision == domain.ReviewApproved && (evt.Result == domain.ReviewApplied || evt.Result == domain.ReviewAlreadyApplied)
+	if !released {
+		return nil
+	}
+	_, err := e.svc.StartOrderClock(ctx, domain.PlacedOrder{OrderID: evt.OrderID, SagaID: evt.SagaID, CustomerID: evt.CustomerID})
+	return permanent(err)
+}
+
 // HandleFulfilmentChanged handles evt.order.management.fulfilment.changed: the service order of the
 // product order completed (fulfilment complete) or was cancelled, which ends the clock. Every other
 // state (a failed service order is fallout, worked as a ticket, and the order is still unfulfilled)

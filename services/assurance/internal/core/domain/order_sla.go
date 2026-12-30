@@ -10,18 +10,28 @@ import (
 	"github.com/google/uuid"
 )
 
-// Routing keys of the order level SLA clock (gap-025-assurance-b2b-order-sla). The three events
+// Routing keys of the order level SLA clock (gap-025-assurance-b2b-order-sla). The four events
 // are consumed from q.assurance.order.sla (bound to ex.domain.order, scripts/rabbitmq/definitions.json);
 // the breach is published to ex.domain.assurance.
 const (
 	// EvtOrderManagementCreated places the order: the clock of a B2B order starts with it.
 	EvtOrderManagementCreated = "evt.order.management.created"
+	// EvtOrderManagementReviewed is the answer to the credit review of a held order: an approval
+	// releases the order, which is never announced as created, so the clock of a B2B order starts
+	// with it (gap-025-assurance-b2b-order-sla-followups).
+	EvtOrderManagementReviewed = "evt.order.management.reviewed"
 	// EvtOrderFulfilmentChanged carries the service order state of the order: completed ends the clock.
 	EvtOrderFulfilmentChanged = "evt.order.management.fulfilment.changed"
 	// EvtOrderManagementCancelled ends the clock of a cancelled order.
 	EvtOrderManagementCancelled = "evt.order.management.cancelled"
 	// EvtOrderSLABreached is published once for an order still unfulfilled when its due date passed.
 	EvtOrderSLABreached = "evt.order.sla.breached"
+
+	// ReviewApproved is the reviewed decision that releases a held order; ReviewApplied and
+	// ReviewAlreadyApplied are the results that mean the order is released (a conflict is not).
+	ReviewApproved       = "approved"
+	ReviewApplied        = "applied"
+	ReviewAlreadyApplied = "already_applied"
 
 	// FulfilmentCompleted and FulfilmentCancelled are the fulfilmentState values that end the clock.
 	FulfilmentCompleted = "completed"
@@ -33,12 +43,42 @@ const (
 )
 
 // Order clock statuses: open while the order waits for its fulfilment, then fulfilled or cancelled.
-// Only an open clock can breach; fulfilled and cancelled are final.
+// Only an open clock can breach; every status but open and pending is final.
+//
+// pending is an order whose customer could not be asked yet (Customer Management did not answer):
+// the row keeps the order, the time it was placed and the retry state, and the monitor asks again
+// with a growing delay, so an outage never loses an order. A pending row ends as open (B2B),
+// not_b2b (B2C) or unclassified (the customer is unknown or has no party type: never guessed).
+//
+// A fulfilled or cancelled row with no customer is a tombstone: the order ended before its
+// created event was processed (out-of-order delivery), and the row, unique per order, stops the
+// created event from starting a clock for an order that is already over.
 const (
-	OrderSLAOpen      = "open"
-	OrderSLAFulfilled = "fulfilled"
-	OrderSLACancelled = "cancelled"
+	OrderSLAOpen         = "open"
+	OrderSLAPending      = "pending"
+	OrderSLAFulfilled    = "fulfilled"
+	OrderSLACancelled    = "cancelled"
+	OrderSLANotB2B       = "not_b2b"
+	OrderSLAUnclassified = "unclassified"
 )
+
+// Lookup retry delays of a pending order: OrderLookupRetryBase doubling per attempt up to
+// OrderLookupRetryMax.
+const (
+	OrderLookupRetryBase = 15 * time.Second
+	OrderLookupRetryMax  = 10 * time.Minute
+)
+
+// OrderLookupDelay is the wait before the retry that follows the given number of failed attempts.
+func OrderLookupDelay(attempts int) time.Duration {
+	if attempts < 0 {
+		attempts = 0
+	}
+	if attempts >= 16 || OrderLookupRetryBase<<attempts > OrderLookupRetryMax {
+		return OrderLookupRetryMax
+	}
+	return OrderLookupRetryBase << attempts
+}
 
 // ErrUnclassifiedCustomer is a customer whose party type is neither Individual nor Organization
 // (or that Customer Management does not know): whether it is B2B is not guessed, the event can
@@ -129,6 +169,9 @@ type OrderSLA struct {
 	BreachedAt *time.Time
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	// Attempts and NextAttemptAt are the lookup retry state of a pending order.
+	Attempts      int
+	NextAttemptAt *time.Time
 }
 
 // PlacedOrder is what evt.order.management.created says of an order.
@@ -163,13 +206,65 @@ func NewOrderSLA(o PlacedOrder, now time.Time, rules OrderSLARules) (OrderSLA, e
 	}, nil
 }
 
-// Close ends an open clock as fulfilled or cancelled and reports whether it changed: a clock that
-// is not open stays as it is (a repeated or contradicting event changes nothing).
-func (s *OrderSLA) Close(status string, now time.Time) bool {
-	if s.Status != OrderSLAOpen {
+// NewPendingOrderSLA records a placed order whose customer could not be asked yet: placed now,
+// asked again after OrderLookupDelay(0). The due date is set when the clock opens.
+func NewPendingOrderSLA(o PlacedOrder, now time.Time) OrderSLA {
+	next := now.Add(OrderLookupDelay(0))
+	return OrderSLA{
+		ID: uuid.NewString(), OrderID: o.OrderID, SagaID: o.SagaID, CustomerID: o.CustomerID,
+		Status: OrderSLAPending, PlacedAt: now, DueAt: now, CreatedAt: now, UpdatedAt: now, NextAttemptAt: &next,
+	}
+}
+
+// NewOrderTombstone records that the order ended (fulfilled or cancelled) before it was seen
+// placed: a closed row without a customer that no clock can replace (the order id is unique).
+func NewOrderTombstone(orderID, status string, now time.Time) OrderSLA {
+	return OrderSLA{
+		ID: uuid.NewString(), OrderID: orderID, Status: status,
+		PlacedAt: now, DueAt: now, ClosedAt: &now, CreatedAt: now, UpdatedAt: now,
+	}
+}
+
+// Activate opens the clock of a pending order that Customer Management classified as B2B: due
+// after the rule's duration counted from when the order was placed (not from this retry). It
+// reports whether it did; only a pending order opens.
+func (s *OrderSLA) Activate(rules OrderSLARules, now time.Time) (bool, error) {
+	if s.Status != OrderSLAPending {
+		return false, nil
+	}
+	d, ok := rules.Duration(s.CustomerID)
+	if !ok {
+		return false, fmt.Errorf("no order SLA rule for customer %q and no %s rule", s.CustomerID, AnyCustomer)
+	}
+	s.Status, s.DueAt, s.NextAttemptAt, s.UpdatedAt = OrderSLAOpen, s.PlacedAt.Add(d), nil, now
+	return true, nil
+}
+
+// Defer records a failed lookup of a pending order and schedules the next one.
+func (s *OrderSLA) Defer(now time.Time) {
+	s.Attempts++
+	next := now.Add(OrderLookupDelay(s.Attempts))
+	s.NextAttemptAt, s.UpdatedAt = &next, now
+}
+
+// Resolve ends a pending order without a clock: not_b2b or unclassified. It reports whether it
+// did; only a pending order resolves.
+func (s *OrderSLA) Resolve(status string, now time.Time) bool {
+	if s.Status != OrderSLAPending {
 		return false
 	}
-	s.Status, s.ClosedAt, s.UpdatedAt = status, &now, now
+	s.Status, s.ClosedAt, s.NextAttemptAt, s.UpdatedAt = status, &now, nil, now
+	return true
+}
+
+// Close ends an open (or still pending) clock as fulfilled or cancelled and reports whether it
+// changed: a clock that is already final stays as it is (a repeated or contradicting event
+// changes nothing).
+func (s *OrderSLA) Close(status string, now time.Time) bool {
+	if s.Status != OrderSLAOpen && s.Status != OrderSLAPending {
+		return false
+	}
+	s.Status, s.ClosedAt, s.NextAttemptAt, s.UpdatedAt = status, &now, nil, now
 	return true
 }
 

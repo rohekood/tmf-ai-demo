@@ -46,7 +46,7 @@ const (
 	serviceQueue      = "q.assurance.service"
 	orderExchange     = "ex.domain.order"
 	orderQueue        = "q.assurance.order"
-	// orderSLAQueue feeds the B2B order level SLA clock (created, fulfilment changed, cancelled,
+	// orderSLAQueue feeds the B2B order level SLA clock (created, reviewed, fulfilment changed, cancelled,
 	// all from ex.domain.order), with its own dead-letter chain so an order event that cannot be
 	// classified never blocks the credit review tickets.
 	orderSLAQueue = "q.assurance.order.sla"
@@ -212,6 +212,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			{orderExchange, orderQueue, []subscription{{domain.EvtOrderManagementHeld, events.HandleOrderHeld}}},
 			{orderExchange, orderSLAQueue, []subscription{
 				{domain.EvtOrderManagementCreated, orderEvents.HandleOrderCreated},
+				{domain.EvtOrderManagementReviewed, orderEvents.HandleOrderReviewed},
 				{domain.EvtOrderFulfilmentChanged, orderEvents.HandleFulfilmentChanged},
 				{domain.EvtOrderManagementCancelled, orderEvents.HandleOrderCancelled},
 			}},
@@ -273,7 +274,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}()
 	go func() {
 		defer close(slaDone)
-		worker.NewSLAMonitor(usecase.Monitors{uc, orderSLA}, slaInterval).Run(ctx)
+		worker.NewSLAMonitor(usecase.Monitors{uc, orderSLA, usecase.NewPendingStarts(orderSLA)}, slaInterval).Run(ctx)
 	}()
 	defer func() { <-outboxDone; <-prunerDone; <-slaDone }()
 
