@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Guards (b) and (c) verified by render and mutation; check-helm-charts.sh, shellcheck, helm lint --strict, default and dev renders pass. Two non-blocking findings tracked in gap-025-appointment-chart-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:16:13Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (OK), helm lint --strict on a dependency-built temp copy (clean), default render of tmf-platform identical to origin/main, board validation clean, merge-tree with origin/main clean. Read the diff (guards.yaml guards b and c, script cases, Chart 0.43.1). Guard (c) false rejections (userinfo, bracketed IPv6, uppercase HTTPS) judged non-blocking: the url is an in-cluster release-local Service name, those forms do not occur there, external=true is a workaround, and the follow-up task gap-025-appointment-chart-followups-followups-followups tracks the fix."
   }
 }
