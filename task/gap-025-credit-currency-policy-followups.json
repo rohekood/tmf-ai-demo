@@ -41,5 +41,11 @@
       "rationale": "Rejected documenting 'only ParseCurrencyLimits output is valid': a direct caller passing zero or inverted limits would silently get a policy that declines or approves everyone, and the compiler cannot enforce a doc comment. Rejected a Must-style exported constructor: test-only API in production code."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-credit-currency-policy-followups",
+    "pr_number": 902,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/902",
+    "pushed_at": "2026-12-30T15:55:13Z"
+  }
 }
