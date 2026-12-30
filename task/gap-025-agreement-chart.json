@@ -65,5 +65,11 @@
       "rationale": "Default render verified byte-identical to origin/main's (helm template of both, cmp). An auth-guard was rejected as there is no auth setting; check-helm-charts.sh asserts the agreement chart renders when enabled without settings."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-agreement-chart",
+    "pr_number": 846,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/846",
+    "pushed_at": "2026-12-30T00:27:47Z"
+  }
 }
