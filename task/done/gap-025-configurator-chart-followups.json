@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-configurator-chart review",
   "description": "Non-blocking findings from the review of gap-025-configurator-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/834).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T00:54:07Z",
@@ -47,5 +46,12 @@
     "pr_number": 849,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/849",
     "pushed_at": "2026-12-30T00:54:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:56:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/849",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran check-helm-charts.sh (OK), shellcheck (clean), helm lint --strict (shopping-cart; tmf-platform on a dependency-built temp copy), helm dependency build on a temp copy (Chart.lock consistent). Default and tmf-gitops dev renders differ from origin/main only in helm.sh/chart labels; dev sets neither CART_CONFIGURATOR_URL nor the configurator, so no duplicate-env break. CART_CONFIGURATOR_URL matches services/shopping-cart main.go; the cart client sends no credential (configurator API unauthenticated, gap-025-configurator-api-auth). Egress labels and port 8080 match the product-configurator Service/selector. 17 guard combinations exercised. No Go change (coverage not applicable); chart-only, helm template is the smoke run. Non-blocking findings tracked in gap-025-configurator-chart-followups-followups."
   }
 }
