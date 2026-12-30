@@ -28,5 +28,11 @@
       "rationale": "The only pre-lock read is the Account Payment HTTP list. AllocateToBill re-reads the bill FOR UPDATE under READ COMMITTED, follows carried_to_bill_id and writes paid_minor from that locked row; the payment unique index makes it once-only; GetBill is only used for immutable account/currency checks. So no double-counted credit or overpay. The existing WaitsForTheAccountLock test passed under the mutation because the allocation merely blocked on the advisory lock before commit while the run took no row lock. Rejected: a stale-read test (no such bug exists) and dropping the account lock in favour of row locks (the run reads OpenCreditBalances without a row lock)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-allocation-lock-order",
+    "pr_number": 897,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/897",
+    "pushed_at": "2026-12-30T15:22:33Z"
+  }
 }
