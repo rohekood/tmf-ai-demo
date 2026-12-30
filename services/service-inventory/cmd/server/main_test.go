@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
@@ -33,7 +34,27 @@ import (
 var (
 	testDBURL     string
 	testRabbitURL string
+	// testIssuer is the token issuer the service under test trusts, started by runTests.
+	testIssuer *apiauthtest.Issuer
 )
+
+// token mints a token of the test issuer: the customer claim and the scopes given.
+func token(sub, customer string, scopes ...string) string {
+	return testIssuer.Token(apiauthtest.Claims{Sub: sub, Customer: customer, Scopes: scopes})
+}
+
+// operatorToken holds the scope the API checks for every customer: the token the helpers send.
+func operatorToken() string { return token("test-operator", "", "service:read:any") }
+
+// authGet sends GET url with the operator token.
+func authGet(url string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+operatorToken())
+	return http.DefaultClient.Do(req)
+}
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -48,6 +69,10 @@ func runTests(m *testing.M) int {
 	}
 
 	ctx := context.Background()
+
+	var stopIssuer func()
+	testIssuer, stopIssuer = apiauthtest.Start()
+	defer stopIssuer()
 
 	pgContainer, err := postgres.Run(ctx,
 		"postgres:15",
@@ -153,7 +178,7 @@ func TestRun_RejectsAnInvalidHealthPortBeforeConnecting(t *testing.T) {
 		case "HTTP_PORT":
 			return "0"
 		}
-		return ""
+		return testEnv(k)
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid HTTP_PORT")
@@ -190,7 +215,7 @@ func TestMainExecution(t *testing.T) {
 		if k == "RABBITMQ_URL" {
 			return testRabbitURL
 		}
-		return ""
+		return testEnv(k)
 	})
 
 	if err != nil {
@@ -210,7 +235,7 @@ func TestRun_BadDBURL(t *testing.T) {
 		if k == "DB_URL" {
 			return "postgres://invalid:invalid@localhost:5432/invalid?sslmode=disable"
 		}
-		return ""
+		return testEnv(k)
 	})
 	if err == nil {
 		t.Fatalf("expected error, got nil")
@@ -225,7 +250,7 @@ func TestRun_BadRabbitURL(t *testing.T) {
 		if k == "RABBITMQ_URL" {
 			return "amqp://invalid:invalid@localhost:5672/"
 		}
-		return ""
+		return testEnv(k)
 	})
 	if err == nil {
 		t.Fatalf("expected error, got nil")
@@ -235,6 +260,8 @@ func TestRun_BadRabbitURL(t *testing.T) {
 func TestMain_Signal(t *testing.T) {
 	_ = os.Setenv("DB_URL", testDBURL)
 	_ = os.Setenv("RABBITMQ_URL", testRabbitURL)
+	_ = os.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
+	_ = os.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -253,6 +280,10 @@ func testEnv(k string) string {
 		return testDBURL
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	case "AUTH_ISSUER_URL":
+		return testIssuer.URL
+	case "AUTH_AUDIENCE":
+		return apiauthtest.Audience
 	}
 	return ""
 }
@@ -467,7 +498,7 @@ func TestRun_CreatesServicesEndToEnd(t *testing.T) {
 		})
 	}
 	list := func(query string) []map[string]any {
-		resp, err := http.Get("http://127.0.0.1:" + port + "/tmf-api/serviceInventory/v4/service?relatedParty.id=" + customer + query)
+		resp, err := authGet("http://127.0.0.1:" + port + "/tmf-api/serviceInventory/v4/service?relatedParty.id=" + customer + query)
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -508,7 +539,7 @@ func TestRun_CreatesServicesEndToEnd(t *testing.T) {
 	assert.Len(t, list("&state=active"), 2)
 	assert.Empty(t, list("&state=terminated"), "the state filter applies")
 
-	resp, err := http.Get("http://127.0.0.1:" + port + s["href"].(string))
+	resp, err := authGet("http://127.0.0.1:" + port + s["href"].(string))
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -566,7 +597,7 @@ func TestRun_TerminatesTheServicesOfACancelledProductOrder(t *testing.T) {
 		})
 	}
 	states := func() map[string]string {
-		resp, err := http.Get("http://127.0.0.1:" + port + "/tmf-api/serviceInventory/v4/service?relatedParty.id=" + customer)
+		resp, err := authGet("http://127.0.0.1:" + port + "/tmf-api/serviceInventory/v4/service?relatedParty.id=" + customer)
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -644,7 +675,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 			case "HTTP_PORT":
 				return testProbePort
 			}
-			return ""
+			return testEnv(k)
 		})
 	}()
 	port := probePort()

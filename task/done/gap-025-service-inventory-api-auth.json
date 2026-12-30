@@ -1,0 +1,85 @@
+{
+  "title": "Authenticate the Service Inventory API",
+  "description": "The TMF638 service read API of services/service-inventory (GET list and GET by id) is unauthenticated: anyone who reaches the service can list every customer's services. cmd/server/main.go carries a TODO(gap-025-service-inventory-api-auth) at the route mount. Add authentication and authorisation (reads restricted to operators or to the customer's own services through the BFF), following gap-025-service-ordering-api-auth, gap-025-appointment-api-auth, gap-025-agreement-read-api-auth, gap-025-account-payment-api-auth and gap-025-resource-allocation-api-auth, and remove the TODO.",
+  "area": "services/service-inventory",
+  "depends_on": [
+    "gap-025-service-inventory-management"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the auth mechanism consistent with the sibling api-auth tasks",
+      "done": true
+    },
+    {
+      "step": "Tests first: unauthenticated and unauthorised calls are refused, 100% coverage of touched files",
+      "done": true
+    },
+    {
+      "step": "Service docs, docs/interfaces/service-inventory.json and docs/ANALYSIS.md row updated; the TODO removed",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Mechanism: bearer JWT through pkg/apiauth on every path but the exact GET probes; scopes service:read (customer, own services via the customer claim) and service:read:any (operators, calling services); the service does not start without AUTH_ISSUER_URL and AUTH_AUDIENCE, checked before the database opens.",
+      "rationale": "Same as the merged siblings (rating #839, billing #835, customer-engagement #831). Rejected: trusting the BFF with X-User-ID or a network boundary only, which the API_AUTH.md design rules out."
+    },
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "A customer may leave the relatedParty.id filter out and then lists its own services; naming another customer is 403 and an empty value is 400 (an operator's empty value is 400 too).",
+      "rationale": "Follows customer-engagement and rating, where the customer filter is optional for the customer and defaults to the token's own. The brief said a missing customer filter is 400; here the filter was already optional for operators (list everyone) and defaulting a customer to its own data cannot leak. Rejected: a required filter, which would break the service's existing optional-filter contract for operators with no safety gain."
+    },
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The old relatedParty.id scoping of GET by id was removed; ownership comes from the token (a foreign or ownerless service is 404 like an unknown id, an operator reads any id).",
+      "rationale": "The query-parameter scoping was the stand-in for authentication; keeping it would let a customer drop it and a token-less design is gone. No caller used it (grep of BFF, assurance, pocv, order-management, e2e, scripts, compose found none)."
+    },
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "No internal HTTP caller of service-inventory exists, so no client-credentials token is added in this PR.",
+      "rationale": "Grepped the whole repo for serviceInventory / service-inventory / SERVICE_INVENTORY: only the service itself, compose, docs and tasks reference it. The doc tells a future caller to use apiauth.ClientCredentials with service:read:any."
+    },
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart env (AUTH_ISSUER_URL/AUTH_AUDIENCE) is left to the new task gap-025-service-inventory-api-auth-chart-env; the service-inventory-chart checklist was not edited.",
+      "rationale": "Board rule: never edit another task's checklist; releases/charts is out of scope here."
+    },
+    {
+      "timestamp": "2026-12-30T00:42:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The API writes no audit row and ignores X-User-ID; the event consumers keep their system.service-inventory / event user audit.",
+      "rationale": "Reads are not audited in this service, so there is no audit user to take from the token sub."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-inventory-api-auth",
+    "pr_number": 848,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/848",
+    "pushed_at": "2026-12-30T00:44:48Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T00:48:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/848",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: gofmt, vet, golangci-lint, build, go test -race -p 1 (service-inventory 100% every package). 3 mutations (owns always true, foreign-filter check off, customer claim not required) all killed. Compose smoke (dev-auth issuer, seeded own/foreign/ownerless rows): 401 no/expired token and unknown path, probes open, 403 no scope/foreign filter, 400 empty filter (customer and operator), customer default list own, by-id foreign/ownerless 404, scope check before id/paging parse, operator reads all. No HTTP callers anywhere (grep of BFF, UI, services, pkg, scripts, tests, releases); RabbitMQ consumers are wired in main.go outside the HTTP mux. Ownership is the single customer_id column (relatedParty role always customer); claim compared exactly like siblings. Docs, interface json, ANALYSIS row, compose, go.mod/go.sum minimal; go.work.sum untouched; task diff only this task and the new chart-env task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:50:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-inventory ./... with -race -p 1 (100% every package) and golangci-lint (0 issues). Skimmed full diff. Claim compared exactly, same as product-inventory/billing/rating/customer-engagement (no canonicalisation in pkg/apiauth); customer_id stored verbatim from events; a mismatch can only hide a customer's own data, never expose another's; ownerless rows match no non-empty claim. Ownership derivation identical to product-inventory. Docs match code. Only this task and the new chart-env task touched."
+  }
+}

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
+	"tmf/pkg/apiauth"
 	"tmf/services/service-inventory/internal/core/domain"
 	"tmf/services/service-inventory/internal/core/ports"
 )
@@ -26,22 +28,73 @@ const (
 	maxLimit     = 500
 )
 
+// The scopes the API checks (docs/architecture/API_AUTH.md). ScopeServiceRead is a customer's: it
+// needs the customer claim and reaches the customer's own services only. ScopeServiceReadAny is an
+// operator's (or a calling service's) and reaches every customer's.
+const (
+	ScopeServiceRead    = "service:read"
+	ScopeServiceReadAny = "service:read:any"
+)
+
 // RestHandler serves the read side of the TMF638 Service resource. Services are created by the
 // completion of a service order (evt.service.order.state.changed), never through this API.
-type RestHandler struct{ uc ports.ServiceUseCase }
+//
+// Every request needs a valid bearer token (a 401 otherwise, also for an unknown path) and a read
+// scope (a 403 otherwise, before the query string or the id is read). A customer token reaches its
+// own services only: another customer's service answers the same 404 as an unknown id, so the API
+// does not reveal which ids exist.
+type RestHandler struct {
+	uc   ports.ServiceUseCase
+	auth apiauth.Authenticator
+}
 
-// NewRestHandler returns a RestHandler over uc.
-func NewRestHandler(uc ports.ServiceUseCase) *RestHandler { return &RestHandler{uc: uc} }
+// NewRestHandler returns a RestHandler over uc that accepts the tokens auth accepts.
+func NewRestHandler(uc ports.ServiceUseCase, auth apiauth.Authenticator) *RestHandler {
+	return &RestHandler{uc: uc, auth: auth}
+}
 
-// Handler returns the routes: the collection, one service, and a JSON 404 for everything else.
-func (h *RestHandler) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+BasePath, h.list)
-	mux.HandleFunc("GET "+BasePath+"/{id}", h.get)
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+// Register mounts the routes (the collection, one service) and a JSON 404 for every other path on
+// mux, each behind the token check, so no path is reachable without a token.
+func (h *RestHandler) Register(mux *http.ServeMux) {
+	h.route(mux, "GET "+BasePath, h.list)
+	h.route(mux, "GET "+BasePath+"/{id}", h.get)
+	h.route(mux, "/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
-	return mux
+}
+
+func (h *RestHandler) route(mux *http.ServeMux, pattern string, fn http.HandlerFunc) {
+	mux.Handle(pattern, apiauth.Middleware(h.auth)(fn))
+}
+
+// reach is what the caller's token lets it touch: every customer's services (an operator), or only
+// owner's, the customer claim.
+type reach struct {
+	all   bool
+	owner string
+}
+
+// owns reports whether the caller may touch a service of customerID.
+func (r reach) owns(customerID string) bool { return r.all || customerID == r.owner }
+
+// access decides what the caller may read. ok is false when the caller lacks the scope (a 403 was
+// written), also for a customer token that carries no customer, which owns nothing.
+func access(w http.ResponseWriter, r *http.Request) (reach, bool) {
+	p, _ := apiauth.PrincipalFrom(r.Context())
+	if p.HasScope(ScopeServiceReadAny) {
+		return reach{all: true}, true
+	}
+	if p.HasScope(ScopeServiceRead) && p.CustomerID != "" {
+		return reach{owner: p.CustomerID}, true
+	}
+	forbidden(w, ScopeServiceRead, "the token does not allow this: it needs the "+ScopeServiceRead+" scope and a customer, or "+ScopeServiceReadAny)
+	return reach{}, false
+}
+
+// forbidden answers 403 with the scope that would have allowed the call.
+func forbidden(w http.ResponseWriter, scope, message string) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+scope+`"`)
+	writeError(w, http.StatusForbidden, "forbidden", message)
 }
 
 // service is the TMF638 representation of a service.
@@ -86,16 +139,24 @@ func fromDomain(s domain.Service) service {
 	return out
 }
 
-// customerScope reads the relatedParty.id filter. scoped is true when the parameter is present;
-// a present but empty value is refused (ok false) rather than read as "every customer", so a
-// caller that failed to resolve its customer id can never list everyone's services.
-func customerScope(r *http.Request) (customerID string, scoped, ok bool) {
-	q := r.URL.Query()
-	if !q.Has(CustomerFilter) {
-		return "", false, true
+// customerFilter resolves the customer a list is about. An operator may leave the filter out (every
+// customer) or name one. A customer reads its own: the parameter may be left out or name it; naming
+// another customer is a 403 (whether or not that customer has services). A present but empty value
+// is a 400 for both, rather than read as "every customer".
+func customerFilter(w http.ResponseWriter, q url.Values, rc reach) (string, bool) {
+	value := q.Get(CustomerFilter)
+	if q.Has(CustomerFilter) && value == "" {
+		writeError(w, http.StatusBadRequest, "badRequest", CustomerFilter+" must not be empty")
+		return "", false
 	}
-	customerID = q.Get(CustomerFilter)
-	return customerID, true, customerID != ""
+	if rc.all {
+		return value, true
+	}
+	if value != "" && value != rc.owner {
+		forbidden(w, ScopeServiceReadAny, "the token does not allow reading another customer's services")
+		return "", false
+	}
+	return rc.owner, true
 }
 
 // stateScope reads the state filter. A present value must be a TMF638 state (ok false otherwise,
@@ -110,13 +171,12 @@ func stateScope(r *http.Request) (state string, ok bool) {
 }
 
 func (h *RestHandler) get(w http.ResponseWriter, r *http.Request) {
-	customerID, scoped, ok := customerScope(r)
+	rc, ok := access(w, r)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "badRequest", CustomerFilter+" must not be empty")
 		return
 	}
 	s, err := h.uc.GetService(r.Context(), r.PathValue("id"))
-	if err == nil && scoped && s.CustomerID != customerID {
+	if err == nil && !rc.owns(s.CustomerID) {
 		// Another customer's service is indistinguishable from a missing one.
 		err = domain.ErrNotFound
 	}
@@ -128,15 +188,18 @@ func (h *RestHandler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *RestHandler) list(w http.ResponseWriter, r *http.Request) {
+	rc, ok := access(w, r)
+	if !ok {
+		return
+	}
 	q := r.URL.Query()
+	customerID, ok := customerFilter(w, q, rc)
+	if !ok {
+		return
+	}
 	offset, limit, ok := paging(q.Get("offset"), q.Get("limit"))
 	if !ok {
 		writeError(w, http.StatusBadRequest, "badRequest", "offset must be >= 0 and limit between 1 and "+strconv.Itoa(maxLimit))
-		return
-	}
-	customerID, _, ok := customerScope(r)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "badRequest", CustomerFilter+" must not be empty")
 		return
 	}
 	state, ok := stateScope(r)

@@ -110,18 +110,33 @@ recorded), `serviceSpecification` (`id`), `relatedParty` (the customer), `servic
 result of a completed service order. `active` and `terminated` (the product order was cancelled) are
 produced; the other states are accepted as filter values for the lifecycle that follows.
 
-**Authorisation.** The service does not authenticate: no backend service validates a JWT yet
-(`gap-010-jwt-roles-scopes-authorization`), so it must be reachable only from inside the
-cluster / compose network (it is published on `127.0.0.1` in compose for development only). The
-handler wiring in `cmd/server/main.go` carries a `TODO(gap-025-service-inventory-api-auth)`; the
-follow-up task adds authentication and authorisation (operators read, a customer reads only their
-own through the BFF) like its siblings.
+**Authentication** (`pkg/apiauth`, `docs/architecture/API_AUTH.md`). Every path but the probes
+(`GET /healthz`, `/readyz`, `/health`) needs a valid bearer JWT; an unknown path is a `401` too, so it
+is not a map of the API. The service does not start without `AUTH_ISSUER_URL` and `AUTH_AUDIENCE`
+(checked before the database is opened). The scope is checked before the query string or the id is read.
+
+| Scope | Allows |
+| --- | --- |
+| `service:read` | a customer's own services: the token needs the customer claim, and a service is the customer's when its `relatedParty` customer is that claim |
+| `service:read:any` | every customer's services: operators and calling services |
+
+Ownership: a customer lists its own services (the `relatedParty.id` filter may be left out or name
+itself); naming another customer is `403` whether or not it has services, an empty `relatedParty.id=`
+is `400` (never "everyone", for an operator too). A service by id of another customer, or one without a
+customer, answers the same `404` as an unknown id. An operator may list every customer's services
+(filter optional) and read any id; the earlier `relatedParty.id` scoping of a get by id is gone, the
+token carries the customer now. A missing scope (or a customer token without the customer claim) is
+`403` with `error="insufficient_scope"`. The API only reads, so it writes no audit row (the event
+consumers' writes keep their audit user) and `X-User-ID` is ignored. No service calls the API today
+(Order Management and the BFF do not read it); a caller adds a client-credentials token with
+`pkg/apiauth` and the `service:read:any` scope, or passes the customer's own token.
 
 ## 3. Operation
-* `DB_URL` (required), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST API and the probes
+* `DB_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required; `CUSTOMER_ID_CLAIM_KEY` optional, see
+  `pkg/apiauth`), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST API and the probes
   `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_service_inventory_db` (`scripts/db-init.sql`, fresh volume only), host
   port `SERVICE_INVENTORY_PORT` (default 8100).
 * Not covered here (follow-up tasks): the Helm chart and gitops deployment
-  (`gap-025-service-inventory-chart`), authentication (`gap-025-service-inventory-api-auth`),
-  service lifecycle states beyond `active` and `terminated`, and modify/delete actions (with `gap-025-service-activation-followups`), the BFF/UI.
+  (`gap-025-service-inventory-chart`; it must carry `AUTH_ISSUER_URL` and `AUTH_AUDIENCE`, see
+  `gap-025-service-inventory-api-auth-chart-env`), service lifecycle states beyond `active` and `terminated`, and modify/delete actions (with `gap-025-service-activation-followups`), the BFF/UI.
