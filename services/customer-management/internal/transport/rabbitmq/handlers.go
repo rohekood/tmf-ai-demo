@@ -16,7 +16,9 @@ import (
 
 // PartyChecker validates a party's existence and status before customer onboarding.
 type PartyChecker interface {
-	CheckParty(ctx context.Context, partyID string) error
+	// CheckParty verifies the party exists and is usable and returns its type (Individual or
+	// Organization, "" when unknown).
+	CheckParty(ctx context.Context, partyID string) (string, error)
 }
 
 // Eraser carries out erasure requests (internal/privacy.Service): Record writes the durable intent
@@ -78,6 +80,7 @@ type OnboardCustomerPayload struct {
 	Name            string               `json:"name"`
 	PartyID         string               `json:"partyId"`
 	PartyType       string               `json:"partyType"`
+	EngagedParty    *EngagedPartyDTO     `json:"engagedParty"`
 	Accounts        []CustomerAccountDTO `json:"accounts"`
 	CreditProfiles  []CreditProfileDTO   `json:"creditProfiles"`
 	ContactMediums  []ContactMediumDTO   `json:"contactMediums"`
@@ -86,6 +89,57 @@ type OnboardCustomerPayload struct {
 	RelatedParties  []RelatedPartyDTO    `json:"relatedParties"`
 	PaymentMethods  []PaymentMethodDTO   `json:"paymentMethods"`
 	MarketSegments  []MarketSegmentDTO   `json:"marketSegments"`
+}
+
+// EngagedPartyDTO is the TMF629 engagedParty reference {id, @referredType, href?}. href is
+// accepted and ignored: the reference is rebuilt from the stored party id and type.
+type EngagedPartyDTO struct {
+	ID           string `json:"id"`
+	ReferredType string `json:"@referredType"`
+	Href         string `json:"href"`
+}
+
+// resolveEngagedParty merges the TMF629 engagedParty with the flat partyId and partyType fields
+// older callers send. Both spellings may be given when they agree; a conflict is invalid. A
+// non-empty type must be Individual or Organization.
+func resolveEngagedParty(ep *EngagedPartyDTO, flatID, flatType string) (id, partyType string, err error) {
+	id, partyType = flatID, flatType
+	if ep != nil {
+		if ep.ID == "" {
+			return "", "", fmt.Errorf("engagedParty.id is required: %w", domain.ErrInvalidPayload)
+		}
+		if flatID != "" && flatID != ep.ID {
+			return "", "", fmt.Errorf("partyId conflicts with engagedParty.id: %w", domain.ErrInvalidPayload)
+		}
+		if flatType != "" && ep.ReferredType != "" && flatType != ep.ReferredType {
+			return "", "", fmt.Errorf("partyType conflicts with engagedParty.@referredType: %w", domain.ErrInvalidPayload)
+		}
+		id = ep.ID
+		if ep.ReferredType != "" {
+			partyType = ep.ReferredType
+		}
+	}
+	if partyType != "" && !domain.ValidPartyType(partyType) {
+		return "", "", fmt.Errorf("%q: %w", partyType, domain.ErrInvalidReferredType)
+	}
+	return id, partyType, nil
+}
+
+// reconcilePartyType settles the type of a party reference: a type given must equal the type
+// Party Management reports (actual, when known) and the type already stored for that same party id
+// (stored, when known); a missing type is filled from them. A party id never changes type.
+func reconcilePartyType(given, actual, stored string) (string, error) {
+	for _, known := range []string{actual, stored} {
+		if known == "" {
+			continue
+		}
+		if given == "" {
+			given = known
+		} else if given != known {
+			return "", domain.ErrPartyTypeMismatch
+		}
+	}
+	return given, nil
 }
 
 type CustomerAccountDTO struct {
@@ -160,6 +214,8 @@ type UpdateCustomerPayload struct {
 	Status          domain.CustomerStatus `json:"status"`
 	Name            string                `json:"name"`
 	PartyID         string                `json:"partyId"`
+	PartyType       string                `json:"partyType"`
+	EngagedParty    *EngagedPartyDTO      `json:"engagedParty"`
 	ContactMediums  []ContactMediumDTO    `json:"contactMediums"`
 	Characteristics []CharacteristicDTO   `json:"characteristics"`
 	PrivacyConsents []PrivacyConsentDTO   `json:"privacyConsents"`
@@ -212,9 +268,18 @@ func (h *Handlers) HandleOnboardCustomer(ctx context.Context, d amqp.Delivery) e
 		payload.ID = rabbitmq.DeriveCreateID("customer.customer", d.CorrelationId)
 	}
 
-	// Validate party exists and is not deleted.
-	if h.partyChecker != nil && payload.PartyID != "" {
-		if err := h.partyChecker.CheckParty(ctx, payload.PartyID); err != nil {
+	partyID, partyType, err := resolveEngagedParty(payload.EngagedParty, payload.PartyID, payload.PartyType)
+	if err != nil {
+		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
+	}
+
+	// Validate party exists and is not deleted; its type is authoritative.
+	if h.partyChecker != nil && partyID != "" {
+		actual, err := h.partyChecker.CheckParty(ctx, partyID)
+		if err != nil {
+			return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
+		}
+		if partyType, err = reconcilePartyType(partyType, actual, ""); err != nil {
 			return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
 		}
 	}
@@ -223,8 +288,8 @@ func (h *Handlers) HandleOnboardCustomer(ctx context.Context, d amqp.Delivery) e
 		ID:        payload.ID,
 		Name:      payload.Name,
 		Status:    domain.CustomerStatusActive,
-		PartyID:   payload.PartyID,
-		PartyType: payload.PartyType,
+		PartyID:   partyID,
+		PartyType: partyType,
 	}
 
 	for _, acc := range payload.Accounts {
@@ -287,7 +352,7 @@ func (h *Handlers) HandleOnboardCustomer(ctx context.Context, d amqp.Delivery) e
 	}
 
 	// Transaction
-	err := h.tm.RunInTransaction(ctx, func(ctx context.Context) error {
+	err = h.tm.RunInTransaction(ctx, func(ctx context.Context) error {
 		if err := h.repo.CreateCustomer(ctx, customer); err != nil {
 			return fmt.Errorf("failed to create customer: %w", err)
 		}
@@ -334,8 +399,29 @@ func (h *Handlers) HandleUpdateCustomer(ctx context.Context, d amqp.Delivery) er
 	if payload.Name != "" {
 		updates["name"] = payload.Name
 	}
-	if payload.PartyID != "" {
-		updates["party_id"] = payload.PartyID
+	// Re-pointing the customer to another party: id and type change together (a party id never
+	// changes type), so the type cannot be patched on its own.
+	//
+	// A rejected re-point is answered with the classified error envelope and acked, like create:
+	// the caller (the self-service edit form) is waiting on the reply and a nack would dead-letter
+	// the command and leave it to time out.
+	reject := func(err error) error {
+		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
+	}
+	partyID, partyType, err := resolveEngagedParty(payload.EngagedParty, payload.PartyID, payload.PartyType)
+	if err != nil {
+		return reject(err)
+	}
+	if partyID == "" && partyType != "" {
+		return reject(fmt.Errorf("the party type cannot change without a party id: %w", domain.ErrInvalidPayload))
+	}
+	if partyID != "" {
+		partyType, err = h.repointedPartyType(ctx, payload.ID, partyID, partyType)
+		if err != nil {
+			return reject(err)
+		}
+		updates["party_id"] = partyID
+		updates["party_type"] = partyType
 	}
 
 	if len(payload.PrivacyConsents) > 0 {
@@ -396,7 +482,7 @@ func (h *Handlers) HandleUpdateCustomer(ctx context.Context, d amqp.Delivery) er
 		return fmt.Errorf("no valid fields to update provided")
 	}
 
-	err := h.tm.RunInTransaction(ctx, func(ctx context.Context) error {
+	err = h.tm.RunInTransaction(ctx, func(ctx context.Context) error {
 		if err := h.repo.PatchCustomer(ctx, payload.ID, updates); err != nil {
 			return fmt.Errorf("failed to update customer: %w", err)
 		}
@@ -417,6 +503,27 @@ func (h *Handlers) HandleUpdateCustomer(ctx context.Context, d amqp.Delivery) er
 	}
 
 	return h.replyTo(ctx, d, map[string]string{"status": "updated"})
+}
+
+// repointedPartyType validates a re-point of customerID to partyID and returns the type to store:
+// the party must be usable, and the type must agree with Party Management's and with the type
+// already stored when the customer already points at that id.
+func (h *Handlers) repointedPartyType(ctx context.Context, customerID, partyID, given string) (string, error) {
+	existing, err := h.repo.GetCustomer(ctx, customerID)
+	if err != nil {
+		return "", fmt.Errorf("failed to get customer: %w", err)
+	}
+	stored := ""
+	if existing.PartyID == partyID {
+		stored = existing.PartyType
+	}
+	actual := ""
+	if h.partyChecker != nil {
+		if actual, err = h.partyChecker.CheckParty(ctx, partyID); err != nil {
+			return "", err
+		}
+	}
+	return reconcilePartyType(given, actual, stored)
 }
 
 func (h *Handlers) HandleGetCustomer(ctx context.Context, d amqp.Delivery) error {

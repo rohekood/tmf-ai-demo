@@ -54,7 +54,7 @@ func TestHandleUpdateCustomer_Flows(t *testing.T) {
 	t.Run("patches scalar fields including party id, publishes and replies", func(t *testing.T) {
 		h, repo, pub, evt := newFlowHandlers()
 		repo.On("PatchCustomer", mock.Anything, "c-1", map[string]any{
-			"name": "New", "status": domain.CustomerStatus("active"), "party_id": "party-9",
+			"name": "New", "status": domain.CustomerStatus("active"), "party_id": "party-9", "party_type": "",
 		}).Return(nil)
 		repo.On("GetCustomer", mock.Anything, "c-1").Return(&domain.Customer{ID: "c-1"}, nil)
 		evt.On("Publish", mock.Anything, EvtCustomerUpdated, mock.Anything).Return(nil)
@@ -78,6 +78,7 @@ func TestHandleUpdateCustomer_Flows(t *testing.T) {
 	})
 	t.Run("patch failure", func(t *testing.T) {
 		h, repo, _, _ := newFlowHandlers()
+		repo.On("GetCustomer", mock.Anything, "c-1").Return(&domain.Customer{ID: "c-1"}, nil).Once()
 		repo.On("PatchCustomer", mock.Anything, "c-1", mock.Anything).Return(errors.New("boom"))
 		err := h.HandleUpdateCustomer(context.Background(), amqp.Delivery{Body: body})
 		require.Error(t, err)
@@ -86,6 +87,7 @@ func TestHandleUpdateCustomer_Flows(t *testing.T) {
 	t.Run("fetch of the updated customer fails", func(t *testing.T) {
 		h, repo, _, _ := newFlowHandlers()
 		repo.On("PatchCustomer", mock.Anything, "c-1", mock.Anything).Return(nil)
+		repo.On("GetCustomer", mock.Anything, "c-1").Return(&domain.Customer{ID: "c-1"}, nil).Once()
 		repo.On("GetCustomer", mock.Anything, "c-1").Return(nil, errors.New("gone"))
 		err := h.HandleUpdateCustomer(context.Background(), amqp.Delivery{Body: body})
 		require.Error(t, err)

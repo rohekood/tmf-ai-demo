@@ -54,6 +54,10 @@ func classifyError(err error) (code, message string) {
 		return CodeInvalidInput, domain.ErrInvalidType.Error()
 	case errors.Is(err, domain.ErrIDRequired):
 		return CodeInvalidInput, domain.ErrIDRequired.Error()
+	case errors.Is(err, domain.ErrInvalidReferredType):
+		return CodeInvalidInput, domain.ErrInvalidReferredType.Error()
+	case errors.Is(err, domain.ErrPartyTypeMismatch):
+		return CodeInvalidInput, domain.ErrPartyTypeMismatch.Error()
 	case errors.Is(err, domain.ErrPartyNotFound):
 		return CodeInvalidInput, domain.ErrPartyNotFound.Error()
 	case errors.Is(err, domain.ErrPartyDeleted):

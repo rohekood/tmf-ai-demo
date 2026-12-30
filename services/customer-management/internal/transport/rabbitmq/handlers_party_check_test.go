@@ -15,11 +15,12 @@ import (
 
 // mockPartyChecker satisfies the PartyChecker interface.
 type mockPartyChecker struct {
-	err error
+	partyType string
+	err       error
 }
 
-func (m *mockPartyChecker) CheckParty(_ context.Context, _ string) error {
-	return m.err
+func (m *mockPartyChecker) CheckParty(_ context.Context, _ string) (string, error) {
+	return m.partyType, m.err
 }
 
 // MockEventPublisher satisfies domain.EventPublisher.

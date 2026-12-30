@@ -1,0 +1,72 @@
+{
+  "title": "Customer Management: model the party type as TMF629 engagedParty (id + @referredType)",
+  "description": "Owner decision 2026-12-30 (raised on PR #921): follow TMF. In TMF629 a Customer points to its person or company through engagedParty, a reference holding the party id and @referredType (Individual or Organization). In TMF632 Individual and Organization are separate resources with separate ids, so a party never changes type; a sole trader who becomes a company is a new Organization party and the customer is re-pointed to it. Customer Management today stores the plain partyType and party_id fields, which are TMF's reference under non-TMF names. Customer Management keeps the type fixed per party id and does not re-read it from Party Management.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-management",
+  "depends_on": [],
+  "skill": "service-architecture-review",
+  "checklist": [
+    {
+      "step": "Expose engagedParty {id, @referredType, href?} on the TMF629 Customer API per spec, keeping the query.customer.get partyType summary field compatible for Pricing, Recommendation and Customer Engagement (or migrate those consumers in the same task with contract tests)",
+      "done": true
+    },
+    {
+      "step": "Validate @referredType is Individual or Organization; reject anything else",
+      "done": true
+    },
+    {
+      "step": "Document in services/customer-management/docs/ARCHITECTURE.md that the type is fixed per party id, and how a customer is re-pointed to a new party and what that does to consumers",
+      "done": true
+    },
+    {
+      "step": "Tests at 100% coverage for the module",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T19:58:25Z",
+      "recorded_by": "task-worker",
+      "decision": "engagedParty is derived at marshal time from the existing party_id and party_type columns (Customer.MarshalJSON), emitted next to the flat partyId and partyType; no migration, no RPC shape change.",
+      "rationale": "Rejected a second stored field or a migration: it would be the stale second copy the owner decision rules out. Rejected dropping the flat fields: account-payment, customer-engagement, the BFF and query.customer.get readers parse them; additive keeps them working and the summary partyType is unchanged."
+    },
+    {
+      "timestamp": "2026-12-30T19:58:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-pointing is allowed via cmd.customer.update: engagedParty (or a flat partyId) sets party_id and party_type together and publishes the existing evt.customer.updated; type alone is rejected, and the same party id with another type is rejected.",
+      "rationale": "A sole trader becoming a company is a new Organization party, so the customer must be re-pointable. Rejected forbidding re-point (the self-service edit form already sends partyId) and rejected patching only party_id (the old code left a stale type). The type of a flat partyId-only patch comes from Party Management so the UI keeps working unchanged."
+    },
+    {
+      "timestamp": "2026-12-30T19:58:25Z",
+      "recorded_by": "task-worker",
+      "decision": "PartyChecker.CheckParty now returns the party's @type; a given @referredType must equal it (and the stored type for the same id), a missing one is filled from it. Update now checks the new party like create does. href is accepted and ignored, not emitted.",
+      "rationale": "Validates beyond the Individual|Organization enum so a wrong type cannot be stored; Party Management is authoritative for a party id. Rejected emitting href: optional in TMF and there is no stable public URL for it here."
+    },
+    {
+      "timestamp": "2026-12-30T20:27:32Z",
+      "recorded_by": "task-worker",
+      "decision": "HandleUpdateCustomer replies with the classified error envelope (logAndReply) for engagedParty/flat conflict, type without id, unknown @referredType, type mismatch, deleted/unknown party, unknown customer and Party Management failure (INTERNAL, as create), and returns the replyTo result (ack), exactly like create.",
+      "rationale": "A nack (requeue=false) dead-letters the command and the BFF edit form times out. Rejected: keeping plain errors and nacking (caller hangs); replying and still returning the error (the listener would nack and dead-letter a command that was already answered). With no ReplyTo the rejection is logged and dropped (acked), as create does. Failures inside the transaction (patch, event publish) still nack so they can be retried. The BFF already forwards the envelope via writeServiceReply as 422, so no BFF change."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-management-engaged-party-ref",
+    "pr_number": 928,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/928",
+    "pushed_at": "2026-12-30T19:58:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T20:35:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/928",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1. HandleUpdateCustomer now replies via logAndReply (INVALID_INPUT/NOT_FOUND/INTERNAL) and acks; no ReplyTo drops; in-transaction failures still nack. BFF update customer uses writeServiceReply (INVALID_INPUT->422, NOT_FOUND->404, INTERNAL->502). customer-management tests -race -p 1 pass, 100% per package, golangci-lint 0 issues, gofmt/vet clean, check-modules-standalone exit 0. Mutation (return raw err from resolveEngagedParty on update) killed by TestHandleUpdateCustomer_Repoint. Only consumer of CheckParty signature change are the two handler call sites; party-management emits @type Individual/Organization. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T20:44:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-management tests -race -p 1 (all packages ok, 100% per package), golangci-lint 0 issues, gofmt/vet clean, check-modules-standalone exit 0, merge-tree vs origin/main clean (branch not behind). Skimmed full diff: reject() replies+acks on update, in-transaction failures still nack. Consumers (assurance, customer-engagement, BFF, self-service UI) read flat partyId/partyType, unchanged; CheckParty only called from the two handler sites. Mutation: disabled the given!=known type-mismatch check in reconcilePartyType; TestHandleOnboardCustomer_EngagedParty and TestHandleUpdateCustomer_Repoint failed; reverted. go.work.sum churn reverted."
+  }
+}
