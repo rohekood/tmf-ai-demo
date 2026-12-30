@@ -24,5 +24,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Diff swaps only the token expression at the 3 sites (auth_test.go:34, handler_test.go:587, :688); repo-wide grep finds no remaining forged-token tail-overwrite pattern. Handler package -race -count=200 passes; full customer-engagement module -race -p 1 passes at 100% coverage per package; golangci-lint, gofmt, vet, check-modules-standalone (exit 0) clean. Tamper itself is covered by TestTamperedTokenNeverVerifies (PR #934). Mutation of the old pattern was not reproducible in 3000 runs because tokens only vary per second (iat), so about 20 distinct tokens; not blocking. No visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T22:38:47Z",
+    "verdict": "merge",
+    "notes": "Read diff (3 Tamper(good) swaps, grep finds no remaining tail-overwrite). Re-ran handler -race -count=100 pass; full module -race -p 1 pass, 100% per package; golangci-lint, gofmt, vet clean; check-modules-standalone exit 0; merge-tree vs origin/main clean. Mutation: replacing Tamper(good) with good at handler_test.go:587 makes TestResend_NeedsAValidToken fail."
   }
 }
