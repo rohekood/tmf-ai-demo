@@ -33,6 +33,10 @@ type stub struct {
 	gotRequest                           domain.CaptureRequest
 	gotFilter                            string
 	gotOffset, gotLimit                  int
+
+	refund       domain.BillRefundResult
+	gotRefundID  string
+	gotRefundCtx context.Context
 }
 
 func (s *stub) CreateAccount(_ context.Context, customerID, name, description string) (domain.Account, error) {
@@ -71,6 +75,11 @@ func (s *stub) VoidSagaPayment(context.Context, string, string) (string, error) 
 
 func (s *stub) CancelSagaPayment(context.Context, string, string) (domain.CancelPaymentResult, error) {
 	return domain.CancelPaymentResult{}, s.err
+}
+
+func (s *stub) RefundBillPayment(ctx context.Context, id string) (domain.BillRefundResult, error) {
+	s.gotRefundID, s.gotRefundCtx = id, ctx
+	return s.refund, s.err
 }
 
 func (s *stub) GetPayment(context.Context, string) (domain.Payment, error) { return s.payment, s.err }

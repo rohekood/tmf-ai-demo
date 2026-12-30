@@ -55,3 +55,31 @@ func TestHandleOrderCompleted_FailureClasses(t *testing.T) {
 	assert.ErrorIs(t, err, boom)
 	assert.False(t, rabbitmq.IsPermanent(err), "any other failure is retried")
 }
+
+func TestHandlePaymentRefunded_ReconcilesTheCustomersPayments(t *testing.T) {
+	// The body is Account Payment's evt.payment.refunded: only the customer is read.
+	payload := `{"paymentId":"p1","billingAccountId":"7d1f6c0a-0000-4000-8000-000000000001","customerId":"c1","billId":"b1",
+		"result":"refunded","amount":{"value":"12.50","currency":"EUR"},"reference":"rf-1"}`
+	svc := &fakeSvc{}
+	ev := handler.NewEvents(svc)
+
+	require.NoError(t, ev.HandlePaymentRefunded(context.Background(), []byte(payload)))
+	assert.Equal(t, "c1", svc.gotAcct, "Billing names the account by the customer id, not Account Payment's account id")
+	assert.Equal(t, 1, svc.calls)
+
+	// A redelivery asks again: the use case is the idempotent part.
+	require.NoError(t, ev.HandlePaymentRefunded(context.Background(), []byte(payload)))
+	assert.Equal(t, 2, svc.calls)
+}
+
+func TestHandlePaymentRefunded_FailureClasses(t *testing.T) {
+	ctx := context.Background()
+	assert.True(t, rabbitmq.IsPermanent(handler.NewEvents(&fakeSvc{}).HandlePaymentRefunded(ctx, []byte("{"))), "not JSON is dead-lettered")
+	assert.True(t, rabbitmq.IsPermanent(handler.NewEvents(&fakeSvc{err: domain.ErrInvalidRequest}).HandlePaymentRefunded(ctx, []byte(`{"paymentId":"p"}`))),
+		"no usable customer can never be processed")
+	for _, err := range []error{errors.New("db down"), domain.ErrPaymentsUnavailable} {
+		got := handler.NewEvents(&fakeSvc{err: err}).HandlePaymentRefunded(ctx, []byte(`{"customerId":"c1"}`))
+		assert.ErrorIs(t, got, err)
+		assert.False(t, rabbitmq.IsPermanent(got), "%v is retried", err)
+	}
+}

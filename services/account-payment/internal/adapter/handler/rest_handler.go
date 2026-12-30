@@ -41,11 +41,24 @@ const (
 	maxBody = 1 << 16
 )
 
-// RestHandler serves the billing account (create, read) and payment (capture, read) resources.
-type RestHandler struct{ uc ports.UseCase }
+// RestHandler serves the billing account (create, read) and payment (capture, read) resources and,
+// when WithOperatorRefund is given, the operator's refund of a bill payment.
+type RestHandler struct {
+	uc     ports.UseCase
+	refund *operatorRefund
+}
+
+// RestOption configures NewRestHandler.
+type RestOption func(*RestHandler)
 
 // NewRestHandler returns a RestHandler over uc.
-func NewRestHandler(uc ports.UseCase) *RestHandler { return &RestHandler{uc: uc} }
+func NewRestHandler(uc ports.UseCase, opts ...RestOption) *RestHandler {
+	h := &RestHandler{uc: uc}
+	for _, o := range opts {
+		o(h)
+	}
+	return h
+}
 
 // Handler returns the routes and a JSON 404 for everything else.
 func (h *RestHandler) Handler() http.Handler {
@@ -56,6 +69,11 @@ func (h *RestHandler) Handler() http.Handler {
 	mux.HandleFunc("POST "+PaymentPath, h.capturePayment)
 	mux.HandleFunc("GET "+PaymentPath, h.listPayments)
 	mux.HandleFunc("GET "+PaymentPath+"/{id}", h.getPayment)
+	if h.refund != nil {
+		// The one route behind a token: without WithOperatorRefund it does not exist at all, so
+		// the refund can never be reached unauthenticated.
+		mux.Handle("POST "+PaymentPath+"/{id}/refund", h.refund.handler(h.uc))
+	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
@@ -368,6 +386,12 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "accountNotActive", err.Error())
 	case errors.Is(err, domain.ErrKeyReused):
 		writeError(w, http.StatusUnprocessableEntity, "idempotencyKeyReused", err.Error())
+	case errors.Is(err, domain.ErrNotBillPayment):
+		writeError(w, http.StatusUnprocessableEntity, "notBillPayment", err.Error())
+	case errors.Is(err, domain.ErrNotRefundable):
+		writeError(w, http.StatusConflict, "notRefundable", err.Error())
+	case errors.Is(err, domain.ErrRefundDeclined):
+		writeError(w, http.StatusUnprocessableEntity, "refundDeclined", err.Error())
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		// e.g. a capture that waited too long behind another one with the same key: retry-able.
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "the request timed out or was cancelled; retry with the same idempotency key")

@@ -199,7 +199,7 @@ func (u *useCase) cancelUnderLock(ctx context.Context, sagaID, reason string) (d
 	for _, p := range payments {
 		switch p.Status {
 		case domain.PaymentDone:
-			refunded, err := u.refund(ctx, p)
+			refunded, err := u.refund(ctx, p, domain.RefundReasonOrderCancelled)
 			if err != nil {
 				return domain.CancelPaymentResult{}, err
 			}
@@ -227,10 +227,10 @@ func (u *useCase) cancelUnderLock(ctx context.Context, sagaID, reason string) (d
 // refund gives the whole of the done payment back and stores that it did. The gateway call comes
 // first and carries the payment's own refund key: when storing fails after it, the retry finds the
 // payment still done and asks again with the same key, so the provider refunds once.
-func (u *useCase) refund(ctx context.Context, p domain.Payment) (domain.Payment, error) {
+func (u *useCase) refund(ctx context.Context, p domain.Payment, reason string) (domain.Payment, error) {
 	req := domain.RefundRequest{
 		AccountID: p.AccountID, IdempotencyKey: domain.RefundKeyFor(p.ID), PaymentReference: p.GatewayReference,
-		Currency: p.Currency, AmountMinor: p.AmountMinor, Reason: domain.RefundReasonOrderCancelled,
+		Currency: p.Currency, AmountMinor: p.AmountMinor, Reason: reason,
 	}
 	gctx, cancel := u.gatewayCtx(ctx)
 	defer cancel()

@@ -47,8 +47,8 @@ const (
 	publisherConnectionName = "tmf-billing-invoicing-publisher"
 	connectionName          = "tmf-billing-invoicing"
 	// orderExchange is where Order Management publishes evt.order.management.termination.requested
-	// and evt.order.management.completed, and terminationQueue the queue this service consumes both
-	// from (scripts/rabbitmq/definitions.json; the name is the queue's, it predates the second event).
+	// and evt.order.management.completed, Account Payment evt.payment.refunded, and terminationQueue the queue this service consumes all
+	// three from (scripts/rabbitmq/definitions.json; the name is the queue's, it predates the other events).
 	orderExchange    = "ex.domain.order"
 	terminationQueue = "q.billing.invoicing"
 	// defaultOutboxRetention is how long a published outbox row is kept, unless
@@ -217,6 +217,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		if err := c.Subscribe(rabbitmq.EvtOrderManagementCompleted, events.HandleOrderCompleted); err != nil {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", terminationQueue, rabbitmq.EvtOrderManagementCompleted, err)
+		}
+		if err := c.Subscribe(rabbitmq.EvtPaymentRefunded, events.HandlePaymentRefunded); err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", terminationQueue, rabbitmq.EvtPaymentRefunded, err)
 		}
 		return func() { _ = c.Close() }, nil
 	}

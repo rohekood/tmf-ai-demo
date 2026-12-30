@@ -192,7 +192,7 @@ func cancelledEvent(result string) []byte {
 }
 
 func TestHandleOrderCancelledPublishesTheRefund(t *testing.T) {
-	pay := domain.Payment{ID: "p-1", AmountMinor: 3630, Currency: "EUR", RefundReference: "rf-1"}
+	pay := domain.Payment{ID: "p-1", AccountID: "acc-1", AmountMinor: 3630, Currency: "EUR", RefundReference: "rf-1"}
 	for _, outcome := range []string{domain.CancelRefunded, domain.CancelAlreadyRefunded} {
 		for _, result := range []string{"cancelled", "already_cancelled"} {
 			s := &sagaStub{cancel: domain.CancelPaymentResult{Outcome: outcome, Payment: pay}}
@@ -200,7 +200,7 @@ func TestHandleOrderCancelledPublishesTheRefund(t *testing.T) {
 			require.NoError(t, NewSagaHandler(s, out).HandleOrderCancelled(context.Background(), cancelledEvent(result)))
 			assert.Equal(t, [2]string{cmdSaga, "OrderCancelled"}, s.gotCancel)
 			assert.Equal(t, []published{{"ex.domain.order", "evt.payment.refunded", map[string]any{
-				"sagaId": cmdSaga, "orderId": "o-1", "paymentId": "p-1", "result": outcome,
+				"sagaId": cmdSaga, "orderId": "o-1", "paymentId": "p-1", "billingAccountId": "acc-1", "customerId": "c-1", "result": outcome,
 				"amount": map[string]string{"value": "36.30", "currency": "EUR"}, "reference": "rf-1",
 			}}}, out.out, "%s %s", outcome, result)
 		}

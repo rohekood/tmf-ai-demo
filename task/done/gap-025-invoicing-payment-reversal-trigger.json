@@ -1,0 +1,87 @@
+{
+  "title": "Notice a refunded or voided bill payment sooner than the next bill run",
+  "description": "Decided in gap-025-invoicing-payment-reversal-followups: Billing reverses a voided/refunded bill payment only when a bill run or paymentAllocation reads the account's payment list. Today nothing can void or refund a bill-naming payment (void is by saga id, refund only on order cancel, and Account Payment's REST API has no authentication), so this is not needed yet. When an authenticated operator refund/void of a bill payment is added to Account Payment, make its evt.payment.refunded/voided carry the billingAccountId, add a Billing consumer that calls AllocatePayments(account) (idempotent and serialised by the account lock), and smoke-test the path end to end.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/account-payment, services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-payment-reversal-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: the authenticated operator refund/void of a bill-naming payment in Account Payment (identity, audit, who may do it)",
+      "done": true
+    },
+    {
+      "step": "Failing tests first: the refunded/voided event names the billing account; the Billing consumer reverses the allocation once, also on redelivery and racing a bill run",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; every Go file touched at 100% statement coverage; smoke-tested end to end",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T16:32:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Who may refund a bill payment: a bearer token of the platform issuer carrying the new operator scope payment:refund:any (the <resource>:<verb>:any convention of docs/architecture/API_AUTH.md, operators only, no customer variant). No refund limit, no second approver. The refund is always the payment's whole amount.",
+      "rationale": "The platform already has a role and scope model (pkg/apiauth, gap-010) and a precedent for an operator-only money-affecting route (credit-exemption:manage:any), so this is not a new business policy. The owner's 'Refund on request only' answer (real-product-termination-credit-payout-prerequisites) is about paying out credit balances, not payments. Limits and four-eyes approval are not asked for by any task or doc and there is nothing to size (full refund of a captured payment), so inventing them would be policy nobody decided; the doc says where to add one. Rejected: a question to the owner (no genuine conflict), a customer-facing refund (nothing allows it), a shared-secret header (not an identity)."
+    },
+    {
+      "timestamp": "2026-12-30T16:32:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Only the refund route is authenticated; the rest of Account Payment's API stays open until gap-025-account-payment-api-auth. The middleware is mounted per route (handler.WithOperatorRefund) and the route does not exist without it. The service now requires AUTH_ISSUER_URL and AUTH_AUDIENCE to start (chart env.authIssuerUrl/authAudience with an umbrella render guard, compose env).",
+      "rationale": "Authenticating the whole API here would take over that open task (customer-scoped access, the BFF and Billing as callers, which send no token today and would break). Fail-closed start matches every other adopter of pkg/apiauth. Rejected: authenticating nothing but making the route unauthenticated in dev, and an optional authenticator (a deployment that forgot the env would serve a money-moving route open)."
+    },
+    {
+      "timestamp": "2026-12-30T16:32:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit: the token's sub is carried on the context as the message user (rabbitmq.ContextKeyUserID), so the existing audit trigger records it as user_name of the done -> refunded change of payments; the operator's required free-text reason (at most 255 characters) is logged at Warn with actor, payment, account and bill but not stored and not sent to the gateway (the gateway request is fingerprinted and must repeat identically, so it carries the fixed code OperatorRefund).",
+      "rationale": "Reuses the audit mechanism of the platform with no migration. Rejected: a refund_reason column (a migration and DAO for a text the log and audit trail already hold with the actor), a request header for the user (forgeable)."
+    },
+    {
+      "timestamp": "2026-12-30T16:32:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Only a refund route, no void route, and only for a payment that names a bill (otherwise 422 notBillPayment). A repeat answers 200 with the stored refund and announces again; a failed notice is 502 noticeNotPublished with the money already back, and repeating the request announces it.",
+      "rationale": "Void versus refund is decided by the platform from what it stored (real-payment-refund-on-cancel): a captured payment is refunded. A checkout payment is given back by the order cancel under the saga lock, and an operator refund of it would race that lock. No outbox, as for the saga's replies; the idempotent use case makes a repeat the repair path. Rejected: an outbox table for one event, and publishing before storing."
+    },
+    {
+      "timestamp": "2026-12-30T16:32:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Billing names its account by the customer id, not Account Payment's billing account uuid, so evt.payment.refunded carries both billingAccountId (the Account Payment account, as the task asked) and customerId, and the Billing consumer calls AllocatePayments(customerId). The order-cancel refund event gets billingAccountId and the order event's customerId too; evt.payment.voided is unchanged.",
+      "rationale": "Passing the uuid to AllocatePayments would reconcile a non-existent account and silently reverse nothing (Billing looks the account's payments up through the customer). The consumer needs no new use case: AllocatePayments is idempotent per payment id and takes the account lock first, so redelivery and a race with a bill run are safe, proved on PostgreSQL through the broker. Rejected: a voided event with an account (nothing voids a bill payment) and a Billing-side uuid-to-customer lookup (a second read for a value the event can carry)."
+    },
+    {
+      "timestamp": "2026-12-30T16:32:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Billing's consumer is bound on its existing queue q.billing.invoicing (ex.domain.order, evt.payment.refunded) in scripts/rabbitmq/definitions.json, with the mirror for the cluster raised as raise-gitops-payment-refund-notice-items; charts account-payment 0.5.0 and tmf-platform 0.46.0 (Chart.lock regenerated on a temp copy).",
+      "rationale": "Same exchange and queue as the other two events, so no new queue or dead-letter chain. tmf-gitops is on hold, so the cluster topology is tracked on this board as a new task instead of edited here, and no other task's checklist was touched."
+    },
+    {
+      "timestamp": "2026-12-30T16:32:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed two things found on the way: services/account-payment/go.mod and go.sum lacked the pkg/apiauth dependencies (the Docker build and scripts/check-modules-standalone.sh failed; go mod tidy), and TestRun_SagaPaymentSetupFailures asserted one of three subscription keys while the service subscribes in map order (flaky, now a regexp over the three keys).",
+      "rationale": "The first would have broken the image build; the second failed intermittently in the 100% coverage gate and was reproduced with -count=8. The assertion still pins the queue, the error text and that the failure is a subscription."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-reversal-trigger",
+    "pr_number": 905,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/905",
+    "pushed_at": "2026-12-30T16:33:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T16:39:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/905",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "account-payment and billing-invoicing tests (-race -p 1) pass at 100% coverage; gofmt/vet/golangci-lint, check-modules-standalone, check-helm-charts clean; helm lint --strict of a dependency-built umbrella copy clean. Deployment safety: the tmf-gitops dev tmf-platform release enables neither account-payment nor billing-invoicing, and the umbrella dev-values render and the default render are byte-identical to origin/main, so nothing in dev changes or crash-loops; the guard is a helm fail at umbrella render only when account-payment.enabled=true and authIssuerUrl/authAudience empty (the service itself refuses to start without them; no default). Refund route: scope checked before id/body read, audit user = token sub via context, whole-payment refund under the capture lock with the payment re-read under it, gateway key refund-<id>, replay answers 200 and republishes; billing account key is customerId (paymentclient.Payments(customerID), RunBill, AllocatePayments) and the event's customerId is taken from the account, always present. Mutations (drop refund lock, drop scope check, drop billing account lock, ignore event customerId) all caught. Umbrella 0.46.0 collides with open PR #904: the second to merge needs a catch-up bump. No compose smoke: backend-only, integration tests run real Postgres and RabbitMQ. Non-blocking findings in gap-025-invoicing-payment-reversal-trigger-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T16:44:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran account-payment and billing-invoicing tests (-race -p 1) at 100% coverage, golangci-lint 0 issues, check-helm-charts OK, helm lint --strict on dependency-built umbrella copy clean, merge-tree clean, diff has no strays. Mutation (scope check disabled in refund_handler.go) killed by handler tests. No-outbox publish is a recorded decision consistent with account-payment's documented no-outbox design (ARCHITECTURE section 5), repair path is idempotent repeat, tracked in followups task. Refund policy decision recorded."
+  }
+}

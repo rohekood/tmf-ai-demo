@@ -156,4 +156,14 @@ type UseCase interface {
 	// error and the event is retried; a definite refusal is domain.ErrRefundDeclined; a blank or
 	// malformed saga id is domain.ErrInvalid.
 	CancelSagaPayment(ctx context.Context, sagaID, reason string) (domain.CancelPaymentResult, error)
+	// RefundBillPayment is the operator's refund of a payment that names a customer bill: the whole
+	// payment is given back through the gateway under the payment's lock (the key of its capture),
+	// idempotently: a payment already refunded is domain.BillAlreadyRefunded, answered again with the
+	// stored refund, so a caller whose notice failed to publish can repeat the call. An unknown or
+	// malformed id is domain.ErrNotFound, a payment that names no bill domain.ErrNotBillPayment
+	// (checkout payments are given back by the order's cancel), one declined or voided
+	// domain.ErrNotRefundable, a definite gateway refusal domain.ErrRefundDeclined; a gateway that
+	// does not answer is an error and nothing is stored. The acting operator is carried by the
+	// context (the audit trigger records it).
+	RefundBillPayment(ctx context.Context, paymentID string) (domain.BillRefundResult, error)
 }

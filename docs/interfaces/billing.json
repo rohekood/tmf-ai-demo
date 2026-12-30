@@ -41,11 +41,14 @@
     }
   },
   "evt.payment.refunded": {
-    "description": "Published by services/account-payment (not by mock-billing) on ex.domain.order when it handles evt.order.management.cancelled (docs/interfaces/account-payment.json) for an order whose payment was captured: the whole payment is given back through the gateway's Refund. Answered again, with result already_refunded and the same reference, for a redelivered cancel (also repairs a lost first publish); there is no outbox, so a consumer must tolerate a duplicate. A cancel with no captured payment, or one the saga's compensation already voided, is answered evt.payment.voided instead (not_authorized or already_voided) and never evt.payment.refunded. POCV has no handler for it: it is received through q.pocv.saga's '#' binding and discarded; it is for operators, audit and the customer's records. Not consumed by any service today.",
+    "description": "Published by services/account-payment (not by mock-billing) on ex.domain.order when it handles evt.order.management.cancelled (docs/interfaces/account-payment.json) for an order whose payment was captured: the whole payment is given back through the gateway's Refund. Answered again, with result already_refunded and the same reference, for a redelivered cancel (also repairs a lost first publish); there is no outbox, so a consumer must tolerate a duplicate. A cancel with no captured payment, or one the saga's compensation already voided, is answered evt.payment.voided instead (not_authorized or already_voided) and never evt.payment.refunded. POCV has no handler for it: it is received through q.pocv.saga's '#' binding and discarded; it is for operators, audit and the customer's records. Consumed by services/billing-invoicing (q.billing.invoicing, docs/interfaces/billing-invoicing.json): the customerId and billingAccountId say whose payments changed, so a refunded bill payment is taken off its bill at once. It is also published, with the same fields plus billId, for an authenticated operator's refund of a bill payment (POST /tmf-api/paymentManagement/v4/payment/{id}/refund, docs/interfaces/account-payment.json), which has no sagaId and no orderId.",
     "payload": {
-      "sagaId": "uuid (the cancelled order's saga, the key of its payment)",
-      "orderId": "string (the cancelled product order)",
+      "sagaId": "uuid (the cancelled order's saga, the key of its payment; absent for an operator's refund of a bill payment)",
+      "orderId": "string (the cancelled product order; absent for an operator's refund of a bill payment)",
       "paymentId": "uuid (the refunded payment, TMF676 id)",
+      "billingAccountId": "uuid (Account Payment's billing account the payment was booked on, TMF666 id)",
+      "customerId": "string (the customer of that account, which is how Billing and Invoicing names it; left out when unknown: a cancelled order's event without a customerId)",
+      "billId": "uuid (the customer bill the payment paid; only for a payment that names one)",
       "result": "string: refunded (given back by this delivery) | already_refunded (a repeat of an earlier one)",
       "amount": "{value: decimal string with two fraction digits such as \"36.30\", currency: ISO 4217}",
       "reference": "string (the gateway's reference of the refund)"

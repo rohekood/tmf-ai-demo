@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
@@ -106,6 +107,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	// The operator's refund route accepts only the tokens of the configured issuer and audience:
+	// without them the service does not start, so the money-moving route is never open.
+	authn, err := apiauth.FromEnv(getEnv)
+	if err != nil {
+		return err
+	}
+
 	// 2. Database connection
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
@@ -135,19 +143,18 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	uc := usecase.New(repository.NewRepository(db), gw, usecase.WithGatewayTimeout(gwTimeout))
 	events := handler.NewEventHandler(uc)
 
-	sagaPayments := getEnv(sagaPaymentEnvFlag) != "false"
-	var sagaHandler *handler.SagaHandler
-	if sagaPayments {
-		publisher, err := newPublisher(rabbitURL)
-		if err != nil {
-			return fmt.Errorf("failed to create publisher: %w", err)
-		}
-		defer func() { _ = publisher.Close() }()
-		if err := publisher.DeclareTopicExchange(handler.SagaExchange, true, false, false, false); err != nil {
-			return fmt.Errorf("failed to declare exchange %s: %w", handler.SagaExchange, err)
-		}
-		sagaHandler = handler.NewSagaHandler(uc, publisher)
+	// The publisher announces the operator's refund (evt.payment.refunded) and, with the saga's
+	// payment step on, answers its commands: it is needed either way.
+	publisher, err := newPublisher(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to create publisher: %w", err)
 	}
+	defer func() { _ = publisher.Close() }()
+	if err := publisher.DeclareTopicExchange(handler.SagaExchange, true, false, false, false); err != nil {
+		return fmt.Errorf("failed to declare exchange %s: %w", handler.SagaExchange, err)
+	}
+	sagaPayments := getEnv(sagaPaymentEnvFlag) != "false"
+	sagaHandler := handler.NewSagaHandler(uc, publisher)
 
 	// 5. Listeners. It runs on the broker connection and dies with it: the shared consumer's
 	// delivery loop ends silently and never resubscribes. The supervisor builds it on the
@@ -205,11 +212,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = sup.Close() }()
 
-	// One HTTP server: the TMF666 and TMF676 APIs under /tmf-api/, the probes everywhere else
+	// One HTTP server: the TMF666 and TMF676 APIs under /tmf-api/ (open, but for the operator's refund
+	// route, which needs a token with payment:refund:any), the probes everywhere else
 	// (/healthz is liveness, /readyz and /health report the database and the supervisor's current
 	// broker connection).
 	root := http.NewServeMux()
-	root.Handle("/tmf-api/", handler.NewRestHandler(uc).Handler())
+	root.Handle("/tmf-api/", handler.NewRestHandler(uc, handler.WithOperatorRefund(authn, publisher)).Handler())
 	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	server, err := listenProbes(":"+port, root)
 	if err != nil {

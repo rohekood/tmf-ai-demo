@@ -1,0 +1,41 @@
+{
+  "title": "Raise the Account Payment refund notice items on the tmf-gitops board",
+  "description": "gap-025-invoicing-payment-reversal-trigger added an authenticated operator refund of a bill payment to Account Payment and a Billing consumer of its evt.payment.refunded: a new binding ex.domain.order -> q.billing.invoicing for evt.payment.refunded in scripts/rabbitmq/definitions.json, and new REQUIRED env for account-payment (AUTH_ISSUER_URL and AUTH_AUDIENCE: chart env.authIssuerUrl and env.authAudience, enforced by the tmf-platform guard; HTTPS egress 443 to the issuer's JWKS with networkPolicy.egress.auth). The deployment is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board through its own pipeline. Complements raise-gitops-account-payment-deployment-items and raise-gitops-billing-invoicing-payment-items, whose checklists are not changed.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-invoicing-payment-reversal-trigger"
+  ],
+  "checklist": [
+    {
+      "step": "Binding ex.domain.order -> q.billing.invoicing for evt.payment.refunded in clusters/dev/release/rabbitmq, as in scripts/rabbitmq/definitions.json",
+      "done": false
+    },
+    {
+      "step": "account-payment.env.authIssuerUrl (the exact token issuer, trailing slash included) and account-payment.env.authAudience in clusters/dev/release/apps/tmf-platform.yaml (the account-payment chart is 0.5.0 and the umbrella 0.46.0), and with networkPolicies on, networkPolicy.egress.auth.to pinned for the issuer's JWKS on 443",
+      "done": false
+    },
+    {
+      "step": "The Auth0 permission payment:refund:any on the platform API, granted to the named operators' role only (never to a service or customer credential); the role itself is gap-010-jwt-roles-scopes-authorization's",
+      "done": false
+    },
+    {
+      "step": "Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for billing-invoicing or account-payment",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T16:32:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Own task, created by gap-025-invoicing-payment-reversal-trigger.",
+      "rationale": "Board rule: another task's checklist is never edited; this follow-up came out of that task's work."
+    }
+  ]
+}

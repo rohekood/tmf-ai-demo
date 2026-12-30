@@ -80,7 +80,8 @@ func TestDefinitionsBindTheTerminationEvent(t *testing.T) {
 	assert.Equal(t, map[string]bool{
 		"ex.domain.order : evt.order.management.termination.requested": true,
 		"ex.domain.order : evt.order.management.completed":             true,
-	}, fed, "the queue is bound to the termination event and to the order completed event (which names the saga that paid for the order), and nothing else")
+		"ex.domain.order : evt.payment.refunded":                       true,
+	}, fed, "the queue is bound to the termination event, to the order completed event (which names the saga that paid for the order) and to the refund notice (a refunded bill payment is taken off its bill at once), and nothing else")
 	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
 
 	queues := map[string]map[string]any{}
