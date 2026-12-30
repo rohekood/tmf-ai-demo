@@ -52,5 +52,11 @@
       "rationale": "Another task owns the chart; editing its checklist is not this task's to do. It depends on both tasks."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-inventory-api-auth",
+    "pr_number": 852,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/852",
+    "pushed_at": "2026-12-30T01:04:29Z"
+  }
 }
