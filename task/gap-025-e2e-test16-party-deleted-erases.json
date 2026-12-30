@@ -1,7 +1,7 @@
 {
   "title": "e2e Test16: evt.party.deleted now erases the customers, update the test",
   "description": "Found running tests/e2e in gap-025-e2e-erasure-journal. Test16_PartyDeletedEvent_ClosesTheLinkedCustomerAndIsAudited waits 60s for the customer to be closed with status_reason 'Linked party was deleted', but customer-management's handlePartyDeleted (services/customer-management/internal/transport/rabbitmq/handlers.go) now erases the party's customers through the erasure path (intent, journal entry, delete, evt.customer.deleted; PERSONAL_DATA.md 4.2) so the row is deleted, never closed. The test is stale, not a service bug. Rewrite it to assert the erasure (customer row gone, journal entry, evt.customer.deleted) and the audit attribution that still applies. Coordinate with the in-flight audit-user work (pkg/audituser, erasure replaces audit.user_name with a tombstone).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "tests/e2e",
   "depends_on": [
@@ -10,9 +10,23 @@
   "checklist": [
     {
       "step": "Test16 asserts the erasure of the linked customer on evt.party.deleted instead of a closed status, with and without a command user; tests/e2e passes 24/24",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T12:54:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Test16 observes the erasure journal by reading it with pkg/erasure/s3journal (added to tests/e2e/go.mod with a replace) and derives the customer_ref with erasure.LoadConsumerKeys under APP_ENV=test (the public dev ref key the service also uses).",
+      "rationale": "Rejected: counting new erasure_requests rows only (cannot tie a row to the customer without the ref) and a hand-rolled SigV4 S3 client (more code, no extra coverage). The journal and ledger are asserted by ref, and the journal entry must not contain the id in clear."
+    },
+    {
+      "timestamp": "2026-12-30T12:54:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit-user pseudonymisation is asserted by seeding a self-service write (app.current_user = customer id) before the event and requiring no audit row to name the customer afterwards, with tombstone-actor redacted rows remaining.",
+      "rationale": "The seed insert alone is audited as the db login, so without a customer-actor row the pseudonymisation would not be exercised."
+    }
+  ],
+  "stage": "implementing"
 }
