@@ -1,0 +1,30 @@
+{
+  "title": "Let the recorded installation gate or advance the service order",
+  "description": "Split from gap-025-appointment-order-integration-followups item 4. The technician's completed work order is recorded by Order Management as the product order's installation (evt.order.management.installation.completed, services/order-management/docs/ARCHITECTURE.md s.1.6), but Service Ordering completes a service order from its activation results alone (gap-025-service-ordering-activation). Gating needs a rule the repository does not hold: the installation is optional for every order today (no offering or service specification says it needs a visit), so requiring it would hold back every order whose customer never books. This task decides that rule and implements it.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering, services/order-management, services/product-catalog-management",
+  "depends_on": [
+    "gap-025-appointment-order-integration-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record with the owner which orders need an installation (a catalog attribute on the offering or service specification, versus every order of a technology) and what happens to a customer who does not book (a reminder, a timeout, an automatic booking); raise a question if the docs cannot settle it",
+      "done": false
+    },
+    {
+      "step": "Service Ordering consumes evt.order.management.installation.completed (own queue with dead-letter chain in definitions.json and a topology test) and completes the service order only when activation passed and, for an order that requires it, the installation is recorded; either order of the two arrivals gives one completion",
+      "done": false
+    },
+    {
+      "step": "Fulfilment timeout, cancel and failure paths cover an order waiting for an installation (deterministic race tests at the row lock like activation_test.go); a visit of a cancelled order is still only logged",
+      "done": false
+    },
+    {
+      "step": "Check the consumers of evt.service.order.state.changed (order-management, service-inventory, assurance) against the later completion; update docs, docs/ANALYSIS.md and the compose smoke; 100% coverage; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

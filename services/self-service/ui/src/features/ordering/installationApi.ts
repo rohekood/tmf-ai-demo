@@ -43,6 +43,17 @@ export const bookInstallationSlot = async (
     return data.appointment;
 };
 
+/** Moves the order's live appointment to another offered slot; 409 when the slot is gone or the visit can no longer move. */
+export const rescheduleInstallation = async (orderId: string, slot: InstallationSlot): Promise<InstallationAppointment> => {
+    const { data } = await apiClient.post<{ appointment: InstallationAppointment }>(`${base(orderId)}/reschedule`, slot);
+    return data.appointment;
+};
+
+/** Cancels the order's live appointment, which frees the slot; 409 when the visit has started or is done. */
+export const cancelInstallation = async (orderId: string): Promise<void> => {
+    await apiClient.post(`${base(orderId)}/cancel`);
+};
+
 const appointmentKey = (orderId?: string) => ['installation-appointment', orderId];
 
 export const useInstallationAppointment = (orderId?: string) =>
@@ -63,6 +74,25 @@ export const useBookInstallation = (orderId: string) => {
         mutationFn: ({ slot, area }: { slot: InstallationSlot; area: InstallationArea }) => bookInstallationSlot(orderId, slot, area),
         onSuccess: (appointment) => queryClient.setQueryData(appointmentKey(orderId), appointment),
         // A 409 may mean the order has an appointment already: read it again so the step shows it.
+        onError: () => queryClient.invalidateQueries({ queryKey: appointmentKey(orderId) }),
+    });
+};
+
+export const useRescheduleInstallation = (orderId: string) => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (slot: InstallationSlot) => rescheduleInstallation(orderId, slot),
+        onSuccess: (appointment) => queryClient.setQueryData(appointmentKey(orderId), appointment),
+    });
+};
+
+export const useCancelInstallation = (orderId: string) => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: () => cancelInstallation(orderId),
+        // No live appointment is left: the step shows the booking form again.
+        onSuccess: () => queryClient.setQueryData(appointmentKey(orderId), null),
+        // A 409 may mean the visit started or is done: read the appointment again so the card shows its status.
         onError: () => queryClient.invalidateQueries({ queryKey: appointmentKey(orderId) }),
     });
 };

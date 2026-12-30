@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	rabbitmqContainer "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
 	"github.com/testcontainers/testcontainers-go/wait"
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -51,9 +52,10 @@ func operatorToken() string { return token("test-operator", "", allScopes...) }
 // adminURL is the test Postgres (database admin_db), set by TestMain.
 var adminURL string
 
-// brokerURL is the RABBITMQ_URL the tests pass; newPublisher is replaced by a recording fake, so
-// nothing dials it.
-const brokerURL = "amqp://guest:guest@broker.invalid:5672/"
+// brokerURL is the RABBITMQ_URL the tests pass: the test RabbitMQ (set by TestMain) that the
+// consumer of cancelled product orders connects to. newPublisher is replaced by a recording fake,
+// so the relay never reaches it.
+var brokerURL string
 
 // sent is one event the fake publisher received.
 type sent struct {
@@ -125,6 +127,21 @@ func runTests(m *testing.M) int {
 	}
 	if adminURL, err = pg.ConnectionString(ctx, "sslmode=disable"); err != nil {
 		log.Printf("failed to get the postgres connection string: %v", err)
+		return 1
+	}
+
+	rmq, err := rabbitmqContainer.Run(ctx, "rabbitmq:3.12-management-alpine")
+	defer func() {
+		if rmq != nil {
+			_ = rmq.Terminate(ctx)
+		}
+	}()
+	if err != nil {
+		log.Printf("failed to start rabbitmq: %v", err)
+		return 1
+	}
+	if brokerURL, err = rmq.AmqpURL(ctx); err != nil {
+		log.Printf("failed to get the rabbitmq AMQP URL: %v", err)
 		return 1
 	}
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -177,9 +178,22 @@ func (r *Repo) BookedSlots(ctx context.Context, from, to time.Time) ([]domain.Bo
 	return out, nil
 }
 
+// orderLiveIndex is the partial unique index (migration 000006) that lets a product order hold one
+// live appointment.
+const orderLiveIndex = "appointments_order_live_key"
+
+// violatesOrderIndex reports whether a unique violation is the one on orderLiveIndex (and not the
+// technician and slot index).
+func violatesOrderIndex(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.ConstraintName == orderLiveIndex
+}
+
 // CreateAppointment inserts the appointment and its work order. The partial unique index on
 // (technician_id, slot_start) over the appointments that are not cancelled is the double-booking guard: a second insert for the same
-// technician and slot fails with domain.ErrSlotUnavailable, whatever raced it.
+// technician and slot fails with domain.ErrSlotUnavailable, whatever raced it. The partial unique
+// index on order_id over the same rows lets an order hold one live appointment: a second one
+// fails with domain.ErrOrderAlreadyBooked, even when two bookings of different slots race.
 func (r *Repo) CreateAppointment(ctx context.Context, a *domain.Appointment, w *domain.WorkOrder) error {
 	tx, err := WriteTx(ctx)
 	if err != nil {
@@ -188,6 +202,9 @@ func (r *Repo) CreateAppointment(ctx context.Context, a *domain.Appointment, w *
 	am := appointmentModel(a)
 	if err := tx.Create(&am).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			if violatesOrderIndex(err) {
+				return domain.ErrOrderAlreadyBooked
+			}
 			return domain.ErrSlotUnavailable
 		}
 		return err

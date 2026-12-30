@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -108,7 +109,10 @@ func (s *Scheduling) lockTechnician(ctx context.Context, id string, slot domain.
 	return nil
 }
 
-var _ ports.Scheduling = (*Scheduling)(nil)
+var (
+	_ ports.Scheduling        = (*Scheduling)(nil)
+	_ ports.OrderCancellation = (*Scheduling)(nil)
+)
 
 // New returns the use case over repo, writing through tm, recording events through events and
 // asking the field workforce system wfm who can take a slot and handing it the work orders.
@@ -270,6 +274,36 @@ func (s *Scheduling) Cancel(ctx context.Context, id string) (*domain.Appointment
 		return nil, err
 	}
 	return out, nil
+}
+
+// maxAppointmentsPerOrder is how many appointments of one order CancelForOrder reads. An order
+// holds one live appointment (the unique index of migration 000006), so this only bounds the
+// read.
+const maxAppointmentsPerOrder = 100
+
+// CancelForOrder cancels the confirmed appointments of the product order, each with Cancel (own
+// transaction, work order, dispatch withdrawal and both events), after the order itself was
+// cancelled. It is idempotent: a redelivery finds nothing confirmed and changes nothing, and an
+// appointment that completed meanwhile is left as it is (the installation happened). Any other
+// failure is returned, so the caller retries: the appointments cancelled before it stay cancelled.
+func (s *Scheduling) CancelForOrder(ctx context.Context, orderID string) error {
+	if strings.TrimSpace(orderID) == "" {
+		return domain.Invalid("orderId is required")
+	}
+	live, _, err := s.repo.ListAppointments(ctx, ports.AppointmentFilter{
+		OrderID: orderID, Status: domain.AppointmentConfirmed, Limit: maxAppointmentsPerOrder,
+	})
+	if err != nil {
+		return err
+	}
+	for _, a := range live {
+		if _, err := s.Cancel(ctx, a.ID); errors.Is(err, domain.ErrInvalidTransition) {
+			slog.WarnContext(ctx, "appointment of a cancelled product order is completed and stays", "orderId", orderID, "appointmentId", a.ID)
+		} else if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Reschedule moves the appointment and its work order to another bookable slot, on the requested

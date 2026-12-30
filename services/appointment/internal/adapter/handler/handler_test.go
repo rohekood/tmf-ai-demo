@@ -484,6 +484,7 @@ func TestPatchAppointment_Refusals(t *testing.T) {
 	}{
 		{domain.ErrNotFound, 404, "notFound"}, {domain.ErrInvalidTransition, 409, "conflict"},
 		{domain.ErrSlotUnavailable, 409, "conflict"}, {domain.Invalid("x"), 400, "invalidBody"},
+		{domain.ErrOrderAlreadyBooked, 409, "orderAlreadyBooked"},
 	} {
 		failing := &fakeService{err: tc.err}
 		assertError(t, serve(t, failing, http.MethodPatch, apptPath+"/"+id, `{"status":"cancelled"}`, ct...), tc.status, tc.code)

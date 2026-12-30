@@ -70,9 +70,10 @@ const orderManagementTerminateScope = "order:create:any"
 const productInventoryScope = "product:read:any"
 
 // appointmentScope are the operator scopes of Appointment Management's API that the BFF's service
-// credential is granted: read (slot search, listing an order's appointment) and create (booking).
-// The BFF checks the order is the caller's before either (the service cannot).
-const appointmentScope = "appointment:read:any appointment:create:any"
+// credential is granted: read (slot search, listing an order's appointment), create (booking) and
+// update (cancel and reschedule the caller's own appointment). The BFF checks the order is the
+// caller's before any of them (the service cannot).
+const appointmentScope = "appointment:read:any appointment:create:any appointment:update:any"
 
 const eventsMessageTimeout = 30 * time.Second
 

@@ -21,7 +21,7 @@ and the same claim and scope conventions instead of writing their own.
   (`apiauth.PrincipalFrom`). Mount it in front of the router so unknown paths are covered too, and leave the probes outside it.
 * The service decides what a scope allows. A handler that finds no principal sees an empty one, which has no scope: it fails closed.
 * **Calling service:** `apiauth.ClientCredentials` is the OAuth2 client-credentials token source (cached, refreshed 30 s before
-  expiry). The BFF uses it for Order Management (`order:read:any` to read, and a separate token of `order:cancel:any` to cancel the caller's own order after its own ownership check) Product Inventory (`product:read:any`) and Appointment (`appointment:read:any` and `appointment:create:any`, one token, after its own order-owner check); Recommendation
+  expiry). The BFF uses it for Order Management (`order:read:any` to read, and a separate token of `order:cancel:any` to cancel the caller's own order after its own ownership check) Product Inventory (`product:read:any`) and Appointment (`appointment:read:any`, `appointment:create:any` and `appointment:update:any`, one token, after its own order-owner check); Recommendation
   uses it for Product Inventory, and Order Management for Product Inventory too (`product:read:any`, the ownership check of a product termination). The local issuer accepts the same form request (`grant_type=client_credentials`,
   `client_id`, `scope`, `audience`) and signs a token whose `sub` is the client id.
 * **Tests:** `pkg/apiauth/apiauthtest` is an in-process issuer (discovery, JWKS, token endpoint) that mints tokens with any subject,
@@ -50,10 +50,11 @@ and the same claim and scope conventions instead of writing their own.
   read and cancel any order, so any BFF compromise reads and cancels every order. Use a dedicated M2M application whose only scopes are `order:read:any` and `order:cancel:any`,
   rotate its secret regularly and after any suspected leak, and restrict traffic to order-management with a network policy so only
   the BFF can reach it.
-* **Blast radius of the BFF's `appointment:read:any` and `appointment:create:any` credential.** Appointment cannot check that an order named in a
-  booking is the customer's, so the BFF does (the order must be the caller's, read from Order Management, before it searches, reads or books) and then calls as
-  itself. A BFF compromise therefore reads every appointment and books for any customer and order. Use a dedicated M2M application whose only
-  scopes are those two (never `appointment:update:any`, `workorder:*` or `technician:manage:any`), rotate its secret like the others, and restrict
+* **Blast radius of the BFF's `appointment:read:any`, `appointment:create:any` and `appointment:update:any` credential.** Appointment cannot check that an order named in a
+  booking is the customer's, so the BFF does (the order must be the caller's, read from Order Management, before it searches, reads, books, cancels or reschedules) and then calls as
+  itself. A BFF compromise therefore reads, cancels and reschedules every appointment and books for any customer and order (`appointment:update:any`
+  came with the customer's own cancel and reschedule, `gap-025-appointment-order-integration-followups`). Use a dedicated M2M application whose only
+  scopes are those three (never `workorder:*` or `technician:manage:any`), rotate its secret like the others, and restrict
   traffic to appointment with a network policy so only the BFF reaches it. The BFF refuses to start with `APPOINTMENT_URL` set and no `APPOINTMENT_CLIENT_ID`
   (`APPOINTMENT_CLIENT_SECRET` may be empty only for the dev issuer); a token failure answers the browser a generic `502`.
 * **Blast radius of the `product:read:any` credentials.** The BFF's and Recommendation's credentials for Product Inventory can read

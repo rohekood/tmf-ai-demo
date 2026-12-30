@@ -324,7 +324,7 @@ and one `evt.order.management.installation.completed {sagaId, orderId, customerI
 * **Why no service order state change (decision).** The service order completes when its resources are allocated and its completion will
   be gated by the installation (`gap-025-service-ordering-activation`, which changes Service Ordering's completion flow). Driving that state
   machine from a field event here would collide with it, so the visit is recorded and announced and the service order is not touched.
-  Moved: letting the installation advance or gate the service order belongs to that task (see `gap-025-appointment-order-integration-followups`).
+  Moved: letting the installation advance or gate the service order belongs to that task (`gap-025-appointment-order-integration-followups` decided not to gate it yet: which orders need a visit is a product rule, see its follow-up `gap-025-installation-gates-service-order`).
 
 ### 1.7 Product termination (`POST .../productOrder` with `action: delete`, `real-product-termination-order`)
 A customer, or an operator for a customer, ends a product they own by ordering its deletion (TMF622: a product order item with

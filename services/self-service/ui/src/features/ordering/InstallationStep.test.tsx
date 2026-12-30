@@ -27,11 +27,19 @@ function renderStep() {
 }
 
 /** The BFF as the step sees it: the appointment read, the slot search and the booking. */
-function bff(opts: { appointment?: unknown; slots?: unknown[][]; book?: () => Promise<unknown> } = {}) {
+function bff(opts: {
+    appointment?: unknown;
+    slots?: unknown[][];
+    book?: () => Promise<unknown>;
+    reschedule?: () => Promise<unknown>;
+    cancel?: () => Promise<unknown>;
+} = {}) {
     const slotReplies = [...(opts.slots ?? [[monAm, monPm, tueAm]])];
     vi.mocked(apiClient.get).mockResolvedValue({ data: { appointment: opts.appointment ?? null } });
     vi.mocked(apiClient.post).mockImplementation(async (url: string) => {
         if (url.endsWith('/slots')) return { data: { slots: slotReplies.length > 1 ? slotReplies.shift() : slotReplies[0] } };
+        if (url.endsWith('/reschedule')) return opts.reschedule ? opts.reschedule() : { data: { appointment: { ...booked, ...tueAm } } };
+        if (url.endsWith('/cancel')) return opts.cancel ? opts.cancel() : { data: { appointment: { ...booked, status: 'cancelled' } } };
         return opts.book ? opts.book() : { data: { appointment: booked } };
     });
 }
@@ -147,12 +155,159 @@ describe('InstallationStep', () => {
     });
 });
 
+describe('InstallationStep: change a booked appointment', () => {
+    it('offers to change the time or cancel a confirmed appointment, and nothing for a completed one', async () => {
+        bff({ appointment: booked });
+        const first = renderStep();
+        expect(await screen.findByRole('button', { name: 'Change time' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Cancel appointment' })).toBeInTheDocument();
+        first.unmount();
+
+        bff({ appointment: { ...booked, status: 'completed' } });
+        renderStep();
+        expect(await screen.findByTestId('installation-booked')).toHaveTextContent('Status: completed');
+        expect(screen.queryByRole('button', { name: 'Change time' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Cancel appointment' })).not.toBeInTheDocument();
+    });
+
+    it('moves the appointment: searches the free slots, sends the chosen one and shows the new time', async () => {
+        const user = userEvent.setup();
+        bff({ appointment: booked });
+        renderStep();
+
+        await user.click(await screen.findByRole('button', { name: 'Change time' }));
+        expect(screen.getByTestId('installation-reschedule')).toHaveTextContent('Your visit is now on Monday 28 December, 08:00-10:00 UTC');
+        const move = () => screen.queryByRole('button', { name: 'Move to selected slot' });
+        expect(move()).not.toBeInTheDocument();
+        await user.type(screen.getByLabelText('City'), 'Tallinn');
+        await user.click(screen.getByRole('button', { name: 'Show free slots' }));
+        await user.click(await screen.findByLabelText('08:00-10:00 UTC', { selector: '#installation-slot-2026-12-29T08\\:00\\:00Z' }));
+        expect(move()).toBeEnabled();
+        await user.click(move() as HTMLElement);
+
+        const card = await screen.findByTestId('installation-booked');
+        expect(card).toHaveTextContent('Tuesday 29 December, 08:00-10:00 UTC');
+        expect(apiClient.post).toHaveBeenLastCalledWith('/api/me/orders/ord-1/appointment/reschedule', tueAm);
+        expect(screen.getByRole('button', { name: 'Change time' })).toBeInTheDocument();
+    });
+
+    it('keeps the current time when the customer goes back', async () => {
+        const user = userEvent.setup();
+        bff({ appointment: booked });
+        renderStep();
+
+        await user.click(await screen.findByRole('button', { name: 'Change time' }));
+        await user.click(screen.getByRole('button', { name: 'Keep current time' }));
+
+        expect(await screen.findByTestId('installation-booked')).toHaveTextContent('Monday 28 December, 08:00-10:00 UTC');
+        expect(apiClient.post).not.toHaveBeenCalled();
+    });
+
+    it('when the new slot was taken it says so, drops the choice and shows what is free now', async () => {
+        const user = userEvent.setup();
+        bff({
+            appointment: booked,
+            slots: [[monPm, tueAm], [tueAm]],
+            reschedule: () => Promise.reject(conflict('That time slot is no longer available, or the appointment can no longer be moved. Choose another.')),
+        });
+        renderStep();
+        await user.click(await screen.findByRole('button', { name: 'Change time' }));
+        await user.click(screen.getByRole('button', { name: 'Show free slots' }));
+        await user.click(await screen.findByLabelText('10:00-12:00 UTC'));
+
+        await user.click(screen.getByRole('button', { name: 'Move to selected slot' }));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('no longer available');
+        await waitFor(() => expect(screen.queryByLabelText('10:00-12:00 UTC')).not.toBeInTheDocument());
+        expect(screen.getByRole('button', { name: 'Move to selected slot' })).toBeDisabled();
+        expect(screen.getByTestId('installation-reschedule')).toBeInTheDocument();
+    });
+
+    it('a move that fails without a reason shows the generic text, and a new search clears it', async () => {
+        const user = userEvent.setup();
+        bff({ appointment: booked, slots: [[monPm]], reschedule: () => Promise.reject(new Error('boom')) });
+        renderStep();
+        await user.click(await screen.findByRole('button', { name: 'Change time' }));
+        await user.click(screen.getByRole('button', { name: 'Show free slots' }));
+        await user.click(await screen.findByLabelText('10:00-12:00 UTC'));
+        await user.click(screen.getByRole('button', { name: 'Move to selected slot' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('The appointment could not be moved. Try again.');
+
+        await user.click(screen.getByRole('button', { name: 'Refresh free slots' }));
+        await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    });
+
+    it('asks before cancelling, cancels, and offers the booking form again', async () => {
+        const user = userEvent.setup();
+        bff({ appointment: booked });
+        renderStep();
+
+        await user.click(await screen.findByRole('button', { name: 'Cancel appointment' }));
+        expect(screen.getByRole('group', { name: 'Confirm cancelling the appointment' })).toHaveTextContent('The slot is released');
+        expect(screen.queryByRole('button', { name: 'Change time' })).not.toBeInTheDocument();
+        expect(apiClient.post).not.toHaveBeenCalled();
+
+        await user.click(screen.getByRole('button', { name: 'Yes, cancel the appointment' }));
+
+        expect(await screen.findByTestId('installation-step')).toBeInTheDocument();
+        expect(apiClient.post).toHaveBeenCalledExactlyOnceWith('/api/me/orders/ord-1/appointment/cancel');
+        expect(screen.getByRole('button', { name: 'Show free slots' })).toBeInTheDocument();
+    });
+
+    it('keeps the appointment when the customer backs out of the cancel', async () => {
+        const user = userEvent.setup();
+        bff({ appointment: booked });
+        renderStep();
+
+        await user.click(await screen.findByRole('button', { name: 'Cancel appointment' }));
+        await user.click(screen.getByRole('button', { name: 'Keep appointment' }));
+
+        expect(screen.getByRole('button', { name: 'Change time' })).toBeInTheDocument();
+        expect(apiClient.post).not.toHaveBeenCalled();
+    });
+
+    it('shows why a cancel failed and reads the appointment again', async () => {
+        const user = userEvent.setup();
+        bff({ appointment: booked, cancel: () => Promise.reject(conflict('This appointment can no longer be cancelled.')) });
+        renderStep();
+        await user.click(await screen.findByRole('button', { name: 'Cancel appointment' }));
+        vi.mocked(apiClient.get).mockResolvedValue({ data: { appointment: { ...booked, status: 'completed' } } });
+
+        await user.click(screen.getByRole('button', { name: 'Yes, cancel the appointment' }));
+
+        // The visit is done meanwhile: the card shows its status and no buttons.
+        await waitFor(() => expect(screen.getByTestId('installation-booked')).toHaveTextContent('Status: completed'));
+        expect(screen.queryByRole('button', { name: 'Cancel appointment' })).not.toBeInTheDocument();
+    });
+
+    it('a cancel that fails keeps the card and shows the reason, the generic text without one', async () => {
+        const user = userEvent.setup();
+        bff({ appointment: booked, cancel: () => Promise.reject(new Error('boom')) });
+        renderStep();
+        await user.click(await screen.findByRole('button', { name: 'Cancel appointment' }));
+        await user.click(screen.getByRole('button', { name: 'Yes, cancel the appointment' }));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('The appointment could not be cancelled. Try again.');
+        expect(screen.getByRole('button', { name: 'Change time' })).toBeInTheDocument();
+
+        // Asking again clears the old failure.
+        await user.click(screen.getByRole('button', { name: 'Cancel appointment' }));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+});
+
 describe('InstallationStepView', () => {
     const noop = () => undefined;
     const base = {
         appointment: null, unavailable: false, area: { city: '', postcode: '' }, onAreaChange: noop, slots: undefined,
         searching: false, onSearch: noop, selected: undefined, onSelect: noop, booking: false, onBook: noop,
     };
+
+    it('is read-only without change handlers', () => {
+        render(<InstallationStepView {...base} appointment={booked} />);
+        expect(screen.getByTestId('installation-booked')).toBeInTheDocument();
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
 
     it('hands the chosen slot to onBook and marks it as checked', async () => {
         const user = userEvent.setup();

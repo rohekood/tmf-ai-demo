@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	amqp "github.com/rabbitmq/amqp091-go"
 	gormPostgres "gorm.io/driver/postgres"
 
 	"tmf/pkg/apiauth"
@@ -22,6 +23,7 @@ import (
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/appointment/internal/adapter/consumer"
 	"tmf/services/appointment/internal/adapter/handler"
 	"tmf/services/appointment/internal/adapter/health"
 	"tmf/services/appointment/internal/adapter/httpserver"
@@ -38,6 +40,13 @@ const (
 	eventsExchange = "ex.domain.workforce"
 	// publisherConnectionName is the name the relay's connection shows in the broker's management UI.
 	publisherConnectionName = "tmf-appointment-publisher"
+	// connectionName is the name the consumer's connection shows in the broker's management UI.
+	connectionName = "tmf-appointment"
+	// orderExchange is where Order Management publishes evt.order.management.cancelled, and
+	// orderCancelQueue the queue this service consumes it from (scripts/rabbitmq/definitions.json):
+	// a cancelled product order releases the technician slot booked for it.
+	orderExchange    = "ex.domain.order"
+	orderCancelQueue = "q.appointment.order.cancel"
 )
 
 // Seams for tests: the process exit, the migration run, the listener and the broker publisher, so
@@ -55,6 +64,10 @@ var (
 	newPublisher    = func(url string) (rabbitmq.Publisher, error) {
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
+	dialRabbit = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
+	// rabbitRetryDelay is the pause between attempts to re-establish the consumer's connection.
+	rabbitRetryDelay = 2 * time.Second
+	newConsumerFunc  = rabbitmq.NewConsumerWithConnection
 )
 
 // runOutboxPruner runs the pruner of published outbox rows until ctx ends; a seam so a test can
@@ -157,6 +170,32 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			return err
 		}
 	}
+
+	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
+	// first connection and rebuilds it on every reconnect.
+	orders := consumer.NewOrderEvents(uc)
+	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
+		c, err := newConsumerFunc(conn, orderExchange, orderCancelQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			return nil, fmt.Errorf("failed to create consumer %s: %w", orderCancelQueue, err)
+		}
+		if err := c.Subscribe(consumer.EvtOrderManagementCancelled, orders.HandleOrderCancelled); err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", orderCancelQueue, consumer.EvtOrderManagementCancelled, err)
+		}
+		return func() { _ = c.Close() }, nil
+	}
+	conn, err := dialRabbit(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to connect to RabbitMQ: %w", err)
+	}
+	sup, err := rabbitmq.Supervise(conn, func() (*amqp.Connection, error) { return dialRabbit(rabbitURL) }, setup,
+		rabbitmq.WithSuperviseRetryDelay(rabbitRetryDelay))
+	if err != nil {
+		_ = conn.Close()
+		return err
+	}
+	defer func() { _ = sup.Close() }()
 
 	mux := http.NewServeMux()
 	handler.New(uc, authn).Register(mux)

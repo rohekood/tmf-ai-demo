@@ -310,6 +310,17 @@
   outline-offset: 2px;
 }
 
+.installation__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.installation__actions > p {
+  flex-basis: 100%;
+}
+
 /* ---- Cart badge (sidebar nav) ---- */
 .cart-badge {
   margin-left: auto;

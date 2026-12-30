@@ -88,7 +88,7 @@ type Config struct {
 	AppointmentURL string
 	// AppointmentClientID and AppointmentClientSecret are the BFF's service credential for
 	// Appointment Management's API (APPOINTMENT_CLIENT_ID / _SECRET): the OAuth2 client-credentials
-	// grant of the issuer, for the scopes appointment:read:any and appointment:create:any. The id is
+	// grant of the issuer, for the scopes appointment:read:any, appointment:create:any and appointment:update:any. The id is
 	// required whenever AppointmentURL is set (Validate); the secret may be empty only for the
 	// unauthenticated local issuer (Auth0 refuses the grant without it, which the BFF reports as a
 	// 502 on the appointment routes).

@@ -1,0 +1,42 @@
+{
+  "title": "Raise the Appointment order-cancel queue and the BFF update scope on the tmf-gitops board",
+  "description": "services/appointment now consumes evt.order.management.cancelled from its own queue q.appointment.order.cancel (gap-025-appointment-order-integration-followups, scripts/rabbitmq/definitions.json) and the BFF's Appointment credential now needs appointment:update:any (customer cancel and reschedule). Deploying both is configuration in the tmf-gitops repository, which this board must not edit (gitops is on hold). This task tracks getting these items onto that board: it needs a PR on the tmf-gitops board, not a change here.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-appointment-order-integration-followups",
+    "raise-gitops-appointment-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq), exactly as in scripts/rabbitmq/definitions.json. Exchange: q.appointment.order.cancel.dlx (fanout, durable). Queues: q.appointment.order.cancel (durable, only argument x-dead-letter-exchange q.appointment.order.cancel.dlx) and q.appointment.order.cancel.dlq (durable, no arguments). Bindings: ex.domain.order -> q.appointment.order.cancel for evt.order.management.cancelled, and q.appointment.order.cancel.dlx -> q.appointment.order.cancel.dlq (no routing key). Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for appointment",
+      "done": false
+    },
+    {
+      "step": "RabbitMQ user permissions: the appointment user must read q.appointment.order.cancel (and keep its publish right on ex.domain.workforce); extend the configure/write/read patterns where they list names explicitly",
+      "done": false
+    },
+    {
+      "step": "Auth0: add the scope appointment:update:any to the Appointment API and to the BFF's machine-to-machine application (now read, create and update; never workorder:* or technician:manage:any)",
+      "done": false
+    },
+    {
+      "step": "Deploy order: the topology before the appointment release that consumes the queue (the pod fails to start without it when queues are declared passively). The migration 000006 of appointment fails if a database holds two live appointments of one order: check with SELECT order_id FROM appointments WHERE order_id <> '' AND status <> 'cancelled' GROUP BY order_id HAVING count(*) > 1 and cancel the extra ones first",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T22:47:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Own raise-gitops task for the order-cancel topology and the Auth0 scope.",
+      "rationale": "Same pattern as raise-gitops-assurance-order-sla-items: this board must not edit tmf-gitops. Not folded into raise-gitops-appointment-chart-items because that task predates this queue and may be picked up first."
+    }
+  ]
+}
