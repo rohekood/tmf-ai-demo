@@ -207,6 +207,36 @@ for c in */; do
       helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true >/dev/null 2>&1 && fail "tmf-platform renders product-inventory orderManagementPods with order-management disabled"
       helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud >/dev/null 2>&1 || fail "tmf-platform refuses product-inventory orderManagementPods with order-management enabled"
     }
+    # recommendation: off by default; stateless, no API auth guard (its API has no authentication yet), needs the token endpoint, the audience, the Product Inventory url and client id; the product-inventory policy must agree.
+    grep -q '^  name: .*-recommendation$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders recommendation by default"
+    rec_cred="--set recommendation.env.authTokenUrl=https://t.example/oauth/token --set recommendation.env.authAudience=aud"
+    rec_pi="--set recommendation.env.productInventory.url=http://r-product-inventory:8080 --set recommendation.env.productInventory.clientId=rec"
+    rec_on="--set recommendation.enabled=true --set product-inventory.enabled=true --set product-inventory.env.authIssuerUrl=https://t.example/ --set product-inventory.env.authAudience=aud"
+    rec_np="--set product-inventory.networkPolicy.enabled=true"
+    rec_pods="--set product-inventory.networkPolicy.ingress.recommendationPods=true"
+    # shellcheck disable=SC2086
+    {
+      helm template r tmf-platform --set recommendation.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders recommendation without settings"
+      helm template r tmf-platform $rec_on $rec_pi --set recommendation.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders recommendation without env.authTokenUrl"
+      helm template r tmf-platform $rec_on $rec_pi --set recommendation.env.authTokenUrl=https://t.example/oauth/token >/dev/null 2>&1 && fail "tmf-platform renders recommendation without env.authAudience"
+      helm template r tmf-platform $rec_on $rec_cred --set recommendation.env.productInventory.clientId=rec >/dev/null 2>&1 && fail "tmf-platform renders recommendation without env.productInventory.url"
+      helm template r tmf-platform $rec_on $rec_cred --set recommendation.env.productInventory.url=http://r-product-inventory:8080 >/dev/null 2>&1 && fail "tmf-platform renders recommendation without env.productInventory.clientId"
+      helm template r tmf-platform $rec_on $rec_cred $rec_pi >"$tmp/umb.rec.yaml" || fail "tmf-platform does not render with recommendation on"
+      grep -q '^  name: .*-recommendation$' "$tmp/umb.rec.yaml" || fail "tmf-platform recommendation on: no recommendation workload rendered"
+      grep -q 'name: PRODUCT_INVENTORY_URL$' "$tmp/umb.rec.yaml" || fail "tmf-platform recommendation on: no PRODUCT_INVENTORY_URL"
+      # The url needs product-inventory in this release, unless declared external.
+      helm template r tmf-platform --set recommendation.enabled=true $rec_cred $rec_pi >/dev/null 2>&1 && fail "tmf-platform renders the recommendation product-inventory url with product-inventory disabled"
+      helm template r tmf-platform --set recommendation.enabled=true $rec_cred $rec_pi --set recommendation.env.productInventory.external=true >/dev/null 2>&1 || fail "tmf-platform refuses an external product-inventory url"
+      # The product-inventory policy must admit recommendation (recommendationPods, or ingress.from), and recommendationPods needs it wired.
+      helm template r tmf-platform $rec_on $rec_cred $rec_pi $rec_np >/dev/null 2>&1 && fail "tmf-platform renders a product-inventory policy that denies recommendation"
+      helm template r tmf-platform $rec_on $rec_cred $rec_pi $rec_np $rec_pods >"$tmp/umb.rec.np.yaml" || fail "tmf-platform does not render the product-inventory policy with recommendationPods"
+      grep -q 'app.kubernetes.io/name: recommendation$' "$tmp/umb.rec.np.yaml" || fail "tmf-platform recommendation wired: the product-inventory policy does not admit recommendation"
+      helm template r tmf-platform $rec_on $rec_cred $rec_pi $rec_np --set 'product-inventory.networkPolicy.ingress.from[0].podSelector.matchLabels.app=rec' >/dev/null 2>&1 || fail "tmf-platform refuses a product-inventory policy that admits recommendation through ingress.from"
+      helm template r tmf-platform --set product-inventory.enabled=true --set product-inventory.env.authIssuerUrl=https://t.example/ --set product-inventory.env.authAudience=aud $rec_np $rec_pods >/dev/null 2>&1 && fail "tmf-platform renders recommendationPods without recommendation"
+      helm template r tmf-platform --set product-inventory.enabled=true --set product-inventory.env.authIssuerUrl=https://t.example/ --set product-inventory.env.authAudience=aud $rec_np $rec_pods --set recommendation.enabled=true $rec_cred >/dev/null 2>&1 && fail "tmf-platform renders recommendationPods without the recommendation url"
+      # A policy with no recommendation in the release does not matter.
+      helm template r tmf-platform --set product-inventory.enabled=true --set product-inventory.env.authIssuerUrl=https://t.example/ --set product-inventory.env.authAudience=aud $rec_np >/dev/null 2>&1 || fail "tmf-platform blocks a product-inventory policy with no recommendation"
+    }
     # resource-allocation: off by default; enabling it needs the auth settings (its API validates bearer tokens).
     grep -q '^  name: .*-resource-allocation$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders resource-allocation by default"
     helm template r tmf-platform --set resource-allocation.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders resource-allocation without settings"
@@ -336,6 +366,8 @@ for c in */; do
       np='{enabled: true}'
       [ "$s" = order-decomposition ] && np='{enabled: true, egress: {serviceCatalog: {enabled: true}}}'
       [ "$s" = service-catalog ] && np='{enabled: true, ingress: {orderDecompositionPods: true}}'
+      # product-inventory admits recommendation, which calls it (the umbrella refuses a policy that denies the caller).
+      [ "$s" = product-inventory ] && np='{enabled: true, ingress: {recommendationPods: true}}'
       { echo "$s:"; echo "  enabled: true"; echo "  networkPolicy: $np"
         case "$noscale" in *" $s "*) ;; *) echo "  autoscaling: {enabled: true}" ;; esac
         # The bff may only autoscale with every replica receiving every event.
@@ -357,6 +389,8 @@ for c in */; do
         [ "$s" = service-activation ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # order-decomposition: the umbrella refuses it without the service catalog url.
         [ "$s" = order-decomposition ] && echo "  env: {serviceCatalogUrl: 'http://r-service-catalog:8080'}"
+        # recommendation: the umbrella refuses it without the token endpoint, the audience and the Product Inventory url and client id.
+        [ "$s" = recommendation ] && echo "  env: {authTokenUrl: 'https://tenant.example.auth0.com/oauth/token', authAudience: 'https://api.example.com', productInventory: {url: 'http://r-product-inventory:8080', clientId: rec}}"
         # resource-inventory: the umbrella refuses it without an issuer and an audience.
         [ "$s" = resource-inventory ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # service-inventory: the umbrella refuses it without an issuer and an audience.
@@ -532,6 +566,12 @@ for c in */; do
       helm template r product-inventory --set networkPolicy.enabled=true --set networkPolicy.ingress.orderManagementPods=true >"$tmp/pi.om.yaml" || fail "product-inventory networkPolicy.ingress.orderManagementPods does not render"
       grep -q 'app.kubernetes.io/name: order-management$' "$tmp/pi.om.yaml" || fail "product-inventory orderManagementPods does not select the order-management pods"
       grep -q 'app.kubernetes.io/name: bff$' "$tmp/pi.om.yaml" && fail "product-inventory orderManagementPods admits the bff"
+      helm template r product-inventory --set networkPolicy.enabled=true --set networkPolicy.ingress.recommendationPods=true >"$tmp/pi.rec.yaml" || fail "product-inventory networkPolicy.ingress.recommendationPods does not render"
+      grep -q 'app.kubernetes.io/name: recommendation$' "$tmp/pi.rec.yaml" || fail "product-inventory recommendationPods does not select the recommendation pods"
+      grep -q 'app.kubernetes.io/instance: r$' "$tmp/pi.rec.yaml" || fail "product-inventory recommendationPods selector is not scoped to the release (app.kubernetes.io/instance)"
+      grep -q 'app.kubernetes.io/name: bff$' "$tmp/pi.rec.yaml" && fail "product-inventory recommendationPods admits the bff"
+      grep -q 'app.kubernetes.io/name: order-management$' "$tmp/pi.rec.yaml" && fail "product-inventory recommendationPods admits order-management"
+      grep -q 'app.kubernetes.io/name: recommendation$' "$tmp/pi.bff.yaml" && fail "product-inventory admits recommendation without recommendationPods"
       helm template r product-inventory --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/pi.from.yaml" || fail "product-inventory networkPolicy.ingress.from does not render"
       grep -q '^  ingress:' "$tmp/pi.from.yaml" || fail "product-inventory networkPolicy.ingress.from renders no ingress rule"
       # Egress: the broker and the issuer's JWKS (443) next to DNS and Postgres; it calls no service.
@@ -625,6 +665,48 @@ for c in */; do
       helm template r service-catalog --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/sc.from.yaml" || fail "service-catalog networkPolicy.ingress.from does not render"
       grep -q '^  ingress:' "$tmp/sc.from.yaml" || fail "service-catalog networkPolicy.ingress.from renders no ingress rule"
       grep -q 'app.kubernetes.io/name: order-decomposition$' "$tmp/sc.from.yaml" && fail "service-catalog admits order-decomposition without orderDecompositionPods"
+    fi
+    if [ "$c" = recommendation ]; then
+      # Stateless: no database, no Postgres egress, no ERASURE_REF_KEY; the API is a ClusterIP Service, never an Ingress; no ingress peer by default.
+      grep -q 'type: ClusterIP' "$tmp/recommendation.default.yaml" || fail "recommendation Service is not ClusterIP"
+      grep -q 'kind: Ingress' "$tmp/recommendation.all.yaml" && fail "recommendation renders an Ingress"
+      grep -q '^  ingress:' "$tmp/recommendation.all.yaml" && fail "recommendation networkPolicy admits ingress by default"
+      helm template r recommendation --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/rec.from.yaml" || fail "recommendation networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/rec.from.yaml" || fail "recommendation networkPolicy.ingress.from renders no ingress rule"
+      for v in DB_URL DB_MAX_OPEN_CONNS ERASURE_REF_KEY APP_ENV AUTH_ISSUER_URL CUSTOMER_ID_CLAIM_KEY PRODUCT_INVENTORY_URL AUTH_TOKEN_URL AUTH_AUDIENCE PRODUCT_INVENTORY_CLIENT_ID; do
+        grep -q "name: $v\$" "$tmp/recommendation.default.yaml" && fail "recommendation default renders $v"
+      done
+      [ "$(env_value "$tmp/recommendation.default.yaml" HTTP_PORT)" = 8080 ] || fail "recommendation default does not render HTTP_PORT=8080"
+      [ "$(env_value "$tmp/recommendation.default.yaml" CATALOG_CACHE_TTL)" = 30s ] || fail "recommendation default does not render CATALOG_CACHE_TTL=30s"
+      grep -A5 'name: RABBITMQ_URL$' "$tmp/recommendation.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "recommendation RABBITMQ_URL is not from the RABBITMQ_URL key"
+      grep -A3 'name: RABBITMQ_URL$' "$tmp/recommendation.default.yaml" | grep -q 'secretKeyRef:' || fail "recommendation RABBITMQ_URL is not a secretKeyRef"
+      grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/recommendation.default.yaml" | grep -q 'key: RECOMMENDATION_CLIENT_SECRET$' || fail "recommendation PRODUCT_INVENTORY_CLIENT_SECRET is not from RECOMMENDATION_CLIENT_SECRET"
+      grep -A3 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/recommendation.default.yaml" | grep -q 'secretKeyRef:' || fail "recommendation PRODUCT_INVENTORY_CLIENT_SECRET is not a secretKeyRef"
+      grep -q 'path: /healthz$' "$tmp/recommendation.default.yaml" || fail "recommendation has no /healthz probe"
+      grep -q 'path: /readyz$' "$tmp/recommendation.default.yaml" || fail "recommendation has no /readyz probe"
+      # Egress: DNS, the broker and the issuer's token endpoint (443); no database, no JWKS.
+      for p in 5672 5671 443; do grep -q "port: $p\$" "$tmp/recommendation.all.yaml" || fail "recommendation networkPolicy egress lacks port $p"; done
+      grep -q 'port: 5432$' "$tmp/recommendation.all.yaml" && fail "recommendation networkPolicy has egress to Postgres"
+      helm template r recommendation --set env.authTokenUrl=https://t.example/oauth/token --set env.authAudience=aud --set env.productInventory.url=http://r-product-inventory:8080 --set env.productInventory.clientId=rec --set env.productInventory.clientSecret.secretName=other --set env.productInventory.clientSecret.secretKey=K --set env.catalogCacheTtl=0 >"$tmp/rec.env.yaml" || fail "recommendation settings do not render"
+      [ "$(env_value "$tmp/rec.env.yaml" AUTH_TOKEN_URL)" = https://t.example/oauth/token ] || fail "recommendation env.authTokenUrl not rendered as AUTH_TOKEN_URL"
+      [ "$(env_value "$tmp/rec.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "recommendation env.authAudience not rendered as AUTH_AUDIENCE"
+      [ "$(env_value "$tmp/rec.env.yaml" PRODUCT_INVENTORY_URL)" = http://r-product-inventory:8080 ] || fail "recommendation env.productInventory.url not rendered"
+      [ "$(env_value "$tmp/rec.env.yaml" PRODUCT_INVENTORY_CLIENT_ID)" = rec ] || fail "recommendation env.productInventory.clientId not rendered"
+      grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/rec.env.yaml" | grep -q 'name: other$' || fail "recommendation clientSecret.secretName not used"
+      grep -A5 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/rec.env.yaml" | grep -q 'key: K$' || fail "recommendation clientSecret.secretKey not used"
+      helm template r recommendation --set env.productInventory.clientSecret.secretKey= >"$tmp/rec.nosecret.yaml" || fail "recommendation renders no secretless setting"
+      grep -q 'name: PRODUCT_INVENTORY_CLIENT_SECRET$' "$tmp/rec.nosecret.yaml" && fail "recommendation renders a client secret with an empty clientSecret.secretKey"
+      # env.extra may not repeat a variable the chart renders (a duplicate env name), but may set one it does not.
+      helm template r recommendation --set env.productInventory.url=http://x:8080 --set 'env.extra[0].name=PRODUCT_INVENTORY_URL' --set 'env.extra[0].value=http://y' >/dev/null 2>&1 && fail "recommendation renders a duplicate PRODUCT_INVENTORY_URL"
+      helm template r recommendation --set 'env.extra[0].name=PRODUCT_INVENTORY_URL' --set 'env.extra[0].value=http://y' >/dev/null 2>&1 || fail "recommendation refuses PRODUCT_INVENTORY_URL in env.extra while env.productInventory.url is empty"
+      helm template r recommendation --set 'env.extra[0].name=RABBITMQ_PASSIVE_DECLARE' --set-string 'env.extra[0].value=true' >/dev/null 2>&1 || fail "recommendation refuses an unrelated env.extra entry"
+      # Product Inventory egress: only with the url, the pods of the release by default, port 8080.
+      helm template r recommendation --set networkPolicy.enabled=true >"$tmp/rec.np0.yaml" || fail "recommendation networkPolicy does not render"
+      grep -q 'app.kubernetes.io/name: product-inventory$' "$tmp/rec.np0.yaml" && fail "recommendation networkPolicy has egress to product-inventory without a url"
+      helm template r recommendation --set networkPolicy.enabled=true --set env.productInventory.url=http://r-product-inventory:8080 >"$tmp/rec.np.yaml" || fail "recommendation networkPolicy with the url does not render"
+      grep -q 'app.kubernetes.io/name: product-inventory$' "$tmp/rec.np.yaml" || fail "recommendation networkPolicy lacks egress to the product-inventory pods"
+      grep -q 'app.kubernetes.io/instance: r$' "$tmp/rec.np.yaml" || fail "recommendation product-inventory egress is not scoped to the release (app.kubernetes.io/instance)"
+      grep -A12 'app.kubernetes.io/name: product-inventory$' "$tmp/rec.np.yaml" | grep -q 'port: 8080$' || fail "recommendation product-inventory egress lacks port 8080"
     fi
     if [ "$c" = service-activation ]; then
       # No ingress by default (no in-cluster HTTP caller); `from` peers open only service.port.

@@ -2,7 +2,7 @@ apiVersion: v2
 name: tmf-platform
 description: Umbrella chart for deploying all TMF AI Demo application services
 type: application
-version: 0.41.0
+version: 0.42.0
 appVersion: "latest"
 
 dependencies:
@@ -126,6 +126,11 @@ dependencies:
     repository: file://../rating
     alias: rating
     condition: rating.enabled
+  - name: recommendation
+    version: ">=0.0.0-0"
+    repository: file://../recommendation
+    alias: recommendation
+    condition: recommendation.enabled
   - name: resource-allocation
     version: ">=0.0.0-0"
     repository: file://../resource-allocation

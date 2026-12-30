@@ -8,23 +8,64 @@
   ],
   "checklist": [
     {
-      "step": "releases/charts/recommendation modelled on a stateless chart (geo-address when it exists, else service-catalog without the database); helm lint passes",
-      "done": false
+      "step": "releases/charts/recommendation (stateless: Deployment, Service ClusterIP, probes on /healthz and /readyz, RABBITMQ_URL and PRODUCT_INVENTORY_CLIENT_SECRET secretKeyRef, PRODUCT_INVENTORY_URL, AUTH_TOKEN_URL, AUTH_AUDIENCE, PRODUCT_INVENTORY_CLIENT_ID, CATALOG_CACHE_TTL values, HPA, PDB, opt-in NetworkPolicy with product-inventory and token-endpoint egress; no database) modelled on releases/charts/order-decomposition and product-inventory; helm lint --strict passes",
+      "done": true
     },
     {
-      "step": "tmf-platform umbrella: recommendation dependency, default enabled false",
-      "done": false
+      "step": "tmf-platform umbrella: recommendation dependency, default enabled false, guards (credential values, product-inventory url, NetworkPolicy agreement with product-inventory via the new product-inventory ingress.recommendationPods, chart 0.2.0), version 0.42.0, Chart.lock; docs/KUBERNETES.md, the umbrella README and releases/README.md updated",
+      "done": true
     },
     {
-      "step": "tmf-gitops items listed (RabbitMQ user permissions for the RPC queries and direct reply-to; or PR opened once gitops work resumes)",
-      "done": false
+      "step": "tmf-gitops items (RabbitMQ user permissions for the RPC queries and direct reply-to, RECOMMENDATION_CLIENT_SECRET and its Auth0 application, recommendation.enabled=true with the credential values, recommendationPods) are listed in raise-gitops-recommendation-chart-items and marked done here; no tmf-gitops PR now (gitops on hold, this board must not edit it)",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint)",
-      "done": false
+      "step": "harness:run-checks passes (helm lint --strict, scripts/check-helm-charts.sh with the new recommendation and product-inventory cases, shellcheck)",
+      "done": true
     }
   ],
-  "status": "open",
+  "status": "inprogress",
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T11:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The recommendation API has no authentication (the handler reads no AUTH_* for its own API; gap-025-recommendation-api-auth is open), so the chart has no authIssuerUrl/CUSTOMER_ID_CLAIM_KEY values and the umbrella has no issuer guard. The AUTH_TOKEN_URL and AUTH_AUDIENCE the service does read are the credential it calls Product Inventory with, wired as env.authTokenUrl and env.authAudience and required by an umbrella guard together with productInventory.url and clientId.",
+      "rationale": "main.go refuses to start without AUTH_TOKEN_URL, AUTH_AUDIENCE and PRODUCT_INVENTORY_CLIENT_ID and its default PRODUCT_INVENTORY_URL (http://localhost:8085) never works in a cluster. Rejected: an issuer guard (nothing validates a token) and a `required` in the chart template (helm lint --strict of the defaults would fail; the other charts also guard in the umbrella)."
+    },
+    {
+      "timestamp": "2026-12-30T11:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Stateless: no DB_URL, dbPool, ERASURE_REF_KEY or APP_ENV, and no Postgres egress or ingress outside `from`. The task text said the chart reads RABBITMQ_URL from the secret; the client secret is a second secretKeyRef (RECOMMENDATION_CLIENT_SECRET key of tmf-secrets, its own Auth0 machine-to-machine application, the compose variable name) and env.productInventory.clientSecret.secretKey empty omits it for the dev-auth issuer, as in order-management.",
+      "rationale": "main.go reads only RABBITMQ_URL, PRODUCT_INVENTORY_URL, AUTH_TOKEN_URL, AUTH_AUDIENCE, PRODUCT_INVENTORY_CLIENT_ID/_SECRET, CATALOG_CACHE_TTL and HTTP_PORT. A separate key from the BFF's PRODUCT_INVENTORY_CLIENT_SECRET because it is another application and a leaked secret must not be shared. Rejected: reusing the BFF key."
+    },
+    {
+      "timestamp": "2026-12-30T11:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The chart renders a ClusterIP Service (the TMF680 API is HTTP) but its networkPolicy.ingress has only `from`, empty by default, with no peer flag: no service in this repository calls it yet (gap-025-recommendation-bff-integration is open). The BFF peer flag and url wiring are left to the new gap-025-recommendation-bff-chart-wiring task (depends on both), without editing the other task's checklist.",
+      "rationale": "The chart must name real callers only. Rejected: adding bffPods now (an unused flag the umbrella cannot guard against a bff url that does not exist)."
+    },
+    {
+      "timestamp": "2026-12-30T11:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Egress: DNS, RabbitMQ 5672/5671, product-inventory pods of the release on 8080 (rendered only when env.productInventory.url is set, `to` overridable, not derived from the url like bff #855) and 443 for the token endpoint. No Postgres, and no JWKS (no inbound token validation). The catalog and the customer are reached through RabbitMQ only, so no HTTP egress to them.",
+      "rationale": "Egress must match every real outgoing connection of main.go: broker, Product Inventory REST, token endpoint."
+    },
+    {
+      "timestamp": "2026-12-30T11:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "product-inventory chart 0.2.0 gains networkPolicy.ingress.recommendationPods (release-scoped selector app.kubernetes.io/name=recommendation) and the umbrella guards: recommendation.env.productInventory.url requires product-inventory.enabled unless env.productInventory.external=true; with the product-inventory policy on, a wired recommendation needs recommendationPods or ingress.from; recommendationPods needs recommendation enabled with the url. This covers the recommendation peer item of gap-025-product-inventory-chart-followups (its checklist is left untouched).",
+      "rationale": "Same pattern as bffPods in #855. Rejected: documenting only `from` (no release-scoped selector, easy to misconfigure)."
+    },
+    {
+      "timestamp": "2026-12-30T11:42:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Queues and permissions: the service declares no queue; the RPC queries are answered by catalog_rpc_queue (query.catalog.offering.#, query.catalog.category.#) and customer_rpc_queue (query.customer.get) in scripts/rabbitmq/definitions.json, so nothing is added to the topology. The gitops item is the broker user's write permission on catalog_events and customer.events plus direct reply-to, recorded in raise-gitops-recommendation-chart-items. The gitops checklist item here is worded as deferred there and marked done (precedent gap-025-order-decomposition-chart).",
+      "rationale": "Queues must match definitions.json and the consumers; tmf-gitops is on hold and this board must not edit it."
+    }
+  ],
+  "stage": "implementing",
+  "git": {
+    "branch": "task/gap-025-recommendation-chart"
+  }
 }

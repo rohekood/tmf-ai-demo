@@ -1,0 +1,189 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/rohekood/recommendation
+  pullPolicy: IfNotPresent
+  tag: ""
+
+imagePullSecrets: []
+
+# Mount the pod's service account token. The service does not call the Kubernetes API,
+# so the token stays unmounted (a breached pod cannot use it to reach the API server).
+automountServiceAccountToken: false
+
+# The REST API (TMF680 POST /tmf-api/recommendationManagement/v4/queryProductRecommendation) and the
+# probes share one port, service.port, which the container serves as HTTP_PORT. The API is NOT
+# authenticated yet (the service reads no AUTH_* setting for its own API: gap-025-recommendation-api-auth;
+# the AUTH_* it does read are the credential it calls Product Inventory with, see env), so keep the
+# Service ClusterIP, expose it through no ingress, route or gateway mapping, and enable networkPolicy
+# with the callers listed under ingress.from. No service in this repository calls it yet (the BFF
+# integration is gap-025-recommendation-bff-integration).
+service:
+  enabled: true
+  type: ClusterIP
+  port: 8080
+
+# Probes, on the same port:
+#   /healthz  liveness: 200 while the process answers. It checks no dependency, so a broker
+#             outage never makes Kubernetes restart every pod.
+#   /readyz   readiness (and /health, the same): 200 only while the RabbitMQ connection the catalog and
+#             customer queries use is open; 503 takes the pod out of rotation. The service has no
+#             database.
+# The startupProbe holds liveness/readiness off until /healthz first answers: up to
+# failureThreshold x periodSeconds = 60 s for the broker connection at start. Within an enabled set,
+# set one probe to {} to omit it.
+probes:
+  enabled: true
+
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 5
+  failureThreshold: 2
+
+# RABBITMQ_URL and the Product Inventory client secret come from the secret (RABBITMQ_URL and
+# RECOMMENDATION_CLIENT_SECRET of tmf-secrets). The service is stateless: no database, no
+# ERASURE_REF_KEY (it stores nothing about a customer), no APP_ENV. The environment variables it reads
+# are RABBITMQ_URL, HTTP_PORT, PRODUCT_INVENTORY_URL, AUTH_TOKEN_URL, AUTH_AUDIENCE,
+# PRODUCT_INVENTORY_CLIENT_ID, PRODUCT_INVENTORY_CLIENT_SECRET and CATALOG_CACHE_TTL; RABBITMQ_PASSIVE_DECLARE
+# is read by the shared RPC client. It does not start without AUTH_TOKEN_URL, AUTH_AUDIENCE and
+# PRODUCT_INVENTORY_CLIENT_ID, and its own default for PRODUCT_INVENTORY_URL (http://localhost:8085)
+# never works in a cluster, so the tmf-platform umbrella refuses recommendation.enabled=true unless
+# authTokenUrl, authAudience, productInventory.url and productInventory.clientId are set.
+# It declares NO queue, exchange or binding: it publishes the catalog queries (query.catalog.offering.list
+# and query.catalog.category.list) to catalog_events and query.customer.get to customer.events, which the
+# provisioned catalog_rpc_queue and customer_rpc_queue (scripts/rabbitmq/definitions.json) answer, and it
+# reads the replies through the broker's direct reply-to (the pseudo-queue amq.rabbitmq.reply-to, no
+# queue to provision). The broker user therefore needs write permission on catalog_events and
+# customer.events and the right to consume with direct reply-to. The broker topology is provisioned
+# externally (GitOps); set RABBITMQ_PASSIVE_DECLARE=true under env.extra there if the user may not declare.
+env:
+  secretName: tmf-secrets
+  rabbitmq:
+    secretName: ""
+    secretKey: RABBITMQ_URL
+  # AUTH_TOKEN_URL: the issuer's token endpoint the client-credentials token for Product Inventory is
+  # fetched from (Auth0: https://<tenant>/oauth/token). Empty = not set in the pod, and the
+  # service does not start without it (the umbrella refuses to render without it).
+  authTokenUrl: ""
+  # AUTH_AUDIENCE: the API audience of the token asked for (the Product Inventory API's audience).
+  # Same rule as authTokenUrl.
+  authAudience: ""
+  # Product Inventory (the customer's products). The service reads them as itself, with an OAuth2
+  # client-credentials token for scope product:read:any (a machine-to-machine application of its own).
+  #   url: PRODUCT_INVENTORY_URL, e.g. http://<release>-product-inventory:8080 (the product-inventory
+  #     chart's Service). Required by the umbrella. Enabling the product-inventory chart's networkPolicy
+  #     with ingress.recommendationPods needs this set too (the umbrella refuses the mismatch).
+  #   external: not used by this chart; the umbrella reads it. The umbrella refuses a url while
+  #     product-inventory.enabled=false unless external=true (the url points at a product-inventory of
+  #     another release or namespace).
+  #   clientId: PRODUCT_INVENTORY_CLIENT_ID (not secret); required by the service and the umbrella.
+  #   clientSecret: the Secret key holding PRODUCT_INVENTORY_CLIENT_SECRET (secretName empty =
+  #     env.secretName, tmf-secrets). Product Inventory answers a bearer token only, so the Auth0
+  #     client needs a secret and the key must exist; empty secretKey = not set in the pod (the dev-auth
+  #     issuer needs none).
+  # env.extra must not set a variable the chart renders (duplicate env name): the render fails.
+  productInventory:
+    url: ""
+    external: false
+    clientId: ""
+    clientSecret:
+      secretName: ""
+      secretKey: RECOMMENDATION_CLIENT_SECRET
+  # CATALOG_CACHE_TTL, a non-negative Go duration: how long one catalog read is reused (service default
+  # 30s; 0 reads the catalog on every request). Each replica keeps its own cache.
+  catalogCacheTtl: "30s"
+  # Extra container env (list of EnvVar).
+  extra: []
+
+# Requests are what the scheduler reserves (and the HPA percentage base); the memory limit caps a
+# leak. No CPU limit on purpose: a CPU limit only throttles a Go service that is briefly busy.
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# Horizontal Pod Autoscaler (autoscaling/v2), OFF by default. While enabled the Deployment omits
+# `replicas`, so the HPA owns the count (replicaCount is ignored) and a Helm/Flux upgrade does not
+# reset it. Needs metrics-server and the CPU/memory requests under `resources`.
+# The service is stateless (each replica answers a request on its own from the catalog cache, the
+# customer and the holdings it reads), so replicas scale freely; each keeps its own catalog cache and
+# every request fans out to RabbitMQ and Product Inventory, so the dependencies' capacity is the limit.
+# See docs/KUBERNETES.md (HPA and PDB).
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  # Optional memory target (percent of the request); null = CPU only.
+  targetMemoryUtilizationPercentage: null
+  # Optional autoscaling/v2 behavior block (stabilization window, scale policies).
+  behavior: {}
+
+# PodDisruptionBudget (policy/v1), OFF by default. maxUnavailable: 1 never blocks a node drain
+# even at replicaCount 1; set minAvailable (takes precedence) only with 2 or more replicas, or a
+# drain waits for the pod forever.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+  minAvailable: null
+# NetworkPolicy (networking.k8s.io/v1), OFF by default (needs a CNI that enforces it). When
+# enabled it isolates this chart's pods: ingress is denied unless `ingress.from` admits peers, and
+# egress is allowed only to DNS plus the backends this service uses (below). An empty `to` means any
+# destination on those ports: the broker runs outside the cluster in the GitOps deployment, so pin it
+# with ipBlock (or namespace/pod selectors for an in-cluster one). Ports must match RABBITMQ_URL.
+# Kubelet probes come from the node and are not blocked by CNIs that exempt host traffic; if yours does
+# not, add an ingress peer for the node CIDR.
+networkPolicy:
+  enabled: false
+  ingress:
+    # Nothing is admitted by default: no service in this repository calls the API yet (the BFF
+    # integration is gap-025-recommendation-bff-integration, which will add its own peer flag). List a
+    # peer here as NetworkPolicyPeer items (they reach service.port) for an operator tool or a caller
+    # of another release. With `from` empty the policy denies all ingress.
+    from: []
+  egress:
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    rabbitmq:
+      to: []
+      ports: [5672, 5671]
+    # Product Inventory (env.productInventory.url), rendered only when that is set. Empty `to`
+    # selects the product-inventory pods of the same release (chart name product-inventory); use
+    # ipBlock or selectors if it runs elsewhere. Ports must match the URL. With the product-inventory
+    # policy on, it must also set networkPolicy.ingress.recommendationPods=true (the tmf-platform
+    # umbrella refuses the mismatch).
+    productInventory:
+      to: []
+      ports: [8080]
+    # The issuer's token endpoint (HTTPS, the Product Inventory credential, env.authTokenUrl); Auth0
+    # has no fixed IP. There is no JWKS fetch: the service validates no inbound token.
+    auth:
+      to: []
+      ports: [443]
+    # Extra raw egress rules (list of NetworkPolicyEgressRule).
+    extra: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

@@ -112,8 +112,8 @@ Hexagonal: `internal/core/domain` (the rules, pure), `internal/core/ports`, `int
 | `CATALOG_CACHE_TTL` | `30s` | how long one catalog read is reused (Go duration; `0` disables the cache) |
 | `HTTP_PORT` | `8080` | API and probes (`/healthz`, `/readyz`, `/health`); readiness is the broker connection |
 
-Compose: service `recommendation`, host port `${RECOMMENDATION_PORT:-8093}`. The Helm chart and
-cluster deployment are `gap-025-recommendation-chart` (gitops on hold); the BFF and UI do not call
+Compose: service `recommendation`, host port `${RECOMMENDATION_PORT:-8093}`. The Helm chart is `releases/charts/recommendation` (off by default in the
+`tmf-platform` umbrella; the cluster items are tracked in `raise-gitops-recommendation-chart-items`); the BFF and UI do not call
 the service yet (`gap-025-recommendation-bff-integration`).
 
 ## 6. Not in this slice

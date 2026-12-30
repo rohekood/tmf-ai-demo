@@ -27,6 +27,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - qualification
 - quote (disabled by default)
 - rating (disabled by default; needs rating.env.authIssuerUrl and authAudience)
+- recommendation (disabled by default; stateless, no database; needs recommendation.env.authTokenUrl, authAudience, productInventory.url and productInventory.clientId, and a product-inventory in this release unless productInventory.external=true; its API has no auth yet: ClusterIP only, no ingress; with the product-inventory networkPolicy on, ingress.recommendationPods (or ingress.from) must admit it)
 - resource-allocation (disabled by default; needs resource-allocation.env.authIssuerUrl and authAudience; ClusterIP only, no ingress; no in-cluster HTTP caller, list one under networkPolicy.ingress.from)
 - resource-inventory (disabled by default; needs resource-inventory.env.authIssuerUrl and authAudience; ClusterIP only, no ingress; no in-cluster HTTP caller, list one under networkPolicy.ingress.from)
 - service-activation (disabled by default; needs service-activation.env.authIssuerUrl and authAudience; ClusterIP only, no ingress; no in-cluster HTTP caller, list one under networkPolicy.ingress.from; mock NMS only)
@@ -72,6 +73,7 @@ Each child chart is configured under its alias key in `values.yaml`:
 - `qualification`
 - `quote`
 - `rating`
+- `recommendation`
 - `resource-allocation`
 - `resource-inventory`
 - `service-activation`

@@ -188,8 +188,29 @@ rating:
 # M2M scope product:read:any). The render fails when that url is set while product-inventory.enabled
 # =false, unless bff.env.productInventory.external=true (a product-inventory of another release; read
 # by the guard only), when networkPolicy.ingress.bffPods=true lacks the bff url, and when the url is set
-# with the policy on and neither bffPods nor ingress.from admits the bff.
+# with the policy on and neither bffPods nor ingress.from admits the bff. Recommendation is its third
+# in-cluster caller: see recommendation below for the same agreement with
+# product-inventory.networkPolicy.ingress.recommendationPods.
 product-inventory:
+  enabled: false
+# Recommendation (TMF680 queryProductRecommendation): rule-based up-sell and cross-sell offers for a
+# customer. Stateless and read-only: no database, no RabbitMQ queue of its own (it publishes the
+# catalog queries to catalog_events and query.customer.get to customer.events and reads the replies
+# through direct reply-to, so the broker user needs write permission on those two exchanges, tmf-gitops)
+# and no ERASURE_REF_KEY. It stays off until the deployment provides what it needs: enabling it
+# REQUIRES recommendation.env.authTokenUrl, authAudience, productInventory.url and
+# productInventory.clientId (the credential it reads Product Inventory with: an Auth0 machine-to-machine
+# application granted product:read:any, its secret in the RECOMMENDATION_CLIENT_SECRET secret key; the
+# service does not start without them and the render fails without them), the RABBITMQ_URL secret key,
+# and product-catalog-management and customer-management answering the RPC queries. The render also
+# fails when productInventory.url is set while product-inventory.enabled=false, unless
+# recommendation.env.productInventory.external=true (a product-inventory of another release; read by the
+# guard only), when product-inventory.networkPolicy.ingress.recommendationPods=true lacks
+# recommendation.enabled and the url, and when recommendation.enabled with the product-inventory policy
+# on has neither recommendationPods nor ingress.from admitting it. Its own API has no authentication yet
+# (gap-025-recommendation-api-auth) and no in-cluster HTTP caller: keep it off any ingress and with its
+# networkPolicy on list a caller under recommendation.networkPolicy.ingress.from.
+recommendation:
   enabled: false
 # Resource Allocation (TMF652 resource ordering, TMF634 resource catalog, TMF685 resource pools): allocates
 # a port, a VLAN id or an ONT from the network inventory for a resource order (cmd.resource.order.create),

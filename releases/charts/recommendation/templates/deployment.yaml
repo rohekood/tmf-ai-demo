@@ -1,0 +1,111 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "recommendation.fullname" . }}
+  labels:
+    {{- include "recommendation.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "recommendation.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "recommendation.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ .Chart.Name }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          env:
+            - name: RABBITMQ_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default .Values.env.secretName .Values.env.rabbitmq.secretName }}
+                  key: {{ .Values.env.rabbitmq.secretKey }}
+            - name: HTTP_PORT
+              value: {{ .Values.service.port | quote }}
+            {{- with .Values.env.productInventory.url }}
+            - name: PRODUCT_INVENTORY_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.authTokenUrl }}
+            - name: AUTH_TOKEN_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.authAudience }}
+            - name: AUTH_AUDIENCE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.productInventory.clientId }}
+            - name: PRODUCT_INVENTORY_CLIENT_ID
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.productInventory.clientSecret.secretKey }}
+            - name: PRODUCT_INVENTORY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default $.Values.env.secretName $.Values.env.productInventory.clientSecret.secretName }}
+                  key: {{ . }}
+            {{- end }}
+            {{- with .Values.env.catalogCacheTtl }}
+            - name: CATALOG_CACHE_TTL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.extra }}
+            {{- /* names the chart renders itself, given the values set: a duplicate name would make the last one win */ -}}
+            {{- $rendered := list "RABBITMQ_URL" "HTTP_PORT" }}
+            {{- if $.Values.env.productInventory.url }}{{ $rendered = append $rendered "PRODUCT_INVENTORY_URL" }}{{ end }}
+            {{- if $.Values.env.productInventory.clientId }}{{ $rendered = append $rendered "PRODUCT_INVENTORY_CLIENT_ID" }}{{ end }}
+            {{- if $.Values.env.productInventory.clientSecret.secretKey }}{{ $rendered = append $rendered "PRODUCT_INVENTORY_CLIENT_SECRET" }}{{ end }}
+            {{- if $.Values.env.authTokenUrl }}{{ $rendered = append $rendered "AUTH_TOKEN_URL" }}{{ end }}
+            {{- if $.Values.env.authAudience }}{{ $rendered = append $rendered "AUTH_AUDIENCE" }}{{ end }}
+            {{- if $.Values.env.catalogCacheTtl }}{{ $rendered = append $rendered "CATALOG_CACHE_TTL" }}{{ end }}
+            {{- range $e := . }}
+            {{- $n := toString (get $e "name") }}
+            {{- if has $n $rendered }}
+            {{- fail (printf "env.extra sets %s, which the chart already renders (a duplicate env name, last one wins); drop the extra entry or unset the matching value" $n) }}
+            {{- end }}
+            {{- end }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- if .Values.probes.enabled }}
+          {{- with .Values.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
