@@ -45,10 +45,23 @@ run_case other-module '["services/b"]' main services/b/deep/y.go
 run_case unrelated-file '[]' main docs/readme.md
 run_case prefix-lookalike '[]' main services/ab/x.go
 run_case pkg-change "$all" main pkg/z.go
-run_case go-work-change "$all" main go.work.sum
+run_case go-work-change "$all" main go.work
+run_case go-work-sum-change "$all" main go.work.sum
+run_case nested-pkg-change "$all" main pkg/sub/deep.go
+run_case scripts-nested-change "$all" main scripts/sub/x.sh
 run_case scripts-change "$all" main scripts/coverage-gate.sh
 run_case workflow-change "$all" main .github/workflows/ci.yml
 run_case golangci-change "$all" main .golangci.yml
+
+# go.work syntax variants: single-line use, trailing comments.
+printf 'go 1.22\n\nuse ./pkg // shared\nuse ./services/a\n\nuse (\n\t./services/b // last\n)\n' >"$repo/go.work"
+got="$("$repo/scripts/ci-changed-modules.sh" 2>&1)"
+if [ "$got" != "$all" ]; then
+  echo "FAIL: go-work-syntax: got $got, want $all"; failures=$((failures + 1))
+else
+  echo "ok: go-work-syntax"
+fi
+git -C "$repo" checkout -q -- go.work
 
 # Fail closed: an empty go.work and an unknown base are errors, not an empty matrix.
 printf 'go 1.22\n' >"$repo/go.work"

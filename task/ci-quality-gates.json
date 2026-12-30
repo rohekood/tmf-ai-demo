@@ -79,6 +79,12 @@
       "recorded_by": "task-worker",
       "decision": "Left two checklist items open: shellcheck in devcontainer/harness setup + harness check, and the null autoscaling targets assertion.",
       "rationale": "Both were split into follow-up tasks ci-shellcheck-devcontainer-setup and check-helm-charts-null-autoscaling-targets (also ci-shellcheck-sc2337-cleanup). HPA/PDB count assertion and CI shellcheck are done."
+    },
+    {
+      "timestamp": "2026-12-30T21:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Anchored the shared-input regex in ci-changed-modules.sh (exact files with $, pkg|scripts as directory prefixes), covered every shared input with its own test case, and made the go.work parser accept single-line use, comments.",
+      "rationale": "The unanchored go\\.work alternative also matched go.work.sum, so dropping go\\.work\\.sum alone could not fail a test. Mutation-checked by dropping each alternative in turn: every drop fails a case. Parser fix was small (awk), so done now rather than deferred."
     }
   ],
   "git": {
@@ -100,5 +106,5 @@
     ],
     "notes": "Full review: CI summary fails on any non-success/skipped needs result (observed failing correctly when party-management flaked, passing after rerun; 45/45 green on head 84eb3784). Module selection fails closed, pkg/go.work/scripts changes run all modules (mutation of the pkg/ rule is caught by ci-changed-modules.test.sh pkg-change). Workflow: contents read, no pull_request_target, actions pinned by SHA, untrusted values only via env. Coverage gate per module with -race, no -coverpkg; UI gate uses thresholds.100. HPA/PDB assertion non-vacuous. Local: ci-changed-modules.test.sh, coverage-gate.test.sh, selftest with REQUIRE_CGO=1, check-helm-charts.sh, actionlint 1.7.12, shellcheck 0.10.0 all clean. Non-blocking findings in ci-quality-gates-followups. Merge is by the owner (touches .github/workflows/). | pr-decision override 2026-12-30: the accept claimed go.work changes run all modules as tested; the mutation survived (only go.work.sum is covered), so the shared-input gate has a test gap. Everything else re-ran clean (self-tests, selftest REQUIRE_CGO=1, helm charts, actionlint 1.7.12, COVERAGE_MODULES mutation caught). Follow-up task contents verified. CI checks were still pending when checked."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

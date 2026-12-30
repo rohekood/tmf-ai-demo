@@ -13,7 +13,14 @@ cd "$root"
 base="${1-}"
 
 # Module directories, from the `use` entries of go.work (no Go toolchain needed).
-modules="$(awk '/^\t\.\// { sub(/^\t\.\//, ""); print }' go.work)"
+# Handles `use ./x`, `use ( ... )` blocks and trailing // comments.
+modules="$(awk '
+  { sub(/[ \t]*\/\/.*/, "") }
+  /^[ \t]*use[ \t]*\(/ { blk = 1; next }
+  blk && /^[ \t]*\)/ { blk = 0; next }
+  blk && NF { sub(/^\.\//, "", $1); print $1; next }
+  /^[ \t]*use[ \t]+[^( \t]/ { sub(/^\.\//, "", $2); print $2 }
+' go.work)"
 if [ -z "$modules" ]; then
   echo "FAIL: no modules found in go.work" >&2
   exit 1
@@ -22,7 +29,7 @@ fi
 selected="$modules"
 if [ -n "$base" ]; then
   changed="$(git diff --name-only "$base"...HEAD)"
-  if grep -qE '^(go\.work|go\.work\.sum|\.golangci\.yml|pkg/|scripts/|\.github/workflows/ci\.yml)' <<<"$changed"; then
+  if grep -qE '^(go\.work|go\.work\.sum|\.golangci\.yml|\.github/workflows/ci\.yml)$|^(pkg|scripts)/' <<<"$changed"; then
     selected="$modules"
   else
     selected=""
