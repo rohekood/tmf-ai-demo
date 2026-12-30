@@ -1,0 +1,56 @@
+{
+  "title": "Follow-ups from gap-025-resource-allocation-followups review (round 1)",
+  "description": "Non-blocking findings from the review of gap-025-resource-allocation-followups, PR #743.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation-followups"
+  ],
+  "checklist": [
+    {
+      "step": "No -race test drives warnWhenLow concurrently; the mutex makes it correct (check-and-set under one lock, one entry per spec id), but a test with parallel crossers asserting one warning would pin it",
+      "done": true
+    },
+    {
+      "step": "waitUntilBlocked accepts any lock-waiting backend of the per-test database, not the waiter's pid; holdLast hangs on <-holding if the holder errors before close(holding)",
+      "done": true
+    },
+    {
+      "step": "warnWhenLow reads the pool outside the lock, so two interleaved calls can store a stale low/not-low state; worst case one extra or one missed warning",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:29:14Z",
+      "recorded_by": "task-worker",
+      "decision": "warnWhenLow stays lock-free around the inventory read; each read takes a ticket under the mutex before reading and a result is applied only if its ticket is newer than the last applied one for that pool (stale reads dropped).",
+      "rationale": "Holding the mutex across the inventory call would serialize all pool reads behind one slow/hung inventory (up to the inventory timeout). Moving only the read under the lock was rejected for that reason; a bare compare-and-set on the bool cannot detect staleness. Verified: the stale-read test fails on the old code."
+    },
+    {
+      "timestamp": "2026-12-30T17:29:14Z",
+      "recorded_by": "task-worker",
+      "decision": "waitUntilBlocked now takes the pid the waiter reports from its own transaction (pg_backend_pid) and checks that backend only; holdLast and the other holder helpers select on their result channel and t.Fatal instead of hanging.",
+      "rationale": "Matching by query text was rejected: the blocked statements differ per test and gorm gives no stable marker. Mutation-checked: a filter that never matches fails the waiters; an erroring holder fails fast with the holder error."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-followups-followups",
+    "pr_number": 914,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/914",
+    "pushed_at": "2026-12-30T17:29:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:33:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/914",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race 100% coverage, -count=10 on touched tests, lint, standalone modules, merge-tree clean. Ticket logic checked: failed reads apply nothing, map bounded per spec id, issue-order latest-wins, no lost warning. Mutation fresh:=true fails the stale-read test."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:36:54Z",
+    "verdict": "merge",
+    "notes": "Re-ran resource-allocation tests -race -p 1 (all packages 100% coverage), golangci-lint 0 issues, merge-tree clean, diff has no strays. Ticket logic checked: errored newer read applies nothing, older successful read applies only if newer than last applied and is corrected by the next applied read; no warning lost/duplicated that matters. Own mutation (ticket taken after the read instead of before) fails TestCapacityAlert_ALateStaleReadDoesNotFlipTheState."
+  }
+}
