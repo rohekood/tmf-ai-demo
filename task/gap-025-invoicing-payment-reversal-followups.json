@@ -36,5 +36,11 @@
       "rationale": "evt.payment.voided/refunded carry no billing account and a bill payment has no saga, so a consumer cannot know which account to reconcile; and nothing can void or refund a bill payment today (void by saga id only, refund only on order cancel). Account Payment's REST API has no authentication and moves money, so exposing void/refund there is unsafe. Rejected: consumer now (dead code, no producer), unauthenticated REST refund (money movement without identity)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-reversal-followups",
+    "pr_number": 889,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/889",
+    "pushed_at": "2026-12-30T14:47:38Z"
+  }
 }
