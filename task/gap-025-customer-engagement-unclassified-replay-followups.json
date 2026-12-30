@@ -41,5 +41,11 @@
       "rationale": "Holding a pooled connection with a row lock for up to 5 s per replay is avoidable. Cost: concurrent replays of one order may each call Customer Management (a read-only call) before one wins the lock; accepted, since the operator action is rare. Rejected: documenting a pool budget only (the lock would still wait on a remote call) and failing the replay when the customer changed (the redo under the lock is simpler and rare)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-unclassified-replay-followups",
+    "pr_number": 933,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/933",
+    "pushed_at": "2026-12-30T21:32:37Z"
+  }
 }
