@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -40,11 +40,17 @@
       "rationale": "Never edit another task's checklist; the reviewer or orchestrator can close it. Its gitops item (issuer and audience values) is also in raise-gitops-resource-inventory-chart-items."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-inventory-chart",
     "pr_number": 860,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/860",
     "pushed_at": "2026-12-30T10:59:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T11:01:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/860",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "helm lint --strict clean (new chart, umbrella on a dependency-built copy); check-helm-charts.sh OK; shellcheck clean; default umbrella render identical to origin/main; dev render (tmf-gitops values) with resource-inventory enabled: env (DB_URL, RABBITMQ_URL secretKeyRef, HTTP_PORT, DB_* pool, AUTH_*, PASSIVE_DECLARE via extra), probes /healthz and /readyz, port 8080, NetworkPolicy (DNS, 5432, 5672/5671, 443, ingress only from listed peers) match services/resource-inventory (main.go and pkg/apiauth); no ERASURE_REF_KEY, outbox, outgoing HTTP, customer scope; no in-repo HTTP callers. Both queue families (q.resource.inventory, q.resource.inventory.activation, with dlx/dlq and bindings) match scripts/rabbitmq/definitions.json and consumers. Chart.lock regenerates identically. tmf-gitops untouched; raise-gitops task covers db, secret, both queue families, auth values, networkPolicy. Go code untouched, so Go tests and coverage unaffected. No visible surface to smoke. One follow-up: close gap-025-resource-inventory-api-auth-chart-env."
   }
 }

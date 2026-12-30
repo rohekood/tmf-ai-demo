@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-resource-inventory-chart review",
+  "description": "Non-blocking findings from the review of PR #860 (gap-025-resource-inventory-chart).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-resource-inventory-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Close gap-025-resource-inventory-api-auth-chart-env: this chart already wires env.authIssuerUrl/authAudience into the deployment, the umbrella guard refuses resource-inventory.enabled=true without them, check-helm-charts.sh has the cases, and the issuer/audience gitops item is in raise-gitops-resource-inventory-chart-items; tick its three checklist items (verified in review) and move it to done",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
