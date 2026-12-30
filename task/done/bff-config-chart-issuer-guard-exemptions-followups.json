@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted. go test -race -p 1 -count=1 ./... in bff all ok, 100% statements in every package (config, transport/http included); gofmt -l clean; golangci-lint 0 issues; go.work.sum no churn. Current charts: TestHelmChartsNeverEnableLocalIssuer passes (README mention has no colon, guards.yaml is a template). product_terminate.go change is gofmt-only: one-line func body split across lines, no semantic change (git diff -w is non-empty only because of the added lines). Mutations: dynamic-name regex, values-only scan and key-anywhere match each fail tests; bare-value separator class [^,}#\\s] mutation survives (no fixture), tracked. Smoke: no visible surface (test-only plus formatting). Decision entry present. Findings tracked in bff-config-chart-issuer-guard-exemptions-followups-followups. Did not touch testcontainers."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T13:39:41Z",
+    "verdict": "merge",
+    "notes": "Re-ran on merged view with origin/main 39586ba1 (merge-tree clean): TestHelmChartsNeverEnableLocalIssuer passes. go test -race -p 1 ./internal/config/... ./internal/transport/http/... ok, 100% coverage both; gofmt -l clean; golangci-lint 0 issues. Diff read: product_terminate.go is gofmt-only. Own mutation (dynamic-name regex disabled) fails the dynamic env name fixture. README false-positive risk is non-blocking: the only README hit (tmf-platform/README.md) has no 'authIssuerUrl:' colon form and passes; follow-up task tracks it. go.work.sum unchanged."
   }
 }
