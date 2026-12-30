@@ -19,7 +19,7 @@
   ],
   "questions": [],
   "decisions": [],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-payment-allocation-followups-followups-followups-followups",
     "pr_number": 888,
