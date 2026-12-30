@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-cart-calls-configurator review",
   "description": "Non-blocking findings from the review of gap-025-cart-calls-configurator (PR https://github.com/rohekood/tmf-ai-demo/pull/779).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T15:02:09Z",
@@ -47,5 +46,12 @@
     "pr_number": 893,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/893",
     "pushed_at": "2026-12-30T15:02:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T15:05:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/893",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Shopping-cart module tests -race 100% all packages, golangci-lint/gofmt/vet clean. Breaker: connection refused is a transport error = no verdict = counts (a down configurator does trip it); 'refusal' in the docs means state invalid, which counts as up. allow() extends openUntil so exactly one probe passes per cooldown; mutex-guarded. Re-check mutation (compare always equal) killed; mutation removing the probe's openUntil extension SURVIVED (no test of the one-probe-at-a-time property) -> follow-up. Chart item verified: env.configuratorUrl in shopping-cart 0.6.0. Compose smoke not run (unit-level only)."
   }
 }
