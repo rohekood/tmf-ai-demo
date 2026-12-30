@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T17:19:16Z",
@@ -25,5 +25,11 @@
       "decision": "Catalog warning check gets a 2s total deadline (const usecase.WarningDeadline, not configurable); on expiry the answer carries a distinct warning 'the catalog did not answer in time ... not checked'.",
       "rationale": "The API's existing warning list is the only place to signal a skipped check, and the unavailable-catalog case already uses it. Rejected: an env setting (rpc.Timeout is a constant too), a new response field (contract change), silently dropping the warning (client could not tell)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-configurator-and-policy-followups-followups",
+    "pr_number": 912,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/912",
+    "pushed_at": "2026-12-30T17:19:27Z"
+  }
 }
