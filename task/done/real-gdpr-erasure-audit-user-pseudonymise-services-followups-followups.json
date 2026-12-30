@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-audit-user-pseudonymise-services-followups review",
   "description": "Non-blocking findings from the review of PR 851 (task real-gdpr-erasure-audit-user-pseudonymise-services-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "pkg/audituser, services/order-management, services/quote, services/product-inventory, services/customer-management, docs",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T12:03:39Z",
@@ -31,5 +30,12 @@
     "pr_number": 868,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/868",
     "pushed_at": "2026-12-30T12:03:43Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T12:27:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/868",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran per-module tests (-race -p 1) and coverage for pkg, customer-management, order-management, quote, product-inventory, shopping-cart, account-payment, billing-invoicing: all pass, 100.0% each, no flake. gofmt, go vet, golangci-lint clean on touched modules. CanonicalCustomerID leaves non-uuid strings unchanged (ids_test + audituser non-uuid case); FromContext callers only record the actor (audit user, outbox X-User-ID header), no raw comparisons. Mutation: removing canonicalisation in FromContext and in tx_manager fails TestFromContext, order-management and customer-management tests. No visible surface (smoke n/a)."
   }
 }
