@@ -62,7 +62,7 @@ var paths = []string{handler.BasePath, handler.BasePath + "/r1", "/no/such/path"
 func TestEveryPathRefusesARequestWithoutAValidToken(t *testing.T) {
 	good := operatorToken()
 	wrongAudience := testIssuer.Token(apiauthtest.Claims{Sub: "op", Audience: "other", Scopes: []string{handler.ScopeResourceReadAny}})
-	for _, tok := range []string{"", "forged", good[:len(good)-2] + "xx", wrongAudience} {
+	for _, tok := range []string{"", "forged", apiauthtest.Tamper(good), wrongAudience} {
 		for _, p := range paths {
 			uc := &fakeUC{resource: sample("r1", domain.StateReserved)}
 			rec := doAs(serve(uc), tok, p)

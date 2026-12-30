@@ -1,0 +1,31 @@
+{
+  "title": "Fix flaky service-ordering TestEveryRouteRefusesARequestWithoutAValidToken",
+  "description": "The new CI (PR #929, merged as 9d49aa43, .github/workflows/ci.yml, \"CI summary\") failed once on Go (services/service-ordering): services/service-ordering/internal/adapter/handler/auth_test.go:35 saw an empty WWW-Authenticate header; it passed on rerun and in 30 local -race runs. A flaky test turns CI red at random and trains people to rerun, so find the root cause and fix it.",
+  "status": "inprogress",
+  "stage": "implementing",
+  "area": "services/service-ordering",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Reproduce or identify the race or nondeterminism behind the empty WWW-Authenticate header",
+      "done": true
+    },
+    {
+      "step": "Fix the root cause in the test or the code (never weaken the assertion, never add retries or skip)",
+      "done": true
+    },
+    {
+      "step": "Prove the fix with many -race -count runs of the affected packages",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T21:44:44Z",
+      "recorded_by": "task-worker",
+      "decision": "Root cause: the tests forged a bad signature with good[:len(good)-2]+\"xx\". The last base64url character of an RSA-2048 signature carries 4 unused bits that Go's decoder ignores, so overwriting the last two characters leaves the signature bytes unchanged in about 1 in 256 runs (measured: 21 of 5000 tokens still verified). The token is then accepted: status 200 and no WWW-Authenticate header, which is the CI failure at auth_test.go:35. Fixed with apiauthtest.Tamper (changes the first signature character, all 6 bits significant) in pkg/apiauth/apiauthtest, used at every site of the pattern.",
+      "rationale": "Rejected retries, skipping or loosening the assertion; also rejected a per-service fix only, because 8 other services copied the same pattern and would flake the same way. customer-engagement has the pattern in 3 places but is left out: PR #933 is open there; it needs the same one-line replacement afterwards. Rejected Claims.BadSignature for these sites since they start from an already built token."
+    }
+  ],
+  "questions": []
+}

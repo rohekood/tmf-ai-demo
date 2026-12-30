@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/services/rating/internal/adapter/handler"
 	"tmf/services/rating/internal/core/domain"
 )
@@ -21,7 +22,7 @@ var paths = []string{
 
 func TestEveryPathRefusesARequestWithoutAValidToken(t *testing.T) {
 	good := operatorToken()
-	for _, tok := range []string{"", "forged", good[:len(good)-2] + "xx"} {
+	for _, tok := range []string{"", "forged", apiauthtest.Tamper(good)} {
 		for _, p := range paths {
 			svc := newSvc()
 			rec := getAs(serve(svc), tok, p)

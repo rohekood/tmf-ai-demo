@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/services/assurance/internal/adapter/handler"
 )
 
@@ -24,7 +25,7 @@ var routes = []route{
 
 func TestEveryRouteRefusesARequestWithoutAValidToken(t *testing.T) {
 	forged := token("op", handler.ScopeRead, handler.ScopeCreate, handler.ScopeUpdate)
-	for _, tok := range []string{"", "forged", "operator", forged[:len(forged)-2] + "xx"} {
+	for _, tok := range []string{"", "forged", "operator", apiauthtest.Tamper(forged)} {
 		for _, r := range routes {
 			svc := &fakeSvc{ticket: sampleTicket()}
 			rec := callAs(serve(svc), tok, r.method, r.path, r.body)

@@ -150,3 +150,19 @@ func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
 }
+
+// Tamper returns token with its signature altered, so it can never verify. It changes the first
+// character of the signature, whose six bits are all significant. Never cut or overwrite the tail
+// of a token instead: the last character of a base64url signature carries unused bits that the
+// decoder ignores, so replacing the last two characters leaves the token valid in 1 of 256 runs.
+func Tamper(token string) string {
+	dot := strings.LastIndexByte(token, '.')
+	if dot < 0 || dot == len(token)-1 {
+		return token + "x"
+	}
+	first := byte('A')
+	if token[dot+1] == first {
+		first = 'B'
+	}
+	return token[:dot+1] + string(first) + token[dot+2:]
+}

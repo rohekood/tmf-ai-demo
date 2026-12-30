@@ -66,7 +66,7 @@ func TestEveryPathRefusesARequestWithoutAValidToken(t *testing.T) {
 	good := allScopesToken()
 	wrongAudience := testIssuer.Token(apiauthtest.Claims{Sub: "op", Audience: "other", Scopes: allScopes})
 	paths := []route{{path: "/no/such/path"}, {path: "/"}, {path: "/tmf-api/nothing"}}
-	for _, tok := range []string{"", "forged", good[:len(good)-2] + "xx", wrongAudience} {
+	for _, tok := range []string{"", "forged", apiauthtest.Tamper(good), wrongAudience} {
 		for _, rt := range append(append([]route{}, routes...), paths...) {
 			uc := &fakeUC{}
 			rec := callAs(serve(uc), tok, rt.path)

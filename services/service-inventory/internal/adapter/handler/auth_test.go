@@ -63,7 +63,7 @@ func ownedService() *fakeUC {
 
 func TestEveryPathRefusesARequestWithoutAValidToken(t *testing.T) {
 	good := operatorToken()
-	for _, tok := range []string{"", "forged", good[:len(good)-2] + "xx"} {
+	for _, tok := range []string{"", "forged", apiauthtest.Tamper(good)} {
 		for _, p := range paths {
 			uc := ownedService()
 			resp, _ := getAs(t, serve(uc), tok, p)
