@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests 100%, lint, modules, helm, merge-tree clean. Cache and migration mutations both fail tests. Backfill keeps the old heuristic for pre-000007 rows (a historic real close at placed_at is flagged tombstone); accepted."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:09:24Z",
+    "verdict": "merge",
+    "notes": "Re-ran assurance tests (-race -p 1, all packages 100.0%), golangci-lint 0 issues, merge-tree clean, diff has no strays. Mutations: disabling the TTL check fails TestCollector_AFailedReadIsReusedToo; removing the 1us shift in the 000007 down fails the real-close-in-placement-instant migration test. Mutex holds across at most one query (timeout 5s); waiters then see the cached result (readAt set after the query, failures included), so scrapes cannot pile up beyond one timeout. Down migration nudging closed_at by 1us is acceptable for a rollback (only affects rows that would otherwise be deleted by the 000006 down). Residual: pre-000007 historic real close at placed_at is backfilled as tombstone (same as old heuristic, no regression); docs say 'backfilled from the same test' but not the consequence; non-blocking."
   }
 }
