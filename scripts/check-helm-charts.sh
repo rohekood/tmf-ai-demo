@@ -172,6 +172,10 @@ for c in */; do
     helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud --set billing-invoicing.env.rating.tokenUrl=https://t.example/oauth/token >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without env.rating.clientId"
     helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud --set billing-invoicing.env.rating.tokenUrl=https://t.example/oauth/token --set billing-invoicing.env.rating.clientId=bill >"$tmp/umb.bi.yaml" || fail "tmf-platform does not render with billing-invoicing on"
     grep -q '^  name: .*billing-invoicing$' "$tmp/umb.bi.yaml" || fail "tmf-platform billing-invoicing on: no billing-invoicing workload rendered"
+    # agreement: off by default, no auth guard (its API has no authentication yet), renders when enabled.
+    grep -q '^  name: .*-agreement$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders agreement by default"
+    helm template r tmf-platform --set agreement.enabled=true >"$tmp/umb.agreement.yaml" || fail "tmf-platform does not render with agreement on"
+    grep -q '^  name: .*-agreement$' "$tmp/umb.agreement.yaml" || fail "tmf-platform agreement on: no agreement workload rendered"
     # rating: off by default; enabling it needs the auth settings (its API validates bearer tokens).
     grep -q '^  name: .*-rating$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders rating by default"
     helm template r tmf-platform --set rating.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders rating without settings"
@@ -310,6 +314,25 @@ for c in */; do
       [ "$(env_value "$tmp/billing-invoicing.auth.yaml" AUTH_AUDIENCE)" = aud ] || fail "billing-invoicing env.authAudience not rendered as AUTH_AUDIENCE"
       [ "$(env_value "$tmp/billing-invoicing.auth.yaml" CUSTOMER_ID_CLAIM_KEY)" = https://c.example/cid ] || fail "billing-invoicing env.customerIdClaimKey not rendered"
       [ "$(env_value "$tmp/billing-invoicing.auth.yaml" APP_ENV)" = production ] || fail "billing-invoicing env.appEnv not rendered as APP_ENV"
+    fi
+    if [ "$c" = agreement ]; then
+      # No ingress by default; a peer under ingress.from opens only service.port.
+      grep -q '^  ingress:' "$tmp/agreement.all.yaml" && fail "agreement networkPolicy admits ingress by default"
+      helm template r agreement --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/agreement.from.yaml" || fail "agreement networkPolicy.ingress.from does not render"
+      grep -q '^  ingress:' "$tmp/agreement.from.yaml" || fail "agreement networkPolicy.ingress.from renders no ingress rule"
+      # Egress: DNS, Postgres and the broker only; the service calls nobody.
+      for p in 5432 5672 5671; do grep -q "port: $p\$" "$tmp/agreement.all.yaml" || fail "agreement networkPolicy egress lacks port $p"; done
+      grep -q 'port: 443$' "$tmp/agreement.all.yaml" && fail "agreement networkPolicy egress opens 443 (no token issuer to reach)"
+      # The service reads no auth setting, calls no service and has no outbox.
+      for v in AUTH_ISSUER_URL AUTH_AUDIENCE CUSTOMER_ID_CLAIM_KEY APP_ENV ORDER_MANAGEMENT_URL RECONCILE_INTERVAL PENDING_ORDER_TTL; do
+        grep -q "name: $v\$" "$tmp/agreement.default.yaml" && fail "agreement default renders $v"
+      done
+      grep -q 'OUTBOX_RETENTION' "$tmp/agreement.default.yaml" && fail "agreement default renders an outbox retention (the service has no outbox)"
+      [ "$(env_value "$tmp/agreement.default.yaml" AGREEMENT_VALIDITY)" = 720h ] || fail "agreement default AGREEMENT_VALIDITY is not 720h"
+      grep -A5 'name: DB_URL$' "$tmp/agreement.default.yaml" | grep -q 'key: AGREEMENT_DB_URL$' || fail "agreement DB_URL is not from AGREEMENT_DB_URL"
+      grep -A5 'name: RABBITMQ_URL$' "$tmp/agreement.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "agreement RABBITMQ_URL is not from the RABBITMQ_URL secret key"
+      helm template r agreement --set env.agreementValidity=24h >"$tmp/agreement.validity.yaml" || fail "agreement env.agreementValidity does not render"
+      [ "$(env_value "$tmp/agreement.validity.yaml" AGREEMENT_VALIDITY)" = 24h ] || fail "agreement env.agreementValidity not rendered as AGREEMENT_VALIDITY"
     fi
     if [ "$c" = rating ]; then
       # No ingress by default; the billing-invoicing pods are an opt-in peer and a peer opens only service.port.

@@ -1,7 +1,7 @@
 {
   "title": "Deploy Agreement Management: Helm chart, umbrella wiring and gitops items",
   "description": "services/agreement exists (gap-025-agreement-management) and runs in docker-compose.yml, but there is no releases/charts/agreement and the tmf-platform umbrella does not know it, so no cluster runs it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, AGREEMENT_VALIDITY value (default 720h); no ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL, the service consumes evt.order.management.completed and calls nobody, probes on /healthz and /readyz, dbPool values like the other Postgres services), enable it in the umbrella, and raise the tmf-gitops items (tmf_agreement_db database and role, AGREEMENT_DB_URL in tmf-secrets, RabbitMQ topology q.agreement with q.agreement.dlx and q.agreement.dlq, binding ex.domain.order evt.order.management.completed, as in scripts/rabbitmq/definitions.json; no network policy egress to order-management is needed). BFF/UI access and authentication of the API are separate follow-ups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -10,20 +10,20 @@
   ],
   "checklist": [
     {
-      "step": "releases/charts/agreement (Deployment, Service, probes, dbPool values, AGREEMENT_VALIDITY (no ORDER_MANAGEMENT_URL), secret refs) modelled on releases/charts/pricing; helm lint passes",
-      "done": false
+      "step": "releases/charts/agreement (Deployment, Service, probes, dbPool values, HPA, PDB, opt-in NetworkPolicy, AGREEMENT_VALIDITY (no ORDER_MANAGEMENT_URL), secret refs) modelled on releases/charts/rating; helm lint passes",
+      "done": true
     },
     {
       "step": "tmf-platform umbrella: agreement dependency, default enabled false until the gitops items exist",
-      "done": false
+      "done": true
     },
     {
-      "step": "Open a PR on the tmf-gitops board for: tmf_agreement_db database and role, AGREEMENT_DB_URL in tmf-secrets, the RabbitMQ topology and binding above, agreement.enabled=true, no egress to order-management",
-      "done": false
+      "step": "Gitops items (tmf_agreement_db database and role, AGREEMENT_DB_URL in tmf-secrets, the RabbitMQ topology and binding, agreement.enabled=true, no egress to order-management) listed in task raise-gitops-agreement-chart-items; no tmf-gitops PR now (gitops on hold per owner 2026-12-24)",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes (helm lint); link the tmf-gitops PR here and close when merged",
-      "done": false
+      "step": "harness:run-checks passes (helm lint, shellcheck, scripts/check-helm-charts.sh); the tmf-gitops PR is tracked and closed in raise-gitops-agreement-chart-items",
+      "done": true
     }
   ],
   "questions": [],
@@ -39,6 +39,31 @@
       "recorded_by": "task-worker",
       "decision": "Chart no longer takes ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL.",
       "rationale": "gap-025-agreement-management-followups switched the service to evt.order.management.completed and removed the REST order source and the reconciler; the depends_on on gap-002-order-management-chart stays because the event is published by Order Management, which must run for any agreement to appear."
+    },
+    {
+      "timestamp": "2026-12-30T00:27:26Z",
+      "recorded_by": "task-worker",
+      "decision": "No AUTH_ISSUER_URL, AUTH_AUDIENCE, CUSTOMER_ID_CLAIM_KEY or APP_ENV in the chart, and no umbrella auth guard.",
+      "rationale": "services/agreement/cmd/server/main.go reads only RABBITMQ_URL, AGREEMENT_VALIDITY, DB_URL, HTTP_PORT and the DB_* pool variables (gormpool); gap-025-agreement-read-api-auth is still open on main, so the service has no auth to configure. Wiring invented variables was rejected. The chart values and umbrella comment state the API is unauthenticated; that task adds the env and guard when it lands."
+    },
+    {
+      "timestamp": "2026-12-30T00:27:26Z",
+      "recorded_by": "task-worker",
+      "decision": "No bffPods ingress peer and no outbox retention env; a follow-up task covers the BFF wiring.",
+      "rationale": "The BFF has no AGREEMENT_URL or agreement client (only a text mention in order_handlers.go), so no in-cluster HTTP caller exists; networkPolicy.ingress.from stays the only peer. The service publishes nothing (ARCHITECTURE.md: no outbox), so no OUTBOX_RETENTION. Wiring the bff chart is out of scope (another task may touch it), so gap-025-agreement-chart-followups records adding the bffPods peer once the BFF calls agreement."
+    },
+    {
+      "timestamp": "2026-12-30T00:27:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops items go to a new raise-gitops-agreement-chart-items task; the task's gitops checklist step was reworded rather than opening a tmf-gitops PR.",
+      "rationale": "gitops on hold per owner 2026-12-24; tmf-gitops is not touched. The pre-existing raise-gitops-agreement-deployment-items overlaps in scope but its checklist belongs to another task and was not edited; the new task supersedes it (noted there as a follow-up item)."
+    },
+    {
+      "timestamp": "2026-12-30T00:27:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella bumped to 0.31.0 with agreement enabled: false; Chart.lock regenerated on a temp copy and only Chart.lock copied back.",
+      "rationale": "Default render verified byte-identical to origin/main's (helm template of both, cmp). An auth-guard was rejected as there is no auth setting; check-helm-charts.sh asserts the agreement chart renders when enabled without settings."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
