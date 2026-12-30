@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from gap-025-recommendation-followups review",
+  "description": "Non-blocking findings from the review of gap-025-recommendation-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/749).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "depends_on": [
+    "gap-025-recommendation-followups"
+  ],
+  "checklist": [
+    {
+      "step": "customer-management logAndReply now logs every ErrNotFound at Info for all handlers (e.g. onboarding with a missing party, or any future patch/delete reply). Acceptable today (each is the caller's 404) but decide and record whether non-read handlers should keep Error/Warn, or scope the Info level to the read handler",
+      "done": true
+    },
+    {
+      "step": "cache.Catalog: a caller arriving after Invalidate while an older flight is still running joins that flight and gets the pre-Invalidate read (it is not stored, but is returned). Decide whether Invalidate should also detach the current flight so later callers start a fresh read, and record the decision",
+      "done": true
+    },
+    {
+      "step": "cache.Catalog.lead: the panic guard covers only c.next.Offerings; returned is set before the post-RPC section, which clears c.flight before closing f.done, so a panic there (cloneOfferings, c.now) would leave followers waiting. Very unlikely; decide whether to widen the guard (e.g. close f.done in a single defer) or accept, and record it",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T18:15:13Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management: scope the Info level for ErrNotFound to the read handler. New logAndReplyRead (used by RPCHandler.replyError, i.e. HandleGetCustomer) logs NOT_FOUND at Info; logAndReply (onboarding and any future patch/delete reply) logs everything at Error again.",
+      "rationale": "Scoping was cheap (one extra function, one call site changed). Rejected keeping Info everywhere: a missing record in a write path is not the caller probing ids and should stay visible on error dashboards. Rejected Warn for non-read: no existing convention for it. Test covers read/non-read levels and the unchanged reply envelope."
+    },
+    {
+      "timestamp": "2026-12-30T18:15:13Z",
+      "recorded_by": "task-worker",
+      "decision": "recommendation cache.Catalog: Invalidate now detaches the running flight (c.flight = nil, gen bumped), so callers arriving after it start a fresh read. Callers already waiting on the old flight keep its result (it is never stored). The old leader's completion only clears c.flight if it is still its own flight and only touches the cache (store or drop on error) if gen is unchanged.",
+      "rationale": "Correctness preferred over saving one RPC: a post-Invalidate caller must not get pre-Invalidate data. The identity/gen guards are required, otherwise the old leader would clobber a newer flight or a fresher stored read. Rejected also re-reading for pre-Invalidate waiters: they asked before the change, and handing them their flight's result is consistent. Tests are deterministic (numbered gated source, channels and the waiting hook, no sleeps); mutation-checked by removing the detach, the flight identity guard, and both gen guards: all four mutants were killed."
+    },
+    {
+      "timestamp": "2026-12-30T18:15:13Z",
+      "recorded_by": "task-worker",
+      "decision": "cache.Catalog.lead: widened the guard. A single defer always detaches the flight (if still current) and closes f.done; f.abandoned is true from the start and set false only when settle completes, so a panic anywhere (read, cloneOfferings, c.now) releases followers who re-lead, and nothing is stored.",
+      "rationale": "Cost is small and it removes a wedge-forever failure mode; accepting it was rejected since it is a production service. The post-RPC section moved into settle() (which unlocks via its own defer before the release defer runs). Test panics from the injected clock during store and asserts the follower is released and re-leads."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-recommendation-followups-followups",
+    "pr_number": 923,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/923",
+    "pushed_at": "2026-12-30T18:15:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T18:22:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/923",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Race-clean (-race, -count=20 on cache), 100% coverage both modules, lint/fmt/vet and check-modules-standalone (exit 0) pass. Mutation (stale leader always stores) killed by 3 tests. A panicking source is re-raised to each leader, so followers never spin. Reverting onboarding to Error contradicts no recorded decision; docs only record Info for query.customer.get."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T18:28:04Z",
+    "verdict": "merge",
+    "notes": "Re-ran both modules (recommendation, customer-management) with -race -p 1 -count=1: 100% per package, golangci-lint 0 issues, cache package -race -count=50 clean, merge-tree clean. Read cache.go: detached/stale leader never touches c.flight (identity check) or the cache (gen check); lead defer always closes f.done with abandoned true unless settle completed; repeated panics make each caller lead its own read, no spin. Own mutations: dropping the flight-identity check fails TestInvalidateDetachesTheRunningFlight; abandoned default false fails the panic tests. logAndReplyRead used only in the read replyError."
+  }
+}

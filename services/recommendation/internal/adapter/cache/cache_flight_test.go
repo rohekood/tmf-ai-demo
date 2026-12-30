@@ -262,3 +262,157 @@ func TestPanickedFlightStoresNothing(t *testing.T) {
 	assert.False(t, c.valid)
 	assert.Nil(t, c.flight)
 }
+
+// numbered is a catalog whose n-th call (1-based) announces n on entered, then blocks until
+// rel[n] is sent a result, so a test decides which flight finishes when.
+type numbered struct {
+	mu      sync.Mutex
+	calls   int
+	entered chan int
+	rel     map[int]chan result
+}
+
+func newNumbered(n int) *numbered {
+	s := &numbered{entered: make(chan int, n), rel: map[int]chan result{}}
+	for i := 1; i <= n; i++ {
+		s.rel[i] = make(chan result, 1)
+	}
+	return s
+}
+
+func (s *numbered) Offerings(context.Context) ([]domain.Offering, error) {
+	s.mu.Lock()
+	s.calls++
+	n := s.calls
+	s.mu.Unlock()
+	s.entered <- n
+	r := <-s.rel[n]
+	return r.offers, r.err
+}
+
+func (s *numbered) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
+}
+
+func offerOf(id string) result { return result{offers: []domain.Offering{{ID: id}}} }
+
+type numberedEnv struct {
+	c       *Catalog
+	src     *numbered
+	waiting chan struct{}
+}
+
+func newNumberedEnv() *numberedEnv {
+	e := &numberedEnv{src: newNumbered(3), waiting: make(chan struct{}, 10)}
+	e.c = NewCatalog(e.src, time.Minute, time.Now).(*Catalog)
+	e.c.waiting = func() { e.waiting <- struct{}{} }
+	return e
+}
+
+func (e *numberedEnv) call() <-chan out {
+	ch := make(chan out, 1)
+	go func() {
+		o, err := e.c.Offerings(context.Background())
+		ch <- out{o, err}
+	}()
+	return ch
+}
+
+// A caller arriving after Invalidate must not join the older flight: it starts a fresh read,
+// and the older flight finishing later neither clears the newer flight nor stores its data.
+func TestInvalidateDetachesTheRunningFlight(t *testing.T) {
+	e := newNumberedEnv()
+	old := e.call()
+	require.Equal(t, 1, recv(t, e.src.entered))
+	e.c.Invalidate()
+
+	fresh := e.call() // leads its own flight instead of waiting on the old one
+	require.Equal(t, 2, recv(t, e.src.entered))
+
+	e.src.rel[1] <- offerOf("old")
+	o := recv(t, old)
+	require.NoError(t, o.err)
+	assert.Equal(t, "old", o.offers[0].ID) // callers that joined before Invalidate keep their read
+
+	third := e.call() // the old flight's end must not have detached the fresh one: join it
+	recv(t, e.waiting)
+	e.src.rel[2] <- offerOf("new")
+	for _, ch := range []<-chan out{fresh, third} {
+		o := recv(t, ch)
+		require.NoError(t, o.err)
+		assert.Equal(t, "new", o.offers[0].ID)
+	}
+	o = recv(t, e.call()) // served from the cache: the fresh read is what was stored
+	assert.Equal(t, "new", o.offers[0].ID)
+	assert.Equal(t, 2, e.src.count())
+}
+
+// The older flight finishing last, with data or with an error, must not replace or drop the
+// fresh read stored after Invalidate.
+func TestOlderFlightFinishingLastLeavesTheFreshReadStored(t *testing.T) {
+	for name, res := range map[string]result{
+		"data":  offerOf("old"),
+		"error": {err: errors.New("catalog down")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newNumberedEnv()
+			old := e.call()
+			require.Equal(t, 1, recv(t, e.src.entered))
+			e.c.Invalidate()
+			fresh := e.call()
+			require.Equal(t, 2, recv(t, e.src.entered))
+
+			e.src.rel[2] <- offerOf("new")
+			require.NoError(t, recv(t, fresh).err)
+			e.src.rel[1] <- res
+			_ = recv(t, old)
+
+			o := recv(t, e.call())
+			require.NoError(t, o.err)
+			assert.Equal(t, "new", o.offers[0].ID)
+			assert.Equal(t, 2, e.src.count())
+		})
+	}
+}
+
+// A panic after the read (here the clock, while storing) must still release the followers.
+func TestPanicAfterTheReadStillReleasesFollowers(t *testing.T) {
+	src := newGated()
+	waiting := make(chan struct{}, 10)
+	var mu sync.Mutex
+	nowCalls := 0
+	now := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		nowCalls++
+		if nowCalls == 1 {
+			panic("clock exploded")
+		}
+		return time.Now()
+	}
+	c := NewCatalog(src, time.Minute, now).(*Catalog)
+	c.waiting = func() { waiting <- struct{}{} }
+
+	recovered := make(chan any, 1)
+	go func() {
+		defer func() { recovered <- recover() }()
+		_, _ = c.Offerings(context.Background())
+	}()
+	recv(t, src.entered)
+	follower := make(chan out, 1)
+	go func() {
+		o, err := c.Offerings(context.Background())
+		follower <- out{o, err}
+	}()
+	recv(t, waiting)
+
+	src.release <- result{offers: []domain.Offering{{ID: "x"}}} // the leader's read succeeds, then it panics
+	assert.Equal(t, "clock exploded", recv(t, recovered))
+	recv(t, src.entered) // the released follower re-leads
+	src.release <- result{offers: []domain.Offering{{ID: "y"}}}
+	o := recv(t, follower)
+	require.NoError(t, o.err)
+	assert.Equal(t, "y", o.offers[0].ID)
+}
