@@ -153,12 +153,9 @@ func TestHandle_ErrorClassification(t *testing.T) {
 	}
 }
 
-func serve(uc *fakeUC) http.Handler { return handler.NewRestHandler(uc).Handler() }
-
+// do sends GET target with the operator's token: the one the API's behaviour tests read with.
 func do(h http.Handler, target string) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
-	return rec
+	return doAs(h, operatorToken(), target)
 }
 
 var t0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -298,7 +295,9 @@ func TestUnknownRouteIsAJSON404(t *testing.T) {
 	assert.JSONEq(t, `{"code":"notFound","reason":"no such resource"}`, rec.Body.String())
 
 	rec = httptest.NewRecorder()
-	serve(&fakeUC{}).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, handler.BasePath, nil))
+	req := httptest.NewRequest(http.MethodPost, handler.BasePath, nil)
+	req.Header.Set("Authorization", "Bearer "+operatorToken())
+	serve(&fakeUC{}).ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusNotFound, rec.Code, "the API is read only")
 }
 
@@ -312,6 +311,8 @@ func (w *failingWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe 
 func TestEncodeFailureIsLoggedNotPanicked(t *testing.T) {
 	w := &failingWriter{header: http.Header{}}
 	assert.NotPanics(t, func() {
-		serve(&fakeUC{resource: sample("r1", domain.StateReserved)}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, handler.BasePath+"/r1", nil))
+		req := httptest.NewRequest(http.MethodGet, handler.BasePath+"/r1", nil)
+		req.Header.Set("Authorization", "Bearer "+operatorToken())
+		serve(&fakeUC{resource: sample("r1", domain.StateReserved)}).ServeHTTP(w, req)
 	})
 }
