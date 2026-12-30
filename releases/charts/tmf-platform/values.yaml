@@ -4,6 +4,15 @@
 # (gap-025-account-payment-api-auth): enable it in the environment that provides them.
 account-payment:
   enabled: false
+# Agreement Management (TMF651): stores one customer agreement per completed product order. It stays
+# off until the deployment provides what it needs: its own database (tmf_agreement_db and its role,
+# the AGREEMENT_DB_URL secret key), the RABBITMQ_URL secret key and the broker topology (q.agreement
+# with q.agreement.dlx and q.agreement.dlq, bound to ex.domain.order for
+# evt.order.management.completed, tmf-gitops). Its API has no authentication yet
+# (gap-025-agreement-read-api-auth) and nothing calls it over HTTP: expose it through no ingress, and
+# the pods need no egress to order-management. Enable it in the environment that provides them.
+agreement:
+  enabled: false
 # Appointment Management and Work Order Management need their own database (tmf_appointment_db and its
 # role), the APPOINTMENT_DB_URL secret key, the ex.domain.workforce exchange with the
 # q.workforce.completed queue (tmf-gitops) and an Auth0 API with the BFF's machine-to-machine client

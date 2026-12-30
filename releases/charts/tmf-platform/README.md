@@ -4,6 +4,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 
 ## Included subcharts
 
+- agreement (disabled by default; its API has no authentication yet)
 - appointment (disabled by default; needs appointment.env.authIssuerUrl and authAudience)
 - assurance (disabled by default; needs assurance.env.authIssuerUrl and authAudience)
 - bff (reads orders from order-management through bff.env.orderManagement: url, clientId, client secret key)
@@ -41,6 +42,7 @@ helm upgrade --install tmf-platform releases/charts/tmf-platform \
 
 Each child chart is configured under its alias key in `values.yaml`:
 
+- `agreement`
 - `appointment`
 - `assurance`
 - `bff`
