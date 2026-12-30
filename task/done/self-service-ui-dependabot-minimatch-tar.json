@@ -31,5 +31,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Lockfile-only. minimatch 11.0.31 (>=11.0.25), 3.1.5 outside >=11.0.0 range; tar 8.2.3 (>8.2.0), sole tar entry. Diff limited to minimatch, tar, @isaacs/nonrecursive-glob-match and a brace-expansion descriptor merge. yarn install --immutable, lint, build, UI coverage gate (100%) pass. No runtime surface beyond build; no smoke needed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T13:26:40Z",
+    "verdict": "merge",
+    "notes": "Read advisories 679 (minimatch >=11.0.0 <11.0.25) and 678 (tar <=8.2.0). Read the full yarn.lock diff: only minimatch 11.0.31, tar 8.2.3, nonrecursive-glob-match 1.1.14, brace-expansion descriptor merge; PR touches only yarn.lock and the task JSON. yarn why shows minimatch 11.0.31 plus 3.1.5 (out of range) and tar 8.2.3 only. Re-ran yarn install --immutable, yarn build and scripts/coverage-gate.sh ui (100%): all pass."
   }
 }
