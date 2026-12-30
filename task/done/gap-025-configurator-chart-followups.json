@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Guard matrix run (cartPods/ingress.from/url/egress/cart policy/configurator disabled/networkPolicy off/cart disabled): ingress.from now admits the cart as the message says; guard applies only to an enabled configurator with its policy on. An unrelated ingress.from peer plus the cart url passes when the cart policy is off (the chart cannot recognise a cart of another namespace); with the cart policy on, the missing cart egress is still refused, so no egress misconfiguration is hidden. Acceptable. Messages, values comments and docs agree (docs omit ingress.from: tracked). Default and tmf-gitops dev renders (tmf-platform.yaml values) differ from origin/main only in the shopping-cart helm.sh/chart label. Chart.lock consistent (helm dependency build on a temp copy succeeds; shopping-cart 0.6.0). helm lint --strict ok, check-helm-charts.sh ok, shellcheck clean. No stray edits; no other task checklist edited (the new raise-gitops task is a new file). No leftover charts/ dirs. Non-blocking finding tracked in gap-025-configurator-chart-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T01:01:50Z",
+    "verdict": "merge",
+    "notes": "Re-run on a dependency-built temp copy: helm lint --strict ok, scripts/check-helm-charts.sh ok, shellcheck clean, Chart.lock consistent (shopping-cart 0.6.0, rebuilt lock identical apart from timestamp). Default and tmf-gitops dev renders differ from origin/main only in the shopping-cart helm.sh/chart label. Read the full diff: guard admits the cart through cartPods or ingress.from and applies only to an enabled configurator with its policy on; messages match behaviour (asserted in check-helm-charts.sh). Doc finding (KUBERNETES.md and cart values comment omit ingress.from) is incomplete, not contradictory, and is tracked in gap-025-configurator-chart-followups-followups. No other task checklist edited; no stray charts/ dirs."
   }
 }
