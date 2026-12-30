@@ -87,5 +87,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. The round-1 coverage finding is fixed: scripts/coverage-gate.sh's own command for services/customer-engagement (go test -coverprofile ./..., no -coverpkg) is 100.0% total with every package at 100.0% (internal/core/domain was 89.7%); the new TestReasonOf/TestValidReason/TestDeadLetter_Event/TestReplayRefused tests are meaningful, and a mutation (ReasonOf's unknown-VAT case matching ErrInvalidEvent) is killed by TestReasonOf_NamesWhyAnErrorDeadLettered. Tests pass with -race -p 1; golangci-lint 0 issues, gofmt, go vet clean; check-modules-standalone.sh exit 0. services/self-service/bff TestHelmChartsNeverEnableLocalIssuer fails, but identically on origin/main (the account-payment chart, which uses the required form of AUTH_ISSUER_URL, and the guard regexp are the same on both; the PR touches neither): filed as gap-025-bff-config-issuer-guard-required-form. The owner answer on the party-type question is recorded (follow TMF) and task gap-025-customer-management-engaged-party-ref is well formed with a verifiable checklist."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T19:17:51Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/customer-engagement tests (-race -p 1 -count=1, TESTCONTAINERS_HOST_OVERRIDE): all packages 100.0% without -coverpkg; golangci-lint 0 issues, gofmt clean; merge-tree against origin/main clean; validate-task-board no violations. Read the service diff (usecase, domain, repo). Own mutation (SettleDeadLetter replays+1 -> +2) killed by TestLockDeadLetter_UnknownHeldAndSettled. Owner answer (follow TMF) present unaltered in questions. The PR touches nothing under services/self-service or charts, so the bff TestHelmChartsNeverEnableLocalIssuer failure is pre-existing. go.work.sum churn reverted."
   }
 }
