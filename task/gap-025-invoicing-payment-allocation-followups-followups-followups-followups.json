@@ -19,5 +19,11 @@
   ],
   "questions": [],
   "decisions": [],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-allocation-followups-followups-followups-followups",
+    "pr_number": 888,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/888",
+    "pushed_at": "2026-12-30T14:38:47Z"
+  }
 }
