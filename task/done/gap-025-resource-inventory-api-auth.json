@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -52,11 +52,17 @@
       "rationale": "Another task owns the chart; editing its checklist is not this task's to do. It depends on both tasks."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-inventory-api-auth",
     "pr_number": 852,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/852",
     "pushed_at": "2026-12-30T01:04:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T01:09:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/852",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Resource Inventory module tests (-race, -p 1) pass at 100% coverage; gofmt, vet, golangci-lint and build clean. Mutations (scope check dropped in get, catch-all left open, probes mounted as prefix patterns) each caught by tests. Compose smoke (project g025rirev, dev-auth issuer): probes 200, POST on a probe path/unknown path/no token/garbage token 401, wrong scope 403 before query parsing (WWW-Authenticate insufficient_scope), operator scope 200/400/404; consumers running. Repo-wide grep: no HTTP caller of the service (resource-allocation RESOURCE_INVENTORY_* belong to its own stand-in network-inventory adapter). Same probe and mux wiring and 401/403 shapes as service-inventory. Board diff touches only this task and the new chart-env follow-up. No non-blocking findings."
   }
 }
