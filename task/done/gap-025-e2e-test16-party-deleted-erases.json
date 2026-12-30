@@ -1,7 +1,7 @@
 {
   "title": "e2e Test16: evt.party.deleted now erases the customers, update the test",
   "description": "Found running tests/e2e in gap-025-e2e-erasure-journal. Test16_PartyDeletedEvent_ClosesTheLinkedCustomerAndIsAudited waits 60s for the customer to be closed with status_reason 'Linked party was deleted', but customer-management's handlePartyDeleted (services/customer-management/internal/transport/rabbitmq/handlers.go) now erases the party's customers through the erasure path (intent, journal entry, delete, evt.customer.deleted; PERSONAL_DATA.md 4.2) so the row is deleted, never closed. The test is stale, not a service bug. Rewrite it to assert the erasure (customer row gone, journal entry, evt.customer.deleted) and the audit attribution that still applies. Coordinate with the in-flight audit-user work (pkg/audituser, erasure replaces audit.user_name with a tombstone).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tests/e2e",
   "depends_on": [
@@ -28,11 +28,17 @@
       "rationale": "The seed insert alone is audited as the db login, so without a customer-actor row the pseudonymisation would not be exercised."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-e2e-test16-party-deleted-erases",
     "pr_number": 871,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/871",
     "pushed_at": "2026-12-30T12:55:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T12:57:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/871",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "tests/e2e 24/24 pass; gofmt, go vet (workspace and GOWORK=off), golangci-lint clean; scripts/check-modules-standalone.sh passes for all modules incl. tests/e2e; go.mod/replace consistent with customer-management (tmf/pkg v0.0.0, logrus 1.10.2). Assertions non-vacuous: precondition checks the customer-actor audit row exists, tombstone count must be positive, journal key list is exact and must not contain the id. No UI surface."
   }
 }
