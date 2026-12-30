@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T13:27:43Z",
@@ -25,5 +25,11 @@
       "decision": "Also documented GET customerBill, customerBill/{id}, creditNote and creditNote/{id} in docs/interfaces/billing-invoicing.json; the re-run state in the test is RunAlreadyBilled (the task text said RunExisting, which does not exist).",
       "rationale": "These were the other HTTP operations missing from the interface doc; documenting them now is small and avoids a further follow-up task. The test uses a slog default captured in a buffer; mutating the condition to true was run and the new test fails (killed)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-allocation-followups-followups",
+    "pr_number": 876,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/876",
+    "pushed_at": "2026-12-30T13:27:54Z"
+  }
 }
