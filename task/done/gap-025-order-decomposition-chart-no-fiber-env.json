@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Task-JSON-only PR. Verified independently: grep finds no fiber/DECOMPOSITION_FIBER_OFFERING_IDS in releases/charts/order-decomposition or tmf-platform; helm template default and networkPolicy+autoscaling+pdb render no fiber; helm lint --strict passes; scripts/check-helm-charts.sh passes and asserts the env is not rendered (line 632); services/order-decomposition Go code has no reference to the env (documented as ignored in its ARCHITECTURE.md). No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:06:42Z",
+    "verdict": "merge",
+    "notes": "Diff is task JSON only (move to done/). Re-checked: no fiber/DECOMPOSITION_FIBER_OFFERING_IDS in releases/charts/order-decomposition or tmf-platform; no reference in services/order-decomposition Go code; helm template renders no fiber; helm lint --strict passes; check-helm-charts.sh line 632 asserts env not rendered; board validator reports no violations; checklist and decision wording honest."
   }
 }
