@@ -50,5 +50,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. guards.yaml diff vs origin/main is only the new bff-url guard; stray text removed. Guard matrix re-run on the head: url without order-management fails; external=true renders; bff disabled renders; duplicate ORDER_MANAGEMENT_*/APPOINTMENT_* extras fail; geo-address + mock-gis fails with its message and the check script now asserts that message. Default and gitops dev (clusters/dev tmf-platform HelmRelease values) renders differ from main only in helm.sh/chart labels. helm lint --strict (bff, tmf-platform), scripts/check-helm-charts.sh and shellcheck pass; Chart.lock consistent (helm dependency build ok, no lock change); charts/ dirs removed. Reconciliation: the worker's claim that every render failed with the stray text was not reproduced. Rendering the previous head cf5fa2c2 (default, geo-only, mock-only) succeeded, and geo+mock failed with the correct guard message; the stray text sat inside the mock-gis if, so it only rendered when the guard was already failing. The old assertion was weak (any failure passed), which the new message assertion fixes. No non-blocking findings, so no follow-up task changes."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:49:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint --strict (bff, tmf-platform), scripts/check-helm-charts.sh (OK), shellcheck v0.10.0 (clean), guard matrix (url without order-management fails with guard message; external=true, bff disabled, and order-management enabled all render), default and dev (tmf-gitops values) renders vs origin/main differ only in helm.sh/chart bff version label. Read the full origin/main...HEAD diff: no stray edits, guards.yaml clean, only this task's file moved on the board. Chart.lock lists bff 0.9.1 and helm dependency build succeeds against it."
   }
 }
