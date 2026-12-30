@@ -26,11 +26,24 @@
       "rationale": "Task allows skip or parse; skipping cannot misjudge, parsing bracketed hosts adds regex risk. Rejected: full parsing. Scheme is lower-cased before the https default."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-appointment-chart-followups-followups-followups",
     "pr_number": 885,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/885",
     "pushed_at": "2026-12-30T14:25:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:28:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/885",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Stray file '80' (content 'M3 443-') at the repository root was committed by accident (looks like a mistyped shell redirect). Remove it with git rm; it is not on origin/main.",
+        "file": "80",
+        "line": 1
+      }
+    ],
+    "notes": "Guard change itself verified: authority-only @/[ detection (http://h:8080/a@b still compared, :9090/a@b and ?x=a@b fail), mismatches fail, HTTPS:// lower-cased, default render equals main, dev values render, helm lint --strict, check-helm-charts.sh, shellcheck, Chart.lock unchanged, mutations of lower/443/@/[ all caught. Only the stray file blocks. Non-blocking: no script case for '@' in the path; tracked in the follow-up task. Another PR (#884) also bumps the umbrella chart; the second to merge rebases."
   }
 }
