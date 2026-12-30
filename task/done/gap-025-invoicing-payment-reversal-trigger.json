@@ -1,7 +1,7 @@
 {
   "title": "Notice a refunded or voided bill payment sooner than the next bill run",
   "description": "Decided in gap-025-invoicing-payment-reversal-followups: Billing reverses a voided/refunded bill payment only when a bill run or paymentAllocation reads the account's payment list. Today nothing can void or refund a bill-naming payment (void is by saga id, refund only on order cancel, and Account Payment's REST API has no authentication), so this is not needed yet. When an authenticated operator refund/void of a bill payment is added to Account Payment, make its evt.payment.refunded/voided carry the billingAccountId, add a Billing consumer that calls AllocatePayments(account) (idempotent and serialised by the account lock), and smoke-test the path end to end.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/account-payment, services/billing-invoicing",
   "depends_on": [
@@ -66,11 +66,17 @@
       "rationale": "The first would have broken the image build; the second failed intermittently in the 100% coverage gate and was reproduced with -count=8. The assertion still pins the queue, the error text and that the failure is a subscription."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-payment-reversal-trigger",
     "pr_number": 905,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/905",
     "pushed_at": "2026-12-30T16:33:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T16:39:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/905",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "account-payment and billing-invoicing tests (-race -p 1) pass at 100% coverage; gofmt/vet/golangci-lint, check-modules-standalone, check-helm-charts clean; helm lint --strict of a dependency-built umbrella copy clean. Deployment safety: the tmf-gitops dev tmf-platform release enables neither account-payment nor billing-invoicing, and the umbrella dev-values render and the default render are byte-identical to origin/main, so nothing in dev changes or crash-loops; the guard is a helm fail at umbrella render only when account-payment.enabled=true and authIssuerUrl/authAudience empty (the service itself refuses to start without them; no default). Refund route: scope checked before id/body read, audit user = token sub via context, whole-payment refund under the capture lock with the payment re-read under it, gateway key refund-<id>, replay answers 200 and republishes; billing account key is customerId (paymentclient.Payments(customerID), RunBill, AllocatePayments) and the event's customerId is taken from the account, always present. Mutations (drop refund lock, drop scope check, drop billing account lock, ignore event customerId) all caught. Umbrella 0.46.0 collides with open PR #904: the second to merge needs a catch-up bump. No compose smoke: backend-only, integration tests run real Postgres and RabbitMQ. Non-blocking findings in gap-025-invoicing-payment-reversal-trigger-followups."
   }
 }
