@@ -46,5 +46,11 @@
       "rationale": "Uses Go 1.22 mux precedence (GET patterns win); keeps the API non-enumerable without a token."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-inventory-management-followups",
+    "pr_number": 925,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/925",
+    "pushed_at": "2026-12-30T18:49:23Z"
+  }
 }
