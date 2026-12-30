@@ -1,7 +1,7 @@
 {
   "title": "BFF config chart issuer guard rejects the account-payment chart's required form of AUTH_ISSUER_URL",
   "description": "Found while re-reviewing PR #921 (gap-025-customer-engagement-unclassified-replay); not caused by it. services/self-service/bff TestHelmChartsNeverEnableLocalIssuer fails identically on origin/main and on that branch (the chart and test files are the same on both): 'account-payment: AUTH_ISSUER_URL must only be set from .Values.env.authIssuerUrl, never a literal'. releases/charts/account-payment/templates/deployment.yaml sets AUTH_ISSUER_URL as value: {{ required \"...\" .Values.env.authIssuerUrl | quote }}, which is correctly wired to the value but not the {{- with .Values.env.authIssuerUrl }} shape the guard's issuerEnvWired regexp (services/self-service/bff/internal/config/config_test.go) accepts. It breaks coverage-gate.sh for the bff module, so it is also blocking every PR that runs the full gate.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [],
@@ -9,17 +9,37 @@
   "checklist": [
     {
       "step": "Extend the guard in services/self-service/bff/internal/config/config_test.go so a template that sets AUTH_ISSUER_URL from .Values.env.authIssuerUrl through required (value: {{ required \"...\" .Values.env.authIssuerUrl | quote }}) counts as wired, while a literal value or any other value expression still fails",
-      "done": false
+      "done": true
     },
     {
       "step": "Test cases for the guard itself: the with form passes, the required form passes, a literal value fails, a required form on a different value key fails",
-      "done": false
+      "done": true
     },
     {
       "step": "cd services/self-service/bff && go test ./... passes, and scripts/coverage-gate.sh reports services/self-service/bff at 100%",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T19:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard fix is test-side only: issuerEnvWired gets a second alternative for the required form (- name: AUTH_ISSUER_URL, value: {{ required \"literal msg\" .Values.env.authIssuerUrl | quote }}); charts untouched.",
+      "rationale": "The account-payment chart is correctly wired; the guard was too narrow. Rejected: loosening to any required/expression (would accept other value keys or literals) and editing the chart to the with form (the required form is deliberate: the service refuses to start without an issuer). Fixtures prove the with and required forms pass and a literal, required on another key, and required with a literal operand fail."
+    },
+    {
+      "timestamp": "2026-12-30T19:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "CI did not catch this because no workflow runs go test or scripts/coverage-gate.sh at all: self-service-ci.yml (path-filtered to services/self-service/**, push only) just builds and pushes images, and the other *-ci.yml files do the same per service. No workflow edit and no new task: the gap is already tracked by task ci-quality-gates and by an item in real-product-termination-self-service-followups.",
+      "rationale": "Editing .github/workflows is a human-merge path, and a duplicate follow-up task would add noise."
+    },
+    {
+      "timestamp": "2026-12-30T19:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "real-product-termination-self-service-followups mentions the guard failure (as bff-config-chart-issuer-guard-exemptions being pre-existing, and the CI gap); its checklist is left untouched. This task fixes the failing guard.",
+      "rationale": "Rule: never edit another task's checklist."
+    }
+  ],
+  "stage": "implementing"
 }
