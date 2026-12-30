@@ -1,7 +1,7 @@
 {
   "title": "Appointment order integration: follow-ups",
   "description": "Non-blocking gaps left by gap-025-appointment-order-integration: a cancelled product order keeps its booked technician slot; one live appointment per order is checked only in the BFF; customers cannot reschedule or cancel; the completed installation does not yet advance or gate the service order.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment, services/order-management, services/self-service",
   "depends_on": [
@@ -58,11 +58,17 @@
       "rationale": "Keeps the scope list in the chart comments truthful for whoever sets up the Auth0 client. helm lint --strict on a dependency-built temp copy and scripts/check-helm-charts.sh pass."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-order-integration-followups",
     "pr_number": 938,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/938",
     "pushed_at": "2026-12-30T22:52:09Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T23:03:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/938",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests with -race (appointment, bff, pkg/rabbitmq) pass at 100% per package; UI vitest 100%, lint, build pass; gofmt, vet, golangci-lint, check-modules-standalone (exit 0), check-helm-charts, helm lint --strict (dependency-updated temp copy) pass. Ownership mutation (dropping orderOwnedBy in authorize) is killed by the IDOR tests. Smoke (stubbed-BFF installation scenarios) passed, screenshots inspected. Non-blocking findings tracked in gap-025-appointment-order-integration-followups-followups."
   }
 }
