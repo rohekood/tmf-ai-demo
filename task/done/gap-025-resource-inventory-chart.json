@@ -1,0 +1,61 @@
+{
+  "title": "Deploy Resource Inventory: Helm chart, umbrella wiring and gitops items",
+  "description": "services/resource-inventory exists (gap-025-resource-inventory) and runs in docker-compose.yml (port 8101), but there is no releases/charts/resource-inventory and the tmf-platform umbrella does not know it. Add the chart (image, DB_URL/RABBITMQ_URL from the secret, probes on /healthz and /readyz, dbPool values) modelled on releases/charts/service-inventory (or service-catalog) and enable it in the umbrella (default false until gitops items exist). Record the tmf-gitops items for the broker topology this service added to scripts/rabbitmq/definitions.json: the fanout exchange q.resource.inventory.dlx, queue q.resource.inventory (x-dead-letter-exchange q.resource.inventory.dlx), queue q.resource.inventory.dlq, the bindings ex.domain.resource -> q.resource.inventory for evt.resource.order.completed and for evt.resource.order.cancelled, and q.resource.inventory.dlx -> q.resource.inventory.dlq; plus the database tmf_resource_inventory_db with its role and the secret key. Run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout when the items exist. tmf-gitops work is on hold: record the items, do not edit that repository.",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-resource-inventory"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/resource-inventory modelled on releases/charts/service-inventory (DB_URL and RABBITMQ_URL secretKeyRef, AUTH_ISSUER_URL/AUTH_AUDIENCE, probes on /healthz and /readyz, dbPool, HPA, PDB, opt-in NetworkPolicy); helm lint --strict passes",
+      "done": true
+    },
+    {
+      "step": "tmf-platform umbrella: resource-inventory dependency, default enabled false, auth guard, version 0.38.0, Chart.lock; docs/KUBERNETES.md and the umbrella README updated",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops items (exchange, two queue families with dlx/dlq, bindings, database and role, secret key, enablement) are listed in raise-gitops-resource-inventory-chart-items and marked done here; no tmf-gitops PR now (gitops on hold, this board must not edit it); check-rabbitmq-gitops-sync.sh is run there once the items exist",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes (helm lint, scripts/check-helm-charts.sh with the new resource-inventory cases, shellcheck)",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T10:58:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart copied from service-inventory without CUSTOMER_ID_CLAIM_KEY and without any outbox, erasure or HTTP-caller env/peers. networkPolicy.ingress has only `from`. The task text names one queue (q.resource.inventory) but definitions.json and the service now also consume q.resource.inventory.activation (ex.domain.service, evt.service.activation.completed, with .dlx/.dlq); both are in the umbrella comment and the gitops task.",
+      "rationale": "main.go reads only RABBITMQ_URL, DB_URL, HTTP_PORT, DB_* pool variables and, via pkg/apiauth, AUTH_ISSUER_URL, AUTH_AUDIENCE and APP_ENV. Its API needs only scope resource:read:any (docs/ARCHITECTURE.md s.2: no customer variant), so a customer claim key would be dead config. It publishes nothing, calls no service and no service calls it, so egress is DNS, Postgres, RabbitMQ and 443 (issuer JWKS). Rejected: invented caller peers, CUSTOMER_ID_CLAIM_KEY, tmf-gitops edits (on hold)."
+    },
+    {
+      "timestamp": "2026-12-30T10:58:43Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-025-resource-inventory-api-auth-chart-env is fully covered by this chart for its chart item: env.authIssuerUrl/authAudience are wired into the deployment, the umbrella guard refuses resource-inventory.enabled=true without them, and check-helm-charts.sh has the cases. Its checklist is left untouched.",
+      "rationale": "Never edit another task's checklist; the reviewer or orchestrator can close it. Its gitops item (issuer and audience values) is also in raise-gitops-resource-inventory-chart-items."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-inventory-chart",
+    "pr_number": 860,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/860",
+    "pushed_at": "2026-12-30T10:59:33Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T11:01:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/860",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "helm lint --strict clean (new chart, umbrella on a dependency-built copy); check-helm-charts.sh OK; shellcheck clean; default umbrella render identical to origin/main; dev render (tmf-gitops values) with resource-inventory enabled: env (DB_URL, RABBITMQ_URL secretKeyRef, HTTP_PORT, DB_* pool, AUTH_*, PASSIVE_DECLARE via extra), probes /healthz and /readyz, port 8080, NetworkPolicy (DNS, 5432, 5672/5671, 443, ingress only from listed peers) match services/resource-inventory (main.go and pkg/apiauth); no ERASURE_REF_KEY, outbox, outgoing HTTP, customer scope; no in-repo HTTP callers. Both queue families (q.resource.inventory, q.resource.inventory.activation, with dlx/dlq and bindings) match scripts/rabbitmq/definitions.json and consumers. Chart.lock regenerates identically. tmf-gitops untouched; raise-gitops task covers db, secret, both queue families, auth values, networkPolicy. Go code untouched, so Go tests and coverage unaffected. No visible surface to smoke. One follow-up: close gap-025-resource-inventory-api-auth-chart-env."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T11:02:29Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint --strict (new chart; umbrella on dependency-built temp copy), scripts/check-helm-charts.sh OK. Default umbrella render and dev render (tmf-gitops dev values, read-only) identical to origin/main (chart off by default). Chart.lock regenerates identically. Render with resource-inventory enabled: DB_URL/RABBITMQ_URL secretKeyRefs, HTTP_PORT, AUTH_*, /healthz and /readyz probes, NetworkPolicy match services/resource-inventory main.go; guard fails without auth values. Read full diff: no stray edits; tmf-gitops clean. raise-gitops task covers db, secret, both queue families, auth values, networkPolicy; follow-up task exists. Go code untouched; no visible surface to smoke."
+  }
+}

@@ -173,6 +173,18 @@ rating:
 # with the policy on and neither bffPods nor ingress.from admits the bff.
 product-inventory:
   enabled: false
+# Resource Inventory (TMF639): records the resources a completed resource order reserved
+# (evt.resource.order.completed), retires them when it is cancelled (evt.resource.order.cancelled) and
+# puts them in service on a passed activation (evt.service.activation.completed); read-only REST API.
+# It stays off until the deployment provides what it needs: enabling it REQUIRES
+# resource-inventory.env.authIssuerUrl and authAudience (its API needs a bearer token with scope
+# resource:read:any; the render fails without them), its own database (tmf_resource_inventory_db and
+# its role, the RESOURCE_INVENTORY_DB_URL secret key), the RABBITMQ_URL secret key and the broker
+# topology (q.resource.inventory and q.resource.inventory.activation, each with its .dlx and .dlq,
+# tmf-gitops). It has no ingress and no in-cluster HTTP caller: with its networkPolicy on, list a
+# caller under resource-inventory.networkPolicy.ingress.from.
+resource-inventory:
+  enabled: false
 # Service Catalog Management needs its own database and the SERVICE_CATALOG_DB_URL secret key
 # (tmf-gitops) before it can run, and nothing calls its REST API yet (order decomposition is the
 # first consumer): enable it in the environment that provides them.
