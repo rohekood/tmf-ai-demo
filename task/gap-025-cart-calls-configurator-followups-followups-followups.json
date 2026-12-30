@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-cart-calls-configurator-followups-followups-followups",
+    "pr_number": 898,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/898",
+    "pushed_at": "2026-12-30T15:30:10Z"
+  }
 }
