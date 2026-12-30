@@ -27,5 +27,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only. ARCHITECTURE.md s.5 names raise-gitops-rating-dlq-alert; task/raise-gitops-rating-dlq-alert.json exists on main and the name matches. Diff touches only the doc and this task JSON. Board validates, merge-tree clean. No smoke surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T17:42:18Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Diff vs origin/main is ARCHITECTURE.md s.5 plus this task file move. task/raise-gitops-rating-dlq-alert.json exists on origin/main and matches the name in the doc. Board validator: 905 files, no violations. merge-tree against origin/main clean. No code, so no coverage or smoke run needed."
   }
 }
