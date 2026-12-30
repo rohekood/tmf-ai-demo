@@ -230,16 +230,25 @@ new one** may be bought together (`internal/adapter/configurator`, `usecase.With
   (`CART_CONFIGURATOR_URL=` empty there turns it off). A value that is not an absolute http(s) URL fails the startup
   rather than silently turning the check off.
 * **Per add, not at checkout.** The user learns at the add which item conflicts, next to the item,
-  and an invalid cart can never reach checkout. The check runs inside the per-cart lock, on the
-  lines read under it, so two concurrent adds cannot each pass against a cart the other changes. The
-  price of that: the lock is held for the HTTP call (timeout 3s).
+  and an invalid cart can never reach checkout. The HTTP call runs **before** the per-cart lock, on
+  a snapshot of the cart, so a slow configurator holds no pooled DB connection and no cart row lock.
+  Under the lock the cart's lines are compared with the checked ones; only if a concurrent command
+  changed them is the check repeated (inside the lock, rare), so two concurrent adds still cannot each
+  pass against a cart the other changes.
 * **Fails closed.** Only a 200 with `state: "valid"` adds the item. A transport error, the 3s timeout,
   a 5xx (502 when the catalog is down), an unreadable body or an unknown `state` is `ErrConfiguratorUnavailable`:
-  retryable (the consumer's bounded backoff), then dead-lettered. Measured cost per add: about 3.5s
-  when the connection is refused, about 15.5s when the configurator hangs (3s timeout x 4 attempts
-  plus backoff). `q.cart.commands` is one serial consumer per replica, so a down or hanging
-  configurator delays every customer's cart commands (adds, removes, ...) on that replica, not just
-  the failing add; this is why the check is opt-in. A 4xx is permanent (the same request is rejected
+  retryable (the consumer's bounded backoff), then dead-lettered.
+* **Bounded stall (circuit breaker).** `q.cart.commands` is one serial consumer per replica, so a
+  check that waits delays every customer's cart commands on that replica. Without a bound that is
+  about 3.5s per add when the connection is refused and about 15.5s when the configurator hangs
+  (3s timeout x 4 attempts plus backoff). The client therefore opens a circuit breaker after 3
+  consecutive checks without a verdict: for 15s every check fails at once with
+  `ErrConfiguratorUnavailable` (no HTTP call, still retryable and dead-lettered into
+  `CONFIGURATOR_UNAVAILABLE`), then one probe is let through; a verdict closes it, no verdict keeps it
+  open for another 15s. A hanging configurator costs the queue one burst of about 9s per 15s window,
+  then only the backoff of a command. A refusal or a 4xx counts as "up" (a 5xx is no verdict). Per replica,
+  in memory; thresholds are constants (`configurator.DefaultBreakerThreshold`, `DefaultBreakerCooldown`).
+  A 4xx is permanent (the same request is rejected
   again). Nothing is ever added on a guess.
 * **Reaches the user through the existing add-failure path.** A `state: "invalid"` answer is
   `ErrConfigurationInvalid` (permanent: dead-lettered at once) carrying the violations; the
