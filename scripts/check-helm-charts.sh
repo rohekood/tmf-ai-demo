@@ -196,7 +196,14 @@ for c in */; do
       grep -q '^  name: .*-product-inventory$' "$tmp/umb.pi.yaml" || fail "tmf-platform product-inventory on: no product-inventory workload rendered"
       # The caller peers are opt-in and each needs its caller rendered by this release.
       helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.bffPods=true --set bff.enabled=false >/dev/null 2>&1 && fail "tmf-platform renders product-inventory bffPods with the bff disabled"
-      helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.bffPods=true >/dev/null 2>&1 || fail "tmf-platform refuses product-inventory bffPods with the bff enabled"
+      B_PI="--set bff.env.productInventory.url=http://r-product-inventory:8080 --set bff.env.productInventory.clientId=bff"
+      helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.bffPods=true >/dev/null 2>&1 && fail "tmf-platform renders product-inventory bffPods without the bff url"
+      helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.bffPods=true $B_PI >"$tmp/umb.pi.bff.yaml" || fail "tmf-platform refuses product-inventory bffPods with the bff wired"
+      grep -q 'name: PRODUCT_INVENTORY_URL$' "$tmp/umb.pi.bff.yaml" || fail "tmf-platform product-inventory wired: the bff has no PRODUCT_INVENTORY_URL"
+      # The bff url with the product-inventory policy on needs a way in: bffPods, or ingress.from for a bff of another release.
+      helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true $B_PI >/dev/null 2>&1 && fail "tmf-platform renders the bff product-inventory url with a policy that denies the bff"
+      helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set 'product-inventory.networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' $B_PI >/dev/null 2>&1 || fail "tmf-platform refuses the bff product-inventory url admitted through ingress.from"
+      helm template r tmf-platform $PI_ON $B_PI >/dev/null 2>&1 || fail "tmf-platform refuses the bff product-inventory url with the policy off"
       helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true >/dev/null 2>&1 && fail "tmf-platform renders product-inventory orderManagementPods with order-management disabled"
       helm template r tmf-platform $PI_ON --set product-inventory.networkPolicy.enabled=true --set product-inventory.networkPolicy.ingress.orderManagementPods=true --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud >/dev/null 2>&1 || fail "tmf-platform refuses product-inventory orderManagementPods with order-management enabled"
     }
@@ -216,6 +223,9 @@ for c in */; do
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.networkPolicy.enabled=true --set bff.env.orderManagement.url=http://r-order-management:8080 --set bff.env.orderManagement.clientId=bff >/dev/null 2>&1 && fail "tmf-platform renders the bff url with an order-management policy that denies the bff"
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.networkPolicy.enabled=true --set order-management.networkPolicy.ingress.bffPods=true --set bff.env.orderManagement.url=http://r-order-management:8080 --set bff.env.orderManagement.clientId=bff >"$tmp/umb.om.bff.yaml" || fail "tmf-platform does not render order-management wired to the bff"
     grep -q 'name: ORDER_MANAGEMENT_URL$' "$tmp/umb.om.bff.yaml" || fail "tmf-platform order-management wired: the bff has no ORDER_MANAGEMENT_URL"
+    # The bff product-inventory url needs product-inventory in this release, unless declared external.
+    helm template r tmf-platform --set bff.env.productInventory.url=http://r-product-inventory:8080 --set bff.env.productInventory.clientId=bff >/dev/null 2>&1 && fail "tmf-platform renders the bff product-inventory url with product-inventory disabled"
+    helm template r tmf-platform --set bff.env.productInventory.url=http://pi.other:8080 --set bff.env.productInventory.clientId=bff --set bff.env.productInventory.external=true >/dev/null 2>&1 || fail "tmf-platform refuses an external bff product-inventory url"
     # bff.env.appointment.url: needs appointment.enabled (or external=true) and the order-management url; the bff egress port must match appointment.service.port.
     A_ON="--set appointment.enabled=true --set appointment.env.authIssuerUrl=https://t.example/ --set appointment.env.authAudience=aud"
     A_BFF="--set bff.env.appointment.url=http://r-appointment:8080 --set bff.env.appointment.clientId=bff"
@@ -576,6 +586,20 @@ for c in */; do
       grep -q 'app.kubernetes.io/name: order-management$' "$tmp/bff.np.yaml" && fail "bff networkPolicy has egress to order-management without a url"
       helm template r bff --set networkPolicy.enabled=true --set env.orderManagement.url=http://om:8080 --set env.orderManagement.clientId=bff >"$tmp/bff.om.np.yaml" || fail "bff networkPolicy with order management does not render"
       grep -q 'app.kubernetes.io/name: order-management$' "$tmp/bff.om.np.yaml" || fail "bff networkPolicy lacks egress to the order-management pods"
+      # Product Inventory: off by default; a url needs a clientId; the secret comes from a Secret; the egress follows the url.
+      grep -q 'name: PRODUCT_INVENTORY_' "$tmp/bff.default.yaml" && fail "bff default renders PRODUCT_INVENTORY_*"
+      helm template r bff --set env.productInventory.url=http://pi:8080 >/dev/null 2>&1 && fail "bff renders PRODUCT_INVENTORY_URL without a clientId"
+      helm template r bff --set env.productInventory.url=http://pi:8080 --set env.productInventory.clientId=bff >"$tmp/bff.pi.yaml" || fail "bff product inventory settings do not render"
+      [ "$(env_value "$tmp/bff.pi.yaml" PRODUCT_INVENTORY_URL)" = http://pi:8080 ] || fail "bff env.productInventory.url not rendered as PRODUCT_INVENTORY_URL"
+      [ "$(env_value "$tmp/bff.pi.yaml" PRODUCT_INVENTORY_CLIENT_ID)" = bff ] || fail "bff env.productInventory.clientId not rendered as PRODUCT_INVENTORY_CLIENT_ID"
+      grep -A4 'name: PRODUCT_INVENTORY_CLIENT_SECRET' "$tmp/bff.pi.yaml" | grep -q 'key: PRODUCT_INVENTORY_CLIENT_SECRET$' || fail "bff PRODUCT_INVENTORY_CLIENT_SECRET is not a secretKeyRef on its default key"
+      helm template r bff --set env.productInventory.url=http://pi:8080 --set env.productInventory.clientId=bff --set env.productInventory.secretName=pi-sec --set env.productInventory.clientSecretKey=K >"$tmp/bff.pi2.yaml" || fail "bff product inventory secret overrides do not render"
+      grep -A4 'name: PRODUCT_INVENTORY_CLIENT_SECRET' "$tmp/bff.pi2.yaml" | grep -q 'name: pi-sec$' || fail "bff env.productInventory.secretName not used"
+      helm template r bff --set env.productInventory.url=http://pi:8080 --set env.productInventory.clientId=bff --set 'env.extra[0].name=PRODUCT_INVENTORY_URL' --set 'env.extra[0].value=http://x' >/dev/null 2>&1 && fail "bff renders env.extra PRODUCT_INVENTORY_* next to env.productInventory.url"
+      helm template r bff --set 'env.extra[0].name=PRODUCT_INVENTORY_URL' --set 'env.extra[0].value=http://x' >/dev/null 2>&1 || fail "bff refuses env.extra PRODUCT_INVENTORY_* without env.productInventory.url"
+      grep -q 'app.kubernetes.io/name: product-inventory$' "$tmp/bff.np.yaml" && fail "bff networkPolicy has egress to product-inventory without a url"
+      helm template r bff --set networkPolicy.enabled=true --set env.productInventory.url=http://pi:8080 --set env.productInventory.clientId=bff >"$tmp/bff.pi.np.yaml" || fail "bff networkPolicy with product inventory does not render"
+      grep -q 'app.kubernetes.io/name: product-inventory$' "$tmp/bff.pi.np.yaml" || fail "bff networkPolicy lacks egress to the product-inventory pods"
     fi
     missing=$(containers_missing_resources "$tmp/$c.default.yaml") || fail "$c: could not parse the rendered YAML (needs python3 with PyYAML)"
     [ -z "$missing" ] || fail "$c: $missing"

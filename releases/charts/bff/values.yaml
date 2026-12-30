@@ -64,6 +64,28 @@ env:
     clientId: ""
     secretName: ""
     clientSecretKey: ORDER_MANAGEMENT_CLIENT_SECRET
+  # Product Inventory (the customer's own products, GET /api/me/products). Off while url is empty:
+  # no PRODUCT_INVENTORY_* variable is set and the routes are not registered (404). With url set, the
+  # BFF calls Product Inventory as itself (OAuth2 client credentials at the issuer's token endpoint,
+  # derived from the Auth0 domain; scope product:read:any) and refuses to start without the client
+  # id; Product Inventory answers a bearer token only, so the client secret MUST be set too (the
+  # secret key below must exist). The render fails when url is set without clientId.
+  #   url: PRODUCT_INVENTORY_URL, e.g. http://<release>-product-inventory:8080 (the product-inventory
+  #     chart's Service). Enabling the product-inventory chart's networkPolicy with ingress.bffPods
+  #     needs this set too (the tmf-platform umbrella refuses the mismatch).
+  #   clientId: PRODUCT_INVENTORY_CLIENT_ID, the Auth0 machine-to-machine application's id (not secret).
+  #   secretName, clientSecretKey: the Secret key holding PRODUCT_INVENTORY_CLIENT_SECRET (secretName
+  #     empty = env.secretName, tmf-secrets).
+  #   external: not used by this chart; the tmf-platform umbrella reads it. The umbrella refuses a url
+  #     while product-inventory.enabled=false unless external=true (the url points at a
+  #     product-inventory of another release or namespace).
+  # env.extra must not set PRODUCT_INVENTORY_* while url is set (duplicate env names): the render fails.
+  productInventory:
+    url: ""
+    external: false
+    clientId: ""
+    secretName: ""
+    clientSecretKey: PRODUCT_INVENTORY_CLIENT_SECRET
   extra: []
   # How the bff receives the events it pushes to /ws/events (EVENTS_QUEUE_MODE).
   #   shared (default): consume the one durable queue q.bff.events that the broker topology
@@ -251,6 +273,12 @@ networkPolicy:
     # selects the order-management pods of the same release (chart name order-management); use
     # ipBlock or selectors if it runs elsewhere. Ports must match the URL.
     orderManagement:
+      to: []
+      ports: [8080]
+    # Product Inventory (env.productInventory.url), rendered only when that is set. Empty `to`
+    # selects the product-inventory pods of the same release (chart name product-inventory); use
+    # ipBlock or selectors if it runs elsewhere. Ports must match the URL.
+    productInventory:
       to: []
       ports: [8080]
     # Extra raw egress rules (list of NetworkPolicyEgressRule).

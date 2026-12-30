@@ -128,6 +128,17 @@ spec:
                   name: {{ default $.Values.env.secretName $.Values.env.orderManagement.secretName }}
                   key: {{ $.Values.env.orderManagement.clientSecretKey }}
             {{- end }}
+            {{- with .Values.env.productInventory.url }}
+            - name: PRODUCT_INVENTORY_URL
+              value: {{ . | quote }}
+            - name: PRODUCT_INVENTORY_CLIENT_ID
+              value: {{ required "env.productInventory.clientId is required when env.productInventory.url is set" $.Values.env.productInventory.clientId | quote }}
+            - name: PRODUCT_INVENTORY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default $.Values.env.secretName $.Values.env.productInventory.secretName }}
+                  key: {{ $.Values.env.productInventory.clientSecretKey }}
+            {{- end }}
             - name: PORT
               value: {{ .Values.service.port | quote }}
             {{- with .Values.env.extra }}
@@ -135,6 +146,9 @@ spec:
             {{- $n := toString (get $e "name") }}
             {{- if and $.Values.env.orderManagement.url (hasPrefix "ORDER_MANAGEMENT_" $n) }}
             {{- fail (printf "env.extra sets %s while env.orderManagement.url is set: the chart already renders ORDER_MANAGEMENT_* (a duplicate env name, last one wins); drop the extra entry or unset env.orderManagement.url" $n) }}
+            {{- end }}
+            {{- if and $.Values.env.productInventory.url (hasPrefix "PRODUCT_INVENTORY_" $n) }}
+            {{- fail (printf "env.extra sets %s while env.productInventory.url is set: the chart already renders PRODUCT_INVENTORY_* (a duplicate env name, last one wins); drop the extra entry or unset env.productInventory.url" $n) }}
             {{- end }}
             {{- if and $.Values.env.appointment.url (hasPrefix "APPOINTMENT_" $n) }}
             {{- fail (printf "env.extra sets %s while env.appointment.url is set: the chart already renders APPOINTMENT_* (a duplicate env name, last one wins); drop the extra entry or unset env.appointment.url" $n) }}

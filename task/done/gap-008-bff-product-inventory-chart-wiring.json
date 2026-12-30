@@ -1,0 +1,66 @@
+{
+  "title": "Wire the BFF chart to Product Inventory (PRODUCT_INVENTORY_URL, client credentials, egress)",
+  "description": "The BFF reads products through PRODUCT_INVENTORY_URL (with PRODUCT_INVENTORY_CLIENT_ID/_SECRET; it refuses to start with a url and no client id), but releases/charts/bff does not set them because releases/charts/product-inventory does not exist yet. Split out of gap-008-bff-order-read-chart-wiring. Follow the env.orderManagement pattern in releases/charts/bff.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "releases/charts/bff",
+  "depends_on": [
+    "gap-025-product-inventory-chart",
+    "gap-008-bff-order-read-chart-wiring"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/bff: env.productInventory (url, clientId, secretName, clientSecretKey; render fails with url and no clientId), egress to the product-inventory pods when set; scripts/check-helm-charts.sh asserts the env vars and the egress rule; chart versions bumped",
+      "done": true
+    },
+    {
+      "step": "Umbrella: a guard like the order-management one if product-inventory gets a networkPolicy with a bffPods peer; Chart.lock regenerated on a temp copy; the cluster items are listed in task raise-gitops-bff-product-inventory-wiring-items (no tmf-gitops change now, gitops on hold per owner 2026-12-24)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T10:33:20Z",
+      "recorded_by": "task-worker",
+      "decision": "bff env.productInventory defaults to an empty url (off) with a required-clientId guard; egress to product-inventory rendered when the url is set, default selector the product-inventory pods of the same release on port 8080.",
+      "rationale": "Same shape as env.orderManagement (#842). The Service name depends on the release name, so a default url would be wrong for other installs. Rejected: a hard-coded default url."
+    },
+    {
+      "timestamp": "2026-12-30T10:33:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella guards: with product-inventory.enabled and its networkPolicy on, bffPods=true needs bff.enabled and bff.env.productInventory.url, and the bff url needs bffPods or a non-empty ingress.from; the url also needs product-inventory.enabled unless bff.env.productInventory.external=true. bffPods keeps defaulting to false.",
+      "rationale": "Mirrors the order-management guards. Unlike those, an ingress.from peer also satisfies the url side (the product-inventory policy documents from for a caller of another release; refusing it would force bffPods, which selects only this release's bff). The existing check that bffPods needs bff.enabled stays. The existing check-helm-charts case that set bffPods without a url was updated to set the url."
+    },
+    {
+      "timestamp": "2026-12-30T10:33:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops items tracked in raise-gitops-bff-product-inventory-wiring-items; no tmf-gitops edit.",
+      "rationale": "Gitops on hold (owner 2026-12-24); same pattern as raise-gitops-bff-order-management-wiring-items."
+    },
+    {
+      "timestamp": "2026-12-30T10:33:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Version bumps: bff 0.9.1 to 0.10.0, tmf-platform 0.34.0 to 0.35.0; Chart.lock regenerated on a temp copy and only Chart.lock copied back.",
+      "rationale": "New values and template; default umbrella render differs from main only in version labels (verified by diff)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-008-bff-product-inventory-chart-wiring",
+    "pr_number": 855,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/855",
+    "pushed_at": "2026-12-30T10:36:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T10:35:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/855",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "bff helm lint --strict, umbrella lint on a dependency-built temp copy, scripts/check-helm-charts.sh and shellcheck pass. Default umbrella render equals origin/main except version labels; dev render with tmf-gitops values (spec.values) equals main too. Env names match services/self-service/bff config.go. Guards tried: url without product-inventory refused, external opt-out accepted, url with policy on and no peer refused, bffPods or ingress.from accepted, bffPods without url refused, external url with policy on accepted. Egress renders only with the url. Deviation (ingress.from also satisfies the url guard) is justified: the product-inventory policy documents from for a caller of another release. No tmf-gitops change; cluster items listed in raise-gitops-bff-product-inventory-wiring-items. No visible surface, no smoke run; no Go change."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T10:36:28Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint --strict (bff, umbrella on dependency-built temp copy), scripts/check-helm-charts.sh (pass); default umbrella render vs origin/main differs only in helm.sh/chart labels; dev render with tmf-gitops spec.values equals main; guards spot-checked (url without enabled refused, external allowed, bffPods without url refused, policy on without peer refused, bffPods+url ok); env names match bff config.go; Chart.lock matches temp-copy regeneration; full diff read, no stray edits; tmf-gitops untouched. No Go change, no smoke."
+  }
+}

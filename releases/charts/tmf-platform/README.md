@@ -7,7 +7,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - agreement (disabled by default; its API has no authentication yet)
 - appointment (disabled by default; needs appointment.env.authIssuerUrl and authAudience; the BFF reaches it through bff.env.appointment, and the render fails when that url is set while appointment is disabled (unless bff.env.appointment.external=true), without bff.env.orderManagement.url (the routes check order ownership through it), or with bff.networkPolicy.enabled and appointment.service.port missing from bff.networkPolicy.egress.appointment.ports; appointment enabled with an empty bff url is allowed)
 - assurance (disabled by default; needs assurance.env.authIssuerUrl and authAudience)
-- bff (reads orders from order-management through bff.env.orderManagement: url, clientId, client secret key; the render fails when the url is set while order-management is disabled, unless bff.env.orderManagement.external=true for an order-management of another release)
+- bff (reads orders from order-management through bff.env.orderManagement: url, clientId, client secret key; the render fails when the url is set while order-management is disabled, unless bff.env.orderManagement.external=true for an order-management of another release; shows the customer's products from product-inventory through bff.env.productInventory: url, clientId, client secret key, with the same external opt-out, and the render fails when the url is set while product-inventory is disabled, or while product-inventory.networkPolicy is enabled and admits no bff)
 - billing-invoicing (disabled by default; needs billing-invoicing.env.ratingUrl, authIssuerUrl, authAudience, rating.tokenUrl and rating.clientId, plus the RATING_CLIENT_SECRET secret key)
 - credit-check (disabled by default)
 - customer-engagement (disabled by default; needs customer-engagement.env.authIssuerUrl and authAudience)
@@ -22,7 +22,7 @@ This chart deploys all TMF AI Demo application charts in one Helm release.
 - pricing (disabled by default)
 - product-catalog-management
 - product-configurator (disabled by default; the cart calls it with shopping-cart.env.configuratorUrl, see values.yaml for the NetworkPolicy pairing)
-- product-inventory (disabled by default; needs product-inventory.env.authIssuerUrl and authAudience; ClusterIP only, no ingress; networkPolicy.ingress.bffPods and orderManagementPods need bff and order-management enabled in this release)
+- product-inventory (disabled by default; needs product-inventory.env.authIssuerUrl and authAudience; ClusterIP only, no ingress; networkPolicy.ingress.bffPods and orderManagementPods need bff and order-management enabled in this release, and bffPods needs bff.env.productInventory.url)
 - qualification
 - quote (disabled by default)
 - rating (disabled by default; needs rating.env.authIssuerUrl and authAudience)

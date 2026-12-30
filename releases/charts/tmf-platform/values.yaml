@@ -165,7 +165,12 @@ rating:
 # q.product-inventory.customer.erasure with its dead-letter pair, tmf-gitops). Callers reach it through
 # a ClusterIP Service only: it has no ingress, and with its networkPolicy on set
 # product-inventory.networkPolicy.ingress.bffPods and orderManagementPods (each needs its caller
-# enabled in this release; the render fails otherwise).
+# enabled in this release; the render fails otherwise). The BFF reaches it through
+# bff.env.productInventory (url, clientId and the PRODUCT_INVENTORY_CLIENT_SECRET secret key; Auth0
+# M2M scope product:read:any). The render fails when that url is set while product-inventory.enabled
+# =false, unless bff.env.productInventory.external=true (a product-inventory of another release; read
+# by the guard only), when networkPolicy.ingress.bffPods=true lacks the bff url, and when the url is set
+# with the policy on and neither bffPods nor ingress.from admits the bff.
 product-inventory:
   enabled: false
 # Service Catalog Management needs its own database and the SERVICE_CATALOG_DB_URL secret key
