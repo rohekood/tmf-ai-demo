@@ -429,6 +429,15 @@ func (r *Repo) SaveDeadLetter(ctx context.Context, d domain.DeadLetter) error {
 	}).Create(&row).Error
 }
 
+// GetDeadLetter reads the order's dead letter without a lock, or domain.ErrNotFound.
+func (r *Repo) GetDeadLetter(ctx context.Context, orderID string) (domain.DeadLetter, error) {
+	var m DeadLetterModel
+	if err := GetTx(ctx, r.db).First(&m, "order_id = ?", orderID).Error; err != nil {
+		return domain.DeadLetter{}, notFound(err)
+	}
+	return m.toDomain(), nil
+}
+
 // LockDeadLetter takes the dead letter's row lock until the transaction ends. A row another
 // transaction holds is skipped, not waited for, and then told apart from an unknown order by a
 // plain read: the first is domain.ErrReplayInProgress, the second domain.ErrNotFound.

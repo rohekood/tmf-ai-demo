@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -229,4 +230,99 @@ func TestReplay_Failures(t *testing.T) {
 	cs.partyType = "Robot"
 	_, err = s.ReplayCompleted(ctx, e.OrderID)
 	assert.EqualError(t, err, "settle failed", "a refusal that cannot be recorded fails the call")
+}
+
+// inTxTM marks whether a transaction (so the dead letter row lock) is open.
+type inTxTM struct{ open bool }
+
+func (m *inTxTM) Run(ctx context.Context, fn func(context.Context) error) error {
+	m.open = true
+	defer func() { m.open = false }()
+	return fn(ctx)
+}
+
+// The Customer Management call (5 s) must not run while the dead letter row lock holds a pooled
+// connection.
+func TestReplay_TheCustomerLookupRunsBeforeTheLockNotUnderIt(t *testing.T) {
+	ctx := context.Background()
+	repo, cs, tm := newFakeRepo(), &fakeCustomers{partyType: "Individual"}, &inTxTM{}
+	s := New(repo, tm, &fakeChannel{}, cs)
+	s.now = func() time.Time { return now }
+	var underLock []bool
+	cs.onAsk = func() { underLock = append(underLock, tm.open) }
+	e := event(pricedWithVAT)
+	deadLetterOf(t, s, e, domain.ErrUnclassifiedCustomer)
+
+	res, err := s.ReplayCompleted(ctx, e.OrderID)
+	require.NoError(t, err)
+	assert.True(t, res.Credited)
+	assert.Equal(t, []bool{false}, underLock, "looked up once, outside the transaction")
+
+	// A refusal of the lookup is settled inside the transaction, but still looked up outside it.
+	underLock = nil
+	cs.err = domain.ErrNotFound
+	e2 := event(pricedWithVAT)
+	deadLetterOf(t, s, e2, domain.ErrUnclassifiedCustomer)
+	_, err = s.ReplayCompleted(ctx, e2.OrderID)
+	require.ErrorIs(t, err, domain.ErrUnclassifiedCustomer)
+	assert.Equal(t, []bool{false}, underLock)
+	assert.Equal(t, 1, repo.deadLetters[e2.OrderID].Replays)
+}
+
+// The dead letter can be dead-lettered again for another customer between the read and the lock:
+// the lookup done for the first customer is then void and is redone under the lock.
+func TestReplay_ALookupOfAnotherCustomerIsRedoneUnderTheLock(t *testing.T) {
+	ctx := context.Background()
+	s, repo, _, cs := setupCustomers()
+	e := event(pricedWithVAT)
+	deadLetterOf(t, s, e, errors.New("x"))
+	repo.afterGetDL = func() {
+		d := repo.deadLetters[e.OrderID]
+		d.CustomerID = "cust-2"
+		repo.deadLetters[e.OrderID] = d
+	}
+	res, err := s.ReplayCompleted(ctx, e.OrderID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"cust-1", "cust-2"}, cs.asked)
+	assert.Equal(t, "cust-2", res.DeadLetter.CustomerID)
+	assert.Equal(t, int64(120), repo.balances["cust-2"], "credited to the customer the lock found")
+	assert.Zero(t, repo.balances["cust-1"])
+}
+
+func TestReplay_AnOrderThatAccruedBetweenTheReadAndTheLockIsNotLookedUpAgain(t *testing.T) {
+	ctx := context.Background()
+	s, repo, _, cs := setupCustomers()
+	e := event(pricedWithVAT)
+	deadLetterOf(t, s, e, errors.New("x"))
+	repo.afterGetDL = func() {
+		d := repo.deadLetters[e.OrderID]
+		d.State = domain.DeadLetterAccrued
+		repo.deadLetters[e.OrderID] = d
+	}
+	res, err := s.ReplayCompleted(ctx, e.OrderID)
+	require.NoError(t, err)
+	assert.False(t, res.Credited)
+	assert.Equal(t, domain.DeadLetterAccrued, res.DeadLetter.State)
+	assert.Equal(t, []string{"cust-1"}, cs.asked, "the lookup was already done; the lock saw an accrued row")
+	assert.Empty(t, repo.accruals)
+}
+
+func TestReplay_TheUnlockedReadFailsTheCall(t *testing.T) {
+	s, repo, _, cs := setupCustomers()
+	e := event(pricedWithVAT)
+	deadLetterOf(t, s, e, errors.New("x"))
+	repo.getDLErr = errors.New("db down")
+	_, err := s.ReplayCompleted(context.Background(), e.OrderID)
+	assert.EqualError(t, err, "db down")
+	assert.Empty(t, cs.asked)
+}
+
+func TestReplay_TheAccrualCheckUnderTheLockFailsTheCall(t *testing.T) {
+	s, repo, _, _ := setupCustomers()
+	e := event(pricedWithVAT)
+	deadLetterOf(t, s, e, errors.New("x"))
+	repo.hasAccrualFailOn = 2 // the first check is before the lookup, the second under the lock
+	_, err := s.ReplayCompleted(context.Background(), e.OrderID)
+	assert.EqualError(t, err, "db down under the lock")
+	assert.Equal(t, 0, repo.deadLetters[e.OrderID].Replays)
 }

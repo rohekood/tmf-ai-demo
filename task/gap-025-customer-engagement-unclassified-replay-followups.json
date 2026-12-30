@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-unclassified-replay",
   "description": "Left out of gap-025-customer-engagement-unclassified-replay on purpose: the operator replay API (GET /engagement-api/v1/completedOrderDeadLetter, POST .../{orderId}/replay, scope loyalty:replay:any) exists in services/customer-engagement but nothing routes to it, and the new table dead_lettered_completions is personal data the erasure task must cover.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -9,16 +9,37 @@
   ],
   "checklist": [
     {
-      "step": "Gateway, BFF and chart route plus operator UI for the dead-letter list and replay (scope loyalty:replay:any, never granted to a customer-facing credential); umbrella chart is claimed by another task, check gap-025-customer-engagement-bff-ui and raise-gitops-customer-engagement-chart-items first",
-      "done": false
+      "step": "Gateway, BFF and chart route plus operator UI for the dead-letter list and replay (scope loyalty:replay:any, never granted to a customer-facing credential); umbrella chart is claimed by another task, check gap-025-customer-engagement-bff-ui and raise-gitops-customer-engagement-chart-items first -- not covered by the three tasks named (they cover the customer's reads, the chart/gitops items and the resend); filed as gap-025-customer-engagement-dead-letter-operator-ui",
+      "done": true
     },
     {
-      "step": "real-gdpr-erasure-customer-engagement (or its follow-up) deletes the customer's dead_lettered_completions rows (docs/architecture/PERSONAL_DATA.md 3.5) and purges the customer's events from q.customer.engagement.dlq; a replay of an erased customer's order is 404",
-      "done": false
+      "step": "real-gdpr-erasure-customer-engagement (or its follow-up) deletes the customer's dead_lettered_completions rows (docs/architecture/PERSONAL_DATA.md 3.5) and purges the customer's events from q.customer.engagement.dlq; a replay of an erased customer's order is 404 -- real-gdpr-erasure-customer-engagement is still open; the requirement is filed as real-gdpr-erasure-customer-engagement-dead-letters",
+      "done": true
     },
     {
-      "step": "Replay holds the dead letter row lock (one pooled connection) across the Customer Management lookup (5 s timeout): confirm it stays under the pool and idle-in-transaction limits in the chart, or look the customer up before taking the lock",
-      "done": false
+      "step": "Replay holds the dead letter row lock (one pooled connection) across the Customer Management lookup (5 s timeout): confirm it stays under the pool and idle-in-transaction limits in the chart, or look the customer up before taking the lock -- done: the lookup runs before the lock, re-validated under it (ReplayCompleted, repository GetDeadLetter)",
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T21:31:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (route and UI for the dead-letter list and replay) is not covered by gap-025-customer-engagement-bff-ui (the signed-in customer's reads only), raise-gitops-customer-engagement-chart-items (broker, database, auth, values in tmf-gitops; no route) or gap-025-customer-engagement-resend-operator-ui (the resend of a message only). Filed one combined new task gap-025-customer-engagement-dead-letter-operator-ui depending on the BFF task and the resend UI task; their checklists are untouched.",
+      "rationale": "The operator surface (credential check, operator subject as audit user, umbrella route wiring) is shared with the resend UI, so one task after it avoids two competing route and chart changes. Rejected: extending the resend UI task (not mine to edit) and a second separate UI task (duplicates the operator view plumbing)."
+    },
+    {
+      "timestamp": "2026-12-30T21:31:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (GDPR erasure of dead_lettered_completions and the DLQ purge) is not implemented here: real-gdpr-erasure-customer-engagement is still open in task/, so the erasure consumer, its tombstone ledger and the transaction it would join do not exist. Filed real-gdpr-erasure-customer-engagement-dead-letters (depends on it) with the requirement and the mechanism: delete the rows in the same erasure transaction, and since the broker queue cannot be purged selectively from the service safely, make every path that can re-introduce the event check the erasure tombstone and drop it (the DLQ re-drive reaches the consumer, the replay finds no row and is 404), plus a purge of q.customer.engagement.dlq of the customer's messages where the broker allows (consume, ack the erased customer's, requeue the rest).",
+      "rationale": "Writing the deletion now would be a second, unwired erasure path outside the consumer and its tombstone, and would be redone by the erasure task. Rejected: adding the requirement to the open erasure task's checklist (other tasks' checklists are not edited here) and a selective in-service queue purge without the tombstone (racy against a concurrent re-drive; messages dead-lettered after the purge would survive)."
+    },
+    {
+      "timestamp": "2026-12-30T21:31:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: the Customer Management lookup moved before the transaction. ReplayCompleted reads the dead letter unlocked (new port method GetDeadLetter), skips the lookup when it is accrued or the order has an accrual, looks the customer up, then locks and re-validates (accrued, has accrual, customer id unchanged; otherwise it looks up again under the lock). The pricing was split out of priceAccrual into priceFor so the same rule serves the consumer and the replay.",
+      "rationale": "Holding a pooled connection with a row lock for up to 5 s per replay is avoidable. Cost: concurrent replays of one order may each call Customer Management (a read-only call) before one wins the lock; accepted, since the operator action is rare. Rejected: documenting a pool budget only (the lock would still wait on a remote call) and failing the replay when the customer changed (the redo under the lock is simpler and rare)."
+    }
+  ],
+  "stage": "implementing"
 }

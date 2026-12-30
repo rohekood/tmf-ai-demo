@@ -59,9 +59,13 @@ type fakeRepo struct {
 	deadLetters   map[string]domain.DeadLetter
 	saveDLErr     error
 	lockDLErr     error
+	getDLErr      error
+	afterGetDL    func() // runs after the unlocked read, to change the row under the replay
 	settleErr     error
 	hasAccrualErr error
-	listedDL      [2]string
+	// hasAccrualFailOn is the number of the HasAccrual call that fails (0: none).
+	hasAccrualFailOn, hasAccrualCalls int
+	listedDL                          [2]string
 }
 
 // dead-letter side: the stored dead letters (by order), the scripted failures and the calls.
@@ -71,6 +75,20 @@ func (f *fakeRepo) SaveDeadLetter(_ context.Context, d domain.DeadLetter) error 
 	}
 	f.deadLetters[d.OrderID] = d
 	return nil
+}
+
+func (f *fakeRepo) GetDeadLetter(_ context.Context, orderID string) (domain.DeadLetter, error) {
+	if f.getDLErr != nil {
+		return domain.DeadLetter{}, f.getDLErr
+	}
+	d, ok := f.deadLetters[orderID]
+	if !ok {
+		return domain.DeadLetter{}, domain.ErrNotFound
+	}
+	if f.afterGetDL != nil {
+		f.afterGetDL()
+	}
+	return d, nil
 }
 
 func (f *fakeRepo) LockDeadLetter(_ context.Context, orderID string) (domain.DeadLetter, error) {
@@ -100,6 +118,10 @@ func (f *fakeRepo) ListDeadLetters(_ context.Context, state, reason string, _, _
 }
 
 func (f *fakeRepo) HasAccrual(_ context.Context, orderID string) (bool, error) {
+	f.hasAccrualCalls++
+	if f.hasAccrualFailOn == f.hasAccrualCalls {
+		return false, errors.New("db down under the lock")
+	}
 	for _, a := range f.accruals {
 		if a.OrderID == orderID {
 			return true, f.hasAccrualErr
@@ -312,10 +334,14 @@ type fakeCustomers struct {
 	partyType string
 	err       error
 	asked     []string
+	onAsk     func()
 }
 
 func (f *fakeCustomers) PartyType(_ context.Context, id string) (string, error) {
 	f.asked = append(f.asked, id)
+	if f.onAsk != nil {
+		f.onAsk()
+	}
 	return f.partyType, f.err
 }
 

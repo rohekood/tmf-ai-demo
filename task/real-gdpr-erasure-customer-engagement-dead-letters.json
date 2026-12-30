@@ -1,0 +1,30 @@
+{
+  "title": "customer-engagement erasure: dead_lettered_completions rows and q.customer.engagement.dlq events of an erased customer",
+  "description": "Split from gap-025-customer-engagement-unclassified-replay-followups. docs/architecture/PERSONAL_DATA.md 3.5 lists dead_lettered_completions (customer_id, items, detail) as personal data and notes that q.customer.engagement.dlq holds the same event body. real-gdpr-erasure-customer-engagement (still open) does not list them. Owner: strict. Add to the erasure transaction the deletion of the customer's dead_lettered_completions rows (open and accrued alike), so that a replay of the erased customer's order is 404. The broker queue cannot be purged selectively from the service safely, so every path that can bring the event back must check the erasure tombstone and drop it, and the queue is purged of the customer's messages where the broker allows it.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/customer-engagement",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-customer-engagement",
+    "gap-025-customer-engagement-unclassified-replay-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The erasure transaction deletes the customer's dead_lettered_completions rows (a second delivery changes nothing); a test replays an erased customer's order and gets 404",
+      "done": false
+    },
+    {
+      "step": "A dead-lettered completed event of an erased customer is dropped by the tombstone check on every path that could re-record it (a DLQ re-drive reaching the order-completed consumer, RecordDeadLetter), tests first",
+      "done": false
+    },
+    {
+      "step": "q.customer.engagement.dlq is purged of the erased customer's messages (consume, ack those of the customer, requeue the others) or, if the broker cannot do it safely, the decision and the residual window are documented in docs/architecture/PERSONAL_DATA.md 3.5",
+      "done": false
+    },
+    {
+      "step": "services/customer-engagement/docs/ARCHITECTURE.md and the PERSONAL_DATA.md 3.5 row updated; failing tests first, every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

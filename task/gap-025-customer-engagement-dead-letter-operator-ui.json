@@ -1,0 +1,31 @@
+{
+  "title": "Operator dead-letter list and replay of completed orders: gateway, BFF route and self-service operator view",
+  "description": "Split from gap-025-customer-engagement-unclassified-replay-followups. The operator replay API (GET /engagement-api/v1/completedOrderDeadLetter, POST .../{orderId}/replay, permission loyalty:replay:any) exists in services/customer-engagement but nothing routes to it: gap-025-customer-engagement-bff-ui covers only the signed-in customer's reads, raise-gitops-customer-engagement-chart-items the broker, database and auth items, and gap-025-customer-engagement-resend-operator-ui only the resend of a message. Build it on the operator surface of the resend UI (operator credential only, never a customer session, the operator's subject forwarded as the audit user; the umbrella chart is shared: coordinate with whoever claims it).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/self-service, services/customer-engagement",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "gap-025-customer-engagement-bff-ui",
+    "gap-025-customer-engagement-resend-operator-ui",
+    "gap-025-customer-engagement-unclassified-replay-followups"
+  ],
+  "checklist": [
+    {
+      "step": "BFF routes for the dead-letter list (state and reason filters, paging) and the replay by order id: operator-only (loyalty:replay:any), refused for a customer session, 404/409/422/502 passed through, the operator subject propagated",
+      "done": false
+    },
+    {
+      "step": "Gateway and chart route wiring for both (the umbrella chart is claimed by another task: coordinate)",
+      "done": false
+    },
+    {
+      "step": "Operator view in self-service: the dead letters with their reason, a replay action and every outcome shown (credited, no-op, refused with the reason); screenshots checked",
+      "done": false
+    },
+    {
+      "step": "Failing tests first, 100% coverage of touched files; compose smoke with the dev-auth profile; service docs updated; harness:run-checks passes",
+      "done": false
+    }
+  ]
+}
