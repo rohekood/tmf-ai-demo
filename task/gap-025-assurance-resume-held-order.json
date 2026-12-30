@@ -68,5 +68,11 @@
       "rationale": "POCV's reaction to the reviewed answer is untouched by this task and tested there; the whole checkout needs ~15 services unrelated to the change."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-assurance-resume-held-order",
+    "pr_number": 880,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/880",
+    "pushed_at": "2026-12-30T13:47:48Z"
+  }
 }
