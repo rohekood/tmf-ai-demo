@@ -58,11 +58,24 @@
       "rationale": "Default render is identical to origin/main (the rule is off by default)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-rating-followups",
     "pr_number": 913,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/913",
     "pushed_at": "2026-12-30T17:25:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T17:29:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/913",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "The branch conflicts with origin/main (merge-tree): main moved on (#910, #912 merged) and both sides edit releases/charts/tmf-platform/Chart.yaml (version) and Chart.lock. Merge/rebase origin/main, keep umbrella version 0.49.0 (above main's 0.48.0), regenerate Chart.lock on a temp copy (rating 0.2.0) and re-run helm lint --strict and the default-render comparison.",
+        "file": "releases/charts/tmf-platform/Chart.yaml",
+        "line": 5
+      }
+    ],
+    "notes": "Everything else verified: rating tests pass with -race, 100% coverage; golangci-lint 0 issues; check-modules-standalone and check-helm-charts OK; helm lint --strict on dependency-built umbrella OK; default and dev (tmf-gitops values) renders equal origin/main apart from version labels (rating disabled in dev, no PrometheusRule); enabled render matches the order-management precedent; unique constraint charges_order_item_type_key (order_id,item_key,type) plus ON CONFLICT DO NOTHING makes replay idempotent; overflow: unitAmount<=1e11 and quantity<=1e6 gives net<=1e17, well below int64, gross checked against MaxMinor; free entries yield no charge row (Net==0 returns before rate check), so billing-invoicing never sees them; any charge still requires taxRate (mutation dropping that guard is killed by TestRate_TaxRateIsOptionalOnlyWhenThereIsNoCharge). Only the merge conflict blocks."
   }
 }
