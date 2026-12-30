@@ -66,5 +66,11 @@
       "rationale": "The first would have broken the image build; the second failed intermittently in the 100% coverage gate and was reproduced with -count=8. The assertion still pins the queue, the error text and that the failure is a subscription."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-reversal-trigger",
+    "pr_number": 905,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/905",
+    "pushed_at": "2026-12-30T16:33:18Z"
+  }
 }
