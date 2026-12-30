@@ -53,6 +53,9 @@ The order queue, `q.customer.engagement` (the bill queue is section 2.1), bound 
 `docs/interfaces/order-management.json`. Delivery is at-least-once (the shared consumer retries a
 failure three times and then dead-letters the message to `q.customer.engagement.dlq`, nothing
 redelivers it: an operator replays it; a permanent failure is dead-lettered at once, without retries).
+The consumer handles one message at a time, so a failing event **blocks the events behind it** on the
+queue while it is retried (head-of-line blocking): about 25 s for a lookup that times out, which the
+Customer Management circuit breaker (section 4.4) cuts to a few seconds once an outage is detected.
 
 | Event | Payload read | Effect |
 | --- | --- | --- |
@@ -216,7 +219,11 @@ their original ids.
 
 ### 4.2 Redemption and expiry
 * **Redemption** (`Engagement.Redeem(customer, points, reference, orderAmount)`): the points are a
-  discount on an order of `orderAmount` (a decimal string, up to six decimals). **What a point is
+  discount on an order of `orderAmount` (a decimal string, up to six decimals) in `currency` (an
+  ISO 4217 code, three capitals; otherwise `ErrInvalidRequest`). **The discount is rounded down to
+  the currency's minor unit** (never up) and written with exactly that many decimals: 2 for most
+  (`0.99`), 0 for JPY, KRW, VND and the like (`999`), 3 for KWD, BHD and the like (`0.999`), from a
+  table in `domain.MinorUnits`; the same for `RedemptionLimit.MaxDiscount`. **What a point is
   worth** is `LOYALTY_POINT_VALUE` (a decimal above 0 and up to 1000 with at most six decimals,
   default `0.01`: 1 point = 0.01 in the order's currency; points are currency-agnostic) and **the
   largest share of the order points may pay for** is `LOYALTY_REDEEM_MAX_SHARE` (above 0 and up to
@@ -278,7 +285,26 @@ B2C or B2B was rejected: either would silently credit the wrong amount to a cust
 classification nobody recorded. A failed lookup (no answer, an unreadable or erroneous reply) is
 **not** a verdict on the customer: it is a plain error: the consumer retries the event three times (about 25 s with the 5 s RPC
 timeouts) and then dead-letters it to `q.customer.engagement.dlq`. Nothing redelivers it; an
-operator replays it once Customer Management answers (section 4.5).
+operator replays it once Customer Management answers (section 4.5). So a Customer Management outage
+longer than the retries sends the completed events that arrive meanwhile to the DLQ (reason
+`customer_lookup_failed`), and their points (the completion notification already went out) are
+lost until replayed. The dead-letter hook stores each in `dead_lettered_completions`, so the
+operator list shows them and replays them one by one, no separate re-drive of the DLQ is needed.
+
+**Circuit breaker** (`internal/adapter/customer`): the consumer handles one message at a time, so
+an unanswered query (5 s timeout, three attempts per event) would hold every other event on
+`q.customer.engagement` for ~25 s per completed event for as long as the outage lasts. After 3
+consecutive failed lookups (no answer, an unreadable or erroneous reply) the client fails fast with
+`ErrCircuitOpen` (it wraps `ErrLookup`, so it is the same `customer_lookup_failed` dead letter)
+for 15 s, with no request sent; the next query after that is a probe, whose failure reopens the
+circuit and whose answer (even `NOT_FOUND`) closes it. During an outage an event then spends only
+the retry backoff (a few seconds) instead of ~25 s, and the operator's replay answers `502` at
+once while the circuit is open. A query cancelled by its caller (shutdown) is not counted. The
+state is per process (a few seconds of probing per replica after a restart). Rejected: a
+shorter RPC timeout alone (a slow but healthy Customer Management would then dead-letter events
+it could have answered), and an automatic re-drive of the DLQ (it needs broker credentials and
+cannot tell events apart, section 4.5): operators replay by order id, and an alert on
+`q.customer.engagement.dlq` depth is the monitoring task's (nothing here exposes it).
 
 ### 4.5 Operator replay of a dead-lettered completed event (`gap-025-customer-engagement-unclassified-replay`)
 

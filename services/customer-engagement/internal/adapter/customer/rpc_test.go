@@ -62,3 +62,98 @@ func TestPartyType_Failures(t *testing.T) {
 		assert.NotContains(t, err.Error(), "jane@example.com", "the other service's text is not carried")
 	}
 }
+
+type clock struct{ now time.Time }
+
+func (c *clock) Now() time.Time { return c.now }
+
+type countingRequester struct {
+	calls int
+	err   error
+	reply string
+}
+
+func (f *countingRequester) RequestToExchange(context.Context, string, string, any) ([]byte, error) {
+	f.calls++
+	return []byte(f.reply), f.err
+}
+
+func TestBreaker_OpensAfterConsecutiveFailuresAndFailsFast(t *testing.T) {
+	r := &countingRequester{err: errors.New("timeout")}
+	clk := &clock{now: time.Unix(1000, 0)}
+	c := customer.New(r, customer.WithClock(clk.Now))
+	for i := 0; i < customer.BreakerThreshold; i++ {
+		_, err := c.PartyType(context.Background(), "c1")
+		require.ErrorIs(t, err, customer.ErrLookup)
+		assert.NotErrorIs(t, err, customer.ErrCircuitOpen)
+	}
+	require.Equal(t, customer.BreakerThreshold, r.calls)
+
+	_, err := c.PartyType(context.Background(), "c1")
+	require.ErrorIs(t, err, customer.ErrCircuitOpen)
+	assert.ErrorIs(t, err, customer.ErrLookup, "an open circuit is a failed lookup: dead-lettered and replayable")
+	assert.Equal(t, customer.BreakerThreshold, r.calls, "no request is sent while open")
+
+	// Still open just before the cool-down ends.
+	clk.now = clk.now.Add(customer.BreakerCooldown - time.Millisecond)
+	_, err = c.PartyType(context.Background(), "c1")
+	require.ErrorIs(t, err, customer.ErrCircuitOpen)
+}
+
+func TestBreaker_ProbesAfterCooldownAndClosesOnSuccess(t *testing.T) {
+	r := &countingRequester{err: errors.New("timeout")}
+	clk := &clock{now: time.Unix(1000, 0)}
+	c := customer.New(r, customer.WithClock(clk.Now))
+	for i := 0; i < customer.BreakerThreshold; i++ {
+		_, _ = c.PartyType(context.Background(), "c1")
+	}
+	clk.now = clk.now.Add(customer.BreakerCooldown)
+
+	// The probe fails: open again for another cool-down, with one request sent.
+	_, err := c.PartyType(context.Background(), "c1")
+	require.ErrorIs(t, err, customer.ErrLookup)
+	assert.NotErrorIs(t, err, customer.ErrCircuitOpen)
+	assert.Equal(t, customer.BreakerThreshold+1, r.calls)
+	_, err = c.PartyType(context.Background(), "c1")
+	require.ErrorIs(t, err, customer.ErrCircuitOpen)
+
+	// The next probe succeeds: closed, and one failure no longer trips it.
+	clk.now = clk.now.Add(customer.BreakerCooldown)
+	r.err, r.reply = nil, `{"partyType":"Individual"}`
+	got, err := c.PartyType(context.Background(), "c1")
+	require.NoError(t, err)
+	assert.Equal(t, "Individual", got)
+	r.err = errors.New("timeout")
+	_, err = c.PartyType(context.Background(), "c1")
+	assert.NotErrorIs(t, err, customer.ErrCircuitOpen)
+}
+
+func TestBreaker_AnAnswerResetsTheCount(t *testing.T) {
+	r := &countingRequester{err: errors.New("timeout")}
+	c := customer.New(r)
+	for i := 0; i < customer.BreakerThreshold-1; i++ {
+		_, _ = c.PartyType(context.Background(), "c1")
+	}
+	// NOT_FOUND is an answer: the service is up.
+	r.err, r.reply = nil, `{"error":"customer not found","code":"NOT_FOUND"}`
+	_, err := c.PartyType(context.Background(), "c1")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	r.err = errors.New("timeout")
+	for i := 0; i < customer.BreakerThreshold-1; i++ {
+		_, err = c.PartyType(context.Background(), "c1")
+		assert.NotErrorIs(t, err, customer.ErrCircuitOpen)
+	}
+}
+
+func TestBreaker_ACancelledCallIsNotAnOutage(t *testing.T) {
+	r := &countingRequester{err: context.Canceled}
+	c := customer.New(r)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := 0; i < customer.BreakerThreshold+2; i++ {
+		_, err := c.PartyType(ctx, "c1")
+		require.ErrorIs(t, err, customer.ErrLookup)
+		assert.NotErrorIs(t, err, customer.ErrCircuitOpen)
+	}
+	assert.Equal(t, customer.BreakerThreshold+2, r.calls)
+}

@@ -153,12 +153,13 @@ type Engagement interface {
 	// string), under the caller's reference, once per reference. It refuses more points than
 	// the configured maximum share of the order (domain.ErrRedemptionTooLarge) and more than the
 	// customer has unexpired (domain.ErrInsufficientPoints); then nothing changes. The result is
-	// the discount the points are worth. It is not on the REST API: the checkout flow that calls
+	// the discount the points are worth in currency (ISO 4217), rounded down to its minor unit. It is not on the REST API: the checkout flow that calls
 	// it is real-loyalty-checkout-redemption.
-	Redeem(ctx context.Context, customerID string, points int64, reference, orderAmount string) (discount string, err error)
-	// RedemptionLimit is the most points an order of orderAmount may be paid with, and what they
-	// are worth (the configured point value and maximum share).
-	RedemptionLimit(orderAmount string) (domain.RedemptionLimit, error)
+	Redeem(ctx context.Context, customerID string, points int64, reference, orderAmount, currency string) (discount string, err error)
+	// RedemptionLimit is the most points an order of orderAmount (in currency, ISO 4217) may be
+	// paid with, and what they are worth (the configured point value and maximum share, rounded
+	// down to the currency's minor unit).
+	RedemptionLimit(orderAmount, currency string) (domain.RedemptionLimit, error)
 	// ExpirePoints forfeits the unspent points of every accrual that expired, and returns how
 	// many points it took.
 	ExpirePoints(ctx context.Context) (int64, error)

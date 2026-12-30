@@ -260,7 +260,8 @@ func (s *Service) ReplayCompleted(ctx context.Context, orderID string) (domain.R
 // customerType looks the customer up in Customer Management and classifies it. An unknown customer
 // or a party type that is neither Individual nor Organization is ErrUnclassifiedCustomer; a failed
 // lookup is returned as it is (the consumer retries three times, then dead-letters the event to
-// q.customer.engagement.dlq; nothing redelivers it).
+// q.customer.engagement.dlq with reason customer_lookup_failed; nothing redelivers it, an operator
+// replays it, and the events behind it wait meanwhile unless the client's circuit breaker is open).
 func (s *Service) customerType(ctx context.Context, customerID string) (string, error) {
 	partyType, err := s.customers.PartyType(ctx, customerID)
 	if errors.Is(err, domain.ErrNotFound) {
@@ -334,12 +335,13 @@ func (s *Service) reversePoints(ctx context.Context, orderID string) error {
 // reference: a repeat (a redelivered command, a retried request) spends nothing more and succeeds.
 // The points may pay for at most the configured share of the order (domain.ErrRedemptionTooLarge)
 // and the balance never goes negative: more than the unexpired, unreversed points left is
-// domain.ErrInsufficientPoints. It returns the discount the points are worth.
-func (s *Service) Redeem(ctx context.Context, customerID string, points int64, reference, orderAmount string) (string, error) {
+// domain.ErrInsufficientPoints. It returns the discount the points are worth in the order's
+// currency (ISO 4217), rounded down to the currency's minor unit.
+func (s *Service) Redeem(ctx context.Context, customerID string, points int64, reference, orderAmount, currency string) (string, error) {
 	if !domain.ValidCustomerID(customerID) || points <= 0 || reference == "" || len(reference) > domain.MaxReferenceLen {
 		return "", domain.ErrInvalidRequest
 	}
-	limit, err := s.rules.Limit(orderAmount)
+	limit, err := s.rules.Limit(orderAmount, currency)
 	if err != nil {
 		return "", err
 	}
@@ -356,12 +358,12 @@ func (s *Service) Redeem(ctx context.Context, customerID string, points int64, r
 	if !applied {
 		slog.InfoContext(ctx, "loyalty redemption already applied", "customerId", customerID, "reference", reference)
 	}
-	return s.rules.Discount(points), nil
+	return s.rules.Discount(points, currency), nil
 }
 
 // RedemptionLimit is the most points an order of orderAmount may be paid with.
-func (s *Service) RedemptionLimit(orderAmount string) (domain.RedemptionLimit, error) {
-	return s.rules.Limit(orderAmount)
+func (s *Service) RedemptionLimit(orderAmount, currency string) (domain.RedemptionLimit, error) {
+	return s.rules.Limit(orderAmount, currency)
 }
 
 // expireBatch is how many due lots one sweep step reads.

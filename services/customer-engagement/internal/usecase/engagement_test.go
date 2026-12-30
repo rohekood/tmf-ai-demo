@@ -881,37 +881,39 @@ func TestRedeem(t *testing.T) {
 	logs := captureLog(t)
 
 	repo.redeemAs = true
-	discount, err := s.Redeem(ctx, "c1", 40, "ref-1", "100.00")
+	discount, err := s.Redeem(ctx, "c1", 40, "ref-1", "100.00", "EUR")
 	require.NoError(t, err)
 	assert.Equal(t, "0.40", discount, "the default point value is 0.01")
 	assert.Equal(t, []string{"c1/40/ref-1"}, repo.redeemed)
 	assert.NotContains(t, logs.String(), "already applied")
 
 	repo.redeemAs = false
-	_, err = s.Redeem(ctx, "c1", 40, "ref-1", "100.00")
+	_, err = s.Redeem(ctx, "c1", 40, "ref-1", "100.00", "EUR")
 	require.NoError(t, err, "a repeat is not an error")
 	assert.Contains(t, logs.String(), "redemption already applied")
 
 	repo.redeemErr = domain.ErrInsufficientPoints
-	_, err = s.Redeem(ctx, "c1", 400, "ref-2", "100.00")
+	_, err = s.Redeem(ctx, "c1", 400, "ref-2", "100.00", "EUR")
 	assert.ErrorIs(t, err, domain.ErrInsufficientPoints)
 
 	before := len(repo.redeemed)
 	for name, call := range map[string]func() error{
-		"no customer":    func() error { _, err := s.Redeem(ctx, "", 1, "r", "10"); return err },
-		"zero points":    func() error { _, err := s.Redeem(ctx, "c", 0, "r", "10"); return err },
-		"negative":       func() error { _, err := s.Redeem(ctx, "c", -5, "r", "10"); return err },
-		"no reference":   func() error { _, err := s.Redeem(ctx, "c", 1, "", "10"); return err },
-		"long reference": func() error { _, err := s.Redeem(ctx, "c", 1, strings.Repeat("r", 129), "10"); return err },
-		"no amount":      func() error { _, err := s.Redeem(ctx, "c", 1, "r", ""); return err },
-		"zero amount":    func() error { _, err := s.Redeem(ctx, "c", 1, "r", "0"); return err },
-		"bad amount":     func() error { _, err := s.Redeem(ctx, "c", 1, "r", "1e3"); return err },
+		"no customer":    func() error { _, err := s.Redeem(ctx, "", 1, "r", "10", "EUR"); return err },
+		"zero points":    func() error { _, err := s.Redeem(ctx, "c", 0, "r", "10", "EUR"); return err },
+		"negative":       func() error { _, err := s.Redeem(ctx, "c", -5, "r", "10", "EUR"); return err },
+		"no reference":   func() error { _, err := s.Redeem(ctx, "c", 1, "", "10", "EUR"); return err },
+		"long reference": func() error { _, err := s.Redeem(ctx, "c", 1, strings.Repeat("r", 129), "10", "EUR"); return err },
+		"no amount":      func() error { _, err := s.Redeem(ctx, "c", 1, "r", "", "EUR"); return err },
+		"zero amount":    func() error { _, err := s.Redeem(ctx, "c", 1, "r", "0", "EUR"); return err },
+		"bad amount":     func() error { _, err := s.Redeem(ctx, "c", 1, "r", "1e3", "EUR"); return err },
+		"no currency":    func() error { _, err := s.Redeem(ctx, "c", 1, "r", "10", ""); return err },
+		"lowercase":      func() error { _, err := s.Redeem(ctx, "c", 1, "r", "10", "eur"); return err },
 	} {
 		assert.ErrorIs(t, call(), domain.ErrInvalidRequest, name)
 	}
 	assert.Len(t, repo.redeemed, before, "nothing reaches the repository")
 	repo.redeemErr = nil
-	_, err = s.Redeem(ctx, "c", 1, strings.Repeat("r", 128), "10")
+	_, err = s.Redeem(ctx, "c", 1, strings.Repeat("r", 128), "10", "EUR")
 	assert.NoError(t, err, "128 characters is allowed")
 }
 
@@ -920,26 +922,46 @@ func TestRedeem_PointsMayPayForTheConfiguredShareOfTheOrderOnly(t *testing.T) {
 	s, repo, _ := setup() // 1 point = 0.01, at most 50%
 	repo.redeemAs = true
 
-	_, err := s.Redeem(ctx, "c", 5001, "r1", "100.00")
+	_, err := s.Redeem(ctx, "c", 5001, "r1", "100.00", "EUR")
 	assert.ErrorIs(t, err, domain.ErrRedemptionTooLarge, "5001 points are 50.01 of a 100.00 order")
 	assert.Empty(t, repo.redeemed, "refused before the balance is touched")
-	discount, err := s.Redeem(ctx, "c", 5000, "r2", "100.00")
+	discount, err := s.Redeem(ctx, "c", 5000, "r2", "100.00", "EUR")
 	require.NoError(t, err, "exactly half is allowed")
 	assert.Equal(t, "50.00", discount)
 
-	limit, err := s.RedemptionLimit("100.00")
+	limit, err := s.RedemptionLimit("100.00", "EUR")
 	require.NoError(t, err)
 	assert.Equal(t, domain.RedemptionLimit{MaxPoints: 5000, MaxDiscount: "50.00"}, limit)
-	_, err = s.RedemptionLimit("-1")
+	_, err = s.RedemptionLimit("-1", "EUR")
 	assert.ErrorIs(t, err, domain.ErrInvalidRequest)
 
 	cfg, repo2, _, _ := setupCustomers(WithRules(domain.Rules{PointValueMicro: 50_000, MaxShareBP: 2_500}))
 	repo2.redeemAs = true
-	_, err = cfg.Redeem(ctx, "c", 501, "r", "100.00")
+	_, err = cfg.Redeem(ctx, "c", 501, "r", "100.00", "EUR")
 	assert.ErrorIs(t, err, domain.ErrRedemptionTooLarge, "a quarter of 100.00 at 0.05 a point is 500 points")
-	discount, err = cfg.Redeem(ctx, "c", 500, "r", "100.00")
+	discount, err = cfg.Redeem(ctx, "c", 500, "r", "100.00", "EUR")
 	require.NoError(t, err)
 	assert.Equal(t, "25.00", discount)
+}
+
+func TestRedeem_DiscountIsRoundedDownToTheCurrencyMinorUnit(t *testing.T) {
+	ctx := context.Background()
+	s, repo, _, _ := setupCustomers(WithRules(domain.Rules{PointValueMicro: 1_234, MaxShareBP: 10_000}))
+	repo.redeemAs = true
+
+	discount, err := s.Redeem(ctx, "c", 810, "r-eur", "1000", "EUR")
+	require.NoError(t, err)
+	assert.Equal(t, "0.99", discount, "0.99954 rounded down, not up to 1.00")
+	discount, err = s.Redeem(ctx, "c", 810_000, "r-jpy", "1000000", "JPY")
+	require.NoError(t, err)
+	assert.Equal(t, "999", discount, "yen has no minor unit: 999.54 is 999")
+	discount, err = s.Redeem(ctx, "c", 810, "r-kwd", "1000", "KWD")
+	require.NoError(t, err)
+	assert.Equal(t, "0.999", discount, "Kuwaiti dinar has three")
+
+	limit, err := s.RedemptionLimit("1000000", "JPY")
+	require.NoError(t, err)
+	assert.Equal(t, domain.RedemptionLimit{MaxPoints: 810_372_771, MaxDiscount: "999999"}, limit)
 }
 
 func TestExpirePoints(t *testing.T) {

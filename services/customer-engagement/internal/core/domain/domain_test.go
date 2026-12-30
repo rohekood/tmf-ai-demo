@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -189,17 +188,21 @@ func TestRules_Limit(t *testing.T) {
 		"whole units":       {domain.Rules{}, "20", 1000, "10.00"},
 		"point worth 0.05":  {domain.Rules{PointValueMicro: 50_000, MaxShareBP: 2_500}, "100", 500, "25.00"},
 		"the whole order":   {domain.Rules{MaxShareBP: 10_000}, "12.34", 1234, "12.34"},
-		"sub-cent value":    {domain.Rules{PointValueMicro: 1_234, MaxShareBP: 10_000}, "1", 810, "0.999540"},
+		"sub-cent value":    {domain.Rules{PointValueMicro: 1_234, MaxShareBP: 10_000}, "1", 810, "0.99"},
 	} {
-		got, err := tc.rules.Limit(tc.amount)
+		got, err := tc.rules.Limit(tc.amount, "EUR")
 		require.NoError(t, err, name)
 		assert.Equal(t, domain.RedemptionLimit{MaxPoints: tc.points, MaxDiscount: tc.money}, got, name)
 	}
 	for _, bad := range []string{"", "0", "-1", "abc", "1e3", "1.1234567", "1.", ".5", "1,5", "9999999999999"} {
-		_, err := domain.Rules{}.Limit(bad)
+		_, err := domain.Rules{}.Limit(bad, "EUR")
 		assert.ErrorIs(t, err, domain.ErrInvalidRequest, "%q", bad)
 	}
-	_, err := domain.Rules{PointValueMicro: 1, MaxShareBP: 10_000}.Limit("999999999999")
+	for _, bad := range []string{"", "eur", "EU", "EURO", "E1R", " EUR"} {
+		_, err := domain.Rules{}.Limit("10", bad)
+		assert.ErrorIs(t, err, domain.ErrInvalidRequest, "currency %q", bad)
+	}
+	_, err := domain.Rules{PointValueMicro: 1, MaxShareBP: 10_000}.Limit("999999999999", "EUR")
 	assert.NoError(t, err, "the largest amount still fits")
 }
 
@@ -211,10 +214,41 @@ func TestParseMicro(t *testing.T) {
 	}
 }
 
-func TestFormatMicro(t *testing.T) {
-	for in, want := range map[int64]string{0: "0.00", 10_000: "0.01", 12_500_000: "12.50", 1_234: "0.001234", 100: "0.000100", 999_999_000_000: "999999.00"} {
-		assert.Equal(t, want, domain.FormatMicro(big.NewInt(in)), in)
+func TestMinorUnits(t *testing.T) {
+	for cur, want := range map[string]int{"EUR": 2, "USD": 2, "GBP": 2, "JPY": 0, "KRW": 0, "VND": 0, "KWD": 3, "BHD": 3, "TND": 3, "XYZ": 2} {
+		got, err := domain.MinorUnits(cur)
+		require.NoError(t, err, cur)
+		assert.Equal(t, want, got, cur)
 	}
+	for _, bad := range []string{"", "eur", "EU", "EURO", "E1R"} {
+		_, err := domain.MinorUnits(bad)
+		assert.ErrorIs(t, err, domain.ErrInvalidRequest, bad)
+	}
+}
+
+func TestRules_DiscountIsRoundedDownToTheCurrencyMinorUnit(t *testing.T) {
+	r := domain.Rules{PointValueMicro: 1_234, MaxShareBP: 10_000} // 1 point = 0.001234
+	for name, tc := range map[string]struct {
+		points int64
+		cur    string
+		want   string
+	}{
+		"euro cents, down":   {810, "EUR", "0.99"},
+		"yen, whole units":   {810_000, "JPY", "999"},
+		"yen, down not up":   {1_000, "JPY", "1"},
+		"dinar, three":       {810, "KWD", "0.999"},
+		"dinar, down":        {999, "KWD", "1.232"},
+		"zero":               {0, "EUR", "0.00"},
+		"zero yen":           {0, "JPY", "0"},
+		"below one yen":      {100, "JPY", "0"},
+		"default value, EUR": {40, "EUR", "0.04"},
+	} {
+		assert.Equal(t, tc.want, r.Discount(tc.points, tc.cur), name)
+	}
+	assert.Equal(t, "0.40", domain.Rules{}.Discount(40, "EUR"))
+	assert.Equal(t, "0", domain.Rules{}.Discount(40, "JPY"), "0.40 yen is not a payable amount")
+	assert.Equal(t, "0.400", domain.Rules{}.Discount(40, "KWD"))
+	assert.Equal(t, "0.40", domain.Rules{}.Discount(40, "not a code"), "Limit and Redeem refuse it first; two decimals as the fallback")
 }
 
 func TestPointsRule_GrossRefusesAPricedItemOfUnknownVAT(t *testing.T) {
