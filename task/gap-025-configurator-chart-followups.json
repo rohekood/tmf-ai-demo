@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-configurator-chart review",
   "description": "Non-blocking findings from the review of gap-025-configurator-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/834).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -50,8 +50,11 @@
   "review": {
     "reviewed_at": "2026-12-30T00:56:14Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/849",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Ran check-helm-charts.sh (OK), shellcheck (clean), helm lint --strict (shopping-cart; tmf-platform on a dependency-built temp copy), helm dependency build on a temp copy (Chart.lock consistent). Default and tmf-gitops dev renders differ from origin/main only in helm.sh/chart labels; dev sets neither CART_CONFIGURATOR_URL nor the configurator, so no duplicate-env break. CART_CONFIGURATOR_URL matches services/shopping-cart main.go; the cart client sends no credential (configurator API unauthenticated, gap-025-configurator-api-auth). Egress labels and port 8080 match the product-configurator Service/selector. 17 guard combinations exercised. No Go change (coverage not applicable); chart-only, helm template is the smoke run. Non-blocking findings tracked in gap-025-configurator-chart-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      "tmf-platform guards.yaml:106: the message says 'or admit the cart through ingress.from' but the guard still fails when only ingress.from is set (re-verified; also guards at lines 105/111/114 need cartPods), and there is no external opt-out. Fix: drop the clause from the message (or honour ingress.from) and assert it in check-helm-charts.sh. Non-blocking: guard keys on networkPolicy.enabled and fires with product-configurator.enabled=false; scope it to the enabled configurator."
+    ],
+    "notes": "Ran check-helm-charts.sh (OK), shellcheck (clean), helm lint --strict (shopping-cart; tmf-platform on a dependency-built temp copy), helm dependency build on a temp copy (Chart.lock consistent). Default and tmf-gitops dev renders differ from origin/main only in helm.sh/chart labels; dev sets neither CART_CONFIGURATOR_URL nor the configurator, so no duplicate-env break. CART_CONFIGURATOR_URL matches services/shopping-cart main.go; the cart client sends no credential (configurator API unauthenticated, gap-025-configurator-api-auth). Egress labels and port 8080 match the product-configurator Service/selector. 17 guard combinations exercised. No Go change (coverage not applicable); chart-only, helm template is the smoke run. Non-blocking findings tracked in gap-025-configurator-chart-followups-followups. | pr-decision override: the other checks re-ran clean (lint, check-helm-charts.sh, shellcheck, Chart.lock, default and dev renders label-only), but finding 1 of the follow-ups is a false guard message introduced by this PR and must be fixed here, not deferred."
+  },
+  "stage": "needs_work"
 }
