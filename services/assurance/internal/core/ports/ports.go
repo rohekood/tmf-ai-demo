@@ -66,3 +66,51 @@ type Assurance interface {
 	GetTicket(ctx context.Context, id string) (domain.Ticket, error)
 	ListTickets(ctx context.Context, f domain.TicketFilter) ([]domain.Ticket, int64, error)
 }
+
+// OrderSLARepository stores the order level SLA clocks. Every write takes the context's
+// transaction (TransactionManager.Run).
+type OrderSLARepository interface {
+	// CreateOrderSLA stores the clock unless the order has one already (unique order id) and
+	// reports whether it was inserted.
+	CreateOrderSLA(ctx context.Context, s domain.OrderSLA) (inserted bool, err error)
+	// LockOrderSLA returns the order's clock with its row locked until the transaction ends (it
+	// waits for a holder), domain.ErrNotFound when the order has none.
+	LockOrderSLA(ctx context.Context, orderID string) (domain.OrderSLA, error)
+	// SaveOrderSLAClose stores the status and close date of s.
+	SaveOrderSLAClose(ctx context.Context, s domain.OrderSLA) error
+	// ListOverdueOrders returns the ids of the open, unmarked clocks whose due date is before now,
+	// longest overdue first, without locking them.
+	ListOverdueOrders(ctx context.Context, now time.Time, limit int) ([]string, error)
+	// LockOverdueOrder locks the clock if it is still overdue by the ListOverdueOrders criteria.
+	// SKIP LOCKED makes a row somebody else holds (a fulfilment, another replica) count as
+	// domain.ErrNotFound instead of waiting for it.
+	LockOverdueOrder(ctx context.Context, id string, now time.Time) (domain.OrderSLA, error)
+	// SaveOrderSLABreach stores the breach date of s.
+	SaveOrderSLABreach(ctx context.Context, s domain.OrderSLA) error
+}
+
+// OrderSLAPublisher records the order clock events. It must be called inside
+// TransactionManager.Run: the event commits or rolls back with the change.
+type OrderSLAPublisher interface {
+	// PublishOrderSLABreached records evt.order.sla.breached.
+	PublishOrderSLABreached(ctx context.Context, s domain.OrderSLA) error
+}
+
+// Customers answers what Assurance needs to know of a customer: its party type, from Customer
+// Management (query.customer.get).
+type Customers interface {
+	// PartyType returns the customer's party type (empty when Customer Management records none);
+	// an unknown customer is domain.ErrNotFound, any other failure is retryable.
+	PartyType(ctx context.Context, customerID string) (string, error)
+}
+
+// OrderSLA is what the order event handlers call.
+type OrderSLA interface {
+	// StartOrderClock starts the clock of a placed order when its customer is B2B, once per order;
+	// it reports whether a clock was started. A customer that cannot be classified is
+	// domain.ErrUnclassifiedCustomer; a failed lookup is returned as it is (retryable).
+	StartOrderClock(ctx context.Context, o domain.PlacedOrder) (started bool, err error)
+	// EndOrderClock ends the order's open clock as fulfilled or cancelled; an order without a clock
+	// (not B2B) or with an ended one changes nothing. It reports whether a clock ended.
+	EndOrderClock(ctx context.Context, orderID, status string) (ended bool, err error)
+}

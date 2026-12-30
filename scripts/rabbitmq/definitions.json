@@ -301,6 +301,15 @@
       "arguments": {}
     },
     {
+      "name": "q.assurance.order.sla.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "ex.domain.service",
       "vhost": "/",
       "type": "topic",
@@ -1452,6 +1461,22 @@
     },
     {
       "name": "q.assurance.order.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.assurance.order.sla",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.assurance.order.sla.dlx"
+      }
+    },
+    {
+      "name": "q.assurance.order.sla.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2791,6 +2816,38 @@
       "source": "q.assurance.order.dlx",
       "vhost": "/",
       "destination": "q.assurance.order.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.assurance.order.sla",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.created",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.assurance.order.sla",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.fulfilment.changed",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.order",
+      "vhost": "/",
+      "destination": "q.assurance.order.sla",
+      "destination_type": "queue",
+      "routing_key": "evt.order.management.cancelled",
+      "arguments": {}
+    },
+    {
+      "source": "q.assurance.order.sla.dlx",
+      "vhost": "/",
+      "destination": "q.assurance.order.sla.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

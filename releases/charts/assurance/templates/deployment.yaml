@@ -60,6 +60,10 @@ spec:
             - name: ASSURANCE_SLA_RULES
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.env.orderSlaRules }}
+            - name: ASSURANCE_ORDER_SLA_RULES
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.slaInterval }}
             - name: ASSURANCE_SLA_INTERVAL
               value: {{ . | quote }}

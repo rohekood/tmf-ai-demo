@@ -61,3 +61,28 @@ func toEvent(t domain.Ticket) ticketEvent {
 	}
 	return ticketEvent{TroubleTicket: p}
 }
+
+// orderSLAEvent is evt.order.sla.breached: ids and dates only, no customer data beyond the opaque
+// customerId.
+type orderSLAEvent struct {
+	OrderSLA orderSLAPayload `json:"orderSla"`
+}
+
+type orderSLAPayload struct {
+	ID         string    `json:"id"`
+	OrderID    string    `json:"orderId"`
+	SagaID     string    `json:"sagaId,omitempty"`
+	CustomerID string    `json:"customerId"`
+	Status     string    `json:"status"`
+	PlacedDate time.Time `json:"placedDate"`
+	// ExpectedFulfilmentDate is the SLA due date; SLABreachDate when it was found passed.
+	ExpectedFulfilmentDate time.Time  `json:"expectedFulfilmentDate"`
+	SLABreachDate          *time.Time `json:"slaBreachDate,omitempty"`
+}
+
+func toOrderSLAEvent(s domain.OrderSLA) orderSLAEvent {
+	return orderSLAEvent{OrderSLA: orderSLAPayload{
+		ID: s.ID, OrderID: s.OrderID, SagaID: s.SagaID, CustomerID: s.CustomerID, Status: s.Status,
+		PlacedDate: s.PlacedAt, ExpectedFulfilmentDate: s.DueAt, SLABreachDate: s.BreachedAt,
+	}}
+}

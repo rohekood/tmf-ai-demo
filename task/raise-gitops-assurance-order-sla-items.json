@@ -1,0 +1,42 @@
+{
+  "title": "Raise the Assurance B2B order SLA items on the tmf-gitops board",
+  "description": "services/assurance now consumes the order events of the B2B order level SLA clock from its own queue q.assurance.order.sla (gap-025-assurance-b2b-order-sla, scripts/rabbitmq/definitions.json), asks Customer Management over RabbitMQ RPC (query.customer.get on customer.events) and has the ASSURANCE_ORDER_SLA_RULES setting. Deploying it in the cluster is configuration in the tmf-gitops repository, which this board must not edit (gitops is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on that board (a task file under that repository's task board), not a change here. The chart (releases/charts/assurance, env.orderSlaRules) is done.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-assurance-b2b-order-sla",
+    "raise-gitops-assurance-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq/assurance), as in scripts/rabbitmq/definitions.json. Exchange: q.assurance.order.sla.dlx (fanout, durable). Queues: q.assurance.order.sla (durable, x-dead-letter-exchange q.assurance.order.sla.dlx) and q.assurance.order.sla.dlq (durable). Bindings: ex.domain.order -> q.assurance.order.sla for evt.order.management.created, evt.order.management.fulfilment.changed and evt.order.management.cancelled, and q.assurance.order.sla.dlx -> q.assurance.order.sla.dlq (no routing key). Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for assurance",
+      "done": false
+    },
+    {
+      "step": "RabbitMQ user permissions: the assurance user must be able to publish to customer.events (the query.customer.get RPC, replies come back on the direct reply-to pseudo queue, no queue is declared) and read q.assurance.order.sla; check the configure/write/read patterns in gitops and extend them where they list names explicitly (the compose broker's guest user has .*)",
+      "done": false
+    },
+    {
+      "step": "Optional value in clusters/dev/release/apps/tmf-platform.yaml: assurance.env.orderSlaRules (ASSURANCE_ORDER_SLA_RULES, customerId=duration with * as the default; the service's default of 120h for every B2B customer is a placeholder, the owner sets the real terms)",
+      "done": false
+    },
+    {
+      "step": "NetworkPolicy egress of assurance: nothing new (RabbitMQ 5672/5671 only: Customer Management is reached through the broker)",
+      "done": false
+    },
+    {
+      "step": "Deploy order: the topology and the permissions before the assurance release that consumes the queue; Customer Management must be running for orders of a new customer to start a clock (a failed lookup is retried, then dead-lettered)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T15:13:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task; the chart gets the env var, the umbrella (releases/charts/tmf-platform) is untouched.",
+      "rationale": "Same pattern as raise-gitops-assurance-chart-items and raise-gitops-order-management-assurance-queue: this board must not edit tmf-gitops (on hold). The umbrella is a shared area and the new env var is optional, so no umbrella change is needed."
+    }
+  ]
+}

@@ -250,6 +250,7 @@ Neither consumes the event.
 |---|---|---|---|---|
 | `agreements` (`agreement/000001_init_schema.up.sql:6`) | `customer_id`, `name`, `items`/`terms` JSONB, `signature_state`, `signed_at` | D3 (a signed agreement) | none | anonymise |
 | `trouble_tickets` (`assurance/000001_init_schema.up.sql:2`) | `customer_id`; free text typed by an operator: `name`, `description`, `resolution`, `status_change_reason` | D1, D2 | none | free text erased (a manual ticket can name the person), `customer_id` tombstoned, the ticket kept as an operational record |
+| `order_slas` (`assurance/000005_order_sla.up.sql`, the B2B order clock, `gap-025-assurance-b2b-order-sla`) | `customer_id` (an organisation's id, opaque), `order_id`, `saga_id` | D2 | none | `customer_id` tombstoned, the clock kept (`real-gdpr-erasure-assurance-order-sla`) |
 | `decompositions` (`order-decomposition/000001_init_schema.up.sql:6`) | `customer_id`, `service_order` JSONB (a `SiteID` characteristic is the place id, `services/order-decomposition/docs/ARCHITECTURE.md:188`) | D2 | none | anonymise |
 | `service_orders` (`service-ordering/000001_init_schema.up.sql:3`), `service_order_items` (`:27`, `characteristics` JSONB with the place id) | `customer_id`, place id | D2 | none | anonymise |
 | `services` (`service-inventory/000001_init_schema.up.sql:5`) | `customer_id` | D2 | none | anonymise |

@@ -1,0 +1,79 @@
+{
+  "title": "Assurance: B2B order level SLA clock (TMF623)",
+  "description": "Split from gap-025-assurance-sla-clock, which delivered the ticket level clock. docs/ANALYSIS.md s.2.2 says SLA Management tracks service level agreements for B2B orders, but s.6 gives no order level SLA and the events services/assurance consumes (evt.service.order.state.changed, evt.order.management.held) carry no B2B marker (no customer segment, contract or agreement reference), so an order level clock cannot be built without inventing the data. Settle where the B2B marker and the SLA terms come from (Order Management's order, the customer, or docs/interfaces/agreement.json), then add an order level clock to services/assurance: a due date per B2B product order from a rule table, a start (order placed) and an end (fulfilment complete), the same replica safe monitor and a breach event published through the outbox. Whether the order terms are the owner's call (durations per customer or contract) goes to a question.",
+  "area": "services/assurance",
+  "depends_on": [
+    "gap-025-assurance-sla-clock"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: the source of the B2B marker and of the SLA terms (and any event or field the other services must add, as tasks for them)",
+      "done": true
+    },
+    {
+      "step": "Failing tests first: due date from the rule table, breach exactly once, no breach once the order is fulfilled or cancelled, replica safe, 100% coverage of touched files",
+      "done": true
+    },
+    {
+      "step": "Event documented in docs/interfaces/assurance.json with its contract test; migration up and down",
+      "done": true
+    },
+    {
+      "step": "Service docs and docs/ANALYSIS.md row updated; compose smoke of a breach",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T15:13:22Z",
+      "recorded_by": "task-worker",
+      "decision": "The B2B marker is Customer Management's party type of the order's customer: Organization is B2B, Individual is B2C. Assurance asks over the existing RPC query.customer.get when evt.order.management.created arrives. An unknown customer or an unclassifiable party type is dead-lettered, never guessed; an order without a customer has no clock.",
+      "rationale": "Not a product call the owner must still make: the owner already decided this rule for Customer Engagement (2026-12-26, B2C gross / B2B net, services/customer-engagement/docs/ARCHITECTURE.md s.4.4), and Customer Management and Order Management already publish everything that is needed, so no other service must change. Rejected: a new segment/contract field on the order events (changes Order Management and the cart with no source for it); docs/interfaces/agreement.json (an agreement exists only after the order completed); Customer Management's marketing market segment; storing a copy of the party type here (goes stale). Guessing on an unclassifiable customer was rejected because a missing clock silently loses a B2B SLA."
+    },
+    {
+      "timestamp": "2026-12-30T15:13:22Z",
+      "recorded_by": "task-worker",
+      "decision": "The SLA terms are a rule table keyed by customer id with * as the default, in configuration (ASSURANCE_ORDER_SLA_RULES, customerId=duration), defaulting to 120h for every B2B customer, labelled a placeholder in the code and docs. Not blocked on a question.",
+      "rationale": "The docs give no order level duration; the ticket clock (gap-025-assurance-sla-clock) set the precedent that placeholder defaults replaceable by one env var are a decision, not a question, and the owner can change the figures and per-customer exceptions without code. Per contract durations would need a contract reference on the order that nothing carries. Rejected: blocking on a question (a reasonable default exists and is one setting to change); a database table or REST resource for the rules (no runtime editor needed)."
+    },
+    {
+      "timestamp": "2026-12-30T15:13:22Z",
+      "recorded_by": "task-worker",
+      "decision": "The clock starts at evt.order.management.created, ends as fulfilled on evt.order.management.fulfilment.changed fulfilmentState completed and as cancelled on evt.order.management.cancelled (cancelled / already_cancelled) or fulfilmentState cancelled; a failed service order does not end it; held orders have no clock. Own queue q.assurance.order.sla with a dead-letter chain, bound to the three keys.",
+      "rationale": "Those are the existing order events that carry the order id and customer; a failed service order leaves the order unfulfilled (fallout ticket works it). A separate queue keeps an unclassifiable-customer event from queueing in front of credit review tickets and keeps q.assurance.order's pinned single binding. Rejected: adding bindings to q.assurance.order; consuming evt.order.management.completed (that means the checkout saga completed, not fulfilment)."
+    },
+    {
+      "timestamp": "2026-12-30T15:13:22Z",
+      "recorded_by": "task-worker",
+      "decision": "The breach is the same mechanism as the ticket breach: the same monitor ticks both (usecase.Monitors), per clock row lock FOR UPDATE SKIP LOCKED with re-check, breached_at and evt.order.sla.breached (to ex.domain.assurance) written in one transaction; closing a clock takes the row lock too. No status change, notification or escalation; no consumer of the event and no new binding on ex.domain.assurance.",
+      "rationale": "Reuses a design already reviewed: exactly once, never after fulfilment or cancel, replica safe. A fulfilment arriving after the due date but before the monitor's tick counts as in time (documented), rather than trusting a producer timestamp."
+    },
+    {
+      "timestamp": "2026-12-30T15:13:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Follow-up tasks: raise-gitops-assurance-order-sla-items (topology, broker permissions) and real-gdpr-erasure-assurance-order-sla (order_slas.customer_id). No task for Order Management, Customer Management or Customer Engagement: nothing they publish had to change.",
+      "rationale": "This board must not edit tmf-gitops; the existing erasure task's checklist belongs to that task, and the new table needs its own erasure."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-assurance-b2b-order-sla",
+    "pr_number": 896,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/896",
+    "pushed_at": "2026-12-30T15:26:55Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T15:30:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/896",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Chart blocker fixed: assurance 0.1.0->0.2.0, umbrella 0.44.0->0.45.0, Chart.lock changed only in assurance version, digest and timestamp. helm lint --strict clean on dependency-built umbrella, scripts/check-helm-charts.sh OK, default umbrella render identical to origin/main, range-diff shows commit 16c09635 unchanged plus the board and chart commits, diff stat has no strays, merge-tree with origin/main clean, services/assurance tests -race -p 1 pass in every package. Non-blocking findings stay in gap-025-assurance-b2b-order-sla-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T15:33:44Z",
+    "verdict": "merge",
+    "notes": "Re-ran services/assurance tests -race -p 1 (all pkgs 100.0%), golangci-lint 0 issues, helm lint --strict on dependency-built umbrella copy and scripts/check-helm-charts.sh OK, merge-tree clean, diff has no strays. Read order clock use case, handler, repository. Own mutation (force IsB2B true) killed by usecase tests. Out-of-order false-breach gap accepted: evt.order.sla.breached has no consumer yet, tracked in gap-025-assurance-b2b-order-sla-followups."
+  }
+}

@@ -20,12 +20,25 @@ func TestMigrate_AppliesAndIsRepeatable(t *testing.T) {
 func TestMigrate_EveryMigrationGoesDownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -4))
+	require.NoError(t, repository.Steps(url, -5))
 	require.NoError(t, repository.Migrate(url))
 	db := openDB(t, url)
 	var n int64
 	require.NoError(t, db.Table("trouble_tickets").Count(&n).Error)
 	assert.EqualValues(t, 0, n, "the tables are empty again")
+	require.NoError(t, db.Table("order_slas").Count(&n).Error)
+	assert.EqualValues(t, 0, n)
+}
+
+func TestMigrate_TheOrderClockTableGoesAwayOnDown(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	db := openDB(t, url)
+	require.NoError(t, db.Exec("SELECT 1 FROM order_slas").Error)
+	require.NoError(t, repository.Steps(url, -1))
+	assert.Error(t, db.Exec("SELECT 1 FROM order_slas").Error, "000005 down drops the table and its audit trigger")
+	require.NoError(t, repository.Migrate(url))
+	assert.NoError(t, db.Exec("SELECT 1 FROM order_slas").Error)
 }
 
 func TestMigrate_Failures(t *testing.T) {
@@ -44,7 +57,7 @@ func TestMigrate_Failures(t *testing.T) {
 	t.Run("a migration fails", func(t *testing.T) {
 		url := newDatabaseURL(t)
 		require.NoError(t, repository.Migrate(url))
-		require.NoError(t, repository.Steps(url, -2))
+		require.NoError(t, repository.Steps(url, -3))
 		// A table the third migration creates is in the way.
 		require.NoError(t, openDB(t, url).Exec("CREATE TABLE outbox_events (id int)").Error)
 		assert.ErrorContains(t, repository.Migrate(url), "failed to run migrations")

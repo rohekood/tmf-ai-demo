@@ -32,6 +32,34 @@
       "troubleTicket": "{the fields of evt.troubleticket.created with the current status (acknowledged | inProgress), expectedResolutionDate, slaBreachDate: when the monitor found the breach}"
     }
   },
+  "evt.order.management.created": {
+    "description": "Consumed by services/assurance from its own queue q.assurance.order.sla (bound to ex.domain.order, routing key evt.order.management.created; contract docs/interfaces/order-management.json, published by Order Management) for the B2B order level SLA clock (services/assurance/docs/ARCHITECTURE.md s.9): an order is placed. Assurance asks Customer Management whether the order's customer is B2B (RPC query.customer.get on customer.events, the reply's partyType: Organization is B2B, Individual is B2C, the rule Customer Engagement applies), and for a B2B customer starts the clock (table order_slas): due after the duration of the rule table (ASSURANCE_ORDER_SLA_RULES, customerId=duration with * as the default, default 120h; a placeholder, the docs give no order level SLA, to be replaced by the owner). Idempotent on orderId (unique): a redelivery starts nothing and never reopens an ended clock. An order without a customerId, or of a B2C customer, has no clock. A customer Customer Management does not know, or whose partyType is neither Individual nor Organization, is not guessed: the event is dead-lettered (q.assurance.order.sla.dlq) and no clock starts; a failed lookup is retried. An event that is not JSON or whose orderId is not a canonical UUID is dead-lettered. A held order (evt.order.management.held) has no created event and so no clock: its fulfilment starts after the credit review, which is not part of this slice.",
+    "payload": {
+      "orderId": "uuid: the product order",
+      "sagaId": "string, optional",
+      "customerId": "string (may be empty: no clock)"
+    }
+  },
+  "evt.order.management.fulfilment.changed": {
+    "description": "Consumed by services/assurance from its own queue q.assurance.order.sla (bound to ex.domain.order, routing key evt.order.management.fulfilment.changed; contract docs/interfaces/order-management.json, published by Order Management) for the B2B order level SLA clock: fulfilmentState completed (the service order completed, i.e. the fulfilment is complete) ends the order's open clock as fulfilled, fulfilmentState cancelled as cancelled; every other state (acknowledged, inProgress, and failed: a failed service order is fallout, worked as a ticket, and the order stays unfulfilled so its clock keeps running) changes nothing. An order without a clock (B2C) or with an ended one changes nothing. A clock that ended is never breached, even if its due date passed before the event arrived and the monitor had not looked yet. An event that is not JSON or whose orderId is not a canonical UUID is dead-lettered (q.assurance.order.sla.dlq).",
+    "payload": {
+      "orderId": "uuid: the product order",
+      "fulfilmentState": "string: completed | cancelled end the clock; the other states are ignored"
+    }
+  },
+  "evt.order.management.cancelled": {
+    "description": "Consumed by services/assurance from its own queue q.assurance.order.sla (bound to ex.domain.order, routing key evt.order.management.cancelled; contract docs/interfaces/order-management.json, published by Order Management) for the B2B order level SLA clock: result cancelled or already_cancelled ends the order's open clock as cancelled, so a cancelled order never breaches; not_found and any other result change nothing. Idempotent; an order without a clock changes nothing. An event that is not JSON or whose orderId is not a canonical UUID is dead-lettered (q.assurance.order.sla.dlq).",
+    "payload": {
+      "orderId": "uuid: the product order",
+      "result": "string: cancelled | already_cancelled end the clock"
+    }
+  },
+  "evt.order.sla.breached": {
+    "description": "Published by services/assurance (ex.domain.assurance, transactional outbox, at-least-once: consumers must be idempotent on orderSla.orderId) once per B2B product order, when the SLA monitor finds the order's clock still open (not fulfilled, not cancelled) after its due date. The clock starts when the order is placed (evt.order.management.created, a B2B customer) and ends with the completed (or cancelled) fulfilment; the due date is the placement time plus the duration of the rule table (ASSURANCE_ORDER_SLA_RULES, for example *=96h,cust-7=48h; the default 120h for every B2B customer is a placeholder chosen by the implementation, to be replaced by the owner). The monitor (the one that marks tickets, every ASSURANCE_SLA_INTERVAL, default 30s) is replica safe (row lock, SKIP LOCKED) and marks the breach in the same transaction as the event, so an order breaches exactly once; a fulfilled or cancelled order never breaches (a fulfilment that holds the row wins). The event is a signal only: a breach changes no order, ticket or status, and nothing consumes it yet (the relay does not publish mandatory, so with no queue bound the broker drops it). No X-User-ID (the monitor is the system).",
+    "payload": {
+      "orderSla": "{id, orderId, sagaId (optional), customerId, status: open, placedDate, expectedFulfilmentDate: the due date, slaBreachDate: when the monitor found the breach}"
+    }
+  },
   "rest": {
     "description": "REST API of services/assurance: TMF621 troubleTicket. Every path but the probes needs a bearer token (pkg/apiauth; 401 without a valid one, also for an unknown path) and the service does not start without AUTH_ISSUER_URL and AUTH_AUDIENCE. Operators only: GET (list and read) needs scope troubleticket:read:any, POST troubleticket:create:any, PATCH troubleticket:update:any (403 otherwise, answered before the id or body is read); there is no customer scope. The audit user is the token subject, X-User-ID is ignored. POST opens a manual ticket (201 with the acknowledged ticket; name required, severity defaults to minor, ticketType to general). GET lists (filters status, source, orderId, serviceOrderId, customerId, offset, limit, X-Total-Count) and reads one. PATCH /{id} moves the ticket through the status machine acknowledged -> inProgress -> resolved -> closed (cancelled from acknowledged or inProgress; resolved straight from acknowledged is allowed): 200; 409 when the machine does not allow the move (closing before resolving, reopening a resolved ticket); 400 when a resolution has no text. A path id that is not a canonical lower-case UUID is a 404. Every ticket in a response carries expectedResolutionDate (TMF621, the SLA due date) and, once breached, slaBreachDate (extension). There is no TMF623 SLA resource: the rule table is configuration (ASSURANCE_SLA_RULES), see services/assurance/docs/ARCHITECTURE.md s.8.",
     "payload": {
