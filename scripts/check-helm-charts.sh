@@ -200,6 +200,21 @@ for c in */; do
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.networkPolicy.enabled=true --set bff.env.orderManagement.url=http://r-order-management:8080 --set bff.env.orderManagement.clientId=bff >/dev/null 2>&1 && fail "tmf-platform renders the bff url with an order-management policy that denies the bff"
     helm template r tmf-platform --set order-management.enabled=true --set order-management.env.authIssuerUrl=https://t.example/ --set order-management.env.authAudience=aud --set order-management.networkPolicy.enabled=true --set order-management.networkPolicy.ingress.bffPods=true --set bff.env.orderManagement.url=http://r-order-management:8080 --set bff.env.orderManagement.clientId=bff >"$tmp/umb.om.bff.yaml" || fail "tmf-platform does not render order-management wired to the bff"
     grep -q 'name: ORDER_MANAGEMENT_URL$' "$tmp/umb.om.bff.yaml" || fail "tmf-platform order-management wired: the bff has no ORDER_MANAGEMENT_URL"
+    # The cart and the configurator NetworkPolicies must agree: cartPods needs the cart url, the url needs cartPods, the cart egress needs cartPods, cartPods needs the cart egress.
+    pc_np="--set product-configurator.enabled=true --set product-configurator.networkPolicy.enabled=true"
+    pc_url="--set shopping-cart.env.configuratorUrl=http://r-product-configurator:8080"
+    pc_cart="--set product-configurator.networkPolicy.ingress.cartPods=true"
+    # shellcheck disable=SC2086
+    {
+      helm template r tmf-platform $pc_np $pc_cart >/dev/null 2>&1 && fail "tmf-platform renders configurator cartPods without the cart url"
+      helm template r tmf-platform $pc_np $pc_url >/dev/null 2>&1 && fail "tmf-platform renders the cart url with a configurator policy that denies the cart"
+      helm template r tmf-platform $pc_np --set shopping-cart.networkPolicy.egress.configurator.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders the cart configurator egress with a configurator policy that denies the cart"
+      helm template r tmf-platform $pc_np $pc_url $pc_cart --set shopping-cart.networkPolicy.enabled=true >/dev/null 2>&1 && fail "tmf-platform renders configurator cartPods with a cart policy that blocks the egress"
+      helm template r tmf-platform $pc_np $pc_url $pc_cart >"$tmp/umb.pc.cart.yaml" || fail "tmf-platform does not render the configurator wired to the cart"
+      grep -q 'name: CART_CONFIGURATOR_URL$' "$tmp/umb.pc.cart.yaml" || fail "tmf-platform configurator wired: the cart has no CART_CONFIGURATOR_URL"
+      helm template r tmf-platform $pc_np $pc_url $pc_cart --set shopping-cart.networkPolicy.enabled=true --set shopping-cart.networkPolicy.egress.configurator.enabled=true >"$tmp/umb.pc.cart.np.yaml" || fail "tmf-platform does not render the configurator and cart policies together"
+      grep -q 'app.kubernetes.io/name: product-configurator$' "$tmp/umb.pc.cart.np.yaml" || fail "tmf-platform configurator wired: no cart egress to the configurator"
+    }
     : >"$tmp/flags.yaml"
     for s in */; do
       s=${s%/}; [ "$s" = tmf-platform ] && continue
@@ -282,11 +297,27 @@ for c in */; do
       helm template r product-configurator --set networkPolicy.enabled=true --set networkPolicy.ingress.cartPods=true >"$tmp/pc.cart.yaml" || fail "product-configurator networkPolicy.ingress.cartPods does not render"
       grep -q '^  ingress:' "$tmp/pc.cart.yaml" || fail "product-configurator cartPods renders no ingress rule"
       grep -q 'app.kubernetes.io/name: shopping-cart$' "$tmp/pc.cart.yaml" || fail "product-configurator cartPods does not select the shopping-cart pods"
+      grep -q 'app.kubernetes.io/instance: r$' "$tmp/pc.cart.yaml" || fail "product-configurator cartPods selector is not scoped to the release (app.kubernetes.io/instance)"
       helm template r product-configurator --set networkPolicy.enabled=true --set 'networkPolicy.ingress.from[0].podSelector.matchLabels.app=ops' >"$tmp/pc.from.yaml" || fail "product-configurator networkPolicy.ingress.from does not render"
       grep -q '^  ingress:' "$tmp/pc.from.yaml" || fail "product-configurator networkPolicy.ingress.from renders no ingress rule"
       # The service reads DB_URL, RABBITMQ_URL, HTTP_PORT and the DB_* pool only: no auth env.
       grep -q 'name: AUTH_' "$tmp/product-configurator.default.yaml" && fail "product-configurator default renders AUTH_* env"
       grep -A5 'name: DB_URL$' "$tmp/product-configurator.default.yaml" | grep -q 'key: CONFIGURATOR_DB_URL$' || fail "product-configurator DB_URL is not from CONFIGURATOR_DB_URL"
+    fi
+    if [ "$c" = shopping-cart ]; then
+      # The configurator: off by default (no env, no egress); the url is a plain env value; egress is opt-in and follows the release.
+      grep -q 'name: CART_CONFIGURATOR_URL' "$tmp/shopping-cart.default.yaml" && fail "shopping-cart default renders CART_CONFIGURATOR_URL"
+      helm template r shopping-cart --set env.configuratorUrl=http://r-product-configurator:8080 >"$tmp/cart.pc.yaml" || fail "shopping-cart env.configuratorUrl does not render"
+      [ "$(env_value "$tmp/cart.pc.yaml" CART_CONFIGURATOR_URL)" = http://r-product-configurator:8080 ] || fail "shopping-cart env.configuratorUrl not rendered as CART_CONFIGURATOR_URL"
+      helm template r shopping-cart --set env.configuratorUrl=http://x:8080 --set 'env.extra[0].name=CART_CONFIGURATOR_URL' --set 'env.extra[0].value=http://y' >/dev/null 2>&1 && fail "shopping-cart renders env.extra CART_CONFIGURATOR_URL next to env.configuratorUrl"
+      helm template r shopping-cart --set 'env.extra[0].name=CART_CONFIGURATOR_URL' --set 'env.extra[0].value=http://y' >/dev/null 2>&1 || fail "shopping-cart refuses env.extra CART_CONFIGURATOR_URL without env.configuratorUrl"
+      grep -q 'app.kubernetes.io/name: product-configurator$' "$tmp/shopping-cart.all.yaml" && fail "shopping-cart networkPolicy has egress to product-configurator by default"
+      helm template r shopping-cart --set networkPolicy.enabled=true --set env.configuratorUrl=http://x:8080 >"$tmp/cart.pc.np0.yaml" || fail "shopping-cart networkPolicy with a configurator url does not render"
+      grep -q 'app.kubernetes.io/name: product-configurator$' "$tmp/cart.pc.np0.yaml" && fail "shopping-cart renders configurator egress without egress.configurator.enabled"
+      helm template r shopping-cart --set networkPolicy.enabled=true --set networkPolicy.egress.configurator.enabled=true >"$tmp/cart.pc.np.yaml" || fail "shopping-cart networkPolicy.egress.configurator does not render"
+      grep -q 'app.kubernetes.io/name: product-configurator$' "$tmp/cart.pc.np.yaml" || fail "shopping-cart configurator egress does not select the product-configurator pods"
+      grep -q 'app.kubernetes.io/instance: r$' "$tmp/cart.pc.np.yaml" || fail "shopping-cart configurator egress is not scoped to the release (app.kubernetes.io/instance)"
+      grep -A12 'app.kubernetes.io/name: product-configurator$' "$tmp/cart.pc.np.yaml" | grep -q 'port: 8080$' || fail "shopping-cart configurator egress lacks port 8080"
     fi
     if [ "$c" = billing-invoicing ]; then
       # No ingress peer by default (no in-cluster HTTP caller yet); a peer opens only service.port.

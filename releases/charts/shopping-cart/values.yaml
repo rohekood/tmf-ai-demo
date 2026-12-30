@@ -82,6 +82,14 @@ env:
   # requires the real ERASURE_REF_KEY). Only a local or test deployment sets dev, development, test or
   # local, which lets a missing key fall back to the public development key.
   appEnv: ""
+  # CART_CONFIGURATOR_URL: the Product Configurator's base URL, e.g. http://<release>-product-configurator:8080
+  # (the product-configurator chart's Service; its APIs are not authenticated yet). Empty (default)
+  # is not set in the pod: the cart then does not check a line against the configurator. Set, the
+  # cart calls it on every add. With networkPolicy.enabled=true also set
+  # networkPolicy.egress.configurator.enabled=true (the egress is not derived from this value, so
+  # an URL outside the release is not silently opened). env.extra must not set CART_CONFIGURATOR_URL
+  # while this is set (duplicate env name): the render fails.
+  configuratorUrl: ""
   # SHOPPING_CART_OUTBOX_RETENTION: how long a PUBLISHED outbox row is kept before it is pruned (a Go
   # duration; service default 168h, 7 days). Rows that are not PUBLISHED are never pruned.
   extra:
@@ -160,6 +168,16 @@ networkPolicy:
     rabbitmq:
       to: []
       ports: [5672, 5671]
+    # The Product Configurator (env.configuratorUrl), rendered only when enabled is true (opt-in).
+    # Empty `to` selects the product-configurator pods of the same release (chart name
+    # product-configurator); use ipBlock or selectors if it runs elsewhere. Ports must match the
+    # URL and the configurator Service's port (its service.port, default 8080). With the
+    # configurator's own policy on, it must also set networkPolicy.ingress.cartPods=true (the
+    # tmf-platform umbrella refuses the mismatch).
+    configurator:
+      enabled: false
+      to: []
+      ports: [8080]
     # Extra raw egress rules (list of NetworkPolicyEgressRule).
     extra: []
 

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-configurator-chart review",
   "description": "Non-blocking findings from the review of gap-025-configurator-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/834).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "The shopping-cart chart's NetworkPolicy egress allows only DNS, Postgres 5432 and RabbitMQ 5672/5671 (releases/charts/shopping-cart/values.yaml networkPolicy.egress), so with both policies enabled the cart cannot reach the configurator on service.port even when networkPolicy.ingress.cartPods is true (ingress is only half of the path). Add the missing egress step to raise-gitops-product-configurator-chart-items (cart networkPolicy.egress.extra to the product-configurator pods on 8080) and to the docs/KUBERNETES.md product-configurator row; better, make it part of the cart chart's configuratorUrl wiring (see gap-025-cart-calls-configurator-followups, third step) with a check-helm-charts.sh assertion that the cart renders the egress rule when the URL is set",
-      "done": false
+      "done": true
     },
     {
       "step": "CART_CONFIGURATOR_URL wiring was left as a gitops values item (shopping-cart.env.extra); the cart chart already supports env.extra, so the gitops item is accurate, but a documented env.configuratorUrl value in the cart chart is the better home. It is already tracked in gap-025-cart-calls-configurator-followups; make that step depend on this chart and update the gitops item and the umbrella values.yaml comment ('not wired by the chart yet') when it lands",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/check-helm-charts.sh product-configurator cartPods check only greps the shopping-cart name label; also assert app.kubernetes.io/instance equals the release name, so a selector that would match another release's cart is caught",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T00:54:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Cart egress to the configurator is opt-in through networkPolicy.egress.configurator.enabled (default false), with to/ports like the bff's orderManagement block; empty to selects name=product-configurator plus the release instance, ports default [8080].",
+      "rationale": "Rejected deriving it from env.configuratorUrl (as the bff does with its url): the task asks for explicit enablement, and an external URL should not silently open egress. Default and dev renders stay unchanged."
+    },
+    {
+      "timestamp": "2026-12-30T00:54:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Added env.configuratorUrl (CART_CONFIGURATOR_URL, empty = off) to the shopping-cart chart (0.6.0) with a render failure when env.extra also sets CART_CONFIGURATOR_URL, instead of leaving it to gap-025-cart-calls-configurator-followups.",
+      "rationale": "That task's third step explicitly says a chart change here is fine while gitops is on hold, so the value belongs in this task's second step; its checklist is not edited (board rule), so that step will be a duplicate to close by its owner."
+    },
+    {
+      "timestamp": "2026-12-30T00:54:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella 0.32.0 guard (only when product-configurator.networkPolicy.enabled): fails for cart url without cartPods, cartPods without the cart url, cart egress enabled without cartPods, and cartPods with a cart policy lacking the egress. ingress.from is not accepted as a substitute, matching the bff/order-management guard's strictness.",
+      "rationale": "Rejected a guard on the configurator being disabled while the url is set: not asked, and an external configurator is legitimate. The gitops side (setting env.configuratorUrl in dev) is not needed: dev enables neither the configurator nor the cart policy; the dev render changes only chart version labels."
     }
   ]
 }
