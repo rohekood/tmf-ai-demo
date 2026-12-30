@@ -1,0 +1,38 @@
+{
+  "title": "Follow-ups from gap-025-assurance-b2b-order-sla-followups review",
+  "description": "Non-blocking findings from the review of PR #901 (https://github.com/rohekood/tmf-ai-demo/pull/901), task gap-025-assurance-b2b-order-sla-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/assurance",
+  "depends_on": [
+    "gap-025-assurance-b2b-order-sla-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Observability of pending order SLA rows: a pending row is retried forever (no cap), and the only signal is a per-attempt slog warning. A permanently down or misconfigured Customer Management leaves B2B orders without a clock silently. Expose a signal (a gauge/metric of pending rows and the age of the oldest, or an error log above an attempts/age threshold) and document an alert for it (gitops item via the raise-gitops board), with a test",
+      "done": false
+    },
+    {
+      "step": "Tombstone and resolved-row growth: every ended B2C order adds a closed tombstone row (empty customer) and every classified B2C order a not_b2b row; nothing prunes them. Tie order_slas tombstone/not_b2b/unclassified rows (closed, no breach) into the retention policy (real-data-retention-policy / real-audit-log-retention) with a pruning job, or record the owner decision that they are kept",
+      "done": false
+    },
+    {
+      "step": "GDPR: not_b2b and pending rows now store customer_id of B2C individuals (before 000006 only B2B ids were stored), and a pending row of an erased customer would be retried against Customer Management with the tombstoned id (ending unclassified). real-gdpr-erasure-assurance-order-sla and the order_slas row of docs/architecture/PERSONAL_DATA.md name only the clock; extend them (a new task, since another task's checklist is not edited here) so erasure covers pending, not_b2b and unclassified rows, ends or stops the retry of a pending row of the erased customer, and redacts their audit rows",
+      "done": false
+    },
+    {
+      "step": "raise-gitops-assurance-order-sla-items still says a failed lookup is retried, then dead-lettered, which 000006 made untrue (a failed lookup is a pending row retried by the monitor; only unknown customers dead-lettering). Correct that deploy note via a new task, without editing the item's checklist here",
+      "done": false
+    },
+    {
+      "step": "Test gap: the mutation that removes the attempts >= 16 guard in domain.OrderLookupDelay survives (the 15s<<attempts overflow only misbehaves for some attempt counts; TestOrderLookupDelayDoublesUpToTheCap checks 40 only). Assert the cap for every attempt count 0..70",
+      "done": false
+    },
+    {
+      "step": "A pending row is looked up by every replica that lists it (the RPC runs before the SKIP LOCKED re-check), so N replicas make N Customer Management calls per due row per tick; only one decides. Correct, not a double-open, but consider claiming the row (bump next_attempt_at under SKIP LOCKED) before the RPC",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
