@@ -1,0 +1,22 @@
+{
+  "title": "e2e: start the erasure journal for customer-management so the whole tests/e2e suite passes",
+  "description": "Found while fixing the e2e setup in gap-025-resource-allocation-api-auth-followups. With APP_ENV=test and ERASURE_EXPECTED_SERVICES set, tests/e2e starts, but customer-management exits at start with 'ERASURE_JOURNAL_ENDPOINT is required' (the append-only erasure journal is an S3 API with object lock; docker-compose uses SeaweedFS). Its tables are never migrated, so 12 tests fail: Test4-7, Test9-12, Test14-16 and Test19 (relation \"customers\" does not exist; party-deletion pre-check RPC timeouts).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tests/e2e",
+  "depends_on": [
+    "gap-025-resource-allocation-api-auth-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The e2e harness provides an object-lock S3 endpoint for customer-management (a SeaweedFS testcontainer as in compose, or a fake as the erasure-replay tests use) and sets ERASURE_JOURNAL_ENDPOINT, _BUCKET, _ACCESS_KEY, _SECRET_KEY and _INSECURE for it only",
+      "done": false
+    },
+    {
+      "step": "Run tests/e2e (TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal, -p 1 -count=1, -timeout 9m): every test passes, or each remaining failure is recorded as its own follow-up task",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

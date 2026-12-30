@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-resource-allocation-api-auth review",
   "description": "Non-blocking findings from the review of PR #856 (https://github.com/rohekood/tmf-ai-demo/pull/856) for task gap-025-resource-allocation-api-auth.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -10,15 +10,42 @@
   "checklist": [
     {
       "step": "tests/e2e fails at setup on main too: shopping-cart refuses to start without ERASURE_REF_KEY (APP_ENV not dev), since #824 (real-gdpr-erasure-shopping-cart). Set APP_ENV=test (or ERASURE_REF_KEY) for the services the e2e harness starts (check every service with an erasure key: shopping-cart, product-inventory and any other) so the suite runs again, then run tests/e2e to confirm; this also lets the Test3b resource-allocation token path of PR #856 be exercised (area tests/e2e)",
-      "done": false
+      "done": true
     },
     {
       "step": "gap-025-resource-allocation-admin-api-auth: PR #856 already gates pool add and retire with resourcepool:manage:any and the pool resource list with resourcepool:read:any and wires the audit user from the token sub; trim that task's checklist to what remains (verify the pool_items audit trail records the operator, interface docs) or close it",
-      "done": false
+      "done": true
     },
     {
       "step": "Rewrap overlong comment lines added by the PR: docker-compose.yml resource-allocation header comment (the 'Service Ordering requests the allocation' line) and the run() doc comment in services/resource-allocation/cmd/server/main.go, plus the e2e issuer field comment",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T11:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "e2e harness sets APP_ENV=test for every service it starts (one line in startService, overridable by extraEnv) and ERASURE_EXPECTED_SERVICES=e2e-consumer for customer-management; production defaults untouched.",
+      "rationale": "Services that load erasure keys (shopping-cart, order-management, quote, product-inventory, customer-management) refuse to start without ERASURE_REF_KEY unless APP_ENV is dev/test. A global APP_ENV=test is simpler than a per-service list that would rot. Rejected: a fixed ERASURE_REF_KEY (still leaves the other dev-fallback checks). AUTH_ISSUER_URL/AUTH_AUDIENCE: e2e starts only order-management and resource-allocation of the authenticated services and already sets both; service-ordering, service-inventory, resource-inventory and service-activation are not started by e2e, so nothing to add."
+    },
+    {
+      "timestamp": "2026-12-30T11:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "e2e run result: the suite now starts and 12 of 24 tests pass (Test1, 2, 3, 3b, 3c, 3d, 8, 13, 13b, 17, 18, 20; Test3b exercises the resource-allocation token path of PR #856). 12 fail (Test4-7, 9-12, 14-16, 19) because customer-management exits at start with 'ERASURE_JOURNAL_ENDPOINT is required' (its append-only erasure journal is an S3 API with object lock, SeaweedFS in compose), so its tables are never migrated. Not fixed here: it needs a journal container in the e2e harness. Recorded as follow-up task gap-025-e2e-erasure-journal.",
+      "rationale": "Not a trivial config: needs a SeaweedFS/object-lock testcontainer or a fake S3 endpoint, a separate piece of work. Run: TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -p 1 -count=1 -timeout 9m ./... in tests/e2e, about 193s."
+    },
+    {
+      "timestamp": "2026-12-30T11:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 assessed; remaining scope recorded for gap-025-resource-allocation-admin-api-auth's own run (its file was not edited). Findings: (a) checklist 1 (add, retire and admin list refuse unauthenticated and non-operator callers) is already delivered by PR #856: handler/auth_test.go and cmd/server/auth_test.go cover 401/403 and the fulfilment identity getting 403 on pool add and the pool list; (b) checklist 2 (pool_items audit trail records the operator) is delivered for add: cmd/server/auth_test.go reads audit.logged_actions and asserts user_name 'auth0|operator-7' for the pool_items insert, and the handler test asserts the audit user is the token sub, not X-User-ID; the retire update path uses the same transaction manager, and outbox_publisher_test.go asserts pool_items rows audited as the acting user, but no test asserts the retire action's audit row user_name end to end: the one thing left to verify; (c) checklist 3 docs are done: ARCHITECTURE.md s.6, docs/interfaces/resource-allocation.json and the docs/ANALYSIS.md row all name resourcepool:manage:any and the token-sub audit user. The next run of that task can close it after adding (or confirming) one retire audit assertion, or close it as moot if the reviewer accepts the add-path evidence plus the shared transaction manager.",
+      "rationale": "Board rule: never edit another task's checklist; findings go on this task."
+    },
+    {
+      "timestamp": "2026-12-30T11:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Rewrapped the compose resource-allocation comment, the run() doc comment and the e2e issuer comment at about 100 columns; comment-only changes.",
+      "rationale": "Required by checklist item 3."
     }
   ]
 }
