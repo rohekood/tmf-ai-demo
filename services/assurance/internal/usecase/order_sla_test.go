@@ -208,10 +208,15 @@ type customers struct {
 	calls int
 	// onCall, when set, runs once inside the next call (the RPC in flight).
 	onCall func()
+	// each, when set, runs inside every call.
+	each func()
 }
 
 func (c *customers) PartyType(_ context.Context, id string) (string, error) {
 	c.calls++
+	if c.each != nil {
+		c.each()
+	}
 	if f := c.onCall; f != nil {
 		c.onCall = nil
 		f()
@@ -757,4 +762,34 @@ func TestStartPending_AClaimThatExpiredDuringTheLookupIsNotDecided(t *testing.T)
 	assert.Zero(t, n)
 	assert.Equal(t, domain.OrderSLAPending, e.repo.clocks[orderID].Status, "the newer claim decides, not this one")
 	assert.Zero(t, e.repo.clocks[orderID].Attempts)
+}
+
+// Rows are looked up one after the other and each lookup can be slow: the lease of a row starts
+// when that row is claimed, not when the tick started, or the later rows of a slow tick would
+// carry a lease that is already over and another replica would ask Customer Management again.
+func TestStartPending_EachRowGetsAFullLeaseFromItsOwnClaim(t *testing.T) {
+	ctx := context.Background()
+	e := newOrderEnv(nil)
+	pendingClock(t, e, "org-1")
+	second := domain.NewPendingOrderSLA(domain.PlacedOrder{OrderID: "order-2", SagaID: "saga-2", CustomerID: "org-1"}, at)
+	second.ID = "sla-2"
+	e.repo.clocks["order-2"] = second
+	*e.clock = at.Add(time.Hour)
+
+	var calls int
+	e.cust.each = func() {
+		calls++
+		var inFlight time.Time // the latest next attempt is the row being looked up
+		for _, c := range e.repo.clocks {
+			if c.NextAttemptAt != nil && c.NextAttemptAt.After(inFlight) {
+				inFlight = *c.NextAttemptAt
+			}
+		}
+		assert.Equal(t, e.clock.Add(domain.OrderLookupClaimLease), inFlight, "lookup %d holds a full lease from its claim", calls)
+		*e.clock = e.clock.Add(2 * domain.OrderLookupClaimLease) // a slow lookup outlasts any lease
+	}
+	n, err := e.uc.StartPending(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+	assert.Equal(t, 2, calls)
 }

@@ -144,11 +144,11 @@ func (s *OrderSLA) StartPending(ctx context.Context) (int, error) {
 	started := 0
 	var errs []error
 	for _, p := range pending {
-		claimed, ok, err := s.claim(ctx, p.ID, now)
+		claimed, ok, err := s.claim(ctx, p.ID)
 		if err == nil && ok {
 			partyType, lookupErr := s.customers.PartyType(ctx, claimed.CustomerID)
 			var opened bool
-			if opened, err = s.decide(ctx, claimed.ID, *claimed.NextAttemptAt, partyType, lookupErr, now); err == nil && opened {
+			if opened, err = s.decide(ctx, claimed.ID, *claimed.NextAttemptAt, partyType, lookupErr); err == nil && opened {
 				started++
 			}
 		}
@@ -161,8 +161,11 @@ func (s *OrderSLA) StartPending(ctx context.Context) (int, error) {
 }
 
 // claim takes the pending order for this replica's lookup; ok is false when another replica, a
-// fulfilment or an earlier tick got there first.
-func (s *OrderSLA) claim(ctx context.Context, id string, now time.Time) (claimed domain.OrderSLA, ok bool, err error) {
+// fulfilment or an earlier tick got there first. The clock is read per row: the lookups of a tick
+// run one after the other and can be slow, so a lease taken from the tick start would already be
+// over for the later rows.
+func (s *OrderSLA) claim(ctx context.Context, id string) (claimed domain.OrderSLA, ok bool, err error) {
+	now := s.now()
 	// Postgres keeps microseconds: the claim is compared for equality when the row is locked again.
 	until := now.Add(domain.OrderLookupClaimLease).UTC().Truncate(time.Microsecond)
 	err = s.tm.Run(ctx, func(ctx context.Context) error {
@@ -176,8 +179,9 @@ func (s *OrderSLA) claim(ctx context.Context, id string, now time.Time) (claimed
 	return claimed, err == nil, err
 }
 
-func (s *OrderSLA) decide(ctx context.Context, id string, claimedUntil time.Time, partyType string, lookupErr error, now time.Time) (bool, error) {
+func (s *OrderSLA) decide(ctx context.Context, id string, claimedUntil time.Time, partyType string, lookupErr error) (bool, error) {
 	opened := false
+	now := s.now() // after the lookup: the retry delay and the end time count from the decision
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
 		clock, err := s.repo.LockPendingOrder(ctx, id, claimedUntil)
 		if errors.Is(err, domain.ErrNotFound) {
