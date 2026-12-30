@@ -1,8 +1,7 @@
 {
   "title": "Fix flaky service-ordering TestEveryRouteRefusesARequestWithoutAValidToken",
   "description": "The new CI (PR #929, merged as 9d49aa43, .github/workflows/ci.yml, \"CI summary\") failed once on Go (services/service-ordering): services/service-ordering/internal/adapter/handler/auth_test.go:35 saw an empty WWW-Authenticate header; it passed on rerun and in 30 local -race runs. A flaky test turns CI red at random and trains people to rerun, so find the root cause and fix it.",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "area": "services/service-ordering",
   "depends_on": [],
   "checklist": [
@@ -33,5 +32,12 @@
     "pr_number": 934,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/934",
     "pushed_at": "2026-12-30T21:44:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T21:49:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/934",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Root cause reproduced (old pattern verified 10 of 3000 tokens). Tamper changes the first signature char (valid base64url, all 6 bits significant), so verification fails on the signature itself. Assertions unchanged. Handler packages of 9 services, pkg/apiauth(+test), full service-ordering suite pass with -race at 100% coverage; lint, gofmt, vet, standalone-modules check clean. Mutation (tail overwrite) caught by TestTamperedTokenNeverVerifies. Only customer-engagement (3 sites, PR #933) remains, tracked in the followups task."
   }
 }
