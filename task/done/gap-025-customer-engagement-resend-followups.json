@@ -1,0 +1,72 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-resend review",
+  "description": "Non-blocking findings from the review of PR #919 (https://github.com/rohekood/tmf-ai-demo/pull/919) of gap-025-customer-engagement-resend.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-resend"
+  ],
+  "checklist": [
+    {
+      "step": "When a real channel lands (gap-025-customer-engagement-real-channel): bound Channel.Send with a context deadline shorter than any statement or idle-in-transaction timeout, because Resend sends inside the open row-lock transaction (one pooled connection held per resend); document it in service docs 5.1",
+      "done": true
+    },
+    {
+      "step": "Document in service docs 5.1 that a send that succeeds but whose commit then fails leaves the message initial/failed, so an operator retry sends it again (at-least-once, like the event path); real-channel's claimed-state/dedup by Message.ID must cover Resend too",
+      "done": true
+    },
+    {
+      "step": "Make the event consumer's deliver path claim the row (or share real-channel's claimed 'sending' state) so a resend of an initial message cannot double-send with a concurrent consumer; today documented as at-least-once",
+      "done": true
+    },
+    {
+      "step": "Gateway, BFF and chart route plus operator UI for POST .../communicationMessage/{id}/resend (umbrella chart claimed by another task); check gap-025-customer-engagement-bff-ui covers it",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T20:54:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 (gateway/BFF/chart route and operator UI for the resend): gap-025-customer-engagement-bff-ui does NOT cover it (its checklist is the signed-in customer's notifications and points reads only), so a follow-up task gap-025-customer-engagement-resend-operator-ui was filed; item marked done by filing.",
+      "rationale": "Marking it done by reference was rejected because bff-ui has no operator action; editing bff-ui was out of bounds."
+    },
+    {
+      "timestamp": "2026-12-30T20:54:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Send deadline is usecase.DefaultSendTimeout = 10s, applied in Service.send to both deliver and Resend (WithSendTimeout overrides). The service configures no statement/idle-in-transaction timeout itself, so the bound is set below the consumer's 30s message timeout and documented as the ceiling any DB timeout must stay above.",
+      "rationale": "A fixed constant with an option, rejected: reading DB timeouts at runtime (the service does not set them) and a per-channel deadline (each channel would have to remember it)."
+    },
+    {
+      "timestamp": "2026-12-30T20:54:22Z",
+      "recorded_by": "task-worker",
+      "decision": "deliver now runs create, claim (reusing LockMessageForResend: FOR UPDATE SKIP LOCKED), send and settle in one transaction. A row held by another transaction returns ErrResendInProgress so the event is retried (not acknowledged), because acknowledging would lose the notification if the holder rolls back. A failed send is counted in the same transaction and the send error is returned after the commit so the count is not rolled back. The 'settled meanwhile' branch of sendFailed became unreachable (row is locked and initial) and was removed with its test.",
+      "rationale": "Rejected: a separate claimed 'sending' state (needs a migration and a crash-recovery sweep; that is real-channel's at-most-once task) and acknowledging a held row (can lose the message)."
+    },
+    {
+      "timestamp": "2026-12-30T20:54:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Dedup-by-Message.ID for the real channel is written in service docs section 5.1 (commit-after-send at-least-once, covers Resend and event path) and section 3 (Send), where gap-025-customer-engagement-real-channel's docs step will read it; real-channel's task file was not edited.",
+      "rationale": "Instruction: another task's checklist is not ours to edit. Docs are the shared place."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-resend-followups",
+    "pr_number": 931,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/931",
+    "pushed_at": "2026-12-30T20:55:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T21:01:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/931",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race, 100% per package, golangci-lint, gofmt, vet, check-modules-standalone (exit 0) pass. Concurrency test fails on the old deliver (5 sends instead of 1); mutation of the send deadline killed. Non-blocking findings tracked in gap-025-customer-engagement-resend-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T21:06:23Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-engagement tests -race -p 1 (100% per package), golangci-lint, gofmt, vet, check-modules-standalone (exit 0), merge-tree clean vs origin/main. Mutation: removed FOR UPDATE SKIP LOCKED from the repo lock; 5 tests fail incl. TestDeliver_ConcurrentDeliveriesAndResendsSendOnce. ErrResendInProgress dead-letter risk assessed: deliver-vs-deliver is serialized by the unique-index wait on CreateMessage in the same tx (never reaches SKIP LOCKED); only deliver-vs-operator-Resend can, a refused resend leaves the message failed and visible, so no silent loss; covered by the filed follow-up."
+  }
+}

@@ -761,6 +761,71 @@ func TestResend_ConcurrentResendsSendOnce(t *testing.T) {
 	}
 }
 
+// A resend of an initial message while the event consumer delivers it (and consumers racing each
+// other): the claim lets exactly one send it; a loser is told to retry, and the retry finds it
+// completed.
+func TestDeliver_ConcurrentDeliveriesAndResendsSendOnce(t *testing.T) {
+	const workers = 8
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ch := &countingChannel{sends: map[string]int{}}
+	svc := usecase.New(repo, repository.NewTransactionManager(db), ch, noCustomers{})
+	e := domain.OrderEvent{OrderID: uuid.NewString(), CustomerID: "c1"}
+
+	// The message exists and is initial, as after a first delivery whose commit was lost.
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		_, _, err := repo.CreateMessage(ctx, domain.NewMessage(domain.TypeOrderCreated, e.CustomerID, e.OrderID, t0))
+		return err
+	}))
+	var id string
+	require.NoError(t, db.Raw("SELECT id FROM communication_messages WHERE order_id = ?", e.OrderID).Scan(&id).Error)
+
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			var err error
+			if i%2 == 0 {
+				err = svc.OrderCreated(context.Background(), e)
+			} else {
+				_, err = svc.Resend(context.Background(), id)
+			}
+			if err != nil && !errors.Is(err, domain.ErrResendInProgress) {
+				t.Errorf("worker %d: %v", i, err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	assert.Equal(t, 1, ch.sends[id], "sent exactly once")
+	got, err := repo.GetMessage(context.Background(), id)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCompleted, got.State)
+
+	require.NoError(t, svc.OrderCreated(context.Background(), e), "a redelivery")
+	assert.Equal(t, 1, ch.sends[id])
+}
+
+func TestDeliver_AFailedSendIsCountedAndCommitted(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ch := &countingChannel{sends: map[string]int{}, err: errors.New("down")}
+	svc := usecase.New(repo, repository.NewTransactionManager(db), ch, noCustomers{})
+	e := domain.OrderEvent{OrderID: uuid.NewString(), CustomerID: "c1"}
+
+	require.Error(t, svc.OrderCreated(context.Background(), e))
+
+	var attempts int
+	var state string
+	require.NoError(t, db.Raw("SELECT attempts, state FROM communication_messages WHERE order_id = ?", e.OrderID).Row().Scan(&attempts, &state))
+	assert.Equal(t, 1, attempts, "the count survives the returned error")
+	assert.Equal(t, domain.StateInitial, state)
+}
+
 func TestResend_ARefusedResendIsRecordedAndCanBeRepeated(t *testing.T) {
 	db := newDB(t)
 	repo := repository.NewRepo(db)

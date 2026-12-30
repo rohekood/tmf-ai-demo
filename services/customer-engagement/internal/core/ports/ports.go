@@ -21,7 +21,7 @@ type Repository interface {
 	// the count reaches ceiling; it returns the message's state afterwards.
 	RecordSendFailure(ctx context.Context, id string, ceiling int) (state string, err error)
 	// LockMessageForResend locks the message row until the transaction ends and returns it, so
-	// one resend at a time holds it. domain.ErrNotFound for an unknown id,
+	// one sender (a resend or the event consumer's delivery) at a time holds it. domain.ErrNotFound for an unknown id,
 	// domain.ErrResendInProgress when another transaction holds the row.
 	LockMessageForResend(ctx context.Context, id string) (domain.Message, error)
 	// CompleteResend moves the message to completed at sentAt and resets its failed-send count.

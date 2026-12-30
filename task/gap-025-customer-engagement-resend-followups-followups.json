@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-resend-followups review",
+  "description": "Non-blocking findings from the review of PR #931 (https://github.com/rohekood/tmf-ai-demo/pull/931) of gap-025-customer-engagement-resend-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-resend-followups"
+  ],
+  "checklist": [
+    {
+      "step": "ErrResendInProgress is a transient error: the consumer retries 3 times with 500ms/1s/2s backoff (about 3.5s) and then dead-letters, while a resend or another delivery can hold the row up to DefaultSendTimeout (10s) plus commit. A valid event can be dead-lettered (only order-completed events are kept for replay by HandleDeadLetter). Make the held case wait or back off longer than the send bound (e.g. a dedicated retry policy, or a short bounded lock wait in deliver) and test it; or document the window in service docs 3 and 5.1",
+      "done": false
+    },
+    {
+      "step": "Add a handler/consumer-level test that an event refused with ErrResendInProgress is not Permanent and is retried (pins the retry semantics the docs claim)",
+      "done": false
+    },
+    {
+      "step": "Pool sizing note: deliver now holds one pooled connection for up to 10s per delivery (two consumers, orders and bills, run in parallel, plus the outbox relay and HTTP requests; dbpool default MaxOpenConns is 10). Document the budget in service docs, or add a test/config check that MaxOpenConns stays above consumers+relay+requests",
+      "done": false
+    }
+  ]
+}

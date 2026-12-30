@@ -49,6 +49,7 @@ type fakeRepo struct {
 
 	// resend side: what LockMessageForResend answers and the calls that settle it.
 	lockErr     error
+	lockState   string // when set, the state the locked row is found in
 	completeErr error
 	failResErr  error
 	completed   []string
@@ -160,6 +161,9 @@ func (f *fakeRepo) LockMessageForResend(_ context.Context, id string) (domain.Me
 	}
 	for _, m := range f.messages {
 		if m.ID == id {
+			if f.lockState != "" {
+				m.State = f.lockState
+			}
 			return m, nil
 		}
 	}
@@ -278,25 +282,23 @@ func (f fakeTM) Run(ctx context.Context, fn func(context.Context) error) error {
 	return fn(ctx)
 }
 
-// failingTM fails the nth Run (1-based), runs the others.
-type failingTM struct {
-	n, calls int
-}
-
-func (f *failingTM) Run(ctx context.Context, fn func(context.Context) error) error {
-	f.calls++
-	if f.calls == f.n {
-		return errors.New("tx failed")
-	}
-	return fn(ctx)
-}
-
 type fakeChannel struct {
-	sent []domain.Message
-	err  error
+	sent      []domain.Message
+	err       error
+	deadlines []time.Duration // the time left on each Send's context when it was called
+	block     bool            // wait for the context to end, as a hung provider would
 }
 
-func (c *fakeChannel) Send(_ context.Context, m domain.Message) error {
+func (c *fakeChannel) Send(ctx context.Context, m domain.Message) error {
+	if dl, ok := ctx.Deadline(); ok {
+		c.deadlines = append(c.deadlines, time.Until(dl))
+	} else {
+		c.deadlines = append(c.deadlines, -1)
+	}
+	if c.block {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	if c.err != nil {
 		return c.err
 	}
@@ -394,11 +396,6 @@ func TestOrderCreated_FailuresAreReturnedForRedelivery(t *testing.T) {
 		repo.markErr = errors.New("mark")
 		assert.EqualError(t, s.OrderCreated(context.Background(), event("")), "mark")
 		assert.Len(t, ch.sent, 1)
-	})
-	t.Run("the transaction that marks it sent", func(t *testing.T) {
-		s, _, _ := setup()
-		s.tm = &failingTM{n: 2}
-		assert.EqualError(t, s.OrderCreated(context.Background(), event("")), "tx failed")
 	})
 }
 
@@ -652,12 +649,83 @@ func TestHeldAndRejectedWithoutAnyCustomerAreAckedAndWriteNothing(t *testing.T) 
 	assert.Empty(t, repo.accruals)
 }
 
-func TestSendFailed_AMessageSettledMeanwhileIsNotAnError(t *testing.T) {
+// The deliver path claims the row (the lock Resend takes) before it sends: a row held by a resend
+// is not sent a second time; the event is retried, and by then finds it settled.
+func TestDeliver_ARowAnotherTransactionHoldsIsNotSentAndTheEventIsRetried(t *testing.T) {
 	s, repo, ch := setup()
-	ch.err = errors.New("channel down")
-	repo.failErr = domain.ErrNotFound // a concurrent consumer already settled the message
+	repo.lockErr = domain.ErrResendInProgress
 
-	assert.NoError(t, s.OrderCreated(context.Background(), event("")), "already settled: acknowledged, not retried")
+	err := s.OrderCreated(context.Background(), event(""))
+
+	assert.ErrorIs(t, err, domain.ErrResendInProgress)
+	assert.Empty(t, ch.sent)
+
+	repo.lockErr = nil
+	repo.messages[0].State = domain.StateCompleted // the holder committed
+	require.NoError(t, s.OrderCreated(context.Background(), domain.OrderEvent{OrderID: repo.messages[0].OrderID, CustomerID: "cust-1"}))
+	assert.Empty(t, ch.sent, "the retry finds it completed")
+}
+
+func TestDeliver_AMessageSettledBetweenTheInsertAndTheClaimIsNotSent(t *testing.T) {
+	s, repo, ch := setup()
+	repo.lockState = domain.StateCompleted // the row, once locked, is no longer initial
+
+	require.NoError(t, s.OrderCreated(context.Background(), event("")))
+	assert.Empty(t, ch.sent)
+	assert.Empty(t, repo.marked)
+}
+
+func TestDeliver_ClaimFailuresAreReturned(t *testing.T) {
+	s, repo, ch := setup()
+	repo.lockErr = errors.New("db")
+	assert.EqualError(t, s.OrderCreated(context.Background(), event("")), "db")
+	assert.Empty(t, ch.sent)
+}
+
+// Both sends happen inside an open row-lock transaction, so each is bounded by a deadline shorter
+// than any statement or idle-in-transaction timeout; a provider that hangs is a refusal.
+func TestChannelSend_IsBoundedByADeadline(t *testing.T) {
+	ctx := context.Background()
+	t.Run("deliver", func(t *testing.T) {
+		s, _, ch := setup()
+		require.NoError(t, s.OrderCreated(ctx, event("")))
+		require.Len(t, ch.deadlines, 1)
+		assert.Greater(t, ch.deadlines[0], time.Duration(0))
+		assert.LessOrEqual(t, ch.deadlines[0], DefaultSendTimeout)
+	})
+	t.Run("resend", func(t *testing.T) {
+		s, repo, ch := setup()
+		m := stored(repo, domain.StateFailed, 3)
+		_, err := s.Resend(ctx, m.ID)
+		require.NoError(t, err)
+		require.Len(t, ch.deadlines, 1)
+		assert.Greater(t, ch.deadlines[0], time.Duration(0))
+		assert.LessOrEqual(t, ch.deadlines[0], DefaultSendTimeout)
+	})
+	t.Run("a hung provider is a refusal on deliver", func(t *testing.T) {
+		s, repo, ch := setup()
+		s.sendTimeout = 20 * time.Millisecond
+		ch.block = true
+		err := s.OrderCreated(ctx, event(""))
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Equal(t, 1, repo.messages[0].Attempts, "counted")
+	})
+	t.Run("a hung provider is a refusal on resend", func(t *testing.T) {
+		s, repo, ch := setup()
+		s.sendTimeout = 20 * time.Millisecond
+		ch.block = true
+		m := stored(repo, domain.StateFailed, 3)
+		_, err := s.Resend(ctx, m.ID)
+		assert.ErrorIs(t, err, domain.ErrSendFailed)
+		assert.Equal(t, domain.StateFailed, repo.messages[0].State)
+	})
+	t.Run("the default is shorter than the consumer's 30s message timeout", func(t *testing.T) {
+		assert.Less(t, DefaultSendTimeout, 30*time.Second)
+		s, _, _ := setup()
+		assert.Equal(t, DefaultSendTimeout, s.sendTimeout)
+		WithSendTimeout(time.Second)(s)
+		assert.Equal(t, time.Second, s.sendTimeout)
+	})
 }
 
 func TestOrderCompleted_UsesTheConfiguredRules(t *testing.T) {

@@ -22,6 +22,24 @@ type Service struct {
 	customers ports.Customers
 	rules     domain.Rules
 	now       func() time.Time
+
+	sendTimeout time.Duration
+}
+
+// DefaultSendTimeout bounds one Channel.Send. The send runs inside the open row-lock transaction
+// (the claim of deliver, the lock of Resend), which holds a pooled connection, so the bound must
+// stay below the database's statement and idle-in-transaction timeouts and below the consumer's
+// 30s message timeout: a provider that hangs becomes a refused send instead of a stuck lock.
+const DefaultSendTimeout = 10 * time.Second
+
+// WithSendTimeout sets the bound of one Channel.Send (default DefaultSendTimeout).
+func WithSendTimeout(d time.Duration) Option { return func(s *Service) { s.sendTimeout = d } }
+
+// send hands the message to the channel under the send deadline.
+func (s *Service) send(ctx context.Context, m domain.Message) error {
+	ctx, cancel := context.WithTimeout(ctx, s.sendTimeout)
+	defer cancel()
+	return s.channel.Send(ctx, m)
 }
 
 // Option tunes the service.
@@ -33,7 +51,7 @@ func WithRules(r domain.Rules) Option { return func(s *Service) { s.rules = r } 
 // New returns the service over its repository, transaction manager, notification channel and
 // customer lookup.
 func New(repo ports.Repository, tm ports.TransactionManager, channel ports.Channel, customers ports.Customers, opts ...Option) *Service {
-	s := &Service{repo: repo, tm: tm, channel: channel, customers: customers, now: time.Now}
+	s := &Service{repo: repo, tm: tm, channel: channel, customers: customers, now: time.Now, sendTimeout: DefaultSendTimeout}
 	for _, o := range opts {
 		o(s)
 	}
@@ -402,40 +420,43 @@ func (s *Service) BillIssued(ctx context.Context, e domain.BillEvent) error {
 	return s.deliver(ctx, domain.NewBillMessage(e, s.now()))
 }
 
-// deliver stores the message (once), sends it through the channel and marks it sent; see notify.
+// deliver stores the message (once), claims it, sends it through the channel and marks it sent;
+// see notify. Store, claim, send and settle are one transaction: the claim is the row lock Resend
+// takes (SELECT ... FOR UPDATE SKIP LOCKED), so a concurrent resend of the message cannot send it
+// too. A row another transaction holds is not sent: its holder is sending it, and the returned
+// domain.ErrResendInProgress has the event redelivered, which then finds the message settled (or,
+// if the holder rolled back, sends it). A failed send is counted in the same transaction, which
+// commits; the send's own error is returned after the commit.
 func (s *Service) deliver(ctx context.Context, m domain.Message) error {
+	var sendErr error
+	var failedAt string
 	var msg domain.Message
-	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
-		msg, _, err = s.repo.CreateMessage(ctx, m)
-		return err
+	if err := s.tm.Run(ctx, func(ctx context.Context) error {
+		stored, _, err := s.repo.CreateMessage(ctx, m)
+		if err != nil {
+			return err
+		}
+		if stored.State != domain.StateInitial {
+			return nil
+		}
+		if msg, err = s.repo.LockMessageForResend(ctx, stored.ID); err != nil {
+			return err
+		}
+		if msg.State != domain.StateInitial {
+			return nil
+		}
+		if sendErr = s.send(ctx, msg); sendErr != nil {
+			failedAt, err = s.repo.RecordSendFailure(ctx, msg.ID, domain.MaxSendAttempts)
+			return err
+		}
+		return s.repo.MarkMessageSent(ctx, msg.ID, s.now().UTC())
 	}); err != nil {
 		return err
 	}
-	if msg.State != domain.StateInitial {
+	if sendErr == nil {
 		return nil
 	}
-	if sendErr := s.channel.Send(ctx, msg); sendErr != nil {
-		return s.sendFailed(ctx, msg, sendErr)
-	}
-	return s.tm.Run(ctx, func(ctx context.Context) error {
-		return s.repo.MarkMessageSent(ctx, msg.ID, s.now().UTC())
-	})
-}
-
-// sendFailed counts the failed send and decides between a retry (the error) and giving up.
-func (s *Service) sendFailed(ctx context.Context, msg domain.Message, sendErr error) error {
-	var state string
-	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
-		state, err = s.repo.RecordSendFailure(ctx, msg.ID, domain.MaxSendAttempts)
-		return err
-	}); errors.Is(err, domain.ErrNotFound) {
-		// A concurrent consumer already settled the message (it is no longer initial): nothing
-		// left to count, and a retry would only find it settled and acknowledge.
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if state != domain.StateFailed {
+	if failedAt != domain.StateFailed {
 		return sendErr
 	}
 	// The cause is not logged here: a real channel's error may carry the contact it resolved, so
@@ -474,7 +495,7 @@ func (s *Service) Resend(ctx context.Context, id string) (domain.Message, error)
 		if m.State == domain.StateCompleted {
 			return nil
 		}
-		if s.channel.Send(ctx, m) != nil {
+		if s.send(ctx, m) != nil {
 			// The cause is not logged: a real channel's error may carry the contact it resolved.
 			refused = true
 			out.State, out.Attempts = domain.StateFailed, 1
