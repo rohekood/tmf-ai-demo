@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-geo-address-persistence review",
   "description": "Non-blocking findings from the review of PR #751 (https://github.com/rohekood/tmf-ai-demo/pull/751) of gap-025-geo-address-persistence.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -22,11 +22,17 @@
       "rationale": "geo-address has no transaction manager and its writes already set the audit user in their own transaction (withAuditUser), like party; a bare context is attributed to system.geo-address rather than refused. Rejected: adding WriteTx/ErrNoTransaction (would change production behaviour for no gain) and recording 'not wanted' (the scan is cheap and prevents a future write on r.db bypassing the audit user). FlagBareArguments is off because withAuditUser (exempt) legitimately receives db; gazetteer_ranges is audited but has no write path, which the scan covers."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-persistence-followups",
     "pr_number": 927,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/927",
     "pushed_at": "2026-12-30T19:55:29Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T20:09:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/927",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "geo-address tests -race -p 1 100% in every package; golangci-lint 0 issues; gofmt clean; check-modules-standalone exit 0; coverage-gate.sh go run was cut by my 590s timeout after credit-check (alphabetical, before geo-address), geo-address itself 100% by own run. Mutation: replacing withAuditUser in SaveValidation by r.db.WithContext(ctx).Create failed both the runtime attribution test (save validation/bare) and the source scan (records.go:37 Create). Every write path in repository (Register, SaveValidation, SaveCheck with/without items) is covered; gazetteer.go is read-only; no writes outside the repository package. FlagBareArguments off is safe because withAuditUser is the only helper taking db and is exempt; FlagBareReturns on closes the helper(ctx).Create bypass. Docs sentence matches the code and party's form."
   }
 }
