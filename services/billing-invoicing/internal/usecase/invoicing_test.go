@@ -82,6 +82,18 @@ type fakeRepo struct {
 	// redirectTo makes AllocateToBill place the payment on that bill (the end of a carry chain).
 	redirectTo string
 	getErr     error
+	// reversed keeps what ReverseAllocation was asked, reverseNone makes it answer "nothing to reverse".
+	reversed    []domain.Allocation
+	reverseNone bool
+}
+
+func (f *fakeRepo) ReverseAllocation(_ context.Context, id, status string, at time.Time) (domain.Allocation, bool, error) {
+	a := domain.Allocation{PaymentID: id, BillID: "b1", Kind: domain.AllocBill, Amount: 500, ReversedAt: at, ReversedStatus: status}
+	if f.step("reverse") != nil || f.reverseNone {
+		return domain.Allocation{}, false, f.step("reverse")
+	}
+	f.reversed = append(f.reversed, a)
+	return a, true, nil
 }
 
 func (f *fakeRepo) RecordOrder(_ context.Context, account, order, saga string) error {
@@ -799,4 +811,61 @@ func TestRun_ACarriedCreditMovesTheStateOfTheBill(t *testing.T) {
 	require.Len(t, res.Bills, 1)
 	assert.Equal(t, int64(700), res.Bills[0].AmountDue())
 	assert.Equal(t, domain.StatePartiallyPaid, res.Bills[0].State, "500 of 1200 is paid by the credit")
+}
+
+func undone(id, bill, status string, amount int64) domain.Payment {
+	p := laterPayment(id, bill, amount)
+	p.Status = status
+	return p
+}
+
+// A payment Account Payment voided or refunded after it was allocated is taken off its bill again;
+// the result says which, and a payment that names no bill (a checkout one) is left alone.
+func TestAllocatePayments_ReversesTheAllocationOfAVoidedOrRefundedPayment(t *testing.T) {
+	repo := &fakeRepo{}
+	checkout := domain.Payment{ID: "p-co", CorrelatorID: "saga-1", Status: domain.PaymentRefunded, Currency: "EUR", Amount: 10}
+	pay := &fakePayments{payments: []domain.Payment{undone("p-v", "b1", domain.PaymentVoided, 500), undone("p-r", "b1", domain.PaymentRefunded, 700), checkout}}
+
+	res, err := newServiceFull(&fakeSource{}, repo, &fakePub{}, pay).AllocatePayments(context.Background(), "c1")
+
+	require.NoError(t, err)
+	require.Len(t, res.Reversed, 2)
+	assert.Equal(t, []string{"p-v", "p-r"}, []string{repo.reversed[0].PaymentID, repo.reversed[1].PaymentID})
+	assert.Equal(t, domain.PaymentVoided, res.Reversed[0].ReversedStatus)
+	assert.Equal(t, domain.PaymentRefunded, res.Reversed[1].ReversedStatus)
+	assert.Equal(t, "EUR", res.Reversed[0].Currency)
+	assert.Equal(t, now, res.Reversed[0].ReversedAt)
+	assert.Empty(t, res.Allocated)
+}
+
+// The repository answers false for a payment that was never allocated or is reversed already: it is
+// not reported, so a second call reverses nothing again.
+func TestAllocatePayments_AReversalOfAnUnallocatedOrReversedPaymentIsNotReported(t *testing.T) {
+	repo := &fakeRepo{reverseNone: true}
+	pay := &fakePayments{payments: []domain.Payment{undone("p-v", "b1", domain.PaymentVoided, 500)}}
+
+	res, err := newServiceFull(&fakeSource{}, repo, &fakePub{}, pay).AllocatePayments(context.Background(), "c1")
+
+	require.NoError(t, err)
+	assert.Empty(t, res.Reversed)
+}
+
+func TestAllocatePayments_AFailedReversalFailsTheCall(t *testing.T) {
+	repo := &fakeRepo{fail: "reverse"}
+	pay := &fakePayments{payments: []domain.Payment{undone("p-v", "b1", domain.PaymentVoided, 500)}}
+
+	_, err := newServiceFull(&fakeSource{}, repo, &fakePub{}, pay).AllocatePayments(context.Background(), "c1")
+
+	assert.EqualError(t, err, "reverse failed")
+}
+
+// A bill run reverses before it bills, so the bill it makes after a refund sees the money gone.
+func TestRunBill_ReversesBeforeBilling(t *testing.T) {
+	repo := &fakeRepo{}
+	pay := &fakePayments{payments: append(everythingPaid(), undone("p-v", "b1", domain.PaymentRefunded, 500))}
+
+	_, err := newServiceFull(&fakeSource{}, repo, &fakePub{}, pay).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	require.Len(t, repo.reversed, 1)
 }

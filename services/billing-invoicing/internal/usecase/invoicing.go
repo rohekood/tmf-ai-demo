@@ -179,12 +179,29 @@ func (s *Service) checkoutPayments(ctx context.Context, charges []domain.RatedCh
 // forced onto a bill. A payment is allocated once, so a second call allocates nothing again.
 func (s *Service) allocateLater(ctx context.Context, accountID string, payments []domain.Payment, now time.Time) (domain.AllocationResult, error) {
 	var res domain.AllocationResult
-	var later []domain.Payment
+	var later, undone []domain.Payment
 	var ids []string
 	for _, p := range payments {
-		if p.IsLater() {
+		switch {
+		case p.IsLater():
 			later = append(later, p)
 			ids = append(ids, p.ID)
+		case p.IsReversed():
+			undone = append(undone, p)
+		}
+	}
+	// A payment Account Payment voided or refunded after Billing allocated it is taken off its bill
+	// again (once per payment id: the repository answers false for a reversed or never allocated one).
+	for _, p := range undone {
+		a, reversed, err := s.repo.ReverseAllocation(ctx, p.ID, p.Status, now)
+		if err != nil {
+			return res, err
+		}
+		if reversed {
+			a.Currency = p.Currency
+			res.Reversed = append(res.Reversed, a)
+			slog.WarnContext(ctx, "payment reversed: its allocation was taken off the bill", "billingAccountId", accountID,
+				"paymentId", p.ID, "billId", a.BillID, "status", p.Status, "amountMinor", a.Amount, "currency", p.Currency)
 		}
 	}
 	if len(later) == 0 {
@@ -245,7 +262,7 @@ func (s *Service) AllocatePayments(ctx context.Context, accountID string) (domai
 	if err != nil {
 		return domain.AllocationResult{}, err
 	}
-	slog.InfoContext(ctx, "payments allocated", "billingAccountId", accountID, "allocated", len(res.Allocated), "skipped", len(res.Skipped))
+	slog.InfoContext(ctx, "payments allocated", "billingAccountId", accountID, "allocated", len(res.Allocated), "skipped", len(res.Skipped), "reversed", len(res.Reversed))
 	return res, nil
 }
 

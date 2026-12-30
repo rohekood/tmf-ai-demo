@@ -309,3 +309,25 @@ func TestSelect_TheCentsOfARoundingAreConsumedBeforeTheNextOrderOfTheSamePayment
 	require.Len(t, b.Allocations, 1)
 	assert.Equal(t, "o1", b.Allocations[0].OrderID)
 }
+
+func TestPayment_IsReversed(t *testing.T) {
+	for _, status := range []string{domain.PaymentVoided, domain.PaymentRefunded} {
+		assert.True(t, domain.Payment{Status: status, BillID: "b"}.IsReversed(), status)
+		assert.False(t, domain.Payment{Status: status}.IsReversed(), status+": the checkout payment names no bill")
+	}
+	for _, status := range []string{domain.PaymentDone, "declined"} {
+		assert.False(t, domain.Payment{Status: status, BillID: "b"}.IsReversed(), status)
+	}
+}
+
+func TestCreditShrink_IsWhatTheCreditBalanceLost(t *testing.T) {
+	assert.Equal(t, int64(50), domain.CreditShrink(-50, 30), "a credit of 50 that went to 30 due is gone")
+	assert.Equal(t, int64(20), domain.CreditShrink(-50, -30))
+	assert.Zero(t, domain.CreditShrink(10, 30), "a bill that was owed money has no credit to lose")
+	assert.Zero(t, domain.CreditShrink(0, 80))
+}
+
+func TestAllocation_Reversed(t *testing.T) {
+	assert.False(t, domain.Allocation{}.Reversed())
+	assert.True(t, domain.Allocation{ReversedAt: time.Now()}.Reversed())
+}

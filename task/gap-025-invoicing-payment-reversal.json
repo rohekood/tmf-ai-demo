@@ -1,7 +1,7 @@
 {
   "title": "Billing: reverse the allocation of a bill payment that Account Payment refunds",
   "description": "A later payment that names a bill is allocated whole and the allocation is never reversed (gap-025-invoicing-payment-allocation, ARCHITECTURE.md s.4a known limit 1). If such a payment is refunded or voided afterwards the bill stays paid. Decide how refunds of bill payments are recorded and make the bill ask for the money again (amountDue up, state back to partiallyPaid or new).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/account-payment",
   "depends_on": [
@@ -10,15 +10,15 @@
   "checklist": [
     {
       "step": "Decide how a refunded or voided bill payment is told to or read by Billing (the status shows in the payment list), and what happens to a bill that was already settled",
-      "done": false
+      "done": true
     },
     {
       "step": "A reversal is idempotent per payment id, moves amountDue and CustomerBill.state back, is audited; tests first, 100% coverage, a mutation that skips the reversal is caught",
-      "done": false
+      "done": true
     },
     {
       "step": "ARCHITECTURE.md s.4a and the docs/ANALYSIS.md row updated",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -28,6 +28,37 @@
       "recorded_by": "task-worker",
       "decision": "Own task, created by gap-025-invoicing-payment-allocation.",
       "rationale": "Board rule: another task's checklist is never edited; this follow-up came out of that task's work."
+    },
+    {
+      "timestamp": "2026-12-30T14:25:43Z",
+      "recorded_by": "task-worker",
+      "decision": "A reversal reaches Billing by reading the payment status it already pulls (voided / refunded in the Account Payment payment list), not by an event.",
+      "rationale": "Account Payment exposes both statuses in the list and publishes no event for them; the list is read at the start of every bill run and paymentAllocation call. Rejected: a new Account Payment event and consumer (a second path to the same fact, can be lost or arrive before the allocation exists, needs a chart/topology change)."
+    },
+    {
+      "timestamp": "2026-12-30T14:25:43Z",
+      "recorded_by": "task-worker",
+      "decision": "A settled bill is reopened in place: paid_minor falls by the allocation, amountDue rises and state is recomputed (settled -> partiallyPaid/new). The allocation row stays, marked reversed (migration 000010), so the payment is never allocated again; bill payment[] lists only live allocations.",
+      "rationale": "The service has no closed bill state or period lock, so no closed-period case exists to decide; the bill's books are what the payments say. Rejected: a new debit document (a second mechanism for the same money) and deleting the allocation row (loses the audit record and lets the unique index admit the payment again)."
+    },
+    {
+      "timestamp": "2026-12-30T14:25:43Z",
+      "recorded_by": "task-worker",
+      "decision": "A carried credit chain is unwound: the credit the allocation's bill lost (domain.CreditShrink) is taken off carried_credit_minor of the bill that took it over, and onward while credit remains, under row locks in carry order. Credit notes untouched.",
+      "rationale": "Otherwise a later bill stays settled by credit that no longer exists. Rejected: leaving the carry as is (books drift from the allocations) and re-carrying (carries are once-only by design)."
+    },
+    {
+      "timestamp": "2026-12-30T14:25:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Only later (bill-naming) payments are reversed; a refund of a checkout payment is unchanged, and a credit already paid out on request cannot be clawed back (payout is not built).",
+      "rationale": "Checkout refund is whole-order and out of this task's scope; no money-paid-out mechanism exists yet. Documented in ARCHITECTURE.md s.4a; no owner question needed because the safe behaviour is fully defined by existing rules."
+    },
+    {
+      "timestamp": "2026-12-30T14:25:43Z",
+      "recorded_by": "task-worker",
+      "decision": "No compose smoke run.",
+      "rationale": "No client or wiring changed (paymentclient already carries status); the reversal, carry-chain unwinding, migration up/down and audit user are covered against real PostgreSQL by testcontainers. Mutations: skipping the reversal (usecase) and removing the reversed_at IS NULL guard (repository) were both caught."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

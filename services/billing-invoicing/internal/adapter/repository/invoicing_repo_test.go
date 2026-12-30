@@ -60,7 +60,7 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -9))
+	require.NoError(t, repository.Steps(url, -10))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines', 'terminated_items', 'credit_notes', 'order_sagas', 'payment_allocations')`).Scan(&n).Error)
 	assert.Zero(t, n)
@@ -109,7 +109,7 @@ func TestMigration9_CheckoutAllocationAmountIsWhatTheBillTook(t *testing.T) {
 
 	require.NoError(t, repository.Migrate(url))
 	assert.Equal(t, []int64{11998, 498, 700}, amounts())
-	require.NoError(t, repository.Steps(url, -1))
+	require.NoError(t, repository.Steps(url, -2))
 	assert.Equal(t, []int64{11997, 500, 700}, amounts())
 }
 
@@ -731,7 +731,7 @@ func TestMigration6_DownRestoresTheNonNegativeSchemaAndTotalsTheRemainingLines(t
 	only.Period = "2027-02"
 	require.NoError(t, create(t, db, mixed, only))
 
-	require.NoError(t, repository.Steps(url, -4))
+	require.NoError(t, repository.Steps(url, -5))
 
 	var bills []string
 	require.NoError(t, db.Raw(`SELECT id FROM bills`).Scan(&bills).Error)
@@ -836,7 +836,7 @@ func TestMigration7_DownDropsTheCarryAndKeepsTheBills(t *testing.T) {
 	db := openDB(t, url)
 	require.NoError(t, create(t, db, bill("c1", "2026-12", "EUR", uuid.NewString())))
 
-	require.NoError(t, repository.Steps(url, -3))
+	require.NoError(t, repository.Steps(url, -4))
 
 	var n, cols int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM bills`).Scan(&n).Error)

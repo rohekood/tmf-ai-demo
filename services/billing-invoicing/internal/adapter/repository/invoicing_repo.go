@@ -296,6 +296,53 @@ func (r *Repo) AllocateToBill(ctx context.Context, a domain.Allocation) (domain.
 	return a, true, tx.Model(&BillModel{}).Where("id = ?", b.ID).Updates(map[string]any{"paid_minor": b.PaidMinor, "state": state}).Error
 }
 
+// ReverseAllocation takes a later payment's allocation off the bill that holds it, under the row
+// locks of the bill and of the bills its credit was carried to (always in carry order, the order
+// AllocateToBill locks in): the bill's paid amount falls by the payment, and a credit balance the
+// bill lost is taken off the bill that carried it, then off the next one, as far as the credit
+// went. Each bill's state follows from what is due. The allocation row stays, marked reversed.
+func (r *Repo) ReverseAllocation(ctx context.Context, paymentID, status string, now time.Time) (domain.Allocation, bool, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return domain.Allocation{}, false, err
+	}
+	var row AllocationModel
+	res := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("payment_id = ? AND kind = ? AND reversed_at IS NULL", paymentID, domain.AllocBill).Limit(1).Find(&row)
+	if res.Error != nil || res.RowsAffected == 0 {
+		return domain.Allocation{}, false, res.Error
+	}
+	at := now.UTC()
+	row.ReversedAt, row.ReversedStatus = &at, &status
+	if err := tx.Model(&AllocationModel{}).Where("payment_id = ? AND bill_id = ?", row.PaymentID, row.BillID).
+		Updates(map[string]any{"reversed_at": at, "reversed_status": status}).Error; err != nil {
+		return domain.Allocation{}, false, err
+	}
+	billID, shrink := row.BillID, int64(0)
+	for first := true; billID != ""; first = false {
+		var b BillModel
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&b, "id = ?", billID).Error; err != nil {
+			return domain.Allocation{}, false, err
+		}
+		oldDue := b.toDomain(nil).AmountDue()
+		if first {
+			b.PaidMinor -= row.AmountMinor
+		} else {
+			b.CarriedCreditMinor -= shrink
+		}
+		d := b.toDomain(nil)
+		if err := tx.Model(&BillModel{}).Where("id = ?", b.ID).
+			Updates(map[string]any{"paid_minor": b.PaidMinor, "carried_credit_minor": b.CarriedCreditMinor, "state": domain.BillState(d)}).Error; err != nil {
+			return domain.Allocation{}, false, err
+		}
+		// The credit this bill lost is what its carrier took over: the next bill loses it too.
+		shrink, billID = domain.CreditShrink(oldDue, d.AmountDue()), ""
+		if b.CarriedToBillID != nil && shrink > 0 {
+			billID = *b.CarriedToBillID
+		}
+	}
+	return row.toDomain(), true, nil
+}
+
 // GetBill returns one bill with its lines or domain.ErrNotFound.
 func (r *Repo) GetBill(ctx context.Context, id string) (domain.Bill, error) {
 	var m BillModel
@@ -350,7 +397,7 @@ func (r *Repo) withLines(ctx context.Context, rows []BillModel) ([]domain.Bill, 
 		from[*c.CarriedToBillID] = append(from[*c.CarriedToBillID], c.ID)
 	}
 	var allocs []AllocationModel
-	if err := GetTx(ctx, r.db).Where("bill_id IN ?", ids).Order("allocated_at, order_id, payment_id").Find(&allocs).Error; err != nil {
+	if err := GetTx(ctx, r.db).Where("bill_id IN ? AND reversed_at IS NULL", ids).Order("allocated_at, order_id, payment_id").Find(&allocs).Error; err != nil {
 		return nil, err
 	}
 	paid := map[string][]AllocationModel{}
