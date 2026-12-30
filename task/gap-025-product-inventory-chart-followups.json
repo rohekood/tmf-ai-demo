@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-product-inventory-chart review",
+  "description": "Non-blocking findings from the review of PR #854 (https://github.com/rohekood/tmf-ai-demo/pull/854) of gap-025-product-inventory-chart.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-product-inventory-chart"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/order-management/values.yaml: reflow the comment edited by PR #854 above env.productInventory (one line now exceeds 180 characters after the 'no chart yet' wording was replaced)",
+      "done": false
+    },
+    {
+      "step": "product-inventory chart: the Recommendation service also reads Product Inventory (PRODUCT_INVENTORY_URL, services/recommendation) but only the bff and order-management have ingress flags and docs/KUBERNETES.md names no recommendation caller; when Recommendation gets a chart, add its peer flag (and umbrella guard) or document it under networkPolicy.ingress.from",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

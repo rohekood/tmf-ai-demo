@@ -52,11 +52,24 @@
       "rationale": "The API is authenticated now (the original 'unauthenticated' wording is outdated), the service needs ERASURE_REF_KEY and consumes a termination queue binding and the erasure queue too, and Order Management calls it, so ingress admits both callers. Rejected: a bff-only policy (would block Order Management's termination check); touching tmf-gitops (on hold)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-product-inventory-chart",
     "pr_number": 854,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/854",
     "pushed_at": "2026-12-30T10:23:24Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T10:25:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/854",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Checklist items 3 and 5 are left done:false, but 'Closed means every checklist item is done' (CLAUDE.md). The gitops work is rightly deferred to raise-gitops-product-inventory-chart-items (tmf-gitops on hold, which lists every cluster item), so reword both items as in gap-025-agreement-chart / gap-025-rating-chart (item 3: 'listed in task raise-gitops-product-inventory-chart-items; no tmf-gitops PR now (gitops on hold)', done:true; item 5: run-checks passes, the tmf-gitops PR is tracked and closed in raise-gitops-product-inventory-chart-items, done:true) so the task can close.",
+        "file": "task/gap-025-product-inventory-chart.json",
+        "line": 1
+      }
+    ],
+    "notes": "Chart, umbrella wiring, guards and check script verified: helm lint --strict (new chart, order-management, umbrella on a dependency-built copy) pass; scripts/check-helm-charts.sh OK; shellcheck 0.10.0 clean; default umbrella render byte-identical to origin/main; Chart.lock consistent; enabled render and dev-values render checked (env DB_URL/RABBITMQ_URL/ERASURE_REF_KEY secretKeyRefs, AUTH_*, probes /healthz,/readyz, NetworkPolicy ingress bff/order-management, egress DNS/5432/5672/5671/443) against services/product-inventory and the queues in scripts/rabbitmq/definitions.json. The only blocker is the open checklist items. Non-blocking findings are in gap-025-product-inventory-chart-followups."
   }
 }
