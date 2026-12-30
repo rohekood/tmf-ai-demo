@@ -20,6 +20,14 @@ type Repository interface {
 	// RecordSendFailure counts one failed channel send of the message and moves it to failed once
 	// the count reaches ceiling; it returns the message's state afterwards.
 	RecordSendFailure(ctx context.Context, id string, ceiling int) (state string, err error)
+	// LockMessageForResend locks the message row until the transaction ends and returns it, so
+	// one resend at a time holds it. domain.ErrNotFound for an unknown id,
+	// domain.ErrResendInProgress when another transaction holds the row.
+	LockMessageForResend(ctx context.Context, id string) (domain.Message, error)
+	// CompleteResend moves the message to completed at sentAt and resets its failed-send count.
+	CompleteResend(ctx context.Context, id string, sentAt time.Time) error
+	// FailResend leaves the message failed with the one failed send of the resend counted.
+	FailResend(ctx context.Context, id string) error
 	// OrderCustomer returns the customer of the order from any message already stored for it, or
 	// "" when the service has none (an event without a customerId, e.g. from an older Order Management, leaves the lookup to this).
 	OrderCustomer(ctx context.Context, orderID string) (string, error)
@@ -93,6 +101,13 @@ type Engagement interface {
 
 	GetMessage(ctx context.Context, id string) (domain.Message, error)
 	ListMessages(ctx context.Context, customerID string, offset, limit int) ([]domain.Message, int64, error)
+	// Resend is the operator's re-send of a message left initial or failed: it resets the
+	// message's attempts and sends it once through the channel, under one row lock, so
+	// concurrent resends send once. A completed message is returned as it is, sent again by
+	// no one. domain.ErrNotFound for an unknown id (an erased customer's messages are deleted, so
+	// they are unknown too), domain.ErrResendInProgress when another resend holds the message,
+	// domain.ErrSendFailed when the channel refused it (the message is failed again).
+	Resend(ctx context.Context, id string) (domain.Message, error)
 	GetAccount(ctx context.Context, id string) (domain.LoyaltyAccount, error)
 	ListAccounts(ctx context.Context, customerID string) ([]domain.LoyaltyAccount, error)
 	// ListTransactions is the customer's points ledger (TMF658 loyaltyTransaction), newest first.

@@ -34,6 +34,16 @@ type fakeSvc struct {
 	gotOffset, gotLim                             int
 	// gotCalls counts the read calls that reached the use case.
 	gotCalls int
+	// resent is what Resend was asked for, resendUser the audit user of its context.
+	resent, resendUser string
+	resendOut          domain.Message
+}
+
+func (f *fakeSvc) Resend(ctx context.Context, id string) (domain.Message, error) {
+	f.gotCalls++
+	f.resent = id
+	f.resendUser, _ = ctx.Value(rabbitmq.ContextKeyUserID).(string)
+	return f.resendOut, f.err
 }
 
 func (f *fakeSvc) OrderCreated(_ context.Context, e domain.OrderEvent) error {
@@ -494,4 +504,83 @@ func TestMiddleware_EchoesTheCorrelationIdAndNeverLogsTheQuery(t *testing.T) {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, p, nil))
 	}
 	assert.Empty(t, buf.String(), "probes are not logged")
+}
+
+// resendAs sends POST .../communicationMessage/{id}/resend with the bearer token tok (none when empty).
+func resendAs(h http.Handler, tok, id string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, handler.MessagePath+"/"+id+"/resend", nil)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func resender() string { return token("op-7", handler.ScopeMessageResendAny) }
+
+func TestResend_AnOperatorResendsAMessage(t *testing.T) {
+	svc := newSvc()
+	svc.resendOut = svc.messages[0]
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(old)
+
+	rec := resendAs(serve(svc), resender(), "m-2")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "m-2", svc.resent)
+	assert.Equal(t, "op-7", svc.resendUser, "the operator is the audit user")
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	assert.Equal(t, "m-1", out["id"])
+	assert.Equal(t, domain.StateCompleted, out["state"])
+	assert.Contains(t, logs.String(), `"actor":"op-7"`)
+}
+
+func TestResend_IsRefusedWithoutTheOperatorScope(t *testing.T) {
+	for name, tok := range map[string]string{
+		"no scope":        token("op"),
+		"read any":        operatorToken(),
+		"customer":        customerToken("cust-1", handler.ScopeMessageRead, handler.ScopeLoyaltyRead),
+		"customer + any?": customerToken("cust-1", handler.ScopeMessageReadAny),
+	} {
+		svc := newSvc()
+		rec := resendAs(serve(svc), tok, "m-2")
+		assert.Equal(t, http.StatusForbidden, rec.Code, name)
+		assert.Contains(t, rec.Header().Get("WWW-Authenticate"), handler.ScopeMessageResendAny)
+		assert.Zero(t, svc.gotCalls, name+": the use case was never reached")
+	}
+}
+
+func TestResend_NeedsAValidToken(t *testing.T) {
+	good := resender()
+	for _, tok := range []string{"", "forged", good[:len(good)-2] + "xx"} {
+		svc := newSvc()
+		rec := resendAs(serve(svc), tok, "m-2")
+		assert.Equal(t, http.StatusUnauthorized, rec.Code, tok)
+		assert.Zero(t, svc.gotCalls)
+	}
+}
+
+func TestResend_MapsTheUseCaseOutcomeToAStatus(t *testing.T) {
+	for err, want := range map[error]int{
+		domain.ErrNotFound:         http.StatusNotFound,
+		domain.ErrResendInProgress: http.StatusConflict,
+		domain.ErrSendFailed:       http.StatusBadGateway,
+		errors.New("boom"):         http.StatusInternalServerError,
+	} {
+		svc := newSvc()
+		svc.err = err
+		rec := resendAs(serve(svc), resender(), "m-2")
+		assert.Equal(t, want, rec.Code, err.Error())
+	}
+}
+
+func TestResend_OnlyPostReachesIt(t *testing.T) {
+	svc := newSvc()
+	rec := getAs(serve(svc), resender(), handler.MessagePath+"/m-2/resend")
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Zero(t, svc.gotCalls)
 }

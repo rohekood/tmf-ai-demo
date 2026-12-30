@@ -22,6 +22,11 @@ var (
 	ErrNotFound       = errors.New("not found")
 	ErrInvalidEvent   = errors.New("invalid event")
 	ErrInvalidRequest = errors.New("invalid request")
+	// ErrResendInProgress is a resend of a message another resend holds right now: a 409. The
+	// message is sent by that one, so this one sends nothing.
+	ErrResendInProgress = errors.New("a resend of the message is in progress")
+	// ErrSendFailed is a resend the channel refused: a 502. The message is failed again.
+	ErrSendFailed = errors.New("the channel refused the message")
 	// ErrInsufficientPoints is a redemption of more points than the customer's balance (or than
 	// the points still unexpired and unreversed): the balance never goes negative.
 	ErrInsufficientPoints = errors.New("insufficient points")

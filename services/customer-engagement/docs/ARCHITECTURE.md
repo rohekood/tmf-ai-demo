@@ -10,7 +10,7 @@ both are driven by the same two Order Management events and neither has another 
 * **Loyalty Management** (TMF658): the points a completed order earns.
 
 This is the **first slice**: notifications go through a **mock channel** that writes a redacted
-line to the log, and the points follow one rule (section 4). Northbound: a read-only REST API,
+line to the log, and the points follow one rule (section 4). Northbound: a REST API (read-only but for the operator message resend),
 behind a bearer token (section 5.1). Southbound: one RPC query to
 Customer Management (`query.customer.get`, section 4.4) to learn whether a customer is B2C or B2B;
 the service publishes no events (so it has no outbox). Notifications leave through the
@@ -157,8 +157,7 @@ replicas:
   shared consumer retries a handler three times in process, so one delivery reaches the ceiling:
   the message becomes `failed` and the event is **acknowledged** (an error log with ids only; the
   channel's own cause is not logged here, it may hold a contact). A `failed` message is not sent
-  again by an event; re-sending it is an operator action (`gap-025-customer-engagement-resend`,
-  which needs the API's operator role first). Tests: `TestNotify_ABrokenChannelFailsTheMessageAtTheCeiling`,
+  again by an event; re-sending it is an operator action (section 5.1, `POST .../{id}/resend`). Tests: `TestNotify_ABrokenChannelFailsTheMessageAtTheCeiling`,
   `TestRecordSendFailure_CountsAndFailsAtTheCeiling`.
 * For a completed order the notification comes **before** the points: the points need a lookup of
   the customer's type that can fail or refuse (section 4.4), and the customer must still be told
@@ -311,6 +310,7 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
 | --- | --- | --- |
 | `communicationMessage`, `communicationMessage/{id}` | `communication:read` | `communication:read:any` |
 | `loyaltyAccount`, `loyaltyAccount/{id}`, `loyaltyTransaction`, `loyaltyTransaction/{id}` | `loyalty:read` | `loyalty:read:any` |
+| `POST communicationMessage/{id}/resend` | none: operators only | `communication:resend:any` |
 
 * **Ownership.** The scope is checked first (`403` with `error="insufficient_scope"`), before the
   query string or the id is read. A customer list reads the token's customer: `receiver.id` /
@@ -319,8 +319,29 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   customer is the token's: another customer's record, and one without a customer, are `404`,
   identical to an unknown id. An operator names the customer itself (the filter stays required).
   A customer token that carries no customer claim owns nothing (`403`).
-* **No audit user.** The API is read-only; what the service writes is caused by broker events,
-  which carry no token, and `X-User-ID` is not read.
+* **Operator resend** (`gap-025-customer-engagement-resend`): `POST .../communicationMessage/{id}/resend`
+  (no body) puts a `failed` or `initial` message through the channel once more. Only
+  `communication:resend:any` allows it (`403` otherwise, before the id is read; no customer scope, a
+  customer cannot resend anything; grant it to named operators, never to a customer-facing or service
+  credential). The use case locks the message row (`SELECT ... FOR UPDATE SKIP LOCKED`) for the whole
+  step, lock, send, settle, in one transaction, so concurrent resends send **once**: a loser that
+  finds the row held answers `409` (it sends nothing), one that arrives after the commit finds the
+  message completed. Answers: `200` with the message (`completed`) after a send, and `200` with the
+  message unchanged for one already `completed` (a repeat is a no-op, not an error, so a retried
+  click is harmless); `404` for an unknown id; `409` while another resend holds it; `502
+  sendFailed` when the channel refuses it, the message is then `failed` with `attempts` = 1 (reset,
+  then the one refusal; the channel's cause is not logged, it may hold a contact). A success resets
+  `attempts` to 0. The operator's token subject is the audit user of the change and is logged
+  (`message resend requested by an operator`). Erasure (`real-gdpr-erasure-customer-engagement`)
+  deletes an erased customer's messages (`docs/architecture/PERSONAL_DATA.md` 3.5), so a resend of
+  one is `404` and nothing is sent. Limits: the event path does not take the row lock, so a resend
+  of an `initial` message that an event consumer is sending at that moment can send it twice
+  (at-least-once, like the event path itself; a real provider deduplicates by `Message.ID`,
+  `gap-025-customer-engagement-real-channel`); a gateway or BFF route for the operator UI is not
+  part of this task. Tests: `TestResend_*` (usecase, handler), `TestResend_ConcurrentResendsSendOnce`,
+  `TestLockMessageForResend_*`.
+* **No audit user for reads.** The read routes write nothing; what the service writes on events is
+  caused by broker events, which carry no token, and `X-User-ID` is not read.
 * **No internal caller today.** Nothing in the repository (BFF, pocv, other services, e2e tests,
   scripts, compose) calls this API; `gap-025-customer-engagement-bff-ui` will have the BFF read the
   signed-in customer's own messages and balance with a client-credentials token of
@@ -366,7 +387,7 @@ bindings: run `scripts/check-rabbitmq-gitops-sync.sh` when the gitops items exis
   `AUTH_AUDIENCE` (the service does not start without them) and restrict traffic to the API.
 * BFF and self-service view: `gap-025-customer-engagement-bff-ui`.
 * A real channel and its at-most-once send protection: `gap-025-customer-engagement-real-channel`;
-  the operator re-send of a `failed` or `initial` message: `gap-025-customer-engagement-resend`.
+  the gateway/BFF route for the operator resend is a follow-up (the service route exists, section 5.1).
 * Redemption has no caller yet: the checkout flow is `real-loyalty-checkout-redemption` (on the
   board). That flow spends points as a discount with the point value and maximum share above; the
   B2C gross / B2B net rule is about what is earned, not what is spent.

@@ -46,6 +46,13 @@ type fakeRepo struct {
 	expireErr   error
 	expired     []string
 	txs         []domain.Transaction
+
+	// resend side: what LockMessageForResend answers and the calls that settle it.
+	lockErr     error
+	completeErr error
+	failResErr  error
+	completed   []string
+	failedRes   []string
 }
 
 func newFakeRepo() *fakeRepo { return &fakeRepo{balances: map[string]int64{}} }
@@ -91,6 +98,44 @@ func (f *fakeRepo) RecordSendFailure(_ context.Context, id string, ceiling int) 
 		}
 	}
 	return "", domain.ErrNotFound
+}
+
+func (f *fakeRepo) LockMessageForResend(_ context.Context, id string) (domain.Message, error) {
+	if f.lockErr != nil {
+		return domain.Message{}, f.lockErr
+	}
+	for _, m := range f.messages {
+		if m.ID == id {
+			return m, nil
+		}
+	}
+	return domain.Message{}, domain.ErrNotFound
+}
+
+func (f *fakeRepo) CompleteResend(_ context.Context, id string, at time.Time) error {
+	if f.completeErr != nil {
+		return f.completeErr
+	}
+	for i := range f.messages {
+		if f.messages[i].ID == id {
+			f.messages[i].State, f.messages[i].Attempts, f.messages[i].SendTime = domain.StateCompleted, 0, &at
+		}
+	}
+	f.completed = append(f.completed, id)
+	return nil
+}
+
+func (f *fakeRepo) FailResend(_ context.Context, id string) error {
+	if f.failResErr != nil {
+		return f.failResErr
+	}
+	for i := range f.messages {
+		if f.messages[i].ID == id {
+			f.messages[i].State, f.messages[i].Attempts = domain.StateFailed, 1
+		}
+	}
+	f.failedRes = append(f.failedRes, id)
+	return nil
 }
 
 func (f *fakeRepo) OrderCustomer(_ context.Context, orderID string) (string, error) {
@@ -960,4 +1005,102 @@ func TestBillIssued_StorageFailuresAreReturnedForRedelivery(t *testing.T) {
 	s, repo, _ := setup()
 	repo.createErr = errors.New("db")
 	assert.EqualError(t, s.BillIssued(context.Background(), billEvent()), "db")
+}
+
+// stored puts a message in the given state in the repository and returns it.
+func stored(repo *fakeRepo, state string, attempts int) domain.Message {
+	m := domain.NewMessage(domain.TypeOrderCreated, "cust-1", uuid.NewString(), now)
+	m.State, m.Attempts = state, attempts
+	repo.messages = append(repo.messages, m)
+	return m
+}
+
+func TestResend_SendsAFailedOrInitialMessageOnceAndResetsItsAttempts(t *testing.T) {
+	for _, state := range []string{domain.StateFailed, domain.StateInitial} {
+		s, repo, ch := setup()
+		m := stored(repo, state, 3)
+
+		got, err := s.Resend(context.Background(), m.ID)
+
+		require.NoError(t, err, state)
+		require.Len(t, ch.sent, 1, state)
+		assert.Equal(t, m.ID, ch.sent[0].ID)
+		assert.Equal(t, domain.StateCompleted, got.State)
+		assert.Zero(t, got.Attempts)
+		assert.Equal(t, now, *got.SendTime)
+		assert.Equal(t, domain.StateCompleted, repo.messages[0].State)
+		assert.Zero(t, repo.messages[0].Attempts, "reset")
+	}
+}
+
+func TestResend_ACompletedMessageIsReturnedAndNotSent(t *testing.T) {
+	s, repo, ch := setup()
+	m := stored(repo, domain.StateCompleted, 0)
+
+	got, err := s.Resend(context.Background(), m.ID)
+
+	require.NoError(t, err)
+	assert.Equal(t, m.ID, got.ID)
+	assert.Empty(t, ch.sent)
+	assert.Empty(t, repo.completed)
+}
+
+func TestResend_AChannelRefusalLeavesTheMessageFailedWithOneAttempt(t *testing.T) {
+	s, repo, ch := setup()
+	logs := captureLog(t)
+	ch.err = errors.New("dave@example.com bounced")
+	m := stored(repo, domain.StateFailed, 3)
+
+	got, err := s.Resend(context.Background(), m.ID)
+
+	assert.ErrorIs(t, err, domain.ErrSendFailed)
+	assert.Equal(t, domain.StateFailed, got.State)
+	assert.Equal(t, 1, got.Attempts)
+	assert.Equal(t, domain.StateFailed, repo.messages[0].State)
+	assert.Equal(t, 1, repo.messages[0].Attempts)
+	assert.Contains(t, logs.String(), "resend refused by the channel")
+	assert.NotContains(t, logs.String(), "dave@example.com", "the channel's cause may hold a contact")
+}
+
+func TestResend_Failures(t *testing.T) {
+	ctx := context.Background()
+	t.Run("an id that is no uuid is unknown", func(t *testing.T) {
+		s, _, _ := setup()
+		_, err := s.Resend(ctx, "nope")
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+	})
+	t.Run("an unknown message", func(t *testing.T) {
+		s, _, ch := setup()
+		_, err := s.Resend(ctx, uuid.NewString())
+		assert.ErrorIs(t, err, domain.ErrNotFound)
+		assert.Empty(t, ch.sent)
+	})
+	t.Run("another resend holds it", func(t *testing.T) {
+		s, repo, ch := setup()
+		repo.lockErr = domain.ErrResendInProgress
+		_, err := s.Resend(ctx, uuid.NewString())
+		assert.ErrorIs(t, err, domain.ErrResendInProgress)
+		assert.Empty(t, ch.sent)
+	})
+	t.Run("completing it fails", func(t *testing.T) {
+		s, repo, _ := setup()
+		repo.completeErr = errors.New("db")
+		m := stored(repo, domain.StateFailed, 3)
+		_, err := s.Resend(ctx, m.ID)
+		assert.EqualError(t, err, "db")
+	})
+	t.Run("recording the refusal fails", func(t *testing.T) {
+		s, repo, ch := setup()
+		ch.err = errors.New("down")
+		repo.failResErr = errors.New("db")
+		m := stored(repo, domain.StateFailed, 3)
+		_, err := s.Resend(ctx, m.ID)
+		assert.EqualError(t, err, "db")
+	})
+	t.Run("the transaction fails", func(t *testing.T) {
+		s, _, _ := setup()
+		s.tm = fakeTM{err: errors.New("tx")}
+		_, err := s.Resend(ctx, uuid.NewString())
+		assert.EqualError(t, err, "tx")
+	})
 }

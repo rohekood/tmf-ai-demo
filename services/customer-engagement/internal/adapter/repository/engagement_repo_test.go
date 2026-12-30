@@ -17,6 +17,7 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/customer-engagement/internal/adapter/repository"
 	"tmf/services/customer-engagement/internal/core/domain"
+	"tmf/services/customer-engagement/internal/usecase"
 )
 
 var t0 = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
@@ -596,4 +597,185 @@ func TestDatabaseFailuresAreReturned(t *testing.T) {
 		_, err = repo.GetAccount(ctx, uuid.NewString())
 		assert.ErrorIs(t, err, boom)
 	})
+}
+
+// seedMessage stores a message in the state with the attempts and returns it.
+func seedMessage(t *testing.T, db *gorm.DB, repo *repository.Repo, state string, attempts int) domain.Message {
+	t.Helper()
+	m := domain.NewMessage(domain.TypeOrderCreated, "c1", uuid.NewString(), t0)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateMessage(ctx, m); return err }))
+	require.NoError(t, db.Exec("UPDATE communication_messages SET state = ?, attempts = ? WHERE id = ?", state, attempts, m.ID).Error)
+	return m
+}
+
+func TestResendRepository_LocksCompletesAndFails(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+
+	m := seedMessage(t, db, repo, domain.StateFailed, 3)
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		got, err := repo.LockMessageForResend(ctx, m.ID)
+		assert.Equal(t, m.ID, got.ID)
+		assert.Equal(t, domain.StateFailed, got.State)
+		return err
+	}))
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.CompleteResend(ctx, m.ID, t0) }))
+	got, err := repo.GetMessage(ctx, m.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCompleted, got.State)
+	assert.Zero(t, got.Attempts)
+	assert.Equal(t, t0, got.SendTime.UTC())
+
+	require.NoError(t, run(t, db, func(ctx context.Context) error { return repo.FailResend(ctx, m.ID) }))
+	got, err = repo.GetMessage(ctx, m.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, got.State)
+	assert.Equal(t, 1, got.Attempts)
+
+	err = run(t, db, func(ctx context.Context) error { _, e := repo.LockMessageForResend(ctx, uuid.NewString()); return e })
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+
+	_, err = repo.LockMessageForResend(ctx, m.ID)
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.CompleteResend(ctx, m.ID, t0), repository.ErrNoTransaction)
+	assert.ErrorIs(t, repo.FailResend(ctx, m.ID), repository.ErrNoTransaction)
+}
+
+func TestLockMessageForResend_ARowAnotherTransactionHoldsIsInProgress(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	m := seedMessage(t, db, repo, domain.StateFailed, 3)
+
+	held, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- run(t, db, func(ctx context.Context) error {
+			if _, err := repo.LockMessageForResend(ctx, m.ID); err != nil {
+				return err
+			}
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	err := run(t, db, func(ctx context.Context) error { _, e := repo.LockMessageForResend(ctx, m.ID); return e })
+	assert.ErrorIs(t, err, domain.ErrResendInProgress)
+	close(release)
+	require.NoError(t, <-done)
+	require.NoError(t, run(t, db, func(ctx context.Context) error { _, e := repo.LockMessageForResend(ctx, m.ID); return e }), "free again")
+}
+
+func TestLockMessageForResend_ReportsADatabaseError(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	require.NoError(t, db.Exec("DROP TABLE communication_messages CASCADE").Error)
+	err := run(t, db, func(ctx context.Context) error { _, e := repo.LockMessageForResend(ctx, uuid.NewString()); return e })
+	assert.Error(t, err)
+	assert.NotErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestLockMessageForResend_ReportsAFailedExistenceCheck(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	// The lock finds no row, then the read that tells an unknown id from a held one fails.
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail-count", func(tx *gorm.DB) {
+		if _, isCount := tx.Statement.Dest.(*int64); isCount {
+			_ = tx.AddError(errors.New("count failed"))
+		}
+	}))
+	err := run(t, db, func(ctx context.Context) error { _, e := repo.LockMessageForResend(ctx, uuid.NewString()); return e })
+	assert.ErrorContains(t, err, "count failed")
+}
+
+// countingChannel counts the sends of each message and holds each for a moment, so concurrent
+// resends overlap if nothing keeps them apart.
+type countingChannel struct {
+	mu    sync.Mutex
+	sends map[string]int
+	err   error
+}
+
+func (c *countingChannel) Send(_ context.Context, m domain.Message) error {
+	time.Sleep(100 * time.Millisecond)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sends[m.ID]++
+	return c.err
+}
+
+type noCustomers struct{}
+
+func (noCustomers) PartyType(context.Context, string) (string, error) { return "", domain.ErrNotFound }
+
+// Many operators resend the same message at once: the row lock lets exactly one send it; the
+// others are told it is in progress, or, arriving after it committed, find it completed.
+func TestResend_ConcurrentResendsSendOnce(t *testing.T) {
+	for _, state := range []string{domain.StateFailed, domain.StateInitial} {
+		const workers = 10
+		db := newDB(t)
+		repo := repository.NewRepo(db)
+		m := seedMessage(t, db, repo, state, 3)
+		ch := &countingChannel{sends: map[string]int{}}
+		svc := usecase.New(repo, repository.NewTransactionManager(db), ch, noCustomers{})
+
+		var ok, inProgress atomic.Int32
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				got, err := svc.Resend(context.Background(), m.ID)
+				switch {
+				case err == nil:
+					assert.Equal(t, domain.StateCompleted, got.State)
+					ok.Add(1)
+				case errors.Is(err, domain.ErrResendInProgress):
+					inProgress.Add(1)
+				default:
+					t.Errorf("unexpected error: %v", err)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		assert.Equal(t, 1, ch.sends[m.ID], "%s: sent exactly once", state)
+		assert.GreaterOrEqual(t, ok.Load(), int32(1))
+		assert.EqualValues(t, workers, ok.Load()+inProgress.Load())
+		got, err := repo.GetMessage(context.Background(), m.ID)
+		require.NoError(t, err)
+		assert.Equal(t, domain.StateCompleted, got.State)
+		assert.Zero(t, got.Attempts)
+
+		again, err := svc.Resend(context.Background(), m.ID)
+		require.NoError(t, err, "a later resend of the completed message is a no-op")
+		assert.Equal(t, domain.StateCompleted, again.State)
+		assert.Equal(t, 1, ch.sends[m.ID])
+	}
+}
+
+func TestResend_ARefusedResendIsRecordedAndCanBeRepeated(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	m := seedMessage(t, db, repo, domain.StateFailed, 3)
+	ch := &countingChannel{sends: map[string]int{}, err: errors.New("down")}
+	svc := usecase.New(repo, repository.NewTransactionManager(db), ch, noCustomers{})
+
+	_, err := svc.Resend(context.Background(), m.ID)
+	assert.ErrorIs(t, err, domain.ErrSendFailed)
+	got, err := repo.GetMessage(context.Background(), m.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, got.State)
+	assert.Equal(t, 1, got.Attempts, "reset, then the one refusal")
+
+	ch.err = nil
+	_, err = svc.Resend(context.Background(), m.ID)
+	require.NoError(t, err)
+	got, err = repo.GetMessage(context.Background(), m.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCompleted, got.State)
+	assert.Equal(t, 2, ch.sends[m.ID])
 }
