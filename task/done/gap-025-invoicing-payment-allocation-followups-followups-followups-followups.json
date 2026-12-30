@@ -1,0 +1,40 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-payment-allocation-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #881 (https://github.com/rohekood/tmf-ai-demo/pull/881) of gap-025-invoicing-payment-allocation-followups-followups-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, docs/interfaces",
+  "depends_on": [
+    "gap-025-invoicing-payment-allocation-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/interfaces/billing-invoicing.json says every path but the probes (/health, /healthz, /readyz) needs a token, but only GET on those paths is open (cmd/server/main.go mounts 'GET /healthz' etc.; cmd/server/auth_test.go asserts POST /healthz is 401); say 'GET of the probes'",
+      "done": true
+    },
+    {
+      "step": "docs/interfaces/billing-invoicing.json promises lastUpdate currently equals billDate; the DTO has no real update time (bill state changes on payment allocation do not move it), so document that lastUpdate does not yet track state changes, or make it track them",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-allocation-followups-followups-followups-followups",
+    "pr_number": 888,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/888",
+    "pushed_at": "2026-12-30T14:38:47Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:42:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/888",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: stray .x removed; diff is only docs/interfaces/billing-invoicing.json plus task JSON. JSON valid, customer-engagement tests pass, merge-tree with origin/main clean. Docs-only, no smoke surface. One non-blocking follow-up filed (ARCHITECTURE.md:247 wording)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:46:47Z",
+    "verdict": "merge",
+    "notes": "Diff is only docs/interfaces/billing-invoicing.json plus two task JSONs (no strays). JSON valid. Wording 'every path but GET of the probes' matches cmd/server/main.go (GET /healthz, /readyz, /health on the mux; all else behind token check) and auth_test.go (POST /healthz is 401); lastUpdate note matches dto.go:202 (= BillDate). reviewed_at is valid ISO-8601. Board validation clean (878 files). merge-tree with origin/main clean. Docs-only, no smoke or coverage surface; go test of cmd/server needs containers and was not completed."
+  }
+}
