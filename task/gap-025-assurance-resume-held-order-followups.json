@@ -42,5 +42,11 @@
       "rationale": "That table is a row-change trigger on product_orders, which stores no review reason; carrying it needs a new column, a migration and erasure-redaction handling, to repeat what the outbox event and the Assurance ticket (searchable by orderId) already hold. Not simple, so not widened; revisit if an auditor must start from audit.logged_actions alone."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-assurance-resume-held-order-followups",
+    "pr_number": 884,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/884",
+    "pushed_at": "2026-12-30T14:20:11Z"
+  }
 }
