@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests with -race (appointment, bff, pkg/rabbitmq) pass at 100% per package; UI vitest 100%, lint, build pass; gofmt, vet, golangci-lint, check-modules-standalone (exit 0), check-helm-charts, helm lint --strict (dependency-updated temp copy) pass. Ownership mutation (dropping orderOwnedBy in authorize) is killed by the IDOR tests. Smoke (stubbed-BFF installation scenarios) passed, screenshots inspected. Non-blocking findings tracked in gap-025-appointment-order-integration-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T23:14:02Z",
+    "verdict": "merge",
+    "notes": "Re-ran appointment and BFF tests (-race -p 1, 100% per package), golangci-lint, go vet, gofmt, check-modules-standalone (exit 0), check-helm-charts, merge-tree clean vs origin/main, CI 44 pass. Skimmed diff; BFF Cancel/Reschedule take the appointment id from the owned order list. Mutation: BFF orderAlreadyBooked mapping changed to never match -> TestAppointmentBook_AnOrderTheServiceSaysIsBookedIsAnAlreadyBooked409 fails. Note: releases/charts/tmf-platform/Chart.lock still pins bff 0.10.0 so helm dependency build fails (update works; CI and docs use update); earlier chart bumps refreshed the lock; needs follow-up."
   }
 }
