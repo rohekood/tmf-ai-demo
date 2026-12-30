@@ -64,5 +64,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework since fe4bee2d touches only this task JSON: checklist items 3 and 5 reworded to defer to raise-gitops-product-inventory-chart-items (gitops on hold) and ticked, matching the agreement/rating chart precedent. Re-verified: scripts/check-helm-charts.sh OK; helm lint --strict on the dependency-built umbrella passes; default umbrella render equals the merge base except version labels; board validator clean. Non-blocking findings are in gap-025-product-inventory-chart-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T10:28:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint --strict (product-inventory chart; umbrella on a temp dependency-built copy), scripts/check-helm-charts.sh OK. Default umbrella render differs from origin/main only in version labels. Enabled render (dev values from tmf-gitops, read-only, plus enabled and auth env) checked: DB_URL/RABBITMQ_URL/ERASURE_REF_KEY secretKeyRefs, AUTH_* env, probes /healthz and /readyz, no ORDER_MANAGEMENT_URL; matches the service's env reads. NetworkPolicy checked with bffPods and orderManagementPods (labels match bff and order-management); the umbrella guards fire as designed. Chart.lock change only adds product-inventory. Skimmed the full diff, no stray edits. tmf-gitops is clean. raise-gitops-product-inventory-chart-items covers the DB, secret, RabbitMQ, enable/auth and networkPolicy items."
   }
 }
