@@ -41,5 +41,11 @@
       "rationale": "Rule: never edit another task's checklist."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-bff-config-issuer-guard-required-form",
+    "pr_number": 926,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/926",
+    "pushed_at": "2026-12-30T19:28:41Z"
+  }
 }
