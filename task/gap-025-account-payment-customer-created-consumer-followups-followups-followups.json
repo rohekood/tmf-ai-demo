@@ -32,5 +32,11 @@
       "rationale": "Editing #929's files is out of scope (another PR owns .github and scripts); the trigger gap is real but belongs to that area, so a separate task, not a question."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-account-payment-customer-created-consumer-followups-followups-followups",
+    "pr_number": 932,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/932",
+    "pushed_at": "2026-12-30T21:20:00Z"
+  }
 }
