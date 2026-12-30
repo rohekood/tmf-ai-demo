@@ -306,7 +306,9 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
     candidates. **A shift or area edit between the read and the insert is guarded**: inside the booking
     transaction `Book` and `Reschedule` lock the technician row `FOR SHARE` (`LockTechnicianShared`)
     and re-check `CanTake` on the locked row; failure is `ErrSlotUnavailable` (409, or the next
-    candidate when no technician was requested). `UpdateTechnician` locks the same row `FOR UPDATE`, so
+    candidate when no technician was requested). `UpdateTechnician` locks the same row `FOR UPDATE`
+    (deliberately, not `FOR NO KEY UPDATE`: the stronger mode conflicts with the key share lock of a
+    foreign key check, so any appointment insert also queues behind an open edit), so
     an edit either committed before the lock (the booking sees it) or waits for the booking to commit.
     *Lock order:* work order (`FOR UPDATE`, reschedule only), then technician (`FOR SHARE`), then the
     appointment rows. `UpdateTechnician` takes only the technician row (and its shift and area rows)

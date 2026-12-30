@@ -184,7 +184,7 @@ func TestLockTechnicianShared_ReadsUnderAShareLockThatBlocksAReplacement(t *test
 	}
 }
 
-// UpdateTechnician locks the row FOR UPDATE, which conflicts with a key share lock: the lock a
+// UpdateTechnician locks the row FOR UPDATE (deliberately), which conflicts with a key share lock: the lock a
 // foreign key check (an appointment insert) takes on the technician. The write of the name alone
 // would not (FOR NO KEY UPDATE is compatible with it), so this fails if only the explicit lock goes.
 func TestUpdateTechnician_WaitsForAKeyShareHolder(t *testing.T) {
@@ -228,9 +228,11 @@ func TestUpdateTechnician_WaitsForAKeyShareHolder(t *testing.T) {
 		case <-deadline:
 			t.Fatalf("the replacement never waited for the lock within %s", wait)
 		case <-time.After(10 * time.Millisecond):
+			// Only the replacement's own locking read of the technician counts as the waiter.
 			var n int
 			require.NoError(t, db.Raw(`SELECT count(*) FROM pg_stat_activity
-				WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&n).Error)
+				WHERE datname = current_database() AND wait_event_type = 'Lock'
+				AND query LIKE '%"technicians"%' AND query LIKE '%FOR UPDATE%'`).Scan(&n).Error)
 			waiting = n > 0
 		}
 	}

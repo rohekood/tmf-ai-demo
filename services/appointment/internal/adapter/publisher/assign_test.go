@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,19 +59,30 @@ func (f flow) lockWaiters(t *testing.T) int {
 }
 
 // waitingQueries is the SQL text of every backend of this test's database that is waiting right now
-// for a row lock: it says what the waiter was doing (the technician read FOR SHARE, or the insert
-// whose foreign key check queues on the technician row).
-func (f flow) waitingQueries(t *testing.T) []string {
+// for a row lock and whose query contains every one of the fragments: it says what the waiter was
+// doing (the technician read FOR SHARE, or the insert whose foreign key check queues on the
+// technician row), and an unrelated waiter does not match.
+func (f flow) waitingQueries(t *testing.T, fragments ...string) []string {
 	t.Helper()
-	var qs []string
+	var all, qs []string
 	require.NoError(t, f.db.Raw(`SELECT a.query FROM pg_stat_activity a
-		WHERE a.datname = current_database() AND a.wait_event_type = 'Lock'`).Scan(&qs).Error)
+		WHERE a.datname = current_database() AND a.wait_event_type = 'Lock'`).Scan(&all).Error)
+next:
+	for _, q := range all {
+		for _, frag := range fragments {
+			if !strings.Contains(q, frag) {
+				continue next
+			}
+		}
+		qs = append(qs, q)
+	}
 	return qs
 }
 
-// awaitLockWaiter blocks until lockWaiters reports a backend queued on a row lock, and fails the
-// test after boundedWait, or as soon as early delivers (the waiting call finished instead).
-func (f flow) awaitLockWaiter(t *testing.T, what string, early <-chan error) {
+// awaitLockWaiter blocks until a backend whose query contains every fragment is queued on a row
+// lock, and fails the test after boundedWait, or as soon as early delivers (the waiting call
+// finished instead).
+func (f flow) awaitLockWaiter(t *testing.T, what string, early <-chan error, fragments ...string) {
 	t.Helper()
 	deadline := time.After(boundedWait)
 	for {
@@ -80,7 +92,7 @@ func (f flow) awaitLockWaiter(t *testing.T, what string, early <-chan error) {
 		case <-deadline:
 			t.Fatalf("%s never showed up waiting for a lock within %s", what, boundedWait)
 		case <-time.After(10 * time.Millisecond):
-			if f.lockWaiters(t) > 0 {
+			if len(f.waitingQueries(t, fragments...)) > 0 {
 				return
 			}
 		}
