@@ -87,17 +87,26 @@ func identity(next http.Handler) http.Handler {
 // requireScope answers 403 insufficient_scope unless the token holds scope.
 func requireScope(scope string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(scope) {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+scope+`"`)
-			writeError(w, http.StatusForbidden, "forbidden", "the token does not allow this: it needs the "+scope+" scope")
+		if !hasScope(w, r, scope) {
 			return
 		}
 		next(w, r)
 	}
 }
 
-// createOrder stores the service order: 201 for a new order (acknowledged), 200 with the stored
-// order when the external id already has one.
+// hasScope reports whether the token holds scope; if not it has answered 403 insufficient_scope.
+func hasScope(w http.ResponseWriter, r *http.Request, scope string) bool {
+	if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(scope) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="tmf-api", error="insufficient_scope", scope="`+scope+`"`)
+		writeError(w, http.StatusForbidden, "forbidden", "the token does not allow this: it needs the "+scope+" scope")
+		return false
+	}
+	return true
+}
+
+// createOrder stores the service order: 201 for a new order (acknowledged), 200 when the external
+// id already has one: the stored order for a holder of ScopeRead, otherwise only its id, href,
+// state and externalId (the creating identity holds no read scope, so a repeat is no way to read).
 func (h *REST) createOrder(w http.ResponseWriter, r *http.Request) {
 	var in serviceOrderDTO
 	if !decodeBody(w, r, &in) {
@@ -108,16 +117,21 @@ func (h *REST) createOrder(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
-	status := http.StatusOK
 	if created {
-		status = http.StatusCreated
 		w.Header().Set("Location", OrderPath+"/"+o.ID)
+		writeJSON(w, http.StatusCreated, fromOrder(o))
+		return
 	}
-	writeJSON(w, status, fromOrder(o))
+	if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(ScopeRead) {
+		writeJSON(w, http.StatusOK, createdRefDTO{ID: o.ID, Href: OrderPath + "/" + o.ID, State: o.State, ExternalID: o.ExternalID})
+		return
+	}
+	writeJSON(w, http.StatusOK, fromOrder(o))
 }
 
 // patchOrder moves the order to the state in the body (inProgress, completed, failed or
-// cancelled): 200 with the order, 409 when the state machine does not allow the move.
+// cancelled): 200 with the order, 409 when the state machine does not allow the move. Cancelling
+// needs ScopeCancel as well as ScopeUpdate, checked once the body is read and before any change.
 func (h *REST) patchOrder(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !domain.IsCanonicalUUID(id) {
@@ -126,6 +140,9 @@ func (h *REST) patchOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	var in patchDTO
 	if !decodeBody(w, r, &in) {
+		return
+	}
+	if in.State == domain.StateCancelled && !hasScope(w, r, ScopeCancel) {
 		return
 	}
 	o, err := h.svc.Transition(r.Context(), in.toRequest(id))

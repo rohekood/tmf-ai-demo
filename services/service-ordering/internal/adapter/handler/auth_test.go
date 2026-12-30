@@ -121,3 +121,50 @@ func TestTheAuditUserIsTheTokenSubject(t *testing.T) {
 		assert.Equal(t, "fulfilment-client", svc.gotUser, r.path)
 	}
 }
+
+func TestPatchToCancelledNeedsTheCancelScopeToo(t *testing.T) {
+	cancelBody := `{"state":"cancelled","cancellationReason":"no longer needed"}`
+	path := handler.OrderPath + "/" + orderID
+
+	// An update-only token cannot cancel through PATCH: 403, the service is never called.
+	svc := &fakeSvc{order: inProgressOrder()}
+	rec := callAs(serve(svc), token("fulfilment", handler.ScopeUpdate), http.MethodPatch, path, cancelBody)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `error="insufficient_scope"`)
+	assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `scope="`+handler.ScopeCancel+`"`)
+	assert.Contains(t, rec.Body.String(), `"code":"forbidden"`)
+	assert.Zero(t, svc.calls, "the order is unchanged")
+
+	// Update plus cancel may.
+	svc = &fakeSvc{order: inProgressOrder()}
+	rec = callAs(serve(svc), token("op", handler.ScopeUpdate, handler.ScopeCancel), http.MethodPatch, path, cancelBody)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "cancelled", svc.gotTransition.To)
+
+	// Any other move needs update only.
+	svc = &fakeSvc{order: inProgressOrder()}
+	rec = callAs(serve(svc), token("fulfilment", handler.ScopeUpdate), http.MethodPatch, path, `{"state":"inProgress"}`)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, 1, svc.calls)
+}
+
+func TestAnIdempotentRepeatOfACreateIsReadableOnlyWithTheReadScope(t *testing.T) {
+	// created is false: the external id has an order already.
+	svc := &fakeSvc{order: inProgressOrder()}
+	h := serve(svc)
+
+	rec := callAs(h, token("fulfilment", handler.ScopeCreate), http.MethodPost, handler.OrderPath, createBody)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `{"id":"`+orderID+`","href":"`+handler.OrderPath+`/`+orderID+`","state":"inProgress","externalId":"po-1"}`, rec.Body.String())
+
+	rec = callAs(h, token("op", handler.ScopeCreate, handler.ScopeRead), http.MethodPost, handler.OrderPath, createBody)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"serviceOrderItem"`)
+	assert.Contains(t, rec.Body.String(), `"customerId":"cust-1"`)
+
+	// A new order is the acknowledgement for everyone, as before.
+	svc.created = true
+	rec = callAs(h, token("fulfilment", handler.ScopeCreate), http.MethodPost, handler.OrderPath, createBody)
+	assert.Equal(t, http.StatusCreated, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"serviceOrderItem"`)
+}
