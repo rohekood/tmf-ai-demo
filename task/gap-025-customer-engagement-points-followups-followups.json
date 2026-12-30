@@ -1,0 +1,26 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-points-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-points-followups (PR #935).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-points-followups"
+  ],
+  "checklist": [
+    {
+      "step": "MinorUnits treats CLF and UYW (ISO 4217 four decimals) as two decimals: the discount is still rounded down so never over-granted, but not exact; add them (FormatMoney already handles up to six) or document the unsupported currencies",
+      "done": false
+    },
+    {
+      "step": "Breaker half-open lets every concurrent query through as a probe (only one consumer today, but the operator replay API runs concurrently); consider a single-probe limiter if replay load grows",
+      "done": false
+    },
+    {
+      "step": "Alert on q.customer.engagement.dlq depth is still unbuilt (left to the monitoring task); make sure a task on the board owns it",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -66,11 +66,24 @@
       "rationale": "Verified in domain.ReasonOf, engagement.go RecordDeadLetter and dto.go; other tasks left untouched as instructed."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-customer-engagement-points-followups",
     "pr_number": 935,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/935",
     "pushed_at": "2026-12-30T21:55:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T21:59:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/935",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Breaker makes recovery worse than before for short outages: BreakerCooldown (15s) outlasts the consumer retry window (500ms+1s+2s = 3.5s), and ErrCircuitOpen is a plain retryable error, so every event that arrives while the circuit is open makes 4 fail-fast attempts and is dead-lettered, even when Customer Management is already back. Worked example (outage ends at t=17s): first event fails at 5s, 10.5s, 16.5s (circuit opens until 31.5s), its 4th attempt at 18.5s is fail-fast and dead-letters (before the PR it would have queried and succeeded); every event until 31.5s dead-letters though the service is up. With fast error replies the circuit opens within the first 3 attempts and the 4th (3.5s) fails fast. Fix: make the cooldown shorter than the retry window (e.g. 2-3s, so the last retry of every event is a probe) or let the final attempt probe regardless; also update ARCHITECTURE.md section 4.4 and add a test that an outage shorter than the retry window plus cooldown does not dead-letter an event after recovery",
+        "file": "services/customer-engagement/internal/adapter/customer/rpc.go",
+        "line": 42
+      }
+    ],
+    "notes": "Tests -race, 100% per package, golangci-lint, gofmt, vet, check-modules-standalone (exit 0), docker compose config pass; mutation (threshold >= to >) killed. Minor-unit table is complete for ISO 4217 0- and 3-decimal currencies; decimal math is big.Int, truncating. Only the breaker window is blocking. Non-blocking findings are on gap-025-customer-engagement-points-followups-followups."
   }
 }
