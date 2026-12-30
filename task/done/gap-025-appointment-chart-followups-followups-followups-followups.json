@@ -1,0 +1,38 @@
+{
+  "title": "Follow-ups from gap-025-appointment-chart-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-chart-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/885).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "releases/charts",
+  "depends_on": [
+    "gap-025-appointment-chart-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-helm-charts.sh has no case where '@' or '[' appears only in the path/query of the bff appointment url (e.g. http://r-appointment:8080/a@b must render, http://r-appointment:9090/a@b must fail with service port 8080). Widening the guard's authority regex to include the path ([^?#]* instead of [^/?#]*) passes the script today; add both cases.",
+      "done": true,
+      "note": "Already added by PR #885 (b261c91b): scripts/check-helm-charts.sh lines 346-347 (8080/a@b renders, 9090/a@b fails). Verified on main; scripts/check-helm-charts.sh prints \"helm charts OK\"."
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T14:37:08Z",
+      "recorded_by": "task-worker",
+      "decision": "No code change; close on evidence that PR #885 already added both '@'-in-path cases.",
+      "rationale": "Both cases exist on origin/main and the script passes. Adding duplicates was rejected as pointless."
+    }
+  ],
+  "review": {
+    "reviewed_at": "2026-12-30T14:38:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/887",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Task-JSON-only diff (one file). Verified on origin/main: scripts/check-helm-charts.sh lines 346-347 (b261c91b, #885) hold the two '@'-in-path cases (8080/a@b renders, 9090/a@b fails vs service port 8080). scripts/check-helm-charts.sh prints 'helm charts OK'. Closing note and decision are accurate. No code changed, so coverage/smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T14:39:17Z",
+    "verdict": "merge",
+    "notes": "Diff is task JSON only (move to done/). Confirmed b261c91b (#885) on origin/main holds the 8080/a@b and 9090/a@b cases at scripts/check-helm-charts.sh:346-347. Ran scripts/check-helm-charts.sh: helm charts OK. Board validation clean. Closing wording accurate."
+  }
+}
