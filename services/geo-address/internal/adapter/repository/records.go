@@ -28,7 +28,8 @@ func (r *Records) SaveValidation(ctx context.Context, v domain.Validation) (doma
 	row := ValidationTable{
 		ID: v.ID, State: v.State, Result: v.Result, ValidationDate: v.Date,
 		Failures: encodeList(v.Failures), Missing: encodeList(v.Missing), Alternatives: encodeList(v.Alternatives),
-		Street: v.Submitted.Street, Number: v.Submitted.Number, City: v.Submitted.City, Zip: v.Submitted.Zip, Country: v.Submitted.Country,
+		ProvideAlternative: v.ProvideAlternative,
+		Street:             v.Submitted.Street, Number: v.Submitted.Number, City: v.Submitted.City, Zip: v.Submitted.Zip, Country: v.Submitted.Country,
 	}
 	if v.AddressID != "" {
 		row.AddressID = &v.AddressID
@@ -63,7 +64,7 @@ func (r *Records) FindValidation(ctx context.Context, id string) (domain.Validat
 		return domain.Validation{}, fmt.Errorf("db find validation failed: %w", err)
 	}
 	v := domain.Validation{
-		ID: row.ID, State: row.State, Result: row.Result, Date: row.ValidationDate.UTC(),
+		ID: row.ID, State: row.State, Result: row.Result, Date: row.ValidationDate.UTC(), ProvideAlternative: row.ProvideAlternative,
 		Submitted: domain.Address{Street: row.Street, Number: row.Number, City: row.City, Zip: row.Zip, Country: row.Country},
 	}
 	for _, c := range []struct {

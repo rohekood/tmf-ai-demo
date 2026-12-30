@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,12 @@ func (g rangedGazetteer) Ranges(_ context.Context, a domain.Address) ([]domain.R
 		return nil, g.err
 	case a.Street == "Main St" && a.City == "Berlin":
 		return []domain.Range{{From: 2, To: 98, Parity: "even"}, {From: 1, To: 99, Parity: "odd"}}, nil
+	case a.Street == "Long Rd":
+		var out []domain.Range
+		for n := 40; n >= 0; n -= 10 { // 0-9, 10-19, ... 40-49: five ranges, the first starts at 0
+			out = append(out, domain.Range{From: n, To: n + 9, Parity: "all"})
+		}
+		return append(out, domain.Range{From: 50, To: 59, Parity: "all"}, domain.Range{From: 60, To: 69, Parity: "all"}), nil
 	case a.Street == "Plaza":
 		return []domain.Range{{Whole: true, Parity: "all"}}, nil
 	}
@@ -103,6 +110,44 @@ func TestProvideAlternativeListsTheCandidatesWithoutIssuingIDs(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code)
 	assert.Equal(t, "success", picked["validationResult"])
 	assert.Len(t, reg.byID, 1)
+}
+
+// The alternatives are cut at domain.MaxAlternatives and TMF673 has no place to say so: the
+// answer carries no truncation marker (the limit is documented in the architecture doc), and the
+// lowest numbers are the ones kept. A range starting at 0 offers 1, never 0.
+func TestAlternativesAreCutSilentlyAtTheLimitAndSkipZero(t *testing.T) {
+	h, _, _ := partialServer(rangedGazetteer{})
+	rec, out := post(t, h, http.MethodPost, validationPath,
+		`{"provideAlternative":true,"submittedGeographicAddress":{"streetName":"Long Rd","city":"Berlin"}}`)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	var numbers []any
+	for _, a := range out["alternateGeographicAddress"].([]any) {
+		numbers = append(numbers, a.(map[string]any)["streetNr"])
+	}
+	assert.Equal(t, []any{"1", "10", "20", "30", "40"}, numbers)
+	assert.Len(t, numbers, domain.MaxAlternatives)
+	for key := range out {
+		assert.NotContains(t, strings.ToLower(key), "trunc", "no truncation marker: the limit is documented instead")
+	}
+}
+
+func TestProvideAlternativeIsEchoedOnTheStoredValidation(t *testing.T) {
+	h, _, _ := partialServer(rangedGazetteer{})
+	for _, ask := range []bool{true, false} {
+		body := `{"provideAlternative":` + strconv.FormatBool(ask) + `,"submittedGeographicAddress":{"streetName":"Main St","city":"Berlin"}}`
+		rec, out := post(t, h, http.MethodPost, validationPath, body)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		if ask {
+			assert.Equal(t, true, out["provideAlternative"])
+		} else {
+			assert.NotContains(t, out, "provideAlternative", "false is the default and is omitted")
+		}
+		_, got := post(t, h, http.MethodGet, out["href"].(string), "")
+		assert.Equal(t, out, got)
+	}
+	// Asked for on an address that needs no alternatives: still echoed, it is what was asked.
+	_, out := post(t, h, http.MethodPost, validationPath, `{"provideAlternative":true,"submittedGeographicAddress":{"streetName":"Main St","streetNr":"7","city":"Berlin"}}`)
+	assert.Equal(t, true, out["provideAlternative"])
 }
 
 func TestProvideAlternativeIsHarmlessWhenNothingIsMissing(t *testing.T) {

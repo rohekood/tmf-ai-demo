@@ -112,7 +112,9 @@ func TestSaveAndFindAPartialValidation(t *testing.T) {
 	for name, v := range map[string]domain.Validation{
 		"missing only": {State: "done", Result: "partial", Date: t0, Submitted: submitted, Missing: []domain.Failure{domain.MissingNumber}},
 		"with alternatives": {State: "done", Result: "partial", Date: t0, Submitted: submitted, Missing: []domain.Failure{domain.MissingNumber},
-			Alternatives: []domain.Address{{Street: "Main St", Number: "1", City: "Berlin", Zip: "10115", Country: "DE"}, {Street: "Main St", Number: "2", City: "Berlin", Zip: "10115", Country: "DE"}}},
+			ProvideAlternative: true,
+			Alternatives:       []domain.Address{{Street: "Main St", Number: "1", City: "Berlin", Zip: "10115", Country: "DE"}, {Street: "Main St", Number: "2", City: "Berlin", Zip: "10115", Country: "DE"}}},
+		"asked for, none left": {State: "done", Result: "partial", Date: t0, Submitted: submitted, Missing: []domain.Failure{domain.MissingNumber}, ProvideAlternative: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			saved, err := recs.SaveValidation(ctx, v)

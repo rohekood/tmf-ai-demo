@@ -156,7 +156,7 @@ stored: it keeps answering from the footprint and gazetteer alone, and its reply
 
 ## 1c. Partial results and provideAlternative (`domain/partial.go`, `usecase.Validate`)
 `POST geographicAddressValidation` answers `success`, `fail` or, new, `partial` (migration 000005:
-`address_validations.result` allows it, plus `missing` and `alternatives` jsonb columns).
+`address_validations.result` allows it, plus `missing` and `alternatives` jsonb columns; 000006 adds `provide_alternative`).
 * **What makes a result partial.** The address is well-formed (no failures) **and** has no usable
   house number (`domain.HouseNumber`: empty, or not starting with a digit) **and** the gazetteer
   knows its street in its city **and** no entry covers the whole street (every entry is a house
@@ -174,10 +174,27 @@ stored: it keeps answering from the footprint and gazetteer alone, and its reply
 * **provideAlternative** (request flag, default false) only has an effect on a partial result:
   `alternateGeographicAddress` lists the candidates (TMF673 v4 field name), each the submitted
   address (normalized, zip and country kept) with the **lowest house number of each range** of the
-  street (the first number on the range's side for an odd or even range). Order and bound
+  street (the first number on the range's side for an odd or even range). House number **0 is
+  never offered**: a range starting at 0 offers its first number from 1 on (`0-4` odd or all: 1,
+  even: 2; a range of only 0 offers nothing), because real streets are numbered from 1 (rejected:
+  offering 0 as the literal lowest number, an address a client could not pick). Order and bound
   (`domain.Alternatives`): ascending by number, each number once, **at most
   `domain.MaxAlternatives` = 5**, independent of the order the gazetteer returns the entries. A
-  failed address is never partial and gets none.
+  failed address is never partial and gets none. **The cut is silent**: a street with more than 5
+  distinct range starts lists the 5 lowest and the answer carries no sign of the rest. TMF673 has
+  no field for a truncated list (no total count, no paging on a validation) and the resource is
+  not a collection, so the limit is documented here and not signalled (rejected: a non-TMF
+  `alternativesTruncated` flag, a stored extension every client would have to know for a list that
+  is a convenience; a client that needs another number submits it, and a validation of a number
+  in a served range is a `success`).
+* **provideAlternative is echoed** on the stored and returned validation (migration 000006,
+  `address_validations.provide_alternative`, default false): `provideAlternative: true` in the
+  request is `provideAlternative: true` in the answer and in every `GET`; false (the default) is
+  omitted. It echoes the request whatever the result (also on a success, where nothing is listed).
+  Validations stored before 000006 read as false.
+* **Contract file**: `docs/interfaces/` holds the RabbitMQ message contracts (`*.json`) and the
+  external-provider notes (`external/`); no service has a REST contract file there, so none is
+  added for the REST API: this document (the endpoint table, section 1c) is its contract.
 * **Register ids**: a partial address is not registered and **no id is issued for an alternative**
   (candidates have no `id` or `href`). The client picks one and submits it as a new validation;
   that is a `success` and is registered then. Asking for alternatives therefore never writes the

@@ -34,8 +34,10 @@ type ValidationTable struct {
 	Missing        string `gorm:"type:jsonb"`
 	Alternatives   string `gorm:"type:jsonb"`
 	AddressID      *string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// ProvideAlternative echoes the request flag.
+	ProvideAlternative bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // TableName is the address_validations table.

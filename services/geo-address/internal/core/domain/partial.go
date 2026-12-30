@@ -24,9 +24,11 @@ type Range struct {
 	Parity   string
 }
 
-// first returns the lowest house number of the range that is on its side of the street.
+// first returns the lowest house number of the range that is on its side of the street. House
+// number 0 is never offered (a range that starts at 0 offers its first number from 1 on): real
+// streets are numbered from 1, so 0 is no address a client could pick.
 func (r Range) first() (int, bool) {
-	n := r.From
+	n := max(r.From, 1)
 	if (r.Parity == ParityOdd && n%2 == 0) || (r.Parity == ParityEven && n%2 != 0) {
 		n++
 	}

@@ -57,6 +57,23 @@ func TestAlternativesAreTheLowestNumberOfEachRangeInAscendingOrder(t *testing.T)
 	assert.Equal(t, []string{"1", "2", "3", "40", "41"}, numbers)
 }
 
+func TestAlternativesSkipHouseNumberZero(t *testing.T) {
+	a := domain.Address{Street: "Zero St", City: "C"}
+	numbers := func(ranges ...domain.Range) []string {
+		var out []string
+		for _, alt := range domain.Alternatives(a, ranges) {
+			out = append(out, alt.Number)
+		}
+		return out
+	}
+	assert.Equal(t, []string{"1"}, numbers(domain.Range{From: 0, To: 4, Parity: "all"}))
+	assert.Equal(t, []string{"1"}, numbers(domain.Range{From: 0, To: 4, Parity: "odd"}))
+	assert.Equal(t, []string{"2"}, numbers(domain.Range{From: 0, To: 4, Parity: "even"}), "parity is kept: 2, not 0")
+	assert.Empty(t, numbers(domain.Range{From: 0, To: 0, Parity: "all"}), "a range of only 0 offers nothing")
+	assert.Empty(t, numbers(domain.Range{From: 0, To: 0, Parity: "even"}))
+	assert.Equal(t, []string{"1"}, numbers(domain.Range{From: 0, To: 4, Parity: "all"}, domain.Range{From: 1, To: 9, Parity: "all"}), "no duplicate of the same lowest number")
+}
+
 func TestAlternativesAreBounded(t *testing.T) {
 	for _, count := range []int{domain.MaxAlternatives - 1, domain.MaxAlternatives, domain.MaxAlternatives + 1, 10} {
 		var ranges []domain.Range
