@@ -57,5 +57,11 @@
       "decision": "Fixed services/billing-invoicing/go.sum ordering (gopkg.in/check.v1 line) so scripts/check-modules-standalone.sh passes (go mod tidy -diff); go mod tidy itself rewrites nothing because only the order differed, so the line was moved by hand. go.work.sum untouched.",
       "rationale": "Coordinator-requested extra item; the check failed on main for this module."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-payment-allocation-followups",
+    "pr_number": 872,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/872",
+    "pushed_at": "2026-12-30T13:08:00Z"
+  }
 }
