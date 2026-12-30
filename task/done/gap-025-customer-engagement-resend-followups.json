@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-resend review",
   "description": "Non-blocking findings from the review of PR #919 (https://github.com/rohekood/tmf-ai-demo/pull/919) of gap-025-customer-engagement-resend.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T20:54:22Z",
@@ -57,5 +56,12 @@
     "pr_number": 931,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/931",
     "pushed_at": "2026-12-30T20:55:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T21:01:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/931",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race, 100% per package, golangci-lint, gofmt, vet, check-modules-standalone (exit 0) pass. Concurrency test fails on the old deliver (5 sends instead of 1); mutation of the send deadline killed. Non-blocking findings tracked in gap-025-customer-engagement-resend-followups-followups."
   }
 }
