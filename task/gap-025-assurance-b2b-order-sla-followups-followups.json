@@ -82,5 +82,11 @@
       "rationale": "The old test checked 40 only, where the wrapped value happened to exceed the cap."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-assurance-b2b-order-sla-followups-followups",
+    "pr_number": 904,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/904",
+    "pushed_at": "2026-12-30T16:28:21Z"
+  }
 }
