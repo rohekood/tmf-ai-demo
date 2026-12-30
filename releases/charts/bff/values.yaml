@@ -27,8 +27,8 @@ env:
   # Appointment Management (installation slots on the order confirmation page; /api/me/orders/{id}/appointment[/slots]).
   # Off while url is empty: no APPOINTMENT_* variable is set and the routes are not registered.
   # With url set, the BFF calls Appointment as itself (OAuth2 client credentials at the issuer's
-  # token endpoint, derived from the Auth0 domain; scopes appointment:read:any and
-  # appointment:create:any) and refuses to start without the client id. Appointment answers a bearer
+  # token endpoint, derived from the Auth0 domain; scopes appointment:read:any,
+  # appointment:create:any and appointment:update:any) and refuses to start without the client id. Appointment answers a bearer
   # token only, so the client secret MUST be set too (the secret key below must exist).
   # The routes also need env.orderManagement (below): the ownership check reads the order.
   #   url: APPOINTMENT_URL, e.g. http://<release>-appointment:8080 (the appointment chart's Service).

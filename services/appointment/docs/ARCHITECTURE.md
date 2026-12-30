@@ -103,7 +103,7 @@ without them, and refuses a plain-`http` issuer with `APP_ENV=production` or in 
   installation, so a customer token that could book against any order id could install somebody else's order.
 * **The audit user is the token's subject** (a customer's `sub`, a service's client id), never `X-User-ID`, which the service
   ignores. `X-Correlation-ID` is still carried into the audit trigger and the events. The request log no longer carries a user.
-* The BFF (the only caller) needs a client-credentials token with `appointment:create:any`, `appointment:read:any`: its
+* The BFF (the only caller) needs a client-credentials token with `appointment:create:any`, `appointment:read:any` and `appointment:update:any` (customer cancel and reschedule): its
   adoption is `gap-025-appointment-bff-client-credentials`, until which the BFF's appointment routes answer an upstream 401.
   The appointment service must stay reachable only from inside the cluster or compose network, as before.
 
@@ -193,7 +193,7 @@ Only `q.workforce.completed` (dead-letter chain `q.workforce.completed.dlx` / `.
 to `evt.workorder.completed`: its consumer is Order Management (`gap-025-appointment-order-integration`, which records the
 installation on the product order, `services/order-management/docs/ARCHITECTURE.md` s.1.6). The queue and binding are unchanged. Before
 that consumer ran the broker kept the events there (a publish with no bound queue is dropped without error, which is
-why the completion event has one). The booked, created, cancelled, rescheduled, assigned and reassigned events have no consumer yet and no queue (nothing to
+why the completion event has one). The booked, created, cancelled, rescheduled, assigned and reassigned events of this service have no consumer yet and no queue (nothing to
 add to `definitions.json` or `recordedSeams`: the new keys use the existing exchange, and a consumer
 such as the order integration binds its own queue when it arrives).
 
@@ -367,13 +367,23 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
   `evt.order.management.completed` (the customer would not choose the time, and a taken slot has nobody to ask). Cost: the slot can be taken
   between the search and the booking, the BFF answers 409 and the UI shows the free slots again.
 * **Optional, for every order** (no offering is marked as needing an installation; the catalog holds no such rule): the order is complete
-  without a visit. A held, cancelled or rejected order is offered no slot; one appointment per order (checked by the BFF, not a database
-  rule: two simultaneous bookings of one order could both succeed).
-* **Customers cannot reschedule or cancel yet**, although this service supports both; the BFF exposes search, read and book only.
-* **Not done (follow-up `gap-025-appointment-order-integration-followups`):** releasing the booking when the product order is cancelled
-  (`evt.order.management.cancelled` is not consumed here, so a cancelled order keeps its technician slot until an operator cancels the
-  appointment), a unique live appointment per order in the database, customer reschedule/cancel, and activation gating the service order.
-* BFF: `/api/me/orders/{id}/appointment[/slots]` (`services/self-service/docs`): ownership is checked against the order read from Order
+  without a visit. A held, cancelled or rejected order is offered no slot; one live appointment per order, decided by the database: migration
+  000006 adds the partial unique index `appointments_order_live_key` on `order_id` over the appointments that are not cancelled (an empty
+  `order_id` is not limited). The loser of two simultaneous bookings gets `domain.ErrOrderAlreadyBooked`: `409` with code `orderAlreadyBooked`
+  (the BFF still checks first, for a friendly answer). A booking never retries another technician after it. The migration fails on a database
+  that already holds two live appointments of one order; an operator cancels the extra one first (no safe automatic choice).
+* **Release on order cancel (`gap-025-appointment-order-integration-followups`).** The service consumes `evt.order.management.cancelled` from its
+  own queue `q.appointment.order.cancel` (bound to `ex.domain.order`, dead-letter chain `.dlx`/`.dlq`, `scripts/rabbitmq/definitions.json`;
+  topology test `cmd/server/topology_test.go`): result `cancelled` or `already_cancelled` runs `CancelForOrder`, which cancels every confirmed
+  appointment of the order exactly as `PATCH {status: cancelled}` does (work order, dispatch withdrawal, both events, slot free at once). Idempotent
+  (a redelivery finds nothing confirmed); a completed appointment stays; not JSON, or no order id, is dead-lettered; other failures are retried.
+  The consumer runs under `rabbitmq.Supervise` (reconnects); readiness still reports the database only.
+* **Customers reschedule and cancel their own appointment**: the BFF exposes `POST /api/me/orders/{id}/appointment/reschedule` and `.../cancel`.
+  It checks the order is the caller's, finds the appointment through the order and calls `PATCH appointment/{id}` as itself, which is why its
+  credential now carries `appointment:update:any` (`docs/architecture/API_AUTH.md`).
+* **Not done:** letting the recorded installation gate or advance the service order (see the decision of the followups task: it needs a product
+  rule for which orders require an installation).
+* BFF: `/api/me/orders/{id}/appointment[/slots|/reschedule|/cancel]` (`services/self-service/docs`): ownership is checked against the order read from Order
   Management; the city and postcode the customer types go to this service only and are never logged.
 
 ## 8. Field workforce system (WFM) port (`real-wfm-port`)

@@ -55,6 +55,42 @@ export const Booked: Story = {
     args: { appointment: { id: 'a1', status: 'confirmed', ...slots[1] } },
 };
 
+const change = {
+    rescheduling: false,
+    onStartReschedule: noop,
+    onStopReschedule: noop,
+    moving: false,
+    onReschedule: noop,
+    confirmingCancel: false,
+    onAskCancel: noop,
+    onKeepAppointment: noop,
+    cancelling: false,
+    onCancel: noop,
+};
+
+/** A confirmed appointment the customer can move or cancel. */
+export const BookedChangeable: Story = {
+    args: { appointment: { id: 'a1', status: 'confirmed', ...slots[1] }, change },
+};
+
+/** Asked to confirm before the cancel. */
+export const ConfirmingCancel: Story = {
+    args: { appointment: { id: 'a1', status: 'confirmed', ...slots[1] }, change: { ...change, confirmingCancel: true } },
+};
+
+/** The cancel was refused: the visit is under way or done. */
+export const CancelRefused: Story = {
+    args: {
+        appointment: { id: 'a1', status: 'confirmed', ...slots[1] },
+        change: { ...change, cancelError: 'This appointment can no longer be cancelled.' },
+    },
+};
+
+/** Choosing a new slot for a booked appointment. */
+export const Rescheduling: Story = {
+    args: { appointment: { id: 'a1', status: 'confirmed', ...slots[1] }, slots, selected: slots[2], change: { ...change, rescheduling: true } },
+};
+
 export const Loading: Story = { args: { appointment: undefined } };
 
 export const Unavailable: Story = { args: { unavailable: true } };

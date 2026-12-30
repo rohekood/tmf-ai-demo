@@ -143,7 +143,7 @@ services:
       - APPOINTMENT_URL=${APPOINTMENT_URL-http://appointment:8080}
       # Appointment Management answers a bearer token only, and cannot check an order named in a booking
       # is the customer's: the BFF does, then calls as itself (OAuth2 client credentials, scopes
-      # appointment:read:any and appointment:create:any). Required whenever APPOINTMENT_URL is set.
+      # appointment:read:any, appointment:create:any and appointment:update:any). Required whenever APPOINTMENT_URL is set.
       # Auth0: a machine-to-machine application allowed only those scopes; the dev-auth issuer accepts
       # any id and needs no secret.
       - APPOINTMENT_CLIENT_ID=${APPOINTMENT_CLIENT_ID:-self-service-bff}

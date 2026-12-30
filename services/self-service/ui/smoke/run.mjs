@@ -1223,6 +1223,51 @@ const scenarios = [
         },
     },
     {
+        // The customer moves a booked appointment: "Change time" opens the picker, a free slot is chosen and
+        // sent to .../appointment/reschedule (the slot only), and the card shows the new time.
+        name: 'installation-reschedule', path: '/order/confirmation/ord-inst', expect: 'Installation booked',
+        routes: {
+            '/api/me/orders/ord-inst': orderReply('ord-inst', cartReply('cart-1', 'Active', pricedTotals)),
+            '/api/me/orders/ord-inst/appointment': { appointment: { id: 'ap-1', status: 'confirmed', ...installSlots[0] } },
+            'POST /api/me/orders/ord-inst/appointment/slots': { slots: installSlots },
+            'POST /api/me/orders/ord-inst/appointment/reschedule': { appointment: { id: 'ap-1', status: 'confirmed', ...installSlots[1] } },
+        },
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Change time' }).click();
+            await page.getByTestId('installation-reschedule').waitFor({ timeout: 5_000 });
+            await page.getByRole('button', { name: 'Show free slots' }).click();
+            await page.getByTestId('installation-slots').waitFor({ timeout: 5_000 });
+            await page.getByLabel('10:00-12:00 UTC').check();
+            await shot('installation-reschedule-chosen');
+            const moving = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/ord-inst/appointment/reschedule'));
+            await page.getByRole('button', { name: 'Move to selected slot' }).click();
+            const body = JSON.parse((await moving).postData() ?? '{}');
+            if (JSON.stringify(body) !== JSON.stringify(installSlots[1])) problems.push(`unexpected reschedule body: ${JSON.stringify(body)}`);
+            await page.getByTestId('installation-booked').waitFor({ timeout: 5_000 });
+            const text = plainSpaces((await page.getByTestId('installation-booked').textContent()) ?? '');
+            if (!text.includes('Monday 28 December, 10:00-12:00 UTC')) problems.push(`the card lacks the new slot: ${text}`);
+            await shot('installation-rescheduled');
+        },
+    },
+    {
+        // The customer cancels a booked appointment after confirming: the booking form is offered again.
+        name: 'installation-cancel', path: '/order/confirmation/ord-inst', expect: 'Installation booked',
+        routes: {
+            '/api/me/orders/ord-inst': orderReply('ord-inst', cartReply('cart-1', 'Active', pricedTotals)),
+            '/api/me/orders/ord-inst/appointment': { appointment: { id: 'ap-1', status: 'confirmed', ...installSlots[0] } },
+            'POST /api/me/orders/ord-inst/appointment/cancel': { appointment: { id: 'ap-1', status: 'cancelled', ...installSlots[0] } },
+        },
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Cancel appointment' }).click();
+            await shot('installation-cancel-confirm');
+            const cancelling = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/ord-inst/appointment/cancel'));
+            await page.getByRole('button', { name: 'Yes, cancel the appointment' }).click();
+            await cancelling;
+            await page.getByTestId('installation-step').waitFor({ timeout: 5_000 });
+            await shot('installation-cancelled');
+        },
+    },
+    {
         // Another customer took the slot first: the BFF answers 409, the step says so, drops the choice and
         // shows what is free now.
         name: 'installation-slot-taken', path: '/order/confirmation/ord-inst', expect: 'Order Confirmed!', alsoExpect: 'Schedule your installation',

@@ -1315,6 +1315,13 @@ credit left is made **on request**. The text names no amount. On success the row
 `OrderConfirmationPage` renders `InstallationStep`: an optional card "Schedule your installation" (city and postcode of the area, the free
 slots grouped by UTC day as radio buttons, "Book selected slot"), replaced by "Installation booked" once the order has an appointment. The
 BFF routes (`POST /api/me/orders/{id}/appointment/slots`, `GET` and `POST .../appointment`, registered when `APPOINTMENT_URL` and
-`ORDER_MANAGEMENT_URL` are set; compose sets both) check that the order's customer relatedParty is the caller's (404 otherwise; Order Management is read with the BFF's own service credential, `ORDER_MANAGEMENT_CLIENT_ID`/`_SECRET`, scope `order:read:any`), call Appointment Management as the BFF itself (it answers a bearer token only: `APPOINTMENT_CLIENT_ID`/`_SECRET` at `AUTH_TOKEN_URL`, scopes `appointment:read:any appointment:create:any`; startup fails when `APPOINTMENT_URL` is set without the id; a token failure is a generic 502), refuse
+`ORDER_MANAGEMENT_URL` are set; compose sets both) check that the order's customer relatedParty is the caller's (404 otherwise; Order Management is read with the BFF's own service credential, `ORDER_MANAGEMENT_CLIENT_ID`/`_SECRET`, scope `order:read:any`), call Appointment Management as the BFF itself (it answers a bearer token only: `APPOINTMENT_CLIENT_ID`/`_SECRET` at `AUTH_TOKEN_URL`, scopes `appointment:read:any appointment:create:any appointment:update:any`; startup fails when `APPOINTMENT_URL` is set without the id; a token failure is a generic 502), refuse
 orders whose state takes no installation (409), answer 409 for a taken slot or an order that has an appointment already, and reply with the
 slot and status only (no technician, no place). The area is never logged. Times are UTC, as the appointment service has no time zone model.
+
+**Change or cancel (`gap-025-appointment-order-integration-followups`).** A confirmed appointment's card offers "Change time" (the same area form
+and free slots, "Move to selected slot", `POST .../appointment/reschedule {startDateTime, endDateTime}`, 409 when the slot is gone or the visit
+can no longer move) and "Cancel appointment" (an "are you sure" step, then `POST .../appointment/cancel`, after which the booking form is offered
+again; 409 once the visit has started or is done). Both check the order is the caller's, find the appointment through the order (never an id
+from the caller) and PATCH it as the BFF with `appointment:update:any`. The slots of a reschedule are searched for the area the customer types, but
+the technician must cover the place the appointment was booked for: another area may offer slots the service then refuses (409, search again).

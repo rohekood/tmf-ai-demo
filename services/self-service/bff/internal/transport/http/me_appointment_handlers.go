@@ -37,7 +37,7 @@ var orderStatesThatTakeAnInstallation = map[string]bool{"acknowledged": true, "i
 // orders (/api/me/orders/{id}/appointment[/slots]).
 //
 // Appointment Management answers a bearer token only (appointment:read:any to search and read,
-// appointment:create:any to book) and cannot check that an order named in a booking is the
+// appointment:create:any to book, appointment:update:any to reschedule and cancel) and cannot check that an order named in a booking is the
 // customer's: the BFF calls it as itself with its own service credential (SetTokenSource), never
 // with the caller's token, and is the enforcement point: the order is first read from Order Management and only an
 // order whose customer is the caller's (the customer resolved from the verified email claim, never
@@ -79,6 +79,8 @@ func (h *MeAppointmentHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/me/orders/{id}/appointment/slots", h.Slots)
 	mux.HandleFunc("GET /api/me/orders/{id}/appointment", h.Get)
 	mux.HandleFunc("POST /api/me/orders/{id}/appointment", h.Book)
+	mux.HandleFunc("POST /api/me/orders/{id}/appointment/reschedule", h.Reschedule)
+	mux.HandleFunc("POST /api/me/orders/{id}/appointment/cancel", h.Cancel)
 }
 
 type slotJSON struct {
@@ -303,6 +305,10 @@ func (h *MeAppointmentHandler) Book(w http.ResponseWriter, r *http.Request) {
 	payload, _ := json.Marshal(req)
 	body, status, err := h.call(r.Context(), http.MethodPost, appointmentPath, payload)
 	switch {
+	case err == nil && status == http.StatusConflict && errorCode(body) == "orderAlreadyBooked":
+		// The service's unique index caught a booking that raced this one past the check above.
+		writeAppointmentConflict(w, "This order already has an installation appointment.")
+		return
 	case err == nil && (status == http.StatusConflict || status == http.StatusBadRequest):
 		// 409: another booking took the slot; 400: it is not (or no longer) an offered slot.
 		writeAppointmentConflict(w, "That time slot is no longer available. Choose another.")
@@ -323,6 +329,15 @@ func (h *MeAppointmentHandler) Book(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"appointment": appointmentJSON{
 		ID: created.ID, Status: created.Status, StartDateTime: created.ValidFor.StartDateTime, EndDateTime: created.ValidFor.EndDateTime,
 	}})
+}
+
+// errorCode is the code of a TMF error body from the appointment service, "" when it has none.
+func errorCode(body []byte) string {
+	var e struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(body, &e)
+	return e.Code
 }
 
 func validInstant(s string) bool {

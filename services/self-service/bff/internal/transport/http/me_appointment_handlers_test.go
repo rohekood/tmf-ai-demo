@@ -27,15 +27,16 @@ const (
 type appointmentStub struct {
 	srv                      *httptest.Server
 	searchStatus, listStatus int
-	bookStatus               int
+	bookStatus, patchStatus  int
 	search, list, book       string
+	patch                    string
 	requests                 []string
 	bodies                   []string
 }
 
 func newAppointmentStub(t *testing.T) *appointmentStub {
 	t.Helper()
-	s := &appointmentStub{searchStatus: 200, listStatus: 200, bookStatus: 201, search: searchReply, list: `[]`, book: createdReply}
+	s := &appointmentStub{searchStatus: 200, listStatus: 200, bookStatus: 201, patchStatus: 200, search: searchReply, list: `[]`, book: createdReply, patch: createdReply}
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		s.requests = append(s.requests, r.Method+" "+r.URL.RequestURI())
@@ -46,6 +47,8 @@ func newAppointmentStub(t *testing.T) *appointmentStub {
 			status, body = s.searchStatus, s.search
 		case r.Method == http.MethodGet:
 			status, body = s.listStatus, s.list
+		case r.Method == http.MethodPatch:
+			status, body = s.patchStatus, s.patch
 		}
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
@@ -370,6 +373,19 @@ func TestAppointmentBook_ASlotTakenOrNotOfferedIsA409(t *testing.T) {
 		if rr.Code != 409 || !strings.Contains(rr.Body.String(), "no longer available") || strings.Contains(rr.Body.String(), "10111") {
 			t.Errorf("upstream %d: got %d %q", status, rr.Code, rr.Body.String())
 		}
+	}
+}
+
+// The service's own unique index caught a booking that raced past the BFF's check: the customer
+// is told the order has an appointment, not that the slot is gone.
+func TestAppointmentBook_AnOrderTheServiceSaysIsBookedIsAnAlreadyBooked409(t *testing.T) {
+	e := newApptEnv(t, 200, apptOrder)
+	e.appt.bookStatus, e.appt.book = 409, `{"code":"orderAlreadyBooked","message":"the order already has an appointment"}`
+
+	rr := call(e.mux, "POST", apptPath, apptBookBody, "u@example.com")
+
+	if rr.Code != 409 || !strings.Contains(rr.Body.String(), "already has an installation appointment") {
+		t.Errorf("got %d %q", rr.Code, rr.Body.String())
 	}
 }
 

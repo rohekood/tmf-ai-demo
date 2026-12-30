@@ -18,7 +18,7 @@ agreement:
 # Appointment Management and Work Order Management need their own database (tmf_appointment_db and its
 # role), the APPOINTMENT_DB_URL secret key, the ex.domain.workforce exchange with the
 # q.workforce.completed queue (tmf-gitops) and an Auth0 API with the BFF's machine-to-machine client
-# (scopes appointment:read:any, appointment:create:any) before it can run. Its API needs a bearer
+# (scopes appointment:read:any, appointment:create:any, appointment:update:any) before it can run. Its API needs a bearer
 # token: enabling it REQUIRES appointment.env.authIssuerUrl and appointment.env.authAudience (the
 # render fails without them), and the BFF reaches it through bff.env.appointment (url, clientId and
 # the APPOINTMENT_CLIENT_SECRET secret key). Enable it in the environment that provides them.

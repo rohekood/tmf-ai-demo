@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 
 	"testing"
@@ -489,10 +490,11 @@ func TestRun_RejectsInvalidRateLimitConfig(t *testing.T) {
 	}
 }
 
-// The BFF's Appointment credential carries the read and create scopes and nothing wider: a leak
-// must not reach the update, work order or technician APIs (docs/architecture/API_AUTH.md).
-func TestAppointmentScopeIsReadAndCreateOnly(t *testing.T) {
-	if got := strings.Fields(appointmentScope); len(got) != 2 || got[0] != "appointment:read:any" || got[1] != "appointment:create:any" {
-		t.Errorf("appointmentScope = %q, want exactly appointment:read:any and appointment:create:any", appointmentScope)
+// The BFF's Appointment credential carries the read, create and update scopes and nothing wider:
+// a leak must not reach the work order or technician APIs (docs/architecture/API_AUTH.md).
+func TestAppointmentScopeIsReadCreateAndUpdateOnly(t *testing.T) {
+	want := []string{"appointment:read:any", "appointment:create:any", "appointment:update:any"}
+	if got := strings.Fields(appointmentScope); !slices.Equal(got, want) {
+		t.Errorf("appointmentScope = %q, want exactly %v", appointmentScope, want)
 	}
 }
