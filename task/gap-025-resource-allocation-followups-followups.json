@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T17:29:14Z",
@@ -35,5 +35,11 @@
       "decision": "waitUntilBlocked now takes the pid the waiter reports from its own transaction (pg_backend_pid) and checks that backend only; holdLast and the other holder helpers select on their result channel and t.Fatal instead of hanging.",
       "rationale": "Matching by query text was rejected: the blocked statements differ per test and gorm gives no stable marker. Mutation-checked: a filter that never matches fails the waiters; an erroring holder fails fast with the holder error."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-followups-followups",
+    "pr_number": 914,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/914",
+    "pushed_at": "2026-12-30T17:29:24Z"
+  }
 }
