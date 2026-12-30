@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Env names, client-credentials token URL (cfg.TokenURL from Auth0 domain, shared with appointment) and scopes order:read:any/order:cancel:any verified against services/self-service/bff. No other order-management env is read. tmf-gitops dev values set no ORDER_MANAGEMENT_* (no bff.env.extra), so the dev cluster render is unchanged: umbrella render with the cluster values and the default render differ from main only by the bff chart version label. All guard directions exercised (bffPods w/o url fails, url w/o bffPods fails, both ok, bff disabled fails, np off ok, url w/o clientId fails). Egress selector/port match order-management chart (labels name/instance, port 8080). Chart.lock consistent after helm dependency build on a temp copy; 0.28.0 free; board diff touches only this task and two new tasks. helm lint, scripts/check-helm-charts.sh and shellcheck pass. Non-blocking findings in gap-008-bff-order-read-chart-wiring-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T00:05:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran helm lint, scripts/check-helm-charts.sh (OK), validate-task-board (clean). Umbrella helm template default and with tmf-gitops dev values (verified the values applied) differ from origin/main only by the bff chart version label; no ORDER_MANAGEMENT_* in the dev render. Both guard directions fail, matching config renders; bff disabled also fails. Env names match services/self-service/bff/internal/config/config.go. Task diff touches only this task (moved to done) and three new follow-up tasks, all valid. Umbrella 0.28.0 free on origin/main (0.27.0). Skimmed the full diff."
   }
 }
