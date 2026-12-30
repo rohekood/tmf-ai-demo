@@ -31,7 +31,9 @@ bff:
 # alias below), so it stays off: enabling it REQUIRES billing-invoicing.env.ratingUrl (the rating
 # release's Service, http://<release>-rating:8080; never defaulted from rating.enabled, see the
 # rating comment), billing-invoicing.env.authIssuerUrl and authAudience (its API needs a
-# bearer token; the render fails without them), its own database (tmf_billing_invoicing_db and its role,
+# bearer token; the render fails without them), billing-invoicing.env.rating.tokenUrl and clientId
+# (it reads Rating with a client-credentials token, Auth0 M2M scope charge:read:any only; the render
+# fails without them) and the RATING_CLIENT_SECRET secret key, its own database (tmf_billing_invoicing_db and its role,
 # the BILLING_INVOICING_DB_URL secret key) and the broker (the RABBITMQ_URL secret key, the
 # ex.domain.billing exchange and the q.billing.invoicing queue; the service does not start without
 # the broker). Enable it in the environment that provides these.

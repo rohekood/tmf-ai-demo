@@ -168,7 +168,9 @@ for c in */; do
     helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without env.authAudience"
     helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without env.authIssuerUrl"
     helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without env.ratingUrl"
-    helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud >"$tmp/umb.bi.yaml" || fail "tmf-platform does not render with billing-invoicing on"
+    helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud --set billing-invoicing.env.rating.clientId=bill >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without env.rating.tokenUrl"
+    helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud --set billing-invoicing.env.rating.tokenUrl=https://t.example/oauth/token >/dev/null 2>&1 && fail "tmf-platform renders billing-invoicing without env.rating.clientId"
+    helm template r tmf-platform --set billing-invoicing.enabled=true --set billing-invoicing.env.ratingUrl=http://rating:8080 --set billing-invoicing.env.authIssuerUrl=https://t.example/ --set billing-invoicing.env.authAudience=aud --set billing-invoicing.env.rating.tokenUrl=https://t.example/oauth/token --set billing-invoicing.env.rating.clientId=bill >"$tmp/umb.bi.yaml" || fail "tmf-platform does not render with billing-invoicing on"
     grep -q '^  name: .*billing-invoicing$' "$tmp/umb.bi.yaml" || fail "tmf-platform billing-invoicing on: no billing-invoicing workload rendered"
     # rating: off by default; enabling it needs the auth settings (its API validates bearer tokens).
     grep -q '^  name: .*-rating$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders rating by default"
@@ -205,7 +207,7 @@ for c in */; do
         # geo-address: the umbrella refuses it without the id key secret.
         [ "$s" = geo-address ] && echo "  env: {idKey: {secretKey: GEO_ADDRESS_ID_KEY}}"
         # billing-invoicing: the umbrella refuses it without an issuer, an audience and the rating URL.
-        [ "$s" = billing-invoicing ] && echo "  env: {ratingUrl: 'http://rating:8080', authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
+        [ "$s" = billing-invoicing ] && echo "  env: {ratingUrl: 'http://rating:8080', authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com', rating: {tokenUrl: 'https://tenant.example.auth0.com/oauth/token', clientId: bill}}"
         # rating: the umbrella refuses it without an issuer and an audience.
         [ "$s" = rating ] && echo "  env: {authIssuerUrl: 'https://tenant.example.auth0.com/', authAudience: 'https://api.example.com'}"
         # order-management: the umbrella refuses it without an issuer and an audience.
@@ -289,6 +291,14 @@ for c in */; do
       for v in RATING_URL AUTH_ISSUER_URL AUTH_AUDIENCE CUSTOMER_ID_CLAIM_KEY APP_ENV; do
         grep -q "name: $v\$" "$tmp/billing-invoicing.default.yaml" && fail "billing-invoicing default renders $v"
       done
+      for v in AUTH_TOKEN_URL RATING_CLIENT_ID RATING_CLIENT_SECRET; do
+        grep -q "name: $v\$" "$tmp/billing-invoicing.default.yaml" && fail "billing-invoicing default renders $v"
+      done
+      helm template r billing-invoicing --set env.rating.tokenUrl=https://t.example/oauth/token --set env.rating.clientId=bill >"$tmp/bi.rating.yaml" || fail "billing-invoicing env.rating does not render"
+      [ "$(env_value "$tmp/bi.rating.yaml" AUTH_TOKEN_URL)" = https://t.example/oauth/token ] || fail "billing-invoicing env.rating.tokenUrl not rendered as AUTH_TOKEN_URL"
+      [ "$(env_value "$tmp/bi.rating.yaml" RATING_CLIENT_ID)" = bill ] || fail "billing-invoicing env.rating.clientId not rendered as RATING_CLIENT_ID"
+      grep -A5 'name: RATING_CLIENT_SECRET$' "$tmp/bi.rating.yaml" | grep -q 'key: RATING_CLIENT_SECRET$' || fail "billing-invoicing RATING_CLIENT_SECRET is not a secretKeyRef to RATING_CLIENT_SECRET"
+      grep -A3 'name: RATING_CLIENT_SECRET$' "$tmp/bi.rating.yaml" | grep -q 'secretKeyRef:' || fail "billing-invoicing RATING_CLIENT_SECRET is not a secretKeyRef"
       grep -A5 'name: DB_URL$' "$tmp/billing-invoicing.default.yaml" | grep -q 'key: BILLING_INVOICING_DB_URL$' || fail "billing-invoicing DB_URL is not from BILLING_INVOICING_DB_URL"
       grep -A5 'name: RABBITMQ_URL$' "$tmp/billing-invoicing.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "billing-invoicing RABBITMQ_URL is not from the RABBITMQ_URL secret key"
       [ "$(env_value "$tmp/billing-invoicing.default.yaml" BILLING_INVOICING_OUTBOX_RETENTION)" = 168h ] || fail "billing-invoicing env.outboxRetention not rendered as BILLING_INVOICING_OUTBOX_RETENTION (168h)"
