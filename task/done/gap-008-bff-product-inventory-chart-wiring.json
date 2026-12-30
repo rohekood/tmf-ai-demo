@@ -1,7 +1,7 @@
 {
   "title": "Wire the BFF chart to Product Inventory (PRODUCT_INVENTORY_URL, client credentials, egress)",
   "description": "The BFF reads products through PRODUCT_INVENTORY_URL (with PRODUCT_INVENTORY_CLIENT_ID/_SECRET; it refuses to start with a url and no client id), but releases/charts/bff does not set them because releases/charts/product-inventory does not exist yet. Split out of gap-008-bff-order-read-chart-wiring. Follow the env.orderManagement pattern in releases/charts/bff.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "releases/charts/bff",
   "depends_on": [
@@ -45,11 +45,17 @@
       "rationale": "New values and template; default umbrella render differs from main only in version labels (verified by diff)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-008-bff-product-inventory-chart-wiring",
     "pr_number": 855,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/855",
     "pushed_at": "2026-12-30T10:36:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T10:35:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/855",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "bff helm lint --strict, umbrella lint on a dependency-built temp copy, scripts/check-helm-charts.sh and shellcheck pass. Default umbrella render equals origin/main except version labels; dev render with tmf-gitops values (spec.values) equals main too. Env names match services/self-service/bff config.go. Guards tried: url without product-inventory refused, external opt-out accepted, url with policy on and no peer refused, bffPods or ingress.from accepted, bffPods without url refused, external url with policy on accepted. Egress renders only with the url. Deviation (ingress.from also satisfies the url guard) is justified: the product-inventory policy documents from for a caller of another release. No tmf-gitops change; cluster items listed in raise-gitops-bff-product-inventory-wiring-items. No visible surface, no smoke run; no Go change."
   }
 }
