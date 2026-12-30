@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"tmf/pkg/audituser"
+	"tmf/pkg/erasure"
 	"tmf/services/customer-management/internal/domain"
 
 	"gorm.io/gorm"
@@ -32,7 +33,7 @@ func (tm *TransactionManager) RunInTransaction(ctx context.Context, fn func(ctx 
 		// system user for a message that carries none.
 		user := SystemUser
 		if userID, ok := ctx.Value(domain.UserContextKey).(string); ok && userID != "" {
-			user = userID
+			user = erasure.CanonicalCustomerID(userID)
 		}
 		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
 			return err

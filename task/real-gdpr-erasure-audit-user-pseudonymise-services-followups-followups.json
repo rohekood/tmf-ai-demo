@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-audit-user-pseudonymise-services-followups review",
   "description": "Non-blocking findings from the review of PR 851 (task real-gdpr-erasure-audit-user-pseudonymise-services-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "pkg/audituser, services/order-management, services/quote, services/product-inventory, services/customer-management, docs",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "order-management, quote and product-inventory record the actor raw through audituser.FromContext (X-User-ID, else user header) and customer-management records domain.UserContextKey raw: a customer-id actor in upper case, braced or unhyphenated is not matched by the exact audit.user_name pseudonymise, as shopping-cart was before PR 851. Decide and apply one fix, e.g. canonicalise with erasure.CanonicalCustomerID in pkg/audituser.FromContext (shared, check it does not import-cycle and other services' tests) and in customer-management tx_manager, with a per-service test and PERSONAL_DATA.md 4.8 updated",
-      "done": false
+      "done": true
     },
     {
       "step": "shopping-cart WithUser: the task checklist records the decision but the test comment in erase_test.go is a stray one-line comment after NotEqual; fold it into the test doc comment (cosmetic)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T12:03:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Canonicalise the audit actor with erasure.CanonicalCustomerID inside the shared audituser.FromContext (order-management, quote, product-inventory, and every other audituser caller) and in customer-management's tx_manager.",
+      "rationale": "One fix point, no import cycle (pkg/erasure imports only pkg/rabbitmq, not audituser) and no new third-party deps (uuid already used). Rejected: per-service canonicalisation (duplicates, would miss other callers) and a case-insensitive match in the kit's redact template (new migration in five services, loses the exact-match guarantee). Non-uuid actors are recorded as given. No service among those touched was found whose audit actor comes from X-User-ID despite having API auth (order-management REST sets it from the token subject), so no follow-up task was created."
     }
   ]
 }
