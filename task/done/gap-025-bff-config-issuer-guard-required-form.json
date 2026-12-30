@@ -1,7 +1,7 @@
 {
   "title": "BFF config chart issuer guard rejects the account-payment chart's required form of AUTH_ISSUER_URL",
   "description": "Found while re-reviewing PR #921 (gap-025-customer-engagement-unclassified-replay); not caused by it. services/self-service/bff TestHelmChartsNeverEnableLocalIssuer fails identically on origin/main and on that branch (the chart and test files are the same on both): 'account-payment: AUTH_ISSUER_URL must only be set from .Values.env.authIssuerUrl, never a literal'. releases/charts/account-payment/templates/deployment.yaml sets AUTH_ISSUER_URL as value: {{ required \"...\" .Values.env.authIssuerUrl | quote }}, which is correctly wired to the value but not the {{- with .Values.env.authIssuerUrl }} shape the guard's issuerEnvWired regexp (services/self-service/bff/internal/config/config_test.go) accepts. It breaks coverage-gate.sh for the bff module, so it is also blocking every PR that runs the full gate.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [],
@@ -41,11 +41,17 @@
       "rationale": "Rule: never edit another task's checklist."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-bff-config-issuer-guard-required-form",
     "pr_number": 926,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/926",
     "pushed_at": "2026-12-30T19:28:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T19:41:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/926",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Regexp checked: second literal AUTH_ISSUER_URL entry fails (declared!=wired count), default/trim pipelines after authIssuerUrl fail, other key fails, authIssuerUrlFoo fails. All 15 charts pass. Mutation (any key after .Values.env.) killed by 'required form on another key'. bff tests -race 100% per package, golangci-lint 0, gofmt clean, check-modules-standalone rc 0. No workflow runs go test or coverage-gate (verified by grep); tracked by ci-quality-gates (open)."
   }
 }
