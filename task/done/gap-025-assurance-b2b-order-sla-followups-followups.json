@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-b2b-order-sla-followups review",
   "description": "Non-blocking findings from the review of PR #901 (https://github.com/rohekood/tmf-ai-demo/pull/901), task gap-025-assurance-b2b-order-sla-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/assurance",
   "depends_on": [
@@ -95,16 +95,10 @@
     "pushed_at": "2026-12-30T16:28:21Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T16:33:48Z",
+    "reviewed_at": "2026-12-30T16:44:48Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/904",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Claim lease computed once from tick start: duplicate lookups across replicas under slow Customer Management",
-        "detail": "Required before merge: the claim lease does not stop duplicate lookups across replicas when Customer Management is slow, which is the case the checklist item is for. services/assurance/internal/usecase/order_sla.go StartPending takes now := s.now() once (line ~139) and claim() (line ~163) sets until = now + OrderLookupClaimLease (1 minute) for every row, while rows are claimed and looked up serially (up to 100 rows, each RPC up to customer.Timeout = 5s). From about the 13th row the lease is already in the past when it is set, so another replica lists and claims the row again and makes a second RPC. The compare-and-set in LockPendingOrder keeps the decision safe, but one lookup per due row is not achieved. Fix: read s.now() inside claim() for each row (use it for both the due check and the lease), and add a test where an earlier slow lookup (advance the fake clock past the lease) does not shorten a later row's lease and a second replica's listing does not find it. Keep the other three review findings in the follow-up task."
-      }
-    ],
-    "notes": "Ran: assurance tests -race -p 1 (all ok, 100 percent every package), golangci-lint 0 issues, check-modules-standalone, check-helm-charts, helm lint --strict on a dependency-built umbrella copy; default umbrella render identical to origin/main (assurance not rendered by default); opt-in rule renders. Mutations killed: LockPendingOrder compare-and-set removed (repo test fails), 000006 down narrowing reverted (migrate test fails). merge-tree clean. client_golang v1.25.0 already used by customer-management and party-management (aligned). Chart 0.3.0 > main 0.2.0, umbrella 0.46.0 > main 0.45.0, lock regenerated. /metrics: customer-management already serves an open /metrics with a scrape-time ledger gauge; other services serve none (their GET /metrics 401 tests are for a missing path); the assurance route is GET-only on the shared port, API stays 401, the POST /metrics 401 test is a legitimate narrowing. Non-blocking findings tracked in gap-025-assurance-b2b-order-sla-followups-followups-followups: claim lease from tick start (later rows of a slow 100-row tick get an expired lease; CAS keeps it safe), no cache on the open scrape, exemption doc, tombstone marker residual.\n\npr-decision override: accept reverted. The claim lease is computed once from the tick start, so under slow Customer Management (the condition the claim exists for) later rows get an expired lease and replicas duplicate the RPC; the checklist item is not met as written. Not re-run: full test suite, since the defect is by code reading and the fix is small."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 1b125f21). claim() reads s.now() per row for the due check and lease; decide() reads the clock after the lookup; LockPendingOrder compare-and-set uses the claimed NextAttemptAt (not a clock), so a fresh decide clock cannot break it: a row whose lease lapsed during a slow lookup is still decided if nobody re-claimed it (next_attempt_at unchanged), and rejected (ErrNotFound) if another replica re-claimed it (TestStartPending_AClaimThatExpiredDuringTheLookupIsNotDecided, repo replica test). Mutation reproduced: tick-start clock passed into claim fails TestStartPending_EachRowGetsAFullLeaseFromItsOwnClaim ('lookup 2 holds a full lease'); restored. Ran: assurance tests -race -p 1 -count=1 all ok, 100 percent every package; golangci-lint 0 issues; gofmt, vet; check-modules-standalone; check-helm-charts; helm lint --strict on a dependency-built umbrella temp copy; merge-tree clean; go.work.sum churn reverted; no strays. No visible surface (backend monitor, metrics endpoint verified by tests). Non-blocking findings remain tracked in gap-025-assurance-b2b-order-sla-followups-followups-followups (no cache on open /metrics, exemption doc, tombstone marker residual)."
+  }
 }
