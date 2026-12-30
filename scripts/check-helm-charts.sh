@@ -523,8 +523,10 @@ for c in */; do
       helm template r account-payment >/dev/null 2>&1 && fail "account-payment renders without env.authIssuerUrl and env.authAudience"
       helm template r account-payment --set env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "account-payment renders without env.authAudience"
       helm template r account-payment --set env.authAudience=aud >/dev/null 2>&1 && fail "account-payment renders without env.authIssuerUrl"
-      helm template r account-payment --set env.authIssuerUrl= --set env.authAudience= 2>&1 | grep -q "env.authIssuerUrl is required" || fail "account-payment refusal does not name env.authIssuerUrl"
-      helm template r account-payment --set env.authIssuerUrl=https://t.example/ 2>&1 | grep -q "env.authAudience is required" || fail "account-payment refusal does not name env.authAudience"
+      refusal=$(helm template r account-payment 2>&1 || true)
+      case "$refusal" in *"env.authIssuerUrl is required"*) ;; *) fail "account-payment refusal does not name env.authIssuerUrl" ;; esac
+      refusal=$(helm template r account-payment --set env.authIssuerUrl=https://t.example/ 2>&1 || true)
+      case "$refusal" in *"env.authAudience is required"*) ;; *) fail "account-payment refusal does not name env.authAudience" ;; esac
       grep -q "port: 443\$" "$tmp/account-payment.all.yaml" || fail "account-payment networkPolicy egress lacks the issuer's port 443"
     fi
     if [ "$c" = billing-invoicing ]; then

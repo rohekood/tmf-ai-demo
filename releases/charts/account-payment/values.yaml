@@ -97,8 +97,8 @@ env:
   # AUTH_ISSUER_URL (the exact "iss" of the tokens, trailing slash included, e.g.
   # https://<tenant>.eu.auth0.com/) and AUTH_AUDIENCE: the refund route validates the bearer token
   # (signature from the issuer's JWKS, issuer, audience, expiry) against them. REQUIRED: the service
-  # does not start without them. Empty = not set in the pod. The tmf-platform umbrella refuses to
-  # render with account-payment.enabled=true while either is empty. A plain-http issuer (the
+  # does not start without them. This chart refuses to render while either is empty (a `required`
+  # in the deployment), and so does the tmf-platform umbrella with account-payment.enabled=true. A plain-http issuer (the
   # dev-auth one) is refused in Kubernetes. Grant payment:refund:any to named operators only.
   authIssuerUrl: ""
   authAudience: ""
