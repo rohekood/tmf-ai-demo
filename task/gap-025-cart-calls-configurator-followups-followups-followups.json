@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-cart-calls-configurator-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-cart-calls-configurator-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/895).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -10,7 +10,8 @@
   "checklist": [
     {
       "step": "Harden TestCheck_HalfOpenLetsOnlyOneProbeThroughWhileItIsInFlight (services/shopping-cart/internal/adapter/configurator/client_test.go) against hanging instead of failing: `<-entered` waits forever if the probe never reaches the server (the test only ends at the go test timeout), and a require failure before close(release) leaves the held handler blocking the srv.Close cleanup. Select on entered / probeErr / a short timeout, and register t.Cleanup(close(release)) guarded by sync.Once.",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
