@@ -50,11 +50,24 @@
       "rationale": "It already calls scripts/ci-changed-modules.sh; the change is script and data only (scripts/ changes select every module, so the PR runs the full matrix)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/ci-account-payment-contract-trigger",
     "pr_number": 937,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/937",
     "pushed_at": "2026-12-30T22:48:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T22:51:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/937",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Missing rule: services/self-service/bff/internal/config/config_test.go (TestHelmChartsNeverEnableLocalIssuer, chartsRoot = ../../../../../releases/charts) walks every file under releases/charts. A chart-only PR therefore skips the BFF job and the local-issuer guard never runs. Add `services/self-service/bff releases/charts/` to scripts/ci-module-inputs.txt plus a real-* case in ci-changed-modules.test.sh.",
+        "file": "scripts/ci-module-inputs.txt",
+        "line": 38
+      }
+    ],
+    "notes": "Everything else verified: all other cross-module reads in Go tests have rules (scripts/rabbitmq/definitions.json via scripts/ rule, docs/interfaces and testdata via *, pocv reads of rating/self-service via services/, pkg walks, pgtest migration). Self-tests, coverage-gate self-test, check-helm-charts, shellcheck v0.10.0 pass; scripts/ is not a humanMergePath, so no human merge is required. Mutation: dropping the account-payment rule fails two cases; a substring-match mutant of the dir prefix survives (see follow-ups). CI on head eb1325b9 was still pending (full matrix) at review time. Non-blocking findings are in ci-account-payment-contract-trigger-followups."
   }
 }

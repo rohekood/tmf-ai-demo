@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from ci-account-payment-contract-trigger review",
+  "description": "Non-blocking findings from the review of PR #937 (https://github.com/rohekood/tmf-ai-demo/pull/937), parent task ci-account-payment-contract-trigger.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "scripts/, .github/workflows/",
+  "depends_on": [
+    "ci-account-payment-contract-trigger"
+  ],
+  "checklist": [
+    {
+      "step": "Rules file with CRLF line endings silently disables every rule (the prefix keeps a trailing \\r and never matches, validation only checks non-empty): strip \\r when parsing or fail on it, and add a self-test case",
+      "done": false
+    },
+    {
+      "step": "A directory rule written without the trailing slash (e.g. `services/customer-management`) is treated as an exact file and silently never matches; the decision text also claims a missing path fails, but no path existence is validated. Add a check (e.g. in ci-changed-modules.test.sh against the real checkout, not at CI run time, so a PR deleting a mapped path does not break everyone's CI) that every rule's path exists as a file or directory, and correct the decision text",
+      "done": false
+    },
+    {
+      "step": "Self-test gap: a substring-match mutant of the directory prefix (`$f == *$prefix*`) passes all cases. Add a case such as vendor/services/a/shared/x.go that must not select the module",
+      "done": false
+    },
+    {
+      "step": "tests/e2e is not mapped (it builds services/*, decision left to the owner); owner to confirm, or map it if its job should run on service changes",
+      "done": false
+    },
+    {
+      "step": "pkg and pocv now run on every services/ or tests/ change; acceptable but watch CI minutes, and consider narrowing to *.go and go.mod changes",
+      "done": false
+    }
+  ]
+}
