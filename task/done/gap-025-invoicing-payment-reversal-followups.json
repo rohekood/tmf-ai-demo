@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-payment-reversal review",
   "description": "Non-blocking findings from the review of PR #886 (https://github.com/rohekood/tmf-ai-demo/pull/886) of gap-025-invoicing-payment-reversal.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/account-payment",
   "depends_on": [
@@ -36,11 +36,17 @@
       "rationale": "evt.payment.voided/refunded carry no billing account and a bill payment has no saga, so a consumer cannot know which account to reconcile; and nothing can void or refund a bill payment today (void by saga id only, refund only on order cancel). Account Payment's REST API has no authentication and moves money, so exposing void/refund there is unsafe. Rejected: consumer now (dead code, no producer), unauthenticated REST refund (money movement without identity)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-payment-reversal-followups",
     "pr_number": 889,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/889",
     "pushed_at": "2026-12-30T14:47:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:50:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/889",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full tests -race 100% coverage, golangci-lint/vet/gofmt clean. Concurrency test races via a start barrier; mutation (drop reversed_at guard + row lock) fails it. Dropping only the advisory lock is not caught since FOR UPDATE row lock alone serialises (still safe). Account scoping SQL correct, no migration change, no stray files. Decisions honest."
   }
 }
