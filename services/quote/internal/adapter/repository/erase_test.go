@@ -688,3 +688,31 @@ func TestMigrations000006And000007_DownThenUpRoundTrip(t *testing.T) {
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
 }
+
+// The actor is canonicalised when recorded (audituser.FromContext): a uuid customer id that reached the
+// service in upper case, braced or unhyphenated is audited lower case and hyphenated, so the erase's
+// exact audit.user_name match pseudonymises it; a non-uuid actor is recorded as given.
+func TestAuditActor_AUuidCustomerInAnyFormIsPseudonymisedOnErase(t *testing.T) {
+	db := setupDB(t)
+	repo := newRepo(t, db)
+	customer := uuid.NewString()
+	var ids []string
+	for name, actor := range map[string]string{
+		"upper case": strings.ToUpper(customer), "braced": "{" + customer + "}", "unhyphenated": strings.ReplaceAll(customer, "-", ""),
+	} {
+		q := newQuote(customer, t0)
+		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, actor)
+		require.NoError(t, repo.CreateQuote(ctx, q), name)
+		ids = append(ids, q.ID)
+		var u string
+		require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'quotes' AND action = 'I' AND new_data->>'id' = ?`, q.ID).Scan(&u).Error)
+		assert.Equal(t, customer, u, name)
+	}
+	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), customer))
+	for _, id := range ids {
+		var rows int64
+		require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE new_data->>'id' = ? AND user_name = ?`, id, customer).Scan(&rows).Error)
+		assert.Zero(t, rows)
+	}
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer))
+}

@@ -535,3 +535,27 @@ func TestEraseCustomer_PseudonymisesTheCustomersOwnAuditUserNameAndKeepsOthers(t
 	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer).Scan(&n).Error)
 	assert.Zero(t, n)
 }
+
+// The actor is canonicalised when recorded (audituser.FromContext): a uuid customer id that reached the
+// service in upper case, braced or unhyphenated is audited lower case and hyphenated, so the erase's
+// exact audit.user_name match pseudonymises it; a non-uuid actor is recorded as given.
+func TestAuditActor_AUuidCustomerInAnyFormIsPseudonymisedOnErase(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db, testKeys)
+	customer := uuid.NewString()
+	for name, actor := range map[string]string{
+		"upper case": strings.ToUpper(customer), "braced": "{" + customer + "}", "unhyphenated": strings.ReplaceAll(customer, "-", ""),
+	} {
+		p := newProduct(uuid.NewString(), "i1", customer, t0)
+		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, actor)
+		require.NoError(t, repo.CreateProducts(ctx, []domain.Product{p}), name)
+		var u string
+		require.NoError(t, db.Raw(`SELECT user_name FROM audit.logged_actions WHERE table_name = 'products' AND action = 'I' AND new_data->>'id' = ?`, p.ID).Scan(&u).Error)
+		assert.Equal(t, customer, u, name)
+	}
+	_, err := repo.EraseCustomer(context.Background(), customer)
+	require.NoError(t, err)
+	var n int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, customer).Scan(&n).Error)
+	assert.Zero(t, n)
+}

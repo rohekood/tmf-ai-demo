@@ -11,6 +11,7 @@ package audituser
 import (
 	"context"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 )
 
@@ -22,7 +23,9 @@ func SystemUser(service string) string {
 
 // FromContext returns the acting user carried by ctx, or fallback (normally SystemUser) when
 // there is none. The consumer's typed ContextKeyUserID wins over the raw header keys, and
-// X-User-ID over the "user" header.
+// X-User-ID over the "user" header. A uuid actor (a customer id) is returned in canonical form
+// (erasure.CanonicalCustomerID), so the erasure's exact audit.user_name pseudonymise matches it
+// whatever case or braces it arrived in; any other actor (staff, operator, system) is unchanged.
 func FromContext(ctx context.Context, fallback string) string {
 	keys := []any{
 		rabbitmq.ContextKeyUserID,
@@ -32,7 +35,7 @@ func FromContext(ctx context.Context, fallback string) string {
 	}
 	for _, k := range keys {
 		if v, ok := ctx.Value(k).(string); ok && v != "" {
-			return v
+			return erasure.CanonicalCustomerID(v)
 		}
 	}
 	return fallback

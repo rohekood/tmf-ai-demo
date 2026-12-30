@@ -612,13 +612,13 @@ func TestGuard_WithoutKeysEveryWriteGoesThrough(t *testing.T) {
 // (PERSONAL_DATA.md 4.8, owner decision 2026-12-29): the customer's pre-erase row gets the tombstone
 // id, a staff name stays. The near-miss actor differs only in case and sits on a row found by its
 // data: it is another user, so its name stays (an exact match, not lower()).
+// The exact audit.user_name match is right because the actor is canonicalised when recorded (WithUser).
 func TestEraseCustomer_PseudonymisesTheCustomersOwnAuditUserNameAndKeepsOthers(t *testing.T) {
 	db := setupDB(t)
 	repo := newRepo(t, db)
 	customer := uuid.NewString()
 	nearMiss := strings.ToUpper(customer)
 	require.NotEqual(t, customer, nearMiss)
-	// the exact match is right because the actor is canonicalised when recorded (WithUser)
 
 	carts := map[string]*domain.Cart{} // the actor the row was written as -> the cart
 	for _, actor := range []string{customer, "staff.bob", nearMiss} {
