@@ -40,7 +40,21 @@ and rounds.
   charge. Amounts are cents; money is never a float after parsing (`math/big`).
 * The tax of a recurring line is rounded per line; Pricing rounds the cart's tax per rate over the
   sum of the nets, so the sum of the lines' tax can differ from the cart's `totalTaxAmount` by a
-  cent. The charge records are the billing truth from here on; this is accepted for the first slice.
+  cent. **Accepted tolerance (decision, reconciled with invoicing, `gap-025-invoicing`):** the charge
+  records are the billing truth. Billing and Invoicing consumes the charges as they are, recomputes no
+  tax and sums the per-line taxes into the bill (`services/billing-invoicing/docs/ARCHITECTURE.md`
+  s.4, "VAT is Rating's per-charge rate"); the only place the cart's own rounding matters is a
+  payment taken at checkout against the cart's total, and there Billing allocates it to the order's
+  lines within `domain.RoundingBound`, `(k+1)/2` cents per VAT rate of `k` recurring lines, and
+  reports the difference (`rounding`, `writtenOff[]`; same document, s.4a). So the difference is at
+  most that bound, is never lost silently, and Rating does not change its rounding to chase Pricing
+  (rounding per rate over the sum would need the order's lines together and would stop a charge being
+  a self-contained record). Rejected: allocating the cent to a line, which would make a charge differ
+  from `quantity x unitPrice x (1 + rate)`.
+* **A free entry needs no `taxRate`** (`unitPrice` 0, or a price that rounds to zero cents): it has
+  no charge, so there is no VAT to know, and a pre-migration cart's free line must not dead-letter
+  the whole order. Any entry that does produce a charge still needs the rate (an absent rate is
+  never read as 0%), and a rate that is present is validated even on a free entry.
 
 ## 2. Model (`internal/core/domain`)
 **Charge** = TMF678 `AppliedCustomerBillingRate`: `type` (`recurring` | `oneTime`), the order, the
@@ -52,7 +66,7 @@ quantity, unit amount, net, VAT rate, tax, gross (cents), currency, `billed` (fa
 database, so a charge names its account by the customer id (`billingAccount.id`).
 
 An order is rated **as a whole or not at all**: an item that cannot be rated (a malformed or
-negative amount, a quantity that is not a positive integer, a recurring entry without `taxRate`, a
+negative amount, a quantity that is not a positive integer, a priced (non-free) entry without `taxRate`, a
 duplicate item id, a currency that is not three capital letters) fails the event with
 `ErrInvalidEvent`, which is dead-lettered to `q.rating.dlq` for an operator. A completed order
 without a `customerId` is logged and dropped (no account to charge).
@@ -91,6 +105,32 @@ a customer token without the customer claim) is `403` with `error="insufficient_
 row; the order consumer's writes keep their own audit user (`system.rating`) and `X-User-ID` is ignored.
 
 ## 5. Operations
+* **Runbook: `q.rating.dlq` is not empty.** Alert `RatingDlqNotEmpty` (chart `rating`, `prometheusRule.enabled`,
+  off by default; needs the Prometheus Operator CRDs and the RabbitMQ Prometheus plugin's per-queue metrics,
+  `prometheusRule.dlq.metric`, default `rabbitmq_detailed_queue_messages_ready{queue="q.rating.dlq"}`). A message
+  there is a completed order that was **not rated**: its customer is not billed for it. The cluster side
+  (scraping the broker, enabling the rule) is tracked for tmf-gitops (on hold) in a `raise-gitops` task for this
+  alert; until it lands the alert does not fire in the cluster and the queue depth is read by hand.
+  1. Read the message in the RabbitMQ management UI (Get messages, requeue on) and the rating log line (ERROR,
+     it names the item and the reason). Note the order id.
+  2. Decide the cause. **Fixable by replay:** the data was fixed elsewhere or the cause was on this side (a bug
+     fixed and deployed, such as a free item without `taxRate`, which is rated since this change). **Not fixable
+     by replay:** the order carries no VAT rate (quote-started orders priced before the quote kept the rate,
+     pre-migration carts, section 6) or is malformed: the event stays invalid and is dead-lettered again.
+     There is no tool to rate such an order by hand yet; record the order id, tell the Pricing/cart owner,
+     and only then purge the message.
+  3. Replay goes **through the default exchange to the consumer's own queue** (routing key `q.rating`), never
+     through `ex.domain.order`, which would fan the event out to every other consumer of
+     `evt.order.management.completed` a second time. Use the shovel ("Move messages" in the management UI, or
+     the `rabbitmqctl set_parameter shovel` command with `src-queue` `q.rating.dlq` and `dest-queue` `q.rating`) or
+     the save/publish/verify/purge fallback of `services/order-decomposition/docs/ARCHITECTURE.md` (section on
+     replaying the dead letters, same steps with the queue names swapped). The shovel needs the
+     `rabbitmq_shovel` and `rabbitmq_shovel_management` plugins (enabled in the compose image; the gitops
+     broker does not enable them yet, `raise-gitops-rabbitmq-shovel-plugins`).
+  4. Replay is safe to repeat: `charges` is unique per (order, item, type) and the insert does nothing for
+     a charge that exists, so a replayed order is rated once and a half-rated one cannot happen (all
+     charges of an order go in one transaction). Check the result with
+     `GET .../appliedCustomerBillingRate?billingAccount.id=<customer id>`.
 * Configuration: `DB_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (all required; for dev-auth runs
   `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`, the `DB_*` pool settings.
 * `/healthz` liveness, `/readyz` and `/health` report the database, the broker connection and the

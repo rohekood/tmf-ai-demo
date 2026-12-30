@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-rating review",
   "description": "Non-blocking findings from the review of PR #768 (https://github.com/rohekood/tmf-ai-demo/pull/768), parent task gap-025-rating.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/rating",
   "depends_on": [
@@ -10,21 +10,53 @@
   "checklist": [
     {
       "step": "services/rating/internal/core/domain/domain.go: the `c.Net > MaxMinor` guard in rateEntry is redundant (the Gross > MaxMinor check below catches it, and unitAmount x quantity <= 1e11 x 1e6 cannot overflow int64); mutation survived. Remove the dead guard or test what it protects",
-      "done": false
+      "done": true
     },
     {
       "step": "q.rating.dlq has no alert or replay tool: dead-lettered orders (quote-started orders, pre-migration carts) are visible only by an ERROR log and the queue depth. Add a documented replay procedure (or script) and a queue-depth alert with the chart (gap-025-rating-chart)",
-      "done": false
+      "done": true
     },
     {
       "step": "Recurring tax is rounded per line while Pricing taxes per rate over summed nets, so the sum of charge taxes can differ by a cent from the cart's tax (documented). Reconcile or record the accepted tolerance when invoicing (gap-025-invoicing) consumes the charges",
-      "done": false
+      "done": true
     },
     {
       "step": "services/rating/internal/core/domain/domain.go rateEntry: an item with unitPrice 0 (free) and no taxRate is dead-lettered by the unitPrice/taxRate presence check before the free-item rule applies, so a pre-migration cart with a free line blocks the whole order. Decide whether a zero-price entry needs no taxRate (docs say a free item has no charge) and test it",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T17:25:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: removed the redundant `c.Net > MaxMinor` guard in rateEntry (services/rating/internal/core/domain/domain.go) instead of testing it.",
+      "rationale": "unitAmount <= MaxMinor (1e11) and quantity <= maxQuantity (1e6) give net <= 1e17, below int64 max, so nothing overflows and the Gross > MaxMinor check catches the same inputs with the same error. A test (max quantity of the max price) pins that it is still refused. Rejected: keeping a guard no test can reach."
+    },
+    {
+      "timestamp": "2026-12-30T17:25:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: replay is documented as a runbook (services/rating/docs/ARCHITECTURE.md s.5) following the order-decomposition DLQ replay precedent (shovel to q.rating through the default exchange, rabbitmqadmin fallback by reference); no script. The queue-depth alert is a chart PrometheusRule (rating chart 0.2.0, prometheusRule.enabled false by default, RatingDlqNotEmpty), following order-management's precedent.",
+      "rationale": "No repo script replays any DLQ (only review-held-order.sh, which is specific to held orders); the precedent is a runbook. Rejected: a new script duplicating the broker shovel. The cluster side (scrape of the RabbitMQ per-queue metrics, enabling prometheusRule, shovel plugins on the gitops broker) belongs to tmf-gitops, which is on hold: a raise-gitops task (like raise-gitops-order-management-dlq-alert) should be created by the orchestrator; tmf-gitops was not edited."
+    },
+    {
+      "timestamp": "2026-12-30T17:25:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: accepted tolerance recorded, not changed. Billing-invoicing consumes the charges as they are and sums per-line taxes (billing-invoicing ARCHITECTURE s.4 lines 125-129); the checkout payment allocation absorbs the cart-vs-lines difference within domain.RoundingBound and reports it (s.4a lines 171-184). Rating's doc now states this.",
+      "rationale": "Rounding per rate over summed nets in Rating would need the order's lines together and make a charge no longer self-contained; invoicing already bounds and reports the difference. Rejected: changing Rating's rounding to match Pricing."
+    },
+    {
+      "timestamp": "2026-12-30T17:25:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: a zero-price entry (unitPrice 0 or rounding to 0 cents, recurring or oneTime) needs no taxRate; any entry that yields a charge still requires it, a present rate is validated even when free, and an absent unitPrice stays invalid.",
+      "rationale": "Docs say a free item has no charge, so there is no VAT to know. Absence is never read as 0%, so a priced entry without a rate stays dead-lettered. Mutation-checked: dropping the post-net rate guard, restoring the old presence check and unguarding the tax computation are each killed by tests."
+    },
+    {
+      "timestamp": "2026-12-30T17:25:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart versions: rating 0.1.0 -> 0.2.0, tmf-platform 0.47.0 -> 0.49.0 (0.48.0 is claimed by open PR #910); Chart.lock regenerated on a temp copy.",
+      "rationale": "Default render is identical to origin/main (the rule is off by default)."
+    }
+  ],
+  "stage": "implementing"
 }

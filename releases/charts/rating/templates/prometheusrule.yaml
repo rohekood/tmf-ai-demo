@@ -1,0 +1,26 @@
+{{- if .Values.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "rating.fullname" . }}-dlq
+  labels:
+    {{- include "rating.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ include "rating.fullname" . }}.dlq
+      rules:
+        - alert: RatingDlqNotEmpty
+          # A message in q.rating.dlq is a completed order Rating could never rate (an item without a taxRate,
+          # a malformed amount, a duplicate item id, a payload that is not JSON). The order is not rated, so its
+          # customer is never billed for it until an operator acts.
+          expr: max by (queue) ({{ .Values.prometheusRule.dlq.metric }}{queue="{{ .Values.prometheusRule.dlq.queue }}"}) > 0
+          for: {{ .Values.prometheusRule.for }}
+          labels:
+            severity: {{ .Values.prometheusRule.severity }}
+          annotations:
+            summary: "A completed order could not be rated"
+            description: "{{ "{{ $value }}" }} message(s) wait in {{ .Values.prometheusRule.dlq.queue }}: the orders they carry have no charges, so they are not billed. See services/rating/docs/ARCHITECTURE.md section 5 (Runbook: q.rating.dlq is not empty)."
+{{- end }}
