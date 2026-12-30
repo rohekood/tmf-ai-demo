@@ -1,7 +1,7 @@
 {
   "title": "BFF config test TestHelmChartsNeverEnableLocalIssuer fails on main: the guard bans AUTH_ISSUER_URL in every chart",
   "description": "Found while running the self-service BFF module tests for real-product-termination-self-service (unrelated to it; reproduces on origin/main 526b6370). services/self-service/bff/internal/config/config_test.go TestHelmChartsNeverEnableLocalIssuer bans the string AUTH_ISSUER_URL in every file under releases/charts, with an exemption only for the credit-check chart (isCreditCheckIssuerFile). Since the gap-025/real-*-api-auth tasks, many service charts (product-inventory, service-inventory, appointment, resource-allocation, resource-inventory, order-management, service-ordering, customer-engagement, billing-invoicing, assurance, the tmf-platform guards and others) legitimately configure their real issuer through AUTH_ISSUER_URL, so the test fails and scripts/coverage-gate.sh go reports the BFF module as failing. The guard's purpose (a local dev issuer must never be configured in a chart) must stay: do not delete or weaken it, make it precise.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [],
@@ -15,7 +15,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T13:12:55Z",
@@ -29,5 +28,12 @@
     "pr_number": 874,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/874",
     "pushed_at": "2026-12-30T13:13:11Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T13:19:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/874",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "go test -race -p 1 ./... in bff ok; config package 100% coverage; golangci-lint 0 issues; spot-check mutations (http/dev default, umbrella http override, uppercase HTTP, values-dev.yaml, literal env value, AUTH_ISSUER_MODE, helper template with other key, quoted key) all caught. Two contrived bypasses (flow-style authIssuerUrl in values, AUTH_ISSUER_ split by template expression) and a gofmt drift tracked in bff-config-chart-issuer-guard-exemptions-followups."
   }
 }
