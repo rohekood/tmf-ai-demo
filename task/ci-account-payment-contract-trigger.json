@@ -1,6 +1,6 @@
 {
   "title": "CI: run account-payment when customer-management changes (cross-module contract test)",
-  "description": "account-payment's TestCustomerManagementPublishesNoStateChangeYet reads services/customer-management sources, and exists to fail when customer-management starts publishing evt.customer.stateChange. scripts/ci-changed-modules.sh (ci-quality-gates, PR #929) only selects a module when a file under its own directory changed, so a PR that changes only services/customer-management would skip the account-payment job and the guard would never fire in CI. The checkout in ci.yml is full (no sparse-checkout, default fetch-depth), so reading the sources is fine; only the trigger is missing. Add a cross-module dependency rule to the change detection (customer-management changes also select account-payment) and a case in scripts/ci-changed-modules.test.sh. Touches .github and scripts, which are humanMergePaths: a human merges the PR.",
+  "description": "account-payment's TestCustomerManagementPublishesNoStateChangeYet reads services/customer-management sources, and exists to fail when customer-management starts publishing evt.customer.stateChange. scripts/ci-changed-modules.sh (ci-quality-gates, PR #929) only selects a module when a file under its own directory changed, so a PR that changes only services/customer-management would skip the account-payment job and the guard would never fire in CI. The checkout in ci.yml is full (no sparse-checkout, default fetch-depth), so reading the sources is fine; only the trigger is missing. Add a cross-module dependency rule to the change detection (customer-management changes also select account-payment) and a case in scripts/ci-changed-modules.test.sh. Touches scripts/ only (ci.yml is unchanged); scripts/ is not a humanMergePath in .claude/harness.json, so pr-merger may merge it.",
   "status": "inprogress",
   "milestone": "M4",
   "area": "scripts/, .github/workflows/",
@@ -14,6 +14,10 @@
     },
     {
       "step": "scripts/ci-changed-modules.test.sh covers that rule",
+      "done": true
+    },
+    {
+      "step": "scripts/ci-module-inputs.txt maps services/self-service/bff to releases/charts/ (TestHelmChartsNeverEnableLocalIssuer walks the charts), with a real-* case; CRLF rules, directory rules without a trailing slash and substring matches are covered by self-test cases; the self-test checks every mapped path exists",
       "done": true
     }
   ],
@@ -48,9 +52,21 @@
       "recorded_by": "task-worker",
       "decision": "ci.yml is unchanged.",
       "rationale": "It already calls scripts/ci-changed-modules.sh; the change is script and data only (scripts/ changes select every module, so the PR runs the full matrix)."
+    },
+    {
+      "timestamp": "2026-12-30T22:54:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Correction to earlier decisions: at runtime ci-changed-modules.sh fails on an unknown module, an empty prefix, a missing rules file and a directory rule without a trailing slash, but NOT on a missing path. Path existence is checked by ci-changed-modules.test.sh against the real checkout. Also, scripts/ is not a humanMergePath: the PR needs no human merge.",
+      "rationale": "The old decision text claimed a missing path fails at runtime; a runtime existence check would also fail legitimately sparse or partial checkouts and a deleted input is better caught in the self-test that runs on every scripts/ change. Rejected: runtime existence check."
+    },
+    {
+      "timestamp": "2026-12-30T22:54:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Rules file is parsed with a trailing \\r stripped from both fields (CRLF still works) rather than rejected; a directory rule without trailing slash is rejected at runtime when the path is a directory in the checkout. Added rule services/self-service/bff releases/charts/.",
+      "rationale": "Stripping keeps a Windows-edited file working and cannot silently disable rules; rejecting would break the pipeline for a harmless editor setting. Re-grep of all *_test.go for reads outside the module (ReadFile/Open/Walk/runtime.Caller/go:embed/../ paths/exec/helm/chart and values files) found only the BFF chart walk as unmapped, besides tests/e2e (building services/*, left to the owner)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/ci-account-payment-contract-trigger",
     "pr_number": 937,

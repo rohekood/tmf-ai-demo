@@ -16,6 +16,9 @@ services/self-service/bff services/self-service/docs/contracts/
 services/order-management services/self-service/docs/contracts/
 services/order-management services/pocv/docs/ARCHITECTURE.md
 
+# The BFF's TestHelmChartsNeverEnableLocalIssuer walks every file of every chart.
+services/self-service/bff releases/charts/
+
 # quote's contract test reads the shopping-cart sources that define the cart it consumes.
 services/quote services/shopping-cart/internal/
 

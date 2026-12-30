@@ -68,6 +68,7 @@ run_case input-dir-only-consumer-added '["services/b"]' main services/b/q.go
 run_case input-file '["services/a","services/b"]' main services/a/one.txt
 run_case input-file-lookalike '["services/a"]' main services/a/one.txt2
 run_case input-dir-lookalike '["services/a"]' main services/a/sharedx/y.go
+run_case input-dir-substring-lookalike '[]' main vendor/services/a/shared/x.go
 run_case input-star "$all" main docs/interfaces/x.json
 run_case input-star-lookalike '[]' main docs/interfaces.md
 
@@ -86,6 +87,35 @@ for bad in 'services/nope services/a/' 'services/b'; do
   fi
   rm -rf "$tmp/bad"
 done
+# A CRLF rules file still matches (the \r is not part of the prefix).
+sed 's/$/\r/' "$tmp/inputs.txt" >"$tmp/crlf.txt"
+new_repo "$tmp/crlf" "$tmp/go.work" "$tmp/crlf.txt"
+mkdir -p "$tmp/crlf/services/a/shared"
+echo x >>"$tmp/crlf/services/a/shared/x.go"
+echo x >>"$tmp/crlf/docs-file"
+git -C "$tmp/crlf" add -A
+git -C "$tmp/crlf" commit -q -m change
+got="$("$tmp/crlf/scripts/ci-changed-modules.sh" main~1 2>&1)"
+if [ "$got" != '["services/a","services/b"]' ]; then
+  echo "FAIL: crlf-rules: got $got"; failures=$((failures + 1))
+else
+  echo "ok: crlf-rules"
+fi
+rm -rf "$tmp/crlf"
+
+# A directory rule without the trailing slash fails (it would be an exact-file rule that never matches).
+printf 'services/b services/a/shared\n' >"$tmp/noslash.txt"
+new_repo "$tmp/bad" "$tmp/go.work" "$tmp/noslash.txt"
+mkdir -p "$tmp/bad/services/a/shared"
+echo x >"$tmp/bad/services/a/shared/x.go"
+git -C "$tmp/bad" add -A
+git -C "$tmp/bad" commit -q -m dir
+if "$tmp/bad/scripts/ci-changed-modules.sh" main~1 >/dev/null 2>&1; then
+  echo "FAIL: dir-rule-without-slash must fail"; failures=$((failures + 1))
+else
+  echo "ok: dir-rule-without-slash"
+fi
+rm -rf "$tmp/bad"
 new_repo "$tmp/bad" "$tmp/go.work" "$tmp/inputs.txt"
 git -C "$tmp/bad" rm -q -f scripts/ci-module-inputs.txt
 git -C "$tmp/bad" commit -q -m rm
@@ -139,6 +169,7 @@ real_case() {
   done
   echo "ok: real-$name"
 }
+real_case bff-walks-helm-charts releases/charts/bff/values.yaml services/self-service/bff
 real_case account-payment-reads-customer-management services/customer-management/internal/domain/x.go services/account-payment,services/customer-management
 real_case bff-reads-saga-fixtures services/self-service/docs/contracts/saga-status-completed.json services/self-service/bff,services/pocv,services/order-management
 real_case order-management-reads-pocv-doc services/pocv/docs/ARCHITECTURE.md services/order-management
@@ -164,6 +195,18 @@ if [ "$got" != "$want" ]; then
 else
   echo "ok: real-narrow"
 fi
+
+# Every path of the repository's rules exists in the checkout (a renamed or deleted input must not
+# leave a rule that silently never matches), and a directory rule ends in /.
+while read -r mod prefix _; do
+  case "$mod" in "" | "#"*) continue ;; esac
+  if [ ! -e "$here/../$prefix" ]; then
+    echo "FAIL: rules: $prefix does not exist"; failures=$((failures + 1))
+  elif [ -d "$here/../$prefix" ] && [[ "$prefix" != */ ]]; then
+    echo "FAIL: rules: directory $prefix lacks a trailing /"; failures=$((failures + 1))
+  fi
+done <"$here/ci-module-inputs.txt"
+echo "ok: rules paths exist"
 
 [ "$failures" -eq 0 ] && echo "all cases passed"
 exit "$failures"

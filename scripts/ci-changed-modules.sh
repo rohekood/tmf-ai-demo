@@ -41,9 +41,17 @@ if [ -n "$base" ]; then
   fi
   extra=""
   while read -r mod prefix _; do
+    # A CRLF rules file must not leave a \r on the prefix (it would never match).
+    mod="${mod%$'\r'}"
+    prefix="${prefix%$'\r'}"
     case "$mod" in "" | "#"*) continue ;; esac
     if [ -z "$prefix" ] || { [ "$mod" != "*" ] && ! grep -qxF "$mod" <<<"$modules"; }; then
       echo "FAIL: bad rule in $inputs: $mod $prefix" >&2
+      exit 1
+    fi
+    # A directory written without the trailing slash would be an exact-file rule that never matches.
+    if [ -d "$prefix" ] && [[ "$prefix" != */ ]]; then
+      echo "FAIL: directory rule needs a trailing slash in $inputs: $mod $prefix" >&2
       exit 1
     fi
     while IFS= read -r f; do
