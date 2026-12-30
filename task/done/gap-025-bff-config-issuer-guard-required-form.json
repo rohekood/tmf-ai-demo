@@ -1,0 +1,62 @@
+{
+  "title": "BFF config chart issuer guard rejects the account-payment chart's required form of AUTH_ISSUER_URL",
+  "description": "Found while re-reviewing PR #921 (gap-025-customer-engagement-unclassified-replay); not caused by it. services/self-service/bff TestHelmChartsNeverEnableLocalIssuer fails identically on origin/main and on that branch (the chart and test files are the same on both): 'account-payment: AUTH_ISSUER_URL must only be set from .Values.env.authIssuerUrl, never a literal'. releases/charts/account-payment/templates/deployment.yaml sets AUTH_ISSUER_URL as value: {{ required \"...\" .Values.env.authIssuerUrl | quote }}, which is correctly wired to the value but not the {{- with .Values.env.authIssuerUrl }} shape the guard's issuerEnvWired regexp (services/self-service/bff/internal/config/config_test.go) accepts. It breaks coverage-gate.sh for the bff module, so it is also blocking every PR that runs the full gate.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [],
+  "skill": "go-test-coverage-validation",
+  "checklist": [
+    {
+      "step": "Extend the guard in services/self-service/bff/internal/config/config_test.go so a template that sets AUTH_ISSUER_URL from .Values.env.authIssuerUrl through required (value: {{ required \"...\" .Values.env.authIssuerUrl | quote }}) counts as wired, while a literal value or any other value expression still fails",
+      "done": true
+    },
+    {
+      "step": "Test cases for the guard itself: the with form passes, the required form passes, a literal value fails, a required form on a different value key fails",
+      "done": true
+    },
+    {
+      "step": "cd services/self-service/bff && go test ./... passes, and scripts/coverage-gate.sh reports services/self-service/bff at 100%",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T19:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard fix is test-side only: issuerEnvWired gets a second alternative for the required form (- name: AUTH_ISSUER_URL, value: {{ required \"literal msg\" .Values.env.authIssuerUrl | quote }}); charts untouched.",
+      "rationale": "The account-payment chart is correctly wired; the guard was too narrow. Rejected: loosening to any required/expression (would accept other value keys or literals) and editing the chart to the with form (the required form is deliberate: the service refuses to start without an issuer). Fixtures prove the with and required forms pass and a literal, required on another key, and required with a literal operand fail."
+    },
+    {
+      "timestamp": "2026-12-30T19:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "CI did not catch this because no workflow runs go test or scripts/coverage-gate.sh at all: self-service-ci.yml (path-filtered to services/self-service/**, push only) just builds and pushes images, and the other *-ci.yml files do the same per service. No workflow edit and no new task: the gap is already tracked by task ci-quality-gates and by an item in real-product-termination-self-service-followups.",
+      "rationale": "Editing .github/workflows is a human-merge path, and a duplicate follow-up task would add noise."
+    },
+    {
+      "timestamp": "2026-12-30T19:28:24Z",
+      "recorded_by": "task-worker",
+      "decision": "real-product-termination-self-service-followups mentions the guard failure (as bff-config-chart-issuer-guard-exemptions being pre-existing, and the CI gap); its checklist is left untouched. This task fixes the failing guard.",
+      "rationale": "Rule: never edit another task's checklist."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-bff-config-issuer-guard-required-form",
+    "pr_number": 926,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/926",
+    "pushed_at": "2026-12-30T19:28:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T19:41:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/926",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Regexp checked: second literal AUTH_ISSUER_URL entry fails (declared!=wired count), default/trim pipelines after authIssuerUrl fail, other key fails, authIssuerUrlFoo fails. All 15 charts pass. Mutation (any key after .Values.env.) killed by 'required form on another key'. bff tests -race 100% per package, golangci-lint 0, gofmt clean, check-modules-standalone rc 0. No workflow runs go test or coverage-gate (verified by grep); tracked by ci-quality-gates (open)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T19:48:02Z",
+    "verdict": "merge",
+    "notes": "Diff scope: only config_test.go plus task files. Re-ran bff module tests with -race -p 1 -count=1 (all pass incl. TestHelmChartsNeverEnableLocalIssuer, TestChartIssuerGuardFixtures), 100% per package without -coverpkg, golangci-lint 0 issues, gofmt clean, merge-tree against origin/main clean, validate-task-board clean. Own bypass attempts via temporary test (required with parenthesised default, if-wrapped literal, required then default pipeline) all rejected by the regexp; temp file removed. go.work.sum churn reverted."
+  }
+}

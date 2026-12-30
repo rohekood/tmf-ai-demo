@@ -151,8 +151,12 @@ func TestValidate_UsesProcessEnvironment(t *testing.T) {
 const chartsRoot = "../../../../../releases/charts"
 
 var (
-	issuerEnvDecl  = regexp.MustCompile(`name:\s*AUTH_ISSUER_URL\b`)
-	issuerEnvWired = regexp.MustCompile(`\{\{-?\s*with\s+\.Values\.env\.authIssuerUrl\s*-?\}\}\s*-\s*name:\s*AUTH_ISSUER_URL\s*value:\s*\{\{\s*\.\s*\|\s*quote\s*\}\}`)
+	issuerEnvDecl = regexp.MustCompile(`name:\s*AUTH_ISSUER_URL\b`)
+	// issuerEnvWired accepts two shapes: the with form ({{- with .Values.env.authIssuerUrl }} ...
+	// value: {{ . | quote }}) and the required form (value: {{ required "msg" .Values.env.authIssuerUrl
+	// | quote }}). Anything else, a literal or another value key, is not wired.
+	issuerEnvWired = regexp.MustCompile(`\{\{-?\s*with\s+\.Values\.env\.authIssuerUrl\s*-?\}\}\s*-\s*name:\s*AUTH_ISSUER_URL\s*value:\s*\{\{\s*\.\s*\|\s*quote\s*\}\}` +
+		`|-\s*name:\s*AUTH_ISSUER_URL\s*value:\s*\{\{-?\s*required\s+"[^"]*"\s+\.Values\.env\.authIssuerUrl\s*\|\s*quote\s*-?\}\}`)
 	// issuerValuesKey matches the key anywhere on a line (block or flow style, optionally quoted)
 	// and captures its scalar value: quoted, or bare up to a flow separator, comment or space.
 	issuerValuesKey = regexp.MustCompile(`["']?authIssuerUrl["']?\s*:\s*("[^"]*"|'[^']*'|[^,}#\s]*)`)
@@ -292,6 +296,8 @@ func writeChartFixture(t *testing.T, files map[string]string) string {
 	return root
 }
 
+const requiredDeployment = "- name: AUTH_ISSUER_URL\n  value: {{ required \"env.authIssuerUrl is required\" .Values.env.authIssuerUrl | quote }}\n"
+
 const goodDeployment = "{{- with .Values.env.authIssuerUrl }}\n- name: AUTH_ISSUER_URL\n  value: {{ . | quote }}\n{{- end }}\n"
 
 func TestChartIssuerGuardFixtures(t *testing.T) {
@@ -305,6 +311,9 @@ func TestChartIssuerGuardFixtures(t *testing.T) {
 		{"http dev issuer default", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"http://token-issuer:9000/\"\n", "a/templates/deployment.yaml": goodDeployment}, "must be empty or an https URL"},
 		{"https localhost default", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: https://localhost/\n", "a/templates/deployment.yaml": goodDeployment}, "local dev issuer"},
 		{"literal env value", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/templates/deployment.yaml": "- name: AUTH_ISSUER_URL\n  value: \"https://x/\"\n"}, "never a literal"},
+		{"required form", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/templates/deployment.yaml": requiredDeployment}, ""},
+		{"required form on another key", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/templates/deployment.yaml": "- name: AUTH_ISSUER_URL\n  value: {{ required \"x\" .Values.env.other | quote }}\n"}, "never a literal"},
+		{"required form with literal fallback", map[string]string{"a/values.yaml": "env:\n  authIssuerUrl: \"\"\n", "a/templates/deployment.yaml": "- name: AUTH_ISSUER_URL\n  value: {{ required \"x\" \"https://x/\" | quote }}\n"}, "never a literal"},
 		{"flow style http default", map[string]string{"a/values.yaml": "env: {authIssuerUrl: \"http://localhost:9000/\"}\n", "a/templates/deployment.yaml": goodDeployment}, "must be empty or an https URL"},
 		{"flow style bare http default", map[string]string{"a/values.yaml": "env: { authIssuerUrl: http://x/, other: 1 }\n", "a/templates/deployment.yaml": goodDeployment}, "must be empty or an https URL"},
 		{"flow style single-quoted key and value", map[string]string{"a/values.yaml": "env: {'authIssuerUrl': 'http://x/'}\n", "a/templates/deployment.yaml": goodDeployment}, "must be empty or an https URL"},
