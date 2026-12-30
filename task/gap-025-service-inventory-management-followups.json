@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "questions": [],
   "decisions": [
@@ -44,6 +44,12 @@
       "recorded_by": "task-worker",
       "decision": "405 with Allow: GET and JSON body for any verb other than GET on the collection and on /{id}, registered behind the token check (401 without token still first). No other service had method-aware 405s to follow.",
       "rationale": "Uses Go 1.22 mux precedence (GET patterns win); keeps the API non-enumerable without a token."
+    },
+    {
+      "timestamp": "2026-12-30T18:58:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix the flaky log assertion by giving the event the customer id \"cust-secret-42\" and asserting the log does not contain it; no other test needed a change.",
+      "rationale": "\"c1\" is a hex substring that random UUIDs in the log contain ~1 run in 6. Other new log tests only match fixed strings (skipped, creates no service, item skipped) or fixed ids; rejected dropping the assertion since it proves no customer id is logged."
     }
   ],
   "git": {
@@ -53,10 +59,17 @@
     "pushed_at": "2026-12-30T18:49:23Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T18:51:58Z",
+    "reviewed_at": "2026-12-30T18:56:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/925",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Tests -race -p 1 pass, 100% per package, golangci-lint 0 issues, gofmt clean, check-modules-standalone exit 0. Mutation (completed-no-service log condition forced true) killed by TestStateChanged_NothingToLogWhenEveryItemIsAnAdd. 405 routes sit behind the token check (401 first), GET patterns win, probes use specific GET patterns so are unaffected. Logs carry ids and action only, one per skipped item, once per order. docs/interfaces JSON valid and contract tests pass. No non-blocking findings worth a task."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision (more_work, overriding the accepted review): services/service-inventory/internal/usecase/service_test.go:247 asserts NotContains(out, \"c1\") but the log carries random UUIDs (serviceOrderId, productOrderId) that contain \"c1\" about 1 run in 6 (5 of 30 runs failed). Use a customer id that cannot occur in hex, e.g. \"cust-secret-42\", and check the other log tests for substring checks against random ids.",
+        "file": "services/service-inventory/internal/usecase/service_test.go",
+        "line": 247
+      }
+    ],
+    "notes": "Previous verdict accepted; superseded by pr-decision more_work (flaky test)."
+  },
+  "stage": "in_review"
 }

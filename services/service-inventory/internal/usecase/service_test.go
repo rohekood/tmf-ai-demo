@@ -233,6 +233,7 @@ func TestStateChanged_LogsEachSkippedItemAndAnOrderThatCreatesNoService(t *testi
 	buf := captureLog(t)
 	id := uuid.NewString()
 	evt := serviceOrder("completed", id)
+	evt.CustomerID = "cust-secret-42"
 	evt.Items = []domain.ServiceOrderItem{{ID: "7", Action: "modify"}, {ID: "8", Action: "noChange"}}
 
 	require.NoError(t, newUC(&fakeRepo{}).ServiceOrderStateChanged(context.Background(), evt))
@@ -244,7 +245,7 @@ func TestStateChanged_LogsEachSkippedItemAndAnOrderThatCreatesNoService(t *testi
 	assert.Contains(t, out, `"action":"modify"`)
 	assert.Contains(t, out, "completed service order creates no service")
 	assert.Contains(t, out, `"serviceOrderId":"`+id+`"`)
-	assert.NotContains(t, out, "c1", "no customer id in the log")
+	assert.NotContains(t, out, "cust-secret-42", "no customer id in the log")
 }
 
 func TestStateChanged_NothingToLogWhenEveryItemIsAnAdd(t *testing.T) {
