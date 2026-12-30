@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-appointment-technician-availability review",
   "description": "Non-blocking findings from the review of gap-025-appointment-technician-availability (PR https://github.com/rohekood/tmf-ai-demo/pull/742). Items on the coverage bypass, the shift-edit window and the UTC note were folded back into the PR (task reopened); only the smoke docs remain.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/appointment",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-appointment-technician-availability-followups",
     "pr_number": 890,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/890",
     "pushed_at": "2026-12-30T14:51:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:52:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/890",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Diff is scripts/README.md plus the task JSON. GO_VERSION ARG and the compose build.args form are correct; the sh -s stdin piping is right; no duplicate docs; merge-tree clean."
   }
 }
