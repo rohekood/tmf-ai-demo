@@ -82,5 +82,11 @@
       "rationale": "Termination resolves targets by externalId in a separate use case; widening it would put two flows in one PR. tmf-gitops is on hold, so the queue topology is only recorded. No chart change: the queue names are constants in cmd/server/main.go and the chart has no queue configuration, so no chart or umbrella version bump (origin/main umbrella stays 0.50.0)."
     }
   ],
-  "stage": "implementing"
+  "stage": "implementing",
+  "git": {
+    "branch": "task/gap-025-assurance-resume-failed-service-order",
+    "pr_number": 922,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/922",
+    "pushed_at": "2026-12-30T18:15:36Z"
+  }
 }
