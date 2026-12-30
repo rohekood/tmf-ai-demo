@@ -58,5 +58,11 @@
       "rationale": "Keeps the scope list in the chart comments truthful for whoever sets up the Auth0 client. helm lint --strict on a dependency-built temp copy and scripts/check-helm-charts.sh pass."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-order-integration-followups",
+    "pr_number": 938,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/938",
+    "pushed_at": "2026-12-30T22:52:09Z"
+  }
 }
