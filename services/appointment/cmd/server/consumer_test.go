@@ -108,11 +108,14 @@ func TestRun_CancelsTheAppointmentOfACancelledProductOrder(t *testing.T) {
 
 	// The malformed event comes last: once it is dead-lettered the events before it were handled.
 	publishRouted(t, conn, "evt.order.management.cancelled", []byte("not json"))
-	ch, err := conn.Channel()
-	require.NoError(t, err)
-	defer func() { _ = ch.Close() }()
 	require.Eventually(t, func() bool {
-		q, err := ch.QueueInspect("q.appointment.order.cancel.dlq")
+		// A failed passive declare closes the channel, so use a fresh one each time.
+		c2, err := conn.Channel()
+		if err != nil {
+			return false
+		}
+		defer func() { _ = c2.Close() }()
+		q, err := c2.QueueDeclarePassive("q.appointment.order.cancel.dlq", true, false, false, false, nil)
 		return err == nil && q.Messages >= 1
 	}, 60*time.Second, 200*time.Millisecond)
 	assert.Equal(t, "confirmed", status(other))
