@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-payment-allocation-followups-followups review",
   "description": "Non-blocking findings from the review of PR #876 (https://github.com/rohekood/tmf-ai-demo/pull/876) of gap-025-invoicing-payment-allocation-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing, docs/interfaces",
   "depends_on": [
@@ -19,11 +19,17 @@
   ],
   "questions": [],
   "decisions": [],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-payment-allocation-followups-followups-followups",
     "pr_number": 881,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/881",
     "pushed_at": "2026-12-30T14:02:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T14:03:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/881",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. lastUpdate verified in dto.go (both billDate and lastUpdate from b.BillDate.Format(RFC3339); BillDate is UTC in domain and repository). @type CreditNote verified (dto.go fromCreditNote). 401 claim verified: Register mounts every route and a catch-all / behind the token check; cmd/server/auth_test.go asserts 401 for unknown path, / and /metrics, probes open. JSON valid; customer-engagement handler tests (contract) pass. No visible surface. One non-blocking wording finding tracked in the follow-up task."
   }
 }
