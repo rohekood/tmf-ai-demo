@@ -1,0 +1,30 @@
+{
+  "title": "Raise the BFF to Order Management wiring items on the tmf-gitops board",
+  "description": "releases/charts/bff now has env.orderManagement and the order-management chart has networkPolicy.ingress.bffPods (gap-008-bff-order-read-chart-wiring). Configuring them in the cluster is in the tmf-gitops repository, which this board must not edit; this task tracks getting the items onto the tmf-gitops board (a task file there, done through its own pipeline).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-008-bff-order-read-chart-wiring"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board for: Auth0 machine-to-machine application for the BFF allowed only order:read:any and order:cancel:any on the Order Management API audience (it may be the same application as the BFF's appointment client if the audience matches)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: secret key ORDER_MANAGEMENT_CLIENT_SECRET in tmf-secrets (the key bff env.orderManagement.clientSecretKey reads)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: values in clusters/dev/release/apps/tmf-platform.yaml: bff.env.orderManagement.url (http://<release>-order-management:8080), clientId; and, when networkPolicy is enabled, order-management.networkPolicy.ingress.bffPods=true (the umbrella refuses bffPods without the bff url, and the url without bffPods, once order-management.networkPolicy.enabled); then drop the ORDER_MANAGEMENT_* entries from bff.env.extra if set there for the appointment routes",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

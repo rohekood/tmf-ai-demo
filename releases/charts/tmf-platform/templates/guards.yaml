@@ -48,6 +48,23 @@
 {{- end }}
 {{- end }}
 
+{{- /*
+  The BFF reaches Order Management (order reads, the appointment ownership check, cancel). Its
+  NetworkPolicy admits the bff pods only with networkPolicy.ingress.bffPods, and the BFF calls it
+  only with bff.env.orderManagement.url: with the order-management NetworkPolicy on, the two must agree.
+*/ -}}
+{{- $omNp := (index .Values "order-management").networkPolicy | default dict }}
+{{- if $omNp.enabled }}
+{{- $omIngress := $omNp.ingress | default dict }}
+{{- $bffOm := (.Values.bff.env | default dict).orderManagement | default dict }}
+{{- if and .Values.bff.enabled $bffOm.url (not $omIngress.bffPods) }}
+{{- fail "bff.env.orderManagement.url is set and order-management.networkPolicy.enabled=true, but order-management.networkPolicy.ingress.bffPods is not true: the policy would deny the bff's calls (set bffPods=true, or admit the bff through ingress.from)" }}
+{{- end }}
+{{- if and $omIngress.bffPods (not (and .Values.bff.enabled $bffOm.url)) }}
+{{- fail "order-management.networkPolicy.ingress.bffPods=true needs bff.enabled=true and bff.env.orderManagement.url (the bff is the caller it admits; set the url, e.g. http://<release>-order-management:8080, with clientId and the client secret key)" }}
+{{- end }}
+{{- end }}
+
 {{- if index .Values "geo-address" "enabled" }}
 {{- if index .Values "mock-gis" "enabled" }}
 {{- fail "geo-address.enabled=true and mock-gis.enabled=true: both answer every query.gis.geography.check and the first reply wins (the service refuses to run next to mock-gis); enable only one" }}
