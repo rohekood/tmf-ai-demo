@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1. HandleUpdateCustomer now replies via logAndReply (INVALID_INPUT/NOT_FOUND/INTERNAL) and acks; no ReplyTo drops; in-transaction failures still nack. BFF update customer uses writeServiceReply (INVALID_INPUT->422, NOT_FOUND->404, INTERNAL->502). customer-management tests -race -p 1 pass, 100% per package, golangci-lint 0 issues, gofmt/vet clean, check-modules-standalone exit 0. Mutation (return raw err from resolveEngagedParty on update) killed by TestHandleUpdateCustomer_Repoint. Only consumer of CheckParty signature change are the two handler call sites; party-management emits @type Individual/Organization. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T20:44:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-management tests -race -p 1 (all packages ok, 100% per package), golangci-lint 0 issues, gofmt/vet clean, check-modules-standalone exit 0, merge-tree vs origin/main clean (branch not behind). Skimmed full diff: reject() replies+acks on update, in-transaction failures still nack. Consumers (assurance, customer-engagement, BFF, self-service UI) read flat partyId/partyType, unchanged; CheckParty only called from the two handler sites. Mutation: disabled the given!=known type-mismatch check in reconcilePartyType; TestHandleOnboardCustomer_EngagedParty and TestHandleUpdateCustomer_Repoint failed; reverted. go.work.sum churn reverted."
   }
 }
