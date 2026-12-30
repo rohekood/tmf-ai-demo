@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -35,12 +36,15 @@ type E2ESuite struct {
 	ctx          context.Context
 	pgContainer  *postgres.PostgresContainer
 	rmqContainer *rabbitmqContainer.RabbitMQContainer
-	dbURL        string
-	rabbitURL    string
-	binaries     map[string]string
-	binDir       string
-	sourceDirs   map[string]string // NEW: Map service name to source dir
-	processes    map[string]*exec.Cmd
+	// journalContainer is the S3 API with object lock customer-management appends its erasure journal to.
+	journalContainer testcontainers.Container
+	journalEndpoint  string
+	dbURL            string
+	rabbitURL        string
+	binaries         map[string]string
+	binDir           string
+	sourceDirs       map[string]string // NEW: Map service name to source dir
+	processes        map[string]*exec.Cmd
 	// resourcePort is the HTTP port of resource-allocation, whose pools a test may drain.
 	resourcePort string
 	// issuer is the token issuer Order Management and Resource Allocation trust (AUTH_ISSUER_URL);
@@ -89,6 +93,8 @@ func (s *E2ESuite) SetupSuite() {
 	s.dbURL, err = s.pgContainer.ConnectionString(s.ctx, "sslmode=disable")
 	s.Require().NoError(err)
 
+	s.startErasureJournal()
+
 	// 3. Setup Databases
 	s.setupDatabases()
 
@@ -109,7 +115,12 @@ func (s *E2ESuite) SetupSuite() {
 	// customer-management refuses to start without the services whose erasure confirmation completes a
 	// request; the suite erases no customer, so any name will do.
 	s.startService("customer-management", "customer", "starting customer management service",
-		"ERASURE_EXPECTED_SERVICES=e2e-consumer")
+		"ERASURE_EXPECTED_SERVICES=e2e-consumer",
+		"ERASURE_JOURNAL_ENDPOINT="+s.journalEndpoint,
+		"ERASURE_JOURNAL_BUCKET="+journalBucket,
+		"ERASURE_JOURNAL_ACCESS_KEY="+journalAccessKey,
+		"ERASURE_JOURNAL_SECRET_KEY="+journalSecretKey,
+		"ERASURE_JOURNAL_INSECURE=true")
 	s.startService("party-management", "party", "party management service is running")
 	s.startService("product-catalog-management", "catalog", "Product Catalog Management Service Started")
 	// Resource Allocation answers the checkout saga's capacity hold (cmd.inventory.resource.reserve
@@ -150,6 +161,52 @@ func (s *E2ESuite) TearDownSuite() {
 	if s.rmqContainer != nil {
 		_ = s.rmqContainer.Terminate(s.ctx)
 	}
+	if s.journalContainer != nil {
+		_ = s.journalContainer.Terminate(s.ctx)
+	}
+}
+
+// The erasure journal stand-in is the one docker-compose and pkg/erasure/s3journal's tests run:
+// SeaweedFS, which implements object lock and the conditional write the journal relies on.
+const (
+	journalImage     = "chrislusf/seaweedfs:4.59"
+	journalBucket    = "tmf-erasure-journal"
+	journalAccessKey = "e2e-journal"
+	journalSecretKey = "e2e-journal-secret"
+)
+
+// startErasureJournal starts the S3 server and creates the object-lock bucket customer-management
+// expects (as compose's erasure-journal service does with weed shell).
+func (s *E2ESuite) startErasureJournal() {
+	c, err := testcontainers.GenericContainer(s.ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:        journalImage,
+			Cmd:          []string{"mini", "-dir=/data"},
+			Env:          map[string]string{"AWS_ACCESS_KEY_ID": journalAccessKey, "AWS_SECRET_ACCESS_KEY": journalSecretKey},
+			ExposedPorts: []string{"8333/tcp"},
+			WaitingFor:   wait.ForListeningPort("8333/tcp").WithStartupTimeout(2 * time.Minute),
+		},
+		Started: true,
+	})
+	if c != nil {
+		s.journalContainer = c
+	}
+	s.Require().NoError(err)
+	host, err := c.Host(s.ctx)
+	s.Require().NoError(err)
+	port, err := c.MappedPort(s.ctx, "8333/tcp")
+	s.Require().NoError(err)
+	s.journalEndpoint = fmt.Sprintf("%s:%s", host, port.Port())
+
+	create := "echo 's3.bucket.create -name " + journalBucket + " -withLock' | weed shell"
+	s.Require().Eventually(func() bool {
+		code, out, err := c.Exec(s.ctx, []string{"/bin/sh", "-c", create})
+		if err != nil || code != 0 {
+			return false
+		}
+		b, _ := io.ReadAll(out)
+		return !strings.Contains(string(b), "error")
+	}, 2*time.Minute, 2*time.Second, "create the erasure journal bucket")
 }
 
 func (s *E2ESuite) setupDatabases() {
