@@ -69,5 +69,11 @@
       "decision": "Item 6 (Main ruleset: require only `CI summary`) cannot be done by an agent: only the owner or an admin can change the ruleset. Filed as its own task owner-main-ruleset-ci-summary and marked done here by reference.",
       "rationale": "Per instructions; the new task carries the actual owner checklist. This PR touches .github/workflows/, so the owner merges it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ci-quality-gates-followups",
+    "pr_number": 940,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/940",
+    "pushed_at": "2026-12-30T23:54:05Z"
+  }
 }
