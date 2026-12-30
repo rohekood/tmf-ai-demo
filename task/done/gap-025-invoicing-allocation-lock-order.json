@@ -40,5 +40,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "No production logic change (comment only). No-stale-read argument verified: AllocateToBill re-reads the bill FOR UPDATE, follows carried_to_bill_id under row locks, writes paid_minor from the locked row, unique allocation index makes it once-only; CreateBills marks carried bills with carried_to_bill_id IS NULL guard after the run's account lock. Test passes -race -count=10; mutation (LockAccount after allocateLater) fails with 40P01 deadlock, restored. billing-invoicing suite -race -p 1 100% coverage, golangci-lint 0 issues, gofmt clean, merge-tree clean. Non-blocking: the test relies on a 1.5s sleep to let the allocation reach its wait (only affects detection power, never a false failure); tracked in gap-025-invoicing-allocation-lock-order-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T15:29:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing -race -p 1 suite: all packages 100% coverage; new test -race -count=5 passes; golangci-lint 0 issues; own mutation (allocateLater before LockAccount) fails the new test (bill run blocked by allocation row lock); read AllocateToBill/RunBill/CreateBills: bill re-read FOR UPDATE with carry-chain follow, unique allocation index, so no stale-read hazard, only lock order; diff is test+comment+doc only; board validates; merge-tree clean."
   }
 }
