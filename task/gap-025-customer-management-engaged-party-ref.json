@@ -45,11 +45,24 @@
       "rationale": "Validates beyond the Individual|Organization enum so a wrong type cannot be stored; Party Management is authoritative for a party id. Rejected emitting href: optional in TMF and there is no stable public URL for it here."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-customer-management-engaged-party-ref",
     "pr_number": 928,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/928",
     "pushed_at": "2026-12-30T19:58:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T20:21:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/928",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "cmd.customer.update returns validation errors raw (HandleUpdateCustomer: resolveEngagedParty, repointedPartyType) instead of replying through logAndReply as create does; the listener nacks without requeue, so a conflict, unknown @referredType, type mismatch, deleted/unknown new party or Party Management failure sends the message to the DLQ and the caller (BFF edit form) gets no reply and times out. The owner decision and ARCHITECTURE.md 3.5 say these are INVALID_INPUT. Reply with the classified error envelope on the update path (keep tests asserting the reply code, not just ErrorIs).",
+        "file": "services/customer-management/internal/transport/rabbitmq/handlers.go",
+        "line": 403
+      }
+    ],
+    "notes": "Tests -race -p 1 pass, customer-management 100% per package (also via coverage-gate row), gofmt/vet/golangci-lint clean, check-modules-standalone exit 0, mutation (drop type-mismatch compare) killed. Party-management sends @type Individual/Organization on query.party.get (embedded Party); consumers parse additively. Full coverage-gate.sh go was stopped after geo-address because only customer-management changed."
   }
 }
