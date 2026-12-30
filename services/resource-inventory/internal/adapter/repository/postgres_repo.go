@@ -50,8 +50,12 @@ func toRows(resources []domain.Resource) []ResourceTable {
 	return rows
 }
 
-// insertIgnoringDuplicates stores rows, skipping those whose (resource order, item) exists.
+// insertIgnoringDuplicates stores rows, skipping those whose (resource order, item) exists. The rows
+// go in item id order (all rows share one resource order) whatever the caller's order, so two transactions inserting overlapping
+// rows queue on the unique index instead of deadlocking on each other.
 func insertIgnoringDuplicates(tx *gorm.DB, rows []ResourceTable) error {
+	rows = append([]ResourceTable(nil), rows...)
+	sort.Slice(rows, func(i, j int) bool { return rows[i].ResourceOrderItemID < rows[j].ResourceOrderItemID })
 	return tx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "resource_order_id"}, {Name: "resource_order_item_id"}},
 		DoNothing: true,
@@ -92,6 +96,17 @@ func lockActivations(tx *gorm.DB, externalIDs ...string) error {
 
 const activationLockNamespace = "resource-inventory.activation"
 
+// lockOrder takes, until the transaction ends, the advisory lock of a resource order. A completion
+// (insert, then retire-nothing) and a cancellation (retire what is visible) of one order each miss
+// the other's uncommitted rows under READ COMMITTED; a cancellation without items inserts nothing
+// and so has no unique-index conflict to wait on. Both take this lock first, so the later one sees
+// the earlier's commit. Lock order is always order, then activations, so it cannot deadlock.
+func lockOrder(tx *gorm.DB, resourceOrderID string) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", orderLockNamespace, resourceOrderID).Error
+}
+
+const orderLockNamespace = "resource-inventory.order"
+
 // CreateResources: the unique (resource_order_id, resource_order_item_id) makes a redelivery a no-op.
 func (r *postgresRepo) CreateResources(ctx context.Context, resources []domain.Resource) error {
 	if len(resources) == 0 {
@@ -102,6 +117,9 @@ func (r *postgresRepo) CreateResources(ctx context.Context, resources []domain.R
 		externalIDs[i] = res.ExternalID
 	}
 	err := r.inTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockOrder(tx, resources[0].ResourceOrderID); err != nil {
+			return err
+		}
 		if err := lockActivations(tx, externalIDs...); err != nil {
 			return err
 		}
@@ -122,6 +140,9 @@ func (r *postgresRepo) CreateResources(ctx context.Context, resources []domain.R
 // leaves retired resources that the late completion cannot revive (its insert conflicts).
 func (r *postgresRepo) ReleaseResources(ctx context.Context, resourceOrderID string, retired []domain.Resource, at time.Time) error {
 	err := r.inTransaction(ctx, func(tx *gorm.DB) error {
+		if err := lockOrder(tx, resourceOrderID); err != nil {
+			return err
+		}
 		if len(retired) > 0 {
 			if err := insertIgnoringDuplicates(tx, toRows(retired)); err != nil {
 				return err
