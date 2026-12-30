@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T12:03:39Z",
@@ -25,5 +25,11 @@
       "decision": "Canonicalise the audit actor with erasure.CanonicalCustomerID inside the shared audituser.FromContext (order-management, quote, product-inventory, and every other audituser caller) and in customer-management's tx_manager.",
       "rationale": "One fix point, no import cycle (pkg/erasure imports only pkg/rabbitmq, not audituser) and no new third-party deps (uuid already used). Rejected: per-service canonicalisation (duplicates, would miss other callers) and a case-insensitive match in the kit's redact template (new migration in five services, loses the exact-match guarantee). Non-uuid actors are recorded as given. No service among those touched was found whose audit actor comes from X-User-ID despite having API auth (order-management REST sets it from the token subject), so no follow-up task was created."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-user-pseudonymise-services-followups-followups",
+    "pr_number": 868,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/868",
+    "pushed_at": "2026-12-30T12:03:43Z"
+  }
 }
