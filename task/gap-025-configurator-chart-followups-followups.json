@@ -23,6 +23,10 @@
     {
       "step": "The tmf-platform configurator guard keys on product-configurator.networkPolicy.enabled alone, so it also fires while product-configurator.enabled=false; consider scoping it to the enabled configurator -- done in PR 849 rework (guard needs product-configurator.enabled and networkPolicy.enabled)",
       "done": true
+    },
+    {
+      "step": "docs/KUBERNETES.md (shopping-cart row) and the shopping-cart values.yaml comment say the umbrella refuses a configurator policy lacking ingress.cartPods, but the guard also accepts any ingress.from peer; say so there. Also note that an ingress.from peer is not checked to be the cart (a cart of another namespace cannot be recognised), so with the cart policy off an unrelated peer plus the cart url renders although the cart would be denied; with the cart policy on, the missing cart egress is still refused",
+      "done": false
     }
   ]
 }
