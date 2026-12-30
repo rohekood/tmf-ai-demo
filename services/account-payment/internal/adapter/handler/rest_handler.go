@@ -133,12 +133,30 @@ type payment struct {
 	Account       ref       `json:"account"`
 	PaymentMethod ref       `json:"paymentMethod"`
 	AuthCode      string    `json:"authorizationCode"`
-	Type          string    `json:"@type"`
+	// PaymentItem names the customer bill the payment pays; absent when it names none.
+	PaymentItem []paymentItem `json:"paymentItem,omitempty"`
+	Type        string        `json:"@type"`
 }
+
+// paymentItem is the TMF676 PaymentItem of a payment: the customer bill it pays. The whole payment
+// pays that bill (no per-item amount): Billing and Invoicing allocates it.
+type paymentItem struct {
+	Item ref `json:"item"`
+}
+
+// BillPath is Billing and Invoicing's TMF678 customerBill collection, the href of a payment item.
+const BillPath = "/tmf-api/customerBillManagement/v4/customerBill"
+
+// billReferredType is the @referredType of a payment item that is a customer bill.
+const billReferredType = "CustomerBill"
 
 func paymentOf(p domain.Payment) payment {
 	amount := money{Unit: p.Currency, Value: decimalOf(p.AmountMinor)}
-	return payment{
+	var items []paymentItem
+	if p.BillID != "" {
+		items = []paymentItem{{Item: ref{ID: p.BillID, Href: BillPath + "/" + p.BillID, ReferredType: billReferredType}}}
+	}
+	return payment{PaymentItem: items,
 		ID: p.ID, Href: PaymentPath + "/" + p.ID, CorrelatorID: p.IdempotencyKey, Name: p.Name,
 		Description: p.Description, Status: p.Status, StatusReason: p.DeclineReason, PaymentDate: p.PaymentDate,
 		Amount: amount, TotalAmount: amount,
@@ -227,11 +245,16 @@ func (h *RestHandler) capturePayment(w http.ResponseWriter, r *http.Request) {
 			Unit  string      `json:"unit"`
 			Value json.Number `json:"value"`
 		} `json:"amount"`
-		Account       *refBody `json:"account"`
-		PaymentMethod *refBody `json:"paymentMethod"`
-		Type          string   `json:"@type"`
+		Account       *refBody          `json:"account"`
+		PaymentMethod *refBody          `json:"paymentMethod"`
+		PaymentItem   []paymentItemBody `json:"paymentItem"`
+		Type          string            `json:"@type"`
 	}
 	if !decode(w, r, &body) {
+		return
+	}
+	billID, ok := billOf(w, body.PaymentItem)
+	if !ok {
 		return
 	}
 	if body.Amount == nil || body.Account == nil || body.PaymentMethod == nil {
@@ -246,7 +269,7 @@ func (h *RestHandler) capturePayment(w http.ResponseWriter, r *http.Request) {
 	p, replayed, err := h.uc.CapturePayment(r.Context(), domain.CaptureRequest{
 		AccountID: body.Account.ID, IdempotencyKey: r.Header.Get(IdempotencyKeyHeader),
 		Name: body.Name, Description: body.Description, PaymentMethodID: body.PaymentMethod.ID,
-		Currency: body.Amount.Unit, AmountMinor: minor,
+		Currency: body.Amount.Unit, AmountMinor: minor, BillID: billID,
 	})
 	if err != nil {
 		writeFailure(w, err)
@@ -259,6 +282,26 @@ func (h *RestHandler) capturePayment(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", PaymentPath+"/"+p.ID)
 	writeJSON(w, http.StatusCreated, paymentOf(p))
+}
+
+// paymentItemBody is a payment item as a client may send it.
+type paymentItemBody struct {
+	Item *refBody `json:"item"`
+}
+
+// billOf reads the customer bill a capture names: at most one payment item, whose item is a
+// CustomerBill reference. A payment pays one bill whole, so more than one item, an item without a
+// reference, or one of another type is a 400 (written here).
+func billOf(w http.ResponseWriter, items []paymentItemBody) (string, bool) {
+	if len(items) == 0 {
+		return "", true
+	}
+	if len(items) > 1 || items[0].Item == nil || items[0].Item.ID == "" ||
+		(items[0].Item.ReferredType != "" && items[0].Item.ReferredType != billReferredType) {
+		writeError(w, http.StatusBadRequest, "badRequest", `paymentItem must be one item {"item":{"id":"<customerBillId>","@referredType":"CustomerBill"}}`)
+		return "", false
+	}
+	return items[0].Item.ID, true
 }
 
 func (h *RestHandler) getPayment(w http.ResponseWriter, r *http.Request) {

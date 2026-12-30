@@ -56,6 +56,15 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     - ports:
+        {{- range .Values.networkPolicy.egress.accountPayment.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+      {{- with .Values.networkPolicy.egress.accountPayment.to }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    - ports:
         {{- range .Values.networkPolicy.egress.auth.ports }}
         - protocol: TCP
           port: {{ . }}

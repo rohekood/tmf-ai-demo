@@ -36,7 +36,8 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
 // (its queues are declared passively), so a binding missing there silently drops the termination
-// event and an ended product keeps being billed. The queue dead-letters to its own exchange and
+// event (an ended product keeps being billed) or the order completed event (the recurring charges of
+// the order are held back for ever). The queue dead-letters to its own exchange and
 // queue (a poisoned event is kept for an operator), and nothing else feeds it.
 // (The tests run in cmd/server, hence the relative path.)
 func TestDefinitionsBindTheTerminationEvent(t *testing.T) {
@@ -78,7 +79,8 @@ func TestDefinitionsBindTheTerminationEvent(t *testing.T) {
 	}
 	assert.Equal(t, map[string]bool{
 		"ex.domain.order : evt.order.management.termination.requested": true,
-	}, fed, "the queue is bound to the termination event and nothing else")
+		"ex.domain.order : evt.order.management.completed":             true,
+	}, fed, "the queue is bound to the termination event and to the order completed event (which names the saga that paid for the order), and nothing else")
 	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
 
 	queues := map[string]map[string]any{}

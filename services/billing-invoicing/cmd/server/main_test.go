@@ -197,7 +197,8 @@ func waitStatus(t *testing.T, port, path string, want int) {
 
 func envWith(overrides map[string]string) func(string) string {
 	base := map[string]string{"DB_URL": testDBURL, "RATING_URL": "http://rating.invalid:8080", "RABBITMQ_URL": brokerURL,
-		"AUTH_ISSUER_URL": testIssuer.URL, "AUTH_AUDIENCE": apiauthtest.Audience,
+		"ACCOUNT_PAYMENT_URL": "http://account-payment.invalid:8080",
+		"AUTH_ISSUER_URL":     testIssuer.URL, "AUTH_AUDIENCE": apiauthtest.Audience,
 		"AUTH_TOKEN_URL": testIssuer.URL + "token", "RATING_CLIENT_ID": "billing-invoicing", "RATING_CLIENT_SECRET": "s3cret"}
 	return func(k string) string {
 		if v, ok := overrides[k]; ok {
@@ -239,7 +240,11 @@ func TestRun_RequiredAndInvalidConfiguration(t *testing.T) {
 	for _, bad := range []string{"rating:8080", "ftp://rating", "http://", "http://[::1"} {
 		err = run(context.Background(), envWith(map[string]string{"RATING_URL": bad}))
 		assert.EqualError(t, err, "RATING_URL must be an http(s) URL", bad)
+		err = run(context.Background(), envWith(map[string]string{"ACCOUNT_PAYMENT_URL": bad}))
+		assert.EqualError(t, err, "ACCOUNT_PAYMENT_URL must be an http(s) URL", bad)
 	}
+	err = run(context.Background(), envWith(map[string]string{"ACCOUNT_PAYMENT_URL": ""}))
+	assert.EqualError(t, err, "ACCOUNT_PAYMENT_URL environment variable is required")
 
 	err = run(context.Background(), envWith(map[string]string{"HTTP_PORT": "0"}))
 	require.Error(t, err)
@@ -338,6 +343,7 @@ func TestRun_ServesProbesAndShutsDown(t *testing.T) {
 func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("DB_URL", newDatabase(t, "inv_main"))
 	t.Setenv("RATING_URL", "http://rating.invalid:8080")
+	t.Setenv("ACCOUNT_PAYMENT_URL", "http://account-payment.invalid:8080")
 	t.Setenv("RABBITMQ_URL", brokerURL)
 	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
 	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
@@ -392,6 +398,9 @@ func (f *fakeRating) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.calls++
 	list := f.charges[r.URL.Query().Get("billingAccount.id")]
+	if chargesRead != nil {
+		chargesRead(r.URL.Query().Get("billingAccount.id"), list)
+	}
 	w.Header().Set("X-Total-Count", fmt.Sprint(len(list)))
 	_ = json.NewEncoder(w).Encode(append([]map[string]any{}, list...))
 }
@@ -452,6 +461,109 @@ func (a api) run(account, period string) (int, map[string]any) {
 	return code, out
 }
 
+// fakeAccountPayment stands in for Account Payment's billingAccount and payment APIs.
+type fakeAccountPayment struct {
+	mu sync.Mutex
+	// accounts maps a customer id to the uuid of its billing account, payments the account uuid to
+	// its payments as the API shows them.
+	accounts map[string]string
+	payments map[string][]map[string]any
+	down     bool
+	calls    int
+}
+
+func (f *fakeAccountPayment) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.down {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	out := []map[string]any{}
+	switch r.URL.Path {
+	case "/tmf-api/accountManagement/v4/billingAccount":
+		if id, ok := f.accounts[r.URL.Query().Get("relatedParty.id")]; ok {
+			out = append(out, map[string]any{"id": id, "state": "active"})
+		}
+	case "/tmf-api/paymentManagement/v4/payment":
+		if r.URL.Query().Get("offset") == "0" {
+			out = append(out, f.payments[r.URL.Query().Get("account.id")]...)
+		}
+	default:
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+// add gives the customer's account (made on first use) the payment.
+func (f *fakeAccountPayment) add(customer string, p map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.accounts == nil {
+		f.accounts, f.payments = map[string]string{}, map[string][]map[string]any{}
+	}
+	id, ok := f.accounts[customer]
+	if !ok {
+		id = uuid.NewString()
+		f.accounts[customer] = id
+	}
+	f.payments[id] = append(f.payments[id], p)
+}
+
+// payment is a payment as Account Payment's API shows it; bill is the customer bill it names ("" for
+// none).
+func payment(saga, status string, amount float64, bill string) map[string]any {
+	p := map[string]any{
+		"id": uuid.NewString(), "correlatorId": saga, "status": status, "@type": "Payment",
+		"amount": map[string]any{"unit": "EUR", "value": amount},
+	}
+	if bill != "" {
+		p["paymentItem"] = []map[string]any{{"item": map[string]any{"id": bill, "@referredType": "CustomerBill"}}}
+	}
+	return p
+}
+
+// chargesRead is called with the charges a read of Rating served, so a test that does not care how
+// its orders were paid can have every order of those charges paid in full (see payEveryOrder).
+var chargesRead func(account string, charges []map[string]any)
+
+// payEveryOrder makes the service under test (on the database at dbURL, with the Account Payment
+// stand-in ap) see every order of the charges Rating serves as completed and paid at checkout in
+// full: the order's saga is recorded as the consumer of evt.order.management.completed would, and a
+// captured checkout payment far above any charge is on the customer's account. It returns when the
+// test ends.
+func payEveryOrder(t *testing.T, dbURL string, ap *fakeAccountPayment) {
+	t.Helper()
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	seen := map[string]bool{}
+	var mu sync.Mutex
+	chargesRead = func(account string, charges []map[string]any) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range charges {
+			for _, ch := range c["characteristic"].([]map[string]string) {
+				if ch["name"] != "orderId" || seen[account+"/"+ch["value"]] {
+					continue
+				}
+				seen[account+"/"+ch["value"]] = true
+				saga := "saga-" + ch["value"]
+				ap.add(account, payment(saga, "done", 999999, ""))
+				require.NoError(t, db.Exec(`INSERT INTO order_sagas (order_id, billing_account_id, saga_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+					ch["value"], account, saga).Error)
+			}
+		}
+	}
+	t.Cleanup(func() {
+		chargesRead = nil
+		_ = sqlDB.Close()
+	})
+}
+
 func startService(t *testing.T, ratingURL string) api {
 	t.Helper()
 	return startServiceOn(t, ratingURL, newDatabase(t, "inv_e2e"))
@@ -467,6 +579,13 @@ func startServiceOn(t *testing.T, ratingURL, dbURL string) api {
 func startServiceWith(t *testing.T, dbURL string, env map[string]string) api {
 	t.Helper()
 	port := boundPort(t)
+	if env["ACCOUNT_PAYMENT_URL"] == "" {
+		ap := &fakeAccountPayment{}
+		srv := httptest.NewServer(ap)
+		t.Cleanup(srv.Close)
+		env["ACCOUNT_PAYMENT_URL"] = srv.URL
+		payEveryOrder(t, dbURL, ap)
+	}
 	env["HTTP_PORT"], env["DB_URL"] = testProbePort, dbURL
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -649,11 +768,11 @@ func TestRun_RabbitDialFails(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to connect to RabbitMQ")
 }
 
-// fakeConsumer fails its Subscribe once calls reaches failOn.
-type fakeConsumer struct{ failOn bool }
+// fakeConsumer refuses the subscription to the routing key failOn.
+type fakeConsumer struct{ failOn string }
 
-func (f fakeConsumer) Subscribe(string, rabbitmq.ConsumerHandler) error {
-	if f.failOn {
+func (f fakeConsumer) Subscribe(key string, _ rabbitmq.ConsumerHandler) error {
+	if key == f.failOn {
 		return errors.New("bind refused")
 	}
 	return nil
@@ -675,15 +794,17 @@ func TestRun_ConsumerFailures(t *testing.T) {
 	})
 	t.Run("subscribe", func(t *testing.T) {
 		orig := newConsumerFunc
-		newConsumerFunc = func(*amqp.Connection, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
-			return fakeConsumer{failOn: true}, nil
-		}
 		defer func() { newConsumerFunc = orig }()
+		for _, key := range []string{rabbitmq.EvtOrderManagementTerminationRequested, rabbitmq.EvtOrderManagementCompleted} {
+			newConsumerFunc = func(*amqp.Connection, string, string, ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+				return fakeConsumer{failOn: key}, nil
+			}
 
-		err := run(context.Background(), envWith(map[string]string{"DB_URL": newDatabase(t, "inv_sub")}))
+			err := run(context.Background(), envWith(map[string]string{"DB_URL": newDatabase(t, "inv_sub")}))
 
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "failed to subscribe q.billing.invoicing to evt.order.management.termination.requested")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "failed to subscribe q.billing.invoicing to "+key)
+		}
 	})
 }
 
@@ -1081,4 +1202,156 @@ func TestRun_TheAccountCreditIsCarriedToALaterBillExactlyOnceUnderConcurrentRuns
 	require.NoError(t, json.Unmarshal([]byte(billEvents(takerID)[0].Body), &payload))
 	assert.Equal(t, "0.00", payload["creditBalance"])
 	assert.Equal(t, fmt.Sprintf("%.2f", gross-7.74), payload["amountDue"])
+}
+
+// publishOrderCompleted sends evt.order.management.completed for the order through the broker, the
+// way Order Management does, and waits until the service has recorded its saga.
+func publishOrderCompleted(t *testing.T, dbURL string, orders map[string]string) {
+	t.Helper()
+	conn, err := amqp.Dial(brokerURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("ex.domain.order", "topic", true, false, false, false, nil))
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	for order, saga := range orders {
+		body := fmt.Sprintf(`{"sagaId":%q,"orderId":%q,"customerId":"c1","cartId":"","items":[{"id":"i1","offeringId":"off-1","quantity":2}]}`, saga, order)
+		require.NoError(t, ch.PublishWithContext(context.Background(), "ex.domain.order", rabbitmq.EvtOrderManagementCompleted, false, false,
+			amqp.Publishing{ContentType: "application/json", Body: []byte(body)}))
+	}
+	require.Eventually(t, func() bool {
+		var n int64
+		_ = db.Raw(`SELECT count(*) FROM order_sagas`).Scan(&n).Error
+		return n == int64(len(orders))
+	}, 30*time.Second, 100*time.Millisecond, "the saga of every completed order must be recorded")
+}
+
+func amountOf(t *testing.T, m map[string]any, field string) float64 {
+	t.Helper()
+	return m[field].(map[string]any)["value"].(float64)
+}
+
+// TestRun_TheBillLinksItsPaymentsAndLaterPaymentsSettleIt drives the whole link over the real wiring
+// (broker, database, HTTP) against stand-ins of Rating and Account Payment: the order completed event
+// names the saga that paid for each order, the bill run prepaid the recurring lines of an order by
+// its checkout payment (a cent short: rounding, recorded), held back the charges of an order it has
+// not heard of and of one whose payment is not on the account, and later payments naming the bill
+// reduce its amount due and move its state, once each, while payments that name nothing, another
+// customer's bill or no bill at all change nothing.
+func TestRun_TheBillLinksItsPaymentsAndLaterPaymentsSettleIt(t *testing.T) {
+	now := time.Now().UTC()
+	rating := &fakeRating{charges: map[string][]map[string]any{"c1": {
+		ratedCharge("recurring", now.Add(-time.Minute), 99.98, 20.00, 0.2, "o1", "i1"), // 119.98, paid 119.97
+		ratedCharge("oneTime", now.Add(-time.Minute), 10.00, 2.00, 0.2, "o1", "i1"),    // 12.00, not paid at checkout
+		ratedCharge("recurring", now.Add(-time.Minute), 5.00, 1.00, 0.2, "o2", "i1"),   // order not heard of
+		ratedCharge("recurring", now.Add(-time.Minute), 5.00, 1.00, 0.2, "o3", "i1"),   // payment not on the account
+	}}}
+	rs := httptest.NewServer(rating)
+	defer rs.Close()
+	ap := &fakeAccountPayment{}
+	checkout := payment("saga-1", "done", 119.97, "")
+	ap.add("c1", checkout)
+	aps := httptest.NewServer(ap)
+	defer aps.Close()
+	dbURL := newDatabase(t, "inv_alloc")
+	a := startServiceWith(t, dbURL, map[string]string{"RATING_URL": rs.URL, "ACCOUNT_PAYMENT_URL": aps.URL})
+	publishOrderCompleted(t, dbURL, map[string]string{"o1": "saga-1", "o3": "saga-3"})
+
+	code, out := a.run("c1", "")
+	require.Equal(t, http.StatusCreated, code, out)
+	reasons := map[string]string{}
+	for _, h := range out["heldCharge"].([]any) {
+		reasons[h.(map[string]any)["id"].(string)] = h.(map[string]any)["reason"].(string)
+	}
+	assert.ElementsMatch(t, []string{"orderNotRecorded", "checkoutPaymentNotFound"}, []string{reasons[idOf(rating, "o2")], reasons[idOf(rating, "o3")]})
+	bill := out["customerBill"].([]any)[0].(map[string]any)
+	billID := bill["id"].(string)
+	assert.Len(t, bill["appliedCustomerBillingRate"], 2, "the held charges are not on the bill")
+	assert.Equal(t, 119.98, amountOf(t, bill, "paidAtCheckoutAmount"), "the line counts as paid in full: the payment was a cent short")
+	assert.Equal(t, 12.00, amountOf(t, bill, "amountDue"), "the one-time fee is owed")
+	assert.Equal(t, "partiallyPaid", bill["state"])
+	links := bill["payment"].([]any)
+	require.Len(t, links, 1)
+	link := links[0].(map[string]any)
+	assert.Equal(t, checkout["id"], link["id"], "the bill names the payment that paid it")
+	assert.Equal(t, "checkout", link["kind"])
+	assert.Equal(t, "o1", link["orderId"])
+	assert.Equal(t, 119.97, amountOf(t, link, "allocatedAmount"))
+	assert.Equal(t, 0.01, amountOf(t, link, "roundingAmount"), "the cent the bill wrote off is recorded")
+
+	allocate := func() map[string]any {
+		t.Helper()
+		code, _, raw := a.do(http.MethodPost, "/tmf-api/customerBillManagement/v4/paymentAllocation", `{"billingAccount":{"id":"c1"}}`)
+		require.Equal(t, http.StatusOK, code, string(raw))
+		var res map[string]any
+		require.NoError(t, json.Unmarshal(raw, &res))
+		return res
+	}
+	readBill := func() map[string]any {
+		t.Helper()
+		code, _, raw := a.do(http.MethodGet, "/tmf-api/customerBillManagement/v4/customerBill/"+billID, "")
+		require.Equal(t, http.StatusOK, code, string(raw))
+		var b map[string]any
+		require.NoError(t, json.Unmarshal(raw, &b))
+		return b
+	}
+
+	// What names no bill, a bill that is not the customer's, or is declined, changes nothing.
+	ap.add("c1", payment("key-none", "done", 4.00, ""))
+	ap.add("c1", payment("key-foreign", "done", 3.00, uuid.NewString()))
+	ap.add("c1", payment("key-declined", "declined", 2.00, billID))
+	res := allocate()
+	assert.Empty(t, res["allocated"], "an unallocated payment leaves the amount due as it was")
+	assert.Len(t, res["skipped"], 1)
+	assert.Equal(t, 12.00, amountOf(t, readBill(), "amountDue"))
+
+	// A later payment naming the bill is allocated, once however often it is read.
+	first := payment("key-a", "done", 5.00, billID)
+	ap.add("c1", first)
+	res = allocate()
+	require.Len(t, res["allocated"], 1)
+	assert.Equal(t, first["id"], res["allocated"].([]any)[0].(map[string]any)["payment"].(map[string]any)["id"])
+	b := readBill()
+	assert.Equal(t, 7.00, amountOf(t, b, "amountDue"))
+	assert.Equal(t, 5.00, amountOf(t, b, "paidAmount"))
+	assert.Equal(t, "partiallyPaid", b["state"])
+	assert.Empty(t, allocate()["allocated"], "the same payment is not allocated twice")
+	assert.Equal(t, 7.00, amountOf(t, readBill(), "amountDue"))
+
+	// The rest settles it, and a bill run (the period is billed already) allocates before it answers.
+	ap.add("c1", payment("key-b", "done", 7.00, billID))
+	code, run2 := a.run("c1", "")
+	require.Equal(t, http.StatusOK, code, run2)
+	assert.Equal(t, "alreadyBilled", run2["state"])
+	b = readBill()
+	assert.Zero(t, amountOf(t, b, "amountDue"))
+	assert.Equal(t, "settled", b["state"])
+	assert.Len(t, b["payment"], 3)
+
+	// Payments being unreadable is an answer of its own, and nothing changes.
+	ap.mu.Lock()
+	ap.down = true
+	ap.mu.Unlock()
+	code, _, raw := a.do(http.MethodPost, "/tmf-api/customerBillManagement/v4/paymentAllocation", `{"billingAccount":{"id":"c1"}}`)
+	assert.Equal(t, http.StatusBadGateway, code)
+	assert.Contains(t, string(raw), "paymentsUnavailable")
+	code, _ = a.run("c1", "")
+	assert.Equal(t, http.StatusBadGateway, code, "a bill run that cannot tell what was paid bills nothing")
+}
+
+// idOf is the id of the charge of the order in the Rating stand-in's account c1.
+func idOf(r *fakeRating, order string) string {
+	for _, c := range r.charges["c1"] {
+		for _, ch := range c["characteristic"].([]map[string]string) {
+			if ch["name"] == "orderId" && ch["value"] == order {
+				return c["id"].(string)
+			}
+		}
+	}
+	return ""
 }

@@ -24,6 +24,7 @@ var calls = []call{
 	{http.MethodGet, handler.CreditNotePath + "?billingAccount.id=c1", ""},
 	{http.MethodGet, handler.CreditNotePath + "/cn-1", ""},
 	{http.MethodPost, handler.BillRunPath, runBody},
+	{http.MethodPost, handler.PaymentAllocationPath, `{"billingAccount":{"id":"c1"}}`},
 	{http.MethodGet, "/no/such/path", ""},
 	{http.MethodGet, "/", ""},
 }
@@ -47,7 +48,7 @@ func TestATokenWithoutTheScopeIsForbiddenBeforeTheRequestIsLookedAt(t *testing.T
 		"own read, no customer":      token("someone", handler.ScopeBillRead),
 		"operator of something else": token("op", "order:read:any"),
 	} {
-		for _, c := range calls[:5] {
+		for _, c := range calls[:6] {
 			// A malformed body, an invalid limit and an empty filter must not matter: the scope
 			// is checked first.
 			path := c.path
@@ -81,10 +82,12 @@ func TestACustomerCannotRunABillRunNorCanAReaderOfEveryAccount(t *testing.T) {
 		token("reader", handler.ScopeBillReadAny),
 	} {
 		svc := &fakeSvc{}
-		rec := doAs(serve(svc), tok, http.MethodPost, handler.BillRunPath, runBody)
-		assert.Equal(t, http.StatusForbidden, rec.Code)
-		assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `scope="billrun:create:any"`)
-		assert.Zero(t, svc.calls)
+		for _, c := range calls[4:6] {
+			rec := doAs(serve(svc), tok, c.method, c.path, c.body)
+			assert.Equal(t, http.StatusForbidden, rec.Code, c.path)
+			assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `scope="billrun:create:any"`)
+			assert.Zero(t, svc.calls)
+		}
 	}
 }
 

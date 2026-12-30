@@ -54,6 +54,10 @@ spec:
             - name: RATING_URL
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.env.accountPaymentUrl }}
+            - name: ACCOUNT_PAYMENT_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.authIssuerUrl }}
             - name: AUTH_ISSUER_URL
               value: {{ . | quote }}

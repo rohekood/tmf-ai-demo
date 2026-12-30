@@ -36,8 +36,10 @@ type PaymentTable struct {
 	VoidedAt         *time.Time
 	RefundedAt       *time.Time
 	RefundReference  string `gorm:"not null"`
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	// BillID is the customer bill the payment pays (NULL when it names none).
+	BillID    *string `gorm:"type:uuid"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // TableName is the payments table.

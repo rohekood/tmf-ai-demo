@@ -201,6 +201,10 @@ type CaptureRequest struct {
 	Currency string
 	// AmountMinor is the amount in the minor unit of Currency (cents).
 	AmountMinor int64
+	// BillID is the Billing and Invoicing customer bill (a UUID) this payment pays, empty for a
+	// payment that names none (the checkout payment, which Billing links through its saga id).
+	// Billing allocates the payment to that bill; this service only stores the reference.
+	BillID string
 }
 
 func printable(s string) bool {
@@ -231,15 +235,24 @@ func (r CaptureRequest) Validate() error {
 		return invalid("the name is longer than %d characters", maxName)
 	case len(r.Description) > maxDescription:
 		return invalid("the description is longer than %d characters", maxDescription)
+	case r.BillID != "" && !isUUID(r.BillID):
+		return invalid("the customer bill reference (paymentItem.item.id) must be a UUID")
 	}
 	return nil
 }
 
 // Hash fingerprints what the request asks for, so a retry (same key, same request) is told apart
 // from a key reused for something else. The key itself is the lookup, not part of the print.
+//
+// The bill reference joins the print only when there is one, so the fingerprint of a payment stored
+// before the reference existed (or made without one) is unchanged and its retries still replay.
 func (r CaptureRequest) Hash() string {
 	// Marshalling strings and an integer cannot fail; the JSON encoding keeps the fields apart.
-	b, _ := json.Marshal([]any{r.AccountID, r.Name, r.Description, r.PaymentMethodID, r.Currency, r.AmountMinor})
+	fields := []any{r.AccountID, r.Name, r.Description, r.PaymentMethodID, r.Currency, r.AmountMinor}
+	if r.BillID != "" {
+		fields = append(fields, r.BillID)
+	}
+	b, _ := json.Marshal(fields)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -277,6 +290,8 @@ type Payment struct {
 	// of that refund; zero and empty otherwise.
 	RefundedAt      time.Time
 	RefundReference string
+	// BillID is the customer bill the payment pays, empty when it names none.
+	BillID string
 }
 
 // NewPayment builds the payment that records the gateway's answer to req.
@@ -285,7 +300,7 @@ func NewPayment(req CaptureRequest, res GatewayResult, now time.Time) Payment {
 	p := Payment{
 		ID: uuid.NewString(), AccountID: req.AccountID, IdempotencyKey: req.IdempotencyKey, RequestHash: req.Hash(),
 		Name: req.Name, Description: req.Description, PaymentMethodID: req.PaymentMethodID,
-		Currency: req.Currency, AmountMinor: req.AmountMinor, Status: PaymentDone,
+		Currency: req.Currency, AmountMinor: req.AmountMinor, BillID: req.BillID, Status: PaymentDone,
 		GatewayReference: res.Reference, DeclineReason: res.DeclineReason,
 		PaymentDate: t, CreatedAt: t, UpdatedAt: t,
 	}
@@ -343,3 +358,8 @@ var ErrRefundDeclined = errors.New("the payment gateway declined the refund")
 // FormatAmount is the decimal text of an amount in the minor unit with two fraction digits (3630 is
 // "36.30"), the inverse of ParseAmount.
 func FormatAmount(minor int64) string { return fmt.Sprintf("%d.%02d", minor/100, minor%100) }
+
+func isUUID(s string) bool {
+	_, err := uuid.Parse(s)
+	return err == nil
+}

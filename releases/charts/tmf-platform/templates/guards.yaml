@@ -40,6 +40,9 @@
 {{- if not $env.ratingUrl }}
 {{- fail "billing-invoicing.enabled=true needs billing-invoicing.env.ratingUrl (the base URL of the rating release's Service, e.g. http://<release>-rating:8080): the bill run reads the charges from Rating and the service does not start without RATING_URL" }}
 {{- end }}
+{{- if not $env.accountPaymentUrl }}
+{{- fail "billing-invoicing.enabled=true needs billing-invoicing.env.accountPaymentUrl (the base URL of the account-payment release's Service, e.g. http://<release>-account-payment:8080): a bill run reads the customer's payments from Account Payment and the service does not start without ACCOUNT_PAYMENT_URL" }}
+{{- end }}
 {{- end }}
 
 {{- if .Values.rating.enabled }}

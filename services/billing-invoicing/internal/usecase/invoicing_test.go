@@ -26,6 +26,26 @@ func (f *fakeSource) Charges(_ context.Context, id string) ([]domain.RatedCharge
 	return f.charges, f.err
 }
 
+type fakePayments struct {
+	payments []domain.Payment
+	err      error
+	asked    string
+}
+
+func (f *fakePayments) Payments(_ context.Context, id string) ([]domain.Payment, error) {
+	f.asked = id
+	return f.payments, f.err
+}
+
+// everythingPaid is the payments of a customer whose checkouts all paid in full: order o1 by saga-1
+// and order po-1 by saga-po, far more than the test charges ask.
+func everythingPaid() []domain.Payment {
+	return []domain.Payment{
+		{ID: "pay-1", CorrelatorID: "saga-1", Status: domain.PaymentDone, Currency: "EUR", Amount: 1_000_000},
+		{ID: "pay-po", CorrelatorID: "saga-po", Status: domain.PaymentDone, Currency: "EUR", Amount: 1_000_000},
+	}
+}
+
 // fakeRepo fails the step named in fail.
 type fakeRepo struct {
 	fail     string
@@ -49,6 +69,30 @@ type fakeRepo struct {
 	savedCalls   int
 	// balances is what OpenCreditBalances returns.
 	balances []domain.CreditBalance
+	// sagas is what OrderSagas returns (the two orders of the tests by default); orders keeps what
+	// RecordOrder was given. allocations is what AllocatedPayments returns, allocated what
+	// AllocateToBill was given, and notApplied makes it answer "already allocated".
+	sagas       map[string]string
+	orders      [][3]string
+	allocations []domain.Allocation
+	allocated   []domain.Allocation
+	notApplied  bool
+	getErr      error
+}
+
+func (f *fakeRepo) RecordOrder(_ context.Context, account, order, saga string) error {
+	f.orders = append(f.orders, [3]string{account, order, saga})
+	return f.step("record-order")
+}
+func (f *fakeRepo) OrderSagas(context.Context, []string) (map[string]string, error) {
+	return f.sagas, f.step("sagas")
+}
+func (f *fakeRepo) AllocatedPayments(context.Context, []string) ([]domain.Allocation, error) {
+	return f.allocations, f.step("allocated")
+}
+func (f *fakeRepo) AllocateToBill(_ context.Context, a domain.Allocation) (bool, error) {
+	f.allocated = append(f.allocated, a)
+	return !f.notApplied, f.step("allocate")
 }
 
 func (f *fakeRepo) OpenCreditBalances(context.Context, string, time.Time) ([]domain.CreditBalance, error) {
@@ -99,7 +143,12 @@ func (f *fakeRepo) CreateBills(_ context.Context, b []domain.Bill) error {
 	f.created = append(f.created, b...)
 	return f.step("create")
 }
-func (f *fakeRepo) GetBill(context.Context, string) (domain.Bill, error) { return f.get, f.step("get") }
+func (f *fakeRepo) GetBill(context.Context, string) (domain.Bill, error) {
+	if f.getErr != nil {
+		return domain.Bill{}, f.getErr
+	}
+	return f.get, f.step("get")
+}
 func (f *fakeRepo) ListBills(context.Context, string, int, int) ([]domain.Bill, int64, error) {
 	return f.list, 7, f.step("list")
 }
@@ -132,9 +181,16 @@ func newService(src *fakeSource, repo *fakeRepo) *Service {
 }
 
 func newServiceWith(src *fakeSource, repo *fakeRepo, pub *fakePub) *Service {
+	return newServiceFull(src, repo, pub, &fakePayments{payments: everythingPaid()})
+}
+
+func newServiceFull(src *fakeSource, repo *fakeRepo, pub *fakePub, pay *fakePayments) *Service {
 	var inTx bool
 	pub.txRef = &inTx
-	s := New(repo, fakeTM{inTx: &inTx}, src, pub)
+	if repo.sagas == nil {
+		repo.sagas = map[string]string{"o1": "saga-1", "po-1": "saga-po"}
+	}
+	s := New(repo, fakeTM{inTx: &inTx}, src, pay, pub)
 	s.now = func() time.Time { return now }
 	return s
 }
@@ -142,7 +198,7 @@ func newServiceWith(src *fakeSource, repo *fakeRepo, pub *fakePub) *Service {
 func charge() domain.RatedCharge {
 	return domain.RatedCharge{
 		ID: uuid.NewString(), Type: domain.TypeRecurring, Date: "2026-12-10T08:00:00Z", Currency: "EUR",
-		Net: "10.00", Tax: "2.00", Gross: "12.00", TaxRate: "0.2", Quantity: "1",
+		Net: "10.00", Tax: "2.00", Gross: "12.00", TaxRate: "0.2", Quantity: "1", OrderID: "o1",
 	}
 }
 
@@ -165,10 +221,12 @@ func TestRunBill_CreatesTheBillOfTheUnbilledCharges(t *testing.T) {
 
 func TestRunBill_AnnouncesEachNewBillInTheTransactionOfTheBill(t *testing.T) {
 	usd := charge()
-	usd.Currency = "USD"
+	usd.Currency, usd.OrderID = "USD", "o2"
 	pub := &fakePub{}
+	repo := &fakeRepo{sagas: map[string]string{"o1": "saga-1", "o2": "saga-2"}}
+	pay := &fakePayments{payments: append(everythingPaid(), domain.Payment{ID: "pay-2", CorrelatorID: "saga-2", Status: domain.PaymentDone, Currency: "USD", Amount: 1_000_000})}
 
-	res, err := newServiceWith(&fakeSource{charges: []domain.RatedCharge{charge(), usd}}, &fakeRepo{}, pub).RunBill(context.Background(), "c1", "")
+	res, err := newServiceFull(&fakeSource{charges: []domain.RatedCharge{charge(), usd}}, repo, pub, pay).RunBill(context.Background(), "c1", "")
 
 	require.NoError(t, err)
 	require.Len(t, res.Bills, 2, "one bill per currency")
@@ -240,7 +298,7 @@ func TestRunBill_Failures(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrChargesUnavailable)
 	assert.Empty(t, repo.locked, "nothing is locked or written when rating cannot be read")
 
-	for _, step := range []string{"lock", "period", "billed", "terminations", "unapplied", "create"} {
+	for _, step := range []string{"lock", "period", "billed", "terminations", "unapplied", "create", "sagas", "allocated"} {
 		repo := &fakeRepo{fail: step}
 		res, err := newService(&fakeSource{charges: ok}, repo).RunBill(ctx, "c1", "")
 		assert.EqualError(t, err, step+" failed", step)
@@ -272,7 +330,7 @@ func TestListBills(t *testing.T) {
 }
 
 func TestNew_UsesTheClock(t *testing.T) {
-	assert.WithinDuration(t, time.Now(), New(nil, nil, nil, nil).now(), time.Second)
+	assert.WithinDuration(t, time.Now(), New(nil, nil, nil, nil, nil).now(), time.Second)
 }
 
 func TestRunBill_AProductThatEndedHasItsLaterChargesHeldBack(t *testing.T) {
@@ -492,4 +550,170 @@ func TestWithClock_TheServiceReadsTheTimeItIsGiven(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "2027-03", res.Period, "the period of an empty request is the month of the clock")
+}
+
+// A run links the checkout payment of each order to the bill: what the payment paid is prepaid and
+// the allocation is stored with the bill, and what earlier bills took of the payment is not paid twice.
+func TestRunBill_AllocatesTheCheckoutPaymentToTheBillOfItsOrder(t *testing.T) {
+	repo := &fakeRepo{allocations: []domain.Allocation{
+		{PaymentID: "pay-1", Kind: domain.AllocCheckout, Amount: 200}, {PaymentID: "pay-1", Kind: domain.AllocCheckout, Amount: 100},
+	}}
+	pay := &fakePayments{payments: []domain.Payment{{ID: "pay-1", CorrelatorID: "saga-1", Status: domain.PaymentDone, Currency: "EUR", Amount: 1400}}}
+
+	res, err := newServiceFull(&fakeSource{charges: []domain.RatedCharge{charge()}}, repo, &fakePub{}, pay).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, "c1", pay.asked, "the payments are those of the customer of the billing account")
+	require.Len(t, res.Bills, 1)
+	b := res.Bills[0]
+	assert.Equal(t, int64(1100), b.Prepaid, "the payment's remainder (1100, after the two earlier allocations) pays the line")
+	require.Len(t, b.Allocations, 1)
+	assert.Equal(t, domain.Allocation{PaymentID: "pay-1", BillID: b.ID, Kind: domain.AllocCheckout, OrderID: "o1", Currency: "EUR", Amount: 1100, AllocatedAt: now}, b.Allocations[0])
+	assert.Equal(t, domain.StatePartiallyPaid, b.State)
+	assert.Equal(t, repo.created, res.Bills, "the allocation is stored with the bill")
+}
+
+func TestRunBill_AChargeOfAnOrderNotRecordedYetIsHeldNotBilledTwice(t *testing.T) {
+	repo := &fakeRepo{sagas: map[string]string{}}
+
+	res, err := newService(&fakeSource{charges: []domain.RatedCharge{charge()}}, repo).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.RunNothingToBill, res.State)
+	require.Len(t, res.Held, 1)
+	assert.Equal(t, domain.HeldOrderNotRecorded, res.Held[0].Reason)
+	assert.Empty(t, repo.created)
+}
+
+func TestRunBill_PaymentsBeingUnavailableBillsNothing(t *testing.T) {
+	repo := &fakeRepo{}
+	pay := &fakePayments{err: domain.ErrPaymentsUnavailable}
+
+	_, err := newServiceFull(&fakeSource{charges: []domain.RatedCharge{charge()}}, repo, &fakePub{}, pay).RunBill(context.Background(), "c1", "")
+
+	assert.ErrorIs(t, err, domain.ErrPaymentsUnavailable)
+	assert.Empty(t, repo.locked, "nothing is locked or written when Account Payment cannot be read")
+}
+
+func laterPayment(id, bill string, amount int64) domain.Payment {
+	return domain.Payment{ID: id, CorrelatorID: "key-" + id, Status: domain.PaymentDone, Currency: "EUR", Amount: amount, BillID: bill}
+}
+
+func TestRunBill_AllocatesALaterPaymentToItsBillBeforeBilling(t *testing.T) {
+	repo := &fakeRepo{get: domain.Bill{ID: "b1", BillingAccountID: "c1", Currency: "EUR"}}
+	pay := &fakePayments{payments: append(everythingPaid(), laterPayment("p-late", "b1", 500))}
+
+	_, err := newServiceFull(&fakeSource{}, repo, &fakePub{}, pay).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	require.Len(t, repo.allocated, 1)
+	assert.Equal(t, domain.Allocation{PaymentID: "p-late", BillID: "b1", Kind: domain.AllocBill, Currency: "EUR", Amount: 500, AllocatedAt: now}, repo.allocated[0])
+}
+
+func TestAllocatePayments_AllocatesEachLaterPaymentOnceToTheBillItNames(t *testing.T) {
+	repo := &fakeRepo{
+		get: domain.Bill{ID: "b1", BillingAccountID: "c1", Currency: "EUR"},
+		// p-done was allocated by an earlier call; the checkout payment of an order names no bill.
+		allocations: []domain.Allocation{{PaymentID: "p-done", Kind: domain.AllocBill}, {PaymentID: "p-done", Kind: domain.AllocCheckout}},
+	}
+	declined := laterPayment("p-declined", "b1", 5)
+	declined.Status = "declined"
+	pay := &fakePayments{payments: append(everythingPaid(), laterPayment("p-done", "b1", 100), laterPayment("p-new", "b1", 700), declined)}
+
+	res, err := newServiceFull(&fakeSource{}, repo, &fakePub{}, pay).AllocatePayments(context.Background(), "c1")
+
+	require.NoError(t, err)
+	assert.Equal(t, "c1", pay.asked)
+	assert.Equal(t, []string{"c1"}, repo.locked, "under the account's lock, so it takes turns with a bill run")
+	require.Len(t, res.Allocated, 1)
+	assert.Equal(t, "p-new", res.Allocated[0].PaymentID)
+	assert.Equal(t, int64(700), res.Allocated[0].Amount)
+	assert.Equal(t, res.Allocated, repo.allocated, "a payment already allocated, and a declined one, are left alone")
+	assert.Empty(t, res.Skipped)
+}
+
+func TestAllocatePayments_SkipsAPaymentWhoseBillItCannotPay(t *testing.T) {
+	for name, tc := range map[string]struct {
+		repo *fakeRepo
+		pay  domain.Payment
+		want string
+	}{
+		"no such bill":     {&fakeRepo{getErr: domain.ErrNotFound}, laterPayment("p", "b1", 5), domain.SkippedBillNotFound},
+		"another's bill":   {&fakeRepo{get: domain.Bill{ID: "b1", BillingAccountID: "c2", Currency: "EUR"}}, laterPayment("p", "b1", 5), domain.SkippedOtherAccount},
+		"another currency": {&fakeRepo{get: domain.Bill{ID: "b1", BillingAccountID: "c1", Currency: "USD"}}, laterPayment("p", "b1", 5), domain.SkippedCurrencyMismatch},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := newServiceFull(&fakeSource{}, tc.repo, &fakePub{}, &fakePayments{payments: []domain.Payment{tc.pay}}).AllocatePayments(context.Background(), "c1")
+
+			require.NoError(t, err)
+			assert.Equal(t, []domain.Skipped{{PaymentID: "p", Reason: tc.want}}, res.Skipped)
+			assert.Empty(t, res.Allocated)
+			assert.Empty(t, tc.repo.allocated, "it is never forced onto a bill")
+		})
+	}
+}
+
+func TestAllocatePayments_AConcurrentAllocationOfTheSamePaymentIsNotCountedTwice(t *testing.T) {
+	repo := &fakeRepo{get: domain.Bill{ID: "b1", BillingAccountID: "c1", Currency: "EUR"}, notApplied: true}
+
+	res, err := newServiceFull(&fakeSource{}, repo, &fakePub{}, &fakePayments{payments: []domain.Payment{laterPayment("p", "b1", 5)}}).AllocatePayments(context.Background(), "c1")
+
+	require.NoError(t, err)
+	assert.Empty(t, res.Allocated, "the repository said it was already allocated")
+}
+
+func TestAllocatePayments_Failures(t *testing.T) {
+	ctx := context.Background()
+	_, err := newService(&fakeSource{}, &fakeRepo{}).AllocatePayments(ctx, "")
+	assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+
+	repo := &fakeRepo{}
+	_, err = newServiceFull(&fakeSource{}, repo, &fakePub{}, &fakePayments{err: domain.ErrPaymentsUnavailable}).AllocatePayments(ctx, "c1")
+	assert.ErrorIs(t, err, domain.ErrPaymentsUnavailable)
+	assert.Empty(t, repo.locked)
+
+	pay := []domain.Payment{laterPayment("p", "b1", 5)}
+	for _, step := range []string{"lock", "allocated", "get", "allocate"} {
+		repo := &fakeRepo{fail: step, get: domain.Bill{ID: "b1", BillingAccountID: "c1", Currency: "EUR"}}
+		_, err := newServiceFull(&fakeSource{}, repo, &fakePub{}, &fakePayments{payments: pay}).AllocatePayments(ctx, "c1")
+		assert.EqualError(t, err, step+" failed", step)
+	}
+}
+
+func TestOrderCompleted_RecordsTheSagaThatPaidForTheOrder(t *testing.T) {
+	repo := &fakeRepo{}
+	s := newService(&fakeSource{}, repo)
+
+	require.NoError(t, s.OrderCompleted(context.Background(), domain.OrderCompletedEvent{SagaID: "saga-9", OrderID: "o9", CustomerID: "c1"}))
+	assert.Equal(t, [][3]string{{"c1", "o9", "saga-9"}}, repo.orders)
+
+	assert.ErrorIs(t, s.OrderCompleted(context.Background(), domain.OrderCompletedEvent{OrderID: "o9", CustomerID: "c1"}), domain.ErrInvalidEvent)
+	repo = &fakeRepo{fail: "record-order"}
+	err := newService(&fakeSource{}, repo).OrderCompleted(context.Background(), domain.OrderCompletedEvent{SagaID: "s", OrderID: "o", CustomerID: "c1"})
+	assert.EqualError(t, err, "record-order failed")
+}
+
+func TestRunBill_AFailedLaterAllocationFailsTheRun(t *testing.T) {
+	repo := &fakeRepo{fail: "get", get: domain.Bill{ID: "b1"}}
+	pay := &fakePayments{payments: append(everythingPaid(), laterPayment("p-late", "b1", 500))}
+
+	res, err := newServiceFull(&fakeSource{charges: []domain.RatedCharge{charge()}}, repo, &fakePub{}, pay).RunBill(context.Background(), "c1", "")
+
+	assert.EqualError(t, err, "get failed")
+	assert.Equal(t, domain.BillRunResult{}, res)
+	assert.Empty(t, repo.created)
+}
+
+// The state follows what was paid, the credit carried in from an earlier bill included.
+func TestRun_ACarriedCreditMovesTheStateOfTheBill(t *testing.T) {
+	fee := charge()
+	fee.Type = domain.TypeOneTime
+	repo := &fakeRepo{balances: []domain.CreditBalance{{BillID: "final", Currency: "EUR", Amount: 500}}}
+
+	res, err := newService(&fakeSource{charges: []domain.RatedCharge{fee}}, repo).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	require.Len(t, res.Bills, 1)
+	assert.Equal(t, int64(700), res.Bills[0].AmountDue())
+	assert.Equal(t, domain.StatePartiallyPaid, res.Bills[0].State, "500 of 1200 is paid by the credit")
 }

@@ -47,6 +47,8 @@ type fakeSvc struct {
 	credits  []domain.CreditNote
 	err      error
 	gotEvent domain.TerminationEvent
+	gotOrder domain.OrderCompletedEvent
+	alloc    domain.AllocationResult
 	gotAcct  string
 	gotPer   string
 	gotOff   int
@@ -65,6 +67,15 @@ func (f *fakeSvc) RunBill(ctx context.Context, acct, per string) (domain.BillRun
 	f.saw(ctx)
 	f.gotAcct, f.gotPer = acct, per
 	return f.run, f.err
+}
+func (f *fakeSvc) OrderCompleted(_ context.Context, e domain.OrderCompletedEvent) error {
+	f.gotOrder = e
+	return f.err
+}
+func (f *fakeSvc) AllocatePayments(ctx context.Context, acct string) (domain.AllocationResult, error) {
+	f.saw(ctx)
+	f.gotAcct = acct
+	return f.alloc, f.err
 }
 func (f *fakeSvc) ProductsTerminated(_ context.Context, e domain.TerminationEvent) error {
 	f.gotEvent = e
@@ -231,6 +242,7 @@ func TestRunBill_Failures(t *testing.T) {
 		"too long":        {`{"billingAccount":{"id":"` + strings.Repeat("a", 5000) + `"}}`, nil, http.StatusBadRequest},
 		"invalid request": {`{}`, domain.ErrInvalidRequest, http.StatusBadRequest},
 		"rating down":     {`{"billingAccount":{"id":"c1"}}`, domain.ErrChargesUnavailable, http.StatusBadGateway},
+		"payments down":   {`{"billingAccount":{"id":"c1"}}`, domain.ErrPaymentsUnavailable, http.StatusBadGateway},
 		"other":           {`{"billingAccount":{"id":"c1"}}`, errors.New("db down"), http.StatusInternalServerError},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -399,4 +411,79 @@ func TestListCreditNotes(t *testing.T) {
 func TestCreditNoteFailuresAreMapped(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, do(serve(&fakeSvc{err: domain.ErrNotFound}), http.MethodGet, handler.CreditNotePath+"/x", "").Code)
 	assert.Equal(t, http.StatusBadRequest, do(serve(&fakeSvc{err: domain.ErrInvalidRequest}), http.MethodGet, handler.CreditNotePath, "").Code)
+}
+
+// The bill shows how it was paid: what checkout paid, what later payments paid, and the payments
+// that did (TMF678 CustomerBill.payment), with the cent the checkout allocation rounded.
+func TestABillShowsThePaymentsAllocatedToIt(t *testing.T) {
+	b := bill()
+	b.Prepaid, b.Paid, b.State = 11997, 500, domain.StatePartiallyPaid
+	b.Lines[0].Prepaid = 11998
+	b.Allocations = []domain.Allocation{
+		{PaymentID: "pay-1", BillID: "b1", Kind: domain.AllocCheckout, OrderID: "o1", Amount: 11997, Rounding: 1, AllocatedAt: at},
+		{PaymentID: "pay-2", BillID: "b1", Kind: domain.AllocBill, Amount: 500, AllocatedAt: at.Add(time.Hour)},
+	}
+
+	got := decode[map[string]any](t, do(serve(&fakeSvc{get: b}), http.MethodGet, handler.BillPath+"/b1", ""))
+
+	assert.Equal(t, "partiallyPaid", got["state"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 5.0}, got["paidAmount"], "what later payments paid")
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 119.97}, got["paidAtCheckoutAmount"])
+	assert.Equal(t, map[string]any{"unit": "EUR", "value": 15.06}, got["amountDue"], "gross 140.03 less 119.97 less 5.00")
+	assert.Equal(t, []any{
+		map[string]any{"id": "pay-1", "href": "/tmf-api/paymentManagement/v4/payment/pay-1", "@referredType": "Payment", "kind": "checkout",
+			"orderId": "o1", "allocatedAmount": map[string]any{"unit": "EUR", "value": 119.97}, "roundingAmount": map[string]any{"unit": "EUR", "value": 0.01},
+			"allocatedAt": "2026-12-10T08:00:00Z"},
+		map[string]any{"id": "pay-2", "href": "/tmf-api/paymentManagement/v4/payment/pay-2", "@referredType": "Payment", "kind": "bill",
+			"allocatedAmount": map[string]any{"unit": "EUR", "value": 5.0}, "roundingAmount": map[string]any{"unit": "EUR", "value": 0.0},
+			"allocatedAt": "2026-12-10T09:00:00Z"},
+	}, got["payment"])
+	assert.Equal(t, []any{}, decode[map[string]any](t, do(serve(&fakeSvc{get: bill()}), http.MethodGet, handler.BillPath+"/b1", ""))["payment"], "an empty list, not null")
+}
+
+func TestPaymentAllocation_AnOperatorAllocatesTheLaterPaymentsOfAnAccount(t *testing.T) {
+	svc := &fakeSvc{alloc: domain.AllocationResult{
+		Allocated: []domain.Allocation{{PaymentID: "p1", BillID: "b1", Kind: domain.AllocBill, Amount: 700, AllocatedAt: at}},
+		Skipped:   []domain.Skipped{{PaymentID: "p2", Reason: domain.SkippedBillNotFound}},
+	}}
+
+	rec := doAs(serve(svc), token("auth0|op", handler.ScopeBillRunCreateAny), http.MethodPost, handler.PaymentAllocationPath, `{"billingAccount":{"id":"c1"}}`)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "c1", svc.gotAcct)
+	assert.Equal(t, "auth0|op", svc.gotUser, "the audit user is the token subject")
+	got := decode[map[string]any](t, rec)
+	assert.Equal(t, "PaymentAllocation", got["@type"])
+	assert.Equal(t, map[string]any{"id": "c1", "@referredType": "BillingAccount"}, got["billingAccount"])
+	assert.Equal(t, []any{map[string]any{
+		"payment": map[string]any{"id": "p1", "href": "/tmf-api/paymentManagement/v4/payment/p1", "@referredType": "Payment"},
+		"bill":    map[string]any{"id": "b1", "href": "/tmf-api/customerBillManagement/v4/customerBill/b1", "@referredType": "CustomerBill"},
+		"amount":  map[string]any{"unit": "", "value": 7.0},
+	}}, got["allocated"])
+	assert.Equal(t, []any{map[string]any{"paymentId": "p2", "reason": "billNotFound"}}, got["skipped"])
+
+	empty := decode[map[string]any](t, doAs(serve(&fakeSvc{}), operatorToken(), http.MethodPost, handler.PaymentAllocationPath, `{"billingAccount":{"id":"c1"}}`))
+	assert.Equal(t, []any{}, empty["allocated"])
+	assert.Equal(t, []any{}, empty["skipped"])
+}
+
+func TestPaymentAllocation_Failures(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		err  error
+		want int
+	}{
+		"not json":        {`nope`, nil, http.StatusBadRequest},
+		"unknown field":   {`{"billingAccount":{"id":"c1"},"x":1}`, nil, http.StatusBadRequest},
+		"a period":        {`{"billingAccount":{"id":"c1"},"period":"2026-12"}`, nil, http.StatusBadRequest},
+		"invalid request": {`{}`, domain.ErrInvalidRequest, http.StatusBadRequest},
+		"payments down":   {`{"billingAccount":{"id":"c1"}}`, domain.ErrPaymentsUnavailable, http.StatusBadGateway},
+		"other":           {`{"billingAccount":{"id":"c1"}}`, errors.New("db down"), http.StatusInternalServerError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := doAs(serve(&fakeSvc{err: tc.err}), operatorToken(), http.MethodPost, handler.PaymentAllocationPath, tc.body)
+			assert.Equal(t, tc.want, rec.Code)
+			assert.NotContains(t, rec.Body.String(), "db down")
+		})
+	}
 }

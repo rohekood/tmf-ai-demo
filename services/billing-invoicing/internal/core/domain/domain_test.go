@@ -37,6 +37,15 @@ func rated(n int) domain.RatedCharge {
 	}
 }
 
+// fullyPaid is a checkout that paid far more than any test charge: order o1 in euro (saga-1) and
+// order o2 in dollar (saga-2), so every recurring charge is known to have been paid in full.
+func fullyPaid() *domain.CheckoutPayments {
+	return domain.NewCheckoutPayments(map[string]string{"o1": "saga-1", "o2": "saga-2"}, []domain.Payment{
+		{ID: "pay-1", CorrelatorID: "saga-1", Status: domain.PaymentDone, Currency: "EUR", Amount: 100_000_000},
+		{ID: "pay-2", CorrelatorID: "saga-2", Status: domain.PaymentDone, Currency: "USD", Amount: 100_000_000},
+	}, nil)
+}
+
 func fee(n int) domain.RatedCharge {
 	c := rated(n)
 	c.Type, c.Net, c.Tax, c.Gross, c.TaxRate = domain.TypeOneTime, "198.00", "19.80", "217.80", "0.10"
@@ -69,12 +78,12 @@ func TestParsePeriod(t *testing.T) {
 
 func TestSelect_BuildsOneBillPerCurrencyWithSummedLines(t *testing.T) {
 	usd := rated(3)
-	usd.Currency = "USD"
+	usd.Currency, usd.OrderID = "USD", "o2"
 	// The charges come newest first (as Rating lists them); the fee is a line of its own.
 	early := rated(2)
 	early.Date = "2026-12-02T08:00:00Z"
 
-	bills, held := domain.Select("c1", december(t), []domain.RatedCharge{fee(1), usd, rated(4), early}, nil, nil, now, ids())
+	bills, held := domain.Select("c1", december(t), []domain.RatedCharge{fee(1), usd, rated(4), early}, nil, nil, fullyPaid(), now, ids())
 
 	assert.Empty(t, held)
 	require.Len(t, bills, 2)
@@ -87,7 +96,7 @@ func TestSelect_BuildsOneBillPerCurrencyWithSummedLines(t *testing.T) {
 	assert.Equal(t, "2026-12", eur.Period)
 	assert.Equal(t, december(t).Start, eur.PeriodStart)
 	assert.Equal(t, december(t).End, eur.PeriodEnd)
-	assert.Equal(t, domain.StateNew, eur.State)
+	assert.Equal(t, domain.StatePartiallyPaid, eur.State, "the recurring lines are paid, the one-time fee is not")
 	assert.Equal(t, now, eur.BillDate)
 	assert.Equal(t, int64(9998*2+19800), eur.Net)
 	assert.Equal(t, int64(2000*2+1980), eur.Tax)
@@ -120,7 +129,7 @@ func TestSelect_SkipsWhatIsNotForThisBill(t *testing.T) {
 	keep := rated(5)
 
 	bills, held := domain.Select("c1", december(t), []domain.RatedCharge{billedByRating, onABill, late, lastSecond, keep},
-		map[string]bool{chargeID(2): true}, nil, now, ids())
+		map[string]bool{chargeID(2): true}, nil, fullyPaid(), now, ids())
 
 	assert.Empty(t, held, "charges for another bill are not mentioned")
 	require.Len(t, bills, 1)
@@ -128,7 +137,7 @@ func TestSelect_SkipsWhatIsNotForThisBill(t *testing.T) {
 	assert.Equal(t, chargeID(4), bills[0].Lines[1].ChargeID, "a charge of the period's last second is in it")
 	assert.Equal(t, chargeID(5), bills[0].Lines[0].ChargeID)
 
-	none, held := domain.Select("c1", december(t), nil, nil, nil, now, ids())
+	none, held := domain.Select("c1", december(t), nil, nil, nil, fullyPaid(), now, ids())
 	assert.Empty(t, none)
 	assert.Empty(t, held)
 }
@@ -180,7 +189,7 @@ func TestSelect_HoldsWhatCannotBeBilledHonestly(t *testing.T) {
 	zero.TaxRate, zero.Tax, zero.Net, zero.Gross = "0", "0.00", "50.00", "50.00"
 	charges = append(charges, zero)
 
-	bills, held := domain.Select("c1", december(t), charges, nil, nil, now, ids())
+	bills, held := domain.Select("c1", december(t), charges, nil, nil, fullyPaid(), now, ids())
 
 	got := map[string]string{}
 	for _, h := range held {

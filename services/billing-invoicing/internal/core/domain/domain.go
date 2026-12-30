@@ -99,8 +99,9 @@ type Line struct {
 	TaxRate      string
 	Tax          int64
 	Gross        int64
-	// Prepaid is the part of Gross already paid at checkout (see PrepaidAtCheckout): the whole
-	// gross of a recurring line, nothing of the one-time fee.
+	// Prepaid is the part of Gross the checkout payment of the line's order paid (see
+	// CheckoutPayments): the recurring line of the first period, nothing of the one-time fee or of a
+	// later period.
 	Prepaid int64
 	RatedAt time.Time
 }
@@ -119,6 +120,11 @@ type Bill struct {
 	Gross       int64
 	// Prepaid is the sum of the lines' Prepaid: what checkout already collected.
 	Prepaid int64
+	// Paid is what later payments (naming this bill) paid: the sum of its bill allocations.
+	Paid int64
+	// Allocations are the checkout allocations of the bill, set when the run makes it (a later
+	// allocation is stored on its own, Paid and the state follow).
+	Allocations []Allocation
 	// CarriedCredit is the credit balance of earlier bills this bill takes over (account credit,
 	// owner decision 2026-12-28): money the customer already paid that offsets this bill.
 	CarriedCredit int64
@@ -132,9 +138,10 @@ type Bill struct {
 }
 
 // AmountDue is what the bill still asks the customer to pay: the gross less what was paid at
-// checkout and less the credit balance carried in from earlier bills (TMF678 amountDue and
-// remainingAmount). It is negative when the bill owes the customer: a credit balance.
-func (b Bill) AmountDue() int64 { return b.Gross - b.Prepaid - b.CarriedCredit }
+// checkout, less what later payments paid and less the credit balance carried in from earlier bills
+// (TMF678 amountDue and remainingAmount). It is negative when the bill owes the customer: a credit
+// balance.
+func (b Bill) AmountDue() int64 { return b.Gross - b.Prepaid - b.Paid - b.CarriedCredit }
 
 // CreditBalance is what the bill owes the customer (the negated amount due), zero otherwise. It
 // stays on the customer's account and offsets a later bill until the customer is paid it back.
@@ -158,18 +165,6 @@ func FormatMinor(minor int64) string {
 		pad = "0"
 	}
 	return sign + strconv.FormatInt(minor/100, 10) + "." + pad + strconv.FormatInt(frac, 10)
-}
-
-// PrepaidAtCheckout is the part of a charge's gross that checkout already collected. Checkout
-// (Order Capture saga, Account Payment) charges the first period's recurring gross before the order
-// exists, and Rating records its one recurring charge (that same first period) only when the order
-// completes, which needs that payment: so a recurring charge is paid in full. The one-time fee is
-// not part of the checkout payment (gap-008-onetime-fee-payment), so it is owed in full.
-func PrepaidAtCheckout(chargeType string, gross int64) int64 {
-	if chargeType == TypeRecurring {
-		return gross
-	}
-	return 0
 }
 
 // TaxItem is the VAT of a bill at one rate: the net amount it was charged on and the tax.
@@ -245,7 +240,10 @@ type billable struct {
 // charge with an unknown VAT rate, or one that cannot be read, is held, never billed on a guess.
 // alreadyBilled is the set of charge ids on a bill of this service: those are not billed again. A
 // charge of a product that ended (ended) and rated at or after its end is held back, never billed.
-func Select(accountID string, p Period, charges []RatedCharge, alreadyBilled map[string]bool, ended []Termination, now time.Time, newID func() string) (bills []Bill, held []HeldCharge) {
+// A recurring charge whose checkout payment is not known (pay) is held back too: it is the first
+// period checkout may already have collected, so it is neither billed nor called paid on a guess.
+// The recurring lines of an order are then prepaid by that order's checkout payment (pay).
+func Select(accountID string, p Period, charges []RatedCharge, alreadyBilled map[string]bool, ended []Termination, pay *CheckoutPayments, now time.Time, newID func() string) (bills []Bill, held []HeldCharge) {
 	byCurrency := map[string][]Line{}
 	for _, rc := range charges {
 		if rc.IsBilled || alreadyBilled[rc.ID] {
@@ -261,6 +259,10 @@ func Select(accountID string, p Period, charges []RatedCharge, alreadyBilled map
 		}
 		if terminated(ended, rc, b.line.RatedAt) {
 			held = append(held, HeldCharge{ChargeID: rc.ID, Reason: HeldProductTerminated})
+			continue
+		}
+		if reason := pay.holdReason(b.line, b.currency); reason != "" {
+			held = append(held, HeldCharge{ChargeID: rc.ID, Reason: reason})
 			continue
 		}
 		byCurrency[b.currency] = append(byCurrency[b.currency], b.line)
@@ -286,8 +288,9 @@ func Select(accountID string, p Period, charges []RatedCharge, alreadyBilled map
 			bill.Net += l.Net
 			bill.Tax += l.Tax
 			bill.Gross += l.Gross
-			bill.Prepaid += l.Prepaid
 		}
+		pay.allocate(&bill)
+		bill.State = BillState(bill)
 		bills = append(bills, bill)
 	}
 	return bills, held
@@ -319,7 +322,7 @@ func classify(rc RatedCharge) (billable, string) {
 	*l = Line{
 		ChargeID: rc.ID, Type: rc.Type, Description: rc.Description, OrderID: rc.OrderID, ItemID: rc.ItemID,
 		OfferingID: rc.OfferingID, Quantity: qty, Net: net, TaxRate: rate.FloatString(4), Tax: tax, Gross: gross,
-		Prepaid: PrepaidAtCheckout(rc.Type, gross), RatedAt: at.UTC(),
+		RatedAt: at.UTC(),
 	}
 	b.currency = rc.Currency
 	return b, ""

@@ -3,6 +3,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -17,14 +18,15 @@ type Service struct {
 	repo ports.Repository
 	tm   ports.TransactionManager
 	src  ports.ChargeSource
+	pay  ports.PaymentSource
 	pub  ports.EventPublisher
 	now  func() time.Time
 }
 
-// New returns the service over its repository, transaction manager, charge source and event
-// publisher.
-func New(repo ports.Repository, tm ports.TransactionManager, src ports.ChargeSource, pub ports.EventPublisher) *Service {
-	return &Service{repo: repo, tm: tm, src: src, pub: pub, now: time.Now}
+// New returns the service over its repository, transaction manager, charge source, payment source
+// and event publisher.
+func New(repo ports.Repository, tm ports.TransactionManager, src ports.ChargeSource, pay ports.PaymentSource, pub ports.EventPublisher) *Service {
+	return &Service{repo: repo, tm: tm, src: src, pay: pay, pub: pub, now: time.Now}
 }
 
 // WithClock sets the clock the service reads (time.Now by default); main wires a variable so an
@@ -57,9 +59,16 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 	if err != nil {
 		return domain.BillRunResult{}, err
 	}
+	payments, err := s.pay.Payments(ctx, accountID)
+	if err != nil {
+		return domain.BillRunResult{}, err
+	}
 	var result domain.BillRunResult
 	err = s.tm.Run(ctx, func(ctx context.Context) error {
 		if err := s.repo.LockAccount(ctx, accountID); err != nil {
+			return err
+		}
+		if _, err := s.allocateLater(ctx, accountID, payments, now); err != nil {
 			return err
 		}
 		existing, err := s.repo.BillsOfPeriod(ctx, accountID, period.Label)
@@ -78,7 +87,11 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 		if err != nil {
 			return err
 		}
-		bills, held := domain.Select(accountID, period, charges, billed, ended, now, uuid.NewString)
+		checkout, err := s.checkoutPayments(ctx, charges, payments)
+		if err != nil {
+			return err
+		}
+		bills, held := domain.Select(accountID, period, charges, billed, ended, checkout, now, uuid.NewString)
 		if err := s.settleCredits(ctx, accountID, charges, ended, now); err != nil {
 			return err
 		}
@@ -91,7 +104,7 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 		if err != nil {
 			return err
 		}
-		bills = domain.ApplyBalances(bills, balances)
+		bills = domain.RefreshStates(domain.ApplyBalances(bills, balances))
 		result = domain.BillRunResult{Period: period.Label, State: domain.RunNothingToBill, Held: held}
 		switch {
 		case len(existing) > 0:
@@ -120,6 +133,125 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 	slog.InfoContext(ctx, "bill run", "billingAccountId", accountID, "period", period.Label, "state", result.State,
 		"bills", len(result.Bills), "held", len(result.Held))
 	return result, nil
+}
+
+// checkoutPayments is what the run knows of how the orders of the charges were paid at checkout:
+// the saga of each order (recorded from evt.order.management.completed), the account's payments and
+// what earlier bills already took of each. Called under the account's lock, so no other run takes
+// from a payment while this one decides.
+func (s *Service) checkoutPayments(ctx context.Context, charges []domain.RatedCharge, payments []domain.Payment) (*domain.CheckoutPayments, error) {
+	var orders, paymentIDs []string
+	seen := map[string]bool{}
+	for _, c := range charges {
+		if c.OrderID != "" && !seen[c.OrderID] {
+			seen[c.OrderID] = true
+			orders = append(orders, c.OrderID)
+		}
+	}
+	for _, p := range payments {
+		paymentIDs = append(paymentIDs, p.ID)
+	}
+	sagas, err := s.repo.OrderSagas(ctx, orders)
+	if err != nil {
+		return nil, err
+	}
+	allocations, err := s.repo.AllocatedPayments(ctx, paymentIDs)
+	if err != nil {
+		return nil, err
+	}
+	taken := map[string]int64{}
+	for _, a := range allocations {
+		taken[a.PaymentID] += a.Amount
+	}
+	return domain.NewCheckoutPayments(sagas, payments, taken), nil
+}
+
+// allocateLater allocates the later payments (captured, naming a bill) not allocated yet, each to
+// the bill it names, under the account's lock in the caller's transaction. A payment whose bill is
+// not the account's (or does not exist, or has another currency) is skipped and logged: it is never
+// forced onto a bill. A payment is allocated once, so a second call allocates nothing again.
+func (s *Service) allocateLater(ctx context.Context, accountID string, payments []domain.Payment, now time.Time) (domain.AllocationResult, error) {
+	var res domain.AllocationResult
+	var later []domain.Payment
+	var ids []string
+	for _, p := range payments {
+		if p.IsLater() {
+			later = append(later, p)
+			ids = append(ids, p.ID)
+		}
+	}
+	if len(later) == 0 {
+		return res, nil
+	}
+	existing, err := s.repo.AllocatedPayments(ctx, ids)
+	if err != nil {
+		return res, err
+	}
+	done := map[string]bool{}
+	for _, a := range existing {
+		done[a.PaymentID] = a.Kind == domain.AllocBill || done[a.PaymentID]
+	}
+	for _, p := range later {
+		if done[p.ID] {
+			continue
+		}
+		b, err := s.repo.GetBill(ctx, p.BillID)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return res, err
+		}
+		a, why := domain.LaterAllocation(accountID, p, b, err == nil, now)
+		if why != "" {
+			slog.WarnContext(ctx, "payment names a bill it cannot be allocated to", "billingAccountId", accountID, "paymentId", p.ID, "billId", p.BillID, "reason", why)
+			res.Skipped = append(res.Skipped, domain.Skipped{PaymentID: p.ID, Reason: why})
+			continue
+		}
+		applied, err := s.repo.AllocateToBill(ctx, a)
+		if err != nil {
+			return res, err
+		}
+		if applied {
+			res.Allocated = append(res.Allocated, a)
+		}
+	}
+	return res, nil
+}
+
+// AllocatePayments reads the account's payments from Account Payment and allocates the later ones
+// to their bills (allocateLater), under the account's lock.
+func (s *Service) AllocatePayments(ctx context.Context, accountID string) (domain.AllocationResult, error) {
+	if !domain.ValidAccountID(accountID) {
+		return domain.AllocationResult{}, domain.ErrInvalidRequest
+	}
+	payments, err := s.pay.Payments(ctx, accountID)
+	if err != nil {
+		return domain.AllocationResult{}, err
+	}
+	var res domain.AllocationResult
+	err = s.tm.Run(ctx, func(ctx context.Context) error {
+		if err := s.repo.LockAccount(ctx, accountID); err != nil {
+			return err
+		}
+		var err error
+		res, err = s.allocateLater(ctx, accountID, payments, s.now())
+		return err
+	})
+	if err != nil {
+		return domain.AllocationResult{}, err
+	}
+	slog.InfoContext(ctx, "payments allocated", "billingAccountId", accountID, "allocated", len(res.Allocated), "skipped", len(res.Skipped))
+	return res, nil
+}
+
+// OrderCompleted records which checkout saga paid for the order of evt.order.management.completed:
+// Rating's charges name the order, Account Payment's checkout payment names the saga, and this is
+// the only place the two meet. Idempotent per order (the first saga stands).
+func (s *Service) OrderCompleted(ctx context.Context, evt domain.OrderCompletedEvent) error {
+	if err := evt.Validate(); err != nil {
+		return err
+	}
+	return s.tm.Run(ctx, func(ctx context.Context) error {
+		return s.repo.RecordOrder(ctx, evt.CustomerID, evt.OrderID, evt.SagaID)
+	})
 }
 
 func (s *Service) GetBill(ctx context.Context, id string) (domain.Bill, error) {

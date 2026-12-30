@@ -27,6 +27,11 @@ const (
 	CreditNotePath = "/tmf-api/customerBillManagement/v4/creditNote"
 	// BillRunPath is the bill run, an on-demand operation that is not part of TMF678.
 	BillRunPath = "/tmf-api/customerBillManagement/v4/billRun"
+	// PaymentAllocationPath allocates the later payments of a billing account to the bills they
+	// name, an on-demand operation that is not part of TMF678.
+	PaymentAllocationPath = "/tmf-api/customerBillManagement/v4/paymentAllocation"
+	// PaymentPath is Account Payment's TMF676 payment collection, the href of an allocated payment.
+	PaymentPath = "/tmf-api/paymentManagement/v4/payment"
 
 	defaultLimit = 100
 	maxLimit     = 500
@@ -67,6 +72,7 @@ func (h *REST) Register(mux *http.ServeMux) {
 	h.route(mux, "GET "+CreditNotePath, h.listCreditNotes)
 	h.route(mux, "GET "+CreditNotePath+"/{id}", h.getCreditNote)
 	h.route(mux, "POST "+BillRunPath, h.runBill)
+	h.route(mux, "POST "+PaymentAllocationPath, h.allocatePayments)
 	h.route(mux, "/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
@@ -173,6 +179,29 @@ func (h *REST) runBill(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, fromRun(req.BillingAccount.ID, res))
 }
 
+// allocatePayments allocates the later payments of one billing account to the bills they name (the
+// same operation a bill run starts with): operators only, like the bill run, as it changes what bills
+// ask.
+func (h *REST) allocatePayments(w http.ResponseWriter, r *http.Request) {
+	if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(ScopeBillRunCreateAny) {
+		forbidden(w, ScopeBillRunCreateAny, "the token does not allow this: it needs the "+ScopeBillRunCreateAny+" scope")
+		return
+	}
+	var req billRunRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || req.Period != "" {
+		writeError(w, http.StatusBadRequest, "badRequest", "the body must be a JSON object with billingAccount.id")
+		return
+	}
+	res, err := h.svc.AllocatePayments(r.Context(), req.BillingAccount.ID)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, fromAllocationResult(req.BillingAccount.ID, res))
+}
+
 func (h *REST) listBills(w http.ResponseWriter, r *http.Request) {
 	rc, ok := access(w, r)
 	if !ok {
@@ -272,6 +301,9 @@ func writeFailure(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrChargesUnavailable):
 		slog.Error("the charges could not be read from rating", "error", err)
 		writeError(w, http.StatusBadGateway, "chargesUnavailable", "the charges of the billing account could not be read from rating; nothing was billed")
+	case errors.Is(err, domain.ErrPaymentsUnavailable):
+		slog.Error("the payments could not be read from account payment", "error", err)
+		writeError(w, http.StatusBadGateway, "paymentsUnavailable", "the payments of the billing account could not be read from account payment; nothing was changed")
 	default:
 		slog.Error("invoicing request failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internalError", "internal error")

@@ -40,3 +40,24 @@ func (e *Events) HandleTerminationRequested(ctx context.Context, payload []byte)
 	}
 	return err
 }
+
+// HandleOrderCompleted handles evt.order.management.completed (docs/interfaces/order-management.json):
+// it records which checkout saga paid for the order, the link from Rating's charges (which name the
+// order) to Account Payment's checkout payment (which names the saga). Everything else in the event
+// is ignored. An event that can never be recorded (not JSON, no saga, order or customer) is
+// dead-lettered; any other failure is retried (recording is idempotent).
+func (e *Events) HandleOrderCompleted(ctx context.Context, payload []byte) error {
+	var in struct {
+		SagaID     string `json:"sagaId"`
+		OrderID    string `json:"orderId"`
+		CustomerID string `json:"customerId"`
+	}
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	err := e.svc.OrderCompleted(ctx, domain.OrderCompletedEvent{SagaID: in.SagaID, OrderID: in.OrderID, CustomerID: in.CustomerID})
+	if errors.Is(err, domain.ErrInvalidEvent) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
+}

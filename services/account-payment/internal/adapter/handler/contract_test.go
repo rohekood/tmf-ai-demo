@@ -37,6 +37,8 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 	assert.Contains(t, capture, "503 unavailable", "the deadline/cancel response is documented")
 	assert.Contains(t, capture, "retry with the same Idempotency-Key")
 	assert.Contains(t, capture, "lower-case unit such as eur is 400", "the currency decision is documented")
+	assert.Contains(t, capture, "paymentItem", "the bill a payment pays is documented")
+	assert.Contains(t, capture, billReferredType)
 	for _, cmd := range []string{AuthorizeCommand, VoidCommand, OrderCancelledEvent} {
 		d, ok := doc[cmd]
 		assert.True(t, ok, "account-payment.json documents the consumed %s", cmd)
