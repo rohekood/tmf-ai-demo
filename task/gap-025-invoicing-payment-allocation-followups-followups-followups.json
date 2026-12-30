@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-payment-allocation-followups-followups review",
   "description": "Non-blocking findings from the review of PR #876 (https://github.com/rohekood/tmf-ai-demo/pull/876) of gap-025-invoicing-payment-allocation-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing, docs/interfaces",
   "depends_on": [
@@ -10,13 +10,14 @@
   "checklist": [
     {
       "step": "docs/interfaces/billing-invoicing.json lists the CustomerBill fields for GET customerBill but omits lastUpdate, which billDTO (services/billing-invoicing/internal/adapter/handler/dto.go) returns; add it",
-      "done": false
+      "done": true
     },
     {
       "step": "The new billRun, customerBill and creditNote entries do not mention the 401 every route answers without a valid bearer token (handler.go Register: the token check wraps every path); add one line, or say once in the file that all operations need a bearer token",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [],
+  "stage": "in_review"
 }
