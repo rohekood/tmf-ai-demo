@@ -119,8 +119,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = client.Close() }()
 
 	repo := repository.NewRepository(db)
-	policies := usecase.NewPolicies(repo, uuid.NewString, now)
-	configurator := usecase.NewConfigurator(repo, rpc.NewCatalog(client, now))
+	catalog := rpc.NewCatalog(client, now)
+	policies := usecase.NewPolicies(repo, catalog, uuid.NewString, now)
+	configurator := usecase.NewConfigurator(repo, catalog)
 
 	// One HTTP server: the REST APIs and the probes (/healthz is liveness; /readyz and /health
 	// report the database and the broker connection the catalog reads need).

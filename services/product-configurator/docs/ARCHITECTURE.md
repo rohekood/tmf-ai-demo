@@ -30,7 +30,10 @@ Only `Active` policies are evaluated. A rule is one of:
 case-insensitively, the id exactly) or `{"category": "<category name>"}` (case-insensitive). The demo
 catalog generates its offering ids, so seeded rules name the offerings. `message` optionally
 replaces the generated violation message. A policy holds 1 to 20 rules; every rule is validated
-when the policy is written, so a stored policy is always evaluable.
+when the policy is written, so a stored policy is always evaluable. A `requires` or `excludes` rule
+whose `subject` and `target` are the same offering (compared case-insensitively) is refused with a
+400: a line is never compared with itself, so the `excludes` could never fire and the `requires`
+would always fire. The same category on both sides is allowed (two offerings of one category).
 
 Catalog reasons, reported before the rules: `OFFERING_UNKNOWN` (no such id in the catalog; the id
 takes no part in the rules, it has no categories) and `OFFERING_UNAVAILABLE` (not `Active`, not
@@ -62,7 +65,10 @@ Errors are the TMF error body `{code, reason, message, status}`.
 | `PATCH /policy/{id}` | 200; merge patch of `name`, `description`, `lifecycleStatus`, `policyRule` (the whole list is replaced); the version is bumped; an empty patch is 400 |
 | `DELETE /policy/{id}` | 204 or 404 |
 
-400 for an invalid policy (the message names the field, e.g. `policyRule[0].max`), 404 for an unknown
+POST and PATCH answers carry `"warning": [...]` (absent when empty) naming every rule reference
+(`policyRule[i].subject|target`) that the catalog has no offering (id or name) or category for, or
+one warning that the catalog was unavailable and nothing was checked. A warning never fails the
+write (see the decisions below). 400 for an invalid policy (the message names the field, e.g. `policyRule[0].max`), 404 for an unknown
 id or an id that cannot be one (1 to 64 characters of `A-Za-z0-9_.:-`). Last write wins (no
 `If-Match`).
 
@@ -135,6 +141,13 @@ the database pool are closed.
 * **Rules name offerings and categories, not ids**, because the seed's ids are generated. A rule on
   an offering id works too. Rejected: rules keyed on ids only (the demo rules could not ship in a
   migration).
+* **Unknown rule references are warnings, not a 422.** The use case reads the catalog (`ports.Catalog`)
+  after a create or patch and `domain.UnknownReferences` (pure) lists what matches nothing. Rejected:
+  a 422, because the catalog gains offerings after policies are written (the seeding migration runs
+  before the demo catalog exists) and a policy write must not depend on a catalog round trip being up.
+  The write is stored first; the catalog read after it only adds warnings.
+* **A self-referencing offering rule is a 400, not a warning**: it is wrong whatever the catalog holds
+  (see section 1), unlike a missing name which can become right.
 * **Policies are seeded by a migration**, not by a seed script or an env switch: they work in any
   environment that has the demo catalog and need no extra compose service. They are editable data.
 * **No outbox event on policy changes.** Nothing consumes one; a consumer (a cart replica of the

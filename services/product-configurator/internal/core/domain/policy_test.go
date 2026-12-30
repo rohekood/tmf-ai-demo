@@ -42,10 +42,11 @@ func TestSelectorString(t *testing.T) {
 	assert.Equal(t, `category "C"`, domain.Selector{Category: "C"}.String())
 }
 
+func sel(o, c string) domain.Selector { return domain.Selector{Offering: o, Category: c} }
+
 func TestPolicyValidate(t *testing.T) {
 	require.NoError(t, validPolicy().Validate())
 
-	sel := func(o, c string) domain.Selector { return domain.Selector{Offering: o, Category: c} }
 	rule := func(f func(r *domain.Rule)) domain.Policy {
 		p := validPolicy()
 		f(&p.Rules[0])
@@ -85,6 +86,8 @@ func TestPolicyValidate(t *testing.T) {
 		"subject long cat": {rule(func(r *domain.Rule) { r.Subject = sel("", strings.Repeat("a", domain.MaxNameLen+1)) }), "longer than"},
 		"target none":      {rule(func(r *domain.Rule) { r.Target = sel("", "") }), "policyRule[0].target must name"},
 		"target both":      {rule(func(r *domain.Rule) { r.Target = sel("A", "C") }), "policyRule[0].target must name an offering or a category, not both"},
+		"self excludes":    {rule(func(r *domain.Rule) { r.Type, r.Target = domain.RuleExcludes, sel("a", "") }), "target must differ from policyRule[0].subject"},
+		"self requires":    {rule(func(r *domain.Rule) { r.Target = sel("A", "") }), "cannot relate offering"},
 		"max on requires":  {rule(func(r *domain.Rule) { r.Max = 2 }), "max applies to maxQuantity"},
 		"max zero":         {maxRule(0), "max must be between"},
 		"max huge":         {maxRule(domain.MaxQuantity + 1), "max must be between"},
@@ -109,7 +112,24 @@ func TestPolicyValidate(t *testing.T) {
 	atLimit.Rules[0].Message = strings.Repeat("m", domain.MaxMessageLen)
 	atLimit.Rules[1].Type = domain.RuleExcludes
 	require.NoError(t, atLimit.Validate())
+	// The same category on both sides is meaningful (two offerings of one category).
+	sameCat := rule(func(r *domain.Rule) { r.Type, r.Subject, r.Target = domain.RuleExcludes, sel("", "C"), sel("", "C") })
+	require.NoError(t, sameCat.Validate())
 	inactive := validPolicy()
 	inactive.Status = domain.StatusInactive
 	require.NoError(t, inactive.Validate())
+}
+
+func TestUnknownReferences(t *testing.T) {
+	offerings := []domain.Offering{{ID: "id-1", Name: "Router", Categories: []string{"Devices"}}}
+	rules := []domain.Rule{
+		{Type: domain.RuleRequires, Subject: sel("router", ""), Target: sel("", "devices")},
+		{Type: domain.RuleRequires, Subject: sel("id-1", ""), Target: sel("Rooter", "")},
+		{Type: domain.RuleMaxQuantity, Subject: sel("", "Nope"), Max: 1},
+	}
+	assert.Equal(t, []string{
+		`policyRule[1].target: the catalog has no offering "Rooter"`,
+		`policyRule[2].subject: the catalog has no category "Nope"`,
+	}, domain.UnknownReferences(rules, offerings))
+	assert.Empty(t, domain.UnknownReferences(rules[:1], offerings))
 }

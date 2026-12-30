@@ -37,10 +37,12 @@ type PolicyPatch struct {
 
 // Policies is the policy use case surface (the TMF644 subset).
 type Policies interface {
-	Create(ctx context.Context, p domain.Policy) (domain.Policy, error)
+	// Create and Patch store the policy and return warnings (never errors) for rule references
+	// the catalog does not have, or one warning when the catalog cannot be read to check them.
+	Create(ctx context.Context, p domain.Policy) (domain.Policy, []string, error)
 	Get(ctx context.Context, id string) (domain.Policy, error)
 	List(ctx context.Context, status string, offset, limit int) ([]domain.Policy, error)
-	Patch(ctx context.Context, id string, patch PolicyPatch) (domain.Policy, error)
+	Patch(ctx context.Context, id string, patch PolicyPatch) (domain.Policy, []string, error)
 	Delete(ctx context.Context, id string) error
 }
 

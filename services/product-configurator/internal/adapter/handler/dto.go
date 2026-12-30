@@ -33,6 +33,8 @@ type policy struct {
 	Version         string       `json:"version,omitempty"`
 	LastUpdate      *time.Time   `json:"lastUpdate,omitempty"`
 	PolicyRule      []policyRule `json:"policyRule"`
+	// Warning is set on the answer to a create or a patch only: rule references the catalog lacks.
+	Warning []string `json:"warning,omitempty"`
 }
 
 // policyPatch is a merge patch: an absent field stays as it is.

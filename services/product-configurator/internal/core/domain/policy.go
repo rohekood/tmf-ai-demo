@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -108,6 +109,12 @@ func (r Rule) validate(i int) error {
 		if err := r.Target.validate(field("target")); err != nil {
 			return err
 		}
+		if r.Subject.Offering != "" && strings.EqualFold(r.Subject.Offering, r.Target.Offering) {
+			// A line is never compared with itself: excludes could never fire and requires would
+			// always fire. Two category selectors may be equal (two offerings of one category).
+			return fmt.Errorf("%w: %s must differ from %s: a %s rule cannot relate offering %q to itself",
+				ErrInvalid, field("target"), field("subject"), r.Type, r.Subject.Offering)
+		}
 		if r.Max != 0 {
 			return fmt.Errorf("%w: %s applies to maxQuantity rules only", ErrInvalid, field("max"))
 		}
@@ -157,4 +164,25 @@ func (p Policy) Validate() error {
 		}
 	}
 	return nil
+}
+
+// UnknownReferences lists, as warnings, every offering or category the rules name that the catalog
+// does not have: an offering is known by id or name, a category by name (case-insensitive). A
+// reference that matches nothing makes a requires rule fire for ever and the other rules never
+// fire. It is pure: the catalog is read by the caller.
+func UnknownReferences(rules []Rule, offerings []Offering) []string {
+	var out []string
+	check := func(i int, field string, s Selector) {
+		if s == (Selector{}) {
+			return
+		}
+		if !slices.ContainsFunc(offerings, s.Matches) {
+			out = append(out, fmt.Sprintf("policyRule[%d].%s: the catalog has no %s", i, field, s))
+		}
+	}
+	for i, r := range rules {
+		check(i, "subject", r.Subject)
+		check(i, "target", r.Target)
+	}
+	return out
 }

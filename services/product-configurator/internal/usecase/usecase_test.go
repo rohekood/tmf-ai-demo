@@ -97,8 +97,13 @@ func (r *memRepo) Delete(_ context.Context, id string) error {
 
 var t0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.FixedZone("x", 3600))
 
+// policyCatalog knows the offering A and the category C that rule() names.
+func policyCatalog() *fakeCatalog {
+	return &fakeCatalog{offerings: []domain.Offering{{ID: "a-id", Name: "A", Categories: []string{"C"}}}}
+}
+
 func policies(r *memRepo) *usecase.Policies {
-	return usecase.NewPolicies(r, func() string { return "new-id" }, func() time.Time { return t0 })
+	return usecase.NewPolicies(r, policyCatalog(), func() string { return "new-id" }, func() time.Time { return t0 })
 }
 
 func rule() domain.Rule {
@@ -107,7 +112,7 @@ func rule() domain.Rule {
 
 func TestCreate_SetsIdentityVersionTimesAndDefaultStatus(t *testing.T) {
 	r := newRepo()
-	got, err := policies(r).Create(context.Background(), domain.Policy{ID: "client-id", Version: 9, Name: "p", Rules: []domain.Rule{rule()}})
+	got, _, err := policies(r).Create(context.Background(), domain.Policy{ID: "client-id", Version: 9, Name: "p", Rules: []domain.Rule{rule()}})
 	require.NoError(t, err)
 	assert.Equal(t, "new-id", got.ID, "the id is the service's, never the client's")
 	assert.Equal(t, 1, got.Version)
@@ -116,19 +121,19 @@ func TestCreate_SetsIdentityVersionTimesAndDefaultStatus(t *testing.T) {
 	assert.Equal(t, got.CreatedAt, got.UpdatedAt)
 	assert.Equal(t, got, r.policies["new-id"])
 
-	inactive, err := policies(r).Create(context.Background(), domain.Policy{Name: "q", Status: domain.StatusInactive, Rules: []domain.Rule{rule()}})
+	inactive, _, err := policies(r).Create(context.Background(), domain.Policy{Name: "q", Status: domain.StatusInactive, Rules: []domain.Rule{rule()}})
 	require.NoError(t, err)
 	assert.Equal(t, domain.StatusInactive, inactive.Status)
 }
 
 func TestCreate_RefusesAnInvalidPolicyAndReportsStoreFailures(t *testing.T) {
 	r := newRepo()
-	_, err := policies(r).Create(context.Background(), domain.Policy{Name: "p"})
+	_, _, err := policies(r).Create(context.Background(), domain.Policy{Name: "p"})
 	require.ErrorIs(t, err, domain.ErrInvalid)
 	assert.Empty(t, r.policies, "nothing is stored")
 
 	r.failOn = "Create"
-	_, err = policies(r).Create(context.Background(), domain.Policy{Name: "p", Rules: []domain.Rule{rule()}})
+	_, _, err = policies(r).Create(context.Background(), domain.Policy{Name: "p", Rules: []domain.Rule{rule()}})
 	require.ErrorIs(t, err, errBoom)
 	assert.NotErrorIs(t, err, domain.ErrInvalid)
 }
@@ -166,14 +171,14 @@ func TestPatch(t *testing.T) {
 	newRules := []domain.Rule{{Type: domain.RuleMaxQuantity, Subject: domain.Selector{Category: "Devices"}, Max: 2}}
 
 	r := newRepo(base)
-	got, err := policies(r).Patch(context.Background(), "a", ports.PolicyPatch{Name: str("B"), Description: str("e"), Status: str(domain.StatusInactive), Rules: &newRules})
+	got, _, err := policies(r).Patch(context.Background(), "a", ports.PolicyPatch{Name: str("B"), Description: str("e"), Status: str(domain.StatusInactive), Rules: &newRules})
 	require.NoError(t, err)
 	assert.Equal(t, domain.Policy{ID: "a", Name: "B", Description: "e", Status: domain.StatusInactive, Version: 4, Rules: newRules, CreatedAt: base.CreatedAt, UpdatedAt: t0.UTC()}, got)
 	assert.Equal(t, got, r.policies["a"])
 
 	// An empty patch keeps every field but still counts as a change.
 	r = newRepo(base)
-	got, err = policies(r).Patch(context.Background(), "a", ports.PolicyPatch{})
+	got, _, err = policies(r).Patch(context.Background(), "a", ports.PolicyPatch{})
 	require.NoError(t, err)
 	assert.Equal(t, "A", got.Name)
 	assert.Equal(t, "d", got.Description)
@@ -186,18 +191,18 @@ func TestPatch_Failures(t *testing.T) {
 	base := domain.Policy{ID: "a", Name: "A", Status: domain.StatusActive, Version: 1, Rules: []domain.Rule{rule()}}
 	empty := ""
 	r := newRepo(base)
-	_, err := policies(r).Patch(context.Background(), "nope", ports.PolicyPatch{})
+	_, _, err := policies(r).Patch(context.Background(), "nope", ports.PolicyPatch{})
 	require.ErrorIs(t, err, domain.ErrNotFound)
 
-	_, err = policies(r).Patch(context.Background(), "a", ports.PolicyPatch{Name: &empty})
+	_, _, err = policies(r).Patch(context.Background(), "a", ports.PolicyPatch{Name: &empty})
 	require.ErrorIs(t, err, domain.ErrInvalid)
 	assert.Equal(t, base, r.policies["a"], "an invalid patch changes nothing")
 
 	r.failOn = "Update"
-	_, err = policies(r).Patch(context.Background(), "a", ports.PolicyPatch{})
+	_, _, err = policies(r).Patch(context.Background(), "a", ports.PolicyPatch{})
 	assert.ErrorIs(t, err, errBoom)
 	r.failOn = "Get"
-	_, err = policies(r).Patch(context.Background(), "a", ports.PolicyPatch{})
+	_, _, err = policies(r).Patch(context.Background(), "a", ports.PolicyPatch{})
 	assert.ErrorIs(t, err, errBoom)
 }
 
@@ -275,4 +280,34 @@ func TestConfigurator_FailsWhenACollaboratorFails(t *testing.T) {
 	_, err = usecase.NewConfigurator(r, &fakeCatalog{}).Check(context.Background(), items)
 	require.ErrorIs(t, err, errBoom)
 	assert.NotErrorIs(t, err, domain.ErrDependency, "a policy store failure is an internal error, not the catalog's")
+}
+
+func TestPolicies_WarnAboutReferencesTheCatalogLacks(t *testing.T) {
+	r := newRepo(domain.Policy{ID: "a", Name: "n", Status: domain.StatusActive, Rules: []domain.Rule{rule()}})
+	typo := domain.Rule{Type: domain.RuleRequires, Subject: domain.Selector{Offering: "A"}, Target: domain.Selector{Offering: "Typo"}}
+	p := policies(r)
+
+	_, warns, err := p.Create(context.Background(), domain.Policy{Name: "p", Rules: []domain.Rule{rule(), typo}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{`policyRule[1].target: the catalog has no offering "Typo"`}, warns)
+	assert.Len(t, r.policies, 2, "a policy with an unknown reference is still stored")
+
+	_, warns, err = p.Patch(context.Background(), "a", ports.PolicyPatch{Rules: &[]domain.Rule{typo}})
+	require.NoError(t, err)
+	assert.Len(t, warns, 1)
+
+	_, warns, err = p.Patch(context.Background(), "a", ports.PolicyPatch{Rules: &[]domain.Rule{rule()}})
+	require.NoError(t, err)
+	assert.Empty(t, warns)
+}
+
+func TestPolicies_CatalogDownIsAWarningNotAFailure(t *testing.T) {
+	r := newRepo()
+	cat := &fakeCatalog{err: domain.ErrDependency}
+	p := usecase.NewPolicies(r, cat, func() string { return "new-id" }, func() time.Time { return t0 })
+	_, warns, err := p.Create(context.Background(), domain.Policy{Name: "p", Rules: []domain.Rule{rule()}})
+	require.NoError(t, err)
+	require.Len(t, warns, 1)
+	assert.Contains(t, warns[0], "catalog is unavailable")
+	assert.Len(t, r.policies, 1)
 }
