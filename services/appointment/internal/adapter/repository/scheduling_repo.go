@@ -115,6 +115,11 @@ func (r *Repo) CreateTechnician(ctx context.Context, t *domain.Technician) error
 // UpdateTechnician replaces the name, shifts and coverage areas. The technician row is locked
 // first, so two concurrent replacements run one after the other instead of colliding on the keys
 // of the rows they delete and insert.
+//
+// The lock is FOR UPDATE on purpose, not FOR NO KEY UPDATE: the stronger mode conflicts with the
+// key share lock that a foreign key check takes on the technician row, so any insert that
+// references the technician (an appointment, a shift) also queues behind an open edit, besides the
+// bookings that take FOR SHARE (LockTechnicianShared). The key itself is never changed.
 func (r *Repo) UpdateTechnician(ctx context.Context, t *domain.Technician) error {
 	tx, err := WriteTx(ctx)
 	if err != nil {

@@ -3,7 +3,6 @@ package publisher_test
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -255,17 +254,12 @@ func TestBook_WaitsForAnOpenShiftEditAndSeesIt(t *testing.T) {
 		booked <- err
 	}()
 	// The booking is queued behind the open edit when the database reports it waiting for a row lock.
-	f.awaitLockWaiter(t, "the booking", booked)
+	f.awaitLockWaiter(t, "the booking", booked, `"technicians"`, "FOR SHARE")
 	// It waits at its own FOR SHARE read of the technician, before any insert: that read is the
 	// guard (the insert's foreign key check would queue on the row too, but only after the booking
 	// had read the shifts without the lock, which a real workforce system would not re-check).
-	var shareReads int
-	for _, q := range f.waitingQueries(t) {
-		if strings.Contains(q, `"technicians"`) && strings.Contains(q, "FOR SHARE") {
-			shareReads++
-		}
-	}
-	assert.Equal(t, 1, shareReads, "the booking waits on the technician read taken FOR SHARE")
+	shareReads := f.waitingQueries(t, `"technicians"`, "FOR SHARE")
+	assert.Len(t, shareReads, 1, "the booking waits on the technician read taken FOR SHARE")
 	close(commit)
 	select {
 	case err := <-edited:
