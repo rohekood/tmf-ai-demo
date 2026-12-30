@@ -28,5 +28,11 @@
       "rationale": "The seed insert alone is audited as the db login, so without a customer-actor row the pseudonymisation would not be exercised."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-e2e-test16-party-deleted-erases",
+    "pr_number": 871,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/871",
+    "pushed_at": "2026-12-30T12:55:30Z"
+  }
 }
