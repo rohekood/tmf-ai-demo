@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full matrix exercised by hand (22 cases) plus the #842/#847 guards: (a) url without appointment fails, external=true passes; (b) url without order-management url fails, env.orderManagement.url or ORDER_MANAGEMENT_URL in env.extra passes, no contradiction with the #847 duplicate rule (extra + url set still fails in the bff chart; the guard only accepts extra when url is unset); (c) port compared via toString on both sides so int64/float64/string ports match, a non-default port without a matching egress list fails, an empty list fails, {8080,9090} passes, external and policy-off skip it. BFF dependency is real: ORDER_MANAGEMENT_URL empty does not fail startup, the appointment routes' authorize() calls the order fetch and answers 502 (config.go, me_appointment_handlers.go), so the guard turns a runtime error into a render error. Default and dev (tmf-gitops values) renders are byte-identical to origin/main (umbrella has no labelled templates). Chart.lock identical on a dependency-built copy (no subchart moved). helm lint --strict clean, scripts/check-helm-charts.sh OK, shellcheck OK. No Go code touched, so coverage unchanged (not re-run); no new module/dependency; no visible surface for smoke. Item 1 ticked as split: acceptable (CLAUDE.md requires every item done to close; precedent dev-local-token-issuer ticks a split item and names the new task); the new task gap-025-appointment-ci carries the work. Non-blocking findings in gap-025-appointment-chart-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T10:17:02Z",
+    "verdict": "merge",
+    "notes": "Read full diff (chart guards, values/README/KUBERNETES docs, check script, version bump 0.32.0->0.33.0); no .github/workflows touched. Re-ran on dependency-built temp copies: helm lint --strict clean for the umbrella; Chart.lock identical to origin/main; scripts/check-helm-charts.sh passes (incl. new guard cases); default and dev (tmf-gitops values, read-only) renders succeed and differ from origin/main only in version labels. No Go code touched, so coverage not re-run."
   }
 }
