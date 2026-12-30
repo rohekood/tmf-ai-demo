@@ -1,7 +1,7 @@
 {
   "title": "e2e: start the erasure journal for customer-management so the whole tests/e2e suite passes",
   "description": "Found while fixing the e2e setup in gap-025-resource-allocation-api-auth-followups. With APP_ENV=test and ERASURE_EXPECTED_SERVICES set, tests/e2e starts, but customer-management exits at start with 'ERASURE_JOURNAL_ENDPOINT is required' (the append-only erasure journal is an S3 API with object lock; docker-compose uses SeaweedFS). Its tables are never migrated, so 12 tests fail: Test4-7, Test9-12, Test14-16 and Test19 (relation \"customers\" does not exist; party-deletion pre-check RPC timeouts).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tests/e2e",
   "depends_on": [
@@ -26,11 +26,17 @@
       "rationale": "Rejected adding the minio client to the e2e module to make the bucket (new dependency, go.sum churn) and a fake S3 (would not exercise object lock)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-e2e-erasure-journal",
     "pr_number": 866,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/866",
     "pushed_at": "2026-12-30T11:48:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T11:52:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/866",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "tests/e2e re-run: 23/24; Test16 stale by design (handlePartyDeleted erases); tracked by gap-025-e2e-test16-party-deleted-erases."
   }
 }
