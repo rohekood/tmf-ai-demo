@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-payment-allocation-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #881 (https://github.com/rohekood/tmf-ai-demo/pull/881) of gap-025-invoicing-payment-allocation-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing, docs/interfaces",
   "depends_on": [
@@ -19,7 +19,6 @@
   ],
   "questions": [],
   "decisions": [],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-payment-allocation-followups-followups-followups-followups",
     "pr_number": 888,
@@ -27,16 +26,10 @@
     "pushed_at": "2026-12-30T14:38:47Z"
   },
   "review": {
-    "reviewed_at": "2026-12-30T14:40:30Z",
+    "reviewed_at": "2026-12-30T14:42:27Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/888",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Stray file .x committed at the repo root: a copy of the task JSON, not part of the change. Remove it (git rm .x).",
-        "file": ".x",
-        "line": 1
-      }
-    ],
-    "notes": "Doc edits verified against cmd/server/main.go (GET-only probe mounts), auth_test.go (POST /healthz is 401) and dto.go (LastUpdate = BillDate). reversed[] already in the paymentAllocation doc. JSON valid, customer-engagement doc tests pass."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: stray .x removed; diff is only docs/interfaces/billing-invoicing.json plus task JSON. JSON valid, customer-engagement tests pass, merge-tree with origin/main clean. Docs-only, no smoke surface. One non-blocking follow-up filed (ARCHITECTURE.md:247 wording)."
   }
 }
