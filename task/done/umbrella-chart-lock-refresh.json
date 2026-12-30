@@ -1,0 +1,47 @@
+{
+  "title": "Refresh the umbrella Chart.lock and guard against it going stale",
+  "description": "PR #938 bumped bff 0.10.0 to 0.10.1 but releases/charts/tmf-platform/Chart.lock still pinned bff 0.10.0, so `helm dependency build releases/charts/tmf-platform` failed with \"can't get a valid version for dependency bff\". Earlier bumps (#910, #913, #918) refreshed the lock; nothing in CI used `dependency build`, so it went unnoticed. Refresh the lock, make scripts/check-helm-charts.sh (CI helm job) fail when the lock disagrees with the subcharts, and document the chart bump convention.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "releases/charts, scripts",
+  "checklist": [
+    {
+      "step": "Refresh releases/charts/tmf-platform/Chart.lock (only the lock is committed) and verify `helm dependency build` succeeds on a clean temp copy",
+      "done": true
+    },
+    {
+      "step": "scripts/check-helm-charts.sh fails when a Chart.lock version differs from the subchart Chart.yaml version or `helm dependency build` rejects the lock (digest); proven by mutation (old lock, tampered digest)",
+      "done": true
+    },
+    {
+      "step": "Document the comment-only (patch) vs template/values (minor) chart bump convention and the lock refresh procedure in docs/KUBERNETES.md",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T23:27:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Convention: subchart patch bump (comment-only/no new key or template) -> umbrella patch; template or values-key change -> minor on both; a lock-only refresh bumps no version. Check = version comparison in python plus `helm dependency build` on the temp copy; documented in docs/KUBERNETES.md section 6.",
+      "rationale": "History: #938 bff 0.10.0->0.10.1 with umbrella 0.50.0->0.50.1; #918 account-payment 0.6->0.7 with umbrella 0.49->0.50. A lock-only refresh renders nothing different, so no bump (rejected: bumping umbrella, which would redeploy via Flux for no change). Rejected comparing the digest by recomputing it: helm's own build already rejects a digest mismatch, which the mutation test confirmed. Refresh is documented on a temp copy because charts/*.tgz are not git-ignored."
+    }
+  ],
+  "git": {
+    "branch": "task/umbrella-chart-lock-refresh",
+    "pr_number": 939,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/939",
+    "pushed_at": "2026-12-30T23:27:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T23:29:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/939",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lock matches all 32 subcharts (clean temp copy: build ok, update reproduces identical Chart.lock, helm lint --strict ok). Mutations: old lock fails on version check, tampered digest fails on helm dependency build, legit subchart bump + refreshed lock passes. No CI or release check requires a version bump on a lock-only change. Convention matches #938/#918. check-helm-charts.sh, shellcheck v0.10.0 clean. One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-30T23:41:00Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Clean temp copy: helm dependency build (32 charts) + helm lint --strict ok. scripts/check-helm-charts.sh passes and leaves tree clean. shellcheck v0.10.0 clean. validate-task-board clean. merge-tree vs origin/main (branch 3 behind) conflict-free. CI on head: all 43 checks pass incl. Helm charts. Own mutations: lock entry for a dependency removed from Chart.yaml, and a dependency in Chart.yaml with no lock entry; both caught by helm dependency build (out of sync), rc=1."
+  }
+}

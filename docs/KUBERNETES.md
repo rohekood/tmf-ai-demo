@@ -410,3 +410,32 @@ does not answer, checkout returns `504`/`502`. Before a cluster takes this chart
    turning it off while credit-check is on is also valid).
 
 Details and the exemption and referral setup: `services/credit-check/docs/ARCHITECTURE.md` section 5.
+
+## 6. Chart versions and the umbrella Chart.lock
+
+Every change under `releases/charts/<chart>/` bumps that chart's `version` in its `Chart.yaml`, and the
+`tmf-platform` umbrella (which Flux deploys from `main`) bumps with it. The convention, as the history of
+`releases/charts` shows:
+
+- **Patch** for a change that does not alter what the chart renders or accepts: a comment-only edit, or a
+  value, default or doc tweak with no new key or template (for example bff 0.10.0 to 0.10.1, umbrella 0.50.0
+  to 0.50.1). The umbrella bumps by the same step (patch for a subchart patch).
+- **Minor** for a new or changed template, a new or removed value key, or a changed default (for example
+  account-payment 0.6 to 0.7 with umbrella 0.49.0 to 0.50.0). The umbrella bumps minor.
+- **Major** only for a breaking change an operator must act on.
+- A **lock-only refresh** (committing a regenerated `Chart.lock` and nothing else) renders nothing new and
+  does not bump any version.
+
+`releases/charts/tmf-platform/Chart.lock` pins the exact version of every subchart. Whenever a subchart's
+`version` changes, refresh it in the same PR and commit only `Chart.lock`. The downloaded `charts/*.tgz` are
+not git-ignored, so refresh on a temp copy rather than in the work tree:
+
+```bash
+tmp=$(mktemp -d) && cp -R releases/charts "$tmp/charts" && rm -rf "$tmp/charts/tmf-platform/charts"
+helm dependency update "$tmp/charts/tmf-platform"
+cp "$tmp/charts/tmf-platform/Chart.lock" releases/charts/tmf-platform/Chart.lock
+```
+
+`scripts/check-helm-charts.sh` (CI's helm job) fails when a locked version differs from the subchart's
+`Chart.yaml`, or when `helm dependency build releases/charts/tmf-platform` cannot restore the lock (stale
+digest).
