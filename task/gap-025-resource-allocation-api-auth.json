@@ -58,5 +58,11 @@
       "rationale": "releases/charts/resource-allocation does not exist and the chart task owns it; editing charts is out of scope for this task."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-allocation-api-auth",
+    "pr_number": 856,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/856",
+    "pushed_at": "2026-12-30T10:35:30Z"
+  }
 }
