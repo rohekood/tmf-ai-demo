@@ -50,5 +50,11 @@
       "rationale": "It already calls scripts/ci-changed-modules.sh; the change is script and data only (scripts/ changes select every module, so the PR runs the full matrix)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/ci-account-payment-contract-trigger",
+    "pr_number": 937,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/937",
+    "pushed_at": "2026-12-30T22:48:56Z"
+  }
 }
