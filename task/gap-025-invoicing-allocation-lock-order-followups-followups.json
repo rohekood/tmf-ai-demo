@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-allocation-lock-order-followups review",
+  "description": "Non-blocking findings from the review of gap-025-invoicing-allocation-lock-order-followups (PR #899).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-allocation-lock-order-followups"
+  ],
+  "checklist": [
+    {
+      "step": "awaitAdvisoryLockWaiter counts every non-granted advisory lock in pg_locks, which is cluster-wide; restrict it to the current database (AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) or to the account's key (classid/objid of hashtextextended('billing-account:c1', 0)) so a waiter from another database or test cannot satisfy it",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
