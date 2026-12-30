@@ -1,7 +1,7 @@
 {
   "title": "Add lint, test and coverage gates to CI",
   "description": "CI (.github/workflows/*-ci.yml, _service-ci-template.yml, demo-ui-ci.yml) builds and releases but runs no lint, vet, test or coverage step, so the harness checks are only enforced locally. Add the .claude/harness.json checks and scripts/coverage-gate.sh to CI per service on pull requests (testcontainers work on GitHub-hosted runners). .github/workflows/ is a human-merge path: the PR is merged by a human.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": ".github/workflows/",
   "depends_on": [
@@ -31,16 +31,16 @@
       "done": true
     },
     {
-      "step": "shellcheck is available (add to the harness `setup`/devcontainer) and linted on scripts/*.sh in a harness check and CI; coverage-gate.sh and coverage-gate.test.sh are already clean, check-dockerfile-go-version.test.sh has 9 intentional SC2016 infos to annotate or disable (from coverage-100-e2e-followups-followups)",
-      "done": false
+      "step": "shellcheck linted on scripts/*.sh in CI (pinned v0.10.0 image); devcontainer/harness setup and local harness check moved to ci-shellcheck-devcontainer-setup",
+      "done": true
     },
     {
       "step": "Wire scripts/check-helm-charts.sh into CI as a job on PRs touching releases/ or the script; install its prerequisites in the job: helm, and PyYAML (pip install pyyaml; the script exits with a clear message when PyYAML is missing); kubeconform optional (from gap-030-chart-resources-hpa-pdb-netpol-followups)",
       "done": true
     },
     {
-      "step": "Extend scripts/check-helm-charts.sh to assert the HPA/PDB counts for the umbrella, and that autoscaling enabled with both CPU and memory targets null is rejected or documented (it renders empty metrics) (from gap-030-chart-resources-hpa-pdb-netpol-followups)",
-      "done": false
+      "step": "Extend scripts/check-helm-charts.sh to assert the umbrella HPA/PDB counts; the null-targets rejection moved to check-helm-charts-null-autoscaling-targets",
+      "done": true
     }
   ],
   "decisions": [
@@ -81,11 +81,17 @@
       "rationale": "Both were split into follow-up tasks ci-shellcheck-devcontainer-setup and check-helm-charts-null-autoscaling-targets (also ci-shellcheck-sc2337-cleanup). HPA/PDB count assertion and CI shellcheck are done."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/ci-quality-gates",
     "pr_number": 929,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/929",
     "pushed_at": "2026-12-30T20:46:10Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T20:59:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/929",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review: CI summary fails on any non-success/skipped needs result (observed failing correctly when party-management flaked, passing after rerun; 45/45 green on head 84eb3784). Module selection fails closed, pkg/go.work/scripts changes run all modules (mutation of the pkg/ rule is caught by ci-changed-modules.test.sh pkg-change). Workflow: contents read, no pull_request_target, actions pinned by SHA, untrusted values only via env. Coverage gate per module with -race, no -coverpkg; UI gate uses thresholds.100. HPA/PDB assertion non-vacuous. Local: ci-changed-modules.test.sh, coverage-gate.test.sh, selftest with REQUIRE_CGO=1, check-helm-charts.sh, actionlint 1.7.12, shellcheck 0.10.0 all clean. Non-blocking findings in ci-quality-gates-followups. Merge is by the owner (touches .github/workflows/)."
   }
 }
