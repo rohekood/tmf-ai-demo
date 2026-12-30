@@ -149,7 +149,7 @@ deterministically (`TestConcurrentReschedules_ToDifferentSlotsApplySeriallyAndAg
 `TestConcurrentReschedules_ToTheSameSlotApplyOnce`,
 `TestConcurrentRescheduleAndCancel_OfOneAppointmentEndConsistent`): `usecase.WithAfterLockHook`, nil
 in production, holds the first transaction open right after it locked the work order, and the test
-asserts the second cannot get past the lock meanwhile, so replacing the lock with a plain read fails
+asserts the second cannot get past the lock meanwhile (it waits until `pg_locks` shows the second backend queued on a row lock, with no fixed sleep and a timeout that fails), so replacing the lock with a plain read fails
 every run. A cancelled or completed appointment is refused up front, before any transaction.
 
 **Reassignment uses the same guard and lock order.** `AssignTechnician` locks the work order
@@ -163,7 +163,7 @@ it cannot deadlock with them. Tests: `TestAssignVersusBook_TheBookingFirstWinsTh
 deterministically with `usecase.WithAfterLockHook` on the reassigning use case or
 `usecase.WithBeforeTechnicianLockHook` on the booking one), `TestAssignVersusBook_FreeRunningNeverDoubleBooks`,
 `TestAssignVersusCancel_SerialiseOnTheWorkOrderLock`, `TestAssignVersusCompletion_SerialiseOnTheWorkOrderLock`,
-`TestAssignVersusStart_SerialiseOnTheWorkOrderLock` (the second caller is shown queued behind the lock
+`TestAssignVersusStart_SerialiseOnTheWorkOrderLock` (as are the reschedule race tests above: the second caller is shown queued behind the lock
 by `pg_stat_activity` reporting a lock wait, not by sleeping) and `TestAssign_AShiftEditedBeforeTheLockIsSeen`.
 
 Completion locks the work order row (`SELECT ... FOR UPDATE` on the transaction), so concurrent

@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-appointment-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-appointment-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/903).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/appointment",
+  "depends_on": [
+    "gap-025-appointment-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestBook_WaitsForAnOpenShiftEditAndSeesIt does not catch removal of the booking's FOR SHARE (repository.read lock=true in LockTechnicianShared): without it the booking still queues on the edit (the appointment insert's foreign key check waits on the technician row held FOR UPDATE) and the stand-in Dispatch re-check then rejects the stale booking with ErrSlotUnavailable, so the test passes (reproduced; the plain read inside the transaction saw 5 shifts). The documented guard for a real workforce system is the FOR SHARE read, so make the test fail without it, e.g. assert on the in-transaction technician read (a workforce fake that records the shifts it was given, or a check that the booking's wait is on the technician row before the appointment insert), or add a repository test that LockTechnicianShared blocks behind an open UpdateTechnician. The same gap existed with the old fixed window, so it is not a regression of this PR.",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

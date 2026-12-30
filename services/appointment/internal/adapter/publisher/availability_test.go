@@ -216,7 +216,7 @@ func TestReschedule_AShiftEditedBeforeTheMoveIsSeen(t *testing.T) {
 
 // A shift edit that is still in flight (technician row locked FOR UPDATE, not committed) holds a
 // booking back until it commits, and the booking then sees the committed edit. Deterministic: the
-// booking is watched not to finish while the edit is open.
+// booking is shown waiting on the edit's row lock (pg_locks), not given a fixed time to leak.
 func TestBook_WaitsForAnOpenShiftEditAndSeesIt(t *testing.T) {
 	f := newFlow(t)
 	repo := repository.NewRepo(f.db)
@@ -253,11 +253,8 @@ func TestBook_WaitsForAnOpenShiftEditAndSeesIt(t *testing.T) {
 		_, _, err := f.uc.Book(userCtx(), ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), TechnicianID: "TECH-001"})
 		booked <- err
 	}()
-	select {
-	case err := <-booked:
-		t.Fatalf("the booking finished while the shift edit was open: %v", err)
-	case <-time.After(leakWindow):
-	}
+	// The booking is queued behind the open edit when the database reports it waiting for a row lock.
+	f.awaitLockWaiter(t, "the booking", booked)
 	close(commit)
 	select {
 	case err := <-edited:
