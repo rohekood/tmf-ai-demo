@@ -46,5 +46,11 @@
       "rationale": "Same as assurance: a caller-supplied header must never name the audit user. The broker consumers keep the system user (no HTTP token)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-ordering-api-auth",
+    "pr_number": 844,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/844",
+    "pushed_at": "2026-12-30T00:13:30Z"
+  }
 }
