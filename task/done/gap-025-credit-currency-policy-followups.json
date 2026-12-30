@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-currency-policy review",
   "description": "Non-blocking findings from the review of gap-025-credit-currency-policy (PR #691).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/credit-check, services/self-service/bff",
   "depends_on": [
@@ -41,11 +41,17 @@
       "rationale": "Rejected documenting 'only ParseCurrencyLimits output is valid': a direct caller passing zero or inverted limits would silently get a policy that declines or approves everyone, and the compiler cannot enforce a doc comment. Rejected a Must-style exported constructor: test-only API in production code."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-currency-policy-followups",
     "pr_number": 902,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/902",
     "pushed_at": "2026-12-30T15:55:13Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T16:04:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/902",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "credit-check tests (-race, -p 1) pass at 100%, golangci-lint clean, standalone modules ok; UI coverage gate 100%, lint and build pass; mutations (skip validation in NewPolicy, ignore newPolicy error in main) both caught; all NewPolicy callers updated; merge-tree clean. No blocking or non-blocking findings."
   }
 }
