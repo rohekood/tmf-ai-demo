@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-payment-allocation review",
   "description": "Non-blocking findings from the review of PR #869 (https://github.com/rohekood/tmf-ai-demo/pull/869) of gap-025-invoicing-payment-allocation.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/account-payment",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T13:05:00Z",
@@ -63,5 +62,12 @@
     "pr_number": 872,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/872",
     "pushed_at": "2026-12-30T13:08:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T13:12:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/872",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review. Tests (-race -p 1, all billing-invoicing packages) pass, 100.0 percent coverage in every package; golangci-lint 0 issues, gofmt/vet clean; scripts/check-modules-standalone.sh passes (go.sum reorder only; go.work.sum not in the PR and the tree is clean). Money: tolerance case stores Amount=gross, Rounding=gross-remaining, Consumed=Amount-Rounding=remaining (correct for negative rounding too); migration 000009 (amount+=rounding on kind='checkout' rows with rounding<>0) is exact because the old code stored remaining and rounding=gross-remaining, so the result is the gross (>0, satisfies the CHECK); only checkout rows carry rounding; versioned migration runs once, down reverses exactly, test covers it. RoundingBound (k+1)/2 per rate matches Pricing (tax = round2(net of a rate x rate) once per rate over the cart) vs Rating per-line rounding. Carry chain: carries only go from an older bill to a bill created in the same transaction, so no cycles; lock order is always old to new, the bill run updates the old row after inserting the new one, so no deadlock; under READ COMMITTED a waiting AllocateToBill re-reads the updated row and follows the chain. One account per customer verified: account-payment 000001 has UNIQUE (customer_id). writtenOff on re-run derives from stored allocations (tested). Mutation spot-checks: 6 of 7 killed (RoundingBound, Consumed, Amount=gross, chain loop, BillID rewrite, paging offset); survivor is the warn-log condition (follow-up). No smoke run: no new UI; API change covered by cmd/server integration test (writtenOff). Non-blocking findings tracked in gap-025-invoicing-payment-allocation-followups-followups."
   }
 }
