@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-unclassified-replay",
   "description": "Left out of gap-025-customer-engagement-unclassified-replay on purpose: the operator replay API (GET /engagement-api/v1/completedOrderDeadLetter, POST .../{orderId}/replay, scope loyalty:replay:any) exists in services/customer-engagement but nothing routes to it, and the new table dead_lettered_completions is personal data the erasure task must cover.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -41,11 +41,17 @@
       "rationale": "Holding a pooled connection with a row lock for up to 5 s per replay is avoidable. Cost: concurrent replays of one order may each call Customer Management (a read-only call) before one wins the lock; accepted, since the operator action is rare. Rejected: documenting a pool budget only (the lock would still wait on a remote call) and failing the replay when the customer changed (the redo under the lock is simpler and rare)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-unclassified-replay-followups",
     "pr_number": 933,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/933",
     "pushed_at": "2026-12-30T21:32:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-30T21:36:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/933",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race 100% per package, lint, gofmt, vet, check-modules-standalone all pass. Mutations (drop customer-id re-validation; always look up under lock) are killed by tests. Credit-once stays strictly asserted; lookups now 1..workers is an intended consequence of lookup before lock. Erased customer: row deleted before lock gives 404; pricing uses the locked row. Items 1 and 2 done by reference to open tasks that exist and depend correctly."
   }
 }
