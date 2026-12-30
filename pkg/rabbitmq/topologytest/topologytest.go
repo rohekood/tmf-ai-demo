@@ -18,8 +18,10 @@ package topologytest
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"sort"
@@ -43,21 +45,28 @@ type TB interface {
 type Recorder struct {
 	mu     sync.Mutex
 	queues []string
+	opts   map[string][]rabbitmq.ConsumerOption
 }
 
 // NewConsumerWithConnection has the signature of rabbitmq.NewConsumerWithConnection. It records
 // the queue and returns a consumer whose Subscribe and Close succeed, so the service's setup runs
 // to the end without a broker.
-func (r *Recorder) NewConsumerWithConnection(_ *amqp.Connection, _, queue string, _ ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
-	return r.Record(queue), nil
+func (r *Recorder) NewConsumerWithConnection(_ *amqp.Connection, _, queue string, opts ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+	return r.Record(queue, opts...), nil
 }
 
 // Record notes that queue is consumed and returns the no-op consumer. Use it from a constructor
-// seam whose signature differs from rabbitmq.NewConsumerWithConnection.
-func (r *Recorder) Record(queue string) rabbitmq.Consumer {
+// seam whose signature differs from rabbitmq.NewConsumerWithConnection. The options are kept: the
+// arguments they make the consumer declare (rabbitmq.QueueArguments) must be the ones in
+// definitions.json.
+func (r *Recorder) Record(queue string, opts ...rabbitmq.ConsumerOption) rabbitmq.Consumer {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.queues = append(r.queues, queue)
+	if r.opts == nil {
+		r.opts = map[string][]rabbitmq.ConsumerOption{}
+	}
+	r.opts[queue] = opts
 	return noopConsumer{}
 }
 
@@ -111,14 +120,20 @@ func assertConsumesAt(t TB, path string, r *Recorder, want []string) {
 	if !slices.Equal(got, want) {
 		t.Errorf("consumed queues = %v, want %v: update the test's expectation (and definitions.json) when a service starts or stops consuming a queue", got, want)
 	}
-	assertDefinitionsAt(t, path, got)
+	assertDefinitionsAt(t, path, got, r.options())
+}
+
+func (r *Recorder) options() map[string][]rabbitmq.ConsumerOption {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return maps.Clone(r.opts)
 }
 
 // AssertDefinitions fails t unless every queue in queues is provisioned correctly in
 // scripts/rabbitmq/definitions.json.
 func AssertDefinitions(t TB, queues ...string) {
 	t.Helper()
-	assertDefinitionsAt(t, definitionsPath(), queues)
+	assertDefinitionsAt(t, definitionsPath(), queues, nil)
 }
 
 type definitions struct {
@@ -152,7 +167,18 @@ func load(path string) (*definitions, error) {
 	return &defs, nil
 }
 
-func assertDefinitionsAt(t TB, path string, queues []string) {
+// sameArgs compares broker arguments as JSON sees them (numbers are float64 in definitions.json).
+func sameArgs(got map[string]any, want amqp.Table) bool {
+	raw, _ := json.Marshal(want)
+	var w map[string]any
+	_ = json.Unmarshal(raw, &w)
+	if len(got) == 0 && len(w) == 0 {
+		return true
+	}
+	return reflect.DeepEqual(got, w)
+}
+
+func assertDefinitionsAt(t TB, path string, queues []string, opts map[string][]rabbitmq.ConsumerOption) {
 	t.Helper()
 	defs, err := load(path)
 	if err != nil {
@@ -190,8 +216,12 @@ func assertDefinitionsAt(t TB, path string, queues []string) {
 		if got, _ := qargs["x-dead-letter-exchange"].(string); got != dlx {
 			t.Errorf("queue %q: x-dead-letter-exchange = %v, want %q", q, qargs["x-dead-letter-exchange"], dlx)
 		}
-		if len(qargs) != 1 {
-			t.Errorf("queue %q: unexpected extra arguments %v (consumer declares only the DLX arg)", q, qargs)
+		wantQ, wantDLQ := rabbitmq.QueueArguments(q, opts[q]...)
+		if !sameArgs(qargs, wantQ) {
+			t.Errorf("queue %q: arguments %v, but the consumer declares %v (RabbitMQ answers 406 on a mismatch)", q, qargs, wantQ)
+		}
+		if !sameArgs(args[dlq], wantDLQ) {
+			t.Errorf("queue %q: arguments %v, but the consumer declares %v (RabbitMQ answers 406 on a mismatch)", dlq, args[dlq], wantDLQ)
 		}
 		if exType[dlx] != "fanout" || !durableX[dlx] {
 			t.Errorf("exchange %q must be a durable fanout, got type %q durable %v", dlx, exType[dlx], durableX[dlx])

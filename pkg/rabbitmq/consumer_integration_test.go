@@ -334,3 +334,30 @@ func TestConsumer_CloseReleasesOwnedConnectionEvenIfChannelIsGone(t *testing.T) 
 	assert.Error(t, c.Close())
 	assert.True(t, conn.IsClosed())
 }
+
+// A queue declared with WithQueueMessageTTL drops the messages nobody took in time, into the
+// dead-letter queue, which WithDeadLetterQueueMaxLength keeps to the newest n; the arguments on the
+// broker are the ones QueueArguments reports.
+func TestConsumer_QueueTTLAndDeadLetterQueueBound(t *testing.T) {
+	ex, q := uniq("ex.ttl"), uniq("q.ttl")
+	c, err := rabbitmq.NewConsumer(amqpURL, ex, q,
+		rabbitmq.WithQueueMessageTTL(200*time.Millisecond), rabbitmq.WithDeadLetterQueueMaxLength(2))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+
+	_, ch := rawChannel(t)
+	require.NoError(t, ch.QueueBind(q, "q.ttl", ex, false, nil))
+	for i := 0; i < 4; i++ {
+		publishRaw(t, ch, ex, "q.ttl", amqp.Publishing{Body: []byte{byte('a' + i)}})
+	}
+	// Nothing consumes: every message expires into the DLQ, which keeps the newest two.
+	require.Eventually(t, func() bool {
+		return readyMessages(t, ch, q) == 0 && readyMessages(t, ch, q+rabbitmq.DeadLetterQueueSuffix) == 2
+	}, waitFor, 50*time.Millisecond)
+
+	// Redeclaring with other arguments is refused: the documented migration is delete and recreate.
+	_, ch2 := rawChannel(t)
+	_, err = ch2.QueueDeclare(q, true, false, false, false, amqp.Table{"x-dead-letter-exchange": q + rabbitmq.DeadLetterExchangeSuffix})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "PRECONDITION_FAILED")
+}

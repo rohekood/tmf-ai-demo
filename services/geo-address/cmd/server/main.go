@@ -54,6 +54,19 @@ const (
 	peerQueue      = "q.mock.gis.rpc"
 )
 
+// The RPC queue drops a query nobody took within rpcQueueTTL: the only caller, qualification, gives
+// up after 10 s (check_eligibility), so an older query is answered to nobody. Without the bound,
+// while the service is down (the peer guard restart loop next to mock-gis, a deploy, an outage) the
+// queue collects every query.gis.geography.check and the replicas answer the stale ones in a burst
+// when they return. 15 s is the caller's 10 s plus slack for a slow consumer. Expired queries are
+// dead-lettered, so the dead-letter queue keeps only the newest rpcDLQMaxLength. Both are queue
+// arguments the broker definitions must carry too (the topology test compares them); changing them
+// on an existing queue needs the queue deleted and recreated (docs/ARCHITECTURE.md).
+const (
+	rpcQueueTTL     = 15 * time.Second
+	rpcDLQMaxLength = 1000
+)
+
 // defaultUnservedCities is what GEO_UNSERVED_CITIES defaults to: the city mock-gis refuses, so
 // both providers give the demo the same answers.
 const defaultUnservedCities = "Nowhere"
@@ -165,7 +178,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// The consumer runs on the broker connection and dies with it; the supervisor builds it on
 	// the first connection and rebuilds it on every reconnect.
 	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
-		c, err := newConsumerFunc(conn, marketExchange, rpcQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		c, err := newConsumerFunc(conn, marketExchange, rpcQueue,
+			rabbitmq.WithMessageTimeout(30*time.Second),
+			rabbitmq.WithQueueMessageTTL(rpcQueueTTL), rabbitmq.WithDeadLetterQueueMaxLength(rpcDLQMaxLength))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer %s: %w", rpcQueue, err)
 		}

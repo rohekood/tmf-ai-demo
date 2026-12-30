@@ -111,3 +111,23 @@ stringData:
 
 If `ERASURE_LEDGER_KEY` is lost, entries can no longer be decrypted or verified: treat it as an
 incident (`PERSONAL_DATA.md` 4.11 item 5).
+
+## Geographic Address id key
+
+`GEO_ADDRESS_ID_KEY` (geo-address, at least 16 bytes) is the secret the sealed address ids of the
+service's first version were issued under. It only opens those legacy ids (they are registered on
+first read); new ids are random and need no key. The chart policy still **requires** it: the
+`tmf-platform` umbrella refuses to render `geo-address.enabled=true` while
+`geo-address.env.idKey.secretKey` is empty (`geo-address.env.idKey.secretName` when it is not in
+`env.secretName`), the Deployment reads it with a `secretKeyRef` and never as a literal, and every
+replica reads the same value. Generate it with `openssl rand -base64 32`. Never use the public
+compose development value (`docker-compose.yml`). Like every production Secret, it is provisioned
+SOPS-encrypted in the GitOps repository (`rainoko/enercon-gitops`); this repository holds no value.
+
+| Key | Who needs it | Meaning |
+|---|---|---|
+| `GEO_ADDRESS_ID_KEY` | every geo-address replica | Opens legacy sealed address ids. Same value in all replicas; losing it makes those ids unknown (404), nothing else. |
+
+The service itself starts without the key (the ids are then unknown): unlike the erasure kit it does
+not fail closed on `APP_ENV`, because the key protects no live data and the codec is to be retired
+(task `gap-025-geo-address-legacy-id-retire`). The render-time requirement is the enforcement.

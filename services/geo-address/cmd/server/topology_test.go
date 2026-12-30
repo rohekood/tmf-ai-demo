@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/topologytest"
 )
 
@@ -30,4 +31,15 @@ func TestRun_ConsumedQueueMatchesDefinitions(t *testing.T) {
 
 	topologytest.AssertConsumes(t, &rec, "q.geo.address.rpc")
 
+}
+
+// The queue bounds the backlog it collects while no replica runs, and the broker definitions say
+// the same (AssertConsumes above compares the declared arguments with definitions.json).
+func TestRPCQueueBoundsTheBacklog(t *testing.T) {
+	q, dlq := rabbitmq.QueueArguments(rpcQueue,
+		rabbitmq.WithQueueMessageTTL(rpcQueueTTL), rabbitmq.WithDeadLetterQueueMaxLength(rpcDLQMaxLength))
+	require.EqualValues(t, 15000, q["x-message-ttl"])
+	require.EqualValues(t, 1000, dlq["x-max-length"])
+	// Longer than qualification's 10 s caller timeout, or live queries would expire.
+	require.Greater(t, rpcQueueTTL, 10*time.Second)
 }
