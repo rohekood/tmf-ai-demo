@@ -26,5 +26,11 @@
       "rationale": "An export_test.go seam does not reach the publisher adapter tests (different package) and a build tag would hide the hook from the default go test run and need tag plumbing for coverage; both are contortions, so documentation was chosen. Verified by mutation: removing FOR UPDATE from LockWorkOrderByAppointment fails all three reschedule race tests; removing the technician FOR SHARE and FOR UPDATE fails the shift-edit test (removing only one of the two is not a real mutation, the other still blocks)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-appointment-followups-followups-followups",
+    "pr_number": 903,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/903",
+    "pushed_at": "2026-12-30T16:16:37Z"
+  }
 }
