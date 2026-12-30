@@ -326,7 +326,11 @@ func (s *Service) sendFailed(ctx context.Context, msg domain.Message, sendErr er
 	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
 		state, err = s.repo.RecordSendFailure(ctx, msg.ID, domain.MaxSendAttempts)
 		return err
-	}); err != nil {
+	}); errors.Is(err, domain.ErrNotFound) {
+		// A concurrent consumer already settled the message (it is no longer initial): nothing
+		// left to count, and a retry would only find it settled and acknowledge.
+		return nil
+	} else if err != nil {
 		return err
 	}
 	if state != domain.StateFailed {

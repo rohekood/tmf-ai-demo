@@ -649,8 +649,9 @@ services:
     # TMF681 Communication Management and TMF658 Loyalty Management, first slice: consumes Order
     # Management's evt.order.management.created, .completed, .held, .cancelled and .reviewed
     # (ex.domain.order -> q.customer.engagement). Each order gets one "order received", "order
-    # completed", "on hold", "cancelled" or "not approved" notification per type through the mock log channel (it logs a redacted summary: ids only, no contact
-    # data) and its completion accrues loyalty points once (1 point per whole currency unit of the
+    # completed", "on hold", "cancelled" or "not approved" notification per type through the mock
+    # log channel (it logs a redacted summary: ids only, no contact data) and its completion
+    # accrues loyalty points once (1 point per whole currency unit of the
     # recurring amount: gross, VAT included, for a B2C customer (party type Individual) and net for
     # a B2B one (Organization), the type being read from Customer Management's query.customer.get;
     # a customer of unknown type earns nothing and the event is dead-lettered). A cancel after
