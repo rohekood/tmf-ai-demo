@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:24:00Z",
@@ -79,5 +79,11 @@
       "decision": "The topology test records the erasure queue apart from topologytest.AssertConsumes.",
       "rationale": "AssertConsumes requires every consumed queue to exist in definitions.json, which this task must not edit; the erasure queue name is asserted separately and the other two stay checked against the file."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-service-inventory",
+    "pr_number": 990,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/990",
+    "pushed_at": "2026-12-31T19:26:04Z"
+  }
 }
