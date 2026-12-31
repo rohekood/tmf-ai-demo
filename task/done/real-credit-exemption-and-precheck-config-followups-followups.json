@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-exemption-and-precheck-config-followups review",
   "description": "Non-blocking findings from the review of PR #963 (https://github.com/rohekood/tmf-ai-demo/pull/963) of task real-credit-exemption-and-precheck-config-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T15:01:39Z",
@@ -29,16 +28,10 @@
     "pushed_at": "2026-12-31T15:06:05Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T15:23:13Z",
+    "reviewed_at": "2026-12-31T16:01:33Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/974",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docs/interfaces/credit-check.json is the service's interface contract and still says the list returns `[exemption]` with no headers. Document X-Total-Count (every match) and X-Result-Count (this page) on GET /credit-check-api/v1/exemptions, as service-inventory.json and product-inventory.json do, and fix the 'a page shorter than limit is the last' remark (it breaks on exact multiples; the total fixes that).",
-        "file": "docs/interfaces/credit-check.json",
-        "line": 4
-      }
-    ],
-    "notes": "Code, tests, headers and filter sharing are correct. Passed: credit-check tests (-race -p 1), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone exit 0, CI green. Mutation (count without status predicate) fails 3 repository tests. Service sets no CORS. Only the interface contract update is missing."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1: docs/interfaces/credit-check.json now documents X-Total-Count (every match) and X-Result-Count (this page), matching exemption_handler.go list (both headers set on every 200); last-page rule corrected (offset + X-Result-Count reaches X-Total-Count; short page always last); wording consistent with service-inventory.json/product-inventory.json; JSON parses. Coverage gate credit-check 100% (first run hit a testcontainers postgres readiness timeout, passed on retry), CI green on head. No non-blocking findings."
   }
 }
