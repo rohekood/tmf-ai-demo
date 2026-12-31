@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T13:25:25Z",
@@ -35,5 +35,11 @@
       "decision": "The saga smoke script now sends paymentMethodToken tok_mock_smoke in cmd.order.checkout.submit, in addition to creating the offering through cmd.catalog.offering.create.",
       "rationale": "After the offering fix the saga failed PAYMENT_NOT_ATTEMPTED/PaymentMethodMissing (no placeholder token since real-payment-method-tokenization); the mock token tok_mock_* is the documented test token. The script already requires an Order Management token (ORDER_MANAGEMENT_TOKEN) for its optional read-back, so no further token change was made."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-network-inventory-port-followups",
+    "pr_number": 964,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/964",
+    "pushed_at": "2026-12-31T13:25:45Z"
+  }
 }
