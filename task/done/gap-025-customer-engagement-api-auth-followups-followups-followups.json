@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/996).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T22:46:32Z",
@@ -38,6 +37,12 @@
       "recorded_by": "task-worker",
       "decision": "The loyalty_accounts merge is documented as not audited (migration 000008 header and ARCHITECTURE.md 8.1), no explicit audit row written.",
       "rationale": "An audit row per merged account would have to be written by hand into audit.logged_actions in an already-applied migration (000008 cannot be changed safely for deployed databases, a new migration cannot know which accounts were merged), and the history of both ids is kept. Documenting is accurate and cheap."
+    },
+    {
+      "timestamp": "2026-12-31T23:01:30Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Checklist item 1 named customer-engagement and credit-check; this PR aligns customer-engagement only. Accepted with the credit-check half split into the open task gap-025-credit-check-canonicalise-search-path-pin (area services/credit-check, depends on this task).",
+      "rationale": "Area of this task is services/customer-engagement; ticking item 1 without that follow-up would have dropped the credit-check half."
     }
   ],
   "git": {
@@ -45,5 +50,12 @@
     "pr_number": 1004,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1004",
     "pushed_at": "2026-12-31T22:47:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:01:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1004",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutation check: with the pin removed and the pin-text assertion deleted, the hostile-schema insert stores 'hijacked' and the test fails, so the behavioural half is not vacuous. Down migration matches 000008's function exactly. Customer-engagement tests (-race), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI summary passed. No visible surface. Non-blocking findings: gap-025-customer-engagement-api-auth-followups-followups-followups-followups (runbook sign of the balance correction, approximate fallback); credit-check half: gap-025-credit-check-canonicalise-search-path-pin."
   }
 }
