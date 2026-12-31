@@ -59,6 +59,10 @@
     {
       "step": "Open PR 950 also bumps the tmf-platform umbrella to 0.53.0: the later-merging PR must rebase and re-bump (Chart.lock too).",
       "done": false
+    },
+    {
+      "step": "A collection that fails as collectionRejected from idempotencyKeyReused after a re-fixed amount may have captured money at the gateway (Account Payment crashed before storing the capture, then the amount changed): the customer is charged and the bill shows failed and unallocated. It is only a warn log today. Add an operator alert or metric for this reason, a runbook step (look the key bill-<id> up at the provider, allocate or refund) and a reconciliation against the provider's settlement report (payment-gateway.md s.11).",
+      "done": false
     }
   ]
 }
