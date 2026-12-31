@@ -160,7 +160,7 @@ func (r Rules) Limit(orderAmount, currency string) (RedemptionLimit, error) {
 
 // Discount is what points are worth as money in the currency, rounded down to its minor unit
 // (never up: the customer is never given more than the points are worth) and written with exactly
-// that many decimals ("999" for yen, "0.99" for euro, "0.999" for Kuwaiti dinar). A currency
+// that many decimals ("999" for yen, "0.99" for euro, "0.999" for Kuwaiti dinar, "0.0012" for the Chilean unit of account). A currency
 // that is no ISO 4217 code is written with two decimals.
 func (r Rules) Discount(points int64, currency string) string {
 	exp, err := MinorUnits(currency)
@@ -171,18 +171,19 @@ func (r Rules) Discount(points int64, currency string) string {
 	return FormatMoney(v, exp)
 }
 
-// zeroDecimal and threeDecimal are the ISO 4217 currencies whose minor unit is not 1/100 (the
-// rest, including any code not listed, have two decimals).
+// zeroDecimal, threeDecimal and fourDecimal are the ISO 4217 currencies whose minor unit is not
+// 1/100 (the rest, including any code not listed, have two decimals).
 var (
 	zeroDecimal = map[string]bool{"BIF": true, "CLP": true, "DJF": true, "GNF": true, "ISK": true, "JPY": true,
 		"KMF": true, "KRW": true, "PYG": true, "RWF": true, "UGX": true, "UYI": true, "VND": true,
 		"VUV": true, "XAF": true, "XOF": true, "XPF": true}
 	threeDecimal = map[string]bool{"BHD": true, "IQD": true, "JOD": true, "KWD": true, "LYD": true,
 		"OMR": true, "TND": true}
+	fourDecimal = map[string]bool{"CLF": true, "UYW": true}
 )
 
 // MinorUnits is the number of decimals of the currency (an ISO 4217 alphabetic code: three
-// capital letters): 0 for JPY, 3 for KWD, 2 otherwise.
+// capital letters): 0 for JPY, 3 for KWD, 4 for CLF and UYW, 2 otherwise.
 func MinorUnits(currency string) (int, error) {
 	if len(currency) != 3 {
 		return 0, fmt.Errorf("%w: currency must be an ISO 4217 code", ErrInvalidRequest)
@@ -197,6 +198,8 @@ func MinorUnits(currency string) (int, error) {
 		return 0, nil
 	case threeDecimal[currency]:
 		return 3, nil
+	case fourDecimal[currency]:
+		return 4, nil
 	}
 	return 2, nil
 }

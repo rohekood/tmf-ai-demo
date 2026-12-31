@@ -215,10 +215,23 @@ func TestParseMicro(t *testing.T) {
 }
 
 func TestMinorUnits(t *testing.T) {
-	for cur, want := range map[string]int{"EUR": 2, "USD": 2, "GBP": 2, "JPY": 0, "KRW": 0, "VND": 0, "KWD": 3, "BHD": 3, "TND": 3, "XYZ": 2} {
+	// Every currency the function knows (ISO 4217 minor units), plus a few two-decimal ones and a
+	// code it does not list.
+	want := map[string]int{"EUR": 2, "USD": 2, "GBP": 2, "XYZ": 2}
+	for _, c := range []string{"BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI",
+		"VND", "VUV", "XAF", "XOF", "XPF"} {
+		want[c] = 0
+	}
+	for _, c := range []string{"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"} {
+		want[c] = 3
+	}
+	for _, c := range []string{"CLF", "UYW"} {
+		want[c] = 4
+	}
+	for cur, exp := range want {
 		got, err := domain.MinorUnits(cur)
 		require.NoError(t, err, cur)
-		assert.Equal(t, want, got, cur)
+		assert.Equal(t, exp, got, cur)
 	}
 	for _, bad := range []string{"", "eur", "EU", "EURO", "E1R"} {
 		_, err := domain.MinorUnits(bad)
@@ -390,4 +403,17 @@ func TestReplayRefused_ReportsReasonAndUnwrapsCause(t *testing.T) {
 	var refused *domain.ReplayRefused
 	require.ErrorAs(t, fmt.Errorf("wrapped: %w", err), &refused)
 	assert.Equal(t, domain.ReasonUnclassifiedCustomer, refused.Reason)
+}
+
+func TestRules_DiscountInFourDecimalCurrenciesIsExactAndRoundedDown(t *testing.T) {
+	r := domain.Rules{PointValueMicro: 1_234, MaxShareBP: 10_000} // 1 point = 0.001234
+	for _, cur := range []string{"CLF", "UYW"} {
+		assert.Equal(t, "0.0012", r.Discount(1, cur), cur+": 0.001234 rounded down, not 0.00")
+		assert.Equal(t, "1.2340", r.Discount(1000, cur), cur+": exact, four decimals")
+		assert.Equal(t, "0.0000", r.Discount(0, cur), cur)
+	}
+	limit, err := r.Limit("1.00", "CLF")
+	require.NoError(t, err)
+	assert.Equal(t, int64(810), limit.MaxPoints) // floor(1 / 0.001234)
+	assert.Equal(t, "0.9995", limit.MaxDiscount, "810 x 0.001234 = 0.99954, never rounded up")
 }

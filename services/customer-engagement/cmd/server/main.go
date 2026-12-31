@@ -221,8 +221,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
 	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
-		c, err := newConsumerFunc(conn, orderExchange, engagementQueue, rabbitmq.WithMessageTimeout(30*time.Second),
-			rabbitmq.WithDeadLetterHook(events.HandleDeadLetter))
+		c, err := newConsumerFunc(conn, orderExchange, engagementQueue, engagementConsumerOptions(events.HandleDeadLetter)...)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer %s: %w", engagementQueue, err)
 		}
@@ -293,4 +292,16 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	<-ctx.Done()
 	slog.Info("Shutting down...")
 	return nil
+}
+
+// engagementConsumerOptions are the options of the q.customer.engagement consumer: a message
+// timeout and the dead-letter hook, and deliberately no WithMaxRetries / WithRetryBackoff, so the
+// consumer retries with the pkg/rabbitmq defaults. customer.BreakerCooldown is derived from
+// exactly those defaults (see its comment): TestEngagementConsumerOptions_KeepTheRetryDefaults
+// fails when an option is added, so whoever tunes the retries revisits the cool-down.
+func engagementConsumerOptions(hook rabbitmq.DeadLetterHook) []rabbitmq.ConsumerOption {
+	return []rabbitmq.ConsumerOption{
+		rabbitmq.WithMessageTimeout(30 * time.Second),
+		rabbitmq.WithDeadLetterHook(hook),
+	}
 }

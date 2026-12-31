@@ -237,7 +237,7 @@ their original ids.
   discount on an order of `orderAmount` (a decimal string, up to six decimals) in `currency` (an
   ISO 4217 code, three capitals; otherwise `ErrInvalidRequest`). **The discount is rounded down to
   the currency's minor unit** (never up) and written with exactly that many decimals: 2 for most
-  (`0.99`), 0 for JPY, KRW, VND and the like (`999`), 3 for KWD, BHD and the like (`0.999`), from a
+  (`0.99`), 0 for JPY, KRW, VND and the like (`999`), 3 for KWD, BHD and the like (`0.999`), 4 for CLF and UYW (`0.0012`), from a
   table in `domain.MinorUnits`; the same for `RedemptionLimit.MaxDiscount`. **What a point is
   worth** is `LOYALTY_POINT_VALUE` (a decimal above 0 and up to 1000 with at most six decimals,
   default `0.01`: 1 point = 0.01 in the order's currency; points are currency-agnostic) and **the
@@ -326,7 +326,7 @@ state is per process (a few seconds of probing per replica after a restart). Rej
 shorter RPC timeout alone (a slow but healthy Customer Management would then dead-letter events
 it could have answered), and an automatic re-drive of the DLQ (it needs broker credentials and
 cannot tell events apart, section 4.5): operators replay by order id, and an alert on
-`q.customer.engagement.dlq` depth is the monitoring task's (nothing here exposes it).
+`q.customer.engagement.dlq` depth is owned by `raise-gitops-customer-engagement-dlq-alert` (nothing here exposes it).
 
 ### 4.5 Operator replay of a dead-lettered completed event (`gap-025-customer-engagement-unclassified-replay`)
 

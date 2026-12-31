@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-points-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-points-followups (PR #935).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -10,21 +10,41 @@
   "checklist": [
     {
       "step": "MinorUnits treats CLF and UYW (ISO 4217 four decimals) as two decimals: the discount is still rounded down so never over-granted, but not exact; add them (FormatMoney already handles up to six) or document the unsupported currencies",
-      "done": false
+      "done": true
     },
     {
       "step": "Alert on q.customer.engagement.dlq depth is still unbuilt (left to the monitoring task); make sure a task on the board owns it",
-      "done": false
+      "done": true
     },
     {
       "step": "Customers.PartyType releases the half-open probe slot only via c.record after query returns; a panic inside Requester.RequestToExchange would leak probing=true and wedge the breaker open forever: release it in a defer",
-      "done": false
+      "done": true
     },
     {
       "step": "BreakerCooldown is derived from pkg/rabbitmq defaults, but nothing ties it to the consumer options main.go really passes: add a cmd/server test (or a shared constant) that fails if someone sets WithMaxRetries/WithRetryBackoff on the engagement queue consumer without revisiting the cooldown",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T15:57:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Added CLF and UYW as four-decimal currencies to domain.MinorUnits (supported, not documented as unsupported); TestMinorUnits now lists every currency the function knows.",
+      "rationale": "FormatMoney already handles up to six decimals so support is one table entry and the discount is exact; rounding down is unchanged so a discount is never over-granted. Rejected: documenting them as unsupported (a customer in those currencies would be under-granted)."
+    },
+    {
+      "timestamp": "2026-12-31T15:57:31Z",
+      "recorded_by": "task-worker",
+      "decision": "DLQ depth alert: no task named q.customer.engagement.dlq for an alert, so created raise-gitops-customer-engagement-dlq-alert (same pattern as the rating and order-management ones); nothing built here.",
+      "rationale": "gap-006-dlq-operability-and-topology only says 'every <queue>.dlq' generically and raise-gitops-customer-engagement-chart-items covers topology, not the alert. Other tasks' checklists were not edited."
+    },
+    {
+      "timestamp": "2026-12-31T15:57:32Z",
+      "recorded_by": "task-worker",
+      "decision": "The probe slot is released by a defer in Customers.PartyType (record(false,false)) when query does not return; the engagement consumer options moved to engagementConsumerOptions in main.go and a test pins their count (2) and the BreakerCooldown formula.",
+      "rationale": "ConsumerOption is an opaque func and pkg/rabbitmq (not touchable here) exposes no accessor for the retry policy, so counting the options is the only way for a test to fail when WithMaxRetries/WithRetryBackoff is added. Rejected: a shared constant (nothing would force main.go to use it)."
+    }
+  ],
+  "stage": "implementing"
 }
