@@ -49,5 +49,11 @@
       "rationale": "All three are off-limits for this task. Compose pins GEO_GAZETTEER_STRICT=${...:-false} and the Nowhere default explicitly, so the local stack stays lenient (it does not load a gazetteer, so strict would serve nobody) and is not broken by the service default change."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-gazetteer-followups",
+    "pr_number": 1000,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1000",
+    "pushed_at": "2026-12-31T21:42:18Z"
+  }
 }
