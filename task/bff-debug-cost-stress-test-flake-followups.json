@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T21:03:00Z",
@@ -21,5 +21,11 @@
       "decision": "The stress test's start hook now fails the start (returns an error) when it detects an overlap, and a separate bounded test (TestDebugSubscriber_ReconcileDoesNotStartWhileRunning) caps starts at one and runs Reconcile with a 5s deadline. The 'running' arm is kept: it is reachable under the mutation (the second loop iteration sees s.cur != nil), the problem was only the endless loop.",
       "rationale": "Returning an error from start ends Reconcile's loop (no pending, so no retry), so the failure is reported in well under a second. Rejected: adding a start cap or iteration limit to production Reconcile (a test-only concern), and removing the arm (it is the assertion that catches the regression). Verified with the mutation 'case want && s.cur == nil' -> 'case want': both tests fail fast with messages."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-debug-cost-stress-test-flake-followups",
+    "pr_number": 997,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/997",
+    "pushed_at": "2026-12-31T21:05:00Z"
+  }
 }
