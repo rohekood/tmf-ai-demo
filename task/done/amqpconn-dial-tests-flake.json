@@ -1,7 +1,7 @@
 {
   "title": "amqpconn Dial tests flake in CI (TestDial_ChannelLifecycle, TestDialNamed_SetsConnectionName)",
   "description": "Seen failing intermittently in the qualification CI job while reviewing PR #961 (gap-025-service-ordering-management-followups); the tests live in services/qualification/internal/infrastructure/amqpconn/amqpconn_test.go. Find the cause (broker readiness, timing, connection-name lookup via the management API) and make them deterministic.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification",
   "checklist": [
@@ -14,7 +14,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T17:06:45Z",
@@ -28,5 +27,12 @@
     "pr_number": 982,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/982",
     "pushed_at": "2026-12-31T17:09:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T17:32:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/982",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Fix is sound: brokerURL polls a real amqp.Dial (200ms, 1 min) before caching, each successful dial closed, failed dials return no conn so nothing leaks; a failed await poisons the remaining tests via sync.Once with a clear 'broker not accepting AMQP connections after Xs: <dial error>' message (verified by mutation pointing the poll at a dead port: both broker tests fail, message shown). Timeout test uses an injectable timeout (0), runs in 0.00s. Caveat: the original CI failure log for PR #961 was not findable (no failed CI run on that branch remains; other failed runs are unrelated), and the worker could not reproduce, so the cause is inferred. Qualification tests -race pass per package, coverage gate 100%, vet, golangci-lint (0 issues), standalone modules rc=0, CI green on head. Non-blocking findings tracked in amqpconn-dial-tests-flake-followups."
   }
 }
