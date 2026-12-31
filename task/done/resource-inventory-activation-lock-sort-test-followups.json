@@ -1,0 +1,43 @@
+{
+  "title": "Follow-ups from resource-inventory-activation-lock-sort-test review",
+  "description": "Non-blocking findings from the review of PR #949 (task resource-inventory-activation-lock-sort-test).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/resource-inventory",
+  "depends_on": [
+    "resource-inventory-activation-lock-sort-test"
+  ],
+  "checklist": [
+    {
+      "step": "TestCreateResources_OppositeLockOrdersDoNotDeadlock: assert the meetAfterFirstActivationLock callback actually fired on both handles (e.g. a counter checked after interleave), so a pause that never triggers (changed statement text or namespace argument) fails loudly instead of silently reducing the test to a racy one that can pass without the sort",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:51:40Z",
+      "recorded_by": "task-worker",
+      "decision": "meetAfterFirstActivationLock returns an atomic counter incremented inside the once-guarded meet; the test requires it to equal 1 on each handle after interleave.",
+      "rationale": "Mutation-checked: changing the namespace or the statement text fails with a clear message; removing the sort still fails with a deadlock. Rejected a boolean flag: a counter also shows the pause fired exactly once."
+    }
+  ],
+  "git": {
+    "branch": "task/resource-inventory-activation-lock-sort-test-followups",
+    "pr_number": 968,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/968",
+    "pushed_at": "2026-12-31T13:51:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T14:14:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/968",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutations verified: namespace changed and statement text changed fail with the 'never fired' message; sort removed fails with deadlock. Counter is once-guarded so it cannot exceed 1. Tests, 100% coverage, lint, vet, standalone modules, CI all green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T14:21:43Z",
+    "verdict": "merge",
+    "notes": "Skimmed diff (test-only: atomic fired counter, asserted ==1 on both handles). Mutation: namespace changed to activationX -> 'never fired on handle A' failure, reverted. -race -count=3 on the test passes. Full resource-inventory tests -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (0 behind), CI all green on head."
+  }
+}
