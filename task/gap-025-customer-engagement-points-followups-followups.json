@@ -46,5 +46,11 @@
       "rationale": "ConsumerOption is an opaque func and pkg/rabbitmq (not touchable here) exposes no accessor for the retry policy, so counting the options is the only way for a test to fail when WithMaxRetries/WithRetryBackoff is added. Rejected: a shared constant (nothing would force main.go to use it)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-points-followups-followups",
+    "pr_number": 979,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/979",
+    "pushed_at": "2026-12-31T16:05:03Z"
+  }
 }
