@@ -1,0 +1,59 @@
+{
+  "title": "Follow-ups from gap-025-service-activation-followups review",
+  "description": "Non-blocking findings from the review of PR #967 (https://github.com/rohekood/tmf-ai-demo/pull/967) for gap-025-service-activation-followups.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-activation, releases/charts",
+  "depends_on": [
+    "gap-025-service-activation-followups"
+  ],
+  "checklist": [
+    {
+      "step": "gap-025-service-activation-chart-followups has no item for the chart/env wiring the parent task's decision leaves to it (SERVICE_ACTIVATION_NMS_URL, _NMS_TEMPLATES_FILE mount, _NMS_TOKEN from a SOPS Secret via gitops, _NMS_*_TIMEOUT, _NMS_ATTEMPTS, _RETRY_BUDGET, _RESUME_INTERVAL, _RESUME_AFTER): add it there with a chart render check, or do it here [done here: releases/charts/service-activation env.nms.* , env.retryBudget/resumeInterval/resumeAfter, networkPolicy.egress.nms; helm render checked with the adapter off (default) and on]",
+      "done": true
+    },
+    {
+      "step": "Service.Resume takes no cross-replica lock: two replicas resuming the same stale command both call the NMS (safe: PUT is idempotent on the external id and Service.record reconciles under the row lock, but the calls are duplicated); list with FOR UPDATE SKIP LOCKED in a short claim (or a pg advisory lock per run) so only one replica works on a command, with a test [done: ClaimStaleActivations/Deactivations with FOR UPDATE SKIP LOCKED + updated_at bump in a short claim transaction; two-replica test against real Postgres]",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T15:41:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Did the chart/env wiring in this task, in releases/charts/service-activation only. The NMS is off by default (env.nms.url empty renders the same manifests as before: no NMS env, mount, ConfigMap or egress). With a url, templates come from an inline env.nms.templates (rendered into a ConfigMap of the release, checksum annotation rolls pods) or an existing env.nms.templatesConfigMap; the token is only a secretKeyRef to an existing Secret (env.nms.token.secretName/secretKey), never a value.",
+      "rationale": "Preferred by the task; rejected adding it to gap-025-service-activation-chart-followups (another task's checklist) or a new task. service-activation is not enabled in tmf-gitops dev, so nothing changes there."
+    },
+    {
+      "timestamp": "2026-12-31T15:41:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Did NOT bump the service-activation chart version (stays 0.1.0). Bumping it made scripts/check-helm-charts.sh fail because releases/charts/tmf-platform/Chart.lock pins 0.1.0. A chart bump plus 'helm dependency update releases/charts/tmf-platform' (Chart.lock, and the umbrella version) is still needed in a follow-up that may touch the shared umbrella area before Flux picks up the new values.",
+      "rationale": "The umbrella is a shared area this task must not touch; a red chart check is not acceptable."
+    },
+    {
+      "timestamp": "2026-12-31T15:41:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Cross-replica claim by replacing ListStale* with ClaimStale*(ctx, before, now, limit): SELECT ... FOR UPDATE SKIP LOCKED then UPDATE updated_at=now in one short transaction (tm.Run in Service.Resume), NMS calls after the commit. No migration, no lease column.",
+      "rationale": "updated_at already is the staleness/back-off clock, so bumping it is the lease and the back-off and budget-from-CreatedAt semantics of #967 are unchanged; a lease column (rejected) needs a migration for no gain. A crashed replica's claim simply expires after resumeAfter. A pg advisory lock per run (rejected) serialises whole runs instead of rows."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-activation-followups-followups",
+    "pr_number": 976,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/976",
+    "pushed_at": "2026-12-31T15:41:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T16:11:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/976",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests, coverage gate 100%, golangci-lint, go vet, standalone-modules and helm checks pass; helm default render identical to main, configured render checked (token only as secretKeyRef, checksum rolls pods, egress only with url, fails without templates); two mutations (no SKIP LOCKED, no updated_at bump) are killed. Non-blocking findings tracked in gap-025-service-activation-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T16:45:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-activation tests with -race -p 1 (internal/... and cmd/server, all ok; cmd/server passes locally here and in CI's service-activation job via coverage-gate ./... with race, 100%), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone and check-helm-charts rc 0, task board valid, merge-tree vs origin/main clean (branch 5 behind). Rendered chart default (identical to main with networkPolicy on) and configured (token only secretKeyRef, ConfigMap + checksum, nms egress only with url, required fails without templates). Own mutations killed: claim without updated_at bump (publisher race test 3/3 and repo test), SKIP LOCKED dropped (SkipsACommandAnotherReplicaIsClaiming), claim ignoring staleness (repo tests). Race test does catch no-bump. Chart version bump and templatesConfigMap roll are tracked in gap-025-service-activation-followups-followups-followups. All 46 CI checks green on head 89165787."
+  }
+}

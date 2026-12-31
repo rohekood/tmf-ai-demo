@@ -107,6 +107,43 @@ env:
     # SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK, configuration references (mock-nms:<externalId>) whose
     # rollback is refused: a failed deactivation.
     failRollback: ""
+  # The real network: the HTTP NMS adapter. OFF by default (url empty = the mock above), so a
+  # deployment that configures no NMS changes nothing. With url set the service needs a templates
+  # file (templates or templatesConfigMap, one of them) and refuses to start without it. Add the
+  # egress to the NMS under networkPolicy.egress.nms when the policy is enabled.
+  nms:
+    # SERVICE_ACTIVATION_NMS_URL, the base URL of the NMS. Empty = the mock NMS.
+    url: ""
+    # The JSON configuration templates (see services/service-activation/docs), rendered into a
+    # ConfigMap of this release and mounted at templatesMountPath/templatesKey, which becomes
+    # SERVICE_ACTIVATION_NMS_TEMPLATES_FILE. Leave empty when templatesConfigMap names an existing one.
+    templates: ""
+    # Name of an existing ConfigMap holding the templates file under templatesKey (used when
+    # templates is empty).
+    templatesConfigMap: ""
+    templatesKey: templates.json
+    templatesMountPath: /etc/service-activation/nms
+    # SERVICE_ACTIVATION_NMS_TOKEN, the bearer token of the NMS, read from an EXISTING Secret. The
+    # chart only references it, never holds a value: the Secret comes from GitOps (SOPS). Empty
+    # secretName = no token is sent.
+    token:
+      secretName: ""
+      secretKey: SERVICE_ACTIVATION_NMS_TOKEN
+    # Per-call deadlines (Go durations) and tries per call; empty = the service default (10s, 10s,
+    # 8s, 3 attempts). The three timeouts together must fit the 30s a command may take, or the
+    # service does not start.
+    applyTimeout: ""
+    testTimeout: ""
+    rollbackTimeout: ""
+    attempts: ""
+  # SERVICE_ACTIVATION_RETRY_BUDGET (service default 6h): how long, from when a command was stored,
+  # a transient NMS failure is retried before the activation or deactivation is recorded as failed.
+  retryBudget: ""
+  # SERVICE_ACTIVATION_RESUME_INTERVAL (service default 1m): how often the resumer looks for stale
+  # commands, and SERVICE_ACTIVATION_RESUME_AFTER (service default 2m): how long a command stays
+  # requested before it is resumed. Replicas claim commands with SKIP LOCKED, so each is resumed once.
+  resumeInterval: ""
+  resumeAfter: ""
   # Extra container env (list of EnvVar).
   extra: []
 
@@ -182,6 +219,10 @@ networkPolicy:
       ports: [5672, 5671]
     # The issuer's JWKS (HTTPS, fetched to verify token signatures); Auth0 has no fixed IP.
     auth:
+      to: []
+      ports: [443]
+    # The NMS (env.nms.url), only rendered when set; an empty `to` means any destination on the ports.
+    nms:
       to: []
       ports: [443]
     # Extra raw egress rules (list of NetworkPolicyEgressRule).

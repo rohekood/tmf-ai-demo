@@ -15,6 +15,10 @@ spec:
     metadata:
       labels:
         {{- include "service-activation.selectorLabels" . | nindent 8 }}
+      {{- if and .Values.env.nms.url .Values.env.nms.templates }}
+      annotations:
+        checksum/nms-templates: {{ .Values.env.nms.templates | sha256sum }}
+      {{- end }}
     spec:
       automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
       {{- with .Values.imagePullSecrets }}
@@ -78,9 +82,56 @@ spec:
             - name: SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.env.retryBudget }}
+            - name: SERVICE_ACTIVATION_RETRY_BUDGET
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.resumeInterval }}
+            - name: SERVICE_ACTIVATION_RESUME_INTERVAL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.resumeAfter }}
+            - name: SERVICE_ACTIVATION_RESUME_AFTER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.env.nms.url }}
+            - name: SERVICE_ACTIVATION_NMS_URL
+              value: {{ .Values.env.nms.url | quote }}
+            - name: SERVICE_ACTIVATION_NMS_TEMPLATES_FILE
+              value: {{ printf "%s/%s" (trimSuffix "/" .Values.env.nms.templatesMountPath) .Values.env.nms.templatesKey | quote }}
+            {{- with .Values.env.nms.token.secretName }}
+            - name: SERVICE_ACTIVATION_NMS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ required "env.nms.token.secretKey is required with env.nms.token.secretName" $.Values.env.nms.token.secretKey }}
+            {{- end }}
+            {{- with .Values.env.nms.applyTimeout }}
+            - name: SERVICE_ACTIVATION_NMS_APPLY_TIMEOUT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.nms.testTimeout }}
+            - name: SERVICE_ACTIVATION_NMS_TEST_TIMEOUT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.nms.rollbackTimeout }}
+            - name: SERVICE_ACTIVATION_NMS_ROLLBACK_TIMEOUT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.nms.attempts }}
+            - name: SERVICE_ACTIVATION_NMS_ATTEMPTS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+          {{- if .Values.env.nms.url }}
+          volumeMounts:
+            - name: nms-templates
+              mountPath: {{ .Values.env.nms.templatesMountPath }}
+              readOnly: true
+          {{- end }}
           {{- if .Values.probes.enabled }}
           {{- with .Values.startupProbe }}
           startupProbe:
@@ -97,6 +148,12 @@ spec:
           {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      {{- if .Values.env.nms.url }}
+      volumes:
+        - name: nms-templates
+          configMap:
+            name: {{ include "service-activation.nmsTemplatesConfigMap" . }}
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

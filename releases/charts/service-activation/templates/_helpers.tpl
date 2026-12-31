@@ -28,3 +28,12 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/name: {{ include "service-activation.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
+
+{{/* The ConfigMap holding the NMS templates: the one rendered from env.nms.templates, else the named one. */}}
+{{- define "service-activation.nmsTemplatesConfigMap" -}}
+{{- if .Values.env.nms.templates -}}
+{{- printf "%s-nms-templates" (include "service-activation.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- required "env.nms.templates or env.nms.templatesConfigMap is required with env.nms.url" .Values.env.nms.templatesConfigMap -}}
+{{- end -}}
+{{- end }}
