@@ -34,5 +34,11 @@
       "rationale": "Mutation proof: with `sort.Strings(ids)` commented out in lockActivations, TestCreateResources_OppositeLockOrdersDoNotDeadlock fails with 'ERROR: deadlock detected (SQLSTATE 40P01)' while TestCreateResources_LocksSeveralExternalIDsWithoutDeadlock still passes; with the sort restored it passes (also -count=5). Rejected adding a delay/sleep to force the interleaving: the existing pg_locks probe rendezvous is deterministic and bounded."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/resource-inventory-activation-lock-sort-test",
+    "pr_number": 949,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/949",
+    "pushed_at": "2026-12-31T03:33:53Z"
+  }
 }
