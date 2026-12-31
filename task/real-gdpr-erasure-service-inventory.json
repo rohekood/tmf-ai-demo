@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:24:00Z",
@@ -85,5 +85,18 @@
     "pr_number": 990,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/990",
     "pushed_at": "2026-12-31T19:26:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:55:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/990",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "docker-compose.yml: service-inventory sets neither APP_ENV nor ERASURE_REF_KEY, so LoadConsumerKeys fails (ErrKeysMissing) and the container restart-loops on every 'docker compose up'. Merging breaks a working stack. Add 'APP_ENV=${APP_ENV:-local}' and 'ERASURE_REF_KEY=${ERASURE_REF_KEY:-}' to the service-inventory environment, as product-inventory has (docker-compose.yml ~line 543). Touching this shared file is authorised for this PR (orchestrator go-ahead required to be recorded); remove that item from the followups task.",
+        "file": "docker-compose.yml",
+        "line": 944
+      }
+    ],
+    "notes": "Otherwise sound: tests -race pass, coverage 100%, golangci-lint/go vet clean, check-modules-standalone exit 0, two mutations killed (late-write ledger check; tombstone update). Advisory lock is race-free (erase and create take the same per-customer lock before ledger write/check, READ COMMITTED sees the committed ledger, no other lock in erase so no deadlock). A crash after commit before publish is re-confirmed on redelivery (erase is idempotent, outcome nothing_found like product-inventory). TestTerminateServices_TakesTheLocksOfSeveralProductOrdersInOrder passed 15/15 with -race and has no timing dependence beyond container start: not a code flake. e2e does not start service-inventory; missing definitions.json entries do not break compose (non-passive declare) and stay in followups."
   }
 }
