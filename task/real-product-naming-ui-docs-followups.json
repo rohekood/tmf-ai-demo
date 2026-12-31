@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-product-naming-ui-docs review",
+  "description": "Non-blocking findings from the review of PR #956 (https://github.com/rohekood/tmf-ai-demo/pull/956), parent task real-product-naming-ui-docs.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service, docs, releases/charts",
+  "depends_on": [
+    "real-product-naming-ui-docs"
+  ],
+  "checklist": [
+    {
+      "step": "services/self-service/ui/docker-entrypoint.d/40-generate-config.sh writes env values raw into config.js: APP_NAME (and the other vars) containing a double quote, backslash or newline breaks config.js (verified: APP_NAME='Acme \"Net\"' gives a syntax error that drops all runtime config incl. Auth0) or injects JS. Operator-set, but escape the values (e.g. JSON-encode with a small sed/awk or printf %s | jq) and add a test for a quoted name.",
+      "done": false
+    },
+    {
+      "step": "services/self-service/ui/src/components/layout/Sidebar.tsx line 53: `const { appName } = getRuntimeConfig();` is indented 2 spaces while the file uses 4; fix the indentation.",
+      "done": false
+    },
+    {
+      "step": "APP_NAME is not exposed in the self-service chart values (decision: avoids a minor bump); add an env/values entry so the name can be set per environment through gitops, with the minor bump.",
+      "done": false
+    },
+    {
+      "step": "services/self-service/ui/public/favicon.svg aria-label is static 'TMF Self-Service' and index.html <title> is the static default until main.tsx sets document.title; consider generating both from APP_NAME in 40-generate-config.sh/nginx so a custom name never flashes the default.",
+      "done": false
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "title": "Product name instead of 'TMF Demo' / 'Demo UI' in UI, README and chart descriptions",
   "description": "Priority: P2. The system is a real solution; user-facing text must not say demo. Structural renames excluded (see real-rename-structural-decision). Evidence: services/self-service/ui/src/components/layout/Layout.tsx:111, README.md, releases/charts/*/Chart.yaml. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service, docs, releases/charts",
   "depends_on": [],
@@ -19,7 +19,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T11:08:28Z",
@@ -33,5 +32,12 @@
     "pr_number": 956,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/956",
     "pushed_at": "2026-12-31T11:08:43Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T12:21:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/956",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lint, build, ui coverage gate (100%), 135 story tests, check-helm-charts.sh and helm lint pass; CI green (flaky pkg/rabbitmq test was rerun, not reproduced in the final run). Smoke on vite preview with stubbed config.js: default and custom APP_NAME show in title, header and sidebar; HTML in the name is rendered as text. Non-blocking findings in real-product-naming-ui-docs-followups."
   }
 }
