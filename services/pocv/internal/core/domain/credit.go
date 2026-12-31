@@ -58,7 +58,9 @@ const CreditReviewExpired = "CREDIT_REVIEW_EXPIRED"
 
 // ReviewExpiredReason is the reason the saga monitor sends with the automatic rejection
 // (cmd.order.management.review, decision rejected). Order Management echoes it in
-// evt.order.management.reviewed, which is how POCV tells an expiry from an operator's rejection.
+// evt.order.management.reviewed. The reason alone does not make an answer the monitor's: an
+// operator may type the same free text, so POCV also requires the saga's history mark
+// HistoryCreditReviewExpiryRequested (only the monitor writes it).
 const ReviewExpiredReason = "review expired"
 
 // History entries the saga monitor writes for a HELD saga (the review SLA). The "credit-review-held" entry of the
@@ -69,6 +71,10 @@ const (
 	// HistoryCreditReviewExpiryRequested is written in the transaction that queues the automatic
 	// rejection, so the rejection is queued once however many monitors run.
 	HistoryCreditReviewExpiryRequested = "credit-review-expiry-requested"
+	// HistoryCreditReviewExpiryResent marks a re-send of the expiry command that Order Management
+	// did not answer; HistoryCreditReviewExpiryStuck marks the one alert after the re-sends ran out.
+	HistoryCreditReviewExpiryResent = "credit-review-expiry-resent"
+	HistoryCreditReviewExpiryStuck  = "credit-review-expiry-stuck"
 )
 
 // OperatorReminderLogMessage is the message of the WARN log record POCV writes once when a held
@@ -79,6 +85,15 @@ const OperatorReminderLogMessage = "Credit referral: order held, review overdue"
 // OperatorExpiryLogMessage is the message of the WARN log record POCV writes once when it
 // rejects a held order that nobody reviewed in time (same attributes as the reminder).
 const OperatorExpiryLogMessage = "Credit referral: review expired, rejecting the held order"
+
+// OperatorExpiryResentLogMessage is the message of the WARN log record written each time the
+// expiry command is sent again because a saga is still HELD without Order Management's answer.
+const OperatorExpiryResentLogMessage = "Credit referral: no answer to the expiry rejection, sending it again"
+
+// OperatorExpiryStuckLogMessage is the message of the ERROR log record written once when the
+// re-sends got no answer either: the saga stays HELD and needs the manual recovery of
+// docs/design/04_order_capture_saga.md s.7. An alert matches this exact message.
+const OperatorExpiryStuckLogMessage = "Credit referral: expiry rejection unanswered, saga stuck HELD"
 
 // OperatorReviewLogMessage is the message of the WARN log record POCV writes when an order is held
 // for the operator's credit review (attributes sagaId, orderId, customerId, reasons). It is the

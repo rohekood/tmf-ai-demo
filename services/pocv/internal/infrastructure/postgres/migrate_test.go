@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -748,4 +749,88 @@ func migrateTo(t *testing.T, url string, n int) error {
 	}
 	defer func() { _, _ = m.Close() }()
 	return m.Migrate(uint(n))
+}
+
+// lockingDDL matches the statements that take a lock which queues behind (and then blocks) every
+// other transaction on the table: index builds and drops, and ALTER TABLE.
+var lockingDDL = regexp.MustCompile(`(?im)^\s*(CREATE\s+(UNIQUE\s+)?INDEX|DROP\s+INDEX|ALTER\s+TABLE)\b`)
+
+// lockTimeoutSet matches the transaction-local setting golang-migrate's per-file transaction needs.
+var lockTimeoutSet = regexp.MustCompile(`(?im)^\s*SET\s+LOCAL\s+lock_timeout\s*=`)
+
+// legacyMigrationsWithoutLockTimeout is the last migration that predates the rule: a migration
+// at or below it was already applied everywhere and is not rewritten. Every later one that runs
+// locking DDL must set lock_timeout so a long transaction cannot stall every replica's startup.
+const legacyMigrationsWithoutLockTimeout = 12
+
+// Every migration after the legacy ones that runs CREATE INDEX, DROP INDEX or ALTER TABLE carries
+// SET LOCAL lock_timeout (up and down files alike).
+func TestMigrations_LockingDDLCarriesLockTimeout(t *testing.T) {
+	files, err := fs.Glob(migrationsFS, "migrations/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no embedded migrations: %v", err)
+	}
+	checked := 0
+	for _, f := range files {
+		body, err := fs.ReadFile(migrationsFS, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := checkLockTimeout(f, string(body)); err != nil {
+			t.Error(err)
+		}
+		if n := migrationNumber(f); n > legacyMigrationsWithoutLockTimeout && lockingDDL.Match(body) {
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Error("no migration after the legacy ones runs locking DDL: the check is not exercised (000013 is expected to)")
+	}
+}
+
+func migrationNumber(file string) int {
+	n, _ := strconv.Atoi(strings.SplitN(strings.TrimPrefix(file, "migrations/"), "_", 2)[0])
+	return n
+}
+
+// checkLockTimeout reports a migration file that needs lock_timeout and lacks it, or sets it only
+// after the first locking statement (the setting must come first to apply).
+func checkLockTimeout(file, body string) error {
+	if migrationNumber(file) <= legacyMigrationsWithoutLockTimeout {
+		return nil
+	}
+	ddl := lockingDDL.FindStringIndex(body)
+	if ddl == nil {
+		return nil
+	}
+	set := lockTimeoutSet.FindStringIndex(body)
+	if set == nil {
+		return fmt.Errorf("%s runs locking DDL without SET LOCAL lock_timeout", file)
+	}
+	if set[0] > ddl[0] {
+		return fmt.Errorf("%s sets lock_timeout after its first locking statement", file)
+	}
+	return nil
+}
+
+func TestCheckLockTimeout(t *testing.T) {
+	cases := []struct {
+		name, file, body string
+		wantErr          bool
+	}{
+		{"legacy file is exempt", "migrations/000012_x.up.sql", "CREATE INDEX i ON t (a);", false},
+		{"index without timeout", "migrations/000014_x.up.sql", "CREATE INDEX i ON t (a);", true},
+		{"unique index without timeout", "migrations/000014_x.up.sql", "CREATE UNIQUE INDEX i ON t (a);", true},
+		{"alter table without timeout", "migrations/000014_x.up.sql", "ALTER TABLE t ADD COLUMN a int;", true},
+		{"drop index without timeout", "migrations/000014_x.down.sql", "DROP INDEX IF EXISTS i;", true},
+		{"timeout first", "migrations/000014_x.up.sql", "SET LOCAL lock_timeout = '5s';\nCREATE INDEX i ON t (a);", false},
+		{"timeout after the ddl", "migrations/000014_x.up.sql", "CREATE INDEX i ON t (a);\nSET LOCAL lock_timeout = '5s';", true},
+		{"no locking ddl", "migrations/000014_x.up.sql", "UPDATE t SET a = 1;", false},
+		{"commented mention is not ddl", "migrations/000014_x.up.sql", "-- CREATE INDEX later\nUPDATE t SET a = 1;", false},
+	}
+	for _, c := range cases {
+		if err := checkLockTimeout(c.file, c.body); (err != nil) != c.wantErr {
+			t.Errorf("%s: err = %v, want error %v", c.name, err, c.wantErr)
+		}
+	}
 }

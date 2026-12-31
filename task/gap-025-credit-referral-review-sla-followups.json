@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-sla review",
   "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla (PR #975, https://github.com/rohekood/tmf-ai-demo/pull/975).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, docs",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "An operator's own rejection that carries the reason 'review expired' (scripts/review-held-order.sh takes a free-text reason) is indistinguishable from the monitor's and ends the saga CREDIT_REVIEW_EXPIRED. Either let handleOrderReviewed require the history mark credit-review-expiry-requested for that reason, or document that the reason is reserved.",
-      "done": false
+      "done": true
     },
     {
       "step": "After the monitor writes credit-review-expiry-requested and queues the rejection, nothing re-checks a saga that stays HELD because Order Management never answers (command dead-lettered, e.g. an orderId no order has). Add a WARN log or a metric for a HELD saga with the mark older than a grace period, and document the manual recovery in docs/design/04_order_capture_saga.md s.7.",
-      "done": false
+      "done": true
     },
     {
       "step": "No test asserts that migration 000013 carries lock_timeout (migrate_test.go only applies the files): add a check that every pocv migration that runs CREATE INDEX or ALTER TABLE sets lock_timeout, or at least 000013.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:47:28Z",
+      "recorded_by": "task-worker",
+      "decision": "An answer is the monitor's expiry only when reason is 'review expired' AND the saga carries the history mark credit-review-expiry-requested; otherwise it is a plain CREDIT_REVIEW_REJECTED.",
+      "rationale": "Structural, inside pocv, with no change to Order Management's event contract, scripts/review-held-order.sh or shared areas. Rejected: a new source/actor field on evt.order.management.reviewed (needs the order-management service and its interface contract) and a reserved-words doc note (a string convention only). Service ARCHITECTURE.md is updated; docs/ARCHITECTURE.md s.2 still says reason alone decides (shared area, follow-up needed)."
+    },
+    {
+      "timestamp": "2026-12-31T21:47:28Z",
+      "recorded_by": "task-worker",
+      "decision": "A saga still HELD 1h after credit-review-expiry-requested gets the command re-sent (max 3, history credit-review-expiry-resent), then one ERROR log and history credit-review-expiry-stuck; constants, not env settings.",
+      "rationale": "Bounded and idempotent (Order Management's review is idempotent), same transaction-mark pattern as the reminder. Rejected: unbounded re-send (floods a dead-letter queue) and a metric (no metrics stack in pocv); a log message is the alert channel like the other SLA messages. Env settings skipped to keep config surface small. ReviewTick's signature is unchanged, so re-sends are not counted in its return values."
+    },
+    {
+      "timestamp": "2026-12-31T21:47:28Z",
+      "recorded_by": "task-worker",
+      "decision": "The migration lock_timeout test enforces up and down files after 000012; 000001-000012 are exempt.",
+      "rationale": "Those were applied everywhere long ago and are not rewritten; 000013 is the first with the rule. The test also checks the setting precedes the first locking statement, and fails if no migration exercises it."
     }
   ]
 }

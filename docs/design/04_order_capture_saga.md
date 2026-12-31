@@ -285,12 +285,24 @@ sequenceDiagram
         user header: Order Management audits it as the system, not as the customer. Order Management needs no change. The monitor
         itself does not move the saga: it stays `HELD` until the answer, so the one place that settles a decision is Order Management's
         row lock. The request is marked once by the history entry `credit-review-expiry-requested`.
+        *Reserved reason.* The reason text alone does not make an answer the monitor's: POCV turns an answer with `reason`
+        `review expired` into `credit-review-expired` / `CREDIT_REVIEW_EXPIRED` only when the saga carries the mark
+        `credit-review-expiry-requested`, which only the monitor writes. An operator's own rejection with the same free text (for
+        example `review-held-order.sh <orderId> reject --reason "review expired"`) therefore ends the saga `CREDIT_REVIEW_REJECTED`.
     *   **Idempotency, two replicas.** Each saga is re-read under `SELECT ... FOR UPDATE` and acted on only if still `HELD` and not
         yet marked; the mark is written in the same transaction as the log or the command. A second replica (or the next tick) waits
         for the lock, finds the mark and does nothing: one reminder, one rejection command, tested against real PostgreSQL with two
-        monitors running concurrently. The expiry is not re-sent: the outbox delivers it at least once and Order Management's review
-        is idempotent. If Order Management never answers (its queue dead-letters the command, for an order it does not know), the saga
-        stays `HELD` with the mark and the dead-letter alert is the signal.
+        monitors running concurrently.
+    *   **No answer to the expiry.** The outbox delivers the command at least once and Order Management's review is idempotent, so a
+        saga that is still `HELD` one hour (`DefaultExpiryResendAfter`) after the mark gets the command again (history
+        `credit-review-expiry-resent`, WARN log `Credit referral: no answer to the expiry rejection, sending it again`), at most three
+        times (`DefaultExpiryMaxResends`), each one hour after the last. When those got no answer either, the monitor writes one ERROR
+        log `Credit referral: expiry rejection unanswered, saga stuck HELD` (`domain.OperatorExpiryStuckLogMessage`, history
+        `credit-review-expiry-stuck`) and stops: alert on that message. The usual cause is a command Order Management dead-letters
+        (an `orderId` it does not know). Manual recovery: find the saga by the log's `sagaId`/`orderId`; if the order exists in
+        Order Management, decide it with `scripts/review-held-order.sh <orderId> approve|reject` (the answer resumes or fails the saga);
+        if the order does not exist, fix the saga's `order_id` or fail the saga in the database after checking nothing was reserved or
+        charged (a `HELD` saga has done neither), and free the cart's slot that way.
     *   **A person's decision racing the expiry.** Order Management applies whichever review reaches the order's row lock first; the
         other is answered `already_applied` (same decision) or `conflict` (opposite) and changes nothing. A person who approves before
         the expiry resumes the saga: the monitor then finds it no longer `HELD` and does nothing, and the expiry's `conflict` answer is

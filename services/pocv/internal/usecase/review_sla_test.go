@@ -276,7 +276,7 @@ func TestReviewTick_RejectsAnExpiredReviewOnceWithTheOperatorsCommand(t *testing
 	}
 
 	// Another tick or another replica queues nothing more.
-	clock.now = clock.now.Add(24 * time.Hour)
+	clock.now = clock.now.Add(30 * time.Minute) // within the re-send grace period
 	if r, e, err := m.ReviewTick(context.Background()); err != nil || r != 0 || e != 0 || len(repo.events) != 1 {
 		t.Fatalf("second tick: %d, %d, %v, %d events; want none", r, e, err, len(repo.events))
 	}
@@ -514,16 +514,20 @@ func TestTimeoutMonitor_RunAppliesTheReviewSLA(t *testing.T) {
 // the saga with CREDIT_REVIEW_EXPIRED, where a person's rejection says CREDIT_REVIEW_REJECTED.
 func TestHandleOrderReviewed_ExpiryRejectionFailsTheSagaAsExpired(t *testing.T) {
 	heldHistory := appendHistory(nil, map[string]any{"at": slaHeldAt, "event": domain.HistoryCreditReviewHeld})
+	requested := appendHistory(heldHistory, map[string]any{"at": slaHeldAt, "event": domain.HistoryCreditReviewExpiryRequested})
 	cases := []struct {
 		reason, wantReason, wantEvent string
+		history                       json.RawMessage
 	}{
-		{domain.ReviewExpiredReason, domain.CreditReviewExpired, "credit-review-expired"},
-		{"", domain.CreditReviewRejected, "credit-review-rejected"},
-		{"not creditworthy", domain.CreditReviewRejected, "credit-review-rejected"},
+		{domain.ReviewExpiredReason, domain.CreditReviewExpired, "credit-review-expired", requested},
+		{"", domain.CreditReviewRejected, "credit-review-rejected", heldHistory},
+		{"not creditworthy", domain.CreditReviewRejected, "credit-review-rejected", requested},
+		// An operator who types the monitor's reason is still an operator: the monitor never asked.
+		{domain.ReviewExpiredReason, domain.CreditReviewRejected, "credit-review-rejected", heldHistory},
 	}
 	for _, c := range cases {
 		s := slaHeldSaga("saga-1", slaHeldAt)
-		s.History = heldHistory
+		s.History = c.history
 		var got *domain.SagaInstance
 		var events []domain.OutboxEvent
 		repo := &mockSagaRepository{
@@ -560,5 +564,83 @@ func TestHandleOrderReviewed_ExpiryAnswerAfterAnOperatorDecisionIsIgnored(t *tes
 		}}
 	if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID2, "rejected", "already_applied", domain.ReviewExpiredReason); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The expiry command is re-sent when the saga is still HELD ResendAfter after it, at most
+// MaxResends times; then one ERROR; then nothing more.
+func TestReviewTick_ResendsAnUnansweredExpiryThenAlertsOnce(t *testing.T) {
+	logs := capture(t)
+	repo := slaRepo(slaHeldSaga("a", slaHeldAt))
+	clock := &fakeClock{now: slaHeldAt.Add(72 * time.Hour)}
+	m := slaMonitor(repo, clock)
+	tick := func(step string, wantEvents int) {
+		t.Helper()
+		if r, e, err := m.ReviewTick(context.Background()); err != nil || r != 0 || e != 0 {
+			t.Fatalf("%s: ReviewTick = %d, %d, %v", step, r, e, err)
+		}
+		if len(repo.events) != wantEvents {
+			t.Fatalf("%s: %d commands, want %d", step, len(repo.events), wantEvents)
+		}
+	}
+	if _, e, err := m.ReviewTick(context.Background()); err != nil || e != 1 {
+		t.Fatalf("expiry: %d, %v", e, err)
+	}
+	clock.now = clock.now.Add(59 * time.Minute)
+	tick("before the grace period", 1)
+	for i := 1; i <= DefaultExpiryMaxResends; i++ {
+		clock.now = clock.now.Add(time.Hour)
+		tick("re-send", 1+i)
+		clock.now = clock.now.Add(59 * time.Minute)
+		tick("within the grace period after a re-send", 1+i)
+	}
+	if strings.Count(logs.String(), domain.OperatorExpiryResentLogMessage) != DefaultExpiryMaxResends {
+		t.Errorf("re-send logs:\n%s", logs)
+	}
+	if strings.Contains(logs.String(), domain.OperatorExpiryStuckLogMessage) {
+		t.Errorf("stuck alert before the re-sends ran out:\n%s", logs)
+	}
+	for _, ev := range repo.events {
+		if got := decode(t, ev); got["reason"] != domain.ReviewExpiredReason || got["decision"] != "rejected" {
+			t.Errorf("re-sent command = %v", got)
+		}
+	}
+	clock.now = clock.now.Add(time.Minute)
+	tick("alert", 1+DefaultExpiryMaxResends)
+	if strings.Count(logs.String(), domain.OperatorExpiryStuckLogMessage) != 1 {
+		t.Errorf("want one stuck alert:\n%s", logs)
+	}
+	clock.now = clock.now.Add(240 * time.Hour)
+	tick("after the alert", 1+DefaultExpiryMaxResends)
+	if got := repo.sagas["a"]; got.Status != domain.SagaStatusHeld || !hasHistoryEvent(historyEntries(got.History), domain.HistoryCreditReviewExpiryStuck) {
+		t.Errorf("saga = %s %s", got.Status, got.History)
+	}
+}
+
+// A mark without a readable time falls back to the saga's creation: the re-send is due at once.
+func TestReviewTick_ExpiryMarkWithoutATimeIsResent(t *testing.T) {
+	s := slaHeldSaga("a", slaHeldAt)
+	s.History = appendHistory(s.History, map[string]any{"at": "garbage", "event": domain.HistoryCreditReviewExpiryRequested})
+	repo := slaRepo(s)
+	m := slaMonitor(repo, &fakeClock{now: slaHeldAt.Add(80 * time.Hour)})
+	if _, _, err := m.ReviewTick(context.Background()); err != nil || len(repo.events) != 1 {
+		t.Fatalf("err %v, %d commands, want the re-send", err, len(repo.events))
+	}
+}
+
+func TestReviewTick_ResendAndAlertFailuresAreReturned(t *testing.T) {
+	boom := errors.New("db down")
+	for _, resends := range []int{0, DefaultExpiryMaxResends} {
+		s := slaHeldSaga("a", slaHeldAt)
+		s.History = appendHistory(s.History, map[string]any{"at": slaHeldAt.Add(72 * time.Hour), "event": domain.HistoryCreditReviewExpiryRequested})
+		for i := 0; i < resends; i++ {
+			s.History = appendHistory(s.History, map[string]any{"at": slaHeldAt.Add(73 * time.Hour), "event": domain.HistoryCreditReviewExpiryResent})
+		}
+		repo := slaRepo(s)
+		repo.update = func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return boom }
+		m := slaMonitor(repo, &fakeClock{now: slaHeldAt.Add(90 * time.Hour)})
+		if _, _, err := m.ReviewTick(context.Background()); !errors.Is(err, boom) {
+			t.Errorf("resends %d: err = %v, want %v", resends, err, boom)
+		}
 	}
 }
