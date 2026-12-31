@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-backup-restore-migration-policy-followups review",
   "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy-followups (PR #970, https://github.com/rohekood/tmf-ai-demo/pull/970).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "docs",
   "depends_on": [
@@ -19,6 +19,10 @@
     {
       "step": "Flaky test seen in CI on this PR: services/customer-management cmd/server TestRun_ListenerStartFailureIsReturnedAndLogged failed once, rerun green; no existing task covers it. Find the race or timing assumption and make it deterministic.",
       "done": true
+    },
+    {
+      "step": "The real-Postgres extension_only case in scripts/pg-backup.test.sh (pgcrypto, hstore) only creates base types and functions, so the deptype 'e' exclusion for pg_type and pg_namespace is unproven: changing the pg_type clause to deptype = 'x' leaves all tests green (reviewer mutation). Install a tiny test extension in the container (docker exec writing myext.control and myext--1.0.sql into /usr/share/postgresql/16/extension, with a non-relocatable CREATE SCHEMA, an enum, composite, domain, range and a table) and assert object_count is 0; the reviewer ran exactly that by hand: 0, and table + enum counted 2. Alternatively use extensions already in postgres:16.6: earthdistance (needs cube) creates a domain 'earth'; verified by the pr-decision agent: adding 'CREATE EXTENSION cube; CREATE EXTENSION earthdistance' to the extension_only case makes it fail (got 1) when the pg_type exclusion is mutated to deptype = 'x'. The pg_namespace exclusion needs its own proof (custom extension with a non-relocatable schema), and the pg_class/pg_proc exclusions should be pinned the same way.",
+      "done": false
     }
   ],
   "decisions": [
@@ -50,8 +54,14 @@
   "review": {
     "reviewed_at": "2026-12-31T16:59:01Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/980",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Ran: pg-backup.test.sh (real postgres:16.6 case ran, 12 real object_count cases ok; CI Scripts job log shows them ok, not SKIP), customer-management tests -race -p 1 (all packages ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone rc 0, shellcheck v0.10.0 clean on both scripts. Own checks: custom extension (schema, enum, composite, domain, range, table) counts 0; table + enum counts 2 (row/array types not double counted). Mutation moving the bind back into the goroutine: DATA RACE and test FAIL within -race -count=20; with the fix -count=20 green. Mutation dropping the deptype e exclusion for types survives the test suite (follow-up filed). Non-blocking findings in real-backup-restore-migration-policy-followups-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Blocking (pr-decision): the deptype 'e' extension exclusion for pg_type (and pg_namespace) is the core of this PR's type/schema counting and no test pins it. Mutating scripts/pg-backup.sh pg_type clause to deptype = 'x' leaves scripts/pg-backup.test.sh fully green (reproduced). A regression would make restore refuse, or with RESTORE_REPLACE=1 drop, any database whose only content is an extension that creates a type. Fix in this PR: extend the extension_only case in scripts/pg-backup.test.sh (real Postgres, ~line 235) with an extension that creates a non-base type or schema (earthdistance after cube creates a domain and works in postgres:16.6; or a custom extension via docker cp/exec with schema, enum, composite, domain, range) and confirm the deptype mutation then fails the test.",
+        "file": "scripts/pg-backup.test.sh"
+      }
+    ],
+    "notes": "Ran: pg-backup.test.sh (real postgres:16.6 case ran, 12 real object_count cases ok; CI Scripts job log shows them ok, not SKIP), customer-management tests -race -p 1 (all packages ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone rc 0, shellcheck v0.10.0 clean on both scripts. Own checks: custom extension (schema, enum, composite, domain, range, table) counts 0; table + enum counts 2 (row/array types not double counted). Mutation moving the bind back into the goroutine: DATA RACE and test FAIL within -race -count=20; with the fix -count=20 green. Mutation dropping the deptype e exclusion for types survives the test suite (follow-up filed). Non-blocking findings in real-backup-restore-migration-policy-followups-followups-followups. pr-decision override: accept withdrawn, see comments; the survivor mutation was moved from a follow-up into this task. Remaining non-blocking item (range_only overcount) stays in the followups task."
+  },
+  "stage": "needs_work"
 }
