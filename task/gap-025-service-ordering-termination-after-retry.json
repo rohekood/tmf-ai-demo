@@ -42,6 +42,12 @@
       "recorded_by": "task-worker",
       "decision": "Service Inventory and docs/interfaces contract shape unchanged; only the description of the target resolution was updated.",
       "rationale": "Inventory matches services by product_order_id (= serviceOrder.orderId, carried by the retry) and the item id, which the retry keeps, so a retried product already terminates correctly."
+    },
+    {
+      "timestamp": "2026-12-31T02:26:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: added TestCreateOrder_ATerminationOfTwoLiveRetriesTargetsTheNewestOne (two completed retries; deactivation and resource release must target the newer), renamed the old 'PrefersTheNewer' test to 'SkipsAFailedOlderRetry', widened the newer-ended test to failed and cancelled, added a not-failed-original test and a ListOrders filter/limit assertion; removed the redundant 'o.ID != original.ID' clause.",
+      "rationale": "Mutation-checked: oldest-first iteration, not skipping failed, not skipping cancelled, limit 99 and always searching retries each fail a test now. The ID clause was an equivalent mutant (the original is failed, so the state check already skips it); removed rather than tested. Rejected adding the integration/tie/race items: they stay in the followups task."
     }
   ],
   "git": {
@@ -63,5 +69,5 @@
     ],
     "notes": "Tests pass with -race (all service-ordering packages), coverage gate 100%, lint/vet/gofmt clean, check-modules-standalone exit 0, CI green. Mutation: liveFulfilment disabled -> 6 new tests fail (verified independently). Real ListOrders sorts created_at DESC, id (order_repo_test proves newest first against Postgres). Non-blocking findings in gap-025-service-ordering-termination-after-retry-followups. | pr-decision override: accept withdrawn for the surviving 'oldest' mutation (see comments). Tie-break checked: created_at is app-supplied, microsecond-truncated, retries come from separate ticket transactions, so a tie is not realistic: non-blocking. Limit 100 with DESC finds the newest. A running retry fails the delete order with a reason that Order Management turns into a 409. Tests (-race, all packages) pass; merge-tree vs origin/main clean."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

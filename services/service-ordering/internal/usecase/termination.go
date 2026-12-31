@@ -95,7 +95,7 @@ func (s *Service) liveFulfilment(ctx context.Context, original domain.Order) (do
 		return domain.Order{}, err
 	}
 	for _, o := range orders {
-		if o.ID != original.ID && o.State != domain.StateFailed && o.State != domain.StateCancelled {
+		if o.State != domain.StateFailed && o.State != domain.StateCancelled {
 			return o, nil
 		}
 	}

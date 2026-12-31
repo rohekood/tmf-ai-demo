@@ -378,35 +378,39 @@ func TestCreateOrder_ATerminationWhileTheRetryIsStillRunningFailsWithTheReason(t
 	assert.Empty(t, cancels(pub))
 }
 
-func TestCreateOrder_ATerminationPicksTheNewestRetryThatDidNotEnd(t *testing.T) {
-	svc, repo, pub, _, first := retriedFibre(t)
-	ctx := context.Background()
-	// a second ticket retried the same failed order later, and it was cancelled: the older retry still holds the services
-	var failedID string
-	for _, o := range repo.orders {
-		if o.ExternalID == "ord-1" {
-			failedID = o.ID
-		}
-	}
-	second := retried(t, svc, repo, failedID, retryTicket2, t0.Add(2*time.Minute))
-	setState(repo, second.ID, domain.StateCancelled)
-	pub.events, pub.commands = nil, nil
+func TestCreateOrder_ATerminationSkipsANewerRetryThatEnded(t *testing.T) {
+	for _, final := range []string{domain.StateFailed, domain.StateCancelled} {
+		t.Run(final, func(t *testing.T) {
+			svc, repo, pub, _, first := retriedFibre(t)
+			ctx := context.Background()
+			// a second ticket retried the same failed order later, and it ended: the older retry still holds the services
+			var failedID string
+			for _, o := range repo.orders {
+				if o.ExternalID == "ord-1" {
+					failedID = o.ID
+				}
+			}
+			second := retried(t, svc, repo, failedID, retryTicket2, t0.Add(2*time.Minute))
+			setState(repo, second.ID, final)
+			pub.events, pub.commands = nil, nil
 
-	o, _, err := svc.CreateOrder(ctx, terminationOf())
+			o, _, err := svc.CreateOrder(ctx, terminationOf())
 
-	require.NoError(t, err)
-	assert.Equal(t, domain.StateInProgress, o.State)
-	require.Len(t, deactivations(pub), 1)
-	var firstActivation string
-	for _, a := range repo.activations {
-		if a.ServiceOrderID == first.ID {
-			firstActivation = a.ExternalID
-		}
+			require.NoError(t, err)
+			assert.Equal(t, domain.StateInProgress, o.State)
+			require.Len(t, deactivations(pub), 1)
+			var firstActivation string
+			for _, a := range repo.activations {
+				if a.ServiceOrderID == first.ID {
+					firstActivation = a.ExternalID
+				}
+			}
+			assert.Equal(t, firstActivation, deactivations(pub)[0].activation.TargetExternalID)
+		})
 	}
-	assert.Equal(t, firstActivation, deactivations(pub)[0].activation.TargetExternalID)
 }
 
-func TestCreateOrder_ATerminationPrefersTheNewerRetryOverAnOlderOne(t *testing.T) {
+func TestCreateOrder_ATerminationSkipsAFailedOlderRetry(t *testing.T) {
 	svc, repo, pub, _, first := retriedFibre(t)
 	var failedID string
 	for _, o := range repo.orders {
@@ -430,6 +434,53 @@ func TestCreateOrder_ATerminationPrefersTheNewerRetryOverAnOlderOne(t *testing.T
 		}
 	}
 	assert.Equal(t, want, deactivations(pub)[0].activation.TargetExternalID)
+}
+
+func TestCreateOrder_ATerminationOfTwoLiveRetriesTargetsTheNewestOne(t *testing.T) {
+	svc, repo, pub, original, first := retriedFibre(t)
+	ctx := context.Background()
+	second := retried(t, svc, repo, original.ID, retryTicket2, t0.Add(2*time.Minute))
+	activated(t, svc, repo, second.ID)
+	require.Equal(t, domain.StateCompleted, repo.orders[first.ID].State)
+	require.Equal(t, domain.StateCompleted, repo.orders[second.ID].State)
+	var want string
+	for _, a := range repo.activations {
+		if a.ServiceOrderID == second.ID {
+			want = a.ExternalID
+		}
+	}
+	require.NotEmpty(t, want)
+	pub.events, pub.commands = nil, nil
+
+	o, _, err := svc.CreateOrder(ctx, terminationOf())
+
+	require.NoError(t, err)
+	require.Len(t, deactivations(pub), 1)
+	assert.Equal(t, want, deactivations(pub)[0].activation.TargetExternalID, "the newest live retry holds the services")
+	require.NoError(t, svc.ApplyActivationResult(ctx, result(domain.ResourceExternalID(o.ID, "1.2"), domain.ActivationCompleted, "")))
+	require.Len(t, cancels(pub), 1)
+	assert.Equal(t, domain.ResourceExternalID(second.ID, "i1.2"), cancels(pub)[0].request.ExternalID)
+}
+
+func TestCreateOrder_ATerminationOfAnOrderThatDidNotFailIgnoresOtherOrdersOfTheProduct(t *testing.T) {
+	svc, repo, pub, original, _ := retriedFibre(t)
+	setState(repo, original.ID, domain.StateCompleted)
+
+	got, _, err := svc.CreateOrder(context.Background(), terminationOf())
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCompleted, got.State)
+	assert.Empty(t, deactivations(pub), "the order itself holds the services, not a later one")
+}
+
+func TestCreateOrder_ATerminationLooksAtTheRetriesOfTheProductOrderUpToTheLimit(t *testing.T) {
+	svc, repo, _, _, _ := retriedFibre(t)
+
+	_, _, err := svc.CreateOrder(context.Background(), terminationOf())
+
+	require.NoError(t, err)
+	assert.Equal(t, "ord-1", repo.listed.OrderID)
+	assert.Equal(t, 100, repo.listed.Limit)
 }
 
 func TestCreateOrder_ATerminationFindsTheRetryOfAnOrderStoredWithoutAnOrderID(t *testing.T) {
