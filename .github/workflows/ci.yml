@@ -220,14 +220,15 @@ jobs:
       - name: Install
         run: yarn install --immutable
 
-      # The browser build matching the Playwright version in yarn.lock (yarn runs the locked CLI). No
-      # --with-deps: the runner image already has Chromium's libraries, and the apt step (dbus upgrade)
-      # hung the job until its timeout.
-      - name: Install Playwright Chromium
-        timeout-minutes: 4
-        env:
-          DEBUG: pw:install
-        run: yarn playwright install chromium
+      # Playwright's own `playwright install chromium` hangs forever extracting the archive on Node 26
+      # (download completes, then no progress; apt --with-deps hung too), so use the Chrome the
+      # ubuntu-24.04 runner image ships, through STORIES_CHROMIUM_PATH (vitest.stories.config.ts).
+      # Fail loudly if the image ever stops shipping it.
+      - name: Locate Chrome
+        run: |
+          chrome="$(command -v google-chrome)"
+          "$chrome" --version
+          echo "STORIES_CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
 
       # Every Storybook story as a browser test (vitest.stories.config.ts); separate from the unit
       # coverage gate, which stays in the "Self-service UI" job.

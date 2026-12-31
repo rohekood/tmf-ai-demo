@@ -28,8 +28,8 @@
     {
       "timestamp": "2026-12-31T02:39:04Z",
       "recorded_by": "task-worker",
-      "decision": "Install the browser with `yarn playwright install chromium` (no --with-deps) and do not add a browser cache.",
-      "rationale": "yarn runs the Playwright CLI locked in yarn.lock (1.59.1), so the browser matches the lockfile without a separate pin. The repo uses no actions/cache today and a new pinned third-party action is not worth the saving. The ui trigger in ci-plan.sh already covers services/self-service/ui/ (stories, .storybook, vitest.stories.config.ts) and ci.yml itself. --with-deps was tried first: its apt step (dbus upgrade, fonts) hung on the ubuntu-24.04 runner until the timeout, while the libraries Chromium needs were already installed on the image. Job timeout set to 10 minutes so a hang fails fast."
+      "decision": "Use the runner image's preinstalled Google Chrome (STORIES_CHROMIUM_PATH, already supported by vitest.stories.config.ts) instead of installing Playwright Chromium in CI; no browser cache.",
+      "rationale": "`yarn playwright install chromium` was tried first, with and without --with-deps. With --with-deps the apt step hung; without it the 170 MiB download completed (DEBUG=pw:install) and then archive extraction hung until the step timeout (Playwright 1.59.1 on Node 26, ubuntu-24.04 runner), so installing the browser in CI is not viable here. The runner image ships google-chrome, the step fails if it is missing, and the config already honours STORIES_CHROMIUM_PATH. Trade-off: Chrome stable instead of Playwright's pinned Chromium build. The repo uses no actions/cache; the ui trigger in ci-plan.sh already covers services/self-service/ui/ and ci.yml. Job timeout is 10 minutes so a hang fails fast."
     }
   ],
   "git": {
