@@ -103,5 +103,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head b9db4279). All five required changes verified: KeepsParty shared by startPartyDeletion and the saga check, LockParty and in-tx outbox kept; tests for Closed-only, Suspended-only, Active-beside-Closed; docs updated; correcting decision appended; Deleted/DeletionPending no-op on initiate_deletion, RPC path unchanged. Tests, 100% coverage gate, lint, vet, standalone modules, rabbitmq sync test and CI green. Two own mutations killed. Open non-blocking items in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T13:44:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-management and party-management tests (-race -p 1, TESTCONTAINERS_HOST_OVERRIDE) green, every package 100% coverage, golangci-lint 0 issues on both, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (branch 4 behind), CI green (42 pass, 2 pending duplicate CodeQL). Verified the 5 round-1 changes in the diff: KeepsParty shared by startPartyDeletion and the saga check, lock plus in-tx outbox, Deleted/DeletionPending no-op, tests, docs. DEPLOY BLOCKER: gitops first. Dev has no cmd.party.initiate_deletion bindings (customer.events->tmf.party missing); the customer outbox publishes non-mandatory, so the command is acked and marked PUBLISHED but dropped by the broker (no outage, but the start is lost permanently for erasures before the bindings exist). Task raise-gitops-customer-erasure-starts-party-deletion lists the bindings."
   }
 }
