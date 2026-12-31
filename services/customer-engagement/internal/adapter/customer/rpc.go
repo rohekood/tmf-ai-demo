@@ -130,7 +130,16 @@ func (c *Customers) PartyType(ctx context.Context, customerID string) (string, e
 	if !c.allow() {
 		return "", ErrCircuitOpen
 	}
+	// A panic inside the requester must not leave the half-open probe slot taken (the circuit
+	// would stay open forever): when query does not return, the probe is released, counting nothing.
+	recorded := false
+	defer func() {
+		if !recorded {
+			c.record(false, false)
+		}
+	}()
 	partyType, err := c.query(ctx, customerID)
+	recorded = true
 	// A caller that gave up (shutdown, a cancelled request) says nothing about the service.
 	c.record(ctx.Err() == nil || err == nil, !errors.Is(err, ErrLookup))
 	return partyType, err

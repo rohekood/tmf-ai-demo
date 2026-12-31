@@ -260,3 +260,33 @@ func TestBreaker_ACancelledProbeReleasesTheProbe(t *testing.T) {
 	_, err := c.PartyType(context.Background(), "c1")
 	assert.NotErrorIs(t, err, customer.ErrCircuitOpen, "the next query probes")
 }
+
+// panickingRequester fails BreakerThreshold times (opening the circuit), panics on the probe
+// that follows, then answers.
+type panickingRequester struct{ calls int }
+
+func (p *panickingRequester) RequestToExchange(context.Context, string, string, any) ([]byte, error) {
+	p.calls++
+	switch {
+	case p.calls <= customer.BreakerThreshold:
+		return nil, errors.New("timeout")
+	case p.calls == customer.BreakerThreshold+1:
+		panic("requester blew up")
+	}
+	return []byte(`{"partyType":"Individual"}`), nil
+}
+
+func TestBreaker_APanickingProbeReleasesTheProbe(t *testing.T) {
+	clk := &clock{now: time.Unix(1000, 0)}
+	c := customer.New(&panickingRequester{}, customer.WithClock(clk.Now))
+	for i := 0; i < customer.BreakerThreshold; i++ {
+		_, _ = c.PartyType(context.Background(), "c1")
+	}
+	clk.now = clk.now.Add(customer.BreakerCooldown)
+
+	assert.PanicsWithValue(t, "requester blew up", func() { _, _ = c.PartyType(context.Background(), "c1") })
+
+	got, err := c.PartyType(context.Background(), "c1")
+	require.NoError(t, err, "the next call probes again: the breaker is not wedged open")
+	assert.Equal(t, "Individual", got)
+}

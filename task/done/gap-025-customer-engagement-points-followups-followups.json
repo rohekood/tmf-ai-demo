@@ -1,0 +1,67 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-points-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-points-followups (PR #935).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-points-followups"
+  ],
+  "checklist": [
+    {
+      "step": "MinorUnits treats CLF and UYW (ISO 4217 four decimals) as two decimals: the discount is still rounded down so never over-granted, but not exact; add them (FormatMoney already handles up to six) or document the unsupported currencies",
+      "done": true
+    },
+    {
+      "step": "Alert on q.customer.engagement.dlq depth is still unbuilt (left to the monitoring task); make sure a task on the board owns it",
+      "done": true
+    },
+    {
+      "step": "Customers.PartyType releases the half-open probe slot only via c.record after query returns; a panic inside Requester.RequestToExchange would leak probing=true and wedge the breaker open forever: release it in a defer",
+      "done": true
+    },
+    {
+      "step": "BreakerCooldown is derived from pkg/rabbitmq defaults, but nothing ties it to the consumer options main.go really passes: add a cmd/server test (or a shared constant) that fails if someone sets WithMaxRetries/WithRetryBackoff on the engagement queue consumer without revisiting the cooldown",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T15:57:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Added CLF and UYW as four-decimal currencies to domain.MinorUnits (supported, not documented as unsupported); TestMinorUnits now lists every currency the function knows.",
+      "rationale": "FormatMoney already handles up to six decimals so support is one table entry and the discount is exact; rounding down is unchanged so a discount is never over-granted. Rejected: documenting them as unsupported (a customer in those currencies would be under-granted)."
+    },
+    {
+      "timestamp": "2026-12-31T15:57:31Z",
+      "recorded_by": "task-worker",
+      "decision": "DLQ depth alert: no task named q.customer.engagement.dlq for an alert, so created raise-gitops-customer-engagement-dlq-alert (same pattern as the rating and order-management ones); nothing built here.",
+      "rationale": "gap-006-dlq-operability-and-topology only says 'every <queue>.dlq' generically and raise-gitops-customer-engagement-chart-items covers topology, not the alert. Other tasks' checklists were not edited."
+    },
+    {
+      "timestamp": "2026-12-31T15:57:32Z",
+      "recorded_by": "task-worker",
+      "decision": "The probe slot is released by a defer in Customers.PartyType (record(false,false)) when query does not return; the engagement consumer options moved to engagementConsumerOptions in main.go and a test pins their count (2) and the BreakerCooldown formula.",
+      "rationale": "ConsumerOption is an opaque func and pkg/rabbitmq (not touchable here) exposes no accessor for the retry policy, so counting the options is the only way for a test to fail when WithMaxRetries/WithRetryBackoff is added. Rejected: a shared constant (nothing would force main.go to use it)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-points-followups-followups",
+    "pr_number": 979,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/979",
+    "pushed_at": "2026-12-31T16:05:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T16:25:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/979",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (race, split by package), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI green on head. MinorUnits table verified against ISO 4217 (0: BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF; 3: BHD IQD JOD KWD LYD OMR TND; 4: CLF UYW). Mutations (CLF back to 2 decimals; defer removed) both fail tests. Non-blocking findings tracked in gap-025-customer-engagement-points-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T16:45:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-engagement tests (-race -p 1, all 7 packages ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone rc=0, validate-task-board clean. Skimmed full diff. merge-tree against origin/main (incl. #973) clean. Own mutations: added WithMaxRetries(2) to engagementConsumerOptions -> TestEngagementConsumerOptions_KeepTheRetryDefaults fails; removed UYW from fourDecimal -> four-decimal discount test fails. Go (services/customer-engagement) CI job passed on head, no failing checks."
+  }
+}
