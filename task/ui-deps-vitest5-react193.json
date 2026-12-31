@@ -43,7 +43,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T01:03:28Z",
@@ -63,5 +63,11 @@
       "decision": "@storybook/addon-vitest 11.0.7 accepted for vitest 5.",
       "rationale": "Its peer range is vitest ^4 || ^5 and @vitest/browser-playwright ^4 || ^5; test:stories passes (20 files, 135 tests). Node 26 in Dockerfile and CI setup-node already meets vitest 5's Node >=22; no config used removed entry points or the sequential option."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-deps-vitest5-react193",
+    "pr_number": 942,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/942",
+    "pushed_at": "2026-12-31T01:03:44Z"
+  }
 }
