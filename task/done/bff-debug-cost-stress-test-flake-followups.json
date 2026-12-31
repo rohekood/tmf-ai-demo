@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only. Mutation 'case want && s.cur == nil' -> 'case want': stress test and new unit test both fail in under 20s (the package run incl. container start) with clear messages, no hang. Second mutation (drop the 'if s.starting' early return) is caught by the stress test. In the non-mutated case overlap stays 0, so the hook's error return never fires and leak/close assertions are unchanged. -race -count=50 of both tests passes (20s). bff tests (10 pkgs, -race -p 1), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone exit 0, CI green (Go jobs + CI summary). Follow-up filed for deferring Stop in the new test."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T22:01:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran: mutation 'case want && s.cur == nil' -> 'case want' fails both tests fast (~27s incl. container start, no hang), reverted; -race -count=30 of both tests passes; bff ./... tests -race -p 1 all 10 pkgs ok; coverage gate 100%; golangci-lint 0 issues; validate-task-board clean; skimmed full diff (test-only plus follow-up task); CI green on head incl. CI summary. Reviewer's Stop-on-timeout-path leak note is acceptable as the filed follow-up: the hook errors on a second start so Reconcile ends, the timeout path is a test-failure path only, and the fix is one line in a test."
   }
 }
