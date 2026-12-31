@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-activation-followups review",
   "description": "Non-blocking findings from the review of PR #967 (https://github.com/rohekood/tmf-ai-demo/pull/967) for gap-025-service-activation-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-activation, releases/charts",
   "depends_on": [
@@ -38,11 +38,17 @@
       "rationale": "updated_at already is the staleness/back-off clock, so bumping it is the lease and the back-off and budget-from-CreatedAt semantics of #967 are unchanged; a lease column (rejected) needs a migration for no gain. A crashed replica's claim simply expires after resumeAfter. A pg advisory lock per run (rejected) serialises whole runs instead of rows."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-activation-followups-followups",
     "pr_number": 976,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/976",
     "pushed_at": "2026-12-31T15:41:32Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T16:11:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/976",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests, coverage gate 100%, golangci-lint, go vet, standalone-modules and helm checks pass; helm default render identical to main, configured render checked (token only as secretKeyRef, checksum rolls pods, egress only with url, fails without templates); two mutations (no SKIP LOCKED, no updated_at bump) are killed. Non-blocking findings tracked in gap-025-service-activation-followups-followups-followups."
   }
 }
