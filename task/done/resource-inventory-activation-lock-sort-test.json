@@ -46,5 +46,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted. (a) Mutation repeated: sort.Strings removed -> test fails 40P01 deadlock 3/3; restored -> passes -race -count=10. (b) The callback is registered on dbA/dbB, each its own gorm.Open (own callback set), so it cannot leak into other tests; once-guarded, race clean. (c) With the pause disabled and sort removed the test failed only 8/10, so a pause that never fires can pass silently; the test does not assert the pause fired (tracked as follow-up). (d) waits bounded by rendezvousTimeout 15s; no flake in -count=10 -race. Full module tests -race -p 1 pass, coverage 100%, golangci-lint 0 issues, vet, gofmt, check-modules-standalone exit 0, CI green. Task file well-formed. go.work.sum churn reverted."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T03:51:27Z",
+    "verdict": "merge",
+    "notes": "Re-ran new test -race -count=5, module suite -race -p 1, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean; CI green for resource-inventory. Read the diff: rendezvous meet() counts arrivals after each first activation lock is taken (callback After gorm:raw), so release needs both holding their first lock or one observed blocked on a lock in pg_locks (the sorted case); bounded by 15s. Pause-fired assertion is the tracked follow-up (resource-inventory-activation-lock-sort-test-followups); the test deterministically fails with the sort removed today."
   }
 }
