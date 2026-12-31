@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-termination-order-followups-followups review",
   "description": "Non-blocking findings from the review of real-product-termination-order-followups-followups (PR #998).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/order-management",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T23:06:13Z",
@@ -51,5 +50,19 @@
     "pr_number": 1005,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1005",
     "pushed_at": "2026-12-31T23:06:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:39:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1005",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Lock note inaccurate: DROP INDEX holds ACCESS EXCLUSIVE until commit, so reads wait as well as writes (tracked in followups)"
+      },
+      {
+        "summary": "EXPLAIN test copies ListOrders' open predicate as a literal instead of going through the repository (tracked in followups)"
+      }
+    ],
+    "notes": "ListOrders open query unchanged (IS NULL OR IN acknowledged,inProgress); only the index predicate changed, so no semantic change; enum is acknowledged/inProgress/completed/failed/cancelled. Mutation (revert predicate) fails the 000013 and EXPLAIN tests. Tests, coverage gate 100%, lint, vet, standalone modules and CI summary pass."
   }
 }

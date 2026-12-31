@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-product-termination-order-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of real-product-termination-order-followups-followups-followups (PR #1005).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management",
+  "depends_on": [
+    "real-product-termination-order-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Migration 000013 up comment says writes to product_orders wait during the index build; DROP INDEX takes ACCESS EXCLUSIVE on the table until the transaction commits, so reads wait too. Correct the lock statement in a follow-up migration comment or in MIGRATIONS.md s.3 guidance (000013 is merged, so not edited in place); the DROP+CREATE in one transaction leaves no index-less window, state that",
+      "done": false
+    },
+    {
+      "step": "TestOrderListIndexes_OpenFilterUsesTheFulfilmentIndex copies ListOrders' open predicate as a SQL literal, so a change to ListOrders' query would not fail it: drive it through the repository's ListOrders (or share the predicate constant) and assert the plan with auto_explain or by checking idx_scan in pg_stat_user_indexes",
+      "done": false
+    }
+  ]
+}
