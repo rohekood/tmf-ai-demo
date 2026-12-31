@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T21:47:28Z",
@@ -41,5 +41,11 @@
       "decision": "The migration lock_timeout test enforces up and down files after 000012; 000001-000012 are exempt.",
       "rationale": "Those were applied everywhere long ago and are not rewritten; 000013 is the first with the rule. The test also checks the setting precedes the first locking statement, and fails if no migration exercises it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-sla-followups",
+    "pr_number": 1002,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1002",
+    "pushed_at": "2026-12-31T21:47:50Z"
+  }
 }
