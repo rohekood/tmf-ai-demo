@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T17:30:08Z",
@@ -35,5 +35,11 @@
       "decision": "Not mitigated: the wait stays inside the delivery transaction. Documented the cost in services/customer-engagement/docs/ARCHITECTURE.md (the consumer section 2, where the existing head-of-line text is; the root docs/ARCHITECTURE.md is off-limits for this task).",
       "rationale": "Rejected NOWAIT/SKIP plus immediate requeue: the consumer's retries (about 3.5s) are shorter than a send, so valid events behind a slow resend would be dead-lettered, the reason the wait exists. Rejected a pre-transaction lock check: racy, the in-transaction lock is still required, adds a repository operation for a rare case. Rejected releasing the connection while waiting: store, claim and settle must stay one transaction. The case needs an operator resend of the same message at the same moment, bounded at about 12s per attempt."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-resend-followups-followups-followups",
+    "pr_number": 986,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/986",
+    "pushed_at": "2026-12-31T17:32:00Z"
+  }
 }
