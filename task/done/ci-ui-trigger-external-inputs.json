@@ -77,5 +77,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head 92f3ac3a). ci-plan, ci-summary, ci-changed-modules, coverage-gate self-tests pass; shellcheck v0.10.0 clean on changed scripts; CI green (Helm/UI/Workflow lint skipped by design). Mutations all caught: CR strip deleted (crlf-dir, crlf-file fail), dot-escape dropped from the sed bracket set (fails), exact-file $ anchor removed (file-lookalike cases fail), directory trailing slash dropped (sibling-prefix and crlf-dir-lookalike fail). Followups item 1 ticked. Remaining followup: stale-rule detection for deleted ui inputs."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T02:30:13Z",
+    "verdict": "merge",
+    "notes": "Head 81571c82. Re-ran ci-plan, ci-summary, ci-changed-modules, coverage-gate self-tests (pass); shellcheck v0.10.0 clean per changed script; validate-task-board clean; merge-tree vs origin/main clean (branch behind, no conflicts). Mutations: deleted CR strip in ci-plan.sh (crlf-dir, crlf-file fail); dropped go.work from scripts trigger (go-work case fails); removed the ui exemption in ci-changed-modules.sh (many cases fail on bad rule). Skimmed script diffs. CI on head: 43 pass, 2 skipped, CI summary passes."
   }
 }
