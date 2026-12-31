@@ -24,6 +24,52 @@ type Service struct {
 	now       func() time.Time
 
 	sendTimeout time.Duration
+	lockWait    time.Duration
+	lockPoll    time.Duration
+	sleep       func(context.Context, time.Duration) error
+}
+
+// DefaultLockWait is how long deliver waits for a row another transaction holds: the send bound
+// (DefaultSendTimeout, the longest a holder keeps the row while it sends) plus a margin for the
+// holder's commit. The consumer's own retries (about 3.5s in all) are shorter than a send, so
+// without this wait a valid event behind a slow resend would be dead-lettered. It stays below
+// the consumer's 30s message timeout.
+const DefaultLockWait = DefaultSendTimeout + 2*time.Second
+
+// DefaultLockPoll is the pause between two looks at a held row.
+const DefaultLockPoll = 250 * time.Millisecond
+
+// WithLockWait sets how long deliver waits for a held row and how often it looks again
+// (defaults DefaultLockWait, DefaultLockPoll).
+func WithLockWait(wait, poll time.Duration) Option {
+	return func(s *Service) { s.lockWait, s.lockPoll = wait, poll }
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// lockForDelivery takes the message's row lock for deliver. A row another transaction holds is
+// looked at again every lockPoll for up to lockWait (its holder is sending it and settles within
+// the send bound); if it is still held, domain.ErrResendInProgress is returned and the consumer
+// retries the event.
+func (s *Service) lockForDelivery(ctx context.Context, id string) (domain.Message, error) {
+	for waited := time.Duration(0); ; waited += s.lockPoll {
+		m, err := s.repo.LockMessageForResend(ctx, id)
+		if !errors.Is(err, domain.ErrResendInProgress) || waited >= s.lockWait {
+			return m, err
+		}
+		if err := s.sleep(ctx, s.lockPoll); err != nil {
+			return domain.Message{}, err
+		}
+	}
 }
 
 // DefaultSendTimeout bounds one Channel.Send. The send runs inside the open row-lock transaction
@@ -51,7 +97,8 @@ func WithRules(r domain.Rules) Option { return func(s *Service) { s.rules = r } 
 // New returns the service over its repository, transaction manager, notification channel and
 // customer lookup.
 func New(repo ports.Repository, tm ports.TransactionManager, channel ports.Channel, customers ports.Customers, opts ...Option) *Service {
-	s := &Service{repo: repo, tm: tm, channel: channel, customers: customers, now: time.Now, sendTimeout: DefaultSendTimeout}
+	s := &Service{repo: repo, tm: tm, channel: channel, customers: customers, now: time.Now, sendTimeout: DefaultSendTimeout,
+		lockWait: DefaultLockWait, lockPoll: DefaultLockPoll, sleep: sleepCtx}
 	for _, o := range opts {
 		o(s)
 	}
@@ -460,7 +507,9 @@ func (s *Service) BillIssued(ctx context.Context, e domain.BillEvent) error {
 // takes (SELECT ... FOR UPDATE SKIP LOCKED), so a concurrent resend of the message cannot send it
 // too. A row another transaction holds is not sent: its holder is sending it, and the returned
 // domain.ErrResendInProgress has the event redelivered, which then finds the message settled (or,
-// if the holder rolled back, sends it). A failed send is counted in the same transaction, which
+// if the holder rolled back, sends it); before that, deliver waits for the holder up to
+// DefaultLockWait (lockForDelivery), longer than a send can take, so the consumer's short
+// retries are not spent on a holder that is merely sending. A failed send is counted in the same transaction, which
 // commits; the send's own error is returned after the commit.
 func (s *Service) deliver(ctx context.Context, m domain.Message) error {
 	var sendErr error
@@ -474,7 +523,7 @@ func (s *Service) deliver(ctx context.Context, m domain.Message) error {
 		if stored.State != domain.StateInitial {
 			return nil
 		}
-		if msg, err = s.repo.LockMessageForResend(ctx, stored.ID); err != nil {
+		if msg, err = s.lockForDelivery(ctx, stored.ID); err != nil {
 			return err
 		}
 		if msg.State != domain.StateInitial {

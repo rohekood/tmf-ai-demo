@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-resend-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #960 (https://github.com/rohekood/tmf-ai-demo/pull/960) of gap-025-customer-engagement-resend-followups-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-resend-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "lockForDelivery counts elapsed wait as the sum of poll sleeps and ignores the time each LockMessageForResend query takes, so the real wait can slightly exceed DefaultLockWait; measure with the service clock (or a deadline context) so the bound is exact",
+      "done": false
+    },
+    {
+      "step": "The wait keeps the delivery transaction open (idle in transaction) and the consumer loop blocked: one message behind a held row can occupy its consumer for about 12s per attempt, four attempts (about 51s) before dead-lettering, with head-of-line blocking for the prefetched messages. Document this in ARCHITECTURE.md section 3, and consider checking the lock before opening the transaction or releasing the connection while waiting",
+      "done": false
+    },
+    {
+      "step": "TestDeliver_TheWaitIsLongerThanASend hardcodes the consumer's 30s message timeout, which main.go also hardcodes twice; share one constant so the test follows the real value",
+      "done": false
+    }
+  ]
+}
