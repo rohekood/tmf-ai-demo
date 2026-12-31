@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Mutation check: with the pin removed and the pin-text assertion deleted, the hostile-schema insert stores 'hijacked' and the test fails, so the behavioural half is not vacuous. Down migration matches 000008's function exactly. Customer-engagement tests (-race), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI summary passed. No visible surface. Non-blocking findings: gap-025-customer-engagement-api-auth-followups-followups-followups-followups (runbook sign of the balance correction, approximate fallback); credit-check half: gap-025-credit-check-canonicalise-search-path-pin."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T23:41:17Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-engagement tests (-race -p 1, all packages ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone, validate-task-board clean; CI green incl. CI summary. Read full diff. Reproduced the mutation: pin removed plus pin-text assertion and proconfig scan removed makes the hostile-schema insert store 'hijacked' (behavioural half can fail). Credit-check half of item 1 is honestly split into open task gap-025-credit-check-canonicalise-search-path-pin with a decision. Balance-correction wording in section 8.1 lacks an explicit sign but states the invariant (balance stays the sum of the signed ledger; redemptions are negative), requires backup and a reviewed reversible script by a person, never the app; the sign worked example is tracked in the open follow-up task gap-025-customer-engagement-api-auth-followups-followups-followups-followups, so non-blocking."
   }
 }
