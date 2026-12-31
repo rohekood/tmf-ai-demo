@@ -1,0 +1,86 @@
+{
+  "title": "CI: make the ui and helm triggers include every external input (ci.yml Plan step)",
+  "description": "The ui and helm outputs of the Plan step in .github/workflows/ci.yml are fixed regexes, so a PR changing only a file the UI tests read from outside services/self-service/ui skips the UI job. Found in review of PR #937 (ci-account-payment-contract-trigger); pre-existing from PR #929. Known external reads, from a grep of the UI, shell self-tests and helm script: (1) services/self-service/ui/src/features/ordering/OrderStatusRedirect.contract.test.tsx:22 reads services/self-service/docs/contracts/saga-status-completed.json (via process.cwd()/../docs/contracts); (2) services/self-service/ui/src/lib/claims.test.ts:61 reads testdata/attachment-url/cases.json. Other UI reads stay inside the UI tree (nginxConf.test.ts reads ui/nginx.conf, router/index.contrast/breakpoint/DebugConsolePage tests read ui/src, ui/nginx.conf), and scripts/check-helm-charts.sh reads only releases/charts (already matched by the helm regex), so helm needs no new input today. Shell self-tests in the scripts job: scripts/ci-changed-modules.test.sh reads the real go.work and, for every path in scripts/ci-module-inputs.txt, checks it exists in the checkout, so deleting or renaming such a path (e.g. docs/interfaces/, testdata/, services/**) triggers no scripts job; scripts/check-dockerfile-go-version.test.sh runs on synthetic repos only. Goal: drive the ui trigger from scripts/ci-module-inputs.txt, with a pseudo-module name for the UI (e.g. services/self-service/ui, accepted by the script as a non-go.work target or a separate 'ui' pseudo-module that is excluded from the go matrix), so a new UI external read is declared in one place, with self-test cases. This touches .github/workflows/, a human-merge path: the owner merges it.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "scripts/, .github/workflows/",
+  "depends_on": [
+    "ci-account-payment-contract-trigger"
+  ],
+  "checklist": [
+    {
+      "step": "ci.yml Plan step: the ui output is true when a file under services/self-service/ui/, services/self-service/docs/contracts/ or testdata/attachment-url/ changed (preferably computed from the UI pseudo-module lines of scripts/ci-module-inputs.txt, not a second hand-kept regex) [now scripts/ci-plan.sh, see decisions]",
+      "done": true
+    },
+    {
+      "step": "scripts/ci-module-inputs.txt declares the UI's two external inputs (saga-status-completed.json via services/self-service/docs/contracts/, testdata/attachment-url/cases.json via testdata/), and the script rejects the pseudo-module in the Go matrix output",
+      "done": true
+    },
+    {
+      "step": "scripts/ci-changed-modules.test.sh has cases: a change only to services/self-service/docs/contracts/saga-status-completed.json and only to testdata/attachment-url/cases.json each set ui=true; a change only elsewhere leaves ui=false; the go matrix never contains the pseudo-module [cases live in ci-plan.test.sh (ui=...) and ci-changed-modules.test.sh (matrix)]",
+      "done": true
+    },
+    {
+      "step": "Re-grep non-Go test code (TS/JS under services/self-service/ui, other front ends, shell self-tests, helm scripts) for reads outside its own tree and record the result in the task's decisions; add any new find to the rules file",
+      "done": true
+    },
+    {
+      "step": "Decide and record whether the scripts job should also trigger on go.work and the paths in scripts/ci-module-inputs.txt (ci-changed-modules.test.sh reads the real go.work and checks those paths exist)",
+      "done": true
+    },
+    {
+      "step": "actionlint, ci-changed-modules.test.sh, coverage-gate.test.sh, shellcheck v0.10.0 pass; owner merges (touches .github/workflows/) [ci.yml not edited: no actionlint needed, not a human-merge PR]",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T01:54:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Mapping of the checklist to the post-#940 layout: 'ci.yml Plan step' means the ui= rule of scripts/ci-plan.sh, tested by scripts/ci-plan.test.sh; ci-changed-modules.test.sh keeps the matrix cases. ci.yml is not edited, so the PR is not a human-merge one and actionlint is not needed (ci-summary.test.sh wiring check still passes).",
+      "rationale": "Per the recorded decision on ci-quality-gates-followups, the trigger rules moved into scripts/ci-plan.sh. Rejected: editing ci.yml (nothing there to edit)."
+    },
+    {
+      "timestamp": "2026-12-31T01:54:26Z",
+      "recorded_by": "task-worker",
+      "decision": "The UI is the pseudo-module 'ui' in scripts/ci-module-inputs.txt (lines 'ui services/self-service/docs/contracts/' and 'ui testdata/attachment-url/cases.json'). ci-changed-modules.sh accepts it as a rule target (not looked up in go.work) and, because it only selects go.work modules, it never enters the matrix; ci-plan.sh builds the ui regex from the ui lines (escaped, directory prefix vs exact file). The UI's own tree, scripts/coverage-gate and ci.yml stay in the hardcoded regex.",
+      "rationale": "One place to declare a new UI external read. Rejected: a second hand-kept regex in ci-plan.sh; a separate rules file (two files to keep in sync). The attachment-url input is the exact cases.json file as the task asked, not the whole directory."
+    },
+    {
+      "timestamp": "2026-12-31T01:54:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-grep of non-Go test code: UI TS/TSX/mjs (src, scripts, smoke, stories/.storybook, eslint/vitest configs) read only inside services/self-service/ui except OrderStatusRedirect.contract.test.tsx:22 (docs/contracts/saga-status-completed.json) and claims.test.ts:61 (testdata/attachment-url/cases.json); the importDirection '../' strings are test data, not reads. The shell self-tests only use go.work, scripts/ and synthetic repos; scripts/check-helm-charts.sh reads releases/charts (already in the helm regex). No new find, so no other rule line.",
+      "rationale": "Result of the grep requested by the checklist."
+    },
+    {
+      "timestamp": "2026-12-31T01:54:26Z",
+      "recorded_by": "task-worker",
+      "decision": "The scripts job now also triggers on go.work (case go-work in ci-plan.test.sh), not on the other paths of ci-module-inputs.txt.",
+      "rationale": "ci-changed-modules.test.sh reads the real go.work, so a go.work edit can break it. The other mapped paths (services/, testdata/, docs/interfaces/, releases/charts/) cover most of the repository, so triggering on them would run the scripts job on nearly every PR for the rare case of a deleted or renamed input path; the self-test of those paths already runs whenever scripts/ or ci.yml change and in any PR that touches the rules file."
+    },
+    {
+      "timestamp": "2026-12-31T02:12:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 of ci-ui-trigger-external-inputs-followups (the CRLF rules-file test) is done here, in rework round 1, together with the sibling-prefix case (services/self-service/docs/contracts-old/ gives ui=false).",
+      "rationale": "pr-decision blocked on the untested CR strip in ci-plan.sh. ci-plan.test.sh now has a CRLF fixture repo with four cases (dir and exact-file rule, each matching and lookalike); deleting the two strip lines makes crlf-dir and crlf-file fail, restoring them passes. Rejected: a .gitattributes forcing LF, since ci-changed-modules.sh deliberately accepts CRLF and the test pins that behaviour. The followups checklist is not edited; the reviewer can tick item 1."
+    }
+  ],
+  "git": {
+    "branch": "task/ci-ui-trigger-external-inputs",
+    "pr_number": 944,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/944",
+    "pushed_at": "2026-12-31T01:54:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T02:23:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/944",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 92f3ac3a). ci-plan, ci-summary, ci-changed-modules, coverage-gate self-tests pass; shellcheck v0.10.0 clean on changed scripts; CI green (Helm/UI/Workflow lint skipped by design). Mutations all caught: CR strip deleted (crlf-dir, crlf-file fail), dot-escape dropped from the sed bracket set (fails), exact-file $ anchor removed (file-lookalike cases fail), directory trailing slash dropped (sibling-prefix and crlf-dir-lookalike fail). Followups item 1 ticked. Remaining followup: stale-rule detection for deleted ui inputs."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T02:30:13Z",
+    "verdict": "merge",
+    "notes": "Head 81571c82. Re-ran ci-plan, ci-summary, ci-changed-modules, coverage-gate self-tests (pass); shellcheck v0.10.0 clean per changed script; validate-task-board clean; merge-tree vs origin/main clean (branch behind, no conflicts). Mutations: deleted CR strip in ci-plan.sh (crlf-dir, crlf-file fail); dropped go.work from scripts trigger (go-work case fails); removed the ui exemption in ci-changed-modules.sh (many cases fail on bad rule). Skimmed script diffs. CI on head: 43 pass, 2 skipped, CI summary passes."
+  }
+}

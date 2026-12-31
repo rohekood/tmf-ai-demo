@@ -11,7 +11,7 @@ repo="$tmp/repo"
 mkdir -p "$repo/scripts"
 cp "$here/ci-plan.sh" "$here/ci-changed-modules.sh" "$repo/scripts/"
 printf 'go 1.22\n\nuse (\n\t./pkg\n\t./services/a\n)\n' >"$repo/go.work"
-printf '# no rules\n' >"$repo/scripts/ci-module-inputs.txt"
+printf '# rules\nui services/self-service/docs/contracts/\nui testdata/a.b/cases.json\n' >"$repo/scripts/ci-module-inputs.txt"
 git -C "$repo" init -q -b main
 git -C "$repo" config user.email t@example.com
 git -C "$repo" config user.name t
@@ -60,6 +60,13 @@ plan_case ui pull_request services/self-service/ui/src/a.ts "$(out '[]' false tr
 plan_case ui-lookalike pull_request services/self-service/uix/a.ts "$(out '[]' false false false false false)"
 plan_case coverage-gate-script pull_request scripts/coverage-gate.sh "$(out '["pkg","services/a"]' true true false true false)"
 plan_case coverage-gate-test pull_request scripts/coverage-gate.test.sh "$(out '["pkg","services/a"]' true true false true false)"
+plan_case ui-external-dir pull_request services/self-service/docs/contracts/saga-status-completed.json "$(out '[]' false true false false false)"
+plan_case ui-external-file pull_request testdata/a.b/cases.json "$(out '[]' false true false false false)"
+plan_case ui-external-file-lookalike pull_request testdata/a.b/cases.json.bak "$(out '[]' false false false false false)"
+plan_case ui-external-dot-is-literal pull_request testdata/axb/cases.json "$(out '[]' false false false false false)"
+plan_case ui-external-dir-sibling-prefix pull_request services/self-service/docs/contracts-old/a.json "$(out '[]' false false false false false)"
+plan_case ui-external-other-docs pull_request services/self-service/docs/other.md "$(out '[]' false false false false false)"
+plan_case go-work pull_request go.work "$(out '["pkg","services/a"]' true false false true false)"
 plan_case helm-chart pull_request releases/charts/x/values.yaml "$(out '[]' false false true false false)"
 plan_case helm-script pull_request scripts/check-helm-charts.sh "$(out '["pkg","services/a"]' true false true true false)"
 plan_case other-script pull_request scripts/x.sh "$(out '["pkg","services/a"]' true false false true false)"
@@ -98,6 +105,62 @@ if [ "$got" != 'ui=true' ]; then
 else
   echo "ok: ui-rename"
 fi
+
+# A rules file with CRLF line endings (a Windows checkout) must trigger exactly like an LF one: the
+# trailing CR of the module and path fields is stripped, else the dir rule would never match.
+crlf="$tmp/crlf"
+mkdir -p "$crlf/scripts"
+cp "$here/ci-plan.sh" "$here/ci-changed-modules.sh" "$crlf/scripts/"
+printf 'go 1.22\n\nuse (\n\t./pkg\n\t./services/a\n)\n' >"$crlf/go.work"
+printf '# rules\r\nui services/self-service/docs/contracts/\r\nui testdata/a.b/cases.json\r\n' >"$crlf/scripts/ci-module-inputs.txt"
+git -C "$crlf" init -q -b main
+git -C "$crlf" config user.email t@example.com
+git -C "$crlf" config user.name t
+git -C "$crlf" config commit.gpgsign false
+git -C "$crlf" add -A
+git -C "$crlf" commit -q -m base
+# crlf_ui_case <name> <file changed> <expected ui value>
+crlf_ui_case() {
+  local got
+  git -C "$crlf" checkout -q -B "case-$1" main
+  mkdir -p "$crlf/$(dirname "$2")"
+  echo "$1" >>"$crlf/$2"
+  git -C "$crlf" add -A
+  git -C "$crlf" commit -q -m "$1"
+  got="$(EVENT=pull_request BASE="$(git -C "$crlf" rev-parse main)" "$crlf/scripts/ci-plan.sh" 2>&1 | grep '^ui=')"
+  if [ "$got" != "ui=$3" ]; then echo "FAIL: crlf-$1: got $got"; failures=$((failures + 1)); else echo "ok: crlf-$1"; fi
+}
+crlf_ui_case dir services/self-service/docs/contracts/saga.json true
+crlf_ui_case dir-lookalike services/self-service/docs/contracts-old/saga.json false
+crlf_ui_case file testdata/a.b/cases.json true
+crlf_ui_case file-lookalike testdata/a.b/cases.json.bak false
+
+# The repository's real rules file declares the two external inputs of the UI tests (no fixture lines).
+real="$tmp/real"
+mkdir -p "$real/scripts"
+cp "$here/ci-plan.sh" "$here/ci-changed-modules.sh" "$here/ci-module-inputs.txt" "$real/scripts/"
+cp "$here/../go.work" "$real/go.work"
+git -C "$real" init -q -b main
+git -C "$real" config user.email t@example.com
+git -C "$real" config user.name t
+git -C "$real" config commit.gpgsign false
+git -C "$real" add -A
+git -C "$real" commit -q -m base
+# real_ui_case <name> <file changed> <expected ui value>
+real_ui_case() {
+  local got
+  git -C "$real" checkout -q -B "case-$1" main
+  mkdir -p "$real/$(dirname "$2")"
+  echo "$1" >>"$real/$2"
+  git -C "$real" add -A
+  git -C "$real" commit -q -m "$1"
+  got="$(EVENT=pull_request BASE="$(git -C "$real" rev-parse main)" "$real/scripts/ci-plan.sh" 2>&1 | grep '^ui=')"
+  if [ "$got" != "ui=$3" ]; then echo "FAIL: real-$1: got $got"; failures=$((failures + 1)); else echo "ok: real-$1"; fi
+}
+real_ui_case saga-fixture services/self-service/docs/contracts/saga-status-completed.json true
+real_ui_case attachment-url-cases testdata/attachment-url/cases.json true
+real_ui_case unrelated-docs docs/unrelated.md false
+real_ui_case other-testdata testdata/customer-status/statuses.json false
 
 # A failing module plan (here: go.work without modules) fails the plan instead of printing a default.
 printf 'go 1.22\n' >"$repo/go.work"
