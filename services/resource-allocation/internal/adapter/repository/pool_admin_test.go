@@ -155,8 +155,8 @@ func TestRetirePoolResource_AHeldResourceIsNotHandedOutAgainOnceReleased(t *test
 	require.NoError(t, err)
 	assert.Equal(t, domain.Pool{SpecificationID: "RS_ONT", Name: "Optical network terminal", Type: "ont", Total: 7, Allocated: 7, Retired: 1}, pool)
 
-	held.State = domain.StateCancelled
-	mustRelease(t, db, repo, held)
+	released := held.Cancel("", t0)
+	mustRelease(t, db, repo, held, released)
 
 	assert.ErrorIs(t, allocateOnce(db, repo, "after"), domain.ErrPoolExhausted, "the released one stays retired")
 	states, _, err := repo.ListPoolResources(context.Background(), "RS_ONT", domain.PoolResourceFilter{State: domain.ResourceRetired, Limit: 10})
@@ -501,7 +501,7 @@ func TestMigrate_RetirementGoesDownAndKeepsTheResources(t *testing.T) {
 	db := openDB(t, url)
 	seedPools(t, db)
 	require.NoError(t, db.Exec("UPDATE pool_items SET retired_at = now() WHERE value = '100'").Error)
-	require.NoError(t, repository.Steps(url, -2)) // the order item columns, then the retirement
+	require.NoError(t, repository.Steps(url, -3)) // the item release columns, the order item columns, then the retirement
 	var n int64
 	require.NoError(t, db.Table("pool_items").Count(&n).Error)
 	assert.EqualValues(t, 24, n)

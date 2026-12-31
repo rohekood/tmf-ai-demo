@@ -252,9 +252,9 @@ func TestCancellation_FreesTheResourcesAndKeepsTheHistory(t *testing.T) {
 	repo := repository.NewRepo(db)
 	keep := mustAllocate(t, db, repo, order("keep", "RS_PORT"))
 	o := mustAllocate(t, db, repo, order("rfs-1", "RS_PORT", "RS_VLAN"))
-	o.Cancel("customer cancelled", t0)
+	released := o.Cancel("customer cancelled", t0)
 
-	mustRelease(t, db, repo, o)
+	mustRelease(t, db, repo, o, released)
 
 	got, err := repo.FindOrder(context.Background(), domain.OrderRef{ID: o.ID}, false)
 	require.NoError(t, err)
@@ -275,18 +275,59 @@ func TestCancellation_FreesTheResourcesAndKeepsTheHistory(t *testing.T) {
 	assert.Equal(t, o.Items[1].Resource, again.Items[1].Resource)
 }
 
-func TestStoreCancellation_Errors(t *testing.T) {
+func TestRelease_OfOneItemFreesOnlyItsResource(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	o := mustAllocate(t, db, repo, order("rfs-1", "RS_PORT", "RS_VLAN", "RS_ONT"))
+	released := o.Release([]string{o.Items[1].ID}, "vlan changed", t0.Add(time.Minute))
+	require.Len(t, released, 1)
+
+	mustRelease(t, db, repo, o, released)
+
+	got, err := repo.FindOrder(context.Background(), domain.OrderRef{ID: o.ID}, false)
+	require.NoError(t, err)
+	assert.Equal(t, o, got, "order completed, the VLAN item cancelled with its date and reason, the allocation kept")
+	assert.Equal(t, domain.StateCompleted, got.State)
+	assert.Equal(t, "vlan changed", got.Items[1].CancellationReason)
+	for spec, held := range map[string]int{"RS_PORT": 1, "RS_VLAN": 0, "RS_ONT": 1} {
+		pool, err := repo.GetPool(context.Background(), spec)
+		require.NoError(t, err)
+		assert.Equal(t, held, pool.Allocated, spec)
+	}
+	// The VLAN is the next one out; the other two items still hold theirs.
+	again := mustAllocate(t, db, repo, order("rfs-2", "RS_VLAN"))
+	assert.Equal(t, o.Items[1].Resource, again.Items[0].Resource)
+}
+
+// The database refuses to store the release of an item that does not hold its resource any more:
+// a second release (which the order's row lock normally prevents) cannot count twice.
+func TestStoreRelease_RefusesAnItemThatIsNotCompleted(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	o := mustAllocate(t, db, repo, order("rfs-1", "RS_PORT", "RS_VLAN"))
+	released := o.Release([]string{o.Items[0].ID}, "", t0)
+	mustRelease(t, db, repo, o, released)
+
+	err := run(t, db, func(ctx context.Context) error { return repo.StoreRelease(ctx, o, released) })
+
+	assert.ErrorIs(t, err, domain.ErrConflict)
+	got, err := repo.FindOrder(context.Background(), domain.OrderRef{ID: o.ID}, false)
+	require.NoError(t, err)
+	assert.Equal(t, o, got, "the refused release changed nothing")
+}
+
+func TestStoreRelease_Errors(t *testing.T) {
 	t.Run("outside a transaction", func(t *testing.T) {
-		assert.ErrorIs(t, repository.NewRepo(newDB(t)).StoreCancellation(context.Background(), order("x", "RS_PORT")), repository.ErrNoTransaction)
+		assert.ErrorIs(t, repository.NewRepo(newDB(t)).StoreRelease(context.Background(), order("x", "RS_PORT"), nil), repository.ErrNoTransaction)
 	})
 	for _, table := range []string{"resource_order_items", "resource_orders"} {
 		t.Run(table, func(t *testing.T) {
 			db := newDB(t)
 			repo := repository.NewRepo(db)
 			o := mustAllocate(t, db, repo, order("x", "RS_PORT"))
-			o.Cancel("", t0)
+			released := o.Cancel("", t0)
 			boom := failOn(db, "update", table)
-			assert.ErrorIs(t, run(t, db, func(ctx context.Context) error { return repo.StoreCancellation(ctx, o) }), boom)
+			assert.ErrorIs(t, run(t, db, func(ctx context.Context) error { return repo.StoreRelease(ctx, o, released) }), boom)
 		})
 	}
 }
@@ -383,8 +424,8 @@ func TestListOrders_FiltersAndPages(t *testing.T) {
 
 	a := mustAllocate(t, db, repo, order("a", "RS_PORT"))
 	b := mustAllocate(t, db, repo, order("b", "RS_VLAN", "RS_ONT"))
-	b.Cancel("", t0)
-	mustRelease(t, db, repo, b)
+	released := b.Cancel("", t0)
+	mustRelease(t, db, repo, b, released)
 
 	all, total, err := repo.ListOrders(ctx, domain.OrderFilter{Limit: 10})
 	require.NoError(t, err)

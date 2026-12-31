@@ -51,9 +51,13 @@ const (
 	StateCancelled = "cancelled"
 )
 
-// ActionAdd is the only order item action of the first slice: allocate a resource. Releasing is
-// the cancellation of the order.
-const ActionAdd = "add"
+// Order item actions. A resource order asks for resources with add. delete is the TMF652 action
+// that gives one back: it is named by a cancellation (CancelRequest.Items), never stored on an
+// item, which keeps the action it was ordered with (add).
+const (
+	ActionAdd    = "add"
+	ActionDelete = "delete"
+)
 
 // Resource types of the catalog.
 const (
@@ -205,8 +209,12 @@ type OrderItem struct {
 	State           string
 	Reason          string
 	// Resource is the allocated resource: set for a completed item and kept, as history, once the
-	// order is cancelled.
+	// item is cancelled.
 	Resource *Allocation
+	// CancelledAt and CancellationReason say when and why a completed item gave its resource back
+	// (the delete action, or the cancellation of the order).
+	CancelledAt        *time.Time
+	CancellationReason string
 }
 
 // Order is a TMF652 resource order. ExternalID is the requester's id of it (an RFS or a service
@@ -315,13 +323,51 @@ func (o *Order) Fail(index int, reason string, now time.Time) {
 	o.Items[index].Reason = reason
 }
 
-// Cancel gives the order's resources back: the order and its items become cancelled. The
-// allocations stay on the items as history.
-func (o *Order) Cancel(reason string, now time.Time) {
-	o.State, o.CancellationReason, o.UpdatedAt, o.CancelledAt = StateCancelled, reason, now.UTC(), ptr(now.UTC())
-	for i := range o.Items {
-		o.Items[i].State = StateCancelled
+// Release gives back the resources of the completed items whose id is in itemIDs (all the
+// completed items when itemIDs is empty): each becomes cancelled, keeping its allocation as
+// history. An item that is not completed (failed, or released already) holds nothing and is left
+// as it is, so releasing is idempotent. The order stays completed while an item still holds a
+// resource and becomes cancelled when none does. It returns the items released by this call, a
+// copy as they now are, nil when there were none (the order is then unchanged).
+func (o *Order) Release(itemIDs []string, reason string, now time.Time) []OrderItem {
+	named := make(map[string]bool, len(itemIDs))
+	for _, id := range itemIDs {
+		named[id] = true
 	}
+	at := now.UTC()
+	var released []OrderItem
+	live := 0
+	for i := range o.Items {
+		it := &o.Items[i]
+		if it.State == StateCompleted && (len(named) == 0 || named[it.ID]) {
+			it.State, it.CancelledAt, it.CancellationReason = StateCancelled, ptr(at), reason
+			released = append(released, *it)
+		}
+		if it.State == StateCompleted {
+			live++
+		}
+	}
+	if len(released) == 0 {
+		return nil
+	}
+	o.UpdatedAt = at
+	if live == 0 {
+		o.State, o.CancellationReason, o.CancelledAt = StateCancelled, reason, ptr(at)
+	}
+	return released
+}
+
+// Cancel gives every resource the order still holds back (Release of all the completed items).
+func (o *Order) Cancel(reason string, now time.Time) []OrderItem { return o.Release(nil, reason, now) }
+
+// HasItem reports whether the order has an item with the requester's item id.
+func (o Order) HasItem(id string) bool {
+	for _, it := range o.Items {
+		if it.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // OrderRef names an order by its id, or by the requester's external id.
@@ -330,10 +376,28 @@ type OrderRef struct {
 	ExternalID string
 }
 
-// CancelRequest is the command that cancels a resource order and releases its resources.
+// ItemRelease names one order item to give back: the TMF652 delete action on an item. Action is
+// delete or empty (which means delete).
+type ItemRelease struct {
+	ID     string
+	Action string
+}
+
+// CancelRequest is the command that cancels a resource order and releases its resources: all of
+// them, or only those of the order items it names (the delete action, a partial cancellation).
 type CancelRequest struct {
 	Order  OrderRef
+	Items  []ItemRelease
 	Reason string
+}
+
+// ItemIDs returns the ids of the items the request names, nil for a cancellation of the whole order.
+func (r CancelRequest) ItemIDs() []string {
+	var ids []string
+	for _, it := range r.Items {
+		ids = append(ids, it.ID)
+	}
+	return ids
 }
 
 // Validate refuses a cancellation that names no order or one by a malformed id.
@@ -347,6 +411,27 @@ func (r CancelRequest) Validate() error {
 		return invalid("externalId is at most %d characters", maxExternalIDLen)
 	case utf8.RuneCountInString(r.Reason) > maxReasonLen:
 		return invalid("cancellationReason is at most %d characters", maxReasonLen)
+	}
+	return r.validateItems()
+}
+
+func (r CancelRequest) validateItems() error {
+	if len(r.Items) > maxItems {
+		return invalid("a cancellation names 1 to %d order items, or none for the whole order", maxItems)
+	}
+	seen := map[string]bool{}
+	for _, it := range r.Items {
+		switch {
+		case it.ID == "":
+			return invalid("an order item to delete needs an id")
+		case utf8.RuneCountInString(it.ID) > maxItemIDLen:
+			return invalid("an order item id is at most %d characters", maxItemIDLen)
+		case seen[it.ID]:
+			return invalid("order item %q is named twice", it.ID)
+		case it.Action != "" && it.Action != ActionDelete:
+			return invalid("order item %q: action %q is not supported (only %q)", it.ID, it.Action, ActionDelete)
+		}
+		seen[it.ID] = true
 	}
 	return nil
 }

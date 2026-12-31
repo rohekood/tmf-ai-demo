@@ -1,0 +1,79 @@
+{
+  "title": "Resource Allocation: TMF652 delete action and partial cancellation of an order item",
+  "description": "Split from gap-025-resource-allocation-followups (2). Today the only order item action is add and releasing is cancelling the whole order (services/resource-allocation docs/ARCHITECTURE.md s.2, s.4). Add the TMF652 delete action (release one item of an order) and the partial cancellation of one order item. It is not small: the order state machine (a completed order with a cancelled item), the cancelled and completed event payloads (an event per item or one per order), the resource_order_items check constraints and the live pool_item unique index, the idempotency rules and the contract in docs/interfaces/resource-allocation.json all change, so it is its own task. Start after gap-025-resource-allocation-saga has settled which events the saga consumes, so the payload change is made once.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation"
+  ],
+  "checklist": [
+    {
+      "step": "Decide the delete action and partial cancellation semantics (item and order states, event payloads, idempotency) and record a decision",
+      "done": true
+    },
+    {
+      "step": "Tests first: release of one item frees exactly its resource, a repeat changes nothing, concurrent cancel of the order and of its item never free a resource twice; 100% coverage of touched files",
+      "done": true
+    },
+    {
+      "step": "Contract docs/interfaces/resource-allocation.json, service docs and docs/ANALYSIS.md row updated",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks and coverage pass",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T00:31:13Z",
+      "recorded_by": "task-worker",
+      "decision": "The delete action is a cancellation naming order items (cmd.resource.order.cancel / POST cancelResourceOrder with orderItem [{id, action: delete}]), not an item of a new resource order; the item keeps action add.",
+      "rationale": "Rejected the TMF652 literal form (a new order whose item has action delete and references a resource): requesters know the order and item ids, not pool resource ids, a new order needs its own unique externalId, and its items have no specification. Creating an order with action delete stays invalid."
+    },
+    {
+      "timestamp": "2026-12-31T00:31:13Z",
+      "recorded_by": "task-worker",
+      "decision": "State machine: item completed -> cancelled (once; failed/cancelled final); order stays completed while an item is completed and becomes cancelled when the last one is released. Failed/cancelled orders release nothing; an unknown item id is ErrNotFound and releases nothing (all or nothing).",
+      "rationale": "A completed order with a cancelled item is what the task asks for; releasing all items one by one equals cancelling the order. All-or-nothing on unknown items avoids partial releases a retry cannot repair. Rejected: ignoring unknown ids (hides requester bugs)."
+    },
+    {
+      "timestamp": "2026-12-31T00:31:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotency and concurrency: the order row stays locked FOR UPDATE before items are read, an item is released only if completed, and StoreRelease updates WHERE state='completed' and refuses (ErrConflict) when a row is not updated.",
+      "rationale": "Order cancel vs item delete then take turns and the second finds nothing to release (no inventory call, no event); the stand-in frees by allocated_item_id = item key, so a late release never frees a resource since handed to another order. Pinned by publisher integration tests with bounded waits."
+    },
+    {
+      "timestamp": "2026-12-31T00:31:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Event: keep evt.resource.order.cancelled, one per request that released something, listing only the released items; order state after (completed or cancelled); items gain additive cancellationReason/cancellationDate. Resource Inventory is updated in the same PR to retire only the listed items (an event listing none still retires the whole order).",
+      "rationale": "Rejected a new routing key (needs a binding in scripts/rabbitmq/definitions.json, owned by another task, and topology tests pin bindings) and one event per item. Service Ordering does not consume cancelled events. Rolling deploy caveat: deploy resource-inventory before resource-allocation, otherwise an old inventory retires the whole order on a partial event."
+    },
+    {
+      "timestamp": "2026-12-31T00:31:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000006 adds resource_order_items.cancelled_at and cancellation_reason (expand only), with a precheck and a backfill from the order; the CHECK ((state='cancelled') = (cancelled_at IS NOT NULL)) is NOT added now.",
+      "rationale": "The previous release still cancels items without a date during a rolling deploy, so the constraint is the contract step (docs/architecture/MIGRATIONS.md s.3). Followup: add that constraint (NOT VALID then VALIDATE) once this release is on every replica. Existing check and unique constraints are unchanged: the live pool_item index only names completed items."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-delete-action",
+    "pr_number": 943,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/943",
+    "pushed_at": "2026-12-31T01:10:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T01:36:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/943",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Coverage gate 100% both modules (race), -race -p 1 tests, vet, gofmt, golangci-lint, check-modules-standalone (exit 0), CI green. Mutation (inventory item scope disabled) fails 5 tests. Consumers of evt.resource.order.cancelled: only resource-inventory (others are config/topology). Deploy order caveat is documented in architecture docs and contracts only; followups track a RELEASING note and the CHECK constraint. No visible surface (no UI)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T01:44:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran both modules with -race -p 1 (all ok), coverage gate 100% for resource-allocation and resource-inventory, golangci-lint 0 issues, go vet clean, check-modules-standalone rc=0, validate-task-board clean, CI green on head 7df8ca12, merge-tree vs origin/main clean (branch 11 behind). Checked: only service-ordering emits cmd.resource.order.cancel and never sends orderItem, no BFF/e2e/script caller, so no partial cancelled event can be produced today; resource-inventory q.resource.inventory is the only binding and consumer of evt.resource.order.cancelled; late repeat is a no-op under the order row lock (Release returns nothing for non-completed items, no inventory call); migration 000006 has lock_timeout, expand-only columns, precheck, backfill and lossy-down note; followups task exists for deploy order and CHECK. Mutation: dropped state=completed guard in StoreRelease, TestStoreRelease_RefusesAnItemThatIsNotCompleted failed."
+  }
+}

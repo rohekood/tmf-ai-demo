@@ -244,6 +244,44 @@ func TestCancelOrder(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, call(serve(&fakeSvc{err: domain.ErrNotFound}), http.MethodPost, handler.CancelPath, "{}").Code)
 }
 
+// The delete action over REST: the cancellation names the items to give back, and answers the
+// state of each, with the order's own state (completed while another item holds a resource).
+func TestCancelOrder_TheDeleteActionNamesItems(t *testing.T) {
+	partial := completedOrder()
+	partial.Items[0].State, partial.Items[0].CancelledAt, partial.Items[0].CancellationReason = domain.StateCancelled, &at, "moved"
+	svc := &fakeSvc{order: partial}
+
+	rec := call(serve(svc), http.MethodPost, handler.CancelPath,
+		`{"resourceOrder":{"id":"`+orderID+`"},"cancellationReason":"moved","orderItem":[{"id":"1","action":"delete"},{"id":"2"}]}`)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.Equal(t, domain.CancelRequest{
+		Order: domain.OrderRef{ID: orderID}, Reason: "moved",
+		Items: []domain.ItemRelease{{ID: "1", Action: "delete"}, {ID: "2"}},
+	}, svc.gotCancel)
+	assert.JSONEq(t, `{"id":"`+orderID+`","href":"`+handler.CancelPath+`/`+orderID+`","state":"completed",
+		"@type":"CancelResourceOrder","resourceOrder":{"id":"`+orderID+`","href":"`+handler.OrderPath+`/`+orderID+`","externalId":"rfs-1"},
+		"orderItem":[{"id":"1","action":"delete","state":"cancelled","cancellationReason":"moved","cancellationDate":"2026-12-28T09:00:00Z"},
+		             {"id":"2","action":"delete","state":"failed"}]}`, rec.Body.String())
+
+	// The order, read back, shows the item cancelled with the resource it held.
+	read := call(serve(svc), http.MethodGet, handler.OrderPath+"/"+orderID, "")
+	require.Equal(t, http.StatusOK, read.Code)
+	assert.Contains(t, read.Body.String(), `"state":"cancelled","cancellationReason":"moved","cancellationDate":"2026-12-28T09:00:00Z","resource":{"id":"p1","name":"OLT-01/1/1"`)
+}
+
+func TestEvents_CancelWithItems(t *testing.T) {
+	svc := &fakeSvc{order: completedOrder()}
+	ev := handler.NewEvents(svc)
+
+	require.NoError(t, ev.HandleCancel(context.Background(), []byte(`{"resourceOrder":{"externalId":"rfs-1"},"orderItem":[{"id":"2","action":"delete"}]}`)))
+	assert.Equal(t, domain.CancelRequest{Order: domain.OrderRef{ExternalID: "rfs-1"}, Items: []domain.ItemRelease{{ID: "2", Action: "delete"}}}, svc.gotCancel)
+
+	svc.err = domain.ErrNotFound
+	assert.NoError(t, ev.HandleCancel(context.Background(), []byte(`{"resourceOrder":{"externalId":"rfs-1"},"orderItem":[{"id":"zz"}]}`)),
+		"an unknown order or item is dropped: nothing is held for it and a retry would not change that")
+}
+
 func TestGetOrder(t *testing.T) {
 	svc := &fakeSvc{order: completedOrder()}
 

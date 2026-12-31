@@ -47,19 +47,19 @@ func mustAllocate(t *testing.T, db *gorm.DB, repo *repository.Repo, o domain.Ord
 	return o
 }
 
-// mustRelease cancels the stored order and frees its resources, in one transaction, as the use
+// mustRelease stores the release of the items (domain.Order.Release) and frees their resources, in one transaction, as the use
 // case does through the inventory.
-func mustRelease(t *testing.T, db *gorm.DB, repo *repository.Repo, o domain.Order) {
+func mustRelease(t *testing.T, db *gorm.DB, repo *repository.Repo, o domain.Order, released []domain.OrderItem) {
 	t.Helper()
 	require.NoError(t, run(t, db, func(ctx context.Context) error {
-		uids := make([]string, len(o.Items))
-		for i, it := range o.Items {
+		uids := make([]string, len(released))
+		for i, it := range released {
 			uids[i] = it.UID
 		}
 		if err := repo.ReleaseResources(ctx, uids); err != nil {
 			return err
 		}
-		return repo.StoreCancellation(ctx, o)
+		return repo.StoreRelease(ctx, o, released)
 	}))
 }
 

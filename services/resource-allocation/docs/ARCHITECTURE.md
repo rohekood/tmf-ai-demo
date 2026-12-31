@@ -74,8 +74,11 @@ same use cases are reachable over REST (`POST /resourceOrder`) for operators and
 * **Order** (`resource_orders`) with **items** (`resource_order_items`): states `completed` (every
   item holds a resource), `failed` (a pool had no free resource: the order holds nothing, every
   item is failed, the item that found its pool empty carries the reason) and `cancelled` (a
-  completed order that gave its resources back; the items keep them as history). The only action
-  is `add`: releasing is cancelling the order.
+  completed order that gave all its resources back; the items keep them as history). An item is
+  `completed` (holds its resource), `failed` or `cancelled` (gave its resource back, with
+  `cancelledAt` and `cancellationReason`). An order is `completed` while at least one item is
+  `completed`, so a completed order may carry cancelled items (section 4). Creating an order
+  knows one action, `add`; `delete` is the release of an item (section 4).
 * Validation (`OrderRequest.Validate`): `externalId` 1-128 characters; 1-20 items; item ids unique
   in the order (the 1-based position when absent) and at most 64 characters; action `add` or empty;
   every specification must be in the catalog (checked by the use case).
@@ -177,17 +180,64 @@ RETURNING id, value
   sent 8 times at once, and concurrent cancellations; `adapter/repository` races raw allocations
   and proves each constraint above by trying to violate it.
 
-## 4. Release (cancel)
-The cancellation gives the order's keys back to the inventory (`Inventory.Release`, idempotent) and
-then stores the cancelled state of the order and its items (`Repository.StoreCancellation`); the
-stand-in frees the pool rows in the same transaction.
+## 4. Release (cancel) and the delete action (`gap-025-resource-allocation-delete-action`)
+The cancellation gives the keys of the items it releases back to the inventory (`Inventory.Release`,
+idempotent) and then stores the release (`Repository.StoreRelease`); the stand-in frees the pool
+rows in the same transaction.
 `cmd.resource.order.cancel` / `POST /cancelResourceOrder` name the order by `resourceOrder.id` (a
-canonical UUID) or by the `resourceOrder.externalId` extension. The order row is locked
-(`FOR UPDATE`), so two cancellations take turns; a `completed` order is cancelled, its resources
-freed and `evt.resource.order.cancelled` recorded in the same transaction. Anything else (failed,
-cancelled) holds nothing: it is returned unchanged and records no event, so cancelling is
-idempotent. A cancellation command for an unknown order is logged and dropped (nothing is held for
-it; a retry would create nothing); over REST it is a 404.
+canonical UUID) or by the `resourceOrder.externalId` extension, and optionally the items to give
+back: `orderItem: [{id, action: "delete"}]` (the requester's item ids; the action is `delete` or
+empty). No item named is the whole order.
+
+* **Decision: the TMF652 `delete` action is a cancellation naming items, not an item of a new
+  order.** TMF652 expresses a removal as an order item with action `delete` that references an
+  existing resource. Here the requester knows the order and the item it created (Service Ordering
+  keeps `externalId` and item id), not a pool resource id, and a new order would need its own unique
+  `externalId`, would carry items without a specification and would still have to point at the
+  order it releases from. Rejected for those reasons; an `OrderRequest` with action `delete` stays
+  invalid (400, dead letter). The item keeps `action: add` (what it was ordered with); `delete` is
+  only in the request and in the REST answer.
+* **State machine.** Item: `completed` -> `cancelled` (once; `failed` and `cancelled` are final).
+  Order: `completed` while an item is `completed`; releasing the last completed item makes the
+  order `cancelled` (`cancelledAt`, `cancellationReason` of that release), so releasing every item
+  one by one is the cancellation of the order. A `failed` or `cancelled` order releases nothing.
+* **Idempotency and concurrency.** The order row is locked (`FOR UPDATE`) before the items are
+  read, so a cancellation of the order and the deletion of one of its items take turns, as do two
+  deletions: the second finds the item `cancelled` and releases nothing (no inventory call, no
+  event, the order returned as it is). A request that names a mix of live and released items
+  releases only the live ones. An item the order does not have is `ErrNotFound` and nothing is
+  released (all or nothing: 404 over REST; the command is logged and dropped, as for an unknown
+  order). `StoreRelease` updates an item only `WHERE state = 'completed'` and refuses the write
+  (`ErrConflict`) when a row was not updated, so even with the lock bypassed a resource is not
+  counted as released twice; the stand-in's `Release` frees by `allocated_item_id = <item key>`, so
+  a late release never frees a resource that was handed to another order meanwhile.
+* **Event: still `evt.resource.order.cancelled`, one per request, listing only the items this
+  request released.** `resourceOrder.state` is the order's state after (`completed` for a partial
+  release, `cancelled` for the last), `cancellationReason` and `cancellationDate` are those of this
+  release, each listed item has `state: cancelled`, `action: add` (as ordered), its resource, and
+  its own `cancellationReason`/`cancellationDate`. Rejected: a new routing key (an
+  `evt.resource.order.item.released` needs a binding in `scripts/rabbitmq/definitions.json`, and
+  every consumer test pins the bindings), and one event per item (more messages for no gain).
+  Backward compatible for the consumers: Service Ordering does not consume cancelled events; Resource
+  Inventory retired every resource of the order on one, so `ReleaseResources` now retires only the
+  items the event lists (an event listing none still retires the whole order, as before). Deploy
+  Resource Inventory before Resource Allocation: an older Resource Inventory would retire the whole
+  order on a partial event. A whole-order cancellation after partial releases lists only the items
+  it released now.
+* **Database.** Migration 000006 adds `resource_order_items.cancelled_at` (nullable) and
+  `cancellation_reason` (default `''`), backfilled for the items of cancelled orders from the order
+  (a precheck stops the migration if an item is cancelled in an order that is not). The check and
+  unique constraints stay as they were: the live pool-item unique index only names `completed` items
+  and `ReleaseResources` unlinks a released item, so a released resource can be handed out at once.
+  Not added: `CHECK ((state = 'cancelled') = (cancelled_at IS NOT NULL))`, because the previous
+  release still cancels items without a date during a rolling deploy (expand/contract,
+  `docs/architecture/MIGRATIONS.md` s.3): it is the contract step of a later task.
+* A `completed` order that has cancelled items is completed in the TMF652 sense (it still holds
+  resources); over REST each item shows its `state` and, extensions, `cancellationReason` and
+  `cancellationDate`.
+
+A cancellation command for an unknown order is logged and dropped (nothing is held for it; a retry
+would create nothing); over REST it is a 404.
 
 ## 5. Events (`internal/adapter/publisher`, `adapter/worker`)
 `evt.resource.order.completed|failed|cancelled` on `ex.domain.resource` through the transactional
@@ -196,7 +246,7 @@ outbox (the relay and pruner are the same as `services/appointment`'s, with
 `{resourceOrder: {id, externalId, state, orderItem[{id, action, state, resource{id, name,
 resourceSpecification{id}}}] ...}}`: opaque ids, the specification and the resource's name, no
 customer data. Contract: `docs/interfaces/resource-allocation.json`, pinned by
-`adapter/handler/contract_test.go`. The completed and failed events are consumed by Service Ordering (`q.service.ordering.resource`) and the completed and cancelled ones by Resource Inventory (`q.resource.inventory`); the publisher is not mandatory, so an unrouted event is dropped
+`adapter/handler/contract_test.go`. The completed and failed events are consumed by Service Ordering (`q.service.ordering.resource`) and the completed and cancelled ones by Resource Inventory (`q.resource.inventory`; a cancelled event lists only the items that release gave back, section 4); the publisher is not mandatory, so an unrouted event is dropped
 by the broker, as with `evt.appointment.booked`.
 
 ## 6. REST API (`internal/adapter/handler`)
@@ -268,7 +318,7 @@ trigger records is the token's subject (the system user for a command).
 
 ## 8. Not in this slice
 Resource Inventory (TMF639: what is installed and in service) is its own service, `services/resource-inventory` (`gap-025-resource-inventory`), fed by this service's `evt.resource.order.completed` and `.cancelled`; the
-TMF652 `delete` action and partial cancellation, `gap-025-resource-allocation-delete-action`; wiring
+TMF652 `delete` action and partial cancellation are done (section 4, `gap-025-resource-allocation-delete-action`); wiring
 into the saga or the decomposition (`gap-025-resource-allocation-saga`); the AUTH_* chart env
 (`gap-025-resource-allocation-api-auth-chart-env`); a chart (`gap-025-resource-allocation-chart`); the switch of
 the outbox relay copy to `pkg/outbox` (`gap-025-resource-allocation-outbox-relay-switch`, after

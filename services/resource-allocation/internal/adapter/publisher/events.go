@@ -25,11 +25,14 @@ type orderPayload struct {
 }
 
 type itemPayload struct {
-	ID       string          `json:"id"`
-	Action   string          `json:"action"`
-	State    string          `json:"state"`
-	Reason   string          `json:"reason,omitempty"`
-	Resource resourcePayload `json:"resource"`
+	ID     string `json:"id"`
+	Action string `json:"action"`
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+	// CancellationReason and CancellationDate are set on an item that gave its resource back.
+	CancellationReason string          `json:"cancellationReason,omitempty"`
+	CancellationDate   *time.Time      `json:"cancellationDate,omitempty"`
+	Resource           resourcePayload `json:"resource"`
 }
 
 type resourcePayload struct {
@@ -52,7 +55,10 @@ func toEvent(o domain.Order) orderEvent {
 		if it.Resource != nil {
 			res.ID, res.Value = it.Resource.ID, it.Resource.Value
 		}
-		p.OrderItem[i] = itemPayload{ID: it.ID, Action: it.Action, State: it.State, Reason: it.Reason, Resource: res}
+		p.OrderItem[i] = itemPayload{
+			ID: it.ID, Action: it.Action, State: it.State, Reason: it.Reason, Resource: res,
+			CancellationReason: it.CancellationReason, CancellationDate: it.CancelledAt,
+		}
 	}
 	return orderEvent{ResourceOrder: p}
 }
