@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "scripts/ci-plan.test.sh: add a CRLF rules-file case (ui lines ending in \\r, dir and exact file) so removing the \\r strip of mod/prefix in ci-plan.sh is caught; today that mutation passes all tests",
-      "done": false
+      "done": true
     },
     {
       "step": "A deleted or renamed ui input (e.g. testdata/attachment-url/cases.json) fails the UI job (the test reads it) but leaves a stale rule that only the scripts job 'rules paths exist' self-test catches later; consider making ci-plan.sh trigger the scripts job when scripts/ci-module-inputs.txt-mapped ui paths change, or accept and document",

@@ -1,7 +1,7 @@
 {
   "title": "CI: make the ui and helm triggers include every external input (ci.yml Plan step)",
   "description": "The ui and helm outputs of the Plan step in .github/workflows/ci.yml are fixed regexes, so a PR changing only a file the UI tests read from outside services/self-service/ui skips the UI job. Found in review of PR #937 (ci-account-payment-contract-trigger); pre-existing from PR #929. Known external reads, from a grep of the UI, shell self-tests and helm script: (1) services/self-service/ui/src/features/ordering/OrderStatusRedirect.contract.test.tsx:22 reads services/self-service/docs/contracts/saga-status-completed.json (via process.cwd()/../docs/contracts); (2) services/self-service/ui/src/lib/claims.test.ts:61 reads testdata/attachment-url/cases.json. Other UI reads stay inside the UI tree (nginxConf.test.ts reads ui/nginx.conf, router/index.contrast/breakpoint/DebugConsolePage tests read ui/src, ui/nginx.conf), and scripts/check-helm-charts.sh reads only releases/charts (already matched by the helm regex), so helm needs no new input today. Shell self-tests in the scripts job: scripts/ci-changed-modules.test.sh reads the real go.work and, for every path in scripts/ci-module-inputs.txt, checks it exists in the checkout, so deleting or renaming such a path (e.g. docs/interfaces/, testdata/, services/**) triggers no scripts job; scripts/check-dockerfile-go-version.test.sh runs on synthetic repos only. Goal: drive the ui trigger from scripts/ci-module-inputs.txt, with a pseudo-module name for the UI (e.g. services/self-service/ui, accepted by the script as a non-go.work target or a separate 'ui' pseudo-module that is excluded from the go matrix), so a new UI external read is declared in one place, with self-test cases. This touches .github/workflows/, a human-merge path: the owner merges it.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "scripts/, .github/workflows/",
   "depends_on": [
@@ -72,17 +72,10 @@
     "pushed_at": "2026-12-31T01:54:52Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T02:09:25Z",
+    "reviewed_at": "2026-12-31T02:23:25Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/944",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking: no test covers the CRLF strip of mod/prefix added in scripts/ci-plan.sh:34-35. Nothing keeps a CRLF scripts/ci-module-inputs.txt out of ci-plan.sh (no .gitattributes, no eol check), and ci-changed-modules.sh deliberately accepts CRLF and validates it, so the file reaches ci-plan.sh; without the strip the generated ui regex contains a literal CR and the UI job silently never triggers on the external inputs. Mutation (delete the prefix strip) passes all ci-plan.test.sh cases. Add a CRLF rules-file case (dir and exact-file ui lines) to scripts/ci-plan.test.sh and fold the first follow-up checklist item into this task.",
-        "file": "scripts/ci-plan.sh",
-        "line": 35
-      }
-    ],
-    "notes": "Overridden by pr-decision: the review called the surviving CRLF mutation non-blocking, but it is an untested silent-CI-skip path in code this PR adds. Re-ran ci-plan, ci-summary, ci-changed-modules, coverage-gate self-tests (pass), shellcheck v0.10.0 (clean), merge-tree clean; own mutation (always append the $ anchor) is caught, CRLF strip removal is not. ci-plan/ci-summary/ci-changed-modules/coverage-gate self-tests pass; shellcheck v0.10.0 clean; CI green on head. Regex escaping fuzzed (dots, plus, brackets, parens, pipes, spaces, backslash). Mutations of ui tree, coverage-gate, ci.yml, generated part, escaping and the exact-file $ anchor are each caught; removing the CR strip in ci-plan.sh is not (follow-up). Re-grep confirms only the two declared external UI reads. SC2001 disable justified. Non-blocking findings in ci-ui-trigger-external-inputs-followups."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 92f3ac3a). ci-plan, ci-summary, ci-changed-modules, coverage-gate self-tests pass; shellcheck v0.10.0 clean on changed scripts; CI green (Helm/UI/Workflow lint skipped by design). Mutations all caught: CR strip deleted (crlf-dir, crlf-file fail), dot-escape dropped from the sed bracket set (fails), exact-file $ anchor removed (file-lookalike cases fail), directory trailing slash dropped (sibling-prefix and crlf-dir-lookalike fail). Followups item 1 ticked. Remaining followup: stale-rule detection for deleted ui inputs."
+  }
 }
