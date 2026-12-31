@@ -63,7 +63,8 @@ case "$out" in *"CONFIGURATOR_PSQL is not set, skipping policies"*) ;; *) fail "
 grep -q 'CFS_HSI' "$work/sql" || fail "all did not load the specifications"
 reset
 SERVICE_CATALOG_PSQL='psql tag-a' CONFIGURATOR_PSQL='psql tag-b' "$script" all >/dev/null
-grep -q 'CFS_HSI' "$work/sql" && grep -q 'router-requires-access' "$work/sql" || fail "all did not load both"
+grep -q 'CFS_HSI' "$work/sql" || fail "all did not load the specifications"
+grep -q 'router-requires-access' "$work/sql" || fail "all did not load the policies"
 
 # The wait: two failed probes (service not migrated yet), then success.
 reset
