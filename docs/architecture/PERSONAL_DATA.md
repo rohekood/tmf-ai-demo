@@ -144,8 +144,8 @@ the other child tables.
 
 The party is the **person**; a customer is that person's role. This contract therefore does
 **not** make `evt.customer.deleted` erase the party (a person can have another customer, or only
-have ended one relationship). A person's erasure request goes through the party deletion flow
-(section 4.2), and that flow must end in a hard erase.
+have ended one relationship). The erasure of a person's last customer starts the party deletion flow
+(section 4.2 item 3), and that flow ends in a hard erase.
 
 ### 3.3 account-payment (consumes the event today: closes only)
 
@@ -342,12 +342,30 @@ as the platform-wide description.
    the customer record is gone, so it is the point of no return; there is no "restore".
 2. The body stays `{"id"}`. It is **not** extended with the party id or a reason: every service
    keys its data by the customer id, and the id is the only thing a consumer needs.
-3. **The person (party) is a separate subject.** A customer deletion does not erase the party.
-   A person's erasure request is: party deletion (`evt.party.deletion_initiated`, the pre-check by
-   Customer Management, `cmd.party.finalize_deletion`), which must end in the hard erase of the
-   party (today: soft delete, then a manual purge, section 3.2) **and** the deletion of every
-   customer of that party (today: `handlePartyDeleted` only closes them, section 3.1). Both fixes are
-   in the tasks `real-gdpr-erasure-party-management` and `real-gdpr-erasure-customer-management`.
+3. **The person (party) is a separate subject, erased with its last customer (decided by the owner
+   on 2026-12-31).** `evt.customer.deleted` itself never erases the party (a person can have another
+   customer). Customer Management starts the party deletion instead: in the same transaction as the
+   customer's delete it takes a per-party advisory lock, counts the other customers of the person that are
+   still active (not `Closed` and not `Suspended`, the same definition as the saga check below,
+   `domain.CustomerStatus.KeepsParty`) and, when there are none, queues `cmd.party.initiate_deletion` (`{"id": <party id>}`, no user
+   header, no token) in its outbox. The relay publishes it to `customer.events`, which
+   `scripts/rabbitmq/definitions.json` forwards through `tmf.party` to `party.commands`;
+   party-management runs the party deletion saga (`evt.party.deletion_initiated`, the check by
+   Customer Management, `cmd.party.finalize_deletion`), which ends in the hard erase of the party
+   (section 3.2). A person with another active customer (for example a business and a private account) keeps
+   the party; one whose other customers are only `Closed` or `Suspended` is erased with the last active one; the erasure of that customer, if it is the last, starts the deletion then. The decision
+   is atomic with the delete and race-safe (two customers of one person erased at once: the lock
+   serialises the two transactions, so exactly one sees no active customer left, never zero). It applies to
+   self-service `DELETE /api/customers/{id}` and to staff `cmd.customer.delete`; an erasure that a
+   party deletion itself caused (`requested_by = system`: `handlePartyDeleted`, the retry worker) never
+   starts one, so there is no loop. The check before the finalise (customer-management's reply to
+   `evt.party.deletion_initiated`) still cancels the deletion when a customer was created for the
+   person meanwhile. The erasure of the customer is complete when the customer-side confirmations
+   arrive; the erasure of the **person** is complete when party-management confirms
+   (`evt.privacy.customer.erased` with `service = party-management`): an answer to the data subject
+   must wait for both. A person's own deletion request (`cmd.party.delete`) is unchanged: the
+   pre-check refuses it while a customer exists, and `handlePartyDeleted` erases the person's
+   customers.
 4. Every service that holds a column that links to a customer (`customer_id`, or a customer id
    inside JSON) **or** a copy of customer or person data **must consume the event**, even when it
    holds only an opaque id. One uniform rule is easier to verify than a judgement about

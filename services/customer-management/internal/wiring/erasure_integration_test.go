@@ -624,3 +624,95 @@ func TestReplayLeavesACustomerCreatedAgainAfterTheErasureAlone(t *testing.T) {
 	assert.EqualValues(t, 1, e.count(t, `SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.customer.deleted' AND payload->>'id' = 'cust-old'`),
 		"no second evt.customer.deleted")
 }
+
+// createCustomerOfParty creates a customer linked to the given party.
+func (e *env) createCustomerOfParty(t *testing.T, id, partyID string) {
+	t.Helper()
+	require.NoError(t, e.tm.RunInTransaction(context.WithValue(ctx, domain.UserContextKey, "creator"), func(ctx context.Context) error {
+		return e.repo.CreateCustomer(ctx, &domain.Customer{ID: id, Name: "Name " + id, Status: domain.CustomerStatusActive, PartyID: partyID, PartyType: "Individual"})
+	}))
+}
+
+// partyCommands returns the party ids of the queued cmd.party.initiate_deletion rows.
+func (e *env) partyCommands(t *testing.T) []string {
+	t.Helper()
+	var ids []string
+	require.NoError(t, e.db.Raw(`SELECT payload->>'id' FROM outbox_events WHERE routing_key = 'cmd.party.initiate_deletion' ORDER BY id`).Scan(&ids).Error)
+	return ids
+}
+
+func TestErasingTheLastCustomerOfAPersonQueuesOnePartyDeletionInTheEraseTransaction(t *testing.T) {
+	e := newEnv(t, freshSchema(t), nil)
+	e.createCustomerOfParty(t, "c-1", "person-1")
+	e.createCustomerOfParty(t, "c-2", "person-1")
+	e.createCustomerOfParty(t, "c-3", "person-3")
+	svc := e.erasure.Service
+	erase := func(id, actor string) {
+		reqID, err := svc.Record(ctx, id, actor)
+		require.NoError(t, err)
+		require.NoError(t, svc.Process(ctx, reqID))
+	}
+
+	erase("c-1", "operator-7")
+	assert.Empty(t, e.partyCommands(t), "another customer of the person is left: the party stays")
+
+	erase("c-2", "c-2") // self-service
+	assert.Equal(t, []string{"person-1"}, e.partyCommands(t))
+
+	erase("c-3", "system.customer-management") // caused by a party deletion: never starts one
+	assert.Equal(t, []string{"person-1"}, e.partyCommands(t))
+	assert.EqualValues(t, 1, e.count(t, `SELECT count(*) FROM outbox_events WHERE routing_key = 'cmd.party.initiate_deletion' AND status = 'PENDING' AND headers->>'user' IS NULL`),
+		"the command is a pending outbox row that names no user")
+}
+
+// A person whose other customers are only Closed or Suspended is erased with the last active one
+// (owner decision 2026-12-31); an Active other customer keeps the party.
+func TestOtherCustomersThatAreClosedOrSuspendedDoNotKeepThePerson(t *testing.T) {
+	e := newEnv(t, freshSchema(t), nil)
+	e.createCustomerOfParty(t, "k-1", "person-k")
+	e.createCustomerOfParty(t, "k-2", "person-k")
+	e.createCustomerOfParty(t, "k-3", "person-k")
+	require.NoError(t, e.db.Exec(`UPDATE customers SET status = 'Closed' WHERE id = 'k-2'`).Error)
+	require.NoError(t, e.db.Exec(`UPDATE customers SET status = 'Suspended' WHERE id = 'k-3'`).Error)
+	svc := e.erasure.Service
+	reqID, err := svc.Record(ctx, "k-1", "operator-7")
+	require.NoError(t, err)
+	require.NoError(t, svc.Process(ctx, reqID))
+	assert.Equal(t, []string{"person-k"}, e.partyCommands(t), "no other customer is active: the person is erased too")
+}
+
+// Two customers of one person erased at the same moment: without the party lock each delete
+// transaction still sees the other customer and neither queues the deletion (zero, the person stays);
+// with it exactly one does, however often the race is run.
+func TestTwoCustomersOfOnePersonErasedConcurrentlyStartExactlyOnePartyDeletion(t *testing.T) {
+	e := newEnv(t, freshSchema(t), nil)
+	svc := e.erasure.Service
+	for i := 0; i < 15; i++ {
+		person := fmt.Sprintf("person-%d", i)
+		a, b := fmt.Sprintf("a-%d", i), fmt.Sprintf("b-%d", i)
+		e.createCustomerOfParty(t, a, person)
+		e.createCustomerOfParty(t, b, person)
+		ra, err := svc.Record(ctx, a, "operator")
+		require.NoError(t, err)
+		rb, err := svc.Record(ctx, b, "operator")
+		require.NoError(t, err)
+
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for _, id := range []string{ra, rb} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				assert.NoError(t, svc.Process(ctx, id))
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		assert.EqualValues(t, 1, e.count(t, `SELECT count(*) FROM outbox_events WHERE routing_key = 'cmd.party.initiate_deletion' AND payload->>'id' = ?`, person),
+			"round %d: exactly one party deletion", i)
+		assert.False(t, e.customerExists(t, a))
+		assert.False(t, e.customerExists(t, b))
+	}
+}

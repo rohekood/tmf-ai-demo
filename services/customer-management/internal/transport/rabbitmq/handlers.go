@@ -744,7 +744,7 @@ func (h *Handlers) handlePartyDeletionInitiated(ctx context.Context, p PartyEven
 
 	hasActive := false
 	for _, c := range customers {
-		if c.Status != domain.CustomerStatusClosed && c.Status != domain.CustomerStatusSuspended {
+		if c.Status.KeepsParty() {
 			hasActive = true
 			break
 		}

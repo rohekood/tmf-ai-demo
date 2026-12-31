@@ -19,6 +19,13 @@ const (
 	CustomerStatusClosed    CustomerStatus = "Closed"
 )
 
+// KeepsParty reports whether a customer in this status keeps its person from being erased: every
+// status but Closed and Suspended. One definition for the erasure (a person is erased with its last
+// such customer) and for the party deletion check, so the two cannot drift.
+func (s CustomerStatus) KeepsParty() bool {
+	return s != CustomerStatusClosed && s != CustomerStatusSuspended
+}
+
 // Customer represents a party playing a customer role.
 type Customer struct {
 	ID                   string                   `json:"id"`

@@ -314,6 +314,7 @@ func TestErasureStore_WritesNeedATransaction(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNoTransaction)
 	_, err = store.StripOutboxIdentity(ctx, "c")
 	assert.ErrorIs(t, err, ErrNoTransaction)
+	assert.ErrorIs(t, store.LockParty(ctx, "p"), ErrNoTransaction)
 }
 
 func TestErasureStore_RedactsTheAuditCopiesAndScrubsTheOutbox(t *testing.T) {
@@ -663,4 +664,51 @@ func TestErasureStore_RedactAuditPseudonymisesTheCustomersOwnUserNameAndKeepsOth
 	var named int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM audit.logged_actions WHERE user_name = ?`, c.ID).Scan(&named).Error)
 	assert.Zero(t, named)
+}
+
+func TestErasureStore_LockPartySerialisesTransactionsOfOneParty(t *testing.T) {
+	_, tm, store := erasureEnv(t)
+	holding, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = tm.RunInTransaction(context.Background(), func(ctx context.Context) error {
+			if err := store.LockParty(ctx, "party-1"); err != nil {
+				return err
+			}
+			close(holding)
+			<-release
+			return nil
+		})
+	}()
+	<-holding
+
+	// Another party is not blocked; the same party waits until the holder commits.
+	inTx(t, tm, func(ctx context.Context) { require.NoError(t, store.LockParty(ctx, "party-2")) })
+	acquired := make(chan struct{})
+	go func() {
+		inTx(t, tm, func(ctx context.Context) { require.NoError(t, store.LockParty(ctx, "party-1")) })
+		close(acquired)
+	}()
+	select {
+	case <-acquired:
+		t.Fatal("the lock of party-1 was granted while another transaction held it")
+	case <-time.After(500 * time.Millisecond):
+	}
+	close(release)
+	<-done
+	select {
+	case <-acquired:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the lock of party-1 was not granted after the holder committed")
+	}
+}
+
+func TestErasureStore_LockPartyReportsADatabaseError(t *testing.T) {
+	_, tm, store := erasureEnv(t)
+	err := tm.RunInTransaction(context.Background(), func(ctx context.Context) error {
+		tx, _ := WriteTx(ctx)
+		_ = tx.Exec("SELECT broken").Error // aborts the transaction
+		return store.LockParty(ctx, "p")
+	})
+	assert.ErrorContains(t, err, "failed to lock the party")
 }

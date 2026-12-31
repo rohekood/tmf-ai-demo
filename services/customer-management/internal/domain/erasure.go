@@ -108,4 +108,9 @@ type ErasureStore interface {
 	// change carry the data subject's own identifier. Run it before ScrubOutbox, which replaces the
 	// payload the rows are found by.
 	StripOutboxIdentity(ctx context.Context, customerID string) (int64, error)
+	// LockParty takes a transaction-scoped lock on the party id: two erasures of customers of one
+	// person queue on it, so the one that commits last counts the customers left of the person after
+	// the other's delete committed, and exactly one of them finds none. It is released at commit or
+	// rollback and needs the transaction of the context.
+	LockParty(ctx context.Context, partyID string) error
 }

@@ -2495,3 +2495,50 @@ func (s *E2ESuite) Test20_CartPricedByPricing_ItemAddedUnpricedThenPriced() {
 
 	assertNoDeadLetters(cartID)
 }
+
+// Test21: erasing a customer starts the deletion of the person behind it when no other customer is left
+// (owner decision 2026-12-31, PERSONAL_DATA.md 4.2 item 3). Hops: cmd.customer.delete -> the erase
+// transaction queues cmd.party.initiate_deletion in the outbox -> customer.events -> tmf.party ->
+// party-management (no token) -> the saga (evt.party.deletion_initiated, cmd.party.finalize_deletion) ->
+// the person is hard-erased. A person with another customer keeps the party after the first erasure.
+func (s *E2ESuite) Test21_CustomerErasure_StartsThePartyDeletionOfTheLastCustomerOnly() {
+	p, cleanup := s.newSagaParty()
+	defer cleanup()
+	starts := s.bindQueue(p.ch, "tmf.party", "cmd.party.initiate_deletion")
+	first := s.seedPartyCustomer(p.id, "active")
+	second := s.seedPartyCustomer(p.id, "active")
+	custDB := s.dbConn("customer")
+	defer func() { _ = custDB.Close(s.ctx) }()
+	erase := func(customerID string) {
+		s.Require().NoError(p.ch.PublishWithContext(s.ctx, "tmf.customer", "cmd.customer.delete", false, false, amqp.Publishing{
+			ContentType: "application/json", Body: []byte(fmt.Sprintf(`{"id":%q}`, customerID)),
+			CorrelationId: uuid.New().String(), Headers: customerHeaders(customerID, true), // self-service
+		}))
+		s.Require().Eventually(func() bool {
+			var n int
+			return custDB.QueryRow(s.ctx, "SELECT count(*) FROM customers WHERE id = $1", customerID).Scan(&n) == nil && n == 0
+		}, 60*time.Second, 200*time.Millisecond, "customer %s must be erased", customerID)
+	}
+
+	queued := func() (n int) { // the command is written in the erase transaction: no waiting needed
+		s.Require().NoError(custDB.QueryRow(s.ctx,
+			"SELECT count(*) FROM outbox_events WHERE routing_key = 'cmd.party.initiate_deletion' AND payload->>'id' = $1", p.id).Scan(&n))
+		return n
+	}
+
+	erase(first)
+	s.Zero(queued(), "the person has another customer: no party deletion is queued")
+	s.Equal("Initialized", s.partyStatus(p.partyDB, p.id), "the party stays")
+
+	erase(second)
+	s.Equal(1, queued(), "the last customer queues exactly one party deletion")
+	d := s.next(starts, "cmd.party.initiate_deletion")
+	s.Contains(string(d.Body), p.id)
+	s.Nil(d.Headers[rabbitmq.HeaderAuthorization], "the command carries no token")
+	s.awaitPartyErased(p.partyDB, p.id)
+	select {
+	case extra := <-starts:
+		s.Failf("a second party deletion was started", "%s", extra.Body)
+	default:
+	}
+}

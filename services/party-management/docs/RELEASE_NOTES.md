@@ -15,7 +15,7 @@ Behaviour change and **irreversible data change**. See ARCHITECTURE.md section 8
   backup first** (restoring it is the only way back) and record the count beforehand with the SQL in
   docs/ERASURE_RUNBOOK.md section 8.2. The sweep runs on every start and on each replica; that is safe (a
   per-party advisory lock, a loser only confirms again) and finds nothing after the first start.
-- A customer erasure does not erase the person (section 8.1 of the runbook). An attachment of `ref_type` S3 leaves
+- A customer erasure erases the person too when it was the person's last customer (owner decision 2026-12-31, section 8.1 of the runbook; before this release it never did). An attachment of `ref_type` S3 leaves
   its object in the external bucket: the confirmation counts it in `counts.external_attachments_left` and the
   references are logged once (runbook section 8.3).
 - A create or update of an erased person is refused with `CONFLICT`; `evt.customer.created` of an erased
