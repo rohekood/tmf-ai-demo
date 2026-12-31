@@ -174,11 +174,13 @@ func (r *postgresRepo) ListAgreements(ctx context.Context, f ports.Filter, offse
 }
 
 // SaveSignature updates the signature fields only while the stored state is still from, so two
-// concurrent answers cannot both win.
+// concurrent answers cannot both win, and never on an anonymised row: an erase that commits between
+// the caller's read and this write leaves a tombstone customer id, and the answer then fails with
+// domain.ErrCustomerErased (the same 409 as an answer read after the erase).
 func (r *postgresRepo) SaveSignature(ctx context.Context, a domain.Agreement, from string) error {
 	var affected int64
 	err := r.withAuditUser(ctx, "", func(tx *gorm.DB, _ bool) error {
-		res := tx.Model(&AgreementTable{}).Where("id = ? AND signature_state = ?", a.ID, from).Updates(map[string]any{
+		res := tx.Model(&AgreementTable{}).Where("id = ? AND signature_state = ? AND customer_id NOT LIKE ?", a.ID, from, tombstoneLike).Updates(map[string]any{
 			"signature_state": a.SignatureState, "signature_representation": a.SignatureRepresentation,
 			"signed_at": a.SignedAt, "updated_at": a.UpdatedAt,
 		})
@@ -189,7 +191,17 @@ func (r *postgresRepo) SaveSignature(ctx context.Context, a domain.Agreement, fr
 		return fmt.Errorf("db save signature failed: %w", err)
 	}
 	if affected == 0 {
+		var erased int64
+		if err := r.db.WithContext(ctx).Model(&AgreementTable{}).Where("id = ? AND customer_id LIKE ?", a.ID, tombstoneLike).Count(&erased).Error; err != nil {
+			return fmt.Errorf("db save signature failed: %w", err)
+		}
+		if erased > 0 {
+			return domain.ErrCustomerErased
+		}
 		return domain.ErrInvalidTransition
 	}
 	return nil
 }
+
+// tombstoneLike matches the customer id of an anonymised row (domain.IsTombstone in SQL).
+const tombstoneLike = "erased-%"

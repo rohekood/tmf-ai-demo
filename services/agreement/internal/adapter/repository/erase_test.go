@@ -465,6 +465,8 @@ func TestMigrations000005And000007RoundTrip(t *testing.T) {
 	db := openGorm(t, url)
 	has := func(q string) bool { return count(t, db, q) == 1 }
 
+	require.NoError(t, m.Steps(-1)) // 000009: the pinned trigger function, back to the unpinned one
+	assert.EqualValues(t, 0, count(t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'canonicalise_customer_id' AND proconfig IS NOT NULL`))
 	require.NoError(t, m.Steps(-1)) // 000008: the stricter canonical function, back to the previous one
 	assert.True(t, has(`SELECT count(*) FROM pg_proc WHERE proname = 'canonical_customer_id'`))
 	require.NoError(t, m.Steps(-1))
@@ -475,4 +477,68 @@ func TestMigrations000005And000007RoundTrip(t *testing.T) {
 	require.NoError(t, m.Up())
 	assert.True(t, has(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'erased_customers'`))
 	assert.True(t, has(`SELECT count(*) FROM pg_proc WHERE proname = 'redact_subject'`))
+}
+
+// An erase that commits between the use case's read and SaveSignature must not let the signature
+// land on the anonymised row: the update refuses it and the answer is the customerErased one.
+func TestSaveSignature_RefusesAnAnonymisedAgreement(t *testing.T) {
+	db := migrated(t, "agreement_sign_after_erase")
+	repo := repository.NewRepository(db, testKeys)
+	const customer = "0a1b2c3d-0000-4000-8000-abcdef012345"
+	a := newAgreement(newUUID(), customer, t0)
+	require.NoError(t, repo.CreateAgreement(context.Background(), a))
+	erase(t, db, customer)
+	at := t0.Add(time.Hour)
+	signed := a
+	signed.SignatureState, signed.SignatureRepresentation, signed.SignedAt, signed.UpdatedAt = domain.SignatureSigned, domain.RepresentationDigital, &at, at
+
+	err := repo.SaveSignature(context.Background(), signed, domain.SignatureAwaiting)
+
+	assert.ErrorIs(t, err, domain.ErrCustomerErased)
+	got, err := repo.GetAgreement(context.Background(), a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.SignatureAwaiting, got.SignatureState, "nothing was written")
+	assert.Nil(t, got.SignedAt)
+}
+
+// A failing look-up of why the update matched nothing is reported, not mistaken for a conflict.
+func TestSaveSignature_TombstoneLookupFailure(t *testing.T) {
+	db := migrated(t, "agreement_sign_lookup_fail")
+	repo := repository.NewRepository(db, testKeys)
+	a := newAgreement(newUUID(), "c", t0)
+	require.NoError(t, repo.CreateAgreement(context.Background(), a))
+	failWhen(t, db, "query", "agreements")
+
+	err := repo.SaveSignature(context.Background(), a, domain.SignatureSigned)
+
+	assert.ErrorIs(t, err, errInjected)
+}
+
+// Migration 000009: the trigger function runs with the search_path pinned to pg_catalog, the schema of
+// canonical_customer_id and pg_temp, so a same-named function in a schema the session puts first is
+// not called. The hostile function would store a marker instead of the canonical id.
+func TestMigration000009_TriggerIgnoresAHostileSearchPath(t *testing.T) {
+	db := migrated(t, "agreement_pinned_trigger")
+	require.NoError(t, db.Exec(`CREATE SCHEMA hostile`).Error)
+	require.NoError(t, db.Exec(`CREATE FUNCTION hostile.canonical_customer_id(id text) RETURNS text LANGUAGE sql AS $$ SELECT 'hijacked' $$`).Error)
+	var cfg []string
+	require.NoError(t, db.Raw(`SELECT proconfig FROM pg_proc WHERE proname = 'canonicalise_customer_id'`).Scan(&cfg).Error)
+	assert.Contains(t, strings.Join(cfg, ","), "search_path=pg_catalog, public, pg_temp")
+
+	const upper, lower = "0A1B2C3D-0000-4000-8000-ABCDEF012345", "0a1b2c3d-0000-4000-8000-abcdef012345"
+	id := newUUID()
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	conn, err := sqlDB.Conn(context.Background())
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	_, err = conn.ExecContext(context.Background(), `SET search_path = hostile, public`)
+	require.NoError(t, err)
+	_, err = conn.ExecContext(context.Background(), `INSERT INTO agreements (id, order_id, customer_id, name, agreement_type, valid_from, valid_until)
+		VALUES ($1, $2, $3, 'n', 'customer', now(), now())`, id, newUUID(), upper)
+	require.NoError(t, err)
+
+	var stored string
+	require.NoError(t, conn.QueryRowContext(context.Background(), `SELECT customer_id FROM public.agreements WHERE id = $1`, id).Scan(&stored))
+	assert.Equal(t, lower, stored, "the trigger called the real function, not the one first on the path")
 }
