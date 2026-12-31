@@ -103,5 +103,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests (race, -p 1) green for appointment internal and cmd; coverage gate services/appointment 100%; golangci-lint 0 issues; go vet clean; check-modules-standalone exit 0; docker compose config -q exit 0. Two mutations (skip outbox scrub; disable erased-customer refusal in Book) both caught. CI on head: Go jobs still pending (runners backed up) at review time, so CI is not confirmed green. Non-blocking findings tracked in real-gdpr-erasure-appointment-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T20:58:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran appointment tests (-race -p 1, internal and cmd, all ok), coverage gate services/appointment 100%, golangci-lint 0 issues, check-modules-standalone rc=0, validate-task-board clean, merge-tree vs origin/main clean (head 1 behind). Own mutation: skipping Cancel in erase.cancelLive fails 3 usecase tests. Diff skimmed: compose change only in the appointment block; only this task's files and its own follow-up tasks edited. Migrations 000007-9 up have SET LOCAL lock_timeout; the downs do not (repo norm: 205 of ~210 downs lack it, DROPs of new objects; non-blocking). WFM-in-transaction concern: not blocking. Only the local stand-in Workforce exists (DB-local, fast), a customer has about one live visit per order, a failed erase rolls back and is retried or dead-lettered, customer-management keeps the erasure pending and exposes customer_erasures_overdue (alert, docs/ERASURE_RUNBOOK.md), so it is visible; CancelDispatch is idempotent. Tracked as a follow-up checklist item (per-erase deadline or after-commit cancels, DLQ alert). CI: all Go jobs and CI summary green on head."
   }
 }
