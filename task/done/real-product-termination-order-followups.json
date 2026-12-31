@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-termination-order review",
   "description": "Non-blocking findings from the review of real-product-termination-order (PR #805).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/order-management, services/order-decomposition",
   "depends_on": [
@@ -29,11 +29,10 @@
       "done": true
     },
     {
-      "step": "Smoke the failed-deactivation path in compose (SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK) and a termination arriving before fulfilment events; the author only covered them in Go tests",
-      "done": false
+      "step": "Smoke the failed-deactivation path in compose (SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK) and a termination arriving before fulfilment events; the author only covered them in Go tests -- not done here; filed as real-product-termination-failure-smoke (reviewer, PR #966)",
+      "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T13:30:28Z",
@@ -77,5 +76,12 @@
     "pr_number": 966,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/966",
     "pushed_at": "2026-12-31T13:31:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T14:01:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/966",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests order-management and order-decomposition green with -race, 100% coverage; golangci-lint, go vet, check-modules-standalone (exit 0), CI green. Mutation (created_at < flipped to >) killed by the repository test. kind on fulfilment.changed is additive: assurance consumers use json.Unmarshal without DisallowUnknownFields. Filters use bound parameters, bad kind/state/date are 400, createdBefore converted to UTC. Alert log carries ids and the service order reason only. TMF622 deviation (state stays completed) accepted as a recorded, scoped extension of the existing convention for purchases; owner confirmation requested in real-product-termination-order-followups-followups. Checklist item 6 (compose smoke) not done by the worker; reviewer filed real-product-termination-failure-smoke and real-product-termination-deactivation-retry. Non-blocking findings in real-product-termination-order-followups-followups."
   }
 }
