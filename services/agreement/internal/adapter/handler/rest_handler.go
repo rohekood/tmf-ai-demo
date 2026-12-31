@@ -256,6 +256,8 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "badRequest", err.Error())
 	case errors.Is(err, domain.ErrInvalidTransition):
 		writeError(w, http.StatusConflict, "invalidTransition", "the agreement was already signed or declined")
+	case errors.Is(err, domain.ErrCustomerErased):
+		writeError(w, http.StatusConflict, "customerErased", "the customer of the agreement has been erased: the record is kept anonymised and can no longer be signed or declined")
 	case errors.Is(err, domain.ErrExpired):
 		writeError(w, http.StatusConflict, "agreementExpired", "the agreement is past its validity and can no longer be signed or declined")
 	default:

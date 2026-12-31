@@ -40,6 +40,18 @@ spec:
                 secretKeyRef:
                   name: {{ default .Values.env.secretName .Values.env.rabbitmq.secretName }}
                   key: {{ .Values.env.rabbitmq.secretKey }}
+            # The key of the customer_ref the erasure ledger and the confirmation hold instead of the id
+            # (docs/PRODUCTION_SECRETS.md): the same value in every service. A missing key stops the pod
+            # unless APP_ENV is a development one.
+            - name: ERASURE_REF_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default .Values.env.secretName .Values.env.erasure.secretName }}
+                  key: {{ .Values.env.erasure.secretKey }}
+            {{- with .Values.env.appEnv }}
+            - name: APP_ENV
+              value: {{ . | quote }}
+            {{- end }}
             - name: DB_MAX_OPEN_CONNS
               value: {{ .Values.dbPool.maxOpenConns | quote }}
             - name: DB_MAX_IDLE_CONNS

@@ -7,7 +7,8 @@ slice: when an order is accepted it stores one customer agreement for it (terms,
 signature state), linked to the product order, and serves it over a TMF651 REST API on which the
 customer signs or declines it. Hexagonal layout like the other Postgres services (`internal/core`,
 `internal/usecase`, `internal/adapter`), PostgreSQL via GORM, golang-migrate migrations. It
-publishes no events yet, so there is no outbox. It is modelled on `services/product-inventory`
+publishes one event only, the erasure confirmation (section 5), directly after a commit, so there is
+no outbox. It is modelled on `services/product-inventory`
 (same consumer of `evt.order.management.completed`).
 
 ## 1. Flow
@@ -103,10 +104,116 @@ services. Authentication and customer-scoped access wait for `gap-010-backend-sc
 and are the follow-up task `gap-025-agreement-read-api-auth`.
 
 ## 4. Operation
-* `DB_URL` (required), `RABBITMQ_URL`, `AGREEMENT_VALIDITY`, `HTTP_PORT` (default 8080; the API and the probes
+* `DB_URL` (required), `RABBITMQ_URL`, `ERASURE_REF_KEY` (required unless `APP_ENV` is `dev`,
+  `development`, `test` or `local`; the same value in every service, `docs/PRODUCTION_SECRETS.md`),
+  `APP_ENV`, `AGREEMENT_VALIDITY`, `HTTP_PORT` (default 8080; the API and the probes
   `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_agreement_db` (`scripts/db-init.sql`, fresh volume only), host port
   `AGREEMENT_PORT` (default 8087).
 * Not covered here: the Helm chart and gitops deployment (`gap-025-agreement-chart`,
   `raise-gitops-agreement-deployment-items`), authentication (`gap-025-agreement-read-api-auth`),
   BFF/UI access, agreement versions and per-offering terms, TMF651 AgreementSpecification.
+
+## 5. GDPR erasure (docs/architecture/PERSONAL_DATA.md s.4, task `real-gdpr-erasure-agreement`)
+
+**Consumes** `evt.customer.deleted` (`{"id": "<customer id>"}`, `docs/interfaces/customer-erasure.json`)
+from `customer.events` on its own durable queue `q.agreement.customer.erasure`, with the dead-letter
+exchange `q.agreement.customer.erasure.dlx` and DLQ `q.agreement.customer.erasure.dlq`
+(`scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`). `erasure.Handler`
+parses the body: a malformed one (not an object, an id that is not a string, blank or over 255
+characters) is dead-lettered without retries; a database failure, or a failed publish of the
+confirmation, is returned and so retried; the message is acknowledged only after the commit **and** the
+confirmation.
+
+**Agreements are contract records (D3).** The erase does not delete them: for the legal period
+(PERSONAL_DATA.md 4.7: signed agreements 7 years after the end of the agreement, decided) they are
+**anonymised in place** by one `UPDATE` (`repository/erase.go`), in one transaction with the audit
+redaction and the ledger insert:
+
+| Column | After the erase |
+|---|---|
+| `customer_id` | one fresh `erased-<uuid>` per erase, for all of the customer's agreements |
+| `name` | `Anonymised customer agreement` (the generated name names the order) |
+| `saga_id` | `''` (it leads to the customer's checkout) |
+| `items`, `terms` | projected onto the keys the service writes (an item's `id` and `offeringId`, a term's `id` and `description`): any other key a document ever carried is dropped |
+| `order_id`, validity, `signature_state`, `signature_representation`, `signed_at`, `version`, timestamps | **kept**: they are the signed record the retention period protects |
+
+Unsigned (`awaiting`) and `declined` agreements are anonymised the same way: the table-level rule of
+PERSONAL_DATA.md 3.12 is "anonymise", and a declined or lapsed offer is still the record of what was
+offered to a person. A second delivery finds no row under the customer id, changes nothing and still
+confirms (`nothing_found`); an unknown customer is `nothing_found`. The anonymised row is deleted when
+its legal period ends by the retention job owned by `real-data-retention-policy` (not implemented
+here: no deployment holds an agreement yet, and the period starts at the end of the agreement, which
+the service does not record; recorded as a follow-up in that task's scope).
+
+**Audit** (`audit.logged_actions`, PERSONAL_DATA.md 4.8): migration `000007` renders the kit's
+`audit.redact_subject` with the whitelist `id, order_id, version, agreement_type, valid_from,
+valid_until, signature_state, signature_representation, signed_at, created_at, updated_at` (the
+name, the saga id, the items and the terms are dropped, `customer_id` is the tombstone), run after the
+update in the same transaction; a test pins that a column added to `agreements` must be decided. The
+erase runs as `system.agreement`. **Actor pseudonymisation is adopted** (`PseudonymiseActor`, owner
+decision 2026-12-29): the premise holds here, because the creation runs with the `X-User-ID` of the
+`evt.order.management.completed` it consumed and the signature with the identity of the PATCH
+(`audituser.FromContext`, which canonicalises a uuid actor), and for a self-service customer that is
+the customer's own id. So every `user_name` equal to the erased customer's id becomes the tombstone,
+also on an audit row of another customer's agreement (which keeps its data and loses the actor and the
+statement text). `TestErase_PseudonymisesTheCustomersOwnActorName` pins it. There is **no outbox**
+(`outbox_events` does not exist), so nothing is scrubbed (4.9).
+
+**Tombstone ledger** (4.5): `erased_customers` (migration `000005`), `customer_ref` = HMAC of the
+canonical id with `ERASURE_REF_KEY`. Late writes are guarded in `withAuditUser`, which every write goes
+through: it takes `pg_advisory_xact_lock` on the `customer_ref` of the actor and, for a new agreement,
+of the customer (sorted, so two transactions never wait for each other in opposite order), the lock
+the erase takes before it writes the ledger, then checks the ledger.
+
+* **A late `evt.order.management.completed` of an erased customer** still creates the agreement (it is
+  a legal record, 4.5 item 3), but anonymised: the customer is a fresh `erased-<uuid>`, the name and
+  saga id are stripped. Rejected: dropping it, which would lose the record of an order that was paid
+  and fulfilled; storing it under the erased id, which would undo the erase.
+* **An actor who is an erased customer** (a late event or a signature carrying the customer's id as
+  user) is audited as `system.agreement`: the erased id never enters the audit trail again.
+* **Signing an agreement the erase anonymised** is refused: 409 `customerErased` (`domain.ErrCustomerErased`).
+  Nobody can answer a contract whose party is gone.
+* The write and the erase serialise on the lock, so whichever commits first, the other sees it
+  (`TestErase_RacesWithCreatesWithoutLeavingTheCustomer`).
+
+**Canonical customer ids** (4.13): `domain.CanonicalCustomerID` (trim, then `erasure.CanonicalCustomerID`)
+is applied on every write and every match: the stored `customer_id`, the `engagedParty.id` list
+filter, the erase, the ledger ref and the confirmation. Migration `000006` rewrites existing rows and
+their audit copies (and an audit `user_name` that is a uuid in another form), and leaves a
+`BEFORE INSERT OR UPDATE OF customer_id` trigger `a_canonical_customer_id` on `agreements` that calls
+the `IMMUTABLE` SQL function `canonical_customer_id`, so a pod of the previous release during a
+rolling deploy, a seed script or manual SQL cannot store another form. A test compares the SQL function
+with the Go function on one shared input list (`canonical_sql_test.go`). Known limits of a rolling deploy: a pod of the previous release looks a customer up by the id as it
+arrived (`engagedParty.id` in upper case or braced), the rows are canonical now, so that list finds
+nothing until the old pods are gone (writes are safe, reads are not; drain them before migrating or
+keep the window short); and during it a pod of the previous release records a non-canonical uuid actor in `user_name` (the audit
+trigger is not touched); the exact-match pseudonymisation then misses that one row. The safety-net trigger is bypassed by
+`session_replication_role = replica` and `ALTER TABLE ... DISABLE TRIGGER`, as any trigger is. The
+migration's three audit `UPDATE`s each scan `audit.logged_actions` once (no index on `table_name`);
+measure that on a realistic volume before the window.
+
+**Migrations** follow `docs/architecture/MIGRATIONS.md`: `000005` (ledger, new table, down is marked
+`LOSSY`), `000006` (data rewrite: `SET LOCAL lock_timeout`, **irreversible**: deploy in a maintenance
+window agreed with the owner, take a backup right before, rolling back means restoring it; the down
+file only drops the trigger and functions) and `000007` (the audit function, rendered by the kit;
+a test pins that the file equals the template). All three are new files after the last applied one
+(`000004`).
+
+**Redelivery after a lost confirmation** (the commit succeeded, the publish failed): the redelivered
+erase finds nothing under the customer id and confirms `nothing_found`, not `erased`. Accepted and
+recorded (same as product-inventory): Customer Management counts any confirmation of the service as
+done, the first run's counts are not stored anywhere, and deriving the outcome from the ledger would
+need a column the ledger template does not have.
+
+**Confirmation** (4.10): `evt.privacy.customer.erased` on `privacy.events` with `{customerRef, service:
+"agreement", outcome: erased | nothing_found, erasedAt, counts {agreements, audit.logged_actions}}`,
+published **after the commit** (the service has no outbox) by `erasure.NewConfirmationPublisher`,
+which strips the caller's identity, and again on every redelivery. If the publish fails the handler
+returns the error, the message is nacked and redelivered, and the idempotent erase confirms again.
+The broker connection of the publisher is `tmf-agreement-publisher`.
+
+**Operations.** Chart 0.2.0 reads `ERASURE_REF_KEY` from the `tmf-secrets` Secret (delivered through
+SOPS in the gitops repository, never created by hand); the cluster side (secret key, queue in the
+RabbitMQ sync, DLQ alert, `ERASURE_EXPECTED_SERVICES`) is the task
+`raise-gitops-agreement-erasure-items`. The queue is listed in `docs/ERASURE_RUNBOOK.md`.

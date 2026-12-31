@@ -160,3 +160,29 @@ func TestSignAgreement(t *testing.T) {
 		assert.True(t, errors.Is(err, domain.ErrInvalidTransition))
 	})
 }
+
+// Every customer id the use case writes or matches is canonical, so an erase by the canonical id
+// finds it (PERSONAL_DATA.md 4.13).
+func TestCustomerIDsAreCanonical(t *testing.T) {
+	const upper, lower = "0A1B2C3D-0000-4000-8000-ABCDEF012345", "0a1b2c3d-0000-4000-8000-abcdef012345"
+	repo := &fakeRepo{}
+	evt := completed(uuid.NewString())
+	evt.CustomerID = "{" + upper + "}"
+
+	require.NoError(t, newUC(repo).OrderCompleted(context.Background(), evt))
+	assert.Equal(t, lower, repo.created[0].CustomerID)
+
+	_, err := newUC(repo).ListAgreements(context.Background(), ports.Filter{CustomerID: " " + upper + " "}, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, ports.Filter{CustomerID: lower}, repo.listArgs[0])
+}
+
+// An agreement anonymised by an erase belongs to nobody: it cannot be signed or declined.
+func TestSignAgreement_RefusesAnAnonymisedAgreement(t *testing.T) {
+	repo := &fakeRepo{agreement: domain.Agreement{ID: "a", CustomerID: "erased-0b0b3b3e-5d5a-4a4a-8a8a-1c1c1c1c1c1c", SignatureState: domain.SignatureAwaiting, ValidUntil: fixed.Add(time.Hour)}}
+
+	_, err := newUC(repo).SignAgreement(context.Background(), "a", "signed", "")
+
+	assert.ErrorIs(t, err, domain.ErrCustomerErased)
+	assert.Empty(t, repo.saved)
+}

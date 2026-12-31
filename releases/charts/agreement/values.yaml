@@ -54,12 +54,16 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 2
 
-# DB_URL and RABBITMQ_URL come from the secret (AGREEMENT_DB_URL and RABBITMQ_URL of tmf-secrets; the
-# database is tmf_agreement_db, migrations run at start). The environment variables the service reads
-# are DB_URL (required), RABBITMQ_URL, AGREEMENT_VALIDITY, HTTP_PORT and the DB_* pool variables
-# (dbPool below). The service dials the broker at start and consumes q.agreement (bound to
-# evt.order.management.completed on ex.domain.order); it publishes nothing, has no outbox and calls
-# no service (no ORDER_MANAGEMENT_URL). The broker topology is provisioned externally (GitOps): set
+# DB_URL, RABBITMQ_URL and ERASURE_REF_KEY come from the secret (AGREEMENT_DB_URL, RABBITMQ_URL and
+# ERASURE_REF_KEY of tmf-secrets; the database is tmf_agreement_db, migrations run at start). The
+# environment variables the service reads are DB_URL (required), RABBITMQ_URL, ERASURE_REF_KEY
+# (required unless APP_ENV is a development value), APP_ENV, AGREEMENT_VALIDITY, HTTP_PORT and the DB_*
+# pool variables (dbPool below). The service dials the broker at start and consumes q.agreement (bound
+# to evt.order.management.completed on ex.domain.order) and q.agreement.customer.erasure (bound to
+# evt.customer.deleted on customer.events, with a dead-letter exchange and queue provisioned
+# externally: it anonymises the customer's agreements, docs/architecture/PERSONAL_DATA.md s.4); its
+# only publication is the erasure confirmation (evt.privacy.customer.erased on privacy.events). It
+# has no outbox and calls no service (no ORDER_MANAGEMENT_URL). The broker topology is provisioned externally (GitOps): set
 # RABBITMQ_PASSIVE_DECLARE=true under env.extra there (read by the shared consumer), so the consumer
 # only checks that its queue exists.
 env:
@@ -73,6 +77,15 @@ env:
   # AGREEMENT_VALIDITY: how long a new agreement is valid from its creation (Go duration, positive;
   # the service default is 720h). Set to "" to leave it out of the pod.
   agreementValidity: 720h
+  # APP_ENV: only dev, development, test or local lets the pod start without the erasure key (a
+  # public development key and a warning). Empty: not set in the pod, i.e. production.
+  appEnv: ""
+  # ERASURE_REF_KEY (GDPR erasure), hex, at least 32 bytes, the same value in every service
+  # (docs/PRODUCTION_SECRETS.md). The pod does not start without it unless appEnv is a development
+  # value. Delivered through SOPS in the gitops repository; keep it out of values.
+  erasure:
+    secretName: ""
+    secretKey: ERASURE_REF_KEY
   # Extra container env (list of EnvVar).
   extra: []
 

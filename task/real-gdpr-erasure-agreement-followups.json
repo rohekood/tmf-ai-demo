@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-agreement",
+  "description": "Open items left by task real-gdpr-erasure-agreement, none blocking it.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/agreement",
+  "depends_on": [
+    "real-gdpr-erasure-agreement"
+  ],
+  "checklist": [
+    {
+      "step": "Retention: anonymised agreements are kept for 7 years after the end of the agreement (PERSONAL_DATA.md 4.7, decided) and nothing deletes them yet. The service records no end-of-agreement date (valid_until is the signing deadline, not the end of the contract), so the job needs that date first. Coordinate with real-data-retention-policy: add the date, a configurable prune of agreements past the period (redacting the audit rows of the deleted rows, as credit-check's PurgeRestricted does), and a test",
+      "done": false
+    },
+    {
+      "step": "A redelivery after a lost confirmation reports nothing_found for an erase the first delivery performed (same as product-inventory and credit-check). Derive the outcome from the ledger or accept it for all services in PERSONAL_DATA.md 4.10 and customer-erasure.json",
+      "done": false
+    }
+  ]
+}

@@ -481,6 +481,15 @@
       "arguments": {}
     },
     {
+      "name": "q.agreement.customer.erasure.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.credit-check.customer.erasure.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1315,6 +1324,22 @@
     },
     {
       "name": "q.product-inventory.customer.erasure.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.agreement.customer.erasure",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.agreement.customer.erasure.dlx"
+      }
+    },
+    {
+      "name": "q.agreement.customer.erasure.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2638,6 +2663,22 @@
       "source": "q.product-inventory.customer.erasure.dlx",
       "vhost": "/",
       "destination": "q.product-inventory.customer.erasure.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.agreement.customer.erasure",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.deleted",
+      "arguments": {}
+    },
+    {
+      "source": "q.agreement.customer.erasure.dlx",
+      "vhost": "/",
+      "destination": "q.agreement.customer.erasure.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

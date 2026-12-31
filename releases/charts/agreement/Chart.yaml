@@ -2,5 +2,5 @@ apiVersion: v2
 name: agreement
 description: Agreement Management (TMF651 agreement), the customer agreement stored for every completed product order, with its terms, validity and signature state
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "latest"

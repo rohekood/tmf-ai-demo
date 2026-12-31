@@ -4,7 +4,7 @@ dependencies:
   version: 0.7.0
 - name: agreement
   repository: file://../agreement
-  version: 0.1.0
+  version: 0.2.0
 - name: appointment
   repository: file://../appointment
   version: 0.1.0
@@ -95,5 +95,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.6.0
-digest: sha256:62657c89efffbd7a16b22c4888d9b7b9316b12fad135e2d07ed71b902260e89b
-generated: "2026-12-31T00:31:41.217647868Z"
+digest: sha256:4ff5c5e38fc77bdc13d933e47b33704c7bdd729ac687e9a6206a47c1fa61d3b4
+generated: "2026-12-31T02:27:05.72017243Z"

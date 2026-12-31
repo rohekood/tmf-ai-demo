@@ -79,7 +79,7 @@ func newAgreement(orderID, customer string, at time.Time) domain.Agreement {
 }
 
 func TestCreateAgreement_StoresAndReadsBack(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	a := newAgreement(uuid.NewString(), "cust-"+uuid.NewString(), t0)
 
 	require.NoError(t, repo.CreateAgreement(context.Background(), a))
@@ -91,7 +91,7 @@ func TestCreateAgreement_StoresAndReadsBack(t *testing.T) {
 
 // A redelivered event builds a new agreement id for the same order: nothing may be stored twice.
 func TestCreateAgreement_IsIdempotentPerOrder(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	orderID, customer := uuid.NewString(), "cust-"+uuid.NewString()
 	first, again := newAgreement(orderID, customer, t0), newAgreement(orderID, customer, t0)
 
@@ -106,7 +106,7 @@ func TestCreateAgreement_IsIdempotentPerOrder(t *testing.T) {
 
 func TestCreateAgreement_AuditsTheActingUser(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 	a := newAgreement(uuid.NewString(), "c", t0)
 
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice")
@@ -125,20 +125,20 @@ func TestCreateAgreement_Failures(t *testing.T) {
 	t.Run("set_config", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "raw", "set_config")
-		err := repository.NewRepository(db).CreateAgreement(context.Background(), newAgreement(uuid.NewString(), "c", t0))
+		err := repository.NewRepository(db, testKeys).CreateAgreement(context.Background(), newAgreement(uuid.NewString(), "c", t0))
 		assert.ErrorIs(t, err, errInjected)
 	})
 	t.Run("insert", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "create", "agreements")
-		err := repository.NewRepository(db).CreateAgreement(context.Background(), newAgreement(uuid.NewString(), "c", t0))
+		err := repository.NewRepository(db, testKeys).CreateAgreement(context.Background(), newAgreement(uuid.NewString(), "c", t0))
 		assert.ErrorIs(t, err, errInjected)
 	})
 }
 
 func TestGetAgreement(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 
 	_, err := repo.GetAgreement(context.Background(), uuid.NewString())
 	assert.ErrorIs(t, err, domain.ErrNotFound)
@@ -153,7 +153,7 @@ func TestGetAgreement(t *testing.T) {
 // silently empty agreement.
 func TestReadingARowWithUnreadableJSONFails(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 	for _, column := range []string{"items", "terms"} {
 		a := newAgreement(uuid.NewString(), "cust-"+uuid.NewString(), t0)
 		require.NoError(t, repo.CreateAgreement(context.Background(), a))
@@ -171,7 +171,7 @@ func TestReadingARowWithUnreadableJSONFails(t *testing.T) {
 }
 
 func TestListAgreements_FiltersNewestFirstAndPages(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	mine, other := "cust-"+uuid.NewString(), "cust-"+uuid.NewString()
 	old := newAgreement(uuid.NewString(), mine, t0)
 	mid := newAgreement(uuid.NewString(), mine, t0.Add(time.Hour))
@@ -208,13 +208,13 @@ func TestListAgreements_FiltersNewestFirstAndPages(t *testing.T) {
 func TestListAgreements_Failure(t *testing.T) {
 	db := setupDB(t)
 	failWhen(t, db, "query", "agreements")
-	_, err := repository.NewRepository(db).ListAgreements(context.Background(), ports.Filter{}, 0, 10)
+	_, err := repository.NewRepository(db, testKeys).ListAgreements(context.Background(), ports.Filter{}, 0, 10)
 	assert.ErrorIs(t, err, errInjected)
 }
 
 func TestSaveSignature(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "bob")
 	a := newAgreement(uuid.NewString(), "c", t0)
 	require.NoError(t, repo.CreateAgreement(ctx, a))
@@ -243,7 +243,7 @@ func TestSaveSignature(t *testing.T) {
 
 func TestSaveSignature_Failure(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 	a := newAgreement(uuid.NewString(), "c", t0)
 	require.NoError(t, repo.CreateAgreement(context.Background(), a))
 	fn := func(tx *gorm.DB) { _ = tx.AddError(errInjected) }
