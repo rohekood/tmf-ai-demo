@@ -58,5 +58,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests (race, split by package), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI green on head. MinorUnits table verified against ISO 4217 (0: BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF; 3: BHD IQD JOD KWD LYD OMR TND; 4: CLF UYW). Mutations (CLF back to 2 decimals; defer removed) both fail tests. Non-blocking findings tracked in gap-025-customer-engagement-points-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T16:45:37Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-engagement tests (-race -p 1, all 7 packages ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone rc=0, validate-task-board clean. Skimmed full diff. merge-tree against origin/main (incl. #973) clean. Own mutations: added WithMaxRetries(2) to engagementConsumerOptions -> TestEngagementConsumerOptions_KeepTheRetryDefaults fails; removed UYW from fourDecimal -> four-decimal discount test fails. Go (services/customer-engagement) CI job passed on head, no failing checks."
   }
 }
