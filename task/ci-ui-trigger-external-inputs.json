@@ -57,6 +57,12 @@
       "recorded_by": "task-worker",
       "decision": "The scripts job now also triggers on go.work (case go-work in ci-plan.test.sh), not on the other paths of ci-module-inputs.txt.",
       "rationale": "ci-changed-modules.test.sh reads the real go.work, so a go.work edit can break it. The other mapped paths (services/, testdata/, docs/interfaces/, releases/charts/) cover most of the repository, so triggering on them would run the scripts job on nearly every PR for the rare case of a deleted or renamed input path; the self-test of those paths already runs whenever scripts/ or ci.yml change and in any PR that touches the rules file."
+    },
+    {
+      "timestamp": "2026-12-31T02:12:21Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 of ci-ui-trigger-external-inputs-followups (the CRLF rules-file test) is done here, in rework round 1, together with the sibling-prefix case (services/self-service/docs/contracts-old/ gives ui=false).",
+      "rationale": "pr-decision blocked on the untested CR strip in ci-plan.sh. ci-plan.test.sh now has a CRLF fixture repo with four cases (dir and exact-file rule, each matching and lookalike); deleting the two strip lines makes crlf-dir and crlf-file fail, restoring them passes. Rejected: a .gitattributes forcing LF, since ci-changed-modules.sh deliberately accepts CRLF and the test pins that behaviour. The followups checklist is not edited; the reviewer can tick item 1."
     }
   ],
   "git": {
@@ -78,5 +84,5 @@
     ],
     "notes": "Overridden by pr-decision: the review called the surviving CRLF mutation non-blocking, but it is an untested silent-CI-skip path in code this PR adds. Re-ran ci-plan, ci-summary, ci-changed-modules, coverage-gate self-tests (pass), shellcheck v0.10.0 (clean), merge-tree clean; own mutation (always append the $ anchor) is caught, CRLF strip removal is not. ci-plan/ci-summary/ci-changed-modules/coverage-gate self-tests pass; shellcheck v0.10.0 clean; CI green on head. Regex escaping fuzzed (dots, plus, brackets, parens, pipes, spaces, backslash). Mutations of ui tree, coverage-gate, ci.yml, generated part, escaping and the exact-file $ anchor are each caught; removing the CR strip in ci-plan.sh is not (follow-up). Re-grep confirms only the two declared external UI reads. SC2001 disable justified. Non-blocking findings in ci-ui-trigger-external-inputs-followups."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
