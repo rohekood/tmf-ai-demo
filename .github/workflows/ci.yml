@@ -1,6 +1,7 @@
 ---
 # Quality gates on every pull request: Go (gofmt, vet, golangci-lint, build, race tests with the 100%
-# coverage gate, standalone module builds), the self-service UI (lint, build, vitest with coverage),
+# coverage gate, standalone module builds), the self-service UI (lint, build, vitest with coverage,
+# Storybook story tests in a browser),
 # the Helm charts, the shell scripts (shellcheck, self-tests) and the workflows themselves (actionlint).
 #
 # One required status check covers all of it: "CI summary". It always runs and fails when any gate that
@@ -189,6 +190,45 @@ jobs:
         working-directory: .
         run: scripts/coverage-gate.sh ui
 
+  ui-stories:
+    name: Self-service UI stories
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/self-service/ui
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Yarn 4 comes from corepack (package.json "packageManager"); enable it before setup-node
+      # so its yarn cache can find the binary.
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: yarn
+          cache-dependency-path: services/self-service/ui/yarn.lock
+
+      - name: Install
+        run: yarn install --immutable
+
+      # The browser build matching the Playwright version in yarn.lock (yarn runs the locked CLI).
+      - name: Install Playwright Chromium
+        run: yarn playwright install --with-deps chromium
+
+      # Every Storybook story as a browser test (vitest.stories.config.ts); separate from the unit
+      # coverage gate, which stays in the "Self-service UI" job.
+      - name: Story tests
+        run: yarn test:stories
+
   helm:
     name: Helm charts
     needs: changes
@@ -281,7 +321,7 @@ jobs:
     name: CI summary
     # Always runs, so the required check is never left pending when jobs are skipped.
     if: always()
-    needs: [changes, go, go-standalone, ui, helm, scripts, actionlint]
+    needs: [changes, go, go-standalone, ui, ui-stories, helm, scripts, actionlint]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

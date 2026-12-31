@@ -1,7 +1,7 @@
 {
   "title": "Wire yarn test:stories into demo-ui CI",
   "description": "Follow-up of ui-component-storybook-repair-followups. `yarn test:stories` (services/self-service/ui, vitest.stories.config.ts) runs every Storybook story as a browser test in headless Chromium but is not run in CI. Add a step to .github/workflows/self-service-ci.yml that installs the browser (`yarn playwright install --with-deps chromium`, or chromium-headless-shell) and runs `yarn test:stories`. The workflow is a human-merge path, so this PR needs a human merge. Keep the unit coverage gate unchanged.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": ".github/workflows/self-service-ci.yml",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "demo-ui-ci.yml installs Playwright chromium and runs yarn test:stories in services/self-service/ui",
-      "done": false
+      "done": true
     },
     {
       "step": "The CI run is green and the coverage gate step is unchanged",
       "done": false
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T02:39:04Z",
+      "recorded_by": "task-worker",
+      "decision": "The task's self-service-ci.yml / demo-ui-ci.yml wording maps to .github/workflows/ci.yml (jobs planned by scripts/ci-plan.sh, aggregated by the CI summary job); the story tests run in a new job ui-stories (Self-service UI stories) added to the summary's needs.",
+      "rationale": "Those workflow files no longer exist. A separate job runs in parallel with the unit/coverage job (browser install + stories add about a minute), and leaves the 'UI tests and coverage gate' step untouched. Rejected: appending steps to the ui job, which serialises them and would make a story failure hide behind lint/build/coverage order."
+    },
+    {
+      "timestamp": "2026-12-31T02:39:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Install the browser with `yarn playwright install --with-deps chromium` and do not add a browser cache.",
+      "rationale": "yarn runs the Playwright CLI locked in yarn.lock (1.59.1), so the browser matches the lockfile without a separate pin. The repo uses no actions/cache today and a new pinned third-party action is not worth the saving. The ui trigger in ci-plan.sh already covers services/self-service/ui/ (stories, .storybook, vitest.stories.config.ts) and ci.yml itself."
     }
   ]
 }
