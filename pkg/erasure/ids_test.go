@@ -1,6 +1,8 @@
 package erasure_test
 
 import (
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -54,5 +56,36 @@ func TestCanonicalCustomerID(t *testing.T) {
 	}
 	for _, in := range []string{"customer-1", "Customer-1", "", " " + canon, canon + " ", "AAAAAAAA-BBBB-4CCC-8DDD", "cust_ABC"} {
 		assert.Equal(t, in, erasure.CanonicalCustomerID(in), "not a uuid: unchanged: %q", in)
+	}
+}
+
+// TestCanonicalCustomerIDSharedVectors runs the vectors the Auth0 Action's node test also runs
+// (identity/auth0/actions/customer-id-claim.test.js), so the two canonicalisations cannot drift.
+func TestCanonicalCustomerIDSharedVectors(t *testing.T) {
+	raw, err := os.ReadFile("testdata/customer_id_vectors.json")
+	require.NoError(t, err)
+	var file struct {
+		Vectors []struct {
+			Name      string  `json:"name"`
+			Input     string  `json:"input"`
+			Canonical *string `json:"canonical"`
+			Go        *string `json:"go"`
+		} `json:"vectors"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &file))
+	require.NotEmpty(t, file.Vectors)
+	for _, v := range file.Vectors {
+		want := v.Input // an input that is not a uuid comes back as given
+		switch {
+		case v.Go != nil:
+			want = *v.Go
+		case v.Canonical != nil:
+			want = *v.Canonical
+		}
+		assert.Equal(t, want, erasure.CanonicalCustomerID(v.Input), v.Name)
+		if v.Canonical != nil {
+			// whatever the Action accepts, Go accepts and canonicalises identically
+			assert.Equal(t, *v.Canonical, erasure.CanonicalCustomerID(v.Input), v.Name)
+		}
 	}
 }

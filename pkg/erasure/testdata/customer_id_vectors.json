@@ -1,0 +1,317 @@
+{
+ "_doc": "Shared vectors for the customer id canonical form. Consumed by pkg/erasure (Go uuid.Parse via CanonicalCustomerID) and identity/auth0/actions (JS). canonical: the JS Action output, null = rejected (no claim). go: Go's CanonicalCustomerID output when it differs from canonical; Go returns an unparseable input unchanged, so a Go-rejected input has no go entry and canonical null. JS must never accept an input Go rejects, and must give the same string wherever it accepts.",
+ "vectors": [
+  {
+   "name": "hyphenated lower",
+   "input": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "hyphenated upper",
+   "input": "3F2C9D1E-7A4B-4C55-9E0A-1B2C3D4E5F60",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "mixed case",
+   "input": "3F2c9D1e-7A4b-4C55-9e0A-1B2c3D4e5F60",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "32 hex lower",
+   "input": "3f2c9d1e7a4b4c559e0a1b2c3d4e5f60",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "32 hex upper",
+   "input": "3F2C9D1E7A4B4C559E0A1B2C3D4E5F60",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "braced",
+   "input": "{3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60}",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "braced upper",
+   "input": "{3F2C9D1E-7A4B-4C55-9E0A-1B2C3D4E5F60}",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "urn prefix urn:uuid:",
+   "input": "urn:uuid:3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "urn prefix URN:UUID:",
+   "input": "URN:UUID:3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "urn prefix Urn:Uuid:",
+   "input": "Urn:Uuid:3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "urn prefix uRN:uUID:",
+   "input": "uRN:uUID:3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "urn upper body",
+   "input": "urn:uuid:3F2C9D1E-7A4B-4C55-9E0A-1B2C3D4E5F60",
+   "canonical": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "urn with 32 hex (Go rejects too)",
+   "input": "urn:uuid:3f2c9d1e7a4b4c559e0a1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "braced 32 hex",
+   "input": "{3f2c9d1e7a4b4c559e0a1b2c3d4e5f60}",
+   "canonical": null
+  },
+  {
+   "name": "empty",
+   "input": "",
+   "canonical": null
+  },
+  {
+   "name": "nil uuid",
+   "input": "00000000-0000-0000-0000-000000000000",
+   "canonical": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+   "name": "max uuid upper",
+   "input": "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+   "canonical": "ffffffff-ffff-ffff-ffff-ffffffffffff"
+  },
+  {
+   "name": "nil uuid 32 hex",
+   "input": "00000000000000000000000000000000",
+   "canonical": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+   "name": "square brackets: Go ignores first/last byte",
+   "input": "[3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60]",
+   "canonical": null,
+   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "parentheses: Go ignores first/last byte",
+   "input": "(3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60)",
+   "canonical": null,
+   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "mismatched {uuid]",
+   "input": "{3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60]",
+   "canonical": null,
+   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "mismatched [uuid}",
+   "input": "[3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60}",
+   "canonical": null,
+   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "opening brace only, any trailing byte",
+   "input": "{3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60x",
+   "canonical": null,
+   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "any wrapping byte pair",
+   "input": "x3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60y",
+   "canonical": null,
+   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "NUL wrapping bytes",
+   "input": "\u00003f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60\u0000",
+   "canonical": null,
+   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+  },
+  {
+   "name": "trailing newline",
+   "input": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60\n",
+   "canonical": null
+  },
+  {
+   "name": "leading space",
+   "input": " 3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "trailing space",
+   "input": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60 ",
+   "canonical": null
+  },
+  {
+   "name": "tab wrapped",
+   "input": "\t3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "NUL suffix",
+   "input": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60\u0000",
+   "canonical": null
+  },
+  {
+   "name": "NUL prefix",
+   "input": "\u00003f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "NUL inside",
+   "input": "3f2c9d1e-7\u00004b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "NUL only",
+   "input": "\u0000",
+   "canonical": null
+  },
+  {
+   "name": "NUL 32 hex padded",
+   "input": "\u0000f2c9d1e7a4b4c559e0a1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "urn prefix NUL",
+   "input": "urn:uuid\u00003f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "fullwidth digits",
+   "input": "\uff13f2c9d1e-7a4b-4c55-9e0a-1b2c\uff13d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "fullwidth hyphen",
+   "input": "3f2c9d1e\uff0d7a4b\uff0d4c55\uff0d9e0a\uff0d1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "cyrillic a lookalike",
+   "input": "3f2c9d1e-7\u04304b-4c55-9e0\u0430-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "en dash separators",
+   "input": "3f2c9d1e\u20137a4b\u20134c55\u20139e0a\u20131b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "kelvin sign / non-hex letter",
+   "input": "3f2\u212a9d1e-7a4b-4\u212a55-9e0a-1b2\u212a3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "zero width space",
+   "input": "3f2c9d1e\u200b-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "RTL override",
+   "input": "\u202e3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "non-hex letter g",
+   "input": "3g2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "too short 35",
+   "input": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f6",
+   "canonical": null
+  },
+  {
+   "name": "too long 37",
+   "input": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f600",
+   "canonical": null
+  },
+  {
+   "name": "31 hex",
+   "input": "3f2c9d1e7a4b4c559e0a1b2c3d4e5f6",
+   "canonical": null
+  },
+  {
+   "name": "33 hex",
+   "input": "3f2c9d1e7a4b4c559e0a1b2c3d4e5f600",
+   "canonical": null
+  },
+  {
+   "name": "hyphens misplaced",
+   "input": "3f2c9d1e7-a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "hyphen count 3 of 4",
+   "input": "3f2c9d1e-7a4b-4c55-9e0a1b2c3d4e5f600",
+   "canonical": null
+  },
+  {
+   "name": "only 2 hyphens + 32 chars",
+   "input": "3f2c9d1e-7a4b4c55-9e0a1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "tombstone",
+   "input": "erased-3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "two uuids comma",
+   "input": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60,3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "urn prefix only",
+   "input": "urn:uuid:",
+   "canonical": null
+  },
+  {
+   "name": "urn prefix wrong",
+   "input": "urn:uid:3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "urn extra colon",
+   "input": "urn:uuid::3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "urn double prefix",
+   "input": "urn:uuid:urn:uuid:3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "canonical": null
+  },
+  {
+   "name": "braced inside urn",
+   "input": "urn:uuid:{3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60}",
+   "canonical": null
+  },
+  {
+   "name": "urn inside braces",
+   "input": "{urn:uuid:3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60}",
+   "canonical": null
+  },
+  {
+   "name": "double braced",
+   "input": "{{3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60}}",
+   "canonical": null
+  },
+  {
+   "name": "hyphenated inside 38 braces with space",
+   "input": "{ 3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f6}",
+   "canonical": null
+  },
+  {
+   "name": "long junk",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "canonical": null
+  }
+ ]
+}

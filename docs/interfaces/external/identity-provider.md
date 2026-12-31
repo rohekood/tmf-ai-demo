@@ -44,7 +44,16 @@ the customer id customer-management returned for the verified email. Application
 write path to `app_metadata`; the M2M application used for the write needs `update:users_app_metadata`
 only (`read:users` if it reads first), nothing else, and its secret goes through gitops/SOPS like every
 Secret (`docs/PRODUCTION_SECRETS.md`). The first token after provisioning has no claim; the next login
-(or a token refresh that re-runs the Action) carries it. Until the write exists (follow-up
+or refresh-token exchange carries it: Auth0 runs post-login Actions "after a user logs in and when a
+Refresh Token is exchanged" ([About the Post Login Trigger](https://auth0.com/docs/customize/actions/explore-triggers/post-login),
+checked 2026-12-31), so a refreshed access token is built by the Action again from the current
+`app_metadata` (a later erasure or block therefore also drops the claim at the next refresh; an access
+token already issued keeps it until it expires). The Action does not tell the two apart and does not need to.
+Machine-to-machine (client-credentials) tokens never get the claim: they are issued by the separate
+credentials-exchange trigger ([Client Credentials Exchange](https://auth0.com/docs/customize/actions/explore-triggers/credentials-exchange)),
+which this Action is not bound to, so post-login does not run for them; and they have no user, so no
+customer. Customer-scoped routes refuse a token without the claim (403); a service reaches other
+customers' records only through an `:any` scope it was granted (`docs/architecture/API_AUTH.md`). Until the write exists (follow-up
 `real-auth0-customer-id-app-metadata-sync`) the BFF keeps reading orders with its service credential
 and scopes the customer itself.
 
