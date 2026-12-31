@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from e2e-order-state-completed-after-saga-followups review",
   "description": "Non-blocking findings from the review of PR #971 (https://github.com/rohekood/tmf-ai-demo/pull/971) for task e2e-order-state-completed-after-saga-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "tests/e2e",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T15:47:20Z",
@@ -37,5 +36,12 @@
     "pr_number": 977,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/977",
     "pushed_at": "2026-12-31T15:47:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T16:21:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/977",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran ci-changed-modules, ci-plan, ci-summary self-tests (green), shellcheck v0.10.0 on both scripts (clean), CI green on head 7f1df3ac incl. Scripts job logging the guard ok lines. Non-blocking findings tracked in e2e-order-state-completed-after-saga-followups-followups-followups."
   }
 }

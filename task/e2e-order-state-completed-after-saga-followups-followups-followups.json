@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from e2e-order-state-completed-after-saga-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #977 (https://github.com/rohekood/tmf-ai-demo/pull/977) for task e2e-order-state-completed-after-saga-followups-followups.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tests/e2e",
+  "depends_on": [
+    "e2e-order-state-completed-after-saga-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-e2e-module-inputs.sh only parses a buildService call whose name and path are on one line; a gofmt-wrapped multi-line call is silently ignored (verified in a scratch copy of tests/e2e: a new multi-line buildService of services/billing/ was not reported, and the guard still passed). Join lines before matching (for example tr -d newline, or a parse of all buildService( occurrences) and fail when the count of 'buildService(' call sites differs from the count of parsed paths",
+      "done": false
+    },
+    {
+      "step": "The guard counts a commented-out buildService call as a built service (verified: a // s.buildService(\"old\", \"../../services/old/cmd/server\", \"\") line was reported as built). Strip // comment lines before parsing",
+      "done": false
+    },
+    {
+      "step": "Add a negative case to scripts/ci-changed-modules.test.sh for the guard's zero-calls branch (empty or missing e2e dir must fail); only the missing and stale lines are tested today, the 'no buildService calls found' branch is verified by hand only",
+      "done": false
+    }
+  ]
+}
