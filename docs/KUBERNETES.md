@@ -342,7 +342,12 @@ answers a bearer token with the scope `payment:collect:any` only. The chart ther
 `ACCOUNT_PAYMENT_CLIENT_ID` (`env.accountPayment.clientId`) and `ACCOUNT_PAYMENT_CLIENT_SECRET`, always a
 `secretKeyRef` to the key `env.accountPayment.clientSecretKey` (default `ACCOUNT_PAYMENT_CLIENT_SECRET`)
 of `tmf-secrets` (or `env.accountPayment.secretName`), plus the optional `BILL_COLLECTION_INTERVAL`
-(`env.collectionInterval`, default 15s). The token endpoint is the same `AUTH_TOKEN_URL`. The client is a
+(`env.collectionInterval`, default 15s). **Collection is off by default**: `env.collectionEnabled`
+(`BILL_COLLECTION_ENABLED`, default `false`) must be `true` for the worker to start. Off, bills are
+issued and get their pending collection but nothing is charged. It stays off until the customer's
+consent to off-session charges (the mandate wording and its evidence) exists; that is an owner
+decision, pending and tracked in `real-recurring-bill-collection-followups`. The service logs at
+start whether collection is enabled. The token endpoint is the same `AUTH_TOKEN_URL`. The client is a
 second machine-to-machine application, granted only `payment:collect:any` (a charge on the stored
 payment method: never reuse the Rating client). The service does not start without the client id, so
 the umbrella refuses to render `billing-invoicing.enabled=true` without

@@ -788,6 +788,9 @@ services:
       - ACCOUNT_PAYMENT_CLIENT_ID=${ACCOUNT_PAYMENT_CLIENT_ID:-billing-invoicing-collect}
       - ACCOUNT_PAYMENT_CLIENT_SECRET=${ACCOUNT_PAYMENT_CLIENT_SECRET:-}
       - BILL_COLLECTION_INTERVAL=${BILL_COLLECTION_INTERVAL:-15s}
+      # Off unless set to true: charging the card on file without the customer present needs their
+      # consent, whose wording is not decided yet (ARCHITECTURE.md s.4b).
+      - BILL_COLLECTION_ENABLED=${BILL_COLLECTION_ENABLED:-false}
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       # The REST API validates the bearer token (signature from the issuer's JWKS, issuer, audience,
       # expiry) and the service does not start without these two. For dev-auth runs

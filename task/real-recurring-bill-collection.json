@@ -30,7 +30,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T04:08:35Z",
@@ -73,6 +73,24 @@
       "recorded_by": "task-worker",
       "decision": "Gateway contract: CaptureRequest.OffSession (merchant-initiated charge), included in the fingerprint only when true, with contract-test item 11 (Fixture.OffSession).",
       "rationale": "A real provider must be told the customer is absent (and may answer AuthenticationRequired). Including the flag only when true leaves every earlier key and stored result valid. Rejected: a separate Gateway method (a second port to implement for every adapter)."
+    },
+    {
+      "timestamp": "2026-12-31T10:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry re-reads what the bill owes and first adopts a payment stored under the bill's key (bill-<id>). Found: captured is recorded and allocated, declined is recorded as failed, no gateway call. Not found: nothing due is notDue; a changed amount is re-fixed on the row and charged under the same key.",
+      "rationale": "The reviewer's overcharge case (a bill paid or credited between attempts). The key is deliberately never changed for a re-fixed amount: no payment found by Billing cannot prove that the gateway captured nothing (Account Payment can crash after the gateway answers and before it stores), and a fresh key there would double-charge with nothing to stop it, whereas the same key makes the gateway and Account Payment refuse the other amount (idempotencyKeyReused, recorded as failed/collectionRejected for an operator): the unprovable case fails closed. Rejected: key generations bill-<id>-<n> (needs an Account Payment API change and only moves the unprovable window to a double charge); keeping the first amount (the overcharge)."
+    },
+    {
+      "timestamp": "2026-12-31T10:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "BILL_COLLECTION_ENABLED (chart env.collectionEnabled, compose too) defaults to false; off, the worker does not start, bills still get their pending row, the start log says enabled or disabled, a non-boolean value stops the service. The Account Payment credential stays required either way.",
+      "rationale": "Off-session charges need the customer's consent whose wording is an owner decision (tracked in the followups). Rejected: requiring the credential only when enabled (would also change the umbrella guard and check-helm-charts for no safety gain). Chart stays 0.5.0 and umbrella 0.53.0 (main's umbrella is 0.52.0, so no re-bump needed)."
+    },
+    {
+      "timestamp": "2026-12-31T10:15:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Down migration 000011 starts with '-- LOSSY: ...' and says to back up first; a test pins the first line, the docs say rolling back past 000011 needs a backup, and the up migration is tested from version 10 with three bills in two accounts (one skipped/predatesCollection row each).",
+      "rationale": "docs/architecture/MIGRATIONS.md s.4 and s.5 item 6."
     }
   ],
   "git": {

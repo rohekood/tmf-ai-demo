@@ -62,7 +62,7 @@ readinessProbe:
 # DB_URL and RABBITMQ_URL come from the secret (BILLING_INVOICING_DB_URL and RABBITMQ_URL of
 # tmf-secrets; the database is tmf_billing_invoicing_db, migrations run at start). The environment
 # variables the service reads are DB_URL, RATING_URL, ACCOUNT_PAYMENT_URL, RABBITMQ_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE,
-# AUTH_TOKEN_URL, RATING_CLIENT_ID, RATING_CLIENT_SECRET, ACCOUNT_PAYMENT_CLIENT_ID and ACCOUNT_PAYMENT_CLIENT_SECRET (all required), BILL_COLLECTION_INTERVAL, BILLING_INVOICING_OUTBOX_RETENTION, CUSTOMER_ID_CLAIM_KEY, APP_ENV, HTTP_PORT and
+# AUTH_TOKEN_URL, RATING_CLIENT_ID, RATING_CLIENT_SECRET, ACCOUNT_PAYMENT_CLIENT_ID and ACCOUNT_PAYMENT_CLIENT_SECRET (all required), BILL_COLLECTION_ENABLED (default false), BILL_COLLECTION_INTERVAL, BILLING_INVOICING_OUTBOX_RETENTION, CUSTOMER_ID_CLAIM_KEY, APP_ENV, HTTP_PORT and
 # the DB_* pool variables (dbPool below). The service dials the broker at start (it does not start
 # without RABBITMQ_URL), publishes evt.bill.issued through the transactional outbox to
 # ex.domain.billing and consumes q.billing.invoicing. The broker topology is provisioned externally
@@ -123,6 +123,13 @@ env:
     # clientId: the key below must exist in the Secret (secretName empty = env.secretName).
     secretName: ""
     clientSecretKey: ACCOUNT_PAYMENT_CLIENT_SECRET
+  # BILL_COLLECTION_ENABLED: whether this service charges the issued bills at all. OFF by default and
+  # it stays off until the customer's consent to off-session charges of the payment method on file
+  # exists (the mandate wording and its evidence are an owner decision, pending; see
+  # real-recurring-bill-collection-followups). Off, the service runs and every bill still gets its
+  # pending collection, but the collection worker does not start and nothing is charged. Turn it on
+  # only after that decision, per environment.
+  collectionEnabled: false
   # BILL_COLLECTION_INTERVAL: how often each replica looks for issued bills to charge and for
   # retries that are due (a Go duration). Empty = not set (service default, 15s).
   collectionInterval: ""

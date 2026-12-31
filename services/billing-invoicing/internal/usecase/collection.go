@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -86,20 +87,51 @@ func (s *Service) move(ctx context.Context, c domain.Collection, from []string, 
 }
 
 // collect works one claimed collection to its next resting state.
+//
+// Every attempt, the first or a retry, starts from what the books say now, never from what an
+// earlier attempt saw: a retry follows a backoff of up to an hour or a lease that ran out, and a
+// manual payment, a credit or a carried-credit allocation can have changed what the bill owes in
+// between. In order:
+//
+//  1. Account Payment's payment of the bill's key (domain.CollectionKey) is looked for in the
+//     account's payments. A payment that exists is what an earlier attempt captured (or was
+//     refused) whose answer was lost: it is adopted (settled, or recorded as failed) and the
+//     gateway is not asked again, whatever the bill owes now.
+//  2. Otherwise the amount due is read again: nothing due is a terminal notDue (no charge); any
+//     other amount is fixed on the row and charged.
+//
+// The key is always bill-<id> and is never replaced by a new one for a changed amount. A re-fixed
+// amount is only ever charged after step 1 found no payment under the key, and the one thing step 1
+// cannot see is a capture that the gateway made and Account Payment crashed before storing. A fresh
+// key there would charge the bill a second time with nothing to stop it; the same key makes the
+// gateway (and Account Payment) refuse the different amount (idempotencyKeyReused, recorded as the
+// failure collectionRejected for an operator), so the one case that cannot be proven is failed
+// closed instead of charged twice.
 func (s *Service) collect(ctx context.Context, c domain.Collection) error {
 	if c.State == domain.CollectionCharged {
 		return s.settle(ctx, c)
 	}
-	if c.Amount == 0 {
-		due, currency, err := s.amountDue(ctx, c)
-		switch {
-		case errors.Is(err, domain.ErrPaymentsUnavailable):
-			return s.retryLater(ctx, c, err)
-		case err != nil:
-			return err
-		case due <= 0:
-			_, err := s.move(ctx, c, fromCollecting, domain.CollectionUpdate{State: domain.CollectionNotDue})
-			return err
+	payments, err := s.pay.Payments(ctx, c.BillingAccountID)
+	switch {
+	case errors.Is(err, domain.ErrPaymentsUnavailable):
+		return s.retryLater(ctx, c, err)
+	case err != nil:
+		return err
+	}
+	if p, ok := domain.CollectionPayment(payments, c.BillID); ok {
+		return s.adopt(ctx, c, p)
+	}
+	due, currency, err := s.amountDue(ctx, c, payments)
+	switch {
+	case err != nil:
+		return err
+	case due <= 0:
+		_, err := s.move(ctx, c, fromCollecting, domain.CollectionUpdate{State: domain.CollectionNotDue})
+		return err
+	case due != c.Amount || currency != c.Currency:
+		if c.Amount > 0 {
+			slog.InfoContext(ctx, "bill collection: the amount due changed since the earlier attempt, nothing was captured under the bill's key: it is charged as it is now",
+				"billId", c.BillID, "fixedMinor", c.Amount, "dueMinor", due, "currency", currency)
 		}
 		moved, err := s.move(ctx, c, fromCollecting, domain.CollectionUpdate{State: domain.CollectionCollecting, Amount: due, Currency: currency})
 		if err != nil || !moved {
@@ -127,17 +159,13 @@ func (s *Service) collect(ctx context.Context, c domain.Collection) error {
 	return err
 }
 
-// amountDue is what the bill asks now, after the account's later payments are allocated: read under
-// the account's lock, the lock a bill run and a payment allocation take, so the amount is what the
-// books say at that moment. It wraps domain.ErrPaymentsUnavailable when Account Payment cannot be read.
-func (s *Service) amountDue(ctx context.Context, c domain.Collection) (int64, string, error) {
-	payments, err := s.pay.Payments(ctx, c.BillingAccountID)
-	if err != nil {
-		return 0, "", err
-	}
+// amountDue is what the bill asks now, after the later payments among the account's payments are
+// allocated: read under the account's lock, the lock a bill run and a payment allocation take, so
+// the amount is what the books say at that moment.
+func (s *Service) amountDue(ctx context.Context, c domain.Collection, payments []domain.Payment) (int64, string, error) {
 	var due int64
 	var currency string
-	err = s.tm.Run(ctx, func(ctx context.Context) error {
+	err := s.tm.Run(ctx, func(ctx context.Context) error {
 		if err := s.repo.LockAccount(ctx, c.BillingAccountID); err != nil {
 			return err
 		}
@@ -152,6 +180,28 @@ func (s *Service) amountDue(ctx context.Context, c domain.Collection) (int64, st
 		return nil
 	})
 	return due, currency, err
+}
+
+// adopt settles a collection whose payment Account Payment already holds under the bill's key (the
+// earlier attempt reached it, and only its answer was lost): captured money is recorded and
+// allocated, a refusal is recorded as the bill's failure. The gateway is not asked again.
+func (s *Service) adopt(ctx context.Context, c domain.Collection, p domain.Payment) error {
+	switch p.Status {
+	case domain.PaymentDone, domain.PaymentRefunded, domain.PaymentVoided:
+		moved, err := s.move(ctx, c, fromCollecting, domain.CollectionUpdate{
+			State: domain.CollectionCharged, PaymentID: p.ID, Amount: p.Amount, Currency: p.Currency})
+		if err != nil || !moved {
+			return err
+		}
+		c.State, c.PaymentID, c.Amount, c.Currency = domain.CollectionCharged, p.ID, p.Amount, p.Currency
+		slog.InfoContext(ctx, "bill collection: the bill's payment already exists at Account Payment: it is settled, not charged again",
+			"billId", c.BillID, "paymentId", p.ID, "amountMinor", p.Amount, "currency", p.Currency)
+		return s.settle(ctx, c)
+	case domain.PaymentDeclined:
+		_, err := s.move(ctx, c, fromCollecting, domain.CollectionUpdate{State: domain.CollectionFailed, FailureReason: domain.CollectDeclined})
+		return err
+	}
+	return s.retryLater(ctx, c, fmt.Errorf("the bill's payment %s has the status %q", p.ID, p.Status))
 }
 
 // retryLater puts the collection back to pending after the attempt that failed with err, to be

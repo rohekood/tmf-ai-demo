@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -142,14 +143,14 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 // fastCollection makes the workers look every 20 ms, retries wait 50 ms and a claim's lease is the
-// given one, for the test.
+// given one, for the test; collection is switched on (it is off unless BILL_COLLECTION_ENABLED says so).
 func fastCollection(t *testing.T, lease time.Duration) map[string]string {
 	t.Helper()
 	oldLease, oldBackoff := collectionLease, collectionBackoff
 	collectionLease = lease
 	collectionBackoff = func(int) time.Duration { return 50 * time.Millisecond }
 	t.Cleanup(func() { collectionLease, collectionBackoff = oldLease, oldBackoff })
-	return map[string]string{"BILL_COLLECTION_INTERVAL": "20ms"}
+	return map[string]string{"BILL_COLLECTION_ENABLED": "true", "BILL_COLLECTION_INTERVAL": "20ms"}
 }
 
 func billOf(t *testing.T, a api, id string) map[string]any {
@@ -315,8 +316,8 @@ func TestRun_ReplicasChargeEveryBillExactlyOnce(t *testing.T) {
 	}
 }
 
-// A charge whose answer is lost (the money was taken, the reply never came) is asked again with the
-// same bill and Account Payment answers the first result: the bill is charged once and collected.
+// A charge whose answer is lost (the money was taken, the reply never came) is not asked again:
+// the retry finds the payment under the bill's key and settles it, so the bill is charged once.
 func TestRun_ALostAnswerIsRetriedAndTheBillIsStillChargedOnce(t *testing.T) {
 	fast := fastCollection(t, time.Minute)
 	rs := httptest.NewServer(&fakeRating{charges: feeOnly(1, time.Now().UTC().Add(-time.Minute))})
@@ -337,15 +338,15 @@ func TestRun_ALostAnswerIsRetriedAndTheBillIsStillChargedOnce(t *testing.T) {
 	replica(t, dbURL, rs.URL, aps.URL, fast)
 	b := waitCollection(t, idle, id, "collected")
 
-	assert.Equal(t, 2, ap.count(ap.requests, id), "asked again after the lost answer")
-	assert.Equal(t, 1, ap.count(ap.captures, id), "but charged once")
+	assert.Equal(t, 1, ap.count(ap.requests, id), "the retry found the payment under the bill's key and did not ask again")
+	assert.Equal(t, 1, ap.count(ap.captures, id), "charged once")
 	assert.Equal(t, "settled", b["state"])
 	assert.Equal(t, 2.0, b["collection"].(map[string]any)["attempts"])
 }
 
 // A replica that dies in the middle of the charge (the money taken, nothing recorded) leaves its
-// claim; when the lease runs out another replica claims it, asks again with the same bill and
-// Account Payment answers the first payment: charged once, collected once.
+// claim; when the lease runs out another replica claims it, finds the payment Account Payment
+// stored under the bill's key and settles it without asking: charged once, collected once.
 func TestRun_ARestartInTheMiddleOfTheChargeDoesNotChargeTwice(t *testing.T) {
 	fast := fastCollection(t, 400*time.Millisecond)
 	rs := httptest.NewServer(&fakeRating{charges: feeOnly(1, time.Now().UTC().Add(-time.Minute))})
@@ -371,7 +372,7 @@ func TestRun_ARestartInTheMiddleOfTheChargeDoesNotChargeTwice(t *testing.T) {
 	replica(t, dbURL, rs.URL, aps.URL, fast)
 	b := waitCollection(t, idle, id, "collected")
 
-	assert.Equal(t, 2, ap.count(ap.requests, id))
+	assert.Equal(t, 1, ap.count(ap.requests, id), "the new replica found the payment and did not ask again")
 	assert.Equal(t, 1, ap.count(ap.captures, id), "charged once across the restart")
 	assert.Equal(t, "settled", b["state"])
 }
@@ -439,4 +440,74 @@ func TestRun_AnOutageIsRetriedAndGivenUpAtTheLimit(t *testing.T) {
 	assert.Equal(t, domain.MaxCollectionAttempts, ap.count(ap.requests, ids[1]))
 	assert.Equal(t, 0, ap.count(ap.captures, ids[1]))
 	assert.Equal(t, "collectionUnavailable", gone["collection"].(map[string]any)["failureReason"])
+}
+
+// syncBuffer is a log sink that is safe to write from every goroutine of a replica.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// captureLog makes the service log to the returned buffer for the test.
+func captureLog(t *testing.T) *syncBuffer {
+	t.Helper()
+	var b syncBuffer
+	old := logOutput
+	logOutput = &b
+	t.Cleanup(func() { logOutput = old })
+	return &b
+}
+
+// Collection is off unless BILL_COLLECTION_ENABLED is true: a replica that is not told to charge
+// never does, however short its interval, the bills still get their pending collection, and the
+// log says so at start. The same replica switched on charges the bill.
+func TestRun_CollectionIsOffUnlessEnabled(t *testing.T) {
+	fast := fastCollection(t, time.Minute)
+	rs := httptest.NewServer(&fakeRating{charges: feeOnly(1, time.Now().UTC().Add(-time.Minute))})
+	defer rs.Close()
+	ap := newCollectingAP()
+	aps := httptest.NewServer(ap)
+	defer aps.Close()
+	dbURL := newDatabase(t, "inv_switch")
+	idle, _ := replica(t, dbURL, rs.URL, aps.URL, nil)
+	id := issue(t, idle, "c1")[0]
+
+	for name, value := range map[string]string{"unset": "", "false": "false"} {
+		t.Run(name, func(t *testing.T) {
+			logs := captureLog(t)
+			off := map[string]string{"BILL_COLLECTION_INTERVAL": fast["BILL_COLLECTION_INTERVAL"], "BILL_COLLECTION_ENABLED": value}
+			_, stop := replica(t, dbURL, rs.URL, aps.URL, off)
+			require.Eventually(t, func() bool { return strings.Contains(logs.String(), "bill collection is disabled") },
+				10*time.Second, 10*time.Millisecond)
+			time.Sleep(300 * time.Millisecond) // many intervals at 20 ms
+			stop()
+
+			assert.Equal(t, "pending", collectionState(billOf(t, idle, id)), "the bill keeps its pending collection")
+			assert.Zero(t, ap.count(ap.requests, id), "nothing is charged")
+		})
+	}
+
+	logs := captureLog(t)
+	replica(t, dbURL, rs.URL, aps.URL, fast)
+	waitCollection(t, idle, id, "collected")
+	assert.Contains(t, logs.String(), "bill collection is enabled")
+	assert.Equal(t, 1, ap.count(ap.requests, id))
+}
+
+func TestRun_RefusesABillCollectionSwitchThatIsNotABoolean(t *testing.T) {
+	err := run(context.Background(), envWith(map[string]string{"BILL_COLLECTION_ENABLED": "yes please", "DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable"}))
+	assert.ErrorContains(t, err, "BILL_COLLECTION_ENABLED must be true or false")
+	assert.NotContains(t, err.Error(), "connect")
 }

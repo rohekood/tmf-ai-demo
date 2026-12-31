@@ -286,7 +286,15 @@ A bill nobody charges is only a document, so each issued bill is charged through
   looked at: the bill was already paid or the amount is not positive) and `skipped`. A terminal state is
   never left: every update names the states it may move from (`state IN (...)`), so a late or
   duplicated writer changes nothing.
-* **The worker.** Every replica runs a `CollectionWorker` (`BILL_COLLECTION_INTERVAL`, default 15s) that
+* **Off by default.** `BILL_COLLECTION_ENABLED` (chart `env.collectionEnabled`) is `false` unless set
+  to `true`: off, the collection worker does not start, so nothing is charged, while bills still get
+  their `pending` collection row (so turning it on later charges the bills that waited). The service
+  logs at start whether collection is enabled. The reason is consent: an off-session charge of the
+  card on file (a merchant-initiated transaction) needs the customer's agreement to it, with an
+  agreement text and evidence of acceptance (PSD2/card-scheme rules), and the wording is an owner
+  and legal decision that is still pending (`real-recurring-bill-collection-followups`). It stays off
+  until that exists. A value that is not `true` or `false` stops the service at start.
+* **The worker.** When enabled, every replica runs a `CollectionWorker` (`BILL_COLLECTION_INTERVAL`, default 15s) that
   calls `Service.CollectDue`: it claims up to 20 due rows with `FOR UPDATE SKIP LOCKED` and a lease
   (2 minutes, longer than a charge takes), so two replicas never take the same row and a worker that dies
   mid-charge leaves a row that becomes claimable again when its lease ends. Polling the table instead
@@ -296,20 +304,31 @@ A bill nobody charges is only a document, so each issued bill is charged through
   exist anyway to record the result).
 * **What a pass does for a claimed row.** It reads the account's payments from Account Payment, locks the
   account, allocates the payments that name a bill (section 4a: a charge that succeeded earlier but was
-  never recorded is found here) and computes what the bill still owes. Nothing owed: `notDue`. Otherwise
-  the amount is **fixed on the row at the first attempt and every retry asks for exactly that amount**,
-  so a retry never turns into a different charge. Then it calls Account Payment (`POST .../billCollection`,
+  never recorded is found here) and computes what the bill still owes. **Every attempt, a retry too,
+  starts from the books as they are now**, never from what an earlier attempt saw (a retry follows a
+  backoff of up to an hour or a lease that ran out, and a manual payment, a credit or a carried-credit
+  allocation can change what the bill owes meanwhile). First the account's payments are searched for
+  one under the bill's key `bill-<billId>`: if there is one, an earlier attempt reached Account Payment
+  and only its answer was lost, so it is **adopted** (captured: recorded and allocated; declined:
+  recorded as `failed`) and the gateway is not asked again, whatever the bill owes now. Otherwise:
+  nothing owed is `notDue` (no charge); any other amount is fixed on the row (re-fixed when it differs
+  from the earlier attempt's) and charged. **The key is never changed for a changed amount**: a
+  re-fixed amount is charged only after the search found no payment under the key, and the one case
+  the search cannot see is a capture the gateway made when Account Payment crashed before storing it. A
+  fresh key there would charge the bill twice with nothing to stop it; the same key makes the gateway
+  and Account Payment refuse the different amount (`idempotencyKeyReused`, recorded as `failed` with
+  `collectionRejected` for an operator), so the one case that cannot be proven fails closed. Then it calls Account Payment (`POST .../billCollection`,
   body `{customerId, bill:{id}, amount}`, the bill's currency) with the service's own client-credentials
   token (scope `payment:collect:any`, `ACCOUNT_PAYMENT_CLIENT_ID`/`_SECRET`, same `AUTH_TOKEN_URL`).
 * **Exactly once, in layers.** (1) The row's primary key and its state-guarded updates. (2) The lease
-  and `SKIP LOCKED`: one worker holds a row. (3) The fixed amount. (4) Account Payment keys the charge
+  and `SKIP LOCKED`: one worker holds a row. (3) A retry first adopts the payment under the bill's key, and a changed amount is only ever charged when none exists. (4) Account Payment keys the charge
   `bill-<billId>` under its payment lock and stores the result, so asking again, after a lost answer, a
   crash after the money moved, a lease that ran out under a slow worker or a second replica, returns the
   first payment (`Idempotent-Replayed: true`) and never a second charge; the same key with another
   amount or currency is refused. (5) The gateway itself is keyed the same way (gateway contract section 3).
   Proved against PostgreSQL by concurrent claims that never share a row, by several replicas over many
   bills (`TestRun_ReplicasChargeEveryBillExactlyOnce`), by a lost answer
-  (`TestRun_ALostAnswerIsRetriedAndTheBillIsStillChargedOnce`) and by a replica that dies mid-charge
+  (`TestRun_ALostAnswerIsRetriedAndTheBillIsStillChargedOnce` and, with a changed amount, `TestCollect_ACaptureWhoseAnswerWasLostIsSettledNeverChargedAgain`) and by a replica that dies mid-charge
   (`TestRun_ARestartInTheMiddleOfTheChargeDoesNotChargeTwice`).
 * **Success.** The payment names the bill, so the same allocation as section 4a records it (`charged`,
   then `collected` once allocated, which `settle` repeats safely if it is interrupted), the bill's
@@ -382,12 +401,12 @@ the bare connection). `credit_notes` (migration 000006, audited; section 9), `bi
 negative and its prepaid amount may exceed its gross (credit lines outweigh the charges): the checks of non-negative totals and of
 `prepaid <= gross` moved to the lines, where `prepaid <= gross` still holds for every charge line. `order_sagas` (migration 000008, audited: the checkout saga that paid for an order), `payment_allocations` (migration 000008, audited:
 a payment applied to a bill; primary key payment and bill, a unique index on the payment for later payments; section 4a) and `bills.paid_minor`
-(what later payments paid; `amountDue` subtracts it). `bill_collections` (migration 000011, audited: one row per bill, the state machine of section 4b, `amount_minor` fixed at the first attempt, `claimed_until` the lease; `CHECK`s tie a charged row to its amount and payment and a failed one to its reason). `outbox_events` (migration 000004) is the transactional outbox; it is the one
+(what later payments paid; `amountDue` subtracts it). `bill_collections` (migration 000011, audited: one row per bill, the state machine of section 4b, `amount_minor` fixed before each charge (and re-fixed on a retry when the amount due changed and nothing was captured), `claimed_until` the lease; `CHECK`s tie a charged row to its amount and payment and a failed one to its reason). The down file of 000011 is `-- LOSSY:` (it drops `bill_collections`, the record of which bills were charged and how it went; the payments stay in Account Payment and the allocations here): rolling back past 000011 needs a backup first (docs/architecture/MIGRATIONS.md s.4). Migration 000011 is tested from version 10 with bills in place (each gets a `skipped` / `predatesCollection` row). `outbox_events` (migration 000004) is the transactional outbox; it is the one
 table without the audit trigger, on purpose (transient relay bookkeeping, the bill it reports is
 audited on its own table).
 
 ## 7. Operation
-Environment: `ACCOUNT_PAYMENT_CLIENT_ID` (required; `ACCOUNT_PAYMENT_CLIENT_SECRET` may be empty with the dev-auth issuer) is the credential the collection worker charges bills with (section 4b) and `BILL_COLLECTION_INTERVAL` (default 15s) how often each replica looks for bills to charge; `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the base URL of Account Payment, section 2), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
+Environment: `ACCOUNT_PAYMENT_CLIENT_ID` (required; `ACCOUNT_PAYMENT_CLIENT_SECRET` may be empty with the dev-auth issuer) is the credential the collection worker charges bills with (section 4b) and `BILL_COLLECTION_ENABLED` (default `false`: the worker does not start and nothing is charged until it is `true`, section 4b) and `BILL_COLLECTION_INTERVAL` (default 15s) how often each replica looks for bills to charge; `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the base URL of Account Payment, section 2), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
 (default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
 `pkg/dbpool`. Compose: service `billing-invoicing`, port
 8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).

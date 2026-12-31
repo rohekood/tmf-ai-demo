@@ -131,3 +131,18 @@ type CollectionResult struct {
 	PaymentID string
 	Reason    string
 }
+
+// CollectionKey is the idempotency key under which Account Payment stores the payment of a bill's
+// collection (the payment's correlator): the same derivation as Account Payment's BillKeyFor.
+func CollectionKey(billID string) string { return "bill-" + billID }
+
+// CollectionPayment finds the payment Account Payment holds for the bill's collection key among the
+// account's payments, if the collection was asked before.
+func CollectionPayment(payments []Payment, billID string) (Payment, bool) {
+	for _, p := range payments {
+		if p.CorrelatorID == CollectionKey(billID) {
+			return p, true
+		}
+	}
+	return Payment{}, false
+}

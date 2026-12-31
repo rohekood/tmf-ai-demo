@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Customer consent to later charges (owner/legal): the checkout shows no text saying the card or mandate will be charged for later bills (card-on-file agreement, SEPA mandate, SCA exemptions). Decide the wording and where it is recorded, add it to the checkout, and refuse off-session charges for a customer who has not agreed.",
+      "step": "Customer consent to later charges (owner/legal): the checkout shows no text saying the card or mandate will be charged for later bills (card-on-file agreement, SEPA mandate, SCA exemptions). Decide the wording and where it is recorded, add it to the checkout, and refuse off-session charges for a customer who has not agreed. Until then collection stays off (BILL_COLLECTION_ENABLED / chart env.collectionEnabled, default false); enabling it per environment is the gate, owner decision pending.",
       "done": false
     },
     {

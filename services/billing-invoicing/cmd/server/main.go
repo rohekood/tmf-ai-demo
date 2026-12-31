@@ -8,11 +8,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -80,6 +82,8 @@ var (
 	// being taken over and a retry, which take minutes at the defaults.
 	collectionLease   = usecase.DefaultCollectionLease
 	collectionBackoff = domain.CollectionBackoff
+	// logOutput is where the service logs (a test reads it to see what the service said at start).
+	logOutput io.Writer = os.Stdout
 	// clock is the service's time, a seam so a test can run bills of successive periods.
 	clock = time.Now
 )
@@ -142,6 +146,22 @@ func collectionCredential(getEnv func(string) string) (*apiauth.ClientCredential
 	}, nil
 }
 
+// collectionEnabled reads BILL_COLLECTION_ENABLED, the switch of the collection worker: off unless
+// it says true, because charging a customer's card without their action (an off-session charge)
+// needs the customer's agreement to it and its wording and evidence are not decided yet. An empty
+// value is off; anything that is not a boolean is an error (a typo must not leave charging on or
+// off by accident).
+func collectionEnabled(raw string) (bool, error) {
+	if raw == "" {
+		return false, nil
+	}
+	on, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("BILL_COLLECTION_ENABLED must be true or false, got %q", raw)
+	}
+	return on, nil
+}
+
 // httpURL reports whether raw is an http(s) URL with a host.
 func httpURL(raw string) bool {
 	u, err := url.Parse(raw)
@@ -156,14 +176,15 @@ func httpURL(raw string) bool {
 // AUTH_TOKEN_URL (the issuer's token endpoint) and RATING_CLIENT_ID, RATING_CLIENT_SECRET (the credential it reads
 // Rating's charges with; the secret is empty for the dev-auth issuer), ACCOUNT_PAYMENT_CLIENT_ID (required) and
 // ACCOUNT_PAYMENT_CLIENT_SECRET (the credential its collection worker charges each issued bill through Account
-// Payment with, scope payment:collect:any) and BILL_COLLECTION_INTERVAL (how often a replica looks for bills to
+// Payment with, scope payment:collect:any), BILL_COLLECTION_ENABLED (true to start the collection worker; default false:
+// bills are not charged until it is set) and BILL_COLLECTION_INTERVAL (how often a replica looks for bills to
 // charge, default 15s),
 // HTTP_PORT (default 8080), BILLING_INVOICING_OUTBOX_RETENTION (how long published outbox rows are
 // kept, default 168h) and the DB_* pool settings of pkg/dbpool. A bill run never waits for the
 // broker: the relay publishes its events afterwards, and the consumers only record (which products
 // ended, which saga paid for which order).
 func run(ctx context.Context, getEnv func(string) string) error {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := slog.New(slog.NewJSONHandler(logOutput, nil))
 	slog.SetDefault(logger)
 
 	dbURL := getEnv("DB_URL")
@@ -199,6 +220,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 	collectionEvery, err := envconfig.PositiveDuration("BILL_COLLECTION_INTERVAL", getEnv("BILL_COLLECTION_INTERVAL"), defaultCollectionInterval, "15s")
+	if err != nil {
+		return err
+	}
+	collectionOn, err := collectionEnabled(getEnv("BILL_COLLECTION_ENABLED"))
 	if err != nil {
 		return err
 	}
@@ -307,11 +332,19 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		defer close(prunerDone)
 		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
 	}()
-	// The collection worker charges the issued bills (docs: ARCHITECTURE.md s.4b); every replica runs one.
-	go func() {
-		defer close(collectDone)
-		worker.NewCollectionWorker(uc, collectionEvery).Start(ctx)
-	}()
+	// The collection worker charges the issued bills (docs: ARCHITECTURE.md s.4b); every replica runs
+	// one, but only when BILL_COLLECTION_ENABLED says so: off, the bills still get their pending
+	// collection and nothing is charged.
+	if collectionOn {
+		slog.Info("bill collection is enabled: issued bills are charged to the payment method on file", "interval", collectionEvery)
+		go func() {
+			defer close(collectDone)
+			worker.NewCollectionWorker(uc, collectionEvery).Start(ctx)
+		}()
+	} else {
+		slog.Warn("bill collection is disabled (BILL_COLLECTION_ENABLED is not true): issued bills wait pending and are not charged")
+		close(collectDone)
+	}
 	defer func() { <-outboxDone; <-prunerDone; <-collectDone }()
 
 	slog.Info("Billing Invoicing Service Started", "addr", srv.Addr())

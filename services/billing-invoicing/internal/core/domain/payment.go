@@ -42,6 +42,9 @@ const (
 // is money received. A declined, voided or refunded payment is not allocated.
 const PaymentDone = "done"
 
+// PaymentDeclined is the status of a payment the gateway refused: no money was taken.
+const PaymentDeclined = "declined"
+
 // The statuses of a payment that was captured and then undone: voided (the saga that took it was
 // compensated) or refunded (its money was given back). Account Payment shows them in the payment
 // list Billing already reads, so a reversal needs no event of its own (see ReversedStatus).

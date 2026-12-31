@@ -582,6 +582,10 @@ for c in */; do
       [ "$(env_value "$tmp/bi.rating.yaml" RATING_CLIENT_ID)" = bill ] || fail "billing-invoicing env.rating.clientId not rendered as RATING_CLIENT_ID"
       grep -A5 'name: RATING_CLIENT_SECRET$' "$tmp/bi.rating.yaml" | grep -q 'key: RATING_CLIENT_SECRET$' || fail "billing-invoicing RATING_CLIENT_SECRET is not a secretKeyRef to RATING_CLIENT_SECRET"
       grep -A3 'name: RATING_CLIENT_SECRET$' "$tmp/bi.rating.yaml" | grep -q 'secretKeyRef:' || fail "billing-invoicing RATING_CLIENT_SECRET is not a secretKeyRef"
+      # Collection is off by default and says so in the manifest; only an explicit true turns it on.
+      [ "$(env_value "$tmp/billing-invoicing.default.yaml" BILL_COLLECTION_ENABLED)" = false ] || fail "billing-invoicing does not render BILL_COLLECTION_ENABLED=false by default"
+      helm template r billing-invoicing --set env.collectionEnabled=true >"$tmp/bi.enabled.yaml" || fail "billing-invoicing env.collectionEnabled does not render"
+      [ "$(env_value "$tmp/bi.enabled.yaml" BILL_COLLECTION_ENABLED)" = true ] || fail "billing-invoicing env.collectionEnabled=true not rendered as BILL_COLLECTION_ENABLED=true"
       helm template r billing-invoicing --set env.accountPayment.clientId=coll --set env.accountPayment.secretName=coll-secret --set env.accountPayment.clientSecretKey=K --set env.collectionInterval=30s >"$tmp/bi.collect.yaml" || fail "billing-invoicing env.accountPayment does not render"
       [ "$(env_value "$tmp/bi.collect.yaml" ACCOUNT_PAYMENT_CLIENT_ID)" = coll ] || fail "billing-invoicing env.accountPayment.clientId not rendered as ACCOUNT_PAYMENT_CLIENT_ID"
       [ "$(env_value "$tmp/bi.collect.yaml" BILL_COLLECTION_INTERVAL)" = 30s ] || fail "billing-invoicing env.collectionInterval not rendered as BILL_COLLECTION_INTERVAL"

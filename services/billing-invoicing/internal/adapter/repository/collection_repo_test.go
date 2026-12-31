@@ -3,6 +3,8 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -67,21 +69,45 @@ func TestEveryNewBillHasOneCollectionOfItsOwn(t *testing.T) {
 	assert.ErrorContains(t, db.Exec(`UPDATE bill_collections SET state = 'failed'`).Error, "bill_collections_failed_chk", "failed says why")
 }
 
+// MIGRATIONS.md s.5 item 6: the migration is applied to a database at version 10 that already holds
+// bills, and every one of them gets exactly one collection that is skipped, never charged.
 func TestMigration11_BillsThatPredateCollectionAreNeverChargedRetroactively(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Steps(url, 10))
 	db := openDB(t, url)
-	require.NoError(t, db.Exec(`INSERT INTO bills (id, billing_account_id, period, period_start, period_end, currency, net_minor, tax_minor, gross_minor, bill_date)
-		VALUES ('00000000-0000-0000-0000-000000000001', 'c1', '2026-11', now(), now(), 'EUR', 100, 20, 120, now())`).Error)
+	ids := []string{"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000003"}
+	for i, id := range ids {
+		account := []string{"c1", "c1", "c2"}[i]
+		require.NoError(t, db.Exec(`INSERT INTO bills (id, billing_account_id, period, period_start, period_end, currency, net_minor, tax_minor, gross_minor, bill_date)
+			VALUES (?, ?, ?, now(), now(), 'EUR', 100, 20, 120, now())`, id, account, "2026-1"+strconv.Itoa(i)).Error)
+	}
 	require.NoError(t, repository.Migrate(url))
 
+	var rows []struct {
+		BillID, BillingAccountID, State, FailureReason string
+	}
+	require.NoError(t, db.Raw(`SELECT bill_id, billing_account_id, state, failure_reason FROM bill_collections ORDER BY bill_id`).Scan(&rows).Error)
+	require.Len(t, rows, len(ids), "one collection per existing bill")
+	for i, r := range rows {
+		assert.Equal(t, ids[i], r.BillID)
+		assert.Equal(t, []string{"c1", "c1", "c2"}[i], r.BillingAccountID)
+		assert.Equal(t, domain.CollectionSkipped, r.State)
+		assert.Equal(t, domain.CollectPredates, r.FailureReason)
+	}
 	repo := repository.NewRepo(db)
-	b, err := repo.GetBill(context.Background(), "00000000-0000-0000-0000-000000000001")
+	b, err := repo.GetBill(context.Background(), ids[0])
 	require.NoError(t, err)
 	require.NotNil(t, b.Collection)
 	assert.Equal(t, domain.CollectionSkipped, b.Collection.State)
-	assert.Equal(t, domain.CollectPredates, b.Collection.FailureReason)
 	assert.Empty(t, claim(t, db, time.Now().Add(time.Hour), time.Minute, 10), "a skipped bill is never claimed")
+}
+
+// The down file starts with the LOSSY comment MIGRATIONS.md s.4 requires of a file that drops data.
+func TestMigration11_TheDownFileSaysItIsLossy(t *testing.T) {
+	raw, err := os.ReadFile("migrations/000011_bill_collections.down.sql")
+	require.NoError(t, err)
+	first, _, _ := strings.Cut(string(raw), "\n")
+	assert.True(t, strings.HasPrefix(first, "-- LOSSY: "), first)
 }
 
 func TestClaimTakesOnlyWhatIsDueOldestFirstAndLeasesIt(t *testing.T) {

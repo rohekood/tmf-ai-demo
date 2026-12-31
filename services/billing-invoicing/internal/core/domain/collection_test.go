@@ -34,3 +34,15 @@ func TestNewCollectionIsPendingAndDueWhenTheBillIsIssued(t *testing.T) {
 	assert.Equal(t, Collection{BillID: "b1", BillingAccountID: "c1", State: CollectionPending, NextAttemptAt: at, UpdatedAt: at}, c)
 	assert.False(t, c.Terminal())
 }
+
+func TestCollectionPayment_FindsThePaymentOfTheBillsKey(t *testing.T) {
+	assert.Equal(t, "bill-b1", CollectionKey("b1"))
+	payments := []Payment{{ID: "p1", CorrelatorID: "saga-1"}, {ID: "p2", CorrelatorID: "bill-b2"}, {ID: "p3", CorrelatorID: "bill-b1"}}
+
+	got, ok := CollectionPayment(payments, "b1")
+	assert.True(t, ok)
+	assert.Equal(t, "p3", got.ID)
+
+	_, ok = CollectionPayment(payments, "b9")
+	assert.False(t, ok)
+}

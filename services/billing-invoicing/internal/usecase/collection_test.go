@@ -170,20 +170,183 @@ func TestCollect_ChargesTheAmountDueOnceAndAllocatesIt(t *testing.T) {
 	assert.Equal(t, "c1", pay.asked, "the payments are read to allocate the new payment")
 }
 
-func TestCollect_RetryChargesTheAmountOfTheFirstAttempt(t *testing.T) {
-	// A claim of a row whose first attempt fixed 3630: the bill has since been paid in part, but the
-	// retry asks for what the interrupted attempt asked, so Account Payment's key still matches.
+// A retry starts from what the books say now, not from the amount its first attempt fixed.
+
+// retryOf is a claim of a row whose first attempt fixed 3630 and was interrupted, over a bill that
+// has since changed.
+func retryOf(t *testing.T, bill domain.Bill, payments ...domain.Payment) (*fakeRepo, *fakeCollector, *Service) {
 	repo := &fakeRepo{col: fakeCollections{claim: []domain.Collection{claimed(domain.CollectionCollecting, 3630)}}}
-	paid := dueBill
-	paid.Paid = 1000
 	col := &fakeCollector{results: []domain.CollectionResult{{Paid: true, PaymentID: "pay-9"}}}
-	s := collectService(t, repo, col, &fakePayments{})
-	repo.get = paid
+	s := collectService(t, repo, col, &fakePayments{payments: payments})
+	repo.get = bill
+	return repo, col, s
+}
+
+// storedBillPayment is the payment Account Payment keeps under the bill's key: what the first
+// attempt captured, its answer lost.
+func storedBillPayment(status string) domain.Payment {
+	return domain.Payment{ID: "pay-9", CorrelatorID: "bill-b1", Status: status, Currency: "EUR", Amount: 3630, BillID: "b1"}
+}
+
+func TestCollect_RetryOfABillPaidInBetweenChargesNothing(t *testing.T) {
+	paid := dueBill
+	paid.Paid = 3630
+	repo, col, s := retryOf(t, paid)
+
+	_, err := s.CollectDue(context.Background())
+
+	require.NoError(t, err)
+	assert.Empty(t, col.charges, "a bill that owes nothing is not charged")
+	assert.Equal(t, domain.CollectionNotDue, repo.col.rows["b1"].State)
+}
+
+func TestCollect_RetryOfABillCreditedInBetweenChargesWhatItOwesNow(t *testing.T) {
+	credited := dueBill
+	credited.Paid = 1000
+	repo, col, s := retryOf(t, credited)
+
+	_, err := s.CollectDue(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, []domain.CollectionCharge{{CustomerID: "c1", BillID: "b1", Currency: "EUR", Amount: 2630}}, col.charges,
+		"nothing was captured under the bill's key, so the amount is re-fixed and charged")
+	assert.Equal(t, int64(2630), repo.col.updates[0].Amount, "the new amount is fixed before the charge")
+	assert.Equal(t, domain.CollectionCollected, repo.col.rows["b1"].State)
+}
+
+func TestCollect_RetryOfAnUnchangedBillChargesTheSameAmountWithoutRefixing(t *testing.T) {
+	repo, col, s := retryOf(t, dueBill)
 
 	_, err := s.CollectDue(context.Background())
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(3630), col.charges[0].Amount)
+	assert.Equal(t, domain.CollectionCharged, repo.col.updates[0].State, "no re-fix: the first update is the charge's answer")
+}
+
+func TestCollect_RetryOfABillInAnotherCurrencyIsRefixed(t *testing.T) {
+	other := dueBill
+	other.Currency = "USD"
+	_, col, s := retryOf(t, other)
+
+	_, err := s.CollectDue(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.CollectionCharge{CustomerID: "c1", BillID: "b1", Currency: "USD", Amount: 3630}, col.charges[0])
+}
+
+func TestCollect_ACaptureWhoseAnswerWasLostIsSettledNeverChargedAgain(t *testing.T) {
+	// The first attempt captured 3630 and its answer was lost; meanwhile a credit made the bill owe
+	// less (2630). Charging 2630 would take the money twice, so the stored payment is settled.
+	credited := dueBill
+	credited.Paid = 1000
+	for _, status := range []string{domain.PaymentDone, domain.PaymentRefunded, domain.PaymentVoided} {
+		t.Run(status, func(t *testing.T) {
+			repo, col, s := retryOf(t, credited, storedBillPayment(status))
+
+			_, err := s.CollectDue(context.Background())
+
+			require.NoError(t, err)
+			assert.Empty(t, col.charges, "the gateway is not asked again")
+			assert.Equal(t, domain.CollectionCharged, repo.col.updates[0].State)
+			assert.Equal(t, "pay-9", repo.col.updates[0].PaymentID)
+			assert.Equal(t, int64(3630), repo.col.updates[0].Amount)
+			assert.Equal(t, domain.CollectionCollected, repo.col.rows["b1"].State)
+		})
+	}
+}
+
+func TestCollect_ACaptureWhoseAnswerWasLostIsSettledEvenWhenTheBillIsPaid(t *testing.T) {
+	paid := dueBill
+	paid.Paid = 3630
+	repo, col, s := retryOf(t, paid, storedBillPayment(domain.PaymentDone))
+
+	_, err := s.CollectDue(context.Background())
+
+	require.NoError(t, err)
+	assert.Empty(t, col.charges)
+	assert.Equal(t, domain.CollectionCollected, repo.col.rows["b1"].State, "not notDue: the money was taken and is allocated")
+}
+
+func TestCollect_AStoredPaymentOfAnotherKeyIsNotTheBills(t *testing.T) {
+	other := storedBillPayment(domain.PaymentDone)
+	other.CorrelatorID = "saga-1"
+	_, col, s := retryOf(t, dueBill, other)
+
+	_, err := s.CollectDue(context.Background())
+
+	require.NoError(t, err)
+	assert.Len(t, col.charges, 1)
+}
+
+func TestCollect_ADeclineWhoseAnswerWasLostIsRecordedAndNotRetried(t *testing.T) {
+	repo, col, s := retryOf(t, dueBill, storedBillPayment(domain.PaymentDeclined))
+
+	_, err := s.CollectDue(context.Background())
+
+	require.NoError(t, err)
+	assert.Empty(t, col.charges)
+	assert.Equal(t, domain.CollectionFailed, repo.col.rows["b1"].State)
+	assert.Equal(t, domain.CollectDeclined, repo.col.rows["b1"].FailureReason)
+}
+
+func TestCollect_AStoredPaymentInAnUnknownStatusIsRetriedLater(t *testing.T) {
+	repo, col, s := retryOf(t, dueBill, storedBillPayment("pending"))
+
+	_, err := s.CollectDue(context.Background())
+
+	require.NoError(t, err)
+	assert.Empty(t, col.charges)
+	assert.Equal(t, domain.CollectionPending, repo.col.rows["b1"].State)
+	assert.Contains(t, repo.col.rows["b1"].LastError, "pending")
+}
+
+func TestCollect_AStoredPaymentThatCannotBeRecordedOrIsTakenOverIsLeftAlone(t *testing.T) {
+	t.Run("update fails", func(t *testing.T) {
+		repo, col, s := retryOf(t, dueBill, storedBillPayment(domain.PaymentDone))
+		repo.col.failOn = domain.CollectionCharged
+		_, err := s.CollectDue(context.Background())
+		require.NoError(t, err)
+		assert.Empty(t, col.charges)
+		assert.Equal(t, domain.CollectionCollecting, repo.col.rows["b1"].State)
+	})
+	t.Run("taken over", func(t *testing.T) {
+		repo, col, s := retryOf(t, dueBill, storedBillPayment(domain.PaymentDone))
+		repo.col.denyMove = true
+		_, err := s.CollectDue(context.Background())
+		require.NoError(t, err)
+		assert.Empty(t, col.charges)
+	})
+}
+
+func TestCollect_AnAmountThatCannotBeRefixedIsNotCharged(t *testing.T) {
+	credited := dueBill
+	credited.Paid = 1000
+	t.Run("update fails", func(t *testing.T) {
+		repo, col, s := retryOf(t, credited)
+		repo.col.failOn = domain.CollectionCollecting
+		_, err := s.CollectDue(context.Background())
+		require.NoError(t, err)
+		assert.Empty(t, col.charges)
+	})
+	t.Run("taken over", func(t *testing.T) {
+		repo, col, s := retryOf(t, credited)
+		repo.col.denyMove = true
+		_, err := s.CollectDue(context.Background())
+		require.NoError(t, err)
+		assert.Empty(t, col.charges)
+	})
+}
+
+func TestCollect_PaymentsThatFailForAnotherReasonAreLoggedAndRetriedByTheLease(t *testing.T) {
+	repo := &fakeRepo{col: fakeCollections{claim: []domain.Collection{claimed(domain.CollectionCollecting, 0)}}}
+	col := &fakeCollector{}
+
+	_, err := collectService(t, repo, col, &fakePayments{err: errors.New("boom")}).CollectDue(context.Background())
+
+	require.NoError(t, err)
+	assert.Empty(t, col.charges)
+	assert.Equal(t, domain.CollectionCollecting, repo.col.rows["b1"].State)
 }
 
 func TestCollect_NothingDueIsRecordedAndNothingIsCharged(t *testing.T) {
