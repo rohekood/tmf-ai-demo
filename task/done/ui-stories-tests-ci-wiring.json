@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified: head fb875bae CI green, ui-stories job ran 135 story tests (20 files) on Google Chrome 158; job shares the ui job's `needs.changes.outputs.ui == 'true'` gate and is in the summary needs; ci-summary.sh treats skipped as OK only via that gate, failure/cancelled fail; ci-summary.test.sh and ci-plan.test.sh pass; actionlint clean; actions SHA-pinned like the rest, top-level permissions contents: read, no secrets. Human merge required (.github/workflows/). Non-blocking findings in ui-stories-tests-ci-wiring-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T03:27:48Z",
+    "verdict": "merge",
+    "notes": "Read ci.yml diff: ui-stories job runs bare `yarn test:stories` (no pipe, no || true, no continue-on-error), so a failing story exits non-zero; ci-summary.sh fails on any result other than success/skipped and ci-summary.test.sh wiring check (summary needs every job) passes. Locate Chrome step has no untrusted inputs (command -v google-chrome path written to GITHUB_ENV). Job needs no secrets, top-level permissions contents: read, so it runs on Dependabot PRs. Actions SHA-pinned, persist-credentials false. actionlint (container, stdin) clean; ci-summary.test.sh and ci-plan.test.sh pass; validate-task-board clean; merge-tree vs origin/main clean (branch 2 behind). Run 52892547208 on fb875bae (identical CI code) green with 135 tests in 20 files on Chrome 158 in the job log; head run for the task-file-only commit was still pending. Empty-run guard non-blocking: vitest exits 1 on zero test files by default (verified, passWithNoTests unset); follow-up covers partial-empty case."
   }
 }
