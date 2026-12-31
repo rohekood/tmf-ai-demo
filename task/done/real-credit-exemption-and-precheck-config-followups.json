@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-exemption-and-precheck-config review",
   "description": "Non-blocking findings from the review of PR #807 (https://github.com/rohekood/tmf-ai-demo/pull/807) of task real-credit-exemption-and-precheck-config.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [
@@ -46,22 +46,10 @@
     "pushed_at": "2026-12-31T13:18:31Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T13:33:11Z",
+    "reviewed_at": "2026-12-31T14:11:22Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/963",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "file": "services/credit-check/internal/adapter/repository/exemptions.go",
-        "line": 58,
-        "summary": "The SQL status predicates decide whether a credit exemption counts as active but have no boundary test; the reviewer own mutation valid_until > ? to >= ? survived. Add a table test against domain StatusAt (from==now, until==now, revoked+future, null until)."
-      },
-      {
-        "file": "services/credit-check/internal/adapter/handler/exemption_handler.go",
-        "line": 132,
-        "summary": "Explicit limit=0 silently becomes 50 though the contract says 1..500 and limit>500 is a 400. Return 400 and test it."
-      }
-    ],
-    "notes": "Reviewed at 694ec1d8. SQL status predicates read against domain StatusAt: revoked first; scheduled = from > now; expired = from <= now AND until <= now; active = from <= now AND (until null OR until > now); equal at from==now (active), until==now (expired), revoked+future (revoked), null until (active). Not proven by a boundary test though (see follow-ups): mutating active 'valid_until > ?' to '>= ?' survived TestExemptions*. ORDER BY created_at DESC, id is deterministic for offset paging; idx_credit_exemptions_created covers the leading key. Default limit 50: no caller in UI, BFF, other services, e2e or charts lists exemptions (only docker-compose/values comments), so no live caller loses rows; operator/curl users now need offset. Authorization unchanged (same handler gate; only the list query changed). Passed: go test -race -p 1 -count=1 for services/credit-check (all ok), coverage-gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone rc=0, CI green. Checklist item 1 (bff stress-test flake) is out of scope and was split into task bff-debug-cost-stress-test-flake. Non-blocking findings in real-credit-exemption-and-precheck-config-followups-followups. | pr-decision override: both follow-up items sit in code this PR introduces, are cheap, and the first is a proven surviving mutation on a credit-decision predicate; 100% line coverage is not mutation adequacy. They must land here, not as follow-ups. Re-ran tests, coverage 100%, lint 0, standalone rc=0 (all fine); CI was still pending at decision time."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at 8f7d23cd after rework. (1) TestExemptions_StatusFilterAgreesWithStatusAtAtTheBoundaries uses one microsecond-truncated now passed to both SQL (q.Now) and StatusAt, DB now() not used, so it cannot flake on time; 13 cases cover from/until at now, +-1us, revoked variants, all four filters, each non-empty and compared exactly. Mutants killed: active valid_until > ? to >= ?, and active without revoked_at IS NULL. (2) limit=0 and limit=-1 now 400 (handler test), omitted stays 50, ARCHITECTURE.md updated. Passed: go test -race -p 1 -count=1 all ok, coverage-gate 100%, golangci-lint 0, go vet, check-modules-standalone rc=0, CI green. Non-blocking: X-Total-Count decision already tracked in real-credit-exemption-and-precheck-config-followups-followups."
+  }
 }
