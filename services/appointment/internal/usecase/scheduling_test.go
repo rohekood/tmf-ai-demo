@@ -532,6 +532,28 @@ func TestChangeWorkOrderState(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInvalidTransition)
 }
 
+// An order that is already inProgress with its slot still ahead (the clock went back, or it was
+// started before the rule existed) cannot complete until the slot starts.
+func TestChangeWorkOrderState_InProgressWithAFutureSlotCannotComplete(t *testing.T) {
+	ctx := context.Background()
+	uc, repo, ev, a, w := booked(t)
+	start(t, uc, w.ID)
+
+	clockAt(t, tue10.Add(-time.Hour))
+	_, err := uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
+	require.ErrorIs(t, err, domain.ErrInvalidTransition)
+	assert.Contains(t, err.Error(), "cannot be completed before its slot starts")
+	assert.Equal(t, domain.WorkInProgress, repo.works[w.ID].State)
+	assert.Empty(t, ev.log)
+	assert.Empty(t, repo.statuses)
+
+	slotStarted(t)
+	done, err := uc.ChangeWorkOrderState(ctx, w.ID, domain.WorkCompleted)
+	require.NoError(t, err)
+	assert.Equal(t, domain.WorkCompleted, done.State)
+	assert.Equal(t, domain.AppointmentCompleted, repo.statuses[a.ID])
+}
+
 // slotStarted moves the clock of the use cases (they read now) to the start of the slot booked
 // at tue10, for the rest of the test: a visit cannot start or end before its slot starts.
 func slotStarted(t *testing.T) { t.Helper(); clockAt(t, tue10) }

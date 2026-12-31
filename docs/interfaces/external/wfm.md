@@ -143,6 +143,9 @@ technician has started the visit, then `{"state": "completed"}` when it is done.
   before `start` of the slot is a 409 (`services/appointment/internal/core/domain/domain.go:145`, `Before`).
   The first instant of the slot is allowed. The provider reports real visits, which are never
   early; if it must report an early start it asks for the appointment to be rescheduled.
+  This also holds for an order that is already `inProgress` with a slot still ahead (the clock
+  went back, or it was started before the rule existed): after the upgrade it cannot complete
+  until its slot starts (`TestChangeWorkOrderState_InProgressWithAFutureSlotCannotComplete`).
 * Repeating the current state is a 200 that changes and publishes nothing: reporting twice is safe.
 * A completed or cancelled work order stays as it is (409 for any other target).
 * Completing the work order completes the appointment and publishes `evt.workorder.completed` once.
@@ -358,7 +361,10 @@ its slot. It checks that:
 2. `Technician` and `TechnicianForBooking` return what the list holds for that id, and
    `domain.ErrNotFound` for an unknown id;
 3. `Dispatch` of the valid work order succeeds, succeeds again (idempotent), accepts a newer
-   version, and accepts an older version without error;
+   version, and accepts an older version without error (that the older version is also *ignored*
+  cannot be contract-tested: the port has no read-back, so the check sees only "no error". The
+  stand-in's own test, `standin_test.go`, proves the held version is kept; a real adapter must
+  prove it in its own tests);
 4. `Dispatch` of the work order for the technician who cannot take the slot is
    `domain.ErrSlotUnavailable`;
 5. `Dispatch` to an unknown technician, without a work order id, or with a slot that does not end
