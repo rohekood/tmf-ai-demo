@@ -1,0 +1,70 @@
+{
+  "title": "Follow-ups from real-network-inventory-port-followups review",
+  "description": "Non-blocking findings from the review of PR #964 (https://github.com/rohekood/tmf-ai-demo/pull/964), parent task real-network-inventory-port-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/resource-allocation, docs/interfaces/external, scripts",
+  "depends_on": [
+    "real-network-inventory-port-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a test that Events.HandleCreate (and HandleCancel) with an error wrapping domain.ErrInventoryUnavailable is not rabbitmq.IsPermanent: the retry of an inventory timeout on the AMQP path is true by construction (permanentIfInvalid only marks ErrInvalidRequest) but no test pins it, only the generic errBoom case.",
+      "done": true
+    },
+    {
+      "step": "Fix the wording of the new row in docs/interfaces/external/network-inventory.md section 4: it reads 'domain.ErrInventoryUnavailable (`ErrInventoryUnavailable` (`services/.../domain.go`))', a doubled name; cite the file once.",
+      "done": true
+    },
+    {
+      "step": "Decide and document what the REST caller sees when the allocation budget and the inventory deadline expire together: the budget branch in CreateOrder wraps the error as ErrAllocationContended first, so writeFailure answers 503 contended although ErrInventoryUnavailable is also in the chain. Add a test for the chosen answer.",
+      "done": true
+    },
+    {
+      "step": "Retry-After for the 504 reuses the 1 s contention constant, though the inventory already took its whole per-call deadline (default 10 s): consider a longer value, or note in the handler why 1 s is right.",
+      "done": true
+    },
+    {
+      "step": "scripts/smoke-pocv-saga-payment.sh is not listed in .claude/harness.json or run in CI, and shellcheck is not installed in the devcontainer, so the repaired script was only syntax-checked (bash -n) in review; add shellcheck to the devcontainer/CI for scripts/*.sh. Not done here (devcontainer, .claude/harness.json and CI are outside this task's area): owned by task ci-shellcheck-devcontainer-setup (shellcheck v0.10.0 in the devcontainer and a harness check over scripts/*.sh).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T15:46:17Z",
+      "recorded_by": "task-worker",
+      "decision": "When the allocation budget and the inventory deadline expire together, REST answers 504 inventoryTimeout (domain.ErrInventoryUnavailable stays in the chain); CreateOrder no longer recasts it as ErrAllocationContended.",
+      "rationale": "The hung inventory call spent the budget, so it is the truer cause; 503 contended would tell the caller the pool is busy, which is false. Rejected: keeping 503 contended (misleading, hides the inventory fault from logs and the caller) and a new combined error (no caller action differs from a 504 retry)."
+    },
+    {
+      "timestamp": "2026-12-31T15:46:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry-After of the 504 is 10 s (inventoryRetryAfterSeconds), a separate constant from the 1 s contention one.",
+      "rationale": "The inventory already took its whole 10 s deadline, so an immediate retry would meet the same unresponsive provider. Rejected: keeping 1 s (retry storm into a hung provider, each holding a DB transaction); deriving it from the configured timeout (the handler does not know it, and a hint of the default is enough)."
+    },
+    {
+      "timestamp": "2026-12-31T15:46:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Shellcheck item not implemented; ci-shellcheck-devcontainer-setup already owns it.",
+      "rationale": "It touches .devcontainer, .claude/harness.json and CI, outside this task's area; no new task needed."
+    }
+  ],
+  "git": {
+    "branch": "task/real-network-inventory-port-followups-followups",
+    "pr_number": 978,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/978",
+    "pushed_at": "2026-12-31T15:48:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T16:21:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/978",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full resource-allocation tests (-race -p 1, all 10 packages) green, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone rc 0, CI green. Mutations: restoring the recast fails TestCreateOrder_AnInventoryDeadlineThatExpiresWithTheBudgetIsNotContention; marking ErrInventoryUnavailable permanent fails TestEvents_Create and TestEvents_Cancel. AMQP semantics unchanged (both old and new error are non-permanent, retried). Non-blocking findings tracked in real-network-inventory-port-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T16:31:52Z",
+    "verdict": "merge",
+    "notes": "Re-ran resource-allocation tests (-race -p 1, all packages, split by package) green, coverage gate 100%, golangci-lint 0 issues, check-modules-standalone rc 0, validate-task-board clean, merge-tree vs origin/main clean (branch 4 behind, no file overlap). Skimmed whole diff. Searched the repo for REST clients of resource-allocation (pocv, qualification, BFF, order-decomposition, ordering, UI, scripts): none call the resourceOrder REST API or branch on 503/504 or contended/inventoryTimeout; saga uses AMQP, where the error stays non-permanent and retried (new tests). Own mutation: Retry-After constant 10 -> 1 fails TestCreateOrder_InventoryDeadlineIs504WithRetryAfter. CI: Go (services/resource-allocation) and standalone build pass, no failures; unrelated module jobs still queued."
+  }
+}

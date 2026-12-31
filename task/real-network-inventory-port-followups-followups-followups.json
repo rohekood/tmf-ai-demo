@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-network-inventory-port-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #978 (https://github.com/rohekood/tmf-ai-demo/pull/978), parent task real-network-inventory-port-followups-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/resource-allocation, docs/interfaces/external, scripts",
+  "depends_on": [
+    "real-network-inventory-port-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Task ci-shellcheck-devcontainer-setup has a stale description: it says no local harness check covers scripts/*.sh, but .claude/harness.json already has a blocking shellcheck check (shellcheck -x scripts/*.sh scripts/seed/*.sh) and CI lints with v0.10.0; only the devcontainer install remains (shellcheck is not on PATH in this devcontainer, and the repo has no .devcontainer folder to edit). Reword its checklist to the real remaining work.",
+      "done": false
+    },
+    {
+      "step": "Optional: the 504 Retry-After (inventoryRetryAfterSeconds = 10) is a constant while RESOURCE_INVENTORY_TIMEOUT is configurable; if an operator raises the timeout the hint no longer matches. Pass the configured deadline to the handler (or derive Retry-After from it) if that setting is ever tuned in production.",
+      "done": false
+    }
+  ]
+}

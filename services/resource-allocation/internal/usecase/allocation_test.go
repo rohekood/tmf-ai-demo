@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -933,6 +934,21 @@ func TestCreateOrder_AnInventoryThatDoesNotAnswerInTimeIsAnErrorNeverAFailedOrde
 	assert.Less(t, time.Since(start), 5*time.Second)
 	assert.Empty(t, r.pub.events)
 	assert.Equal(t, 1, r.tm.runs, "no failure transaction")
+}
+
+// When the inventory deadline and the allocation budget expire together, the hung inventory is the
+// cause (it spent the budget): the error stays ErrInventoryUnavailable (REST 504), not contended.
+func TestCreateOrder_AnInventoryDeadlineThatExpiresWithTheBudgetIsNotContention(t *testing.T) {
+	r := newRig("P1")
+	unavailable := fmt.Errorf("%w: no answer within 10s: %w", domain.ErrInventoryUnavailable, context.DeadlineExceeded)
+	svc := usecase.New(r.repo, r.tm, r.pub, &waitingInv{fakeInv: r.inv, err: unavailable}, usecase.WithContentionBudget(30*time.Millisecond))
+
+	_, _, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+
+	require.ErrorIs(t, err, domain.ErrInventoryUnavailable)
+	assert.NotErrorIs(t, err, domain.ErrAllocationContended)
+	assert.Equal(t, 1, r.tm.runs)
+	assert.Empty(t, r.pub.events, "no failed order")
 }
 
 func TestCreateOrder_AFailedOrderGivesBackTheReservationsOfEveryItem(t *testing.T) {

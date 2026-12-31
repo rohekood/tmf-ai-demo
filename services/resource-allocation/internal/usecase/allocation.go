@@ -147,8 +147,10 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 			return s.pub.PublishOrderCompleted(ctx, order)
 		})
 		if budget.Err() != nil && ctx.Err() == nil && err != nil && !errors.Is(err, domain.ErrPoolExhausted) {
-			// Only the budget ran out, not the delivery: a lost wait, not a broken command.
-			if !errors.Is(err, domain.ErrAllocationContended) {
+			// Only the budget ran out, not the delivery: a lost wait, not a broken command. An
+			// inventory that did not answer is the truer cause when the two expire together (the
+			// hung call spent the budget), so it keeps its own error and is not recast as contention.
+			if !errors.Is(err, domain.ErrAllocationContended) && !errors.Is(err, domain.ErrInventoryUnavailable) {
 				err = fmt.Errorf("%w: allocation budget of %s spent: %w", domain.ErrAllocationContended, s.budget, err)
 			}
 			break
