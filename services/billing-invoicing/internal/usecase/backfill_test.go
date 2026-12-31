@@ -20,10 +20,17 @@ type fakeOrders struct {
 	missing map[string]bool
 	failing map[string]bool
 	asked   []string
+	// tx is the fake transaction manager's flag; inTx records it on every call, so a test can prove
+	// that Order Management is never asked under the account lock (inside the run transaction).
+	tx   *bool
+	inTx []bool
 }
 
 func (f *fakeOrders) CompletedOrder(_ context.Context, id string) (domain.OrderCompletedEvent, bool, error) {
 	f.asked = append(f.asked, id)
+	if f.tx != nil {
+		f.inTx = append(f.inTx, *f.tx)
+	}
 	if f.failing[id] {
 		return domain.OrderCompletedEvent{}, false, errors.New("order management down")
 	}
@@ -38,7 +45,9 @@ func oldOrderCharge(order string) domain.RatedCharge {
 }
 
 func backfillService(orders *fakeOrders, repo *fakeRepo, charges ...domain.RatedCharge) *Service {
-	return newService(&fakeSource{charges: charges}, repo).WithOrderSource(orders)
+	s := newService(&fakeSource{charges: charges}, repo)
+	orders.tx = s.tm.(fakeTM).inTx
+	return s.WithOrderSource(orders)
 }
 
 func logs(t *testing.T) *bytes.Buffer {
@@ -63,6 +72,17 @@ func TestBackfill_AnOrderWithoutARecordedSagaIsRecordedFromOrderManagementAndBil
 	assert.Equal(t, domain.RunCreated, res.State)
 	assert.Empty(t, res.Held)
 	assert.Contains(t, buf.String(), "order saga backfilled")
+}
+
+func TestBackfill_NoRequestToOrderManagementIsMadeInsideTheRunTransaction(t *testing.T) {
+	repo := &fakeRepo{sagas: map[string]string{}}
+	orders := &fakeOrders{orders: map[string]domain.OrderCompletedEvent{
+		"o1": {SagaID: "s1", OrderID: "o1", CustomerID: "c1"}, "o2": {SagaID: "s2", OrderID: "o2", CustomerID: "c1"}}}
+
+	_, err := backfillService(orders, repo, oldOrderCharge("o1"), oldOrderCharge("o2")).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, []bool{false, false}, orders.inTx, "every lookup ran before the transaction, not under the account lock")
 }
 
 func TestBackfill_OnlyTheUnrecordedOrdersOfUnbilledRecurringChargesAreLookedUpOnce(t *testing.T) {

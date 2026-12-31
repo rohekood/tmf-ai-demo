@@ -22,7 +22,7 @@
     },
     {
       "step": "Test that the backfill lookups run outside the bill run transaction and the account lock: the fake order source records fakeTM inTx on each CompletedOrder call and the test asserts it is false (moving s.backfillOrders into the tm.Run closure before LockAccount currently passes every test)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -50,6 +50,12 @@
       "recorded_by": "task-worker",
       "decision": "An order is recorded only when Order Management says it is completed, names the account's own customer, and has a saga; otherwise it stays held. ORDER_MANAGEMENT_URL is optional: unset means no backfill (behaviour as before).",
       "rationale": "The event is published only on completion, so only a completed order has the link; a charge on an account naming another customer's order must not be prepaid by that customer's payment. Optional config keeps existing deployments starting; rejected: making it required (breaks every deployed environment until the chart and secret land). Follow-ups outside this task (releases/ and gitops are off-limits here): add ORDER_MANAGEMENT_URL, ORDER_MANAGEMENT_CLIENT_ID and ORDER_MANAGEMENT_CLIENT_SECRET (Secret via enercon SOPS) to releases/charts/billing-invoicing, and an Auth0 machine-to-machine application with only order:read:any; until then the backfill is off."
+    },
+    {
+      "timestamp": "2026-12-31T19:34:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The outside-the-transaction invariant is pinned by TestBackfill_NoRequestToOrderManagementIsMadeInsideTheRunTransaction: fakeOrders records the fake transaction manager's inTx flag on every CompletedOrder call and the test asserts it was false for each.",
+      "rationale": "Verified with the pr-decision mutation: moving s.backfillOrders into the tm.Run closure before LockAccount makes the new test fail (all other usecase tests still passed), and restoring it passes. Rejected: asserting only the call order, which would not see the lock; rejected: a separate fake transaction manager, since the existing fakeTM.inTx already is the signal the outbox test uses."
     }
   ],
   "git": {
@@ -71,5 +77,5 @@
     ],
     "notes": "Tests (-race), 100% coverage gate, golangci-lint, go vet, modules-standalone and CI all pass. externalId verified to be the saga set only by the checkout saga command (or a random UUID for API terminations); no customer API can set it. Own mutations (drop customer check, record non-completed order) are killed by tests. Non-blocking findings in gap-025-invoicing-order-saga-backfill-followups (starvation of the 20 cap, chart env, gitops/Auth0 items, 401 token invalidation). | pr-decision override: accept withdrawn for the untested outside-the-transaction invariant (one small test). Re-ran: usecase, cmd, adapter and core tests with -race (pass), coverage gate 100%, golangci-lint 0 issues, modules-standalone rc=0. Mutation removing the 20 cap is killed by TestBackfill_OneRunLooksUpAtMostMaxBackfillOrders. Starvation finding stays a follow-up: charges arrive from Rating in a fixed order (rated_at DESC, order_id, ...) so the first 20 unrecorded are deterministic, but Rating rates only on evt.order.management.completed, so every charge belongs to a completed order and 'not completed' cannot starve; resolvable old orders are recorded and drop out of the next run, so only more than 20 permanently unresolvable orders (unknown to Order Management, other customer) on one account could starve; that is a data inconsistency, not the pre-deployment population, so the follow-up is proportionate. externalId trust confirmed: order-management rest_handler.go:285 maps ExternalID to o.SagaID, set only from the saga create command (domain order.go:235) or a random UUID for terminations (termination.go:176); no REST path sets it."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
