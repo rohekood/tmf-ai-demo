@@ -30,7 +30,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-31T04:08:35Z",
@@ -80,5 +80,33 @@
     "pr_number": 952,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/952",
     "pushed_at": "2026-12-31T04:12:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T04:29:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/952",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Amount fixed at the first attempt is never re-checked on a retry (the test TestCollect_RetryChargesTheAmountOfTheFirstAttempt asserts it). After Account Payment was unreachable (backoff up to ~1h over 8 attempts) or a lease expired, a manual payment, a carried-credit allocation by a bill run or a credit between attempts leaves the bill owing less or nothing and the retry still charges the old amount: overcharge or double payment of a paid bill. Fix: on a retry read amountDue again; if the bill owes less than the fixed amount, look for the stored payment of key bill-<id> in the account's payments (already read) and settle it if it exists, else re-fix the amount (never charged) or record notDue. Test it.",
+        "file": "services/billing-invoicing/internal/usecase/collection.go",
+        "line": 93
+      },
+      {
+        "summary": "No off-session consent gate. The worker starts on every replica unconditionally and charges the checkout payment method with no stored mandate, SCA exemption or agreement text (PSD2/card-network MIT rules). Owner/legal decision for the wording and the evidence; the safe default now is a switch BILL_COLLECTION_ENABLED (chart env.collectionEnabled), default false, that the worker honours (bills still get their collection row, pending; the owner enables it once consent exists). Document it in the ARCHITECTURE and chart README.",
+        "file": "services/billing-invoicing/cmd/server/main.go",
+        "line": 313
+      },
+      {
+        "summary": "Down migration comment does not follow docs/architecture/MIGRATIONS.md s.4: a data-dropping down file must start with `-- LOSSY: <what is lost>` (it says `-- Lossy:`); the PR/docs must also say rolling back past 000011 needs a backup.",
+        "file": "services/billing-invoicing/internal/adapter/repository/migrations/000011_bill_collections.down.sql",
+        "line": 1
+      },
+      {
+        "summary": "MIGRATIONS.md s.5 item 6: a data-changing migration needs a test from the previous version with rows in place. No test migrates to 000010 with bills present and asserts the backfill (state skipped, predatesCollection, one row per bill).",
+        "file": "services/billing-invoicing/internal/adapter/repository/migrations/000011_bill_collections.up.sql",
+        "line": 38
+      }
+    ],
+    "notes": "Tests (both modules, -race), coverage gate 100% both, golangci-lint, vet, gofmt, check-modules-standalone (exit 0), check-helm-charts and CI all pass. Exactly-once on the crash/lost-response/replica paths holds (stored-payment replay under the lock plus a key-honouring gateway, which the mock and contract s.3 require); the findings are the amount fixed without a re-check, the missing consent switch, and two MIGRATIONS.md items. Mutations: worker's two (drop replay, current amount on retry) and my two (drop amount/currency check on replay, drop the payment lock) were repeated; the first three are killed by tests, dropping the lock is killed only by a storage-failure test: no concurrency test proves serialisation (tracked in the follow-ups). Umbrella 0.53.0 conflicts with PR 950, the later merge must rebase and re-bump."
   }
 }
