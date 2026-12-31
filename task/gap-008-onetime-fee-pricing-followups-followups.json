@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-008-onetime-fee-pricing-followups review",
+  "description": "Non-blocking findings from the review of gap-008-onetime-fee-pricing-followups (PR #999).",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/product-catalog-management, docs/interfaces",
+  "depends_on": [
+    "gap-008-onetime-fee-pricing-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Document the new one_time price currency rule (must equal the first recurring price's currency; one_time-only offerings exempt) in services/product-catalog-management/docs/ANALYSIS.md section 4 Validation; the PR documented it only in the pricing docs and docs/interfaces/pricing.json.",
+      "done": false
+    },
+    {
+      "step": "ValidateFields runs on every offering update, so a stored offering with a mismatched one_time currency cannot even be renamed or retired until its prices are fixed in the same PATCH. Validate the fee currency only when the request replaces prices (as attachments are validated only when changed), or confirm and document that fixing prices first is intended.",
+      "done": false
+    },
+    {
+      "step": "Add a test in the update-offering use case for the legacy case above (stored mismatched fee, unrelated PATCH) to pin whichever behaviour is chosen.",
+      "done": false
+    }
+  ]
+}
