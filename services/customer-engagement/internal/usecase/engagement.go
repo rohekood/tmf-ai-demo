@@ -33,8 +33,12 @@ type Service struct {
 // (DefaultSendTimeout, the longest a holder keeps the row while it sends) plus a margin for the
 // holder's commit. The consumer's own retries (about 3.5s in all) are shorter than a send, so
 // without this wait a valid event behind a slow resend would be dead-lettered. It stays below
-// the consumer's 30s message timeout.
+// the consumer's message timeout (ConsumerMessageTimeout).
 const DefaultLockWait = DefaultSendTimeout + 2*time.Second
+
+// ConsumerMessageTimeout is the q.customer.engagement consumer's per-message timeout: cmd/server
+// passes it to the consumer, and the send and lock-wait bounds must stay below it.
+const ConsumerMessageTimeout = 30 * time.Second
 
 // DefaultLockPoll is the pause between two looks at a held row.
 const DefaultLockPoll = 250 * time.Millisecond
@@ -57,16 +61,27 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 // lockForDelivery takes the message's row lock for deliver. A row another transaction holds is
-// looked at again every lockPoll for up to lockWait (its holder is sending it and settles within
-// the send bound); if it is still held, domain.ErrResendInProgress is returned and the consumer
+// looked at again every lockPoll until lockWait has passed on the service clock, counted from the
+// first look, so the time each lock query takes counts and the bound is exact (the last pause is
+// cut to what is left). The holder is sending the message and settles within the send bound; if
+// the row is still held at the deadline, domain.ErrResendInProgress is returned and the consumer
 // retries the event.
+//
+// The wait happens inside deliver's transaction, which stays open (idle in transaction, one
+// pooled connection) and keeps the consumer loop busy: see the engagement service's
+// docs/ARCHITECTURE.md, section 2, for the cost and the options not taken.
 func (s *Service) lockForDelivery(ctx context.Context, id string) (domain.Message, error) {
-	for waited := time.Duration(0); ; waited += s.lockPoll {
+	deadline := s.now().Add(s.lockWait)
+	for {
 		m, err := s.repo.LockMessageForResend(ctx, id)
-		if !errors.Is(err, domain.ErrResendInProgress) || waited >= s.lockWait {
+		if !errors.Is(err, domain.ErrResendInProgress) {
 			return m, err
 		}
-		if err := s.sleep(ctx, s.lockPoll); err != nil {
+		left := deadline.Sub(s.now())
+		if left <= 0 {
+			return m, err
+		}
+		if err := s.sleep(ctx, min(s.lockPoll, left)); err != nil {
 			return domain.Message{}, err
 		}
 	}

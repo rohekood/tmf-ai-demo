@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-resend-followups-followups review",
   "description": "Non-blocking findings from the review of PR #960 (https://github.com/rohekood/tmf-ai-demo/pull/960) of gap-025-customer-engagement-resend-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "lockForDelivery counts elapsed wait as the sum of poll sleeps and ignores the time each LockMessageForResend query takes, so the real wait can slightly exceed DefaultLockWait; measure with the service clock (or a deadline context) so the bound is exact",
-      "done": false
+      "done": true
     },
     {
       "step": "The wait keeps the delivery transaction open (idle in transaction) and the consumer loop blocked: one message behind a held row can occupy its consumer for about 12s per attempt, four attempts (about 51s) before dead-lettering, with head-of-line blocking for the prefetched messages. Document this in ARCHITECTURE.md section 3, and consider checking the lock before opening the transaction or releasing the connection while waiting",
-      "done": false
+      "done": true
     },
     {
       "step": "TestDeliver_TheWaitIsLongerThanASend hardcodes the consumer's 30s message timeout, which main.go also hardcodes twice; share one constant so the test follows the real value",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T17:30:08Z",
+      "recorded_by": "task-worker",
+      "decision": "lockForDelivery counts the wait on the service clock (deadline = now()+lockWait at the first look) and cuts the last pause to the time left; the shared message timeout is usecase.ConsumerMessageTimeout, used by cmd/server and the tests.",
+      "rationale": "Rejected: a context deadline around each lock query, because a cancelled query would surface as a deadline error instead of ErrResendInProgress; so only the final query can run past the bound, by its own duration (documented). Rejected: keeping the pause sum (ignores query time). The constant lives in usecase (cmd/server already imports it) rather than a new package."
+    },
+    {
+      "timestamp": "2026-12-31T17:30:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Not mitigated: the wait stays inside the delivery transaction. Documented the cost in services/customer-engagement/docs/ARCHITECTURE.md (the consumer section 2, where the existing head-of-line text is; the root docs/ARCHITECTURE.md is off-limits for this task).",
+      "rationale": "Rejected NOWAIT/SKIP plus immediate requeue: the consumer's retries (about 3.5s) are shorter than a send, so valid events behind a slow resend would be dead-lettered, the reason the wait exists. Rejected a pre-transaction lock check: racy, the in-transaction lock is still required, adds a repository operation for a rare case. Rejected releasing the connection while waiting: store, claim and settle must stay one transaction. The case needs an operator resend of the same message at the same moment, bounded at about 12s per attempt."
     }
   ]
 }

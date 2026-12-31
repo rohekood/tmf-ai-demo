@@ -49,6 +49,7 @@ type fakeRepo struct {
 
 	// resend side: what LockMessageForResend answers and the calls that settle it.
 	lockErr     error
+	lockHook    func() // runs at each lock query (a test's way to let time pass in it)
 	lockState   string // when set, the state the locked row is found in
 	completeErr error
 	failResErr  error
@@ -178,6 +179,9 @@ func (f *fakeRepo) RecordSendFailure(_ context.Context, id string, ceiling int) 
 }
 
 func (f *fakeRepo) LockMessageForResend(_ context.Context, id string) (domain.Message, error) {
+	if f.lockHook != nil {
+		f.lockHook()
+	}
 	if f.lockErr != nil {
 		return domain.Message{}, f.lockErr
 	}
@@ -679,7 +683,9 @@ func TestHeldAndRejectedWithoutAnyCustomerAreAckedAndWriteNothing(t *testing.T) 
 // is not sent a second time; the event is retried, and by then finds it settled.
 func TestDeliver_ARowAnotherTransactionHoldsIsNotSentAndTheEventIsRetried(t *testing.T) {
 	s, repo, ch := setup()
-	s.sleep = func(context.Context, time.Duration) error { return nil }
+	clock := now
+	s.now = func() time.Time { return clock }
+	s.sleep = func(_ context.Context, d time.Duration) error { clock = clock.Add(d); return nil }
 	repo.lockErr = domain.ErrResendInProgress
 
 	err := s.OrderCreated(context.Background(), event(""))
@@ -747,7 +753,7 @@ func TestChannelSend_IsBoundedByADeadline(t *testing.T) {
 		assert.Equal(t, domain.StateFailed, repo.messages[0].State)
 	})
 	t.Run("the default is shorter than the consumer's 30s message timeout", func(t *testing.T) {
-		assert.Less(t, DefaultSendTimeout, 30*time.Second)
+		assert.Less(t, DefaultSendTimeout, ConsumerMessageTimeout)
 		s, _, _ := setup()
 		assert.Equal(t, DefaultSendTimeout, s.sendTimeout)
 		WithSendTimeout(time.Second)(s)
@@ -1297,9 +1303,11 @@ func TestDeliver_WaitsForAHolderThatSettlesWithinTheLockWait(t *testing.T) {
 
 func TestDeliver_GivesUpAfterTheLockWaitWithTheTransientError(t *testing.T) {
 	s, repo, ch, _ := setupCustomers(WithLockWait(time.Second, 250*time.Millisecond))
+	clock := now
+	s.now = func() time.Time { return clock }
 	repo.lockErr = domain.ErrResendInProgress
 	var slept time.Duration
-	s.sleep = func(_ context.Context, d time.Duration) error { slept += d; return nil }
+	s.sleep = func(_ context.Context, d time.Duration) error { slept += d; clock = clock.Add(d); return nil }
 
 	err := s.OrderCreated(context.Background(), event(""))
 
@@ -1308,9 +1316,33 @@ func TestDeliver_GivesUpAfterTheLockWaitWithTheTransientError(t *testing.T) {
 	assert.Empty(t, ch.sent)
 }
 
+// The time a lock query takes counts against the bound, and the last pause is cut to what is left.
+func TestDeliver_TheLockWaitCountsQueryTimeAndIsExact(t *testing.T) {
+	s, repo, _, _ := setupCustomers(WithLockWait(time.Second, 300*time.Millisecond))
+	clock := now
+	s.now = func() time.Time { return clock }
+	repo.lockErr = domain.ErrResendInProgress
+	queries := 0
+	repo.lockHook = func() { queries++; clock = clock.Add(100 * time.Millisecond) }
+	var slept []time.Duration
+	s.sleep = func(_ context.Context, d time.Duration) error {
+		slept = append(slept, d)
+		clock = clock.Add(d)
+		return nil
+	}
+
+	err := s.OrderCreated(context.Background(), event(""))
+
+	assert.ErrorIs(t, err, domain.ErrResendInProgress)
+	assert.Equal(t, 4, queries)
+	assert.Equal(t, []time.Duration{300 * time.Millisecond, 300 * time.Millisecond, 100 * time.Millisecond}, slept,
+		"the last pause is cut to the time left")
+	assert.Equal(t, 1100*time.Millisecond, clock.Sub(now), "only the final query runs past the bound, by its own time")
+}
+
 func TestDeliver_TheWaitIsLongerThanASend(t *testing.T) {
 	assert.Greater(t, DefaultLockWait, DefaultSendTimeout)
-	assert.Less(t, DefaultLockWait, 30*time.Second, "below the consumer message timeout")
+	assert.Less(t, DefaultLockWait, ConsumerMessageTimeout, "below the consumer message timeout")
 }
 
 func TestDeliver_ACancelledWaitStops(t *testing.T) {

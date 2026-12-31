@@ -301,7 +301,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 // fails when an option is added, so whoever tunes the retries revisits the cool-down.
 func engagementConsumerOptions(hook rabbitmq.DeadLetterHook) []rabbitmq.ConsumerOption {
 	return []rabbitmq.ConsumerOption{
-		rabbitmq.WithMessageTimeout(30 * time.Second),
+		rabbitmq.WithMessageTimeout(usecase.ConsumerMessageTimeout),
 		rabbitmq.WithDeadLetterHook(hook),
 	}
 }
