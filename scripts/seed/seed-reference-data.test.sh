@@ -13,12 +13,14 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 mkdir -p "$work/bin"
 cat >"$work/bin/psql" <<'SHIM'
 #!/usr/bin/env bash
-# A probe (-c) fails the first STUB_PROBE_FAILS times, then succeeds. Anything else records stdin.
+# A probe (-c) fails the first STUB_PROBE_FAILS times, then answers STUB_PROBE_STATE (default
+# "ready"; the real query answers "version N" while the schema is behind). Anything else records stdin.
 echo "$*" >>"$STUB_DIR/calls"
 case " $* " in
   *" -c "*)
     n=$(($(cat "$STUB_DIR/probes" 2>/dev/null || echo 0) + 1)); echo "$n" >"$STUB_DIR/probes"
-    [ "$n" -gt "${STUB_PROBE_FAILS:-0}" ] || exit 2 ;;
+    [ "$n" -gt "${STUB_PROBE_FAILS:-0}" ] || exit 2
+    echo "${STUB_PROBE_STATE:-ready}" ;;
   *) cat >>"$STUB_DIR/sql"; [ -z "${STUB_LOAD_FAIL:-}" ] || exit 3 ;;
 esac
 SHIM
@@ -44,7 +46,8 @@ case "$out" in *skipping*) ;; *) fail "opt-out message: $out" ;; esac
 reset
 out="$(SERVICE_CATALOG_PSQL='psql tag-a?sslmode=disable' CONFIGURATOR_PSQL='psql tag-b' "$script" service-specs)"
 case "$out" in *"service-specs loaded"*) ;; *) fail "service-specs summary: $out" ;; esac
-grep -q 'FROM service_specifications' "$work/calls" || fail "table not probed"
+grep -q 'FROM schema_migrations' "$work/calls" || fail "schema version not probed"
+grep -q 'version >= 7 AND NOT dirty' "$work/calls" || fail "service catalog probe is not for version 7: $(cat "$work/calls")"
 grep -q 'tag-a?sslmode=disable' "$work/calls" || fail "the command was globbed or altered: $(cat "$work/calls")"
 grep -q 'tag-b' "$work/calls" && fail "service-specs touched the configurator database"
 grep -q "('CFS_HSI', 'High Speed Internet CFS'" "$work/sql" || fail "specification SQL not piped"
@@ -53,7 +56,7 @@ grep -q 'ON_ERROR_STOP=1' "$work/calls" || fail "ON_ERROR_STOP missing"
 # policies.
 reset
 CONFIGURATOR_PSQL='psql tag-b' "$script" policies >/dev/null
-grep -q 'FROM policies' "$work/calls" || fail "policies table not probed"
+grep -q 'version >= 3 AND NOT dirty' "$work/calls" || fail "configurator probe is not for version 3: $(cat "$work/calls")"
 grep -q "'router-requires-access'" "$work/sql" || fail "policy SQL not piped"
 
 # all: both targets; a target without its command variable is skipped, not an error.
@@ -71,11 +74,29 @@ reset
 STUB_PROBE_FAILS=2 CONFIGURATOR_PSQL='psql tag-b' "$script" policies >/dev/null
 [ "$(cat "$work/probes")" = 3 ] || fail "probe retries: $(cat "$work/probes")"
 
-# A table that never appears fails after the timeout, naming the variable.
+# A schema that never gets there fails after the timeout, naming the version, the state and the variable.
 reset
-if err="$(STUB_PROBE_FAILS=99 SEED_TIMEOUT=0 CONFIGURATOR_PSQL='psql tag-b' "$script" policies 2>&1)"; then fail "unreachable table accepted"; fi
-case "$err" in *"table policies not reachable"*CONFIGURATOR_PSQL*) ;; *) fail "timeout message: $err" ;; esac
-[ ! -e "$work/sql" ] || fail "SQL ran against an unreachable table"
+if err="$(STUB_PROBE_FAILS=99 SEED_TIMEOUT=0 CONFIGURATOR_PSQL='psql tag-b' "$script" policies 2>&1)"; then fail "unreachable database accepted"; fi
+case "$err" in *"not migrated to version 3"*unreachable*CONFIGURATOR_PSQL*) ;; *) fail "timeout message: $err" ;; esac
+[ ! -e "$work/sql" ] || fail "SQL ran against an unreachable database"
+reset
+if err="$(STUB_PROBE_STATE='version 2' SEED_TIMEOUT=0 SERVICE_CATALOG_PSQL='psql tag-a' "$script" service-specs 2>&1)"; then fail "half-migrated schema accepted"; fi
+case "$err" in *"not migrated to version 7"*"version 2"*SERVICE_CATALOG_PSQL*) ;; *) fail "behind message: $err" ;; esac
+[ ! -e "$work/sql" ] || fail "SQL ran on a half-migrated schema"
+reset
+if err="$(STUB_PROBE_STATE='version 7 (dirty)' SEED_TIMEOUT=0 SERVICE_CATALOG_PSQL='psql tag-a' "$script" service-specs 2>&1)"; then fail "dirty schema accepted"; fi
+case "$err" in *"(dirty)"*) ;; *) fail "dirty message: $err" ;; esac
+
+# The version constants cannot drift from the migrations: each equals the newest migration file.
+newest() { ls "$1" | sed -n 's/^0*\([0-9][0-9]*\)_.*\.up\.sql$/\1/p' | sort -n | tail -1; }
+repo="$(cd "$here/../.." && pwd)"
+constant() { sed -n "s/^$1=\([0-9][0-9]*\)\$/\1/p" "$script"; }
+want="$(newest "$repo/services/service-catalog/internal/adapter/repository/migrations")"
+[ -n "$want" ] || fail "no service catalog migrations found"
+[ "$(constant SERVICE_CATALOG_SCHEMA_VERSION)" = "$want" ] || fail "SERVICE_CATALOG_SCHEMA_VERSION=$(constant SERVICE_CATALOG_SCHEMA_VERSION) but the newest migration is $want: raise it in seed-reference-data.sh"
+want="$(newest "$repo/services/product-configurator/internal/infrastructure/postgres/migrations")"
+[ -n "$want" ] || fail "no configurator migrations found"
+[ "$(constant CONFIGURATOR_SCHEMA_VERSION)" = "$want" ] || fail "CONFIGURATOR_SCHEMA_VERSION=$(constant CONFIGURATOR_SCHEMA_VERSION) but the newest migration is $want: raise it in seed-reference-data.sh"
 
 # A failing load fails the script.
 reset

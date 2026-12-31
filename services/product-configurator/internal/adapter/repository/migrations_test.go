@@ -13,12 +13,16 @@ import (
 // referencePolicies is the operator seed (scripts/seed/seed-reference-data.sh policies).
 const referencePolicies = "../../../../../scripts/seed/product-configurator-policies.sql"
 
-// oldSeedMigration is what 000003_demo_policies inserted before the seed moved out of the
-// migrations: the state of a database that applied it.
-const oldSeedMigration = `INSERT INTO policies (id, name, description, lifecycle_status, rules) VALUES
-('router-requires-access', 'Router needs an access line', 'd', 'Active', '[]'),
-('single-access-line', 'One fiber access line per configuration', 'd', 'Active', '[]'),
-('one-device-per-order', 'At most one device per configuration', 'd', 'Active', '[]')`
+// oldSeedMigration is 000003_demo_policies.up.sql verbatim from git history: what a database that
+// applied it holds, and what the operator seed must leave on a fresh one.
+const oldSeedMigration = "testdata/old_000003_demo_policies.up.sql"
+
+func execFile(t *testing.T, db *gorm.DB, path string) {
+	t.Helper()
+	sql, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NoError(t, db.Exec(string(sql)).Error)
+}
 
 func countRows(t *testing.T, db *gorm.DB, q string) int {
 	t.Helper()
@@ -71,7 +75,7 @@ func TestUpgradeFromTheSeedingMigrationKeepsTheOperatorsData(t *testing.T) {
 
 	// The state the old release left: schema at version 2, the seed rows inserted, version 3 recorded.
 	require.NoError(t, m.Migrate(2))
-	require.NoError(t, db.Exec(oldSeedMigration).Error)
+	execFile(t, db, oldSeedMigration)
 	require.NoError(t, db.Exec(`UPDATE policies SET description = 'edited by an operator' WHERE id = 'single-access-line'`).Error)
 	require.NoError(t, db.Exec(`DELETE FROM policies WHERE id = 'one-device-per-order'`).Error)
 	require.NoError(t, db.Exec(`UPDATE schema_migrations SET version = 3, dirty = false`).Error)
@@ -118,7 +122,26 @@ func TestReferencePoliciesSeedIsIdempotent(t *testing.T) {
 
 func loadSeed(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	sql, err := os.ReadFile(referencePolicies)
-	require.NoError(t, err)
-	require.NoError(t, db.Exec(string(sql)).Error)
+	execFile(t, db, referencePolicies)
+}
+
+// The operator seed leaves exactly the rows the old migration inserted: every column of the three
+// policies (created_at and updated_at are now() in both: left out).
+func TestReferencePoliciesSeedEqualsTheRowsTheOldMigrationInserted(t *testing.T) {
+	dump := func(name string, load func(*gorm.DB)) string {
+		url := freshDB(t, name)
+		m, err := migrate.New(migrationsDir, url)
+		require.NoError(t, err)
+		t.Cleanup(func() { _, _ = m.Close() })
+		require.NoError(t, m.Up())
+		db := openGorm(t, url)
+		load(db)
+		var rows string
+		require.NoError(t, db.Raw(`SELECT COALESCE(jsonb_agg(to_jsonb(p) - 'created_at' - 'updated_at' ORDER BY id), '[]')::text FROM policies p`).Scan(&rows).Error)
+		return rows
+	}
+	old := dump("cfg_old_seed", func(db *gorm.DB) { execFile(t, db, oldSeedMigration) })
+	require.Contains(t, old, "The demo ships one device per order.", "the fixture is what the old migration left")
+	fresh := dump("cfg_new_seed", func(db *gorm.DB) { loadSeed(t, db) })
+	assert.JSONEq(t, old, fresh)
 }

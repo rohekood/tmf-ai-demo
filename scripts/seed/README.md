@@ -22,8 +22,11 @@ export CONFIGURATOR_PSQL='psql postgres://USER:PASSWORD@HOST:5432/tmf_configurat
 scripts/seed/seed-reference-data.sh all          # or: service-specs | policies
 ```
 
-* Run it **after the services have started once** (they create their tables at start; the script waits
-  up to `SEED_TIMEOUT` seconds, default 120, for the table).
+* Run it **after the services have started once** (they migrate their database at start; the script waits
+  up to `SEED_TIMEOUT` seconds, default 120, until `schema_migrations` holds the newest migration, not
+  dirty, so it never runs on a half-migrated schema. The version is a constant at the top of the script,
+  and `seed-reference-data.test.sh` fails when it is not the newest migration file: raise it with every
+  new migration of service-catalog or product-configurator).
 * **Idempotent**: every row is `ON CONFLICT DO NOTHING`, so running it again, or on a database that
   already has the rows (databases that applied the former seed migrations do), changes nothing and never
   overwrites an edit. It does **not** restore nothing-by-schedule: a row you deleted comes back on the

@@ -49,6 +49,24 @@
       "recorded_by": "task-worker",
       "decision": "No chart bump and no umbrella bump.",
       "rationale": "No service chart, image or runtime code changed; only migrations text, tests, scripts/seed and docker-compose.yml. service-catalog and product-configurator are not enabled in the dev cluster (tmf-gitops clusters/dev/release/apps/tmf-platform.yaml has neither; chart defaults are enabled: false), so there is no deploy impact there; the next image build of those services only carries the edited no-op migrations."
+    },
+    {
+      "timestamp": "2026-12-31T15:36:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Seed readiness waits for schema_migrations version >= the newest migration and not dirty; the versions are constants (service-catalog 7, product-configurator 3) in seed-reference-data.sh, and the shell test fails when a constant is not equal to the newest NNNN_*.up.sql of its service.",
+      "rationale": "Rework fix for the race the reviewer found: the old probe only waited for the first table, so in compose the seed could run before the audit triggers existed. Equality (not >=) in the drift test also catches a constant ahead of the files, which would make the seed wait out its timeout. Rejected: reading the version from the migrations dir at run time (the script ships in a seed image without the services' sources)."
+    },
+    {
+      "timestamp": "2026-12-31T15:36:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Restored the one-device-per-order description verbatim from the old migration: 'The demo ships one device per order.' (it contains the word demo).",
+      "rationale": "Fresh and upgraded databases must hold identical rows. Renaming that text for every existing database would need its own data migration (an UPDATE of an operator-owned row), which is out of scope here; rejected keeping the reworded text because it makes fresh and upgraded DBs differ."
+    },
+    {
+      "timestamp": "2026-12-31T15:36:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The seed tests compare the seed against the rows the OLD migration SQL produces, embedded verbatim as testdata fixtures, over every column except the now() timestamps.",
+      "rationale": "Asserting literals again would only restate the seed. The fixtures (service-catalog testdata/old_seed_migrations.sql from old 000002, the seed part of 000005 and 000006; configurator testdata/old_000003_demo_policies.up.sql) are copied from git history, so equality is proven against the real old rows. The configurator upgrade test now loads the same fixture instead of 'd' and '[]'. Mutations checked: relationship role, QoS description and policy description each fail the equality tests."
     }
   ],
   "git": {
@@ -78,5 +96,5 @@
     ],
     "notes": "Both modules pass -race tests at 100% coverage, golangci-lint 0 issues, go vet, check-modules-standalone rc=0, seed shell tests ok, CI green. Edited migration files are DML-only; no later migration (000007 is an index on outbox_events) depends on seeded rows; downs leave rows but the re-up is a no-op so no duplicate key. Seed SQL matches old INSERTs column by column, with the 000005 QoS/SiteID UPDATE folded into CFS_HSI characteristics. Mutation: renaming RFS_CPE in service-specs.sql fails the seed tests; changing the relationship role or the QoS description survived (follow-up). Non-blocking findings in real-seed-out-of-migrations-followups. OVERRIDE by pr-decision (2026-12-31): the three items the review called non-blocking (readiness race, policy description drift, seed-equals-migrations test gaps) are blocking; see PR #969 comment 8258158790. Re-run results otherwise confirmed: both modules -race tests and 100% coverage, golangci-lint 0 issues, check-modules-standalone rc 0, seed shell tests ok; own mutation of the policy max (1 to 2) is killed, of the policy description survives. Accepted: 000005 down leaves QoS/SiteID; ci-module-inputs.txt follow-up stays."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

@@ -2,10 +2,12 @@ package repository_test
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"tmf/services/service-catalog/internal/adapter/repository"
 	"tmf/services/service-catalog/internal/core/domain"
@@ -143,4 +145,34 @@ func TestReferenceSpecsSeedLoadsTheBroadbandSpecificationsIdempotently(t *testin
 	assert.Equal(t, 3, count(t, db, `SELECT count(*) FROM service_specifications`))
 	assert.Equal(t, 3, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name = 'service_specifications' AND action = 'I'`),
 		"the seed is audited, once per row")
+}
+
+// oldSeedMigrations is the DML the seeding migrations 000002, 000005 and 000006 ran, verbatim from
+// git history. The operator seed must leave the same rows as a database that ran them.
+const oldSeedMigrations = "testdata/old_seed_migrations.sql"
+
+// seedRows dumps every column of the seeded rows (last_update and created_at are now() in both: left out), as
+// normalised JSON, so a difference in any value shows.
+func seedRows(t *testing.T, db *gorm.DB) (specs, relationships string) {
+	t.Helper()
+	require.NoError(t, db.Raw(`SELECT COALESCE(jsonb_agg(to_jsonb(s) - 'last_update' - 'created_at' ORDER BY id), '[]')::text FROM service_specifications s`).Scan(&specs).Error)
+	require.NoError(t, db.Raw(`SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY source_id, position), '[]')::text FROM service_specification_relationships r`).Scan(&relationships).Error)
+	return specs, relationships
+}
+
+func TestReferenceSpecsSeedEqualsTheRowsTheOldMigrationsInserted(t *testing.T) {
+	old := newEmptyDB(t)
+	sql, err := os.ReadFile(oldSeedMigrations)
+	require.NoError(t, err)
+	require.NoError(t, old.Exec(string(sql)).Error)
+	oldSpecs, oldRels := seedRows(t, old)
+	require.JSONEq(t, `[{"source_id":"CFS_HSI","position":0,"target_id":"RFS_GPON","name":"realised by","relationship_type":"dependency","role":"RFS"}]`, oldRels,
+		"the fixture itself is what the old migrations left")
+	require.Contains(t, oldSpecs, "Quality of service class: BE")
+
+	fresh := newEmptyDB(t)
+	loadReferenceSpecs(t, fresh)
+	newSpecs, newRels := seedRows(t, fresh)
+	assert.JSONEq(t, oldSpecs, newSpecs, "specifications: every column, the whole characteristics JSON")
+	assert.JSONEq(t, oldRels, newRels, "the CFS_HSI to RFS_GPON relationship row")
 }

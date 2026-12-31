@@ -19,7 +19,7 @@ INSERT INTO policies (id, name, description, lifecycle_status, rules) VALUES
  'Active',
  '[{"ruleType":"excludes","subject":{"offering":"Fiber Internet 1000"},"target":{"offering":"Fiber Internet 500 Installed"}}]'),
 ('one-device-per-order', 'At most one device per configuration',
- 'At most one device is shipped per order.',
+ 'The demo ships one device per order.',
  'Active',
  '[{"ruleType":"maxQuantity","subject":{"category":"Devices"},"max":1}]')
 ON CONFLICT (id) DO NOTHING;
