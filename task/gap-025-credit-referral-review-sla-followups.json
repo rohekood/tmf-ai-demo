@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review-sla review",
+  "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla (PR #975, https://github.com/rohekood/tmf-ai-demo/pull/975).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pocv, docs",
+  "depends_on": [
+    "gap-025-credit-referral-review-sla"
+  ],
+  "checklist": [
+    {
+      "step": "Migration 000013 (services/pocv/internal/infrastructure/postgres/migrations/000013_saga_held_index.up.sql) sets no lock_timeout although docs/architecture/MIGRATIONS.md asks for one on DDL that locks (CREATE INDEX takes a SHARE lock and queues behind long writers). Add SET LOCAL lock_timeout = '5s' (000009 and 000011 lack it too: fix the pattern, or amend MIGRATIONS.md to say plain CREATE INDEX on small tables is exempt).",
+      "done": false
+    },
+    {
+      "step": "Add DST and edge cases to the working-hours table test (services/pocv/internal/usecase/review_sla_test.go TestReviewSLA_ReminderDueCountsWorkingTime): a Friday 2026-03-27 16:00 hold in Europe/Amsterdam due Monday 2026-03-30 12:00 CEST (DST began Sunday 03-29), the same in October (CEST to CET), a hold exactly at closing time, and a 4h reminder spanning three days with a configured 1h workday. The code uses wall-clock time.Date so it should pass; the tests pin it.",
+      "done": false
+    },
+    {
+      "step": "An operator's own rejection that carries the reason 'review expired' (scripts/review-held-order.sh takes a free-text reason) is indistinguishable from the monitor's and ends the saga CREDIT_REVIEW_EXPIRED. Either let handleOrderReviewed require the history mark credit-review-expiry-requested for that reason, or document that the reason is reserved.",
+      "done": false
+    },
+    {
+      "step": "After the monitor writes credit-review-expiry-requested and queues the rejection, nothing re-checks a saga that stays HELD because Order Management never answers (command dead-lettered, e.g. an orderId no order has). Add a WARN log or a metric for a HELD saga with the mark older than a grace period, and document the manual recovery in docs/design/04_order_capture_saga.md s.7.",
+      "done": false
+    }
+  ]
+}
