@@ -14,8 +14,8 @@
 #
 # Settings:
 #   PG_DB_PATTERN    extended regex of the databases handled (default '^tmf_.*_db$')
-#   RESTORE_REPLACE  1 = drop a target database that already holds tables before restoring it;
-#                    unset = refuse, and change nothing, when any target database holds tables
+#   RESTORE_REPLACE  1 = drop a target database that already holds objects (tables, views, sequences, functions) before restoring it;
+#                    unset = refuse, and change nothing, when any target database holds objects
 #   RESTORE_GLOBALS  1 = also replay globals.sql (roles) first; errors for roles that exist are
 #                    expected and ignored. Needed on a new cluster, not on a restored volume.
 #
@@ -51,6 +51,19 @@ migration_version() {
   else
     echo "$v"
   fi
+}
+
+# object_count prints how many user objects database $1 holds: tables, partitioned tables, views,
+# materialized views, sequences and foreign tables (pg_class), plus functions and procedures
+# (pg_proc), in the user schemas. Objects that belong to an extension are not counted, so a
+# database that only has extensions installed still counts as empty.
+object_count() {
+  dbsql "$1" "SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relkind IN ('r','p','v','m','S','f') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_(toast|temp)'
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'))
+    + (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_(toast|temp)'
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'))"
 }
 
 do_backup() {
@@ -107,9 +120,9 @@ do_restore() {
     [[ "$db" =~ $PG_DB_PATTERN ]] || die "$db does not match $PG_DB_PATTERN"
     [[ "$db" =~ ^[A-Za-z0-9_]+$ ]] || die "$db is not a plain database name"
     if [ -n "$(sql "SELECT 1 FROM pg_database WHERE datname = '$db'")" ]; then
-      tables="$(dbsql "$db" "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")"
+      tables="$(object_count "$db")"
       if [ "$tables" -gt 0 ] && [ "${RESTORE_REPLACE:-}" != 1 ]; then
-        die "$db already holds $tables tables: refusing (RESTORE_REPLACE=1 drops it first)"
+        die "$db already holds $tables objects (tables, views, sequences or functions): refusing (RESTORE_REPLACE=1 drops it first)"
       fi
     fi
   done
@@ -126,7 +139,7 @@ do_restore() {
   for f in "${dumps[@]}"; do
     db="$(basename "$f" .dump)"
     if [ -n "$(sql "SELECT 1 FROM pg_database WHERE datname = '$db'")" ]; then
-      tables="$(dbsql "$db" "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")"
+      tables="$(object_count "$db")"
       if [ "$tables" -gt 0 ]; then
         sql "DROP DATABASE \"$db\" WITH (FORCE)" >/dev/null
         sql "CREATE DATABASE \"$db\"" >/dev/null

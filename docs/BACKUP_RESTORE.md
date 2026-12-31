@@ -55,7 +55,7 @@ scripts/pg-backup.sh restore <dir>   # verify, then restore each dump
 * Files are mode 600 (`globals.sql` has role password hashes). **Encrypt and copy the directory off
   the Postgres host** (object storage with versioning, retention of your choice: at least 7 daily and 4 weekly
   copies is recommended); a backup on the volume it protects is not a backup.
-* Restore refuses, before changing anything, when a target database already holds tables;
+* Restore refuses, before changing anything, when a target database already holds objects (tables, views, materialized views, sequences, foreign tables, or functions and procedures in a user schema; objects of an extension do not count);
   `RESTORE_REPLACE=1` drops that database first. `RESTORE_GLOBALS=1` replays `globals.sql` (roles; needed
   on a new cluster; "role already exists" errors are expected). Restore keeps object owners, so the
   application roles must exist (replay globals, or create them).
@@ -86,6 +86,14 @@ off-host copy, then an alert if the run fails or the newest backup is older than
 3. `RESTORE_GLOBALS=1 scripts/pg-backup.sh restore <dir>` (drop `RESTORE_GLOBALS` if the roles exist).
    Add `RESTORE_REPLACE=1` only to overwrite databases that hold data, and only on purpose.
    A single database: put only its `.dump` (with its line in a fresh `SHA256SUMS`) in a directory.
+   **If the restore stops midway** (a failing `pg_restore`, a lost connection): the databases are restored
+   one after the other, each in a single transaction. The databases before the failing one stay restored
+   and populated; the failing one was rolled back and is left empty (it exists, holds nothing); the ones
+   after it were not touched. Do not start any service. Fix the cause (the error is printed), then run
+   the same command again: it refuses ("already holds N objects") because the earlier databases are
+   populated, and changes nothing. To finish, rerun with `RESTORE_REPLACE=1`: it drops and restores the
+   earlier databases again (their data is the same backup, nothing is lost) and restores the rest. To
+   skip redoing them, put only the remaining `.dump` files (with a fresh `SHA256SUMS`) in a new directory.
 4. **Check** (s.6) before starting any service. Ingress and the BFF are still closed (step 1).
 5. Start the services (ingress and the BFF stay closed until step 6 finishes). Each runs `Up()`: a backup from an older release is migrated forward; a
    backup at the current version is a no-op (`no change`).
