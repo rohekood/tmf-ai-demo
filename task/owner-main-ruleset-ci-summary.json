@@ -1,0 +1,20 @@
+{
+  "title": "Owner action: require only the CI summary check in the Main ruleset",
+  "description": "Only the repository owner or an admin can change the Main ruleset; an agent cannot. After the ci-quality-gates work (.github/workflows/ci.yml) is merged, the ruleset that guards main should require the single status check `CI summary` (the job that always runs and fails when any needed gate failed or was cancelled) and drop every stale required check name (per-job names such as `Go (services/...)`, which change with change detection). Split out of ci-quality-gates-followups item 6. Keep approvals at 0 so the pr-merger can merge.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "GitHub repository settings (Main ruleset)",
+  "depends_on": [
+    "ci-quality-gates"
+  ],
+  "checklist": [
+    {
+      "step": "Owner/admin: in Settings > Rules > Rulesets > Main, set `CI summary` as the only required status check and remove stale required check names",
+      "done": false
+    },
+    {
+      "step": "Owner/admin: confirm on a test PR that a failing gate blocks merge and a skipped-by-change-detection job does not, then record the date in this task (decisions)",
+      "done": false
+    }
+  ]
+}

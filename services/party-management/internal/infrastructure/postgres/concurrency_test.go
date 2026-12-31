@@ -229,9 +229,23 @@ func TestConcurrency_OppositeOrderSameIDs(t *testing.T) {
 			atts, err := c.read()
 			require.NoError(t, err)
 			require.Len(t, atts, c.count)
-			for _, a := range atts {
-				assert.Equal(t, c.tag+a.ID, string(a.ContentData), "bytes belong to the writer")
+			// The id of an attachment may have been regenerated (the id was taken by the other
+			// party when this transaction looked), while its bytes are the ones sent for the
+			// original id. So the stored bytes are compared as a set with what this writer sent
+			// ("<tag><sent id>"), not attachment by attachment with the stored id.
+			sent := make([]string, ids)
+			for i := range sent {
+				if c.tag == "first-" {
+					sent[i] = c.tag + shared[i]
+				} else {
+					sent[i] = c.tag + shared[ids-1-i]
+				}
 			}
+			stored := make([]string, 0, len(atts))
+			for _, a := range atts {
+				stored = append(stored, string(a.ContentData))
+			}
+			assert.ElementsMatch(t, sent, stored, "exactly the bytes this writer sent, none of the other writer's")
 		}
 	}
 }

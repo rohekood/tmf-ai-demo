@@ -126,13 +126,61 @@ else
 fi
 rm -rf "$tmp/bad"
 
-# go.work syntax variants: single-line use, trailing comments.
-printf 'go 1.22\n\nuse ./pkg // shared\nuse ./services/a\n\nuse (\n\t./services/b // last\n)\n' >"$repo/go.work"
-got="$("$repo/scripts/ci-changed-modules.sh" 2>&1)"
-if [ "$got" != "$all" ]; then
-  echo "FAIL: go-work-syntax: got $got, want $all"; failures=$((failures + 1))
+# A file moved from module A to module B lists A too (git diff would report only the new path
+# without --no-renames, so A would not run). The content is identical, i.e. a pure rename.
+new_repo "$tmp/ren" "$tmp/go.work" "$tmp/inputs.txt"
+mkdir -p "$tmp/ren/services/a"
+printf 'package a\n\nfunc Moved() {}\n' >"$tmp/ren/services/a/moved.go"
+git -C "$tmp/ren" add -A
+git -C "$tmp/ren" commit -q -m "add moved.go"
+git -C "$tmp/ren" branch -f base-with-file
+git -C "$tmp/ren" checkout -q -b rename
+mkdir -p "$tmp/ren/services/b"
+git -C "$tmp/ren" mv services/a/moved.go services/b/moved.go
+git -C "$tmp/ren" commit -q -m rename
+got="$("$tmp/ren/scripts/ci-changed-modules.sh" base-with-file 2>&1)"
+if [ "$got" != '["services/a","services/b"]' ]; then
+  echo "FAIL: rename-selects-both-modules: got $got"; failures=$((failures + 1))
 else
-  echo "ok: go-work-syntax"
+  echo "ok: rename-selects-both-modules"
+fi
+rm -rf "$tmp/ren"
+
+# go_work_case <name> <expected stdout> <go.work content, printf format>: the fixture repo with that go.work.
+go_work_case() {
+  local name="$1" want="$2"
+  # shellcheck disable=SC2059 # the go.work content is a printf format with \n escapes
+  printf "$3" >"$repo/go.work"
+  local got
+  got="$("$repo/scripts/ci-changed-modules.sh" 2>&1)"
+  if [ "$got" != "$want" ]; then
+    echo "FAIL: $name: got $got, want $want"; failures=$((failures + 1))
+  else
+    echo "ok: $name"
+  fi
+  git -C "$repo" checkout -q -- go.work
+}
+# go.work syntax variants: single-line use, trailing comments.
+go_work_case go-work-syntax "$all" 'go 1.22\n\nuse ./pkg // shared\nuse ./services/a\n\nuse (\n\t./services/b // last\n)\n'
+# CRLF line endings must not leave a \r in a module name (invalid JSON matrix).
+go_work_case go-work-crlf "$all" 'go 1.22\r\n\r\nuse (\r\n\t./pkg\r\n\t./services/a\r\n)\r\nuse ./services/b\r\n'
+# Quoted paths (also with a space), double quotes and backticks.
+# shellcheck disable=SC2016 # backticks are literal go.work quoting
+go_work_case go-work-quoted '["pkg","a b","services/b"]' 'go 1.22\n\nuse (\n\t"./pkg"\n\t"./a b"\n\t`./services/b`\n)\n'
+go_work_case go-work-quoted-single '["pkg"]' 'go 1.22\n\nuse "./pkg"\n'
+# `use (./a` with the first path on the opening line, and the all-on-one-line form.
+go_work_case go-work-paren-first-line "$all" 'go 1.22\n\nuse (./pkg\n\t./services/a\n\t./services/b\n)\n'
+go_work_case go-work-one-line-block "$all" 'go 1.22\n\nuse (./pkg)\nuse (./services/a)\nuse ( ./services/b )\n'
+# Comment-only and blank lines inside a block are not modules.
+go_work_case go-work-block-comments "$all" 'go 1.22\n\nuse (\n\t// shared\n\t./pkg\n\n\t// services\n\t./services/a\n\t./services/b\n)\n'
+# A trailing slash is dropped; the module name must equal the directory prefix used for matching.
+go_work_case go-work-trailing-slash "$all" 'go 1.22\n\nuse ./pkg/\nuse ./services/a/\nuse ./services/b/\n'
+# `use .` (the repository root) cannot be matched by path prefix: fail closed, not a stray ".".
+printf 'go 1.22\n\nuse .\nuse ./pkg\n' >"$repo/go.work"
+if "$repo/scripts/ci-changed-modules.sh" >/dev/null 2>&1; then
+  echo "FAIL: go-work-use-dot must fail"; failures=$((failures + 1))
+else
+  echo "ok: go-work-use-dot"
 fi
 git -C "$repo" checkout -q -- go.work
 

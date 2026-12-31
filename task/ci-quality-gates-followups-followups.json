@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from ci-quality-gates-followups review",
+  "description": "Non-blocking findings from the review of ci-quality-gates-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/940).",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".github/workflows/, scripts/",
+  "depends_on": [
+    "ci-quality-gates-followups"
+  ],
+  "checklist": [
+    {
+      "step": "A PR that edits the `scripts=` rule in scripts/ci-plan.sh (or the ci.yml Plan call) so it no longer matches scripts/ makes the Scripts job skip, and so skips ci-plan.test.sh and ci-summary.test.sh that would catch it; the summary accepts `skipped`. Verified by mutation: ci-plan.test.sh fails on such an edit but only when run. Make the Scripts job unconditional or make `scripts=` also true for ci-plan.sh/ci-summary.sh/.test.sh by a rule outside the script (e.g. a workflow-level paths check in ci.yml), and add a wiring check in ci-summary.test.sh",
+      "done": false
+    },
+    {
+      "step": "scripts/ci-summary.sh treats `skipped` as fine for every needed job, including `changes` and a job skipped only because an upstream job failed or because of a typo in its `if:`. Consider requiring `changes` to be `success` (pass its result separately) and add a case",
+      "done": false
+    },
+    {
+      "step": "TestConcurrency_OppositeOrderSameIDs now compares stored bytes as a set per writer (still proves no cross-writer bytes and no lost attachments), but no longer ties each regenerated id to its bytes. If wanted, assert in the test that every stored id is either the sent id or a fresh UUID not in the shared set, to cover the id side of the regeneration",
+      "done": false
+    },
+    {
+      "step": "The worker's decision mentions a cmd/server per-package coverage of 72.1% that was not investigated; the reviewer measured services/party-management/cmd/server at 100.0% and the module at 100.0% with the gate. Find out which run mode (-short, no container, loaded) gave 72.1% and, if a skipped integration test can make the gate pass a lower figure, make the gate fail instead",
+      "done": false
+    },
+    {
+      "step": "scripts/ci-summary.test.sh reads the summary's `needs:` only from a one-line `[a, b]` flow list; a reformat to a block list fails the wiring check with 'could not read' (fail-closed, fine) but with a confusing message. Name the supported format in the message",
+      "done": false
+    }
+  ]
+}
