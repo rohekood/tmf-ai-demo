@@ -105,5 +105,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 verified. (1) 000013 up and down start with SET LOCAL lock_timeout = '5s' (golang-migrate postgres driver without x-multi-statement sends the whole file as one simple-query Exec, an implicit transaction, so SET LOCAL applies to the DDL; same placement as agreement/credit-check/party-management/pricing migrations). (2) New working-hours rows hand-verified: spring DST Fri 03-27 16:00 = 1h Fri + 3h Mon 09:00 = 12:00 CEST; autumn Fri 10-23 16:00 = 1h + 3h = Mon 10-26 12:00 CET; hold at 17:00 Tue = Wed 13:00; 4h over a 09-10 workday: Mon 03-02 09:00 -> Thu 03-05 10:00, Thu 09:30 -> Wed 03-11 09:30, Tue 12:00 -> Fri 03-06 10:00. Own mutation (Friday rolls over the weekend with a fixed +72h) killed by the spring DST row only. Two other mutants (nextDayStart via +24h, closing time treated as inside the workday) survive because they are equivalent (the loop recomputes from the calendar date; a zero-length remainder rolls on anyway). Full pocv tests -race -p 1 green per package, coverage gate 100.0%, golangci-lint 0 issues, go vet clean, gofmt clean, check-modules-standalone exit 0, CI green on 9d3a6a1e. Non-blocking findings in gap-025-credit-referral-review-sla-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T19:56:47Z",
+    "verdict": "merge",
+    "notes": "Round 1 re-confirmed on 88173473. pocv tests -race -p 1 green per package, coverage gate 100.0%, golangci-lint 0 issues, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (branch 6 behind, no conflicts). Own mutations killed by existing rows: Saturday-only weekend skip (Sunday dropped; fails weekend, DST and 4h-over-1h rows) and UTC instead of the configured zone (6 failures). Migration 000013 up/down start with SET LOCAL lock_timeout. Review zone is configurable (CREDIT_REVIEW_TIMEZONE, default Europe/Amsterdam, plus workday start/end), so the owner's zone answer needs no code change. CI: Go (services/pocv) and all other finished checks pass, none failed; a few unrelated service jobs were still queued."
   }
 }
