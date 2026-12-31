@@ -81,5 +81,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 verified. (a) readiness waits for schema_migrations version >= newest AND NOT dirty (7 / 3); drift test fails on a fake 000008 file; mutations (AND true, constants off by one) fail the shell test. (b) fixtures byte-identical in SQL to the old migrations at merge-base adad0f31 (configurator file identical after a 4-line header comment; service-catalog 000002 and 000006 identical, 000005 only comments differ); mutation of a CFS_HSI characteristic description and of a policy description killed by the equality tests. (c) 'The demo ships one device per order.' restored verbatim. Both modules -race tests pass with 100% coverage gate, go vet, golangci-lint 0 issues, gofmt, check-modules-standalone rc 0, 4 seed shell tests ok, shellcheck clean via docker (stdin), CI green on head 7bb89d37. Non-blocking findings in real-seed-out-of-migrations-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T16:45:42Z",
+    "verdict": "merge",
+    "notes": "Round 1 rework verified independently. Own mutations all killed: (a) seed probe ignoring the version (version > 0) fails seed-reference-data.test.sh, and a fake configurator 000004 file fails the drift test; (b) changing the CFS_HSI->RFS_GPON relationship role in service-specs.sql fails TestReferenceSpecsSeedEqualsTheRowsTheOldMigrationsInserted, renaming a policy id fails the three configurator policy tests; (c) dropping the final period of 'The demo ships one device per order.' fails TestReferencePoliciesSeedEqualsTheRowsTheOldMigrationInserted. Re-ran both modules per package with -race -p 1 (all ok, 100%), coverage-gate for both modules 100%, golangci-lint 0 issues, gofmt clean, check-modules-standalone rc 0, 4 seed shell tests ok, validate-task-board clean, merge-tree vs origin/main clean (branch 6 commits behind main, no conflicts). Followups (empty schema_migrations message, one-off service-catalog cmd/server slow run) are fine as follow-ups: cmd/server ran in 10s here, not reproduced. CI on head b70533fb (task-file-only commit over 7bb89d37) was still running when confirmed: 17 pass, 0 fail."
   }
 }
