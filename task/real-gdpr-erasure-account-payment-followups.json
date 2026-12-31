@@ -37,11 +37,7 @@
       "done": false
     },
     {
-      "step": "Timezone of the financial year (review finding, PR 994 round 2): purgeCutoffSQL works in UTC, the business's year end is a local date (Amsterdam is UTC+1/+2). A payment captured in the last 1-2 hours before the year end (e.g. 23:30 UTC on 31 Dec = 1 Jan Amsterdam) belongs to the next business year but is cut off a year early: deleted about 6 years after the payment instead of 7 from the end of its year. Fix: evaluate payment_date in the deployer's zone (an ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE setting, default Europe/Amsterdam or UTC) or add a one-day margin to the cutoff; add a test with a payment at 23:30 UTC on the year end",
-      "done": false
-    },
-    {
-      "step": "Same clock in billing-invoicing (review finding, PR 994 round 2): billing-invoicing has no invoice retention job or financial-year setting yet (only the outbox retention), so nothing is inconsistent today. When it gets one it must read an equal setting (BILLING_INVOICING_FINANCIAL_YEAR_END, MM-DD, default 12-31, same 02-29 meaning, same UTC/timezone rule), and gitops must set both to the same value; consider moving ParseFinancialYearEnd and the cutoff expression into a shared package (pkg) so the two cannot drift",
+      "step": "Same clock in billing-invoicing (review finding, PR 994 round 2): billing-invoicing has no invoice retention job or financial-year setting yet (only the outbox retention), so nothing is inconsistent today. When it gets one it must read an equal setting (BILLING_INVOICING_FINANCIAL_YEAR_END, MM-DD, default 12-31, same 02-29 meaning, same ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE-style zone setting, default Europe/Amsterdam), and gitops must set both to the same value; consider moving ParseFinancialYearEnd and the cutoff expression into a shared package (pkg) so the two cannot drift",
       "done": false
     },
     {

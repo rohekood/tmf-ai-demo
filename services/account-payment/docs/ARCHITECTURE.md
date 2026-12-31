@@ -187,8 +187,11 @@ account only; the customer's name and id stayed for ever. It now erases the cust
   rows already hold anonymised data. The financial year ends on `ACCOUNT_PAYMENT_FINANCIAL_YEAR_END` (`MM-DD`, default
   `12-31`): a **deployer setting, not a fact about the business**: the default is the calendar year until the deployer says
   what the financial year is, and a deployer whose year ends on another day must set it, or the job counts from the wrong
-  day (deleting a payment up to 11 months early cannot be undone). The cutoff is the day after that year end, in UTC (`payment_date` is a
-  timestamp without time zone, written in UTC), plus the retention months. An impossible day (`02-30`, `04-31`) or any other
+  day (deleting a payment up to 11 months early cannot be undone). The year end is a local business date, so `payment_date` (a
+  timestamp without time zone, written in UTC) is read in the zone `ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE` (IANA name, default
+  `Europe/Amsterdam`; an unknown name stops the start): a payment at 23:30 UTC on 31 December is 1 January in Amsterdam and belongs
+  to the next year. The cutoff is the local midnight after that year end, converted back to UTC and compared with the job's UTC clock,
+  plus the retention months. Rejected: reading the date in UTC (a payment made in the last hour or two of the year would be deleted a year early). An impossible day (`02-30`, `04-31`) or any other
   form stops the start; `02-29` is accepted and means the last day of February (29 February in a leap year, 28 February
   otherwise). The start logs the effective clock (`payment retention clock`). Rejected: counting from the erasure date (the clock of the legal duty is the
   invoice's, and an old payment would be kept 7 more years).
@@ -505,7 +508,7 @@ on an order cancel) and so that Billing and Invoicing can notice it (`docs/inter
 * `ACCOUNT_PAYMENT_OUTBOX_RETENTION` (default `168h`): how long the relay's published outbox rows are kept before the hourly pruner deletes them.
 * `ERASURE_REF_KEY` (required unless `APP_ENV` is dev, development, test or local), `ACCOUNT_PAYMENT_ERASURE_QUEUE` (default
   `q.account.payment`), `ACCOUNT_PAYMENT_RETENTION_MONTHS` (default and minimum `84`), `ACCOUNT_PAYMENT_FINANCIAL_YEAR_END` (`MM-DD`, default
-  `12-31`, a deployer setting), `ACCOUNT_PAYMENT_RETENTION_INTERVAL` (default `24h`): see "Erasing a customer".
+  `12-31`, a deployer setting), `ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE` (IANA name, default `Europe/Amsterdam`), `ACCOUNT_PAYMENT_RETENTION_INTERVAL` (default `24h`): see "Erasing a customer".
 * `SAGA_PAYMENT_CONSUMER` (default on; `false` turns the saga's payment consumer and publisher off).
 * `GATEWAY_TIMEOUT` (default `10s`): the deadline of each gateway call, a Go duration above 0 and below
   30s; anything else stops the start.

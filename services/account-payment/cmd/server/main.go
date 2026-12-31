@@ -56,6 +56,7 @@ const (
 	retentionMonthsEnv     = "ACCOUNT_PAYMENT_RETENTION_MONTHS"
 	defaultRetentionMonths = 84
 	financialYearEndEnv    = "ACCOUNT_PAYMENT_FINANCIAL_YEAR_END"
+	financialYearZoneEnv   = "ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE"
 	retentionIntervalEnv   = "ACCOUNT_PAYMENT_RETENTION_INTERVAL"
 	defaultRetentionEvery  = 24 * time.Hour
 )
@@ -175,7 +176,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", financialYearEndEnv, err)
 	}
-	slog.Info("payment retention clock", "financialYearEnd", yearEnd.String(), "retentionMonths", retentionMonths,
+	if yearEnd.Zone, err = repository.ParseFinancialYearZone(getEnv(financialYearZoneEnv)); err != nil {
+		return fmt.Errorf("%s: %w", financialYearZoneEnv, err)
+	}
+	slog.Info("payment retention clock", "financialYearEnd", yearEnd.String(), "financialYearTimezone", yearEnd.Zone, "retentionMonths", retentionMonths,
 		"rule", "payments of erased accounts are deleted retentionMonths after the end of the financial year of the payment date")
 	retentionEvery, err := envconfig.PositiveDuration(retentionIntervalEnv, getEnv(retentionIntervalEnv), defaultRetentionEvery, "24h")
 	if err != nil {

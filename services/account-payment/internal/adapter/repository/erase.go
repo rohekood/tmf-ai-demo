@@ -238,18 +238,20 @@ func (e *Eraser) confirm(tx *gorm.DB, ctx context.Context, customerID string, ou
 // deletes are audited as the system user; the rows they copy are anonymised already.
 func (e *Eraser) PurgeErased(ctx context.Context, retentionMonths int) (ports.RetentionResult, error) {
 	var res ports.RetentionResult
+	// The clock is read here, in UTC, because the cutoffs are UTC timestamps without time zone.
+	now := e.now().UTC()
 	err := e.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", systemUser).Error; err != nil {
 			return err
 		}
 		pay := tx.Exec(`DELETE FROM payments p USING billing_accounts a WHERE p.account_id = a.id AND a.erased_at IS NOT NULL
-			AND `+e.yearEnd.purgeCutoffSQL()+` + make_interval(months => ?) <= now() AT TIME ZONE 'UTC'`, retentionMonths)
+			AND `+e.yearEnd.purgeCutoffSQL()+` + make_interval(months => ?) <= ?`, retentionMonths, now)
 		if pay.Error != nil {
 			return pay.Error
 		}
 		acc := tx.Exec(`DELETE FROM billing_accounts a WHERE a.erased_at IS NOT NULL
-			AND a.created_at + make_interval(months => ?) <= now() AT TIME ZONE 'UTC'
-			AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.account_id = a.id)`, retentionMonths)
+			AND a.created_at + make_interval(months => ?) <= ?
+			AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.account_id = a.id)`, retentionMonths, now)
 		res = ports.RetentionResult{Payments: pay.RowsAffected, Accounts: acc.RowsAffected}
 		return acc.Error
 	})

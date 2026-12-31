@@ -13,3 +13,6 @@ func PurgeCutoff(db *gorm.DB, f FinancialYearEnd, at time.Time) (time.Time, erro
 	err := db.Raw("SELECT "+f.purgeCutoffSQL()+" FROM (SELECT CAST(? AS timestamp) AS payment_date) p", at.Format("2006-01-02 15:04:05")).Scan(&out).Error
 	return out, err
 }
+
+// SetNow replaces the eraser's clock, so a test can put the retention job at a chosen moment.
+func (e *Eraser) SetNow(now func() time.Time) { e.now = now }

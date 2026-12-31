@@ -279,6 +279,8 @@ func TestRun_RefusesBadErasureAndRetentionConfiguration(t *testing.T) {
 		"retention not a number":                  {map[string]string{"ACCOUNT_PAYMENT_RETENTION_MONTHS": "seven years"}, "ACCOUNT_PAYMENT_RETENTION_MONTHS"},
 		"financial year end not a date":           {map[string]string{"ACCOUNT_PAYMENT_FINANCIAL_YEAR_END": "02-30"}, "ACCOUNT_PAYMENT_FINANCIAL_YEAR_END"},
 		"financial year end not MM-DD":            {map[string]string{"ACCOUNT_PAYMENT_FINANCIAL_YEAR_END": "March"}, "ACCOUNT_PAYMENT_FINANCIAL_YEAR_END"},
+		"financial year zone unknown":             {map[string]string{"ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE": "Mars/Olympus"}, "ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE"},
+		"financial year zone not a name":          {map[string]string{"ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE": "UTC'; DROP"}, "ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE"},
 		"retention interval not a duration":       {map[string]string{"ACCOUNT_PAYMENT_RETENTION_INTERVAL": "daily"}, "ACCOUNT_PAYMENT_RETENTION_INTERVAL"},
 	} {
 		t.Run(name, func(t *testing.T) {
