@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-product-termination-self-service-credit-text review",
+  "description": "Non-blocking findings of the review of PR #951 (parent task real-product-termination-self-service-credit-text).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-product-termination-self-service-credit-text"
+  ],
+  "checklist": [
+    {
+      "step": "The end-product dialog says the credit 'appears on your next bill' and that the customer 'can ask for a refund'. Billing carries a leftover balance forward (built), but bill runs are on demand only (gap-025-invoicing-periodic-run open), the customer cannot see bills or credit in the UI, and no refund-on-request path exists yet (real-product-termination-credit-payout open). Before production either land those or soften the text; this is the same decision as the first item of real-product-termination-self-service-followups: record the outcome there and keep both in step",
+      "done": false
+    },
+    {
+      "step": "The smoke scenario end-product-confirm and the compose smoke run only locally (yarn smoke is not wired into CI, as for every other scenario); wire the UI smoke into CI together with the other scenarios",
+      "done": false
+    }
+  ]
+}
