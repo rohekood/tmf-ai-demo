@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-seed-out-of-migrations review",
+  "description": "Non-blocking findings from the review of PR #969 (https://github.com/rohekood/tmf-ai-demo/pull/969), parent task real-seed-out-of-migrations.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/product-configurator, services/service-catalog, scripts/seed",
+  "depends_on": [
+    "real-seed-out-of-migrations"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/ci-module-inputs.txt: add 'services/service-catalog scripts/seed/' and 'services/product-configurator scripts/seed/' so a seed-only change selects both modules in changed-module CI",
+      "done": false
+    },
+    {
+      "step": "Tighten the seed tests: mutating the CFS_HSI->RFS_GPON relationship role (RFS) or the QoS characteristic description in scripts/seed/service-specs.sql survives; assert the full row/characteristics JSON for each seeded spec and the relationship",
+      "done": false
+    },
+    {
+      "step": "docker-compose catalog-seed depends on service-catalog/product-configurator with service_started (they have no healthcheck): the seed's probe only waits for the first table, so it can run between migrations 000001 and 000003 and the rows then miss the audit trigger; wait on a later artifact (e.g. the outbox_events or service_specification_offerings table) or add service healthchecks and use service_healthy",
+      "done": false
+    },
+    {
+      "step": "product-configurator-policies.sql one-device-per-order description text differs from the former migration ('At most one device is shipped per order.' vs 'The demo ships one device per order.'): harmless but note it for existing-DB drift",
+      "done": false
+    }
+  ]
+}
