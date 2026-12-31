@@ -47,6 +47,12 @@
       "recorded_by": "task-worker",
       "decision": "Compose, docs/ANALYSIS.md and tmf-gitops left untouched; follow-up tasks geo-address-compose-strict-default and raise-gitops-geo-address-strict-default created. Chart values default to strict with empty unservedCities and check-helm-charts.sh asserts both and the opt-in.",
       "rationale": "All three are off-limits for this task. Compose pins GEO_GAZETTEER_STRICT=${...:-false} and the Nowhere default explicitly, so the local stack stays lenient (it does not load a gazetteer, so strict would serve nobody) and is not broken by the service default change."
+    },
+    {
+      "timestamp": "2026-12-31T22:27:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: the blank-operator test now sets STUB_OUT='Z|T' and asserts exit status exactly 2 plus the message 'GAZETTEER_OPERATOR must not be blank'. Deleted the reviewer-created task/gap-025-geo-address-gazetteer-followups-followups.json, whose only item was this finding, so the file is gone.",
+      "rationale": "Mutation-checked: with the guard deleted the test fails ('expected exit 2, got 0'); restored, it passes. Rejected keeping the followups file: it would track an already-fixed item."
     }
   ],
   "git": {
@@ -66,5 +72,5 @@
     ],
     "notes": "Geo-address tests (cmd, internal; race, -p 1), coverage gate 100%, golangci-lint, vet, check-modules-standalone, helm lint, check-helm-charts, shellcheck x3, seed test, CI 43 pass/3 skipped. Rollout: geo-address is not enabled in dev (tmf-gitops origin/main), so merging changes nothing in dev; strict/gazetteer or explicit gazetteerStrict=false is a prerequisite for enabling it anywhere. Mutations: parseStrict default flipped (caught), chart gazetteerStrict false (caught by check-helm-charts), blank-operator guard removed (SURVIVED: weak test, tracked in follow-ups). Non-blocking finding in gap-025-geo-address-gazetteer-followups-followups. OVERRIDE by pr-decision: the accept is withdrawn because the blank-operator test claims to cover the guard but passes without it (no-vacuous-tests bar, same treatment as #996 and #1002); the fix is a two-line assertion change, so it is blocking, not a follow-up. Everything else was fine: rollout verified read-only (no geo-address in tmf-gitops origin/main clusters, so merge cannot affect a running environment)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

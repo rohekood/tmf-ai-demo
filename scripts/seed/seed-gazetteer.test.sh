@@ -44,7 +44,11 @@ grep -q "set_config('app.current_user'" "$work/sql" || fail "delete does not set
 # Without GAZETTEER_OPERATOR it is the login running the script; a blank one is refused.
 STUB_OUT='Z|T' "$script" Berlin "Main St" --zone Z --technology T >/dev/null
 grep -qx "operator=$(id -un)" "$work/args" || fail "operator does not default to the login"
-if GAZETTEER_OPERATOR=' ' "$script" Berlin "Main St" --zone Z --technology T >/dev/null 2>&1; then fail "a blank operator was accepted"; fi
+# STUB_OUT makes the stub succeed, so only the guard can stop this call: exit 2 with its message.
+rc=0
+GAZETTEER_OPERATOR=' ' STUB_OUT='Z|T' "$script" Berlin "Main St" --zone Z --technology T >"$work/out" 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail "a blank operator: expected exit 2, got $rc"
+grep -q 'GAZETTEER_OPERATOR must not be blank' "$work/out" || fail "blank operator message missing"
 
 # Hostile text travels as a psql variable, never in the SQL text.
 STUB_OUT='Z|T' "$script" "x'); DROP TABLE gazetteer_ranges; --" "y" --zone Z --technology T >/dev/null
