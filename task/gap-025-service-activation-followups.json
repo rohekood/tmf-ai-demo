@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -91,8 +91,34 @@
   "review": {
     "reviewed_at": "2026-12-31T14:09:08Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/967",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Tests (-race, containers), coverage gate 100%, golangci-lint, go vet, check-modules-standalone (exit 0), CI green. Mutations: budget check disabled -> 5 tests fail; record reconciliation disabled -> 2 tests fail. 5 non-blocking findings in gap-025-service-activation-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "services/service-activation/internal/adapter/repository/migrations/000005_requested_index.up.sql: add `SET LOCAL lock_timeout = '5s';` at the top (docs/architecture/MIGRATIONS.md s.Locks and checklist item 5; CREATE INDEX blocks writes while it builds). Same rule that blocked PR #965 today; apply consistently.",
+        "file": "services/service-activation/internal/adapter/repository/migrations/000005_requested_index.up.sql",
+        "line": null,
+        "blocking": true
+      },
+      {
+        "summary": "services/service-activation/internal/adapter/worker/resumer.go + usecase Service.Resume (activation.go): a resume attempt that fails leaves updated_at unchanged, so the same oldest 50 stale commands are retried every tick (each up to ~28s, two lists of 50) and any newer command starves until the old ones exhaust the 6h budget; a few commands the NMS keeps failing for (a per-profile 5xx or timeout) block healthy ones. Bump updated_at on a failed attempt (per-command back-off) or rotate the order, with a test that a failing head does not keep a newer command from being resumed.",
+        "file": "services/service-activation/internal/adapter/worker/resumer.go",
+        "line": null,
+        "blocking": true
+      },
+      {
+        "summary": "services/service-activation/internal/adapter/nms/http.go NewHTTP: refuse a configuration that sets Token with an http:// base URL unless the host is loopback (the bearer token of a production network system must not travel in clear text), with a test.",
+        "file": "services/service-activation/internal/adapter/nms/http.go",
+        "line": null,
+        "blocking": true
+      },
+      {
+        "summary": "services/service-activation/internal/adapter/nms/http.go Apply/Test/Rollback: url.PathEscape leaves '.' and '..' intact, so an id or an NMS-returned ref of '..' changes the request path of the outbound PUT/POST/DELETE. Reject '.' and '..' (and an empty segment) before building the path, with tests. Not customer-reachable today (external id is <order id>:<item id>, ref comes from the NMS) but cheap defence in depth on a new adapter.",
+        "file": "services/service-activation/internal/adapter/nms/http.go",
+        "line": null,
+        "blocking": true
+      }
+    ],
+    "notes": "Overridden by pr-decision: tests (-race), coverage gate 100%, golangci-lint, check-modules-standalone all pass and CI core jobs pass, the review's numbers are real; but four findings filed as non-blocking belong in this PR (see comments). Remaining follow-ups: chart wiring and the Resume cross-replica lock (idempotent PUT, harmless duplicates)."
+  },
+  "stage": "needs_work"
 }
