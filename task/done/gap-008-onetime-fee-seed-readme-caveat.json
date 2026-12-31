@@ -1,0 +1,48 @@
+{
+  "title": "Replace the README install-fee caveat in the demo catalog seed paragraph",
+  "description": "gap-008-onetime-fee-seed added a sentence to the README demo catalog seed paragraph saying the 99.00 EUR install fee on Fiber Internet 500 Installed is only shown and charged once gap-008-onetime-fee-ui, gap-008-onetime-fee-order and gap-008-onetime-fee-payment land. Once all three have landed the sentence is false; remove it. Follow-up of gap-008-onetime-fee-seed (PR https://github.com/rohekood/tmf-ai-demo/pull/701).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "README.md",
+  "depends_on": [
+    "gap-008-onetime-fee-ui",
+    "gap-008-onetime-fee-order",
+    "gap-008-onetime-fee-payment"
+  ],
+  "checklist": [
+    {
+      "step": "Verify the three tasks are closed and the fee is shown in the UI and carried on the order; then replace (not delete, see decision) the sentence starting 'The install fee is only shown and charged once' in the README.md demo catalog seed paragraph with the accurate fee timing: not taken at checkout, billed as a oneTime line on the first bill",
+      "done": true
+    },
+    {
+      "step": "harness:validate-task-board passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T20:30:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced the README caveat sentence with 'The install fee is not taken at checkout: the cart and order show it, and billing-invoicing bills it as a separate oneTime line on the customer's first bill.' instead of deleting it.",
+      "rationale": "Verified gap-008-onetime-fee-ui, -order and -payment are closed in task/done/. UI shows the fee (services/self-service/ui/src/features/ordering/CartPage.tsx OneTimeFee, CheckoutPage.tsx, OrderConfirmationPage.tsx); order carries it (services/order-management/internal/adapter/handler/rest_handler.go); billing-invoicing bills it as its own oneTime line (services/billing-invoicing/internal/core/domain/domain.go TypeOneTime, cmd/server/main_test.go 'the install fee is a line of its own'). Per the owner decision of 2026-12-26 (gap-008-onetime-fee-payment, PR #989) the fee is charged on the first bill, not at checkout; actual card collection is the separate bill-collection item, so 'charged once' would mislead about when money is taken. Rejected: plain deletion (would leave the seed paragraph silent on the fee timing). No other stale fee mention in README."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-008-onetime-fee-seed-readme-caveat",
+    "pr_number": 995,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/995",
+    "pushed_at": "2026-12-31T20:30:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T20:47:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/995",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "README-only. Claims verified: CartPage renders OneTimeFee; order-management carries the oneTime total price; billing-invoicing TypeOneTime and main_test 'the install fee is a line of its own'; 'not taken at checkout' matches the owner decision in task/done/gap-008-onetime-fee-payment.json; wording says billed, not charged, so no automatic card charge implied. Replace instead of delete judged correct; checklist wording and title updated to match. CodeQL jobs green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T21:28:13Z",
+    "verdict": "merge",
+    "notes": "Read the diff (README.md sentence plus this task's files only). Verified claims in code: CartPage.tsx renders OneTimeFee; order-management rest_handler.go carries the oneTime total price; billing-invoicing domain.go TypeOneTime and main_test.go 'the install fee is a line of its own'; owner decision 2026-12-26 in gap-008-onetime-fee-payment.json (fee not taken at checkout, charged on first bill). Replace instead of delete serves the goal (README no longer false), checklist/title reword is honest. validate-task-board clean; merge-tree vs origin/main clean (branch 4 behind, not rebased); CI all green on head incl. CI summary."
+  }
+}
