@@ -1,6 +1,6 @@
 # tmf-platform umbrella chart
 
-This chart deploys all TMF AI Demo application charts in one Helm release.
+This chart deploys all TMF platform application charts in one Helm release.
 
 ## Included subcharts
 

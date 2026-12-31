@@ -22,7 +22,7 @@ export function TaxBreakdown({ cart }: { cart: Cart | null | undefined }) {
 
 /**
  * The one-time install fee as its own block under the monthly figures: net, tax and gross in the fee's
- * own currency. It is not part of the per-month total and is billed with the first bill (the demo
+ * own currency. It is not part of the per-month total and is billed with the first bill (the current
  * payment still authorises the recurring total only, so this does not claim the fee was charged).
  * Renders nothing without a fee or while pricing.
  */

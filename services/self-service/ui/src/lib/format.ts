@@ -2,7 +2,7 @@
  * Centralised display formatting helpers (dates, date-times, times, money).
  *
  * The whole UI formats dates, times AND amounts in one fixed locale, `en-IE` (`APP_LOCALE`): the
- * copy is English and the demo bills in EUR, and en-IE is the English locale that keeps the euro
+ * copy is English and the service bills in EUR, and en-IE is the English locale that keeps the euro
  * natural, so dates read `14 Jun 2026`, date-times `14 Jun 2026 09:25:04` (24-hour clock) and
  * amounts `€1,234.50`. The month is spelled out so a date is never ambiguous (`04/06/2026`
  * is 4 June or 6 April?). The locale is fixed rather than taken from the browser so every viewer,

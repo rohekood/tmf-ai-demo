@@ -1,0 +1,48 @@
+{
+  "title": "Product name instead of 'TMF Demo' / 'Demo UI' in UI, README and chart descriptions",
+  "description": "Priority: P2. The system is a real solution; user-facing text must not say demo. Structural renames excluded (see real-rename-structural-decision). Evidence: services/self-service/ui/src/components/layout/Layout.tsx:111, README.md, releases/charts/*/Chart.yaml. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service, docs, releases/charts",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Product name configurable/decided; UI title, layout, sidebar and favicon use it",
+      "done": true
+    },
+    {
+      "step": "README no longer presents an 'LLM demonstration'; chart descriptions and 'demo' wording in comments updated",
+      "done": true
+    },
+    {
+      "step": "UI tests updated, smoke screenshots",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T11:08:28Z",
+      "recorded_by": "task-worker",
+      "decision": "No owner-decided product name exists on the board or in docs, so the name is configurable (runtime APP_NAME via config.js, build-time VITE_APP_NAME) with the neutral default 'TMF Self-Service'. README title is 'TMF Platform'. Chart descriptions use 'TMF platform'/'Test/staging stand-in'. Charts bumped by patch (bff 0.10.2, pricing/mock-billing/mock-gis 0.3.1, umbrella 0.54.1, Chart.lock refreshed) per docs/KUBERNETES.md section 6.",
+      "rationale": "A question would block a P2 task for a cosmetic choice; a neutral default plus config lets the owner set the name without code. The favicon aria-label is a static SVG and cannot read runtime config, so it carries the neutral default; making it dynamic was rejected as not worth a build step. Mock wording kept as 'test/staging'. Not added to the self-service chart values (would force a minor bump); APP_NAME is read from the container env if set."
+    }
+  ],
+  "git": {
+    "branch": "task/real-product-naming-ui-docs",
+    "pr_number": 956,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/956",
+    "pushed_at": "2026-12-31T11:08:43Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T12:21:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/956",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Lint, build, ui coverage gate (100%), 135 story tests, check-helm-charts.sh and helm lint pass; CI green (flaky pkg/rabbitmq test was rerun, not reproduced in the final run). Smoke on vite preview with stubbed config.js: default and custom APP_NAME show in title, header and sidebar; HTML in the name is rendered as text. Non-blocking findings in real-product-naming-ui-docs-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T12:27:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn lint, yarn build, ui coverage gate (100%), check-helm-charts.sh, validate-task-board (clean), merge-tree vs origin/main (clean, branch not behind). Rendered umbrella with tmf-gitops dev values before/after: only the helm.sh/chart label lines differ, no new required values. Mutation (drop VITE_APP_NAME fallback in runtime.ts) fails runtime.test.ts. CI all green on head a60b9205. Escaping finding: apostrophes are safe in the double-quoted config.js string (verified); only a double quote, backslash or newline breaks it, APP_NAME is not set by any chart/gitops values, and the operator is trusted, so tracked follow-up task real-product-naming-ui-docs-followups is acceptable."
+  }
+}

@@ -9,7 +9,11 @@ import { NotificationProvider } from './design-system/components/common/ToastPro
 import { ConfirmProvider } from './components/dialogs/ConfirmProvider'
 import { AuthProvider } from './auth/client'
 import { CartAddFailureNotifier } from './features/ordering/CartAddFailureNotifier'
+import { getRuntimeConfig } from './config/runtime'
 import './index.css'
+
+// The tab title carries the configured product name (index.html holds the neutral default).
+document.title = getRuntimeConfig().appName
 
 // Create a client with default options
 const queryClient = new QueryClient({

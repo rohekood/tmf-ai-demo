@@ -1,6 +1,6 @@
 # releases/
 
-Helm charts for the TMF AI Demo platform. The Flux CD GitOps manifests that deploy them are in the `tmf-gitops` repository.
+Helm charts for the TMF platform. The Flux CD GitOps manifests that deploy them are in the `tmf-gitops` repository.
 
 ## Directory Structure
 
@@ -14,8 +14,8 @@ releases/
 │   ├── order-management/            # Order Management service (TMF622 product orders, REST API port 8080, bearer token; off by default in umbrella)
 │   ├── geo-address/                 # Geographic Address service (REST API port 8080, RabbitMQ RPC; replaces mock-gis, off by default in umbrella)
 │   ├── self-service/                     # Frontend SPA served by nginx (port 80)
-│   ├── mock-billing/                # Demo stand-in Billing provider (no HTTP, off by default in umbrella)
-│   ├── mock-gis/                    # Demo stand-in GIS provider (no HTTP, off by default in umbrella)
+│   ├── mock-billing/                # Test/staging stand-in Billing provider (no HTTP, off by default in umbrella)
+│   ├── mock-gis/                    # Test/staging stand-in GIS provider (no HTTP, off by default in umbrella)
 │   ├── party-management/            # Party Management service (port 8080)
 │   ├── pocv/                        # POCV consumer service (no HTTP)
 │   ├── pricing/                     # Pricing consumer service (no HTTP)
@@ -238,7 +238,7 @@ the umbrella refuses a mismatch. Its own REST API has no authentication yet
 (`gap-025-recommendation-api-auth`) and no in-cluster caller: keep it ClusterIP, off every ingress,
 route and gateway mapping, and list a caller under `networkPolicy.ingress.from` when the policy is on.
 
-## Mock providers (demo/dev only)
+## Mock providers (test/staging only)
 
 `mock-gis` and `mock-billing` answer the RPCs qualification (GIS) and the order saga (payment
 authorize) need. There is no `mock-inventory` any more: `services/resource-allocation` answers both the

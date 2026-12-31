@@ -132,8 +132,8 @@ geo-address:
   enabled: false
 self-service:
   enabled: true
-# Demo/dev stand-in providers: off by default so production never ships them.
-# Enable in dev/demo environments only (--set mock-gis.enabled=true, ...).
+# Test/staging stand-in providers: off by default so production never ships them.
+# Enable in test/staging environments only (--set mock-gis.enabled=true, ...).
 mock-billing:
   enabled: false
 mock-gis:

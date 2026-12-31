@@ -190,7 +190,7 @@ services:
       # Exact browser origins allowed to call /token (the dev UI below).
       - ISSUER_CORS_ORIGINS=${DEV_UI_ORIGIN:-http://localhost:8088}
 
-  # DEV/TEST ONLY (profile dev-auth): the demo UI built with the local-issuer login (role
+  # DEV/TEST ONLY (profile dev-auth): the self-service UI built with the local-issuer login (role
   # picker, build-time flag, see ui/src/auth/devAuth.ts). The regular self-service image never
   # contains it. Published on 127.0.0.1 only; browse http://localhost:8088.
   self-service-dev:
@@ -303,7 +303,7 @@ services:
       rabbitmq:
         condition: service_healthy
 
-  # One-shot demo catalog seed: creates the Internet, Fiber and Devices categories, specifications and Active,
+  # One-shot catalog seed: creates the Internet, Fiber and Devices categories, specifications and Active,
   # sellable, priced offerings (incl. a Wifi 6 router linked to the service catalog RFS_CPE) through the catalog RPC API (scripts/seed/seed-catalog.sh).
   # Without it the catalog is empty and every address qualifies as "Service Not Available".
   # Idempotent (looks entities up by name); opt out with SEED_CATALOG=false.
@@ -450,7 +450,7 @@ services:
 
   # Product Configurator (TMF C027) with its policy repository (TMF644 subset): validates a bundle
   # configuration against compatibility and dependency rules kept as policies in PostgreSQL
-  # (tmf_configurator_db, migrations at start, three demo policies over the demo catalog seed). It
+  # (tmf_configurator_db, migrations at start, three seed policies over the catalog seed). It
   # reads the offerings over RabbitMQ request-reply (query.catalog.offering.list,
   # query.catalog.category.list); no queue of its own, no events published.
   #   POST http://localhost:${PRODUCT_CONFIGURATOR_PORT:-8099}/tmf-api/productConfigurationManagement/v4/checkProductConfiguration
@@ -560,11 +560,11 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_pricing_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - RABBITMQ_AUTO_DECLARE=true
-      # VAT added to every priced cart, a fraction (0.24 is 24%, 0 is no tax); demo value.
+      # VAT added to every priced cart, a fraction (0.24 is 24%, 0 is no tax); compose default.
       - PRICING_VAT_RATE=0.24
       # Rates of the tax categories the catalog puts on an offering's price (TMF620
       # tax[].taxCategory): category=rate or category@REGION=rate, comma-separated; an offering
-      # without a listed category takes PRICING_VAT_RATE. Demo value.
+      # without a listed category takes PRICING_VAT_RATE. Compose default.
       - PRICING_TAX_RATES=${PRICING_TAX_RATES:-reduced=0.10,zero=0}
       # How long a cart waits unpriced for its replica rows before it is pruned (Go duration; 720h is the default).
       - PRICING_PENDING_CART_TTL=720h
@@ -611,7 +611,7 @@ services:
     # Publishes evt.appointment.booked, evt.workorder.created and evt.workorder.completed to
     # ex.domain.workforce through its transactional outbox (q.workforce.completed is bound to the
     # completion event, which Order Management consumes: the installation visit of the product order).
-    # The demo BFF offers and books the slots of a customer's own order (APPOINTMENT_URL). The
+    # The BFF offers and books the slots of a customer's own order (APPOINTMENT_URL). The
     # database comes from scripts/db-init.sql, which only runs on a fresh
     # postgres volume (docker compose down -v, or CREATE DATABASE tmf_appointment_db by hand on an
     # existing one). The API needs a bearer token (scopes in services/appointment/docs/ARCHITECTURE.md
@@ -1315,7 +1315,7 @@ services:
   credit-check:
     # Answers cmd.credit.check.assess (ex.domain.sales -> q.credit.rpc). It looks the customer up
     # in its own credit history (credit_history, its own database) and asks the credit bureau
-    # (the stand-in reads the same table); callers send the customer id, never the facts. Write history for the demo with
+    # (the stand-in reads the same table); callers send the customer id, never the facts. Write history for a local stack with
     # scripts/seed/seed-credit-history.sh. The database comes from scripts/db-init.sql, which only
     # runs on a fresh postgres volume (docker compose down -v, or CREATE DATABASE tmf_credit_check_db
     # by hand on an existing one).

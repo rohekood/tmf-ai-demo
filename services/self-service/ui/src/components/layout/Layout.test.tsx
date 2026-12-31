@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { Layout } from './Layout';
 import { MemoryRouter } from 'react-router-dom';
@@ -36,9 +36,10 @@ describe('Layout', () => {
         // Check header. The banner shows app branding as plain text (not a
         // heading) so each page can own the document <h1>.
         expect(screen.getByRole('banner')).toBeInTheDocument();
-        expect(screen.getByText('TMF Demo')).toBeInTheDocument();
+        expect(within(screen.getByRole('banner')).getByText('TMF Self-Service')).toBeInTheDocument();
+        expect(screen.queryByText(/demo/i)).not.toBeInTheDocument();
         expect(
-            screen.queryByRole('heading', { name: 'TMF Demo' })
+            screen.queryByRole('heading', { name: 'TMF Self-Service' })
         ).not.toBeInTheDocument();
         expect(screen.queryByText(/Golang|RabbitMQ|BFF/)).not.toBeInTheDocument();
 

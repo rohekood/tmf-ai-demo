@@ -169,7 +169,7 @@ env:
 # the pod (CrashLoop). Set probes.enabled=true only once the deployed image tag contains the
 # endpoints. Within an enabled set, set one probe to {} to omit it.
 #
-# The same 404 makes the demo UI's sidebar show "API offline" permanently (it reads /readyz through
+# The same 404 makes the self-service UI's sidebar show "API offline" permanently (it reads /readyz through
 # the UI's nginx), even though /api works and whatever probes.enabled says: use an image from a
 # release containing PR #402 (see services/self-service/docs/BFF_RUNBOOK.md).
 probes:
