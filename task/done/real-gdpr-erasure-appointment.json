@@ -1,0 +1,112 @@
+{
+  "title": "GDPR erasure: appointment erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P2. appointment holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Appointments carry the customer id and the booked place. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/appointment",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "appointment consumes evt.customer.deleted from its own durable queue q.appointment.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: appointments: customer_id, order link, place_id, place_city and place_postcode nulled (the slot stays as an anonymous booking), work_orders follow; technicians are staff data and out of scope; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/appointment/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the appointment rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T19:35:17Z",
+      "recorded_by": "task-worker",
+      "decision": "A confirmed (not yet happened) appointment of the erased customer is cancelled (work order cancelled, slot freed, CancelDispatch through the existing Workforce port) and then anonymised like the finished ones; completed ones are only anonymised.",
+      "rationale": "The task says the slot stays as an anonymous booking, which holds for finished visits. A live visit for a customer who no longer exists cannot be carried out, and the provider holds its customer id, order id and place until the job ends. Rejected: re-dispatching an anonymised version (Dispatch replaces the job by work order id, but with the place removed the provider's coverage check refuses area-limited technicians with ErrSlotUnavailable, so the erase would fail for ever, and a job the provider cannot tie to an order cannot be done); keeping the live visit untouched at the provider (leaves the id there); a new erase operation on the WFM port (contract change with no real provider to agree it with; recorded as a follow-up instead)."
+    },
+    {
+      "timestamp": "2026-12-31T19:35:17Z",
+      "recorded_by": "task-worker",
+      "decision": "The personal columns of appointments (customer_id, order_id, place_id, place_city, place_postcode) and work_orders.order_id are set to '' (the columns' existing 'none'), not NULL and not a tombstone id.",
+      "rationale": "The columns are NOT NULL DEFAULT '' since migration 000001/000005 and the code, the slot search and the unique index on the live order read '' as 'no value'; making them nullable would be an expand/contract change old pods break on during a rolling deploy. A tombstone id was rejected: appointments are not a legal record (D2/D1), the contract says delete the link, and a tombstone would keep an order key in the live-order unique index. The checklist word 'nulled' therefore means '' here."
+    },
+    {
+      "timestamp": "2026-12-31T19:35:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Work order audit rows are redacted by the order ids the customer's appointments held: audit.redact_subject is called once with the customer id and once per order id, and work_orders is configured with id_keys [order_id].",
+      "rationale": "work_orders has no customer_id column, so its audit copies cannot be found by the customer id, yet they hold the order id the erase removes. Rejected: adding a customer_id column to work_orders (schema change and backfill for one redaction), and matching by appointment id (the kit's function matches row keys against the subject only, and an appointment id is not a personal key)."
+    },
+    {
+      "timestamp": "2026-12-31T19:35:17Z",
+      "recorded_by": "task-worker",
+      "decision": "The outbox rows of the customer are found by appointment.customerId and, for appointment and work order events alike, by the id of an appointment the customer holds (read before the links are removed); the cancel events written by the erase itself are scrubbed too, so they are never relayed.",
+      "rationale": "Work order events carry only the appointment and order ids, not the customer id. Rejected: matching on productOrderId (would need the order ids first and misses events of appointments booked without an order), and relaying anonymised cancel events (needs a second payload shape and a publisher path; every other service erases its own copy of the customer on the same evt.customer.deleted)."
+    },
+    {
+      "timestamp": "2026-12-31T19:35:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer ids are stored and matched in the canonical form (domain.CanonicalCustomerID) in Book, the list filter, the token owner check and the erase, and migration 000009 rewrites existing rows and audit copies and adds a BEFORE trigger as a safety net (copied from agreement 000006 with the strict function of its 000008).",
+      "rationale": "The kit matches the id exactly and the credit-check review found that an erase by the canonical id misses rows stored in another form (4.13); doing it in the first PR avoids that rework round. Rejected: a case-insensitive match in the erase (the kit's template is exact and shared)."
+    },
+    {
+      "timestamp": "2026-12-31T19:35:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Book refuses a booking for an erased customer with domain.ErrCustomerErased (409, code customerErased), checked inside the booking transaction under the customer's advisory lock; no check on cancel, reschedule or work order changes.",
+      "rationale": "PERSONAL_DATA.md 4.5.3: a late write is stored anonymised only when it is a legal record (D3), otherwise dropped. A booking is D2 and an appointment without a customer is useless. Rejected: storing it anonymously (a technician slot held for nobody) and silently acknowledging (the BFF would show a confirmation for a visit that does not exist). The other operations touch rows that no longer hold personal data."
+    },
+    {
+      "timestamp": "2026-12-31T19:35:17Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure queue is q.appointment.customer.erasure, configurable with APPOINTMENT_ERASURE_QUEUE, and the topology test records it apart from topologytest.AssertConsumes; definitions.json, docker-compose.yml and the chart are not edited.",
+      "rationale": "Those files are shared and tmf-gitops is on hold (instruction of the orchestrator). The binding, the dead-letter exchange and DLQ, the compose APP_ENV/ERASURE_REF_KEY and the chart env are filed as follow-up items (real-gdpr-erasure-appointment-followups, raise-gitops-appointment-erasure-items). Rejected: skipping the consumer test (the queue is real code) and putting the queue in AssertConsumes (it would fail until definitions.json has it)."
+    },
+    {
+      "timestamp": "2026-12-31T19:35:17Z",
+      "recorded_by": "task-worker",
+      "decision": "The tombstone ledger erased_customers is not audited, and migrations 000007, 000008 and 000009 start with SET LOCAL lock_timeout = '5s' (the template tests check the kit's text as the suffix).",
+      "rationale": "A ledger audit trigger would copy the table of erased customers into the audit log; no other adopter has one. MIGRATIONS.md s.3 asks for lock_timeout on DDL: the first two only create new objects, but the rule is cheap to follow uniformly. Rejected: editing the kit's templates (shared, off-limits)."
+    },
+    {
+      "timestamp": "2026-12-31T19:56:17Z",
+      "recorded_by": "task-worker",
+      "decision": "docker-compose.yml, appointment service block only: APP_ENV=${APP_ENV:-local} (was empty) and ERASURE_REF_KEY=${ERASURE_REF_KEY:-}, written as in product-inventory.",
+      "rationale": "Orchestrator go-ahead for this shared-area edit, after the PR #990 review blocked the same gap in service-inventory: merging must not break a stack that works today, and the service now refuses to start outside dev without the key. Checked: docker compose config -q passes and renders APP_ENV local and an empty key for appointment; no tests/e2e file, workflow or harness check starts appointment, and the run() tests start it with APP_ENV=test and no key. Rejected: leaving it to the follow-up (breaks compose on merge). definitions.json and the chart stay in the follow-ups."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-appointment",
+    "pr_number": 993,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/993",
+    "pushed_at": "2026-12-31T19:37:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T20:22:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/993",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (race, -p 1) green for appointment internal and cmd; coverage gate services/appointment 100%; golangci-lint 0 issues; go vet clean; check-modules-standalone exit 0; docker compose config -q exit 0. Two mutations (skip outbox scrub; disable erased-customer refusal in Book) both caught. CI on head: Go jobs still pending (runners backed up) at review time, so CI is not confirmed green. Non-blocking findings tracked in real-gdpr-erasure-appointment-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T20:58:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran appointment tests (-race -p 1, internal and cmd, all ok), coverage gate services/appointment 100%, golangci-lint 0 issues, check-modules-standalone rc=0, validate-task-board clean, merge-tree vs origin/main clean (head 1 behind). Own mutation: skipping Cancel in erase.cancelLive fails 3 usecase tests. Diff skimmed: compose change only in the appointment block; only this task's files and its own follow-up tasks edited. Migrations 000007-9 up have SET LOCAL lock_timeout; the downs do not (repo norm: 205 of ~210 downs lack it, DROPs of new objects; non-blocking). WFM-in-transaction concern: not blocking. Only the local stand-in Workforce exists (DB-local, fast), a customer has about one live visit per order, a failed erase rolls back and is retried or dead-lettered, customer-management keeps the erasure pending and exposes customer_erasures_overdue (alert, docs/ERASURE_RUNBOOK.md), so it is visible; CancelDispatch is idempotent. Tracked as a follow-up checklist item (per-erase deadline or after-commit cancels, DLQ alert). CI: all Go jobs and CI summary green on head."
+  }
+}

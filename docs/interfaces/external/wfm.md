@@ -291,6 +291,14 @@ not use the ids to build a customer list. The platform logs ids only
 contact: the provider obtains them from its own link to the order, by `orderId`, under its own
 data protection terms; this contract does not carry them.
 
+**Erasure of a customer** (`docs/architecture/PERSONAL_DATA.md` section 4, `services/appointment/docs/ARCHITECTURE.md`
+section 9). When the platform erases a customer it withdraws the dispatch of every visit that has not happened, with
+`CancelDispatch` (section 2.5), so the provider no longer holds the customer id, order id and place of a live job. A
+job that is completed or was already withdrawn is not touched: the contract has no operation that erases or
+anonymises a job, so the provider's own retention (at most 90 days after completion, above) bounds what it keeps.
+A provider adapter that stores the ids longer than that must offer an erase operation first (follow-up
+`real-gdpr-erasure-appointment-followups`).
+
 ## 10. Test double and contract test
 
 ### Adapter selection

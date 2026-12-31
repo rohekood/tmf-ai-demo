@@ -149,7 +149,9 @@ var tokenPrincipals = map[string]apiauth.Principal{
 		handler.ScopeWorkOrderReadAny, handler.ScopeWorkOrderUpdateAny, handler.ScopeTechnicianManageAny}},
 	"customer":      {Subject: "auth0|cust-1", CustomerID: "cust-1", Scopes: []string{handler.ScopeRead, handler.ScopeUpdate}},
 	"customer-read": {Subject: "auth0|cust-1", CustomerID: "cust-1", Scopes: []string{handler.ScopeRead}},
-	"customer-2":    {Subject: "auth0|cust-2", CustomerID: "cust-2", Scopes: []string{handler.ScopeRead, handler.ScopeUpdate}},
+	// The customer id claim in another form than the one stored (the canonical, lower case, one).
+	"customer-upper": {Subject: "auth0|up", CustomerID: " 0A1B2C3D-0000-4000-8000-ABCDEF012345 ", Scopes: []string{handler.ScopeRead, handler.ScopeUpdate}},
+	"customer-2":     {Subject: "auth0|cust-2", CustomerID: "cust-2", Scopes: []string{handler.ScopeRead, handler.ScopeUpdate}},
 	// A customer scope on a token that carries no customer owns nothing.
 	"no-customer": {Subject: "auth0|x", Scopes: []string{handler.ScopeRead, handler.ScopeUpdate}},
 	"field":       {Subject: "field-app", Scopes: []string{handler.ScopeWorkOrderReadAny, handler.ScopeWorkOrderUpdateAny}},
@@ -485,6 +487,7 @@ func TestPatchAppointment_Refusals(t *testing.T) {
 		{domain.ErrNotFound, 404, "notFound"}, {domain.ErrInvalidTransition, 409, "conflict"},
 		{domain.ErrSlotUnavailable, 409, "conflict"}, {domain.Invalid("x"), 400, "invalidBody"},
 		{domain.ErrOrderAlreadyBooked, 409, "orderAlreadyBooked"},
+		{domain.ErrCustomerErased, 409, "customerErased"},
 	} {
 		failing := &fakeService{err: tc.err}
 		assertError(t, serve(t, failing, http.MethodPatch, apptPath+"/"+id, `{"status":"cancelled"}`, ct...), tc.status, tc.code)

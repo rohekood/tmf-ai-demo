@@ -428,3 +428,63 @@ external field workforce system. The service reaches it through `ports.Workforce
   delete their shift and area rows, then the technician rows unless history still references
   them; the exact steps are in wfm.md section 10), or visits can still be booked on them; the seed itself is refused in
   production (`readWorkforceConfig`). See `docs/interfaces/external/wfm.md` section 10.
+
+## 9. Customer erasure (`real-gdpr-erasure-appointment`)
+
+The service consumes `evt.customer.deleted` (Customer Management, exchange `customer.events`) and erases the
+customer as `docs/architecture/PERSONAL_DATA.md` section 4 says (section 3.6 lists the data).
+
+**Queue.** The service's own durable queue `q.appointment.customer.erasure` (override: `APPOINTMENT_ERASURE_QUEUE`),
+bound to `customer.events` with `evt.customer.deleted`, dead-letter chain `.dlx` / `.dlq` like the other consumers. A
+body that is not `{"id": <string of 1 to 255 characters>}` is dead-lettered without retries
+(`rabbitmq.Permanent`, `erasure.Handler`); a database or workforce failure is retried. The consumer runs under
+`rabbitmq.Supervise` with the order consumer. **The queue, its dead-letter exchange, the DLQ and the binding are not
+yet in `scripts/rabbitmq/definitions.json`** (that file and the gitops charts are shared and were not touched by this
+task): `RABBITMQ_PASSIVE_DECLARE=true` deployments (the production mode) need them before the new version starts, and
+the topology test (`cmd/server/topology_test.go`) records this queue apart from `AssertConsumes` until they are. The
+follow-up tasks `real-gdpr-erasure-appointment-followups` and `raise-gitops-appointment-erasure-items` carry them.
+`ERASURE_REF_KEY` is required (`erasure.LoadConsumerKeys`: the service does not start without it unless `APP_ENV` is
+`dev`, `development`, `test` or `local`).
+
+**The erase** (`usecase.EraseCustomer`, one transaction, as the system user `system.appointment`, never the user of
+the message), after the customer's advisory lock (so a booking racing it either commits first and is erased, or sees
+the ledger):
+
+1. every **confirmed** appointment of the customer is cancelled with `Scheduling.Cancel`: work order `cancelled`, slot
+   freed, **`CancelDispatch` through the `Workforce` port** so the provider drops the job it holds with the customer
+   id, order id and place (the port is the only WFM call; there is no erase operation on it). A visit whose work order
+   is already completed cannot be cancelled and is only anonymised.
+2. the outbox rows that name the customer (`evt.appointment.*` carries `customerId`; the work order events are found
+   through the appointment ids) lose their stored headers and payload (`{"redacted": true}`) and the unsent ones become
+   `DEAD` (`erasure.OutboxScrubStatement`). This includes the cancel events of step 1: they are not relayed, the
+   downstream copies of the customer are erased by their own services.
+3. `appointments.customer_id`, `order_id`, `place_id`, `place_city` and `place_postcode` and `work_orders.order_id` are
+   set to `''` (the columns are `NOT NULL` with `''` as "none"): the slot stays as an anonymous booking of the
+   technician's time until the work order's retention ends (the retention job belongs to `real-data-retention-policy`).
+   Technicians, shifts and areas are staff data and untouched.
+4. `audit.logged_actions` rows of the customer are redacted in place by `audit.redact_subject` (migration `000008`,
+   whitelist per table, the actor pseudonymisation on). Work order audit rows carry the order id, not the customer id, so
+   `work_orders` is keyed by `order_id` and the function is called once more for each order id the customer's
+   appointments held.
+5. the tombstone ledger `erased_customers` (migration `000007`, HMAC of the id, never the id) gets the customer, and
+   `evt.privacy.customer.erased` is stored in the outbox in the same transaction; the relay publishes it to
+   `privacy.events` (`OutboxWorker.exchangeFor`), counts `appointments`, `appointments_cancelled`, `work_orders`,
+   `audit.logged_actions`, `outbox_events`. A second delivery changes nothing and confirms again (`nothing_found`).
+
+**Late writes.** `Scheduling.Book` checks the ledger inside its transaction (under the same customer lock) and refuses
+a booking for an erased customer with `domain.ErrCustomerErased`: `409` code `customerErased`; nothing is stored or
+dispatched. Cancel, reschedule and the work order operations touch anonymous rows and need no check.
+
+**Canonical customer id** (PERSONAL_DATA.md 4.13). The id is stored, listed by and matched in the form
+`erasure.CanonicalCustomerID(strings.TrimSpace(id))` (`domain.CanonicalCustomerID`): `Book`, the list filter, the
+token's customer in the handler and the erase. Migration `000009` rewrites the existing rows and their audit copies and
+adds a `BEFORE INSERT OR UPDATE OF customer_id` trigger so no other writer can store another form (irreversible data
+change: take a backup first; the down file drops only the trigger and the functions). All three migrations set
+`SET LOCAL lock_timeout = '5s'` first.
+
+**Decisions** (rejected alternatives in the task file `task/real-gdpr-erasure-appointment.json`): live visits are
+cancelled, not kept anonymous, because a re-dispatch with the place removed fails the provider's coverage check for
+area-limited technicians and a job the provider cannot tie to a customer cannot be carried out; `''` rather than a
+tombstone id in the customer column (the column is a link, not a legal record, and a tombstone would still be a key
+for the order index); the WFM copy of a completed or already cancelled job (ids only, at most 90 days after
+completion, `docs/interfaces/external/wfm.md` section 9) is the provider's retention: the port has no erase for it.

@@ -58,9 +58,12 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations'`).Scan(&tables).Error)
 	// outbox_events is the one table that is not audited, on purpose (migration 000003,
 	// POSTGRES_STANDARDS.md s.5 "except outbox_events usually"): it is transient relay bookkeeping.
-	require.ElementsMatch(t, []string{"technicians", "technician_shifts", "technician_areas", "appointments", "work_orders", "outbox_events"}, tables)
+	// erased_customers is the tombstone ledger (migration 000007, PERSONAL_DATA.md 4.5): it holds
+	// HMAC references only, written by the erase transaction, and an audit copy of it would be
+	// one more list of erased customers.
+	require.ElementsMatch(t, []string{"technicians", "technician_shifts", "technician_areas", "appointments", "work_orders", "outbox_events", "erased_customers"}, tables)
 	for _, table := range tables {
-		if table == "outbox_events" {
+		if table == "outbox_events" || table == "erased_customers" {
 			continue
 		}
 		var n int64
