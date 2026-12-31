@@ -57,6 +57,24 @@ The consumer handles one message at a time, so a failing event **blocks the even
 queue while it is retried (head-of-line blocking): about 25 s for a lookup that times out, which the
 Customer Management circuit breaker (section 4.4) cuts to a few seconds once an outage is detected.
 
+**Waiting for a held message row.** Delivering a notification stores, locks, sends and settles the
+message in one transaction (the lock is the one the operator's resend takes). When a resend holds
+the row, the consumer waits for it, polling every 250 ms up to `DefaultLockWait` (12 s, counted on
+the service clock from the first look, so the time each lock query takes counts; only the final
+query can run past it, by its own duration), because the holder is sending and settles within the
+send bound (10 s), longer than the consumer's three short retries (about 3.5 s). The cost: the
+wait keeps the delivery transaction open (idle in transaction, one pooled connection) and the
+single consumer blocked, so one message behind a held row occupies it for up to about 12 s per
+attempt, four attempts (about 51 s) before it is dead-lettered, and the messages prefetched behind
+it wait too (head-of-line blocking). Both are bounded and need an operator resend of the same
+message at the same moment, which is rare. Options considered and not taken: locking with
+NOWAIT/SKIP and returning the event at once (the consumer's retries are shorter than a send, so
+valid events behind a slow resend would be dead-lettered, which is why the wait exists);
+checking the row before opening the transaction (racy, the in-transaction lock is still needed,
+and it adds a repository operation for a rare case); releasing the connection while waiting
+(the store, claim and settle must stay one transaction). The message timeout is shared as
+`usecase.ConsumerMessageTimeout` between the consumer wiring and the bound tests.
+
 | Event | Payload read | Effect |
 | --- | --- | --- |
 | `evt.order.management.created` | `orderId`, `customerId` | one `orderCreated` message, sent through the channel |
