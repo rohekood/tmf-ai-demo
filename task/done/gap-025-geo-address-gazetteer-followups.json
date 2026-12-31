@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-geo-address-gazetteer review",
   "description": "Non-blocking findings from the review of PR #753 (https://github.com/rohekood/tmf-ai-demo/pull/753) of gap-025-geo-address-gazetteer.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -49,11 +49,17 @@
       "rationale": "All three are off-limits for this task. Compose pins GEO_GAZETTEER_STRICT=${...:-false} and the Nowhere default explicitly, so the local stack stays lenient (it does not load a gazetteer, so strict would serve nobody) and is not broken by the service default change."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-gazetteer-followups",
     "pr_number": 1000,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1000",
     "pushed_at": "2026-12-31T21:42:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T22:24:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1000",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Geo-address tests (cmd, internal; race, -p 1), coverage gate 100%, golangci-lint, vet, check-modules-standalone, helm lint, check-helm-charts, shellcheck x3, seed test, CI 43 pass/3 skipped. Rollout: geo-address is not enabled in dev (tmf-gitops origin/main), so merging changes nothing in dev; strict/gazetteer or explicit gazetteerStrict=false is a prerequisite for enabling it anywhere. Mutations: parseStrict default flipped (caught), chart gazetteerStrict false (caught by check-helm-charts), blank-operator guard removed (SURVIVED: weak test, tracked in follow-ups). Non-blocking finding in gap-025-geo-address-gazetteer-followups-followups."
   }
 }

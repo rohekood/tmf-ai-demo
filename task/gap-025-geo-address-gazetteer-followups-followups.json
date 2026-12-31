@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-gazetteer-followups review",
+  "description": "Non-blocking findings from the review of PR #1000 (https://github.com/rohekood/tmf-ai-demo/pull/1000) of gap-025-geo-address-gazetteer-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "scripts/seed",
+  "depends_on": [
+    "gap-025-geo-address-gazetteer-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/seed/seed-gazetteer.test.sh: the 'a blank operator was accepted' assertion cannot fail for its stated reason. With the blank-operator guard in seed-gazetteer.sh removed (mutation), the test still passes, because the psql stub prints nothing (STUB_OUT unset) and the script exits 1 on 'the database returned no row'. Set STUB_OUT='Z|T' on that call and assert exit status 2 and the message 'GAZETTEER_OPERATOR must not be blank'",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
