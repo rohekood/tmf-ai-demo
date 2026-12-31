@@ -1,7 +1,7 @@
 {
   "title": "Billing: backfill the order to checkout saga link of orders completed before payment allocation",
   "description": "Billing records order -> saga from evt.order.management.completed (gap-025-invoicing-payment-allocation). Orders completed before that deployment have no record, so their unbilled recurring charges are held back (orderNotRecorded) for ever. Find a source for the link (Order Management's API, which has the saga id of each order) and backfill it, or document that no order is in that state.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -19,6 +19,10 @@
     {
       "step": "ARCHITECTURE.md s.4a known limit 5 updated",
       "done": true
+    },
+    {
+      "step": "Test that the backfill lookups run outside the bill run transaction and the account lock: the fake order source records fakeTM inTx on each CompletedOrder call and the test asserts it is false (moving s.backfillOrders into the tm.Run closure before LockAccount currently passes every test)",
+      "done": false
     }
   ],
   "questions": [],
@@ -57,8 +61,15 @@
   "review": {
     "reviewed_at": "2026-12-31T19:20:25Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/984",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Tests (-race), 100% coverage gate, golangci-lint, go vet, modules-standalone and CI all pass. externalId verified to be the saga set only by the checkout saga command (or a random UUID for API terminations); no customer API can set it. Own mutations (drop customer check, record non-completed order) are killed by tests. Non-blocking findings in gap-025-invoicing-order-saga-backfill-followups (starvation of the 20 cap, chart env, gitops/Auth0 items, 401 token invalidation)."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision: the invariant 'no request to another service is made under the account lock' (backfillOrders doc, ARCHITECTURE.md) has no test. Own mutation: moving s.backfillOrders(ctx, accountID, charges) into the tm.Run closure, before LockAccount, in usecase/invoicing.go RunBill, passes the whole usecase package. fakeTM already records inTx; make the fake OrderSource record it on CompletedOrder and assert it is false (invoicing_test.go fakeTM:185, backfill_test.go).",
+        "file": "services/billing-invoicing/internal/usecase/invoicing.go",
+        "line": 82
+      }
+    ],
+    "notes": "Tests (-race), 100% coverage gate, golangci-lint, go vet, modules-standalone and CI all pass. externalId verified to be the saga set only by the checkout saga command (or a random UUID for API terminations); no customer API can set it. Own mutations (drop customer check, record non-completed order) are killed by tests. Non-blocking findings in gap-025-invoicing-order-saga-backfill-followups (starvation of the 20 cap, chart env, gitops/Auth0 items, 401 token invalidation). | pr-decision override: accept withdrawn for the untested outside-the-transaction invariant (one small test). Re-ran: usecase, cmd, adapter and core tests with -race (pass), coverage gate 100%, golangci-lint 0 issues, modules-standalone rc=0. Mutation removing the 20 cap is killed by TestBackfill_OneRunLooksUpAtMostMaxBackfillOrders. Starvation finding stays a follow-up: charges arrive from Rating in a fixed order (rated_at DESC, order_id, ...) so the first 20 unrecorded are deterministic, but Rating rates only on evt.order.management.completed, so every charge belongs to a completed order and 'not completed' cannot starve; resolvable old orders are recorded and drop out of the next run, so only more than 20 permanently unresolvable orders (unknown to Order Management, other customer) on one account could starve; that is a data inconsistency, not the pre-deployment population, so the follow-up is proportionate. externalId trust confirmed: order-management rest_handler.go:285 maps ExternalID to o.SagaID, set only from the saga create command (domain order.go:235) or a random UUID for terminations (termination.go:176); no REST path sets it."
+  },
+  "stage": "needs_work"
 }
