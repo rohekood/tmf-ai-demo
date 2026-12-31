@@ -39,5 +39,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Lint, build, ui coverage gate (100%), 135 story tests, check-helm-charts.sh and helm lint pass; CI green (flaky pkg/rabbitmq test was rerun, not reproduced in the final run). Smoke on vite preview with stubbed config.js: default and custom APP_NAME show in title, header and sidebar; HTML in the name is rendered as text. Non-blocking findings in real-product-naming-ui-docs-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T12:27:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn lint, yarn build, ui coverage gate (100%), check-helm-charts.sh, validate-task-board (clean), merge-tree vs origin/main (clean, branch not behind). Rendered umbrella with tmf-gitops dev values before/after: only the helm.sh/chart label lines differ, no new required values. Mutation (drop VITE_APP_NAME fallback in runtime.ts) fails runtime.test.ts. CI all green on head a60b9205. Escaping finding: apostrophes are safe in the double-quoted config.js string (verified); only a double quote, backslash or newline breaks it, APP_NAME is not set by any chart/gitops values, and the operator is trusted, so tracked follow-up task real-product-naming-ui-docs-followups is acceptable."
   }
 }
