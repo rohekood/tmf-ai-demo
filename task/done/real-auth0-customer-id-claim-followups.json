@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-auth0-customer-id-claim review",
   "description": "Non-blocking findings from the review of PR #953 (task real-auth0-customer-id-claim).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T10:17:00Z",
@@ -47,5 +46,12 @@
     "pr_number": 954,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/954",
     "pushed_at": "2026-12-31T10:22:16Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T10:35:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/954",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: node --test identity/auth0/actions (11 pass); pkg/erasure go test -race -p 1 (ok); coverage gate pkg 100%; golangci-lint, go vet, gofmt clean; check-modules-standalone exit 0; CI green. Auth0 page 'About the Post Login Trigger' fetched: 'runs when a Refresh Token is exchanged', so the worker's decision (keep 'refresh re-runs the Action') is right and the checklist premise was wrong. Vectors (61, 7 with go field): node test asserts canonical + claim for every vector; Go test asserts Go output equals go/canonical/input for every vector. The 'JS never accepts what Go rejects' invariant is enforced for the listed vectors only (no differential/property test). Side finding on Go uuid.Parse accepting any 38-byte wrapped value: not exploitable (customer-scoped authz compares the verified claim to stored ids by exact string, never through CanonicalCustomerID; the id must already be known); this PR does not change Go. Tracked as a hardening follow-up. No visible surface, no smoke run."
   }
 }
