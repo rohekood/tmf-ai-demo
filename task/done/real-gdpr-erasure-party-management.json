@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: party-management hard-erases a deleted person",
   "description": "Priority: P1. A party is the person. Party deletion is a soft delete (HandleFinalizeDeletion sets status Deleted; every name, contact, identification and attachment stays) and the hard purge (HandlePurgeParty) is a manual command with no event, no audit redaction and no confirmation. Evidence: services/party-management/internal/transport/rabbitmq/handlers.go:835 and :1039; docs/architecture/PERSONAL_DATA.md sections 3.2 and 4.2. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/party-management",
   "skill": "service-architecture-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T03:52:35Z",
@@ -117,26 +116,10 @@
     "pushed_at": "2026-12-31T03:53:02Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T04:19:33Z",
+    "reviewed_at": "2026-12-31T10:15:59Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/950",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Runbook has no party-management erasure section, so an operator answering a data subject cannot tell that (1) a customer erasure (evt.customer.deleted, request state completed) does NOT erase the person: the party name/contacts stay until a party deletion is finalised, so the runbook must say the answer to the data subject needs the party deletion too (and how to start it); (2) the start-up sweep irreversibly hard-erases every party earlier releases soft-deleted, on every pod start, with a required backup and a pre-deploy count (SELECT count(*) FROM parties WHERE status = Deleted) and the log lines to check; (3) S3 attachments (URL-only) leave the external object, a manual step with the list of owner rows to act on. Today the runbook only adds a queue-table row.",
-        "file": "docs/ERASURE_RUNBOOK.md",
-        "line": 91
-      },
-      {
-        "summary": "The confirmation claims outcome erased with no sign that external attachment objects remain. At least count the S3 attachment rows removed (for example counts.external_objects_not_deleted) so the confirmation and the runbook query can show a manual step is open; the follow-up says this will be done with real-gdpr-erasure-external-systems, but that task does not mention S3, attachments or buckets, so the item has no owner. Add it to that task or create one.",
-        "file": "services/party-management/internal/infrastructure/postgres/erase.go",
-        "line": 96
-      },
-      {
-        "summary": "Release notes describe the sweep in one clause and tie the backup to migration 000018 only. State that the sweep is an irreversible deletion on the first start after deploy (back up first, count first), that it runs on every start and on each replica (safe: per-party advisory lock, a loser only re-confirms).",
-        "file": "services/party-management/docs/RELEASE_NOTES.md",
-        "line": 5
-      }
-    ],
-    "notes": "Full gates green on head c67b279b: party-management tests (-race -p 1) all ok, coverage-gate 100%, golangci-lint 0 issues, go vet and gofmt clean, check-modules-standalone exit 0, check-helm-charts OK, rabbitmq-gitops-sync test ok, CI all green. Mutations killed: ledger insert (6 tests), write guard (2), sweep (TestEraseDeletedParties), outbox scrub (2), inbound related_parties anonymisation (1). Code review: advisory lock + status re-check + ledger + audit redaction + outbox scrub + confirmation in one transaction is correct; the relay retries forever, mandatory publish, no user header; customer-management acks a party confirmation for an unknown ref with a warning (party-management is correctly not in ERASURE_EXPECTED_SERVICES). Trigger: cmd.party.finalize_deletion is sent by customer-management handlePartyDeletionInitiated after the pre-check, so the party deletion flow (party delete -> initiated -> finalize -> evt.party.deleted -> customers erased) ends in a hard erase. Soft Deleted has no transition out in the code (terminal), so the sweep completes already-finalised deletions; organisations are swept as well; no legal-hold or grace-period feature exists. OWNER QUESTION (not decided here): PERSONAL_DATA 4.2 item 3 (merged contract) makes a customer erasure not erase the party, so the self-service DELETE /api/customers/{id} flow leaves the person name and contacts; should a customer erasure of a person with no other open customer also start the party deletion? Non-blocking findings are in real-gdpr-erasure-party-management-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review on head f123f612 after rework 1. All 3 earlier blocking items fixed: (1) ERASURE_RUNBOOK section 8 has 8.1 customer erasure does not erase the person with the manual path, 8.2 irreversible sweep with backup and pre-deploy count SQL, 8.3 manual external object step; (2) confirmation carries counts.external_attachments_left (outcome erased, key absent at 0), slog warning with the HMAC ref and references written inside the erase transaction, customer-management test accepts unknown counts keys, new task real-gdpr-erasure-party-management-s3-attachments owns the automation; log trade-off judged acceptable: references may embed a file name and are personal data, the runbook says so, ties retention to the decided 30 days for logs (PERSONAL_DATA.md), act within the 72h window, do not copy into tickets, and a table would keep data the erase removed; (3) release notes state the sweep is irreversible, back up first, count first (runbook 8.2), runs on every start and replica. e2e Test9 and Test12 now await the party row to be gone (correct: finalise hard-erases, the party was seen to exist before). Gates: party-management and customer-management tests -race -p 1 ok, coverage-gate 100% both, golangci-lint 0 issues, go vet and gofmt clean, check-modules-standalone exit 0, check-helm-charts OK, CI all green. Mutation: external count int64(len(refs)+1) killed by TestErasePerson_CountsAndLogsTheExternalAttachmentObjectsLeftBehind. New owner decision 2026-12-31 (auto party deletion when no other active customer) is not required in this PR; runbook 8.1 does not contradict it in behaviour but still words it as an open decision: tracked in the followups task (decision recorded in place of the owner-question item). No visible UI surface (backend and docs only). go.work.sum churn reverted."
   }
 }
