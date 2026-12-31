@@ -1324,7 +1324,15 @@ services:
       # CREDIT_BUREAU_ALLOW_STANDIN=true, and its fixtures (the *_STANDIN_* ids and delay, which
       # drive a bureau outage and timeout for a smoke run) are refused in production always.
       # Empty: the service's defaults.
-      - APP_ENV=${APP_ENV:-}
+      # evt.customer.deleted erases the customer's credit data (q.credit-check.customer.erasure,
+      # docs/architecture/PERSONAL_DATA.md s.4). The service does not start without ERASURE_REF_KEY
+      # unless APP_ENV is dev, development, test or local, so compose defaults to local (a public
+      # development key and a warning); a shared or production run sets both. A credit-history row
+      # kept after an erasure (open arrears, recent default) is deleted by the retention job when
+      # nothing is owed or CREDIT_RESTRICTED_RETENTION_MONTHS (default 24) after the request.
+      - APP_ENV=${APP_ENV:-local}
+      - ERASURE_REF_KEY=${ERASURE_REF_KEY:-}
+      - CREDIT_RESTRICTED_RETENTION_MONTHS=${CREDIT_RESTRICTED_RETENTION_MONTHS:-}
       - CREDIT_BUREAU_PROVIDER=${CREDIT_BUREAU_PROVIDER:-}
       - CREDIT_BUREAU_ALLOW_STANDIN=${CREDIT_BUREAU_ALLOW_STANDIN:-}
       - CREDIT_BUREAU_TIMEOUT=${CREDIT_BUREAU_TIMEOUT:-}

@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: credit-check erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P2. credit-check holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Credit Check owns the credit history (owner decision gap-025-credit-history-source) and consumes only evt.customer.created|updated. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging. Owner decision 2026-12-28 (question 2 of real-gdpr-erasure-contract, 'Keep if arrears/defaults'): on erasure delete the credit history unless there are open arrears (arrears_amount above zero) or a recent default (defaults_last_24_months above zero); those rows are kept on legitimate interest, restricted to debt recovery and fraud checks, for a limited time and then deleted. 'Recent' and 'limited time' have no decided value; the recommendation is a default within 24 months and a hold until settled, at most 24 months after the erasure request.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check",
   "skill": "service-architecture-review",
@@ -12,35 +12,80 @@
   "checklist": [
     {
       "step": "credit-check consumes evt.customer.deleted from its own durable queue q.credit-check.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
-      "done": false
+      "done": true
     },
     {
       "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md sections 4.6 and 4.7: credit_history is deleted unless arrears_amount > 0 or defaults_last_24_months > 0 (owner decision 2026-12-28); a kept row stays under the customer id, is restricted to debt recovery and fraud checks, is no longer updated from evt.customer.created|updated, and is deleted by a retention job when the arrears are settled or 24 months after the erasure request (recommendation, no decided value; make it configuration); outcome is erased, retained (row kept) or nothing_found; a second delivery changes nothing and still confirms",
-      "done": false
+      "done": true
     },
     {
       "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
-      "done": false
+      "done": true
     },
     {
       "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
-      "done": false
+      "done": true
     },
     {
       "step": "customer_event_handler (evt.customer.created|updated) checks the ledger first so a late update cannot recreate the history row",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests cover: no arrears and no default (deleted); open arrears (kept, restricted); recent default (kept, restricted); kept row deleted when settled or after the period; late customer.updated does not change a kept row; replay is idempotent",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated in the same PR: services/credit-check/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the credit-check rows of docs/architecture/PERSONAL_DATA.md",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "A kept credit-history row is marked by a new column erasure_requested_at (migration 000005), the tenure date customer_since is cleared, and the retention clock starts at the first request time.",
+      "rationale": "Restriction has to be visible on the row itself so that the upsert, the retention job and audits can rely on it even after the ledger entry is pruned (ledger retention is shorter than 24 months). Rejected: a separate table (needless join) and keeping customer_since (not needed for debt recovery; data minimisation)."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Retention rule: a restricted row is deleted when arrears_amount = 0 and defaults_last_24_months = 0 (nothing justifies it any more), or CREDIT_RESTRICTED_RETENTION_MONTHS (default 24, 1 to 120) after the erasure request; the job runs in the service at start and every CREDIT_RETENTION_INTERVAL (default 1h, min 1m).",
+      "rationale": "Implements the owner's recommendation (hold until settled, at most 24 months). A default alone has nothing to settle, so it is held for the period. Period and interval are configuration since the owner gave no decided value. Rejected: a Kubernetes CronJob (new chart template and a second deployable for one delete statement) and deleting a row as soon as only the arrears are settled while a default is still recent."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "A credit check (Assess/Find) keeps reading a restricted row.",
+      "rationale": "The restricted purposes are debt recovery and fraud checks; refusing credit to a person with open arrears or a recent default is that purpose. Rejected: ignoring restricted rows, which would let an erased debtor score clean."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Late-write guard in two places: the ledger check under a per-customer advisory lock (RecordCustomerSince, exemption Create) and a WHERE erasure_requested_at IS NULL on the upsert. Granting an exemption to an erased customer is refused with ErrCustomerErased (HTTP 409).",
+      "rationale": "PERSONAL_DATA 4.5 requires every handler or command that could recreate data to check the ledger; the admin API is such a command (it stores customer id and free-text reason). Rejected: silently dropping the grant (an operator would believe the customer is exempt). The psql seed script cannot see the HMAC ledger; documented as a limit."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit actor pseudonymisation (PseudonymiseActor) is not adopted; audit rows are redacted with a whitelist that drops customer_since, reason, granted_by and revoked_by.",
+      "rationale": "No credit-check write is ever made under a customer id as actor (events and the erase run as the system or the operator subject), so the opt-in would change nothing; adopting it can be a later migration."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Confirmation counts use credit_history (deleted), credit_history_kept, credit_exemptions and audit.logged_actions; outcome retained when a history row is kept, erased when anything was deleted, nothing_found otherwise; published directly (no outbox) with erasure.ConfirmationPublisher.",
+      "rationale": "docs/interfaces/customer-erasure.json fixes outcomes, not count keys; keeping deleted and kept rows apart lets the operator see what was retained. The service has no outbox, as in product-inventory."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart credit-check 0.4.0 to 0.5.0 (new env ERASURE_REF_KEY template, values env.erasure and restrictedRetention), umbrella 0.50.1 to 0.51.0, Chart.lock refreshed via temp copy; compose defaults APP_ENV=local like the other erasing services. Cluster items go to raise-gitops-credit-check-erasure-items.",
+      "rationale": "docs/KUBERNETES.md section 6: a new template and value keys are a minor bump. tmf-gitops is on hold, so no change there."
     }
   ]
 }

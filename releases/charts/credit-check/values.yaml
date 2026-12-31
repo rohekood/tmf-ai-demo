@@ -62,8 +62,11 @@ readinessProbe:
   failureThreshold: 2
 
 # DB_URL (Credit Check's own database: credit_history, written by the platform operator and the
-# customer events, and credit_exemptions, managed through the admin API) and RABBITMQ_URL come from
-# the secret (CREDIT_CHECK_DB_URL and RABBITMQ_URL of tmf-secrets).
+# customer events, and credit_exemptions, managed through the admin API), RABBITMQ_URL and
+# ERASURE_REF_KEY come from the secret (CREDIT_CHECK_DB_URL, RABBITMQ_URL and ERASURE_REF_KEY of
+# tmf-secrets). The service also consumes evt.customer.deleted on q.credit-check.customer.erasure
+# (customer.events, with a dead-letter exchange and queue provisioned externally) and erases the
+# customer's data (docs/architecture/PERSONAL_DATA.md s.4).
 env:
   secretName: tmf-secrets
   rabbitmq:
@@ -88,13 +91,30 @@ env:
   #     AUTH_AUDIENCE, which the admin API validates bearer tokens against (the BFF's Auth0 tenant).
   #     REQUIRED: the service does not start without them, so it never serves its admin API
   #     unauthenticated. A plain-http issuer (the dev-auth one) is refused in Kubernetes.
+  #   erasure: ERASURE_REF_KEY (GDPR erasure), hex, at least 32 bytes, the same value in every service
+  #     (docs/PRODUCTION_SECRETS.md). The pod does not start without it unless appEnv is dev,
+  #     development, test or local (a public development key and a warning). Keep it out of values.
   appEnv: ""
   bureauProvider: ""
   bureauAllowStandin: ""
   bureauTimeout: ""
   authIssuerUrl: ""
   authAudience: ""
+  erasure:
+    secretName: ""
+    secretKey: ERASURE_REF_KEY
   extra: []
+
+# Retention of the credit-history rows kept after an erasure because of open arrears or a recent
+# default (docs/architecture/PERSONAL_DATA.md 4.7). A kept row is restricted to debt recovery and fraud
+# checks and deleted when nothing is owed and no default is recent, or this many months after the
+# erasure request. The period is a recommendation, not a decided value. Empty = not set in the pod
+# (the service defaults: 24 months, the job runs every hour).
+#   months: CREDIT_RESTRICTED_RETENTION_MONTHS, a whole number from 1 to 120.
+#   interval: CREDIT_RETENTION_INTERVAL, a Go duration of at least 1m.
+restrictedRetention:
+  months: ""
+  interval: ""
 
 # Postgres connection pool (DB_MAX_OPEN_CONNS and friends, docs/architecture/POSTGRES_STANDARDS.md
 # s.4). Postgres sees replicas x maxOpenConns from this service, so keep the product below

@@ -93,3 +93,27 @@ type ExemptionGrant struct {
 	ValidFrom  time.Time
 	ValidUntil *time.Time
 }
+
+// ErasureStore erases the data of a customer who was deleted (docs/architecture/PERSONAL_DATA.md 4).
+type ErasureStore interface {
+	// EraseCustomer is the whole erase in one transaction (4.3): the credit exemptions are
+	// deleted; the credit history is deleted unless there are open arrears or a recent default, in
+	// which case the row is kept, restricted (4.6 and 4.7); the audit rows are redacted and the
+	// customer is written to the tombstone ledger. It is idempotent: a second call changes nothing
+	// (a kept row keeps its original request time) and reports the same.
+	EraseCustomer(ctx context.Context, customerID string) (domain.ErasureResult, error)
+}
+
+// ErasureUseCase is what the evt.customer.deleted consumer needs.
+type ErasureUseCase interface {
+	// EraseCustomer erases the customer and confirms it (evt.privacy.customer.erased).
+	EraseCustomer(ctx context.Context, customerID string) error
+}
+
+// RetentionStore removes the credit-history rows kept after an erasure once nothing justifies them.
+type RetentionStore interface {
+	// PurgeRestricted deletes the restricted rows whose arrears are settled and that have no recent
+	// default, and those erased more than retentionMonths months ago, and redacts their audit rows.
+	// It returns the number of rows deleted.
+	PurgeRestricted(ctx context.Context, retentionMonths int) (int64, error)
+}

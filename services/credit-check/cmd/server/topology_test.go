@@ -28,11 +28,11 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, testEnv(nil)) }()
 
-	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.credit.rpc", "q.credit.customer")
+	topologytest.AssertConsumes(t, &rec, "q.credit.rpc", "q.credit.customer", "q.credit-check.customer.erasure")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -99,12 +99,21 @@ func TestDefinitionsBindTheCustomerEvents(t *testing.T) {
 		"customer.events -> q.credit.customer : evt.customer.created",
 		"customer.events -> q.credit.customer : evt.customer.updated",
 		"q.credit.customer.dlx -> q.credit.customer.dlq : ",
+		"customer.events -> q.credit-check.customer.erasure : evt.customer.deleted",
+		"q.credit-check.customer.erasure.dlx -> q.credit-check.customer.erasure.dlq : ",
 	} {
 		assert.True(t, got[want], "definitions.json lacks the binding %s", want)
 	}
+	names := map[string]bool{}
 	for _, q := range defs.Queues {
 		if q.Name == "q.credit.customer" {
 			assert.Equal(t, "q.credit.customer.dlx", q.Arguments["x-dead-letter-exchange"])
 		}
+		names[q.Name] = true
+		if q.Name == "q.credit-check.customer.erasure" {
+			assert.Equal(t, "q.credit-check.customer.erasure.dlx", q.Arguments["x-dead-letter-exchange"],
+				"a failed erase is dead-lettered, not lost (PERSONAL_DATA.md 4.12)")
+		}
 	}
+	assert.True(t, names["q.credit-check.customer.erasure.dlq"], "the erasure DLQ is provisioned")
 }

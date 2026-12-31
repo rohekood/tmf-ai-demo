@@ -22,7 +22,7 @@ func grant(customer, currency string) domain.Exemption {
 func TestExemptions_CreateReturnsTheStoredRow(t *testing.T) {
 	// Postgres keeps microseconds.
 	db := migrated(t, "ex_create")
-	store := repository.NewExemptionStore(db)
+	store := repository.NewExemptionStore(db, testKeys)
 	until := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Microsecond)
 	e := grant("c-1", "GBP")
 	e.ValidFrom = e.ValidFrom.UTC().Truncate(time.Microsecond)
@@ -47,7 +47,7 @@ func TestExemptions_CreateReturnsTheStoredRow(t *testing.T) {
 // Writes are audited as the acting operator, never as the database login.
 func TestExemptions_WritesAreAuditedAsTheOperator(t *testing.T) {
 	db := migrated(t, "ex_audit")
-	store := repository.NewExemptionStore(db)
+	store := repository.NewExemptionStore(db, testKeys)
 	got, err := store.Create(context.Background(), "op-7", grant("c-1", "ALL"))
 	require.NoError(t, err)
 	_, err = store.Revoke(context.Background(), "op-8", got.ID, time.Now())
@@ -69,7 +69,7 @@ func TestExemptions_NoWriteWithoutTheAuditUser(t *testing.T) {
 			_ = tx.AddError(errors.New("set_config refused"))
 		}
 	}))
-	_, err := repository.NewExemptionStore(db).Create(context.Background(), "op", grant("c-1", "ALL"))
+	_, err := repository.NewExemptionStore(db, testKeys).Create(context.Background(), "op", grant("c-1", "ALL"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "set_config refused")
 	var n int64
@@ -79,7 +79,7 @@ func TestExemptions_NoWriteWithoutTheAuditUser(t *testing.T) {
 
 func TestExemptions_AWriteNeedsAnActingUser(t *testing.T) {
 	db := migrated(t, "ex_noactor")
-	store := repository.NewExemptionStore(db)
+	store := repository.NewExemptionStore(db, testKeys)
 	_, err := store.Create(context.Background(), "", grant("c-1", "ALL"))
 	require.Error(t, err)
 	_, err = store.Revoke(context.Background(), "", "00000000-0000-0000-0000-000000000000", time.Now())
@@ -91,7 +91,7 @@ func TestExemptions_AWriteNeedsAnActingUser(t *testing.T) {
 
 func TestExemptions_ActiveForSkipsRevokedAndOtherCustomers(t *testing.T) {
 	db := migrated(t, "ex_active")
-	store := repository.NewExemptionStore(db)
+	store := repository.NewExemptionStore(db, testKeys)
 	ctx := context.Background()
 	keep, err := store.Create(ctx, "op", grant("c-1", "EUR"))
 	require.NoError(t, err)
@@ -114,7 +114,7 @@ func TestExemptions_ActiveForSkipsRevokedAndOtherCustomers(t *testing.T) {
 
 func TestExemptions_ListIsNewestFirstFilteredAndBounded(t *testing.T) {
 	db := migrated(t, "ex_list")
-	store := repository.NewExemptionStore(db)
+	store := repository.NewExemptionStore(db, testKeys)
 	ctx := context.Background()
 	var ids []string
 	for _, c := range []string{"c-1", "c-2", "c-1"} {
@@ -143,7 +143,7 @@ func TestExemptions_ListIsNewestFirstFilteredAndBounded(t *testing.T) {
 
 func TestExemptions_RevokeKeepsTheFirstRevocation(t *testing.T) {
 	db := migrated(t, "ex_revoke")
-	store := repository.NewExemptionStore(db)
+	store := repository.NewExemptionStore(db, testKeys)
 	ctx := context.Background()
 	e, err := store.Create(ctx, "op", grant("c-1", "ALL"))
 	require.NoError(t, err)
@@ -165,7 +165,7 @@ func TestExemptions_RevokeKeepsTheFirstRevocation(t *testing.T) {
 }
 
 func TestExemptions_RevokeOfAnUnknownOrMalformedIDIsNotFound(t *testing.T) {
-	store := repository.NewExemptionStore(migrated(t, "ex_notfound"))
+	store := repository.NewExemptionStore(migrated(t, "ex_notfound"), testKeys)
 	for _, id := range []string{"00000000-0000-0000-0000-000000000000", "not-a-uuid", "", "00000000-0000-0000-0000-00000000000g"} {
 		_, err := store.Revoke(context.Background(), "op", id, time.Now())
 		require.ErrorIs(t, err, domain.ErrExemptionNotFound, id)
@@ -173,7 +173,7 @@ func TestExemptions_RevokeOfAnUnknownOrMalformedIDIsNotFound(t *testing.T) {
 }
 
 func TestExemptions_ReportDatabaseFailures(t *testing.T) {
-	store := repository.NewExemptionStore(openGorm(t, strings.TrimSpace(dbURL))) // no credit_exemptions table here
+	store := repository.NewExemptionStore(openGorm(t, strings.TrimSpace(dbURL)), testKeys) // no credit_exemptions table here
 	ctx := context.Background()
 	_, err := store.ActiveFor(ctx, "c-1")
 	require.Error(t, err)
@@ -188,7 +188,7 @@ func TestExemptions_ReportDatabaseFailures(t *testing.T) {
 // A failure to read the row after a no-op update is the lookup's error, not a not-found.
 func TestExemptions_RevokeReportsAFailedLookup(t *testing.T) {
 	db := migrated(t, "ex_revoke_lookup")
-	store := repository.NewExemptionStore(db)
+	store := repository.NewExemptionStore(db, testKeys)
 	e, err := store.Create(context.Background(), "op", grant("c-1", "ALL"))
 	require.NoError(t, err)
 	_, err = store.Revoke(context.Background(), "op", e.ID, time.Now())

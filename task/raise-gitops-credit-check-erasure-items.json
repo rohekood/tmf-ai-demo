@@ -1,0 +1,24 @@
+{
+  "title": "Raise tmf-gitops items for credit-check GDPR erasure (ERASURE_REF_KEY, erasure queue, retention values)",
+  "description": "Split from real-gdpr-erasure-credit-check (tmf-gitops work is on hold, so nothing was changed there). credit-check chart 0.5.0 fails closed without ERASURE_REF_KEY (env.erasure: key ERASURE_REF_KEY of tmf-secrets, the same value in every service; docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) unless env.appEnv is a development value. The queue q.credit-check.customer.erasure (bound to customer.events with evt.customer.deleted) with its dead-letter exchange q.credit-check.customer.erasure.dlx and DLQ q.credit-check.customer.erasure.dlq is already in scripts/rabbitmq/definitions.json and must be in the gitops RabbitMQ sync (scripts/check-rabbitmq-gitops-sync.sh); the DLQ depth alert must cover it. Optional values restrictedRetention.months (CREDIT_RESTRICTED_RETENTION_MONTHS, default 24, a recommendation the owner has not decided) and restrictedRetention.interval. ERASURE_EXPECTED_SERVICES of customer-management must list credit-check once the service is deployed.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "real-gdpr-erasure-credit-check"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: credit-check release values (env.erasure secret reference through SOPS, restrictedRetention if the owner decides a period); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": false
+    },
+    {
+      "step": "scripts/check-rabbitmq-gitops-sync.sh passes with q.credit-check.customer.erasure, its dead-letter exchange and DLQ, and the DLQ depth alert covers it",
+      "done": false
+    },
+    {
+      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes credit-check",
+      "done": false
+    }
+  ]
+}

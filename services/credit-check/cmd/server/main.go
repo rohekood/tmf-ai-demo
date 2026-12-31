@@ -12,6 +12,7 @@ import (
 
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
@@ -49,6 +50,11 @@ const (
 	customerEventsQueue    = "q.credit.customer"
 )
 
+// The customer's deletion arrives on its own durable queue, so one service's failure never blocks
+// another's erasure (docs/architecture/PERSONAL_DATA.md 4.3; provisioned in
+// scripts/rabbitmq/definitions.json with a dead-letter exchange and queue).
+const erasureQueue = "q.credit-check.customer.erasure"
+
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths can be
 // exercised without breaking a live broker.
 var (
@@ -60,6 +66,10 @@ var (
 		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
 	}
 	newConsumerFunc = rabbitmq.NewConsumerWithConnection
+	// runRetention runs the retention job; tests replace it.
+	runRetention = func(ctx context.Context, job *usecase.PurgeRestricted, interval time.Duration) {
+		job.RunEvery(ctx, interval)
+	}
 	// listenProbes binds the probe server; tests wrap it to learn the port the kernel assigned.
 	listenProbes = health.Listen
 	// newPolicy builds the credit policy; tests make it fail, since ParseCurrencyLimits already
@@ -128,6 +138,16 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	// The key of the erasure ledger and of the confirmations: the service does not start without
+	// ERASURE_REF_KEY unless APP_ENV is dev, development, test or local.
+	keys, err := erasure.LoadConsumerKeys(getEnv)
+	if err != nil {
+		return err
+	}
+	retention, err := readRetentionConfig(getEnv)
+	if err != nil {
+		return err
+	}
 
 	// 2. Database: Credit Check's own credit-history store.
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
@@ -157,11 +177,16 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// 4. Layers
 	history := repository.NewHistoryStore(db)
-	exemptions := repository.NewExemptionStore(db)
+	exemptions := repository.NewExemptionStore(db, keys)
 	h := handler.NewCreditHandler(usecase.NewAssessCredit(policy, history, exemptions, bureauCfg.newBureau(history), bureauCfg.timeout, logger, time.Now), pub, logger)
 	admin := handler.NewExemptionHandler(usecase.NewManageExemptions(exemptions, logger, time.Now), authn, logger)
 
-	events := handler.NewCustomerEventHandler(usecase.NewRecordCustomerSince(repository.NewCustomerSinceStore(db)), logger)
+	events := handler.NewCustomerEventHandler(usecase.NewRecordCustomerSince(repository.NewCustomerSinceStore(db, keys)), logger)
+	// The service has no outbox, so the erasure confirmation is published directly, after the
+	// commit and again on every redelivery of evt.customer.deleted.
+	erasures := repository.NewErasureStore(db, keys)
+	eraser := handler.NewErasureHandler(usecase.NewEraseCustomer(erasures, keys, erasure.NewConfirmationPublisher(pub), time.Now))
+	retentionJob := usecase.NewPurgeRestricted(erasures, retention.months, logger)
 
 	// 5. Listeners. It runs on the broker connection and dies with it: the shared consumer's
 	// delivery loop ends silently and never resubscribes. The supervisor builds it on the first
@@ -185,7 +210,19 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s: %w", customerEventsQueue, err)
 		}
-		return func() { _ = ec.Close(); _ = c.Close() }, nil
+		xc, err := newConsumerFunc(conn, customerEventsExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = ec.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
+		}
+		if err := eraser.Bind(xc); err != nil {
+			_ = xc.Close()
+			_ = ec.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s: %w", erasureQueue, err)
+		}
+		return func() { _ = xc.Close(); _ = ec.Close(); _ = c.Close() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {
@@ -211,6 +248,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}
 	defer probes.Close()
+
+	// The retention job of the credit-history rows kept after an erasure runs until shutdown; the
+	// service waits for it to stop before it returns.
+	jobCtx, stopJob := context.WithCancel(ctx)
+	jobDone := make(chan struct{})
+	go func() { defer close(jobDone); runRetention(jobCtx, retentionJob, retention.interval) }()
+	defer func() { stopJob(); <-jobDone }()
 
 	slog.Info("Credit Check Service Started")
 	<-ctx.Done()
