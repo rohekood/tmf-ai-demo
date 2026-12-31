@@ -67,6 +67,8 @@ type fakeRepo struct {
 	// hasAccrualFailOn is the number of the HasAccrual call that fails (0: none).
 	hasAccrualFailOn, hasAccrualCalls int
 	listedDL                          [2]string
+	// listedFor is the customer id each ListMessages / ListAccounts / ListTransactions was asked for.
+	listedFor []string
 }
 
 // dead-letter side: the stored dead letters (by order), the scripted failures and the calls.
@@ -238,7 +240,8 @@ func (f *fakeRepo) GetMessage(context.Context, string) (domain.Message, error) {
 	return domain.Message{ID: "m"}, f.getErr
 }
 
-func (f *fakeRepo) ListMessages(context.Context, string, int, int) ([]domain.Message, int64, error) {
+func (f *fakeRepo) ListMessages(_ context.Context, customerID string, _, _ int) ([]domain.Message, int64, error) {
+	f.listedFor = append(f.listedFor, customerID)
 	return f.messages, int64(len(f.messages)), f.listErr
 }
 
@@ -260,7 +263,8 @@ func (f *fakeRepo) GetAccount(context.Context, string) (domain.LoyaltyAccount, e
 	return domain.LoyaltyAccount{ID: "a"}, f.getErr
 }
 
-func (f *fakeRepo) ListAccounts(context.Context, string) ([]domain.LoyaltyAccount, error) {
+func (f *fakeRepo) ListAccounts(_ context.Context, customerID string) ([]domain.LoyaltyAccount, error) {
+	f.listedFor = append(f.listedFor, customerID)
 	return []domain.LoyaltyAccount{{ID: "a"}}, f.listErr
 }
 
@@ -291,7 +295,8 @@ func (f *fakeRepo) Expire(_ context.Context, lotID, _ string, _ time.Time) (int6
 	return f.expireTakes[lotID], f.expireErr
 }
 
-func (f *fakeRepo) ListTransactions(context.Context, string, int, int) ([]domain.Transaction, int64, error) {
+func (f *fakeRepo) ListTransactions(_ context.Context, customerID string, _, _ int) ([]domain.Transaction, int64, error) {
+	f.listedFor = append(f.listedFor, customerID)
 	return f.txs, int64(len(f.txs)), f.listErr
 }
 

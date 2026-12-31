@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/996).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The trigger function canonicalise_customer_id() pins search_path to pg_catalog, pg_temp and calls the hard-coded public.canonical_customer_id (same as credit-check 000007 on main). PR #988 (agreement 000009) instead pins pg_catalog, <schema canonical_customer_id lives in, read from the catalog>, pg_temp so a deployment not using the public schema keeps working. Align customer-engagement (and credit-check) with that pattern once #988 is merged, in a migration 000009 (CREATE OR REPLACE of the trigger function only)",
+      "done": false
+    },
+    {
+      "step": "The operator procedure for the failing path of migration 000008 (a redemption reference under two spellings of one customer makes the migration raise, and so the service not start) is only 'resolve them by hand'. Add a short runbook section (which rows to look at: SELECT customer_id, reference, id, points, created_at FROM loyalty_transactions GROUP BY canonical_customer_id(customer_id), reference; what to do: decide which row is the real redemption, delete or re-reference the other and correct the balance in loyalty_accounts, via a reviewed script, never in the app) and link it from the migration header and services/customer-engagement/docs/ARCHITECTURE.md",
+      "done": false
+    },
+    {
+      "step": "The merged loyalty_accounts rows are deleted and re-inserted with the audit trigger disabled, so audit.logged_actions has no record of the merge itself (the surviving id keeps its history, the merged-away account ids keep theirs, only rewritten to the canonical customer id). Note in the migration header or ARCHITECTURE.md that the merge is not audited, or write one explicit audit row per merged account",
+      "done": false
+    },
+    {
+      "step": "Migration 000008 takes SHARE ROW EXCLUSIVE locks on five tables in sequence (disable triggers, then re-enable, then create triggers) with a 5s lock_timeout, while the app's accrual transaction touches loyalty_accounts, loyalty_accruals and loyalty_transactions in its own order; a lock wait during a rolling deploy fails the migration (retried on the next start) rather than deadlocking forever. Acceptable, but add the maintenance-window note to the runbook: stop consumers of the order and bill events before applying, and check the retry on the next pod start",
+      "done": false
+    }
+  ]
+}

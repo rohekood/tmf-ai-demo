@@ -272,3 +272,28 @@ func TestAWrongMethodOnAKnownPathIsA405WithAllowBehindTheTokenCheck(t *testing.T
 		assert.Equal(t, http.StatusUnauthorized, send(serve(newSvc()), m, "", "/no/such/path").Code)
 	}
 }
+
+// HEAD is a GET without a body: on a POST-only path it is a 405 with Allow: POST (behind the token
+// check, as any wrong method), on a GET path it reaches the handler.
+func TestHEADOnAPostOnlyPathIs405AndOnAGetPathReachesTheHandler(t *testing.T) {
+	op := operatorToken()
+	for _, path := range []string{handler.MessagePath + "/m-1/resend", handler.DeadLetterPath + "/o-1/replay"} {
+		svc := newSvc()
+		assert.Equal(t, http.StatusUnauthorized, send(serve(svc), http.MethodHead, "", path).Code, "HEAD "+path)
+		assert.Equal(t, http.StatusUnauthorized, send(serve(svc), http.MethodHead, "forged", path).Code, "HEAD "+path)
+		for _, tok := range []string{op, customerToken("cust-1")} {
+			rec := send(serve(svc), http.MethodHead, tok, path)
+			assert.Equal(t, http.StatusMethodNotAllowed, rec.Code, "HEAD "+path)
+			assert.Equal(t, "POST", rec.Header().Get("Allow"), "HEAD "+path)
+		}
+		untouched(t, svc)
+	}
+	svc := newSvc()
+	rec := send(serve(svc), http.MethodHead, op, handler.MessagePath+"/m-1")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"id":"m-1"`, "the get handler ran (the server drops the body of a HEAD response)")
+	rec = send(serve(svc), http.MethodHead, op, handler.MessagePath+"?receiver.id=cust-2")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "cust-2", svc.gotCustomer, "the list handler ran")
+	assert.Equal(t, http.StatusUnauthorized, send(serve(svc), http.MethodHead, "", handler.MessagePath).Code)
+}

@@ -447,7 +447,15 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   either order, even the same value twice), is `400`: a customer filters on itself alone. An operator's
   repeated filter uses the first value. The customer claim is canonicalised before it is compared
   with the stored id: any uuid spelling (upper case, braced, without hyphens) becomes the lowercase
-  hyphenated form, as does the filter value; an id that is no uuid is compared as it is. A customer reads a record by id only when its
+  hyphenated form, as does the filter value; an id that is no uuid is compared as it is (only trimmed).
+  The same form is **stored**: every customer id the service reads from an event, a redemption or a
+  query (`domain.CanonicalCustomerID`, `erasure.CanonicalCustomerID` of the trimmed id) is canonical
+  before it is written, and migration `000008_canonical_customer_id` rewrites the rows of before (merging
+  `loyalty_accounts` rows that differ only in spelling; a redemption reference under two spellings fails
+  the migration for an operator to resolve) and adds a `BEFORE INSERT OR UPDATE OF customer_id`
+  trigger `a_canonical_customer_id` on `communication_messages`, `loyalty_accounts`,
+  `loyalty_accruals`, `loyalty_transactions` and `dead_lettered_completions`, so no other writer can
+  store another spelling (same function as agreement and credit-check 000008). A customer reads a record by id only when its
   customer is the token's: another customer's record, and one without a customer, are `404`,
   identical to an unknown id. An operator names the customer itself (the filter stays required).
   A customer token that carries no customer claim owns nothing (`403`).

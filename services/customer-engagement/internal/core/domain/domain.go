@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"tmf/pkg/erasure"
 )
 
 // Errors the adapters map: ErrNotFound is a 404, ErrInvalidEvent an event that can never be
@@ -451,6 +453,15 @@ func (e OrderEvent) Validate() error {
 		return fmt.Errorf("%w: customerId is longer than %d", ErrInvalidEvent, maxCustomerIDLen)
 	}
 	return nil
+}
+
+// CanonicalCustomerID is the one form of a customer id the service stores and compares: trimmed,
+// and for a uuid the lowercase hyphenated form (erasure.CanonicalCustomerID, the form the token
+// claim is brought to); any other id is only trimmed. Every id read from an event or a request is
+// brought to it, and the database function canonical_customer_id (migration 000008) computes the
+// same on every write, so a record is never stored under a spelling its own customer cannot read.
+func CanonicalCustomerID(id string) string {
+	return erasure.CanonicalCustomerID(strings.TrimSpace(id))
 }
 
 // ValidCustomerID reports whether id can name a customer in a query: not empty, not too long.

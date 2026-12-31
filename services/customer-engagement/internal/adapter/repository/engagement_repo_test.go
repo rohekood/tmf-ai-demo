@@ -43,6 +43,10 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
 	require.NoError(t, repository.Steps(url, -1))
+	var triggers int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM pg_trigger WHERE tgname = 'a_canonical_customer_id'`).Scan(&triggers).Error)
+	assert.Zero(t, triggers, "the canonical customer id migration is reverted on its own")
+	require.NoError(t, repository.Steps(url, -1))
 	var deadLetters int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'dead_lettered_completions'`).Scan(&deadLetters).Error)
 	assert.Zero(t, deadLetters, "the dead-lettered completions migration is reverted on its own")
@@ -219,7 +223,7 @@ func TestMessageTable_HoldsExactlyOneSubjectAndMigration6DropsBillMessagesOnTheW
 	require.NoError(t, insert(o, ""))
 	require.NoError(t, insert("", b))
 
-	require.NoError(t, repository.Steps(url, -2), "the dead-lettered completions migration, then the bill messages one")
+	require.NoError(t, repository.Steps(url, -3), "the canonical ids migration, the dead-lettered completions one, then the bill messages one")
 	var n int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM communication_messages`).Scan(&n).Error)
 	assert.EqualValues(t, 1, n, "only the order message is left: order_id is NOT NULL again")

@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/973).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Stored customer_id is written exactly as the event carries it (no canonicalisation on the write path), while the token claim and filter are now canonicalised to the lowercase hyphenated uuid: a record stored under a non-canonical spelling would be invisible to its own customer (availability only, no cross-customer match is possible). Canonicalise customer ids on ingest in customer-engagement (or reject non-uuid ids), with a test, and note it next to the read-side rule in API_AUTH.md",
+      "done": true
+    },
+    {
+      "step": "Add a handler test that a HEAD request on a POST-only path (e.g. HEAD .../resend) answers 405 with Allow: POST behind the token check, and that HEAD on a GET path reaches the handler, to pin the HEAD handling of the probe-mux table",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T20:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Canonicalise customer ids on ingest (Go: domain.CanonicalCustomerID at the use-case boundary; DB: migration 000008 rewrite + BEFORE INSERT OR UPDATE OF customer_id trigger on all five customer tables), rather than rejecting non-uuid ids.",
+      "rationale": "Follows the established agreement/credit-check pattern (000008 strict canonical_customer_id, search_path pinned, SET LOCAL lock_timeout in up and down) and TMF's treatment of party ids as opaque identifiers (TMF629/TMF632 RelatedParty.id is a string reference, not required to be a uuid), so rejecting non-uuid ids would break valid references; non-uuid ids are only trimmed. The strict function (no x<uuid>y wrapping) is used straight away since agreement's 000009 does not exist (000008 is the latest). The handler's uuid.Parse-based canonicalID was replaced by the same domain function so claim, filter and stored id share one form. loyalty_accounts rows differing only in spelling are merged (sum of balances, earliest id and created_at); a duplicate redemption reference under two spellings fails the migration for an operator (merging would hide a double spend). Audit actor user_name is not rewritten (no customer-id actors here)."
+    },
+    {
+      "timestamp": "2026-12-31T21:47:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Pinned the duplicate-redemption migration test to the guard's runtime message ('1 redemption reference(s) of loyalty_transactions exist under two spellings') plus NotContains 'duplicate key'; removed the matching item (and the go.work.sum item, fixed by merging origin/main) from the reviewer-created ...-followups-followups-followups task.",
+      "rationale": "golang-migrate echoes the whole SQL file into the error, so 'redemption reference' matched the file text; the formatted count cannot (the file has a % placeholder). Proven: with the guard disabled (n < 0) the test fails on the unique-key error, then reverted. Rejected asserting via pgconn.PgError: golang-migrate wraps the error, so text matching is simpler and equally precise."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth-followups-followups",
+    "pr_number": 996,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/996",
+    "pushed_at": "2026-12-31T20:56:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T22:13:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/996",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 on 07ffc4bc. Fix verified: with the DO $check$ guard disabled (IF n > 0 -> n > 99) TestMigration_RefusesADuplicateRedemptionReference now FAILS (error is the unique-key failure; both the message assertion and NotContains 'duplicate key' fire); reverted, tree clean; restored test passes. git diff origin/main...HEAD has no go.work.sum and no unintended files; the only change since round 1 is the test assertion plus the task JSONs. Loyalty merge, triggers, canonicalisation, HEAD 405 test unchanged. Follow-up removals (duplicate-reference test item, go.work.sum item) are honest: both fixed in this PR; remaining four items stay in gap-025-customer-engagement-api-auth-followups-followups-followups. customer-engagement tests -race -p 1 green per package (repository 23s, cmd/server 80s, rest), coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone exit 0, CI green on head including CI summary (11 pass, 5 skipped, 0 failed). No new findings; no visible surface (no smoke run)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T22:24:27Z",
+    "verdict": "merge",
+    "notes": "Round 2 on head 9783c158. Disabled the DO $check$ guard in migration 000008 (IF n > 0 -> n < 0): TestMigration_RefusesADuplicateRedemptionReference FAILS (unique-key error; message assertion and NotContains 'duplicate key' both fire); reverted. git diff origin/main...HEAD has no go.work.sum and no unintended files. Re-ran customer-engagement tests -race -p 1 per package (all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone ok, validate-task-board clean. Follow-up removals honest (4 items remain in the followups-followups-followups task). CI green on head incl. CI summary. No visible surface, no smoke."
+  }
+}

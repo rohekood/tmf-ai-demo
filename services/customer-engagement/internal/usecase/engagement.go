@@ -204,6 +204,7 @@ func (s *Service) priceFor(ctx context.Context, e domain.OrderEvent, customerTyp
 // and customerId cannot be replayed by order id (an invalid event is not replayable at all) and is
 // refused. The write is its own transaction under the system user.
 func (s *Service) RecordDeadLetter(ctx context.Context, e domain.OrderEvent, cause error) error {
+	e.CustomerID = domain.CanonicalCustomerID(e.CustomerID)
 	if err := e.Validate(); err != nil {
 		return err
 	}
@@ -400,6 +401,7 @@ func (s *Service) reversePoints(ctx context.Context, orderID string) error {
 // domain.ErrInsufficientPoints. It returns the discount the points are worth in the order's
 // currency (ISO 4217), rounded down to the currency's minor unit.
 func (s *Service) Redeem(ctx context.Context, customerID string, points int64, reference, orderAmount, currency string) (string, error) {
+	customerID = domain.CanonicalCustomerID(customerID)
 	if !domain.ValidCustomerID(customerID) || points <= 0 || reference == "" || len(reference) > domain.MaxReferenceLen {
 		return "", domain.ErrInvalidRequest
 	}
@@ -490,6 +492,7 @@ func (s *Service) triage(ctx context.Context, e domain.OrderEvent, what string, 
 		}
 		e.CustomerID = customer
 	}
+	e.CustomerID = domain.CanonicalCustomerID(e.CustomerID)
 	if e.CustomerID == "" {
 		slog.WarnContext(ctx, what+" event without a customerId: nothing sent, nothing accrued", "orderId", e.OrderID)
 		return e, true, nil
@@ -511,6 +514,7 @@ func (s *Service) notify(ctx context.Context, typ string, e domain.OrderEvent) e
 // event that fails validation is refused (domain.ErrInvalidEvent, dead-lettered for an operator): a
 // bill notice is never dropped silently, as the event has no customer-less case.
 func (s *Service) BillIssued(ctx context.Context, e domain.BillEvent) error {
+	e.CustomerID = domain.CanonicalCustomerID(e.CustomerID)
 	if err := e.Validate(); err != nil {
 		return err
 	}
@@ -616,6 +620,7 @@ func (s *Service) Resend(ctx context.Context, id string) (domain.Message, error)
 }
 
 func (s *Service) ListMessages(ctx context.Context, customerID string, offset, limit int) ([]domain.Message, int64, error) {
+	customerID = domain.CanonicalCustomerID(customerID)
 	if !domain.ValidCustomerID(customerID) {
 		return nil, 0, domain.ErrInvalidRequest
 	}
@@ -630,6 +635,7 @@ func (s *Service) GetAccount(ctx context.Context, id string) (domain.LoyaltyAcco
 }
 
 func (s *Service) ListAccounts(ctx context.Context, customerID string) ([]domain.LoyaltyAccount, error) {
+	customerID = domain.CanonicalCustomerID(customerID)
 	if !domain.ValidCustomerID(customerID) {
 		return nil, domain.ErrInvalidRequest
 	}
@@ -637,6 +643,7 @@ func (s *Service) ListAccounts(ctx context.Context, customerID string) ([]domain
 }
 
 func (s *Service) ListTransactions(ctx context.Context, customerID string, offset, limit int) ([]domain.Transaction, int64, error) {
+	customerID = domain.CanonicalCustomerID(customerID)
 	if !domain.ValidCustomerID(customerID) {
 		return nil, 0, domain.ErrInvalidRequest
 	}
