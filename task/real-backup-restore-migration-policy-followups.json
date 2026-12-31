@@ -17,11 +17,11 @@
       "done": true
     },
     {
-      "step": "Not run in review: ui-lint (no node_modules in the task worktree, no UI change). Nothing to fix, re-run on CI.",
-      "done": false
+      "step": "Not run in review: ui-lint (no node_modules in the task worktree, no UI change). Nothing to fix, re-run on CI. Done: no UI change; CI ran green on the PR (the Self-service UI jobs, ui-lint included, are skipped by change detection, CI summary passes).",
+      "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T14:34:00Z",
@@ -29,5 +29,11 @@
       "decision": "Fixed the populated check instead of documenting the limit: it counts pg_class relations (tables, partitioned tables, views, matviews, sequences, foreign tables) plus pg_proc functions in user schemas, excluding extension-owned objects.",
       "rationale": "Rejected counting everything without the extension filter: a database whose template carries an extension would then look populated and every restore into it would need RESTORE_REPLACE=1. Refusal message now says 'objects'."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-backup-restore-migration-policy-followups",
+    "pr_number": 970,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/970",
+    "pushed_at": "2026-12-31T15:11:17Z"
+  }
 }
