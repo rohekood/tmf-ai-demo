@@ -1,7 +1,7 @@
 {
   "title": "Credit referral review SLA: reminder and what happens when a held order is not reviewed in time",
   "description": "Split out of gap-025-credit-referral-review-followups (PR for its other items). A HELD saga waits for a person indefinitely: the saga monitor never touches it (docs/design/04_order_capture_saga.md s.7), so it holds the cart's single active slot and the customer's order forever if nobody reviews. The review SLA and the outcome when it passes are a business-policy choice the owner has to make (see the blocking question). Operator notification (WARN log 'Credit referral: order held, operator review needed') and the saga failureReason already exist and are what a reminder or an expiry would build on.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, services/order-management",
   "depends_on": [
@@ -11,6 +11,14 @@
     {
       "step": "Decide the review SLA and what happens when it passes (a reminder event or log for the operator, or an automatic reject/cancel of the held order and a FAILED saga with a reason) and record it in decisions; implement it in the saga monitor with failing tests first, 100% coverage of touched files, docs (docs/design/04_order_capture_saga.md s.7, services/pocv/docs/ARCHITECTURE.md), and a compose smoke",
       "done": true
+    },
+    {
+      "step": "Add SET LOCAL lock_timeout = '5s' to migration 000013 (docs/architecture/MIGRATIONS.md:94)",
+      "done": false
+    },
+    {
+      "step": "Add DST and edge rows (DST weekend, hold exactly at close, 1h workday) to TestReviewSLA_ReminderDueCountsWorkingTime",
+      "done": false
     }
   ],
   "decisions": [
@@ -94,8 +102,20 @@
   "review": {
     "reviewed_at": "2026-12-31T16:02:34Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/975",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Full tests (-race -p 1, pocv all packages) green; golangci-lint 0 issues; go vet clean; check-modules-standalone exit 0; CI green on head. Order Management already echoes cmd reason in evt.order.management.reviewed (usecase/order.go reviewedEvent), so CREDIT_REVIEW_EXPIRED is reachable. Mutations (reminder on wall clock; skip expiry history mark) are killed by tests. Real-Postgres integration tests drive hold, remind, expire, answer, slot freed with two replicas. ROLLOUT: any saga already HELD longer than 72h (dev) is rejected on the first tick after deploy, as the owner rule states. Non-blocking findings in gap-025-credit-referral-review-sla-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Migration 000013 lacks SET LOCAL lock_timeout = '5s' (MIGRATIONS.md:94,135; #965 and #967 sent back for the same)",
+        "file": "services/pocv/internal/infrastructure/postgres/migrations/000013_saga_held_index.up.sql",
+        "line": 8
+      },
+      {
+        "summary": "Add DST (2026-03-27 Fri 16:00 -> Mon 03-30 12:00 CEST, October CEST to CET), hold-at-close and 1h-workday rows to TestReviewSLA_ReminderDueCountsWorkingTime",
+        "file": "services/pocv/internal/usecase/review_sla_test.go",
+        "line": null
+      }
+    ],
+    "notes": "Full tests (-race -p 1, pocv all packages) green; golangci-lint 0 issues; go vet clean; check-modules-standalone exit 0; CI green on head. Order Management already echoes cmd reason in evt.order.management.reviewed (usecase/order.go reviewedEvent), so CREDIT_REVIEW_EXPIRED is reachable. Mutations (reminder on wall clock; skip expiry history mark) are killed by tests. Real-Postgres integration tests drive hold, remind, expire, answer, slot freed with two replicas. ROLLOUT: any saga already HELD longer than 72h (dev) is rejected on the first tick after deploy, as the owner rule states. Non-blocking findings in gap-025-credit-referral-review-sla-followups. PR-DECISION OVERRIDE: re-ran pocv tests per package with -race -p 1 (all 100.0%, internal/app included; the earlier 99.1% was a container-timeout artefact), golangci-lint 0 issues, check-modules-standalone exit 0, own mutation (expire at > instead of >=) killed by TestReviewTick_RejectsAnExpiredReviewOnceWithTheOperatorsCommand. Sent back only for the two in-PR items above; followups items 3 and 4 stay in gap-025-credit-referral-review-sla-followups."
+  },
+  "stage": "needs_work"
 }
