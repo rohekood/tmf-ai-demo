@@ -1,7 +1,7 @@
 {
   "title": "Pricing: usage price endpoint for Rating (usagePrice)",
   "description": "Rating's usage slice (gap-025-rating-usage) asks Pricing what a quantity of usage costs and stores the answer; Pricing has no such API (it is pure EDA, services/pricing/docs/ARCHITECTURE.md). Provide the endpoint Rating calls: POST /tmf-api/pricing/v1/usagePrice, bearer token of scope usage:price (client credentials, pkg/apiauth), body {customerId, offeringId, usageType, quantity, usageDate}; 200 {currency, netAmount, taxAmount, taxRate} for the whole quantity (customer tier discount and campaigns applied, VAT from the offering's tax category, tax amount authoritative, rounded once), 404 when the offering has no usage price for the usage type. The price comes from the replica's usage prices (price_lookup), which Pricing already replicates but never uses as a unit price. Contract: services/rating/docs/ARCHITECTURE.md s.7 and services/rating/internal/adapter/pricing.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/pricing",
   "depends_on": [
@@ -54,11 +54,17 @@
       "rationale": "A bump makes releases/charts/tmf-platform/Chart.lock stale and scripts/check-helm-charts.sh fails; the umbrella is out of this task's area. When the pricing chart is next released the umbrella needs the version bump and a regenerated Chart.lock (pricing is disabled in the umbrella and absent from tmf-gitops dev, so nothing deploys now)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-pricing-usage-price-api",
     "pr_number": 972,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/972",
     "pushed_at": "2026-12-31T14:38:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T15:17:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/972",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Pricing and Rating tests -race, coverage gate 100% for both modules, golangci-lint, vet, gofmt, check-modules-standalone (rc 0), check-helm-charts OK, CI green on head. Contract exact: Rating's real client reads the shared fixture (path, request fields, 200/404, number text); money matches the cart (round half up to cents, tax on the rounded net, percentages additive and capped at 100). Mutations killed: half-up rounding to floor, 503 to 404 for an unreplicated customer. Migration 000008 has lock_timeout, LOSSY down, audit trigger, down/up test. Auth: half-configured stops startup, unconfigured 503. Chart bump missing (docs/KUBERNETES.md s.6 requires it) is tracked in followups, blocked by the umbrella Chart.lock shared area. Non-blocking items in gap-025-pricing-usage-price-api-followups."
   }
 }
