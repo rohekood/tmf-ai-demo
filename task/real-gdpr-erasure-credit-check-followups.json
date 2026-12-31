@@ -18,10 +18,18 @@
     },
     {
       "step": "The statements of the erase (credit_history, credit_exemptions, audit redaction) use the customer id as delivered, while the ledger ref uses erasure.CanonicalCustomerID. An evt.customer.deleted whose id differs in case or form from the id stored by evt.customer.created would be ledgered but leave the rows. Canonicalise the id at the handler (as shopping-cart does) for the event writes and the erase, with a test for an uppercase id",
-      "done": false
+      "done": true
     },
     {
       "step": "Retention job: the interval is a ticker from process start in every replica, so two replicas run the same DELETE; harmless (idempotent) but add a note to ARCHITECTURE.md, or take a pg_try_advisory_lock to run it once",
+      "done": true
+    },
+    {
+      "step": "Migration 000007 audit rewrite runs two unindexed sequential scans of audit.logged_actions with a function call per row, under ACCESS EXCLUSIVE-ish locks on the data tables held for the whole transaction; on a large audit table consider doing the audit rewrite as a batched job or a separate migration, and measure on a realistic volume",
+      "done": false
+    },
+    {
+      "step": "Migration canonical_customer_id uses btrim (spaces only) while domain.CanonicalCustomerID uses strings.TrimSpace (tabs, newlines, Unicode spaces); and uuid.Parse accepts quirky 38-char forms the regex does not. Align by using regexp_replace(id, '^\\s+|\\s+$', '') and add a test row with a tab-padded id",
       "done": false
     }
   ]
