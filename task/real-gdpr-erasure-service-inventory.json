@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:24:00Z",
@@ -78,6 +78,12 @@
       "recorded_by": "task-worker",
       "decision": "The topology test records the erasure queue apart from topologytest.AssertConsumes.",
       "rationale": "AssertConsumes requires every consumed queue to exist in definitions.json, which this task must not edit; the erasure queue name is asserted separately and the other two stay checked against the file."
+    },
+    {
+      "timestamp": "2026-12-31T20:00:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Added APP_ENV=${APP_ENV:-local} and ERASURE_REF_KEY=${ERASURE_REF_KEY:-} to the service-inventory environment block of docker-compose.yml, list style, copied from product-inventory.",
+      "rationale": "Review round 1 blocker: LoadConsumerKeys refused to start the container (restart loop). Editing the shared docker-compose.yml was authorised by the orchestrator go-ahead, limited to this block. Rejected: defaulting APP_ENV to empty (still fails) and touching other services, definitions.json or the chart (followups task). Verified: docker compose config -q passes; the built binary against a throwaway postgres passes key loading with these env values and fails with 'erasure keys missing' without them."
     }
   ],
   "git": {
