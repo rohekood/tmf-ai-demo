@@ -285,5 +285,41 @@ else
   echo "ok: e2e guard stale line"
 fi
 
+# Parser robustness (scratch e2e dirs): a wrapped call is parsed, a commented-out call is not counted, no calls fails.
+e2e_case() { # <name> <want: pass|fail> <inputs file> <go source>
+  mkdir "$tmp/e2e-$1"
+  printf '%s\n' "$4" >"$tmp/e2e-$1/x_test.go"
+  if "$here/check-e2e-module-inputs.sh" "$tmp/e2e-$1" "$3" >/dev/null 2>&1; then got=pass; else got=fail; fi
+  if [ "$got" = "$2" ]; then echo "ok: e2e guard $1"; else echo "FAIL: e2e guard $1 (want $2, got $got)"; failures=$((failures + 1)); fi
+}
+printf 'tests/e2e services/a/\n' >"$tmp/in-a.txt"
+printf 'tests/e2e services/a/\ntests/e2e services/b/\n' >"$tmp/in-ab.txt"
+call_a='s.buildService("a", "../../services/a/cmd/server", "../../services/a")'
+e2e_case single-call pass "$tmp/in-a.txt" "$call_a"
+wrapped_b='s.buildService(
+	"b",
+	"../../services/b/cmd/server",
+	"../../services/b",
+)'
+one_b='s.buildService("b", "../../services/b/cmd/server", "../../services/b")'
+e2e_case wrapped-new-service fail "$tmp/in-a.txt" "$call_a
+$wrapped_b"
+e2e_case wrapped-listed-service pass "$tmp/in-ab.txt" "$call_a
+$wrapped_b"
+e2e_case commented-call-not-counted fail "$tmp/in-ab.txt" "$call_a
+// $one_b"
+e2e_case block-commented-call-not-counted fail "$tmp/in-ab.txt" "$call_a
+/* $one_b
+*/"
+e2e_case unparsable-call-shape fail "$tmp/in-a.txt" "$call_a
+s.buildService(name, svcPath, srcDir)"
+e2e_case zero-calls fail "$tmp/in-a.txt" "package e2e"
+mkdir "$tmp/e2e-empty"
+if "$here/check-e2e-module-inputs.sh" "$tmp/e2e-empty" "$tmp/in-a.txt" >/dev/null 2>&1; then
+  echo "FAIL: e2e guard must fail on an empty dir"; failures=$((failures + 1))
+else
+  echo "ok: e2e guard empty dir"
+fi
+
 [ "$failures" -eq 0 ] && echo "all cases passed"
 exit "$failures"
