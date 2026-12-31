@@ -16,7 +16,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T23:20:06Z",
@@ -24,5 +24,11 @@
       "decision": "The charts reject it: every service chart's templates/hpa.yaml fails rendering when autoscaling.enabled is set with both targetCPUUtilizationPercentage and targetMemoryUtilizationPercentage null. scripts/check-helm-charts.sh gains the negative case (both null must fail; memory only and CPU only must render) for every chart that renders an HPA.",
       "rationale": "A script cannot reject an operator's values, only the chart can; and a Kubernetes HPA v2 with no metrics is accepted by the API server and silently defaults to 80% CPU, hiding the operator's intent. There is no shared helper or library chart (30 near-identical hpa.yaml, one per chart), so the three-line guard is repeated per template; rejected a script-only assertion (would only inspect defaults, not the rejection) and touching releases/charts/tmf-platform (the umbrella renders the subcharts' templates, so it is covered without edits). Values files are untouched."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/check-helm-charts-null-autoscaling-targets",
+    "pr_number": 1006,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1006",
+    "pushed_at": "2026-12-31T23:20:17Z"
+  }
 }
