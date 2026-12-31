@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-order-saga-backfill-followups review",
   "description": "Non-blocking findings from the review of gap-025-invoicing-order-saga-backfill-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1001).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -32,11 +32,17 @@
       "rationale": "Rejected: an index into the pending list (skips orders when the list shrinks), and a created_at cursor (the charge list carries no order timestamp, and ids are enough for a total order). The chart was not touched (releases/charts is off-limits for this task); the doc note covers the service docs."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-order-saga-backfill-followups-followups",
     "pr_number": 1010,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1010",
     "pushed_at": "2026-12-31T23:29:27Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:53:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1010",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: ClientCredentials.Token holds its mutex across fetch; burst and late-401 tests fail under unconditional-Invalidate mutation; cursor test alone fails under index-based cursor mutation; cursor map bounded (deleted when pending <= maxBackfill); no other Invalidate callers. Full tests -race, coverage gate 100%, lint, vet, gofmt, standalone modules pass. Non-blocking findings in gap-025-invoicing-order-saga-backfill-followups-followups-followups."
   }
 }
