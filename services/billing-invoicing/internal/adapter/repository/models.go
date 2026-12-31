@@ -226,3 +226,40 @@ func (m AllocationModel) toDomain() domain.Allocation {
 	}
 	return a
 }
+
+// CollectionModel is the bill_collections row.
+type CollectionModel struct {
+	BillID           string `gorm:"primaryKey;type:uuid"`
+	BillingAccountID string
+	State            string
+	AmountMinor      *int64
+	Currency         *string
+	Attempts         int
+	NextAttemptAt    time.Time
+	ClaimedUntil     *time.Time
+	PaymentID        *string `gorm:"type:uuid"`
+	FailureReason    string
+	LastError        string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+// TableName is the table of the model.
+func (CollectionModel) TableName() string { return "bill_collections" }
+
+func (m CollectionModel) toDomain() domain.Collection {
+	c := domain.Collection{
+		BillID: m.BillID, BillingAccountID: m.BillingAccountID, State: m.State, Attempts: m.Attempts,
+		FailureReason: m.FailureReason, LastError: m.LastError, NextAttemptAt: m.NextAttemptAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
+	}
+	if m.AmountMinor != nil {
+		c.Amount = *m.AmountMinor
+	}
+	if m.Currency != nil {
+		c.Currency = *m.Currency
+	}
+	if m.PaymentID != nil {
+		c.PaymentID = *m.PaymentID
+	}
+	return c
+}

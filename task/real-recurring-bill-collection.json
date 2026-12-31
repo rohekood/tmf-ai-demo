@@ -1,7 +1,7 @@
 {
   "title": "Collect every issued bill through account-payment",
   "description": "Priority: P1. Bills are issued but nothing charges them. Owner decision (2026-12-26): the one-time install fee is not taken at checkout, it is charged on the first bill, one fee per unit. Evidence: services/billing-invoicing, services/account-payment. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing, services/account-payment",
   "depends_on": [
@@ -11,23 +11,68 @@
   "checklist": [
     {
       "step": "Each issued bill is charged through account-payment using the stored token/mandate, idempotent per bill",
-      "done": false
+      "done": true
     },
     {
       "step": "Install fee included on the first bill, one per unit (quantity 2 -> two fees)",
-      "done": false
+      "done": true
     },
     {
       "step": "Failed collection recorded on the bill; payment allocation per gap-025-invoicing-payment-allocation",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T04:08:35Z",
+      "recorded_by": "task-worker",
+      "decision": "The method on file is the payment method of the account's latest non-declined payment (Repository.PaymentMethodOnFile); no mandate table is added.",
+      "rationale": "Nothing stores a token or mandate today: real-payment-method-tokenization only carries the checkout token and the saga clears it, while account-payment keeps payments.payment_method_id per payment. A new table would be a second store of payment data for GDPR erasure to reach and nothing would fill it. Rejected: the table, and charging the checkout token blindly without saying so. The need for a reusable provider token or mandate is documented as a requirement in docs/interfaces/external/payment-gateway.md s.2.4 and the consent/mandate flow is a follow-up (owner/legal)."
+    },
+    {
+      "timestamp": "2026-12-31T04:08:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Collection is driven by a polling worker over a new bill_collections table (PK bill_id, states pending/collecting/charged/collected/failed/notDue/skipped, FOR UPDATE SKIP LOCKED claim with a lease), not by a queue message. scripts/rabbitmq/definitions.json is untouched.",
+      "rationale": "The table has to exist to record the result and the failure on the bill, so a queue would be a second source of truth; a lost or redelivered message cannot matter without one. The row is created in the same transaction as the bill. Rejected: a command per bill on a new queue (new binding, dead-letter chain and gitops topology, and another task is editing definitions.json)."
+    },
+    {
+      "timestamp": "2026-12-31T04:08:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Exactly-once is layered: PK on bill_collections, state-guarded updates (state IN from), claim lease plus SKIP LOCKED, amount fixed at the first attempt, and in account-payment a key derived from the bill (bill-<billId>) under WithPaymentLock that replays the stored payment before looking at the method on file, plus the gateway key.",
+      "rationale": "A redelivery, a restart mid-charge and two replicas must never double-charge. Each layer was mutation-tested: dropping SKIP LOCKED plus the due re-check, ignoring the lease, dropping the state guard, using the current amount on retry, dropping the stored-payment replay and randomising the key each make a test fail (concurrent claims, replicas, restart, lost answer, usecase concurrency). The key is never taken from the caller: rejected, an Idempotency-Key header, which would let a caller charge a bill twice."
+    },
+    {
+      "timestamp": "2026-12-31T04:08:35Z",
+      "recorded_by": "task-worker",
+      "decision": "A new authenticated account-payment operation POST /paymentManagement/v4/billCollection with scope payment:collect:any, optional like the refund route (WithBillCollection), called by Billing with its own client-credentials application (ACCOUNT_PAYMENT_CLIENT_ID/SECRET).",
+      "rationale": "The existing POST payment takes a caller-chosen key and method token, which Billing neither has nor should hold, and the API is open (gap-025-account-payment-api-auth). Money moves with the payer absent, so the route needs a token and its own scope, separate from the Rating credential because the blast radius differs (docs/architecture/API_AUTH.md). Rejected: reusing payment:refund:any (an operator scope) and an open route."
+    },
+    {
+      "timestamp": "2026-12-31T04:08:35Z",
+      "recorded_by": "task-worker",
+      "decision": "The one-time install fee needed no new logic: Pricing multiplies the one-time price by quantity into the charge's net, Rating records one oneTime charge per item and the first bill carries it as a line owed in full. Collection charges what the bill still owes, which is that fee. Proven by TestRun_TheFirstBillIsChargedItsInstallFeePerUnitOnce (quantity 2).",
+      "rationale": "Checked billing ARCHITECTURE s.4 and s.4a and the existing gap-008 work before adding anything. Rejected: adding fee lines per unit (it would double the fee)."
+    },
+    {
+      "timestamp": "2026-12-31T04:08:35Z",
+      "recorded_by": "task-worker",
+      "decision": "A decline or a definite refusal (noPaymentMethod, unknownAccount, accountNotActive, collectionRejected) makes the collection failed for good, recorded with failureReason on the bill; only an unreachable Account Payment is retried (backoff 30s doubling to 1h, 8 attempts, then failed collectionUnavailable). Bills that predate migration 000011 are backfilled skipped (predatesCollection).",
+      "rationale": "Retrying a declined card is a dunning policy (when, how often, how the customer is told) that the docs put out of scope and only the owner can set; it is filed as a follow-up. Charging old bills retroactively would take money for bills customers may already have paid another way. Rejected: automatic retries after a decline, and backfilling as pending."
+    },
+    {
+      "timestamp": "2026-12-31T04:08:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Gateway contract: CaptureRequest.OffSession (merchant-initiated charge), included in the fingerprint only when true, with contract-test item 11 (Fixture.OffSession).",
+      "rationale": "A real provider must be told the customer is absent (and may answer AuthenticationRequired). Including the flag only when true leaves every earlier key and stored result valid. Rejected: a separate Gateway method (a second port to implement for every adapter)."
     }
   ]
 }

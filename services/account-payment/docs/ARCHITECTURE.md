@@ -326,16 +326,43 @@ topology carries the queue.
 ## 3. Interfaces
 Contract: `docs/interfaces/account-payment.json` (pinned by
 `internal/adapter/handler/contract_test.go`). Errors are `{code, reason}`: 400 `badRequest`, 404
-`notFound`, 409 `accountExists` / `notRefundable`, 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused` / `notBillPayment` / `refundDeclined`, 500 `internalError`.
+`notFound`, 409 `accountExists` / `notRefundable`, 409 `noPaymentMethod`, 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused` / `notBillPayment` / `refundDeclined`, 500 `internalError`.
 
-**Authentication: one route only.** The operator's refund of a bill payment (section 3a) is behind a bearer token
-(`pkg/apiauth`, scope `payment:refund:any`); the rest of the API is open, as below, until `gap-025-account-payment-api-auth`.
+**Authentication: two routes only.** The operator's refund of a bill payment (section 3a, scope `payment:refund:any`) and the
+collection of a bill (section 3b, scope `payment:collect:any`) are behind a bearer token (`pkg/apiauth`); the rest of the API is
+open, as below, until `gap-025-account-payment-api-auth`.
 
 **No authentication yet (but for that route).** No backend service validates a JWT, so, like Agreement and Quote, the API is
 published on `127.0.0.1` in the compose stack only and must not be exposed beyond the cluster; since it
 moves (mock) money this matters more than for a read-only service. Authentication and
 customer-scoped access wait for `gap-010-backend-scope-enforcement` and are the follow-up task
 `gap-025-account-payment-api-auth`.
+
+## 3b. Charging a bill (`real-recurring-bill-collection`)
+`POST /tmf-api/paymentManagement/v4/billCollection` with `{"customerId", "bill":{"id"}, "amount":{"unit","value"}}` takes the money of a
+customer bill from the payment method on file, off session (the customer is not there). Billing and Invoicing calls it for each issued bill
+(its ARCHITECTURE.md section 4b); an unknown bill is not checked here (Billing only asks for its own bills, and the payment names the bill so
+Billing allocates it).
+* **Who may.** A token with the scope `payment:collect:any`, granted to Billing's service credential only (never an operator or a customer:
+  the route moves money without the payer present). 401 without a token, 403 (`insufficient_scope`) without the scope, checked before the
+  body is read. Like the refund it is mounted per route (`handler.WithBillCollection`) and without it the route does not exist (404).
+* **Exactly once per bill.** The idempotency key is derived from the bill, `bill-<billId>` (`domain.BillKeyFor`), never taken from the caller.
+  `CollectBill` runs under `WithPaymentLock(account, key)` (the lock of every capture): it first looks for the payment stored under the key
+  and, if there is one, answers it (200, `Idempotent-Replayed: true`) whatever the method on file is now; the same bill with another amount
+  or currency is 422 `idempotencyKeyReused`. Only when there is none does it capture, with the same key to the gateway. So a repeat after a lost
+  answer, a crash after the money moved, two Billing replicas or a retry after a restart find the first result (proved with 8 concurrent calls:
+  one 201, seven 200 replays, one capture).
+* **Method on file.** The payment method of the account's latest payment that was not declined (`Repository.PaymentMethodOnFile`, by payment
+  date), which is the one the customer gave at checkout. No such payment is 409 `noPaymentMethod` (the customer has never paid, so there is
+  nothing to charge: Billing records the bill's collection as failed). Rejected: a mandates table (nothing would fill it today, and it would be
+  a second store of the customer's payment data for the erasure to reach). That the checkout token must be reusable for later charges is a
+  requirement of the gateway contract (`docs/interfaces/external/payment-gateway.md` section 2.4), not something this service can create.
+* **Off session.** The capture request says `OffSession` (the fingerprint includes it only when true, so the keys and results of every earlier
+  capture are unchanged): the gateway treats it as a merchant-initiated charge and may decline it with `AuthenticationRequired` when the
+  customer's bank wants them present. That is a decline like any other and is recorded on the bill.
+* **Answers.** 201 a new payment, 200 a replay; the payment is `done` or `declined` (a decline is a result, stored, not an HTTP error, and
+  is not charged again for the same bill: a repeat replays it). 400 invalid body, 409 `noPaymentMethod`, 422 `unknownAccount`,
+  `accountNotActive`, `idempotencyKeyReused`. The payment carries `paymentItem` naming the bill, which is how Billing allocates it.
 
 ## 3a. The operator's refund of a bill payment (`gap-025-invoicing-payment-reversal-trigger`)
 `POST /tmf-api/paymentManagement/v4/payment/{id}/refund` with `{"reason": "<why>"}` gives a payment that names a customer bill

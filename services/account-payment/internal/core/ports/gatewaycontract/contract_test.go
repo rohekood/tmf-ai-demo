@@ -17,6 +17,8 @@ var fixture = gatewaycontract.Fixture{
 	Approve: domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "k-ok", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 100},
 	Decline: domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "k-no", PaymentMethodID: "pm-declined", Currency: "EUR", AmountMinor: 100},
 	Refund:  domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "k-refund", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 250},
+	OffSession: domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "bill-1", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 300,
+		BillID: "6f1c1d1e-0000-4000-8000-000000000001", OffSession: true},
 }
 
 // conforming is a gateway that follows the contract; each test overrides one behaviour.
@@ -243,6 +245,18 @@ func TestEveryViolationIsFound(t *testing.T) {
 		"decline changes": {wrap(func(r domain.CaptureRequest, n int) (domain.GatewayResult, error, bool) {
 			return domain.GatewayResult{DeclineReason: fmt.Sprint("X", n)}, nil, r.IdempotencyKey == "k-no"
 		}), "declined capture repeated"},
+		"off-session capture fails": {wrap(func(r domain.CaptureRequest, _ int) (domain.GatewayResult, error, bool) {
+			return domain.GatewayResult{}, errors.New("x"), r.IdempotencyKey == "bill-1"
+		}), "approvable off-session request failed"},
+		"off-session capture declined": {wrap(func(r domain.CaptureRequest, _ int) (domain.GatewayResult, error, bool) {
+			return no, nil, r.IdempotencyKey == "bill-1"
+		}), "off-session request was declined"},
+		"off-session capture without reference": {wrap(func(r domain.CaptureRequest, _ int) (domain.GatewayResult, error, bool) {
+			return domain.GatewayResult{Approved: true}, nil, r.IdempotencyKey == "bill-1"
+		}), "approved off-session capture needs the gateway's reference"},
+		"off-session answer changes": {wrap(func(r domain.CaptureRequest, n int) (domain.GatewayResult, error, bool) {
+			return domain.GatewayResult{Approved: true, Reference: fmt.Sprint("r", n)}, nil, r.IdempotencyKey == "bill-1"
+		}), "same off-session key"},
 		"void fails twice": {func() *conforming {
 			g := newConforming()
 			g.void = func(context.Context, string) error { return errors.New("x") }
@@ -269,4 +283,11 @@ func TestEveryViolationIsFound(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { assert.Contains(t, violations(tc.g), tc.want) })
 	}
+}
+
+func TestTheOffSessionFixtureMustBeOffSession(t *testing.T) {
+	f := fixture
+	f.OffSession.OffSession = false
+	out := strings.Join(gatewaycontract.Check(context.Background(), newConforming(), f), "\n")
+	assert.Contains(t, out, "OffSession fixture request must have OffSession set")
 }

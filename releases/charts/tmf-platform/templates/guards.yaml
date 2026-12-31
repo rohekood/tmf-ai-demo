@@ -44,6 +44,10 @@
 {{- if not (and $rating.tokenUrl $rating.clientId) }}
 {{- fail "billing-invoicing.enabled=true needs billing-invoicing.env.rating.tokenUrl (the issuer's token endpoint, https://<tenant>/oauth/token) and billing-invoicing.env.rating.clientId (a machine-to-machine application with only charge:read:any) plus the RATING_CLIENT_SECRET secret key: Rating only answers a bearer token, so the service does not start without AUTH_TOKEN_URL and RATING_CLIENT_ID" }}
 {{- end }}
+{{- $collect := $env.accountPayment | default dict }}
+{{- if not $collect.clientId }}
+{{- fail "billing-invoicing.enabled=true needs billing-invoicing.env.accountPayment.clientId (a machine-to-machine application with only payment:collect:any) plus the ACCOUNT_PAYMENT_CLIENT_SECRET secret key: Account Payment only collects a bill for a bearer token, so the service does not start without ACCOUNT_PAYMENT_CLIENT_ID" }}
+{{- end }}
 {{- if not $env.ratingUrl }}
 {{- fail "billing-invoicing.enabled=true needs billing-invoicing.env.ratingUrl (the base URL of the rating release's Service, e.g. http://<release>-rating:8080): the bill run reads the charges from Rating and the service does not start without RATING_URL" }}
 {{- end }}

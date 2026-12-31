@@ -236,7 +236,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// (/healthz is liveness, /readyz and /health report the database and the supervisor's current
 	// broker connection).
 	root := http.NewServeMux()
-	root.Handle("/tmf-api/", handler.NewRestHandler(uc, handler.WithOperatorRefund(authn)).Handler())
+	root.Handle("/tmf-api/", handler.NewRestHandler(uc, handler.WithOperatorRefund(authn), handler.WithBillCollection(authn)).Handler())
 	root.Handle("/", health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
 	server, err := listenProbes(":"+port, root)
 	if err != nil {

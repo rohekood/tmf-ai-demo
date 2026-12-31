@@ -90,14 +90,46 @@ type billDTO struct {
 	// negated amountDue when negative, else zero): it stays on the account and offsets the next
 	// bill. CarriedFrom are the bills whose balance this one took over, CarriedTo the later bill
 	// that took over this bill's balance (absent while it is open). Additions to TMF678.
-	CarriedCreditAmount        money     `json:"carriedCreditAmount"`
-	CreditBalance              money     `json:"creditBalance"`
-	CarriedFrom                []ref     `json:"carriedFrom"`
-	CarriedTo                  *ref      `json:"carriedTo,omitempty"`
-	TaxItem                    []tax     `json:"taxItem"`
-	BillingAccount             ref       `json:"billingAccount"`
-	AppliedCustomerBillingRate []lineDTO `json:"appliedCustomerBillingRate"`
-	AtType                     string    `json:"@type"`
+	CarriedCreditAmount money `json:"carriedCreditAmount"`
+	CreditBalance       money `json:"creditBalance"`
+	CarriedFrom         []ref `json:"carriedFrom"`
+	CarriedTo           *ref  `json:"carriedTo,omitempty"`
+	// Collection is how the charge of the bill went (an addition to TMF678); absent for a bill read
+	// without it.
+	Collection                 *collectionDTO `json:"collection,omitempty"`
+	TaxItem                    []tax          `json:"taxItem"`
+	BillingAccount             ref            `json:"billingAccount"`
+	AppliedCustomerBillingRate []lineDTO      `json:"appliedCustomerBillingRate"`
+	AtType                     string         `json:"@type"`
+}
+
+// collectionDTO is the collection of a bill through Account Payment: state is pending (not yet
+// charged, or waiting to retry), collecting, charged, collected (charged and allocated), failed (a
+// definite refusal, failureReason says why, or the retries ran out), notDue (nothing was due) or
+// skipped (a bill made before collection existed). amount is what was asked of the gateway, absent
+// before the first attempt; payment is the captured payment.
+type collectionDTO struct {
+	State         string `json:"state"`
+	Attempts      int    `json:"attempts"`
+	Amount        *money `json:"amount,omitempty"`
+	Payment       *ref   `json:"payment,omitempty"`
+	FailureReason string `json:"failureReason,omitempty"`
+	LastUpdate    string `json:"lastUpdate"`
+}
+
+func fromCollection(c *domain.Collection, currency string) *collectionDTO {
+	if c == nil {
+		return nil
+	}
+	out := &collectionDTO{State: c.State, Attempts: c.Attempts, FailureReason: c.FailureReason, LastUpdate: c.UpdatedAt.Format(time.RFC3339)}
+	if c.Amount > 0 {
+		m := decimal(c.Amount, currency)
+		out.Amount = &m
+	}
+	if c.PaymentID != "" {
+		out.Payment = &ref{ID: c.PaymentID, Href: PaymentPath + "/" + c.PaymentID, ReferredType: "Payment"}
+	}
+	return out
 }
 
 // paymentRef is a payment allocated to a bill (TMF678 PaymentRef, extended): Kind is checkout (the
@@ -208,6 +240,7 @@ func fromBill(b domain.Bill) billDTO {
 		CreditBalance:              decimal(b.CreditBalance(), b.Currency),
 		CarriedFrom:                carriedFrom,
 		CarriedTo:                  carriedTo,
+		Collection:                 fromCollection(b.Collection, b.Currency),
 		TaxExcludedAmount:          decimal(b.Net, b.Currency),
 		TaxIncludedAmount:          decimal(b.Gross, b.Currency),
 		TaxItem:                    taxItems,

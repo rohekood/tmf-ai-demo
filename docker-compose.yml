@@ -758,7 +758,9 @@ services:
     # bill:read:any and billrun:create:any for an operator, see
     # services/billing-invoicing/docs/ARCHITECTURE.md s.5): with --profile dev-auth mint one at
     # http://localhost:9000/token; nothing calls it from the stack. Its own call to Rating uses the
-    # RATING_CLIENT_* credential below.
+    # RATING_CLIENT_* credential below. Each issued bill is then charged through Account Payment
+    # (billCollection, see services/billing-invoicing/docs/ARCHITECTURE.md s.4b): the worker uses the
+    # ACCOUNT_PAYMENT_CLIENT_* credential below.
     build:
       context: .
       dockerfile: services/billing-invoicing/Dockerfile
@@ -779,6 +781,13 @@ services:
       - AUTH_TOKEN_URL=${AUTH_TOKEN_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/oauth/token}
       - RATING_CLIENT_ID=${RATING_CLIENT_ID:-billing-invoicing}
       - RATING_CLIENT_SECRET=${RATING_CLIENT_SECRET:-}
+      # Every issued bill is charged through Account Payment's billCollection operation as itself
+      # (client credentials at the same AUTH_TOKEN_URL, scope payment:collect:any): a second
+      # application, not the Rating one. The worker looks for bills to charge every
+      # BILL_COLLECTION_INTERVAL (a Go duration, default 15s).
+      - ACCOUNT_PAYMENT_CLIENT_ID=${ACCOUNT_PAYMENT_CLIENT_ID:-billing-invoicing-collect}
+      - ACCOUNT_PAYMENT_CLIENT_SECRET=${ACCOUNT_PAYMENT_CLIENT_SECRET:-}
+      - BILL_COLLECTION_INTERVAL=${BILL_COLLECTION_INTERVAL:-15s}
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       # The REST API validates the bearer token (signature from the issuer's JWKS, issuer, audience,
       # expiry) and the service does not start without these two. For dev-auth runs

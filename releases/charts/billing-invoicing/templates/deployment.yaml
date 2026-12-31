@@ -79,6 +79,19 @@ spec:
                   name: {{ default $.Values.env.secretName $.Values.env.rating.secretName }}
                   key: {{ $.Values.env.rating.clientSecretKey }}
             {{- end }}
+            {{- with .Values.env.accountPayment.clientId }}
+            - name: ACCOUNT_PAYMENT_CLIENT_ID
+              value: {{ . | quote }}
+            - name: ACCOUNT_PAYMENT_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default $.Values.env.secretName $.Values.env.accountPayment.secretName }}
+                  key: {{ $.Values.env.accountPayment.clientSecretKey }}
+            {{- end }}
+            {{- with .Values.env.collectionInterval }}
+            - name: BILL_COLLECTION_INTERVAL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.customerIdClaimKey }}
             - name: CUSTOMER_ID_CLAIM_KEY
               value: {{ . | quote }}

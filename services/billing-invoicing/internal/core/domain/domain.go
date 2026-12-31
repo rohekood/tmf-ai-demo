@@ -135,6 +135,8 @@ type Bill struct {
 	State       string
 	BillDate    time.Time
 	Lines       []Line
+	// Collection is how the charge of the bill went (nil for a bill that was not read with it).
+	Collection *Collection
 }
 
 // AmountDue is what the bill still asks the customer to pay: the gross less what was paid at

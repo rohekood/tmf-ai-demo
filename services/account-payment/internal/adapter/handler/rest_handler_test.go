@@ -37,6 +37,14 @@ type stub struct {
 	refund       domain.BillRefundResult
 	gotRefundID  string
 	gotRefundCtx context.Context
+
+	gotCollect    domain.CollectRequest
+	gotCollectCtx context.Context
+}
+
+func (s *stub) CollectBill(ctx context.Context, req domain.CollectRequest) (domain.Payment, bool, error) {
+	s.gotCollect, s.gotCollectCtx = req, ctx
+	return s.payment, s.replayed, s.err
 }
 
 func (s *stub) CreateAccount(_ context.Context, customerID, name, description string) (domain.Account, error) {

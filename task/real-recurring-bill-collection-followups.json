@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from real-recurring-bill-collection",
+  "description": "Open items left by task real-recurring-bill-collection (each issued bill is charged once through account-payment from the payment method of the customer's latest captured payment). Items 1, 2 and 4 need an owner or legal decision.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing, services/account-payment, services/self-service, docs/interfaces/external",
+  "depends_on": [
+    "real-recurring-bill-collection"
+  ],
+  "checklist": [
+    {
+      "step": "Customer consent to later charges (owner/legal): the checkout shows no text saying the card or mandate will be charged for later bills (card-on-file agreement, SEPA mandate, SCA exemptions). Decide the wording and where it is recorded, add it to the checkout, and refuse off-session charges for a customer who has not agreed.",
+      "done": false
+    },
+    {
+      "step": "Dunning (owner): when and how often a failed collection (failureReason on the bill's collection) is asked again, how the customer is told and how they update the method. Today a decline is failed for good and an operator must act.",
+      "done": false
+    },
+    {
+      "step": "A real provider's reusable customer or payment-method id (payment-gateway.md s.2.4): the single-use checkout token cannot be charged again. Exchange it at capture time, store the reusable id (and reconsider where it lives for GDPR erasure), and map AuthenticationRequired to a customer-facing re-authentication.",
+      "done": false
+    },
+    {
+      "step": "A customer-facing way to change the payment method on file (today the latest non-declined payment decides).",
+      "done": false
+    },
+    {
+      "step": "Billing's call to Account Payment's payment reads sends no token yet (gap-025-invoicing-account-payment-client-token); when that lands reuse the collection client's token source.",
+      "done": false
+    },
+    {
+      "step": "An operator view or metric of failed and unavailable collections (counts per failureReason) and a manual re-queue of one bill's collection.",
+      "done": false
+    }
+  ]
+}

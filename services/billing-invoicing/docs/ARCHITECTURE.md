@@ -142,6 +142,13 @@ resource). The body is strict: an unknown field is a 400.
 * Recurring charges: Rating records one recurring charge per order item (the price of one billing
   period) when the order completes and never again; billing the same subscription every month is a
   Rating matter (`gap-025-rating-usage` and recurring cycles), not this service's.
+* **One fee per unit, charged on the first bill (owner, 2026-12-26).** The install fee is not taken at
+  checkout. Pricing multiplies the offering's one-time price by the item's quantity into the charge's
+  net, Rating records that as the item's one `oneTime` charge, and the first bill carries it as a line
+  of its own and owes it in full (section 4a: only recurring lines are prepaid). Quantity 2 is a fee of
+  two units on one line, with VAT on the whole. The collection (section 4b) then asks for what the bill
+  still owes, which is that fee. `TestRun_TheFirstBillIsChargedItsInstallFeePerUnitOnce` proves it
+  end to end with quantity 2.
 
 ## 4a. Payments and the bill (decision, `gap-025-invoicing-payment-allocation`)
 * **What checkout pays.** The Order Capture saga charges the customer through Account Payment
@@ -266,6 +273,65 @@ resource). The body is strict: an unknown field is a 400.
   (5) Orders completed before this change have no recorded saga: their unbilled recurring charges are held (`orderNotRecorded`) until the
   order is recorded (nothing replays the old events).
 
+## 4b. Collecting a bill (decision, `real-recurring-bill-collection`)
+A bill nobody charges is only a document, so each issued bill is charged through Account Payment, once.
+
+* **A collection per bill.** `CreateBills` inserts a row of `bill_collections` (primary key `bill_id`: at
+  most one collection per bill, ever) in the same transaction as the bill, state `pending`, due at the
+  bill's date. Bills that existed before migration 000011 are backfilled as `skipped`
+  (`predatesCollection`): history is never charged retroactively.
+* **States.** `pending` (waiting, or waiting to retry), `collecting` (claimed by a worker, with a lease
+  in `claimed_until`), `charged` (Account Payment took the money; not yet allocated), then the terminal
+  `collected` (allocated, the bill is settled), `failed` (see below), `notDue` (nothing was owed when
+  looked at: the bill was already paid or the amount is not positive) and `skipped`. A terminal state is
+  never left: every update names the states it may move from (`state IN (...)`), so a late or
+  duplicated writer changes nothing.
+* **The worker.** Every replica runs a `CollectionWorker` (`BILL_COLLECTION_INTERVAL`, default 15s) that
+  calls `Service.CollectDue`: it claims up to 20 due rows with `FOR UPDATE SKIP LOCKED` and a lease
+  (2 minutes, longer than a charge takes), so two replicas never take the same row and a worker that dies
+  mid-charge leaves a row that becomes claimable again when its lease ends. Polling the table instead
+  of a queue needs no new exchange, queue or binding (nothing changes in `scripts/rabbitmq`), and a
+  lost or redelivered message cannot matter because there is none. Rejected: a command message per
+  bill (a new queue, its dead-letter chain and GitOps topology, for no gain over the table that must
+  exist anyway to record the result).
+* **What a pass does for a claimed row.** It reads the account's payments from Account Payment, locks the
+  account, allocates the payments that name a bill (section 4a: a charge that succeeded earlier but was
+  never recorded is found here) and computes what the bill still owes. Nothing owed: `notDue`. Otherwise
+  the amount is **fixed on the row at the first attempt and every retry asks for exactly that amount**,
+  so a retry never turns into a different charge. Then it calls Account Payment (`POST .../billCollection`,
+  body `{customerId, bill:{id}, amount}`, the bill's currency) with the service's own client-credentials
+  token (scope `payment:collect:any`, `ACCOUNT_PAYMENT_CLIENT_ID`/`_SECRET`, same `AUTH_TOKEN_URL`).
+* **Exactly once, in layers.** (1) The row's primary key and its state-guarded updates. (2) The lease
+  and `SKIP LOCKED`: one worker holds a row. (3) The fixed amount. (4) Account Payment keys the charge
+  `bill-<billId>` under its payment lock and stores the result, so asking again, after a lost answer, a
+  crash after the money moved, a lease that ran out under a slow worker or a second replica, returns the
+  first payment (`Idempotent-Replayed: true`) and never a second charge; the same key with another
+  amount or currency is refused. (5) The gateway itself is keyed the same way (gateway contract section 3).
+  Proved against PostgreSQL by concurrent claims that never share a row, by several replicas over many
+  bills (`TestRun_ReplicasChargeEveryBillExactlyOnce`), by a lost answer
+  (`TestRun_ALostAnswerIsRetriedAndTheBillIsStillChargedOnce`) and by a replica that dies mid-charge
+  (`TestRun_ARestartInTheMiddleOfTheChargeDoesNotChargeTwice`).
+* **Success.** The payment names the bill, so the same allocation as section 4a records it (`charged`,
+  then `collected` once allocated, which `settle` repeats safely if it is interrupted), the bill's
+  `paidAmount` and state move and `amountDue` goes to 0.
+* **Failure is recorded on the bill.** A decline (`failureReason` is the gateway's reason, for example
+  `InsufficientFunds`, or `declined`) and a definite refusal by Account Payment (`noPaymentMethod`: the
+  account has no captured payment to take the method from; `unknownAccount`; `accountNotActive`;
+  `collectionRejected` for a request it will never accept) end the collection as `failed`, with the
+  reason, the attempt count and the time on the bill's `collection` object. The bill stays as it was
+  and keeps asking for its money, and `amountDue` says so. A failure to reach Account Payment (a 5xx,
+  a timeout, a token failure) is not an answer: the row goes back to `pending` with a doubling backoff
+  (30s, cap 1h) and the attempt is counted; after 8 attempts it is `failed` with
+  `collectionUnavailable`. The error text is kept on the row for operators and never shown in the API.
+* **The bill's API** gets `collection` `{state, attempts, amount, payment, failureReason, lastUpdate}`.
+* **Method on file.** There is no stored mandate table. Account Payment takes the payment method of the
+  account's latest captured payment (the checkout's), see its ARCHITECTURE.md section 3b and the gateway
+  contract section 2.4. The customer's consent to later charges, retrying a declined bill (dunning),
+  and updating the method are not built (`real-recurring-bill-collection-followups`).
+* **No retry after a decline.** A declined bill is `failed` for good and is not charged again until a
+  dunning policy is decided: asking a card again and again has a cost for the customer and the merchant,
+  and the policy (when, how often, how the customer is told) is the owner's.
+
 ## 5. API (bearer token, `gap-025-invoicing-api-auth`)
 Every path but a GET of the probes (`/healthz`, `/readyz`, `/health`; any other method on them, such as `POST /healthz`, is a 401) needs a valid bearer JWT (`pkg/apiauth`, see
 `docs/architecture/API_AUTH.md`); an unknown path is a `401` too. The service does not start without `AUTH_ISSUER_URL` and
@@ -304,7 +370,7 @@ decimal number with two fraction digits, never a float. A bill that carries cred
 `amountDue` (a credit balance), shown with its sign; a `credit` line's `id` is its credit note's and its amounts are negative. A bill also shows `carriedCreditAmount`, `creditBalance`, `carriedFrom[]` and `carriedTo` (the account credit
 carried between bills, section 9), `paidAmount` (what later payments paid) and `payment[]` (TMF678 `CustomerBill.payment`: each payment allocated to the
 bill, with its `id`, `href` into Account Payment, `kind` `checkout` or `bill`, `orderId` for a checkout one, `allocatedAmount`, `roundingAmount` and
-`allocatedAt`; section 4a). `state` is `new`, `partiallyPaid` or `settled`.
+`allocatedAt`; section 4a). `state` is `new`, `partiallyPaid` or `settled`. `collection` (section 4b) says how the charge went: `state`, `attempts`, `amount` (what was asked, once asked), `payment` (reference to the captured payment), `failureReason` and `lastUpdate`.
 
 ## 6. Data
 `bills` (one per account, period and currency) and `bill_lines` (one per charge), amounts in cents,
@@ -316,12 +382,12 @@ the bare connection). `credit_notes` (migration 000006, audited; section 9), `bi
 negative and its prepaid amount may exceed its gross (credit lines outweigh the charges): the checks of non-negative totals and of
 `prepaid <= gross` moved to the lines, where `prepaid <= gross` still holds for every charge line. `order_sagas` (migration 000008, audited: the checkout saga that paid for an order), `payment_allocations` (migration 000008, audited:
 a payment applied to a bill; primary key payment and bill, a unique index on the payment for later payments; section 4a) and `bills.paid_minor`
-(what later payments paid; `amountDue` subtracts it). `outbox_events` (migration 000004) is the transactional outbox; it is the one
+(what later payments paid; `amountDue` subtracts it). `bill_collections` (migration 000011, audited: one row per bill, the state machine of section 4b, `amount_minor` fixed at the first attempt, `claimed_until` the lease; `CHECK`s tie a charged row to its amount and payment and a failed one to its reason). `outbox_events` (migration 000004) is the transactional outbox; it is the one
 table without the audit trigger, on purpose (transient relay bookkeeping, the bill it reports is
 audited on its own table).
 
 ## 7. Operation
-Environment: `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the base URL of Account Payment, section 2), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
+Environment: `ACCOUNT_PAYMENT_CLIENT_ID` (required; `ACCOUNT_PAYMENT_CLIENT_SECRET` may be empty with the dev-auth issuer) is the credential the collection worker charges bills with (section 4b) and `BILL_COLLECTION_INTERVAL` (default 15s) how often each replica looks for bills to charge; `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the base URL of Account Payment, section 2), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
 (default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
 `pkg/dbpool`. Compose: service `billing-invoicing`, port
 8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).

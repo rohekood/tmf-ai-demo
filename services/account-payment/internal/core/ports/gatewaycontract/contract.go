@@ -27,6 +27,10 @@ type Fixture struct {
 	// Refund is a second request the provider captures, with a key of its own: the check refunds
 	// its capture, so the captures of the other checks stay untouched.
 	Refund domain.CaptureRequest
+	// OffSession is a third approvable request with a key of its own, made without the customer
+	// present (OffSession true): the collection of a bill with the payment method on file. It must
+	// carry a method the provider accepts for a merchant-initiated charge.
+	OffSession domain.CaptureRequest
 }
 
 // Check runs the contract against g and returns every violation, none when g conforms.
@@ -75,6 +79,7 @@ func Check(ctx context.Context, g ports.Gateway, f Fixture) []string {
 		}
 	}
 
+	v = append(v, checkOffSession(ctx, g, f.OffSession)...)
 	v = append(v, checkRefund(ctx, g, f.Refund)...)
 
 	cancelled, cancel := context.WithCancel(ctx)
@@ -90,6 +95,32 @@ func Check(ctx context.Context, g ports.Gateway, f Fixture) []string {
 	if _, err := g.Refund(cancelled, domain.RefundRequest{AccountID: f.Refund.AccountID, IdempotencyKey: "cancelled",
 		PaymentReference: approved.Reference, Currency: f.Refund.Currency, AmountMinor: 1}); !errors.Is(err, context.Canceled) {
 		add("Refund must fail with the context's error when the context is cancelled, got %v", err)
+	}
+	return v
+}
+
+// checkOffSession captures the off-session request: a merchant-initiated charge of a stored method
+// is approved like any capture (with a reference, no decline reason) and, repeated with its key,
+// answers the first time's result without charging again, which is what makes a bill's collection
+// safe to retry.
+func checkOffSession(ctx context.Context, g ports.Gateway, req domain.CaptureRequest) []string {
+	var v []string
+	add := func(format string, args ...any) { v = append(v, fmt.Sprintf(format, args...)) }
+	if !req.OffSession {
+		add("the OffSession fixture request must have OffSession set")
+	}
+	first, err := g.Capture(ctx, req)
+	switch {
+	case err != nil:
+		add("Capture of an approvable off-session request failed: %v", err)
+		return v
+	case !first.Approved:
+		add("Capture of an approvable off-session request was declined (reason %q)", first.DeclineReason)
+	case first.Reference == "":
+		add("an approved off-session capture needs the gateway's reference")
+	}
+	if again, err := g.Capture(ctx, req); err != nil || !reflect.DeepEqual(again, first) {
+		add("the same off-session key with the same request must give the first answer: %+v, %v then %+v", first, err, again)
 	}
 	return v
 }

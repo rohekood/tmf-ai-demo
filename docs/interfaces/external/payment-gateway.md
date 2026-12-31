@@ -64,6 +64,7 @@ Request (`domain.CaptureRequest`, `services/account-payment/internal/core/domain
 | PaymentMethodID | string | yes | 1-100 visible ASCII characters (`maxMethodID`, `services/account-payment/internal/core/domain/domain.go:60`); the provider's token for the customer's method, never a card number: `Validate` refuses a value that reads as a card number (12 to 19 digits, dashes allowed, `paymenttoken.LooksLikeCardNumber`, `pkg/paymenttoken/paymenttoken.go`) as invalid |
 | Currency | string | yes | ISO 4217 code, three upper-case letters (format checked, not looked up in the list) |
 | AmountMinor | int64 | yes | the amount in the minor unit of the currency (cents), greater than 0 and at most 99,999,999,999 (`MaxAmountMinor`, `services/account-payment/internal/core/domain/domain.go:64`) |
+| OffSession | bool | no | true for a charge the customer is not present for (a bill collected later, section 2.4); false for a checkout |
 | Name, Description | string | no | free text for the provider's statement or audit; limits in `Validate` |
 
 The minor unit is cents, a fixed two decimals: the platform does not model currencies with 0 or 3
@@ -80,6 +81,32 @@ Response (`domain.GatewayResult`, `services/account-payment/internal/core/domain
 
 A refusal is a **result**, not an error: `Approved: false` with a reason and a nil error. An error
 means the gateway could not be asked or did not answer, and **nothing was captured**.
+
+### 2.4 Off-session (merchant-initiated) captures (`CaptureRequest.OffSession`, `real-recurring-bill-collection`)
+
+Each issued customer bill is charged without the customer present: Account Payment calls `Capture` with
+`OffSession: true`, the payment method of the customer's latest captured payment, the key `bill-<billId>`
+and `BillID` set. The provider must be able to do this, so the contract adds three requirements:
+
+* **The method must be reusable.** `PaymentMethodID` is whatever the checkout stored. A single-use
+  token (one that a capture consumes) is not enough: the adapter must either be given a reusable
+  customer or payment-method id at checkout, or Account Payment must exchange the checkout token for one
+  (a customer id plus a mandate: a card-on-file agreement with the customer's consent, or a SEPA debit
+  mandate). Which the provider offers, and the consent text the customer must accept at checkout, is
+  decided with the provider (`real-recurring-bill-collection-followups`); the mock accepts any token
+  again.
+* **Merchant-initiated flag.** The adapter must send the provider's indicator for a charge made on the
+  customer's standing agreement (for cards: the stored-credential, merchant-initiated transaction
+  marker with the reference of the first transaction), or the issuer will decline it more often.
+* **Authentication that cannot happen.** If the issuer insists on authenticating the customer (SCA,
+  3-D Secure) the charge is not captured: the adapter answers `Approved: false` with the decline reason
+  `AuthenticationRequired` (a result, never an error), and Billing records the collection as failed
+  with that reason. Asking the customer to authenticate is the dunning and method-update flow and is
+  not built.
+
+The idempotency rules of section 3 are what make a collection safe to repeat: the same bill always
+carries the same key and amount, so a repeat after a lost answer must give the first result. `OffSession`
+is part of the request fingerprint only when true, so earlier keys are unaffected.
 
 ### 2.2 Void (`Gateway.Void`, `services/account-payment/internal/core/ports/ports.go:89`)
 
@@ -403,6 +430,10 @@ one it approves and one it declines, and a third approvable request for the refu
 10. a further refund that takes the refunds above the capture is an answer, not an error: not refunded,
     with a reason.
 
+11. a request with `OffSession` set (the fixture's `OffSession` request, which the provider must approve) is
+    approved with a reference like any capture, and a repeat gives the same answer; an adapter that cannot take an
+    off-session charge fails here (section 2.4).
+
 The mock passes it (`services/account-payment/internal/adapter/gateway/mock_test.go`). A real
 adapter's tests call `gatewaycontract.Run` with the provider's sandbox and a fixture of test
 credentials and test payment methods the sandbox approves and declines (each run needs fresh
@@ -435,6 +466,9 @@ applies.
   quote with something to pay now fails at the PAYMENT step with `PaymentMethodMissing`.
 * **No external gateway:** there is no adapter that calls a provider. `GATEWAY_PROVIDER` accepts
   only `mock`. Writing the adapter is the work that follows an agreed provider API.
+* **Off-session captures (section 2.4):** the mock takes any token again and never answers
+  `AuthenticationRequired`; there is no consent step at checkout, no mandate and no exchange of the
+  single-use token for a reusable one. A real adapter needs all three before bills are charged for real.
 * **Partial refunds** (section 2.3): the port and the mock support them, but no caller asks for one
   (a cancel is whole-order) and the platform does not track the sum refunded per payment.
 * **SCA/3DS (section 4):** the shop has no SCA step: a customer whose bank demands 3DS is declined

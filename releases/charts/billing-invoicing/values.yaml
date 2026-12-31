@@ -62,7 +62,7 @@ readinessProbe:
 # DB_URL and RABBITMQ_URL come from the secret (BILLING_INVOICING_DB_URL and RABBITMQ_URL of
 # tmf-secrets; the database is tmf_billing_invoicing_db, migrations run at start). The environment
 # variables the service reads are DB_URL, RATING_URL, ACCOUNT_PAYMENT_URL, RABBITMQ_URL, AUTH_ISSUER_URL, AUTH_AUDIENCE,
-# AUTH_TOKEN_URL, RATING_CLIENT_ID and RATING_CLIENT_SECRET (all required), BILLING_INVOICING_OUTBOX_RETENTION, CUSTOMER_ID_CLAIM_KEY, APP_ENV, HTTP_PORT and
+# AUTH_TOKEN_URL, RATING_CLIENT_ID, RATING_CLIENT_SECRET, ACCOUNT_PAYMENT_CLIENT_ID and ACCOUNT_PAYMENT_CLIENT_SECRET (all required), BILL_COLLECTION_INTERVAL, BILLING_INVOICING_OUTBOX_RETENTION, CUSTOMER_ID_CLAIM_KEY, APP_ENV, HTTP_PORT and
 # the DB_* pool variables (dbPool below). The service dials the broker at start (it does not start
 # without RABBITMQ_URL), publishes evt.bill.issued through the transactional outbox to
 # ex.domain.billing and consumes q.billing.invoicing. The broker topology is provisioned externally
@@ -109,6 +109,23 @@ env:
     # key below must exist in the Secret (secretName empty = env.secretName, tmf-secrets).
     secretName: ""
     clientSecretKey: RATING_CLIENT_SECRET
+  # Each issued bill is charged through Account Payment's billCollection operation, which answers a
+  # bearer token with the scope payment:collect:any only: the collection worker calls it as itself
+  # (OAuth2 client credentials at the same tokenUrl as rating, audience authAudience). clientId is
+  # REQUIRED: the service does not start without it, and the tmf-platform umbrella refuses to render
+  # billing-invoicing.enabled=true while it is empty.
+  accountPayment:
+    # ACCOUNT_PAYMENT_CLIENT_ID: the id (not secret) of a machine-to-machine application allowed
+    # only payment:collect:any on the platform API (not the rating one: its blast radius is
+    # different, see docs/architecture/API_AUTH.md).
+    clientId: ""
+    # ACCOUNT_PAYMENT_CLIENT_SECRET is always a secretKeyRef (never a plain value), set with
+    # clientId: the key below must exist in the Secret (secretName empty = env.secretName).
+    secretName: ""
+    clientSecretKey: ACCOUNT_PAYMENT_CLIENT_SECRET
+  # BILL_COLLECTION_INTERVAL: how often each replica looks for issued bills to charge and for
+  # retries that are due (a Go duration). Empty = not set (service default, 15s).
+  collectionInterval: ""
   # CUSTOMER_ID_CLAIM_KEY: the token claim carrying the customer id that bill:read is matched
   # against (the billing account is the customer id). Empty = not set (service default).
   customerIdClaimKey: ""

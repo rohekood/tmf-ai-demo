@@ -205,6 +205,11 @@ type CaptureRequest struct {
 	// payment that names none (the checkout payment, which Billing links through its saga id).
 	// Billing allocates the payment to that bill; this service only stores the reference.
 	BillID string
+	// OffSession is true when the platform charges without the customer present: the recurring
+	// collection of a bill with the payment method on file (merchant-initiated, no checkout, no
+	// challenge screen). The gateway needs to know (docs/interfaces/external/payment-gateway.md
+	// s.4a): a provider treats such a charge differently from the customer's own checkout.
+	OffSession bool
 }
 
 func printable(s string) bool {
@@ -251,6 +256,9 @@ func (r CaptureRequest) Hash() string {
 	fields := []any{r.AccountID, r.Name, r.Description, r.PaymentMethodID, r.Currency, r.AmountMinor}
 	if r.BillID != "" {
 		fields = append(fields, r.BillID)
+	}
+	if r.OffSession {
+		fields = append(fields, "offSession")
 	}
 	b, _ := json.Marshal(fields)
 	sum := sha256.Sum256(b)
@@ -343,6 +351,11 @@ var ErrNotBillPayment = errors.New("the payment does not pay a customer bill")
 // not already refunded (declined, or voided).
 var ErrNotRefundable = errors.New("the payment was not captured, or was voided, so there is nothing to refund")
 
+// ErrNoPaymentMethod is returned by the collection of a bill when the billing account has no
+// payment method on file: nothing was ever captured on it, so there is nothing to charge. It is a
+// definite answer; a customer who gives a method (a new checkout) makes the next collection possible.
+var ErrNoPaymentMethod = errors.New("the billing account has no payment method on file")
+
 // The outcomes of an operator refund of a bill payment.
 const (
 	// BillRefunded: the money was given back by this call.
@@ -414,4 +427,47 @@ func RefundedEventBody(p Payment, result, customerID string) map[string]any {
 		body["billId"] = p.BillID
 	}
 	return body
+}
+
+// BillKeyFor is the idempotency key of the collection of a bill: derived from the bill id alone, so
+// every repeat of one bill's collection (a redelivery, a restart in the middle of the charge, a
+// second replica) asks with the same key and is charged once.
+func BillKeyFor(billID string) string { return "bill-" + billID }
+
+// collectName is the name of the payment that collects a bill.
+const collectName = "Bill"
+
+// CollectRequest is the collection of one issued bill: the platform charges the amount due with the
+// payment method the billing account has on file, once per bill.
+type CollectRequest struct {
+	// CustomerID is the customer whose billing account is charged (Billing and Invoicing names its
+	// account by the customer id).
+	CustomerID string
+	// BillID is the Billing and Invoicing customer bill (a UUID); it is the idempotency key's base.
+	BillID string
+	// Currency is the ISO 4217 code of the amount.
+	Currency string
+	// AmountMinor is the amount due in the minor unit of Currency.
+	AmountMinor int64
+}
+
+// Validate refuses a collection that no gateway should see.
+func (r CollectRequest) Validate() error {
+	if _, err := CleanCustomerID(r.CustomerID); err != nil {
+		return err
+	}
+	if !isUUID(r.BillID) {
+		return invalid("the customer bill reference must be a UUID")
+	}
+	return nil
+}
+
+// CaptureRequestFor is the off-session capture of the collection on the account, with the method
+// on file. The amount, currency and method are validated by CaptureRequest.Validate.
+func (r CollectRequest) CaptureRequestFor(accountID, paymentMethodID string) CaptureRequest {
+	return CaptureRequest{
+		AccountID: accountID, IdempotencyKey: BillKeyFor(r.BillID), Name: collectName,
+		Description: "Customer bill " + r.BillID, PaymentMethodID: paymentMethodID,
+		Currency: r.Currency, AmountMinor: r.AmountMinor, BillID: r.BillID, OffSession: true,
+	}
 }

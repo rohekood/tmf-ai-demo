@@ -56,6 +56,11 @@ type Repository interface {
 	GetPaymentByKey(ctx context.Context, accountID, key string) (domain.Payment, error)
 	// ListPayments returns payments newest first; a non-empty accountID keeps only that account's.
 	ListPayments(ctx context.Context, accountID string, offset, limit int) ([]domain.Payment, error)
+	// PaymentMethodOnFile returns the provider token of the method the account was last paid
+	// with: the payment method of its most recent payment the gateway captured (done, voided or
+	// refunded: a declined one proved nothing), or domain.ErrNotFound when it has none. A token is
+	// only ever the one the customer gave at checkout; nothing here invents one.
+	PaymentMethodOnFile(ctx context.Context, accountID string) (string, error)
 	// ListPaymentsByKey returns the payments of every account with the idempotency key (the saga
 	// id, for a saga's payment), oldest first.
 	ListPaymentsByKey(ctx context.Context, key string) ([]domain.Payment, error)
@@ -178,4 +183,16 @@ type UseCase interface {
 	// delivered even if the broker is down now. The acting operator is carried by the context (the
 	// audit trigger records it).
 	RefundBillPayment(ctx context.Context, paymentID string) (domain.BillRefundResult, error)
+	// CollectBill charges an issued bill to the customer's billing account with the payment method
+	// on file (off session), once per bill: the idempotency key is derived from the bill id
+	// (domain.BillKeyFor), so a repeat, a retry after a crash in the middle of the charge and a
+	// second replica all get the first answer and the gateway is asked once. The payment names the
+	// bill (Billing and Invoicing allocates it). A decline is a result (the stored payment, status
+	// declined), not an error. A customer without an account is domain.ErrUnknownAccount, an
+	// inactive or closed account domain.ErrAccountNotActive, an account with no method on file
+	// domain.ErrNoPaymentMethod, the same bill with another amount or currency domain.ErrKeyReused,
+	// an invalid request domain.ErrInvalid, a gateway that does not answer an error (nothing is
+	// stored; ask again). A repeat of an earlier collection answers replayed true, also after the
+	// account became inactive (it is the stored result, not a new charge).
+	CollectBill(ctx context.Context, req domain.CollectRequest) (p domain.Payment, replayed bool, err error)
 }
