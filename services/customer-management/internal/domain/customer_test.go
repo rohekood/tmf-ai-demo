@@ -66,3 +66,10 @@ func TestCustomer_IsActive(t *testing.T) {
 }
 
 // Sub-task: Add IsActive method to Customer struct in customer.go
+
+func TestCustomerStatus_KeepsParty(t *testing.T) {
+	assert.True(t, CustomerStatusActive.KeepsParty())
+	assert.True(t, CustomerStatus("").KeepsParty())
+	assert.False(t, CustomerStatusSuspended.KeepsParty())
+	assert.False(t, CustomerStatusClosed.KeepsParty())
+}

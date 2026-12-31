@@ -785,6 +785,12 @@ func (h *Handlers) initiateDeletion(ctx context.Context, d amqp.Delivery, preche
 		oldStatus := party.Status
 		newStatus := string(domain.PartyStatusDeletionPending)
 
+		if !precheck && oldStatus == string(domain.PartyStatusDeleted) {
+			// An internal start (cmd.party.initiate_deletion) never revives an erased person.
+			slog.Info("party deletion not started: the party is already deleted", "party_id", payload.ID)
+			return nil
+		}
+
 		if oldStatus == newStatus {
 			slog.Info("party deletion already pending", "party_id", payload.ID)
 			return nil // Already pending, just return success

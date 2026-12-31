@@ -58,6 +58,32 @@ func TestAPersonWithAnotherCustomerKeepsTheParty(t *testing.T) {
 		"the last customer of the person starts the deletion, once")
 }
 
+// Only a customer that is not Closed and not Suspended keeps the person (the owner decision
+// 2026-12-31, the same definition as customer-management's evt.party.deletion_initiated check).
+func TestAPersonWhoseOtherCustomersAreClosedOrSuspendedStillStartsThePartyDeletion(t *testing.T) {
+	for _, st := range []domain.CustomerStatus{domain.CustomerStatusClosed, domain.CustomerStatusSuspended} {
+		t.Run(string(st), func(t *testing.T) {
+			r := partyRig(t)
+			r.repo.status = map[string]domain.CustomerStatus{"cust-2": st}
+
+			require.NoError(t, r.erase("alice", "cust-1"))
+
+			assert.Equal(t, []string{"evt.customer.deleted:cust-1", startKey + "party-1"}, r.events.events)
+		})
+	}
+}
+
+func TestAPersonWithAnActiveOtherCustomerBesideAClosedOneKeepsTheParty(t *testing.T) {
+	r := partyRig(t)
+	r.repo.customers["cust-5"] = true
+	r.repo.party["cust-5"] = "party-1"
+	r.repo.status = map[string]domain.CustomerStatus{"cust-2": domain.CustomerStatusClosed, "cust-5": domain.CustomerStatusActive}
+
+	require.NoError(t, r.erase("alice", "cust-1"))
+
+	assert.Equal(t, []string{"evt.customer.deleted:cust-1"}, r.events.events)
+}
+
 func TestACustomerWithoutAPartyStartsNothing(t *testing.T) {
 	r := partyRig(t)
 

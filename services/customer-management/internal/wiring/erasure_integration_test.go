@@ -665,6 +665,22 @@ func TestErasingTheLastCustomerOfAPersonQueuesOnePartyDeletionInTheEraseTransact
 		"the command is a pending outbox row that names no user")
 }
 
+// A person whose other customers are only Closed or Suspended is erased with the last active one
+// (owner decision 2026-12-31); an Active other customer keeps the party.
+func TestOtherCustomersThatAreClosedOrSuspendedDoNotKeepThePerson(t *testing.T) {
+	e := newEnv(t, freshSchema(t), nil)
+	e.createCustomerOfParty(t, "k-1", "person-k")
+	e.createCustomerOfParty(t, "k-2", "person-k")
+	e.createCustomerOfParty(t, "k-3", "person-k")
+	require.NoError(t, e.db.Exec(`UPDATE customers SET status = 'Closed' WHERE id = 'k-2'`).Error)
+	require.NoError(t, e.db.Exec(`UPDATE customers SET status = 'Suspended' WHERE id = 'k-3'`).Error)
+	svc := e.erasure.Service
+	reqID, err := svc.Record(ctx, "k-1", "operator-7")
+	require.NoError(t, err)
+	require.NoError(t, svc.Process(ctx, reqID))
+	assert.Equal(t, []string{"person-k"}, e.partyCommands(t), "no other customer is active: the person is erased too")
+}
+
 // Two customers of one person erased at the same moment: without the party lock each delete
 // transaction still sees the other customer and neither queues the deletion (zero, the person stays);
 // with it exactly one does, however often the race is run.

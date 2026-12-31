@@ -331,7 +331,8 @@ type fakeRepo struct {
 	domain.Repository
 	customers map[string]bool
 	created   map[string]time.Time
-	party     map[string]string // customer id -> party id
+	party     map[string]string                // customer id -> party id
+	status    map[string]domain.CustomerStatus // customer id -> status (unset: Active)
 	searchErr error
 	getErr    error
 	delErr    error
@@ -355,7 +356,11 @@ func (r *fakeRepo) SearchCustomers(_ context.Context, criteria map[string]any) (
 	var out []domain.Customer
 	for id := range r.customers {
 		if r.party[id] == criteria["party_id"] {
-			out = append(out, domain.Customer{ID: id, PartyID: r.party[id]})
+			st := r.status[id]
+			if st == "" {
+				st = domain.CustomerStatusActive
+			}
+			out = append(out, domain.Customer{ID: id, PartyID: r.party[id], Status: st})
 		}
 	}
 	return out, nil

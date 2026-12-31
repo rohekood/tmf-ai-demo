@@ -172,11 +172,12 @@ operator must know. Service design: `services/party-management/docs/ARCHITECTURE
 ### 8.1 A customer erasure starts the erasure of the person (when it was their last customer)
 
 Decided by the owner on 2026-12-31. An erasure request (`cmd.customer.delete`, self-service `DELETE /api/customers/{id}`)
-erases the **customer** from every service. When the person behind it (the party) has **no other customer**, the same
+erases the **customer** from every service. When the person behind it (the party) has **no other active customer** (none that is not `Closed` or `Suspended`), the same
 transaction queues `cmd.party.initiate_deletion` and the party deletion starts by itself: `DeletionPending`,
 `evt.party.deletion_initiated`, customer-management answers, and `cmd.party.finalize_deletion` hard-erases the person
-(every table, audit copies, outbox rows, attachment bytes, a confirmation). A person with **another customer** keeps the
-party (the party is erased when that customer is erased too, if it is the last). A customer without a party starts nothing.
+(every table, audit copies, outbox rows, attachment bytes, a confirmation). A person with **another active customer** keeps the
+party (the party is erased when that customer is erased too, if it is the last); other customers that are only `Closed` or
+`Suspended` do not keep it. A customer without a party starts nothing.
 An erasure caused by a party deletion (the `evt.party.deleted` handler, the retry worker) never starts another one.
 
 What the operator checks, and tells the data subject:
@@ -185,14 +186,13 @@ What the operator checks, and tells the data subject:
    published `evt.privacy.customer.erased` with `service = party-management` and outcome `erased` (the person's `customer_ref`
    is the HMAC of the **party id**), and a `GET` of the party answers not found. customer-management logs a warning
    "erasure confirmation for a customer with no request" for it: expected, a party ref is not a customer ref. If the person
-   had another customer, no party deletion is due: say so, and that the person's data stays while that customer exists.
-2. If the party is still there after the customer confirmations (the person had no other customer), look for the command:
+   had another active customer, no party deletion is due: say so, and that the person's data stays while that customer exists.
+2. If the party is still there after the customer confirmations (the person had no other active customer), look for the command:
    `SELECT status, created_at FROM outbox_events WHERE routing_key = 'cmd.party.initiate_deletion'` in the customer
    database (PENDING for long: the relay or the broker binding `customer.events` to `tmf.party` is down; DEAD: see the
    outbox runbook), and for the dead letters in `party.dlq`. The party may also be `Active` again: customer-management
    cancelled the deletion because a customer exists (read `evt.party.deletion_initiated` handling in its log).
-3. Starting it by hand (the command was lost, or the party must be erased without erasing a customer, for example a person
-   with only closed customers that the data subject wants erased): as staff, BFF `DELETE /api/parties/{id}`, which sends
+3. Starting it by hand (the command was lost, or the party must be erased without erasing a customer): as staff, BFF `DELETE /api/parties/{id}`, which sends
    `cmd.party.delete`. The pre-check refuses it while the party has an active customer (a customer that is not `Closed` or
    `Suspended`); erase or close those first. The party id of a customer is on the customer record **before** its erasure
    (it is not kept afterwards): look it up first, or ask the data subject's records. A refusal by customer-management sends

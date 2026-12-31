@@ -56,6 +56,24 @@ func TestHandleInitiateDeletion_KeepsTheUserOfTheCommandWhenThereIsOne(t *testin
 	repo.AssertNotCalled(t, "UpdateIndividual", testifymock.Anything, testifymock.Anything)
 }
 
+// A person already Deleted or DeletionPending is a no-op: no update, no event, no error.
+func TestHandleInitiateDeletion_ADeletedOrPendingPartyIsANoOp(t *testing.T) {
+	for _, st := range []domain.PartyStatus{domain.PartyStatusDeleted, domain.PartyStatusDeletionPending} {
+		t.Run(string(st), func(t *testing.T) {
+			h, repo, pub := setupHandlerWithMocks()
+			repo.On("GetParty", testifymock.Anything, "p-5").Return(&domain.Party{
+				ID: "p-5", Type: domain.PartyTypeIndividual, Status: string(st),
+			}, nil)
+
+			body, _ := json.Marshal(DeletePartyPayload{ID: "p-5"})
+			require.NoError(t, h.HandleInitiateDeletion(context.Background(), amqp.Delivery{Body: body}))
+
+			repo.AssertNotCalled(t, "UpdateIndividual", testifymock.Anything, testifymock.Anything)
+			pub.AssertNotCalled(t, "Publish", testifymock.Anything, testifymock.Anything, testifymock.Anything, testifymock.Anything)
+		})
+	}
+}
+
 // A person who is already gone (a second command, or the party deleted meanwhile) is nothing to start:
 // a success, not an error that would be retried and dead-lettered. cmd.party.delete still reports it.
 func TestHandleInitiateDeletion_APartyThatIsGoneIsASuccess(t *testing.T) {

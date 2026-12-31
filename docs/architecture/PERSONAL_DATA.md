@@ -345,16 +345,17 @@ as the platform-wide description.
 3. **The person (party) is a separate subject, erased with its last customer (decided by the owner
    on 2026-12-31).** `evt.customer.deleted` itself never erases the party (a person can have another
    customer). Customer Management starts the party deletion instead: in the same transaction as the
-   customer's delete it takes a per-party advisory lock, counts the customers of the person that are
-   left and, when there are none, queues `cmd.party.initiate_deletion` (`{"id": <party id>}`, no user
+   customer's delete it takes a per-party advisory lock, counts the other customers of the person that are
+   still active (not `Closed` and not `Suspended`, the same definition as the saga check below,
+   `domain.CustomerStatus.KeepsParty`) and, when there are none, queues `cmd.party.initiate_deletion` (`{"id": <party id>}`, no user
    header, no token) in its outbox. The relay publishes it to `customer.events`, which
    `scripts/rabbitmq/definitions.json` forwards through `tmf.party` to `party.commands`;
    party-management runs the party deletion saga (`evt.party.deletion_initiated`, the check by
    Customer Management, `cmd.party.finalize_deletion`), which ends in the hard erase of the party
-   (section 3.2). A person with another customer (any status, as long as the customer exists) keeps
-   the party; the erasure of that customer, if it is the last, starts the deletion then. The decision
+   (section 3.2). A person with another active customer (for example a business and a private account) keeps
+   the party; one whose other customers are only `Closed` or `Suspended` is erased with the last active one; the erasure of that customer, if it is the last, starts the deletion then. The decision
    is atomic with the delete and race-safe (two customers of one person erased at once: the lock
-   serialises the two transactions, so exactly one sees no customer left, never zero). It applies to
+   serialises the two transactions, so exactly one sees no active customer left, never zero). It applies to
    self-service `DELETE /api/customers/{id}` and to staff `cmd.customer.delete`; an erasure that a
    party deletion itself caused (`requested_by = system`: `handlePartyDeleted`, the retry worker) never
    starts one, so there is no loop. The check before the finalise (customer-management's reply to

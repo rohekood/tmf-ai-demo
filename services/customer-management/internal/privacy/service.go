@@ -228,7 +228,8 @@ func (s *Service) lockPartyOf(ctx context.Context, customerID string, startParty
 	return c.PartyID, nil
 }
 
-// startPartyDeletion queues CmdPartyInitiateDeletion when no customer of the person is left. It runs
+// startPartyDeletion queues CmdPartyInitiateDeletion when no other customer of the person keeps it
+// (domain.CustomerStatus.KeepsParty: one that is neither Closed nor Suspended). It runs
 // in the erase transaction under the party lock, after the customer's delete: the customers it counts
 // are those that exist once this delete and every earlier committed one are applied, so of two
 // concurrent last erasures exactly one (the later to commit) finds none, and the command is atomic with
@@ -242,8 +243,10 @@ func (s *Service) startPartyDeletion(ctx context.Context, partyID string) error 
 	if err != nil {
 		return fmt.Errorf("failed to count the other customers of the party: %w", err)
 	}
-	if len(left) > 0 {
-		return nil
+	for _, c := range left {
+		if c.Status.KeepsParty() {
+			return nil
+		}
 	}
 	// The row carries no user header: the outbox stores the context's user, and a customer's erasure
 	// leaves no user header in any outbox row (PERSONAL_DATA.md 4.9). party-management audits the

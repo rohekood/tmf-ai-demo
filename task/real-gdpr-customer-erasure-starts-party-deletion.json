@@ -83,6 +83,12 @@
       "recorded_by": "task-worker",
       "decision": "The immediate reply of cmd.customer.delete / DELETE stays 'deleted' (the customer is erased); waiting for the party confirmation before answering the data subject is a documented operator rule (PERSONAL_DATA.md 4.2 item 3, runbook 8.1 item 1), not code.",
       "rationale": "No code path answers the data subject today; the erasure is asynchronous across services and the answer is given by the operator against the confirmations. Rejected: delaying the RPC reply until party-management confirms (an RPC would hang for the saga and every other service's confirmation already works the same way)."
+    },
+    {
+      "timestamp": "2026-12-31T13:04:19Z",
+      "recorded_by": "task-worker",
+      "decision": "CORRECTION, supersedes the earlier decision that a person keeps the party while another customer of any status exists. The owner chose (2026-12-31): \"Yes, if no other customer — When the last customer account of that person is erased, automatically start the party deletion too. A person with another active customer account (e.g. a business and a private one) keeps the party.\" startPartyDeletion now counts only other customers that are not Closed and not Suspended, through one shared helper domain.CustomerStatus.KeepsParty that the saga check (evt.party.deletion_initiated) uses too. Also fixed: cmd.party.initiate_deletion for a Deleted party is now a no-op (it used to flip it back to DeletionPending); a DeletionPending party was already a no-op.",
+      "rationale": "The 'any status' rule contradicted the owner's option text and left closed-only persons needing a by-hand party delete. Rejected: a separate inline status test in each place (they could drift); counting all statuses (the superseded behaviour). Mutation check: counting every customer again fails TestAPersonWhoseOtherCustomersAreClosedOrSuspendedStillStartsThePartyDeletion."
     }
   ],
   "git": {
@@ -114,5 +120,5 @@
     ],
     "notes": "Tests (-race) customer-management and party-management green, coverage gate 100%, lint/vet/gofmt/standalone modules/rabbitmq sync green, CI green. Mutations: removing LockParty failed the 15-round concurrency test; removing the system loop guard failed TestAnErasureCausedByAPartyDeletionNeverStartsOne. No migration clash with PR 957 (this PR adds none). pr-decision 2026-12-31 overrode the accept: the 'non-blocking owner question' about counting all statuses was already answered by the owner option text (another ACTIVE customer keeps the party); counting closed customers keeps personal data of people who asked for erasure. No legal-retention reason found in PERSONAL_DATA.md (D3 records are anonymised)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
