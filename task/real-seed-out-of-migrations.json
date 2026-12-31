@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T14:32:00Z",
@@ -51,5 +51,11 @@
       "decision": "No chart bump and no umbrella bump.",
       "rationale": "No service chart, image or runtime code changed; only migrations text, tests, scripts/seed and docker-compose.yml. service-catalog and product-configurator are not enabled in the dev cluster (tmf-gitops clusters/dev/release/apps/tmf-platform.yaml has neither; chart defaults are enabled: false), so there is no deploy impact there; the next image build of those services only carries the edited no-op migrations."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-seed-out-of-migrations",
+    "pr_number": 969,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/969",
+    "pushed_at": "2026-12-31T14:32:41Z"
+  }
 }
