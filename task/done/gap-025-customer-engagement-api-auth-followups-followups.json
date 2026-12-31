@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/973).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -38,16 +38,10 @@
     "pushed_at": "2026-12-31T20:56:56Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T21:29:58Z",
+    "reviewed_at": "2026-12-31T22:13:18Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/996",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision (blocking): TestMigration_RefusesADuplicateRedemptionReference (canonical_test.go) is vacuous for the guard it names. With the DO $check$ guard disabled it still passes: the unique key loyalty_transactions_reference_key fails the UPDATE and golang-migrate echoes the SQL file, which contains 'redemption reference'. Pin the guard: assert ErrorContains '1 redemption reference(s)' (the file has a % placeholder, so it cannot match the echoed SQL) and NotContains 'duplicate key'. Re-run with the guard disabled to confirm the test fails.",
-        "file": "services/customer-engagement/internal/adapter/repository/canonical_test.go"
-      }
-    ],
-    "notes": "Tests (all packages, -race), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; Go (services/customer-engagement) CI job passed. Mutations: sum->max in the account merge is caught; disabling the duplicate-reference guard SURVIVES (error echoes SQL text) - tracked in followups. Non-blocking findings in gap-025-customer-engagement-api-auth-followups-followups-followups. | pr-decision override: the surviving mutation is blocking under the no-vacuous-tests bar, not a non-blocking follow-up (move that checklist item from the followups-followups task into this fix). Re-ran: all customer-engagement packages with -race, coverage 100%, golangci-lint, check-modules-standalone all pass; loyalty merge, irreversibility docs and search_path pin (same as credit-check 000007) verified. go.work.sum line is identical on origin/main now (#987), so not a merge-tree change; merge main to drop it from the PR diff."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 on 07ffc4bc. Fix verified: with the DO $check$ guard disabled (IF n > 0 -> n > 99) TestMigration_RefusesADuplicateRedemptionReference now FAILS (error is the unique-key failure; both the message assertion and NotContains 'duplicate key' fire); reverted, tree clean; restored test passes. git diff origin/main...HEAD has no go.work.sum and no unintended files; the only change since round 1 is the test assertion plus the task JSONs. Loyalty merge, triggers, canonicalisation, HEAD 405 test unchanged. Follow-up removals (duplicate-reference test item, go.work.sum item) are honest: both fixed in this PR; remaining four items stay in gap-025-customer-engagement-api-auth-followups-followups-followups. customer-engagement tests -race -p 1 green per package (repository 23s, cmd/server 80s, rest), coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone exit 0, CI green on head including CI summary (11 pass, 5 skipped, 0 failed). No new findings; no visible surface (no smoke run)."
+  }
 }
