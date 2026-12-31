@@ -32,5 +32,11 @@
       "rationale": "Rejected: an index into the pending list (skips orders when the list shrinks), and a created_at cursor (the charge list carries no order timestamp, and ids are enough for a total order). The chart was not touched (releases/charts is off-limits for this task); the doc note covers the service docs."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-order-saga-backfill-followups-followups",
+    "pr_number": 1010,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1010",
+    "pushed_at": "2026-12-31T23:29:27Z"
+  }
 }
