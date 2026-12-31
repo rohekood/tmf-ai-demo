@@ -262,6 +262,13 @@ func (r *fakeRepo) ListOrders(_ context.Context, f domain.OrderFilter) ([]domain
 		}
 	}
 	if f.OrderID != "" {
+		// the real repository answers newest first
+		sort.Slice(out, func(i, j int) bool {
+			if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+				return out[i].CreatedAt.After(out[j].CreatedAt)
+			}
+			return out[i].ID < out[j].ID
+		})
 		return out, int64(len(out)), nil
 	}
 	return out, 7, nil

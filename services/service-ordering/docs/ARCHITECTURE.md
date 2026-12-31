@@ -477,9 +477,11 @@ introduces no new personal data store and no free text of the operator: the writ
 the operator, is dropped, as Order Management does for the credit review). This service has no customer erasure consumer today; if it
 gains one, a retry order is found by the same `customerId` column as any other.
 
-**Known limitation (follow-up `gap-025-service-ordering-termination-after-retry`).** The termination of a product (a delete order
-resolved against the service order whose `externalId` is `terminates.orderId`) finds the failed original, not its completed retry, so it
-treats the original as "failed: nothing to undo" and skips the items.
+**The termination of a product finds the retry** (`gap-025-service-ordering-termination-after-retry`, "Termination" below). A delete order
+names the product order in `terminates.orderId`, which is the `externalId` of the original, failed order; `liveFulfilment` then looks at the
+orders of that product order (`ListOrders` by `orderId`, newest first) and targets the newest one that neither failed nor was cancelled.
+Service Inventory needed no change: it matches its services by the product order id (`serviceOrder.orderId`, which a retry carries) and the
+item id, and the retry keeps the failed order's item ids.
 
 **Topology to mirror in tmf-gitops later** (on hold; tracked in `raise-gitops-service-ordering-assurance-queue`): the fanout exchange
 `q.service.ordering.assurance.dlx`, the queues `q.service.ordering.assurance`
@@ -565,6 +567,16 @@ REST `POST serviceOrder` takes the same body.
   fulfilment (`acknowledged`/`inProgress`), a missing item or one of another specification **fails the delete order at creation**
   (`acknowledged` then `failed`, with a reason; the resources of nothing are touched). An original that is `failed` or `cancelled` has
   nothing to take down (its resources were released and its activations cancelled when it ended): the item is skipped.
+  **A failed original is resolved to its retry** (`liveFulfilment`): Assurance's retry (`<orderId>:retry:<ticketId>`, section 9) is another
+  order of the same product order that may have completed and created the services. The target is the **newest** order with that
+  `orderId` (`created_at` desc) that is neither `failed` nor `cancelled`; the rest follows from its state like an original (completed: its
+  activations are deactivated and its resource requests released; still `acknowledged`/`inProgress`: the delete order fails "not at the end
+  of its fulfilment", Order Management refuses the termination, retry it once the order ended). With no such order the failed original is
+  the target and the item is skipped. Decisions: the newest, not "the one with live activations", because a second ticket's retry
+  of the same failed order is a deliberate, later act and is the one the operator expects to hold the services (the cancel of the product order
+  cancels the live ones, so a cancelled newer retry never hides an older completed one); a running retry fails the termination instead of
+  being skipped, because skipping would leave the services it is about to create alive. The lookup runs again when the resources are released, in
+  the transaction of the last deactivation result; the retry is final by then.
 * **Deactivate.** A completed original with a completed activation for the item gets a deactivation, stored in `activation_requests`
   (externalId `<delete order id>:<item id>`, `target_external_id` = the original activation's) and `cmd.service.deactivation.create` is
   queued in the same transaction (docs/interfaces/service-activation.json). The order stays `inProgress`.
@@ -584,7 +596,8 @@ REST `POST serviceOrder` takes the same body.
   terminated (the delete order fails with the reason above and Order Management refuses the termination: `409`).
 
 ### Tests
-The retry: `internal/core/domain/retry_test.go` (the id scheme, the copy), `internal/usecase/retry_test.go` and `cancel_test.go` (retry, redelivery,
+The retry: `internal/core/domain/retry_test.go` (the id scheme, the copy), `internal/usecase/termination_test.go` (the termination of a retried product: the retry's activations and resources, idempotent; a retry that
+failed, was cancelled or still runs; several retries; an original without an orderId), `internal/usecase/retry_test.go` and `cancel_test.go` (retry, redelivery,
 two tickets, a retry of a retry, orders that did not fail, a cancelled product order, failures; the cancel of a live retry),
 `internal/adapter/handler/ticket_test.go` (what is a retry and what is ignored, permanent and retried failures, the system user),
 `internal/adapter/publisher/retry_test.go` (against PostgreSQL: one order and one event for six concurrent deliveries held at a gate, the retry

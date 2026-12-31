@@ -1,7 +1,7 @@
 {
   "title": "Service Ordering: terminate a product whose failed service order was retried",
   "description": "gap-025-assurance-resume-failed-service-order places a retry of a failed service order under externalId <orderId>:retry:<ticketId> (orderId = the product order id). The termination of a product (a service order of delete items, 'Termination' in services/service-ordering/docs/ARCHITECTURE.md) resolves its targets against the service order whose externalId is terminates.orderId, which is the failed original, not its (possibly completed) retry: it treats the original as 'failed: nothing to undo' and skips the items, so the services the retry created are not deactivated and their resources are not released. Resolve the target to the product order's live fulfilment: the newest non-failed service order with that orderId (the retry), falling back to the original.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "Failing test first: a product order whose service order failed and whose retry completed (activations completed) is terminated: the delete order deactivates the retry's items and releases its resources, once (idempotent per delete order); a product whose retry also failed, or was cancelled, skips the items as an original that failed does today",
-      "done": false
+      "done": true
     },
     {
       "step": "Target resolution looks up the service orders by orderId (ListOrders OrderID filter or a repository query) and picks the retry; Service Inventory's terminates.orderId lookup (product order id and item id on the service, set from serviceOrder.orderId) is checked against a retried product and fixed if it does not match; docs/interfaces/service-ordering.json, services/service-ordering/docs/ARCHITECTURE.md 'Termination' and 'Retry of a failed order' updated (remove the known limitation); 100% coverage of touched files",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -24,6 +24,25 @@
       "recorded_by": "task-worker",
       "decision": "Filed as a follow-up instead of changing termination in the retry task.",
       "rationale": "The retry task already changes the ordering rule of Order Management and the cancel of Service Ordering; termination resolves targets by externalId in a separate, larger use case (activation state, deactivation commands), so widening it would make one PR cover two flows. Recorded as a known limitation in the Service Ordering ARCHITECTURE."
+    },
+    {
+      "timestamp": "2026-12-31T01:59:14Z",
+      "recorded_by": "task-worker",
+      "decision": "A failed original resolves to the newest order of the product order (orderId, newest first) that is neither failed nor cancelled; with none, the failed original (items skipped).",
+      "rationale": "Rejected: 'the retry whose activations are live' (needs activation scans, and a later retry by a second ticket is the deliberate one); rejected: highest completed only (a later cancelled retry cannot hide an older completed one because the product cancel cancels live retries, so the plain rule is enough)."
+    },
+    {
+      "timestamp": "2026-12-31T01:59:14Z",
+      "recorded_by": "task-worker",
+      "decision": "A retry still acknowledged/inProgress at termination time fails the delete order with 'not at the end of its fulfilment' (same as an original in progress), it is not skipped.",
+      "rationale": "Skipping would leave the services the retry is about to create alive; failing makes Order Management refuse the termination so it can be retried after the retry ended."
+    },
+    {
+      "timestamp": "2026-12-31T01:59:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Service Inventory and docs/interfaces contract shape unchanged; only the description of the target resolution was updated.",
+      "rationale": "Inventory matches services by product_order_id (= serviceOrder.orderId, carried by the retry) and the item id, which the retry keeps, so a retried product already terminates correctly."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
