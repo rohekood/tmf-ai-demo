@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T13:10:00Z",
@@ -39,5 +39,11 @@
       "decision": "Item 2: documented in wfm.md section 10 that the 'older version is ignored' rule cannot be contract-tested, instead of adding a read-back probe to Fixture.",
       "rationale": "A probe would widen the port-test fixture surface for every adapter, with no production use; the stand-in test already kills the mutant. Rejected: optional Held probe."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-wfm-port-followups",
+    "pr_number": 962,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/962",
+    "pushed_at": "2026-12-31T13:14:25Z"
+  }
 }
