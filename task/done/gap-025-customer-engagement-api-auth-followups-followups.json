@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/973).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T20:55:00Z",
@@ -31,5 +30,12 @@
     "pr_number": 996,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/996",
     "pushed_at": "2026-12-31T20:56:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T21:29:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/996",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (all packages, -race), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; Go (services/customer-engagement) CI job passed. Mutations: sum->max in the account merge is caught; disabling the duplicate-reference guard SURVIVES (error echoes SQL text) - tracked in followups. Non-blocking findings in gap-025-customer-engagement-api-auth-followups-followups-followups."
   }
 }
