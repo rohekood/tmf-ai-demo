@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from real-wfm-port-followups review",
+  "description": "Non-blocking findings from the review of real-wfm-port-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/962).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/appointment, docs/interfaces/external",
+  "depends_on": [
+    "real-wfm-port-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/interfaces/external/wfm.md section 10 item 3: the added continuation lines are indented 2 spaces while the list item text is indented 3; align them so the Markdown list renders consistently",
+      "done": false
+    }
+  ]
+}

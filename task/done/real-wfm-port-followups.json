@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-wfm-port review",
   "description": "Non-blocking findings from the review of real-wfm-port (PR https://github.com/rohekood/tmf-ai-demo/pull/796).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment, docs/interfaces/external",
   "depends_on": [
@@ -25,7 +25,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T13:10:00Z",
@@ -45,5 +44,12 @@
     "pr_number": 962,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/962",
     "pushed_at": "2026-12-31T13:14:25Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T13:34:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/962",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutant (scheduling.go:391 Reschedule s.dispatch -> s.wfm.Dispatch) fails in 2s with 'blockingWFM: the call reached the workforce system without a deadline on its context', reverted. Tests, coverage 100%, lint, vet, standalone modules, CI green. Item 2 doc-only and item 3 deferral to wire-local-crew-for-standin-only accepted; root docs/ARCHITECTURE.md untouched."
   }
 }
