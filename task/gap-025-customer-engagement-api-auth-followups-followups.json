@@ -23,6 +23,12 @@
       "recorded_by": "task-worker",
       "decision": "Canonicalise customer ids on ingest (Go: domain.CanonicalCustomerID at the use-case boundary; DB: migration 000008 rewrite + BEFORE INSERT OR UPDATE OF customer_id trigger on all five customer tables), rather than rejecting non-uuid ids.",
       "rationale": "Follows the established agreement/credit-check pattern (000008 strict canonical_customer_id, search_path pinned, SET LOCAL lock_timeout in up and down) and TMF's treatment of party ids as opaque identifiers (TMF629/TMF632 RelatedParty.id is a string reference, not required to be a uuid), so rejecting non-uuid ids would break valid references; non-uuid ids are only trimmed. The strict function (no x<uuid>y wrapping) is used straight away since agreement's 000009 does not exist (000008 is the latest). The handler's uuid.Parse-based canonicalID was replaced by the same domain function so claim, filter and stored id share one form. loyalty_accounts rows differing only in spelling are merged (sum of balances, earliest id and created_at); a duplicate redemption reference under two spellings fails the migration for an operator (merging would hide a double spend). Audit actor user_name is not rewritten (no customer-id actors here)."
+    },
+    {
+      "timestamp": "2026-12-31T21:47:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Pinned the duplicate-redemption migration test to the guard's runtime message ('1 redemption reference(s) of loyalty_transactions exist under two spellings') plus NotContains 'duplicate key'; removed the matching item (and the go.work.sum item, fixed by merging origin/main) from the reviewer-created ...-followups-followups-followups task.",
+      "rationale": "golang-migrate echoes the whole SQL file into the error, so 'redemption reference' matched the file text; the formatted count cannot (the file has a % placeholder). Proven: with the guard disabled (n < 0) the test fails on the unique-key error, then reverted. Rejected asserting via pgconn.PgError: golang-migrate wraps the error, so text matching is simpler and equally precise."
     }
   ],
   "git": {
@@ -43,5 +49,5 @@
     ],
     "notes": "Tests (all packages, -race), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; Go (services/customer-engagement) CI job passed. Mutations: sum->max in the account merge is caught; disabling the duplicate-reference guard SURVIVES (error echoes SQL text) - tracked in followups. Non-blocking findings in gap-025-customer-engagement-api-auth-followups-followups-followups. | pr-decision override: the surviving mutation is blocking under the no-vacuous-tests bar, not a non-blocking follow-up (move that checklist item from the followups-followups task into this fix). Re-ran: all customer-engagement packages with -race, coverage 100%, golangci-lint, check-modules-standalone all pass; loyalty merge, irreversibility docs and search_path pin (same as credit-check 000007) verified. go.work.sum line is identical on origin/main now (#987), so not a merge-tree change; merge main to drop it from the PR diff."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
