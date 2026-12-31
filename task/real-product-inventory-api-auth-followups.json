@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-inventory-api-auth review",
   "description": "Non-blocking findings from the review of real-product-inventory-api-auth (PR #797, https://github.com/rohekood/tmf-ai-demo/pull/797).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/product-inventory",
   "depends_on": [
@@ -9,20 +9,17 @@
   ],
   "checklist": [
     {
-      "step": "Possible flaky test: in the reviewer's first full run (module-wide, race, with other containers busy) the self-service/bff internal/transport/http package reported FAIL (test name not captured); it passed on three reruns. Run it repeatedly under -race -count and load (e.g. -count=20) to find and fix the unstable test",
-      "done": false
-    },
-    {
       "step": "services/product-inventory/cmd/server/main_test.go: add a startup test that AUTH_ISSUER_URL=http://... with APP_ENV=production makes run() return the apiauth refusal (only the missing-variable refusal is tested at service level; the plain-http refusal is tested in pkg/apiauth only), as the PR description claims the service refuses it",
-      "done": false
-    },
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
     {
-      "step": "BFF ProductHandler.forward: a nil token source silently sends the request without Authorization (Product Inventory then answers 401, surfaced as a generic 502); main always sets it, but fail closed instead (Enable without SetTokenSource should be a wiring error), same question for the order handler",
-      "done": false
-    },
-    {
-      "step": "Recommendation to Product Inventory has no end-to-end evidence that the service token is presented (compose smoke returned 201 with an empty catalog, which does not exercise the holdings call; unit test with a stub server only): add a tests/e2e or smoke case with a seeded product and a catalog offering showing the holdings are read with the service token",
-      "done": false
+      "timestamp": "2026-12-31T19:12:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Only the product-inventory startup test (plain-http issuer with APP_ENV=production) is done here. The other three items (flaky self-service/bff transport test, BFF fail-closed token source, e2e/smoke holdings-with-service-token case) are moved to task real-product-inventory-api-auth-followups-2 and removed from this checklist.",
+      "rationale": "They touch services/self-service/bff and tests/e2e or compose smoke, outside this task's area (services/product-inventory); editing other services was rejected as off-limits for this worker."
     }
   ]
 }
