@@ -29,6 +29,12 @@
       "recorded_by": "task-worker",
       "decision": "Fix the repeated WARN at both ends: product-catalog-management rejects a one_time price whose currency differs from the offering's first recurring price (empty currency was already rejected); pricing's replica sync warns once per catalog change and no longer stores such a fee; the per-reprice guard in Calculate stays but logs at debug.",
       "rationale": "Validation at write time removes the misconfiguration at source; the sync warning covers offerings written before the validation, once per change rather than per reprice. Rejected: rate-limiting the pricing WARN (stateful, hides the cause) and removing the Calculate guard (rows stored earlier could then fail a cart). Offerings with only a one_time price are not validated against a recurring price (none to total with)."
+    },
+    {
+      "timestamp": "2026-12-31T22:08:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Fee currency is validated on update only when the request replaces prices (input.Prices != nil); creation (Validate) always validates. ValidateFields no longer includes it; it is the exported ValidateFeeCurrency. Follow-ups #2 and #3 removed from the gap-008 followups task as fixed here; #1 (ANALYSIS.md docs) kept.",
+      "rationale": "Follows the attachments precedent in update_offering.go, so a stored offering with a mismatched fee (earlier code allowed it) can still be renamed or retired. Rejected: documenting that prices must be fixed first, which blocks lifecycle retirement of a legacy offering."
     }
   ],
   "git": {
@@ -48,5 +54,5 @@
     ],
     "notes": "Tests (whole pricing and product-catalog-management modules, -race), coverage gate 100% for both, vet, golangci-lint, gofmt, standalone-modules check all pass; 3 mutations killed. Non-blocking findings tracked in gap-008-onetime-fee-pricing-followups-followups. OVERRIDDEN by pr-decision: reviewer follow-ups #2 and #3 (gap-008-onetime-fee-pricing-followups-followups) are blocking and belong in this PR; trim that follow-up task to the ANALYSIS.md item once fixed."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
