@@ -1,0 +1,38 @@
+{
+  "title": "Follow-ups of GDPR erasure in service-inventory: topology, PERSONAL_DATA row, chart key",
+  "description": "real-gdpr-erasure-service-inventory consumes evt.customer.deleted on q.service-inventory.customer.erasure (ERASURE_QUEUE) but, by instruction, did not edit the shared files. Until the first item lands, service-inventory does not start where queues are declared passively,.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "scripts/rabbitmq, docs/architecture/PERSONAL_DATA.md, releases/charts",
+  "depends_on": [
+    "real-gdpr-erasure-service-inventory"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/rabbitmq/definitions.json: queue q.service-inventory.customer.erasure (x-dead-letter-exchange q.service-inventory.customer.erasure.dlx), fanout exchange .dlx, queue .dlq, bindings customer.events -> queue (evt.customer.deleted) and .dlx -> .dlq (copy product-inventory's entries); then extend cmd/server/topology_test.go to pin them and fold the erasure queue back into topologytest.AssertConsumes. Must merge before or with the deployment of the service",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md: mark the services row in 3.12 implemented (tombstone owner, 000005/000006, no outbox, late creations kept anonymised, active services kept) and the status in section 5",
+      "done": false
+    },
+    {
+      "step": "When tmf-gitops resumes: mirror the topology (check-rabbitmq-gitops-sync.sh) and, in the service-inventory chart, set ERASURE_REF_KEY from the shared Secret and a non-development APP_ENV; alert on the .dlq depth",
+      "done": false
+    },
+    {
+      "step": "Decide whether services.customer_id needs the canonical-id rewrite and trigger agreement has (a non-canonical uuid stored as given would be missed by the erase)",
+      "done": false
+    },
+    {
+      "step": "releases/charts/service-inventory/values.yaml comment still says the service reads no ERASURE_REF_KEY and publishes nothing: update it and wire ERASURE_REF_KEY (env.erasure secret, as product-inventory's chart) into templates/deployment.yaml; the chart as it stands cannot start the service when APP_ENV is not a dev value",
+      "done": false
+    },
+    {
+      "step": "scripts/rabbitmq/README.md / ARCHITECTURE.md: note that RABBITMQ_PASSIVE_DECLARE deployments need the erasure queue provisioned first (already stated in main.go); consider a check script that every consumed queue in service-inventory exists in definitions.json once the item above lands",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

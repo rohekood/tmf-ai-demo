@@ -12,6 +12,7 @@ import (
 
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
@@ -46,6 +47,20 @@ const (
 	cancelQueue              = "q.service.inventory.cancel"
 )
 
+// The exchange the service consumes the customer's deletion from, and its own durable queue for the
+// erase (docs/architecture/PERSONAL_DATA.md 4.3). The queue name is configurable (ERASURE_QUEUE)
+// because the queue and its binding are provisioned outside this service (see
+// services/service-inventory/docs/ARCHITECTURE.md, "Erasure topology"); in a deployment that
+// declares queues passively the service does not start until they exist.
+const (
+	customerExchange = "customer.events"
+	customerDeleted  = "evt.customer.deleted"
+	// defaultErasureQueue is the queue of the contract: q.<service>.customer.erasure.
+	defaultErasureQueue = "q.service-inventory.customer.erasure"
+	// publisherConnection names the connection the erasure confirmations are published on.
+	publisherConnection = "tmf-service-inventory-publisher"
+)
+
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
 // (constructor and Subscribe failures) can be exercised without breaking a live broker.
 var (
@@ -57,6 +72,10 @@ var (
 	// listenProbes binds the HTTP server; tests wrap it to learn the port the kernel assigned to
 	// a test port, instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
+	// newPublisher builds the publisher of the erasure confirmations.
+	newPublisher = func(url string) (rabbitmq.Publisher, error) {
+		return rabbitmq.NewNamedPublisher(url, publisherConnection)
+	}
 )
 
 // defaultHealthPort is the HTTP server's port unless HTTP_PORT says otherwise; a variable so
@@ -121,9 +140,25 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	slog.Info("database migrations applied successfully")
 
-	// 4. Layers
-	repo := repository.NewRepository(db)
-	uc := usecase.NewServiceUseCase(repo)
+	// 4. Layers. The keys of the erasure ledger and confirmations: the service does not start
+	// without ERASURE_REF_KEY unless APP_ENV is dev, development, test or local.
+	keys, err := erasure.LoadConsumerKeys(getEnv)
+	if err != nil {
+		return err
+	}
+	erasureQueue := getEnv("ERASURE_QUEUE")
+	if erasureQueue == "" {
+		erasureQueue = defaultErasureQueue
+	}
+	// The service has no outbox, so the erasure confirmation is published directly, after the
+	// commit and again on every redelivery of evt.customer.deleted.
+	publisher, err := newPublisher(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to create publisher: %w", err)
+	}
+	defer func() { _ = publisher.Close() }()
+	repo := repository.NewRepository(db, keys)
+	uc := usecase.NewServiceUseCase(repo, keys, erasure.NewConfirmationPublisher(publisher))
 	events := handler.NewEventHandler(uc)
 
 	// 5. Listener. It runs on the broker connection and dies with it: the shared consumer's
@@ -148,7 +183,19 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", cancelQueue, evtProductOrderCancelled, err)
 		}
-		return func() { _ = cancels.Close(); _ = c.Close() }, nil
+		erasures, err := newConsumerFunc(conn, customerExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = cancels.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
+		}
+		if err := erasures.Subscribe(customerDeleted, events.HandleCustomerDeleted); err != nil {
+			_ = erasures.Close()
+			_ = cancels.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", erasureQueue, customerDeleted, err)
+		}
+		return func() { _ = erasures.Close(); _ = cancels.Close(); _ = c.Close() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

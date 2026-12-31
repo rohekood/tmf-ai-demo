@@ -174,3 +174,11 @@ func TerminationsOf(e ServiceOrderEvent) ([]Target, error) {
 	}
 	return targets, nil
 }
+
+// ErasureResult is what erasing one customer changed: the services whose owner was replaced by a
+// tombstone id and the audit rows redacted. Both are zero for a customer the service never knew
+// (or one it already erased).
+type ErasureResult struct {
+	Services  int64
+	AuditRows int64
+}

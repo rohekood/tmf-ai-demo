@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,12 @@ type fakeUC struct {
 	limit   int
 	listErr error
 	total   int
+	erased  []string
+}
+
+func (f *fakeUC) EraseCustomer(_ context.Context, id string) error {
+	f.erased = append(f.erased, id)
+	return f.err
 }
 
 func (f *fakeUC) ServiceOrderStateChanged(_ context.Context, e domain.ServiceOrderEvent) error {
@@ -335,4 +342,33 @@ func TestHandleStateChanged_ADeleteItemCarriesTheItemItTerminates(t *testing.T) 
 	assert.Equal(t, []domain.ServiceOrderItem{
 		{ID: "1.1", Action: "delete", SpecificationID: "CFS_HSI", Terminates: &domain.Target{ProductOrderID: "po1", ServiceOrderItemID: "1.1"}},
 	}, uc.events[0].Items)
+}
+
+func TestHandleCustomerDeleted_ErasesTheCustomerOfTheBody(t *testing.T) {
+	uc := &fakeUC{}
+
+	require.NoError(t, handler.NewEventHandler(uc).HandleCustomerDeleted(context.Background(), []byte(`{"id":"cust-1","extra":1}`)))
+
+	assert.Equal(t, []string{"cust-1"}, uc.erased)
+}
+
+func TestHandleCustomerDeleted_AMalformedBodyIsDeadLetteredWithoutRetries(t *testing.T) {
+	for name, payload := range map[string]string{
+		"not json": `nope`, "not an object": `[]`, "id not a string": `{"id":7}`, "blank id": `{"id":"  "}`,
+		"missing id": `{}`, "too long": `{"id":"` + strings.Repeat("x", 256) + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			uc := &fakeUC{}
+			err := handler.NewEventHandler(uc).HandleCustomerDeleted(context.Background(), []byte(payload))
+			assert.True(t, rabbitmq.IsPermanent(err), "got %v", err)
+			assert.Empty(t, uc.erased)
+		})
+	}
+}
+
+func TestHandleCustomerDeleted_AFailureIsRetried(t *testing.T) {
+	boom := errors.New("db down")
+	err := handler.NewEventHandler(&fakeUC{err: boom}).HandleCustomerDeleted(context.Background(), []byte(`{"id":"c"}`))
+	assert.Equal(t, boom, err)
+	assert.False(t, rabbitmq.IsPermanent(err), "a database failure is never dead-lettered at once")
 }

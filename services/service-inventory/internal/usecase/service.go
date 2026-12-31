@@ -8,18 +8,48 @@ import (
 
 	"github.com/google/uuid"
 
+	"tmf/pkg/erasure"
 	"tmf/services/service-inventory/internal/core/domain"
 	"tmf/services/service-inventory/internal/core/ports"
 )
 
-type serviceUseCase struct {
-	repo ports.Repository
-	now  func() time.Time
+// serviceName is the service as the erasure confirmation names it.
+const serviceName = "service-inventory"
+
+// Confirmations publishes the confirmation of an erase (erasure.ConfirmationPublisher).
+type Confirmations interface {
+	Publish(ctx context.Context, c erasure.Confirmation) error
 }
 
-// NewServiceUseCase returns the service use case over its repository.
-func NewServiceUseCase(repo ports.Repository) ports.ServiceUseCase {
-	return &serviceUseCase{repo: repo, now: time.Now}
+type serviceUseCase struct {
+	repo          ports.Repository
+	keys          *erasure.Keys
+	confirmations Confirmations
+	now           func() time.Time
+}
+
+// NewServiceUseCase returns the service use case over its repository. keys turn a customer id into
+// the customer_ref of the confirmation, which goes out through confirmations.
+func NewServiceUseCase(repo ports.Repository, keys *erasure.Keys, confirmations Confirmations) ports.ServiceUseCase {
+	return &serviceUseCase{repo: repo, keys: keys, confirmations: confirmations, now: time.Now}
+}
+
+func (u *serviceUseCase) EraseCustomer(ctx context.Context, customerID string) error {
+	res, err := u.repo.EraseCustomer(ctx, customerID)
+	if err != nil {
+		return err
+	}
+	outcome := erasure.OutcomeErased
+	if res.Services == 0 {
+		outcome = erasure.OutcomeNothingFound
+	}
+	c, err := erasure.NewConfirmation(u.keys, serviceName, customerID, outcome, u.now(), map[string]int64{
+		"services": res.Services, "audit.logged_actions": res.AuditRows,
+	})
+	if err != nil {
+		return err
+	}
+	return u.confirmations.Publish(ctx, c)
 }
 
 func (u *serviceUseCase) ServiceOrderStateChanged(ctx context.Context, evt domain.ServiceOrderEvent) error {

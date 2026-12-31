@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/erasure"
+
 	"github.com/testcontainers/testcontainers-go"
 	pgContainer "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -47,3 +49,17 @@ func TestMain(m *testing.M) {
 
 	os.Exit(code)
 }
+
+// testKeys are the erasure keys of the tests: the public development key (APP_ENV=test).
+var testKeys = func() *erasure.Keys {
+	keys, err := erasure.LoadConsumerKeys(func(k string) string {
+		if k == erasure.EnvAppEnv {
+			return "test"
+		}
+		return ""
+	})
+	if err != nil {
+		panic(err)
+	}
+	return keys
+}()

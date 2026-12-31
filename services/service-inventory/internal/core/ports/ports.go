@@ -28,6 +28,11 @@ type Repository interface {
 	// ListServices returns services newest first, keeping only those matching the filter's non-empty
 	// fields. total is the number of services matching the filter, ignoring paging.
 	ListServices(ctx context.Context, f domain.Filter, offset, limit int) (services []domain.Service, total int, err error)
+	// EraseCustomer is the erase of docs/architecture/PERSONAL_DATA.md section 4 in one transaction:
+	// the customer's services (in any state) get one fresh tombstone owner id, the audit rows of the
+	// customer are redacted (audit.redact_subject) and the tombstone ledger gets the customer.
+	// Idempotent: a second call, or an unknown customer, changes nothing and returns zero counts.
+	EraseCustomer(ctx context.Context, customerID string) (domain.ErasureResult, error)
 }
 
 // ServiceUseCase is the primary port.
@@ -40,6 +45,10 @@ type ServiceUseCase interface {
 	// (result cancelled or already_cancelled) terminates its services, idempotently; not_found is
 	// ignored.
 	ProductOrderCancelled(ctx context.Context, evt domain.ProductOrderCancelledEvent) error
+	// EraseCustomer handles evt.customer.deleted: it erases the customer (Repository.EraseCustomer)
+	// and then publishes the confirmation evt.privacy.customer.erased, on every call, so a lost
+	// confirmation is repeated by the redelivery. Any error is retried.
+	EraseCustomer(ctx context.Context, customerID string) error
 	GetService(ctx context.Context, id string) (domain.Service, error)
 	// ListServices returns one page of services and the total matching the filter.
 	ListServices(ctx context.Context, f domain.Filter, offset, limit int) (services []domain.Service, total int, err error)

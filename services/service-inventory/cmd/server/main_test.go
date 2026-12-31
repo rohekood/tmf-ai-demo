@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"tmf/pkg/apiauth/apiauthtest"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/porttest"
 	prabbit "tmf/pkg/rabbitmq"
@@ -262,6 +263,7 @@ func TestMain_Signal(t *testing.T) {
 	_ = os.Setenv("RABBITMQ_URL", testRabbitURL)
 	_ = os.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
 	_ = os.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
+	_ = os.Setenv("APP_ENV", "test")
 
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -284,6 +286,9 @@ func testEnv(k string) string {
 		return testIssuer.URL
 	case "AUTH_AUDIENCE":
 		return apiauthtest.Audience
+	case "APP_ENV":
+		// Not production, so the erasure keys fall back to the public development key.
+		return "test"
 	}
 	return ""
 }
@@ -433,6 +438,103 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to subscribe q.service.inventory.cancel to evt.order.management.cancelled")
 	})
+
+	t.Run("create the erasure consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == defaultErasureQueue {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.service-inventory.customer.erasure")
+	})
+
+	t.Run("subscribe the erasure", func(t *testing.T) {
+		calls, failOn := 0, 3
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), testEnv)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.service-inventory.customer.erasure to evt.customer.deleted")
+	})
+
+	t.Run("the erasure queue is configurable", func(t *testing.T) {
+		var queues []string
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			queues = append(queues, queue)
+			if queue == "q.custom.erasure" {
+				return nil, errors.New("channel refused")
+			}
+			return fakeConsumer{calls: new(int), failOn: new(int)}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), func(k string) string {
+			if k == "ERASURE_QUEUE" {
+				return "q.custom.erasure"
+			}
+			return testEnv(k)
+		})
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.custom.erasure")
+		assert.Contains(t, queues, "q.custom.erasure")
+		assert.NotContains(t, queues, defaultErasureQueue)
+	})
+}
+
+// The service refuses to start without the key of the erasure ledger unless APP_ENV is a
+// development one: nothing is connected before that.
+func TestRun_RefusesToStartWithoutTheErasureKey(t *testing.T) {
+	for _, appEnv := range []string{"", "staging", "qa"} {
+		t.Run("APP_ENV="+appEnv, func(t *testing.T) {
+			err := run(context.Background(), func(k string) string {
+				if k == "APP_ENV" {
+					return appEnv
+				}
+				return testEnv(k)
+			})
+			require.Error(t, err)
+			assert.ErrorIs(t, err, erasure.ErrKeysMissing)
+		})
+	}
+}
+
+func TestRun_StartsWithTheErasureKeyOutsideDevelopment(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(500 * time.Millisecond); cancel() }()
+	require.NoError(t, run(ctx, func(k string) string {
+		switch k {
+		case "APP_ENV":
+			return "staging"
+		case "ERASURE_REF_KEY":
+			return strings.Repeat("ab", 32)
+		}
+		return testEnv(k)
+	}))
+}
+
+func TestRun_PublisherFails(t *testing.T) {
+	orig := newPublisher
+	newPublisher = func(string) (prabbit.Publisher, error) { return nil, errors.New("no publisher") }
+	defer func() { newPublisher = orig }()
+
+	err := run(context.Background(), testEnv)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to create publisher")
 }
 
 func TestRun_ServesProbes(t *testing.T) {
@@ -725,4 +827,155 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("run did not stop after the context was cancelled")
 	}
+}
+
+// TestRun_ErasesTheCustomerEndToEnd drives the real wiring of docs/architecture/PERSONAL_DATA.md
+// section 4: the services of a customer exist, evt.customer.deleted is published to customer.events,
+// and from the service's own queue the services (still active: the network resource exists) get a
+// tombstone owner, the audit copies are redacted, the ledger holds the customer's HMAC and
+// evt.privacy.customer.erased is published with that HMAC and no id. A late service order of the
+// erased customer brings the id back nowhere; a malformed body is dead-lettered without retries.
+func TestRun_ErasesTheCustomerEndToEnd(t *testing.T) {
+	dbURL := newDatabase(t, "service_erase")
+	serviceOrderID, customer := uuid.NewString(), "cust-"+uuid.NewString()
+	env := func(k string) string {
+		switch k {
+		case "DB_URL":
+			return dbURL
+		case "HTTP_PORT":
+			return testProbePort
+		}
+		return testEnv(k)
+	}
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, env) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+
+	// The confirmation exchange and a queue bound to it are provisioned by definitions.json in a
+	// deployment; the test provisions them itself.
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare(erasure.ConfirmationExchange, "topic", true, false, false, false, nil))
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(q.Name, erasure.ConfirmationRoutingKey, erasure.ConfirmationExchange, false, nil))
+	confirmations, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	list := func() []map[string]any {
+		resp, err := authGet("http://127.0.0.1:" + port + "/tmf-api/serviceInventory/v4/service?relatedParty.id=" + customer)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var out []map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		return out
+	}
+	completed := func(order string) {
+		_ = pub.Publish(context.Background(), "ex.domain.service", "evt.service.order.state.changed", map[string]any{
+			"serviceOrder": map[string]any{
+				"id": order, "orderId": "po-" + order, "sagaId": "saga-1", "customerId": customer, "state": "completed",
+				"serviceOrderItem": []map[string]any{
+					{"id": "1", "action": "add", "service": map[string]any{"serviceSpecification": map[string]any{"id": "CFS_HSI"}}},
+					{"id": "2", "action": "add", "service": map[string]any{"serviceSpecification": map[string]any{"id": "RFS_GPON"}}},
+				},
+			},
+		})
+	}
+	require.Eventually(t, func() bool { completed(serviceOrderID); return len(list()) == 2 }, 30*time.Second, 500*time.Millisecond)
+
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	count := func(query string, args ...any) int {
+		var n int
+		require.NoError(t, db.Raw(query, args...).Scan(&n).Error)
+		return n
+	}
+	require.Positive(t, count(`SELECT count(*) FROM audit.logged_actions WHERE new_data->>'customer_id' = ?`, customer), "the audit trail names the customer before the erase")
+
+	// The erase queue is provisioned asynchronously: publish until the first confirmation arrives.
+	// A self-service erase carries the customer's own id as X-User-ID; the confirmation must not.
+	var first erasure.Confirmation
+	var firstHeaders amqp.Table
+	asCustomer := context.WithValue(context.WithValue(context.WithValue(context.Background(),
+		prabbit.Key(prabbit.HeaderUserID), customer),
+		prabbit.ContextKeyUser, customer),
+		prabbit.Key(prabbit.HeaderAuthorization), "Bearer "+customer)
+	asCustomer = context.WithValue(asCustomer, prabbit.ContextKeyCorrelationID, "corr-"+customer)
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(asCustomer, "customer.events", "evt.customer.deleted", map[string]string{"id": customer})
+		select {
+		case m := <-confirmations:
+			require.NoError(t, json.Unmarshal(m.Body, &first))
+			firstHeaders = m.Headers
+			return true
+		case <-time.After(time.Second):
+			return false
+		}
+	}, 30*time.Second, 100*time.Millisecond, "no confirmation was published")
+
+	keys, err := erasure.LoadConsumerKeys(func(k string) string { return map[string]string{"APP_ENV": "test"}[k] })
+	require.NoError(t, err)
+	assert.Equal(t, amqp.Table{prabbit.HeaderCorrelationID: "corr-" + customer}, firstHeaders,
+		"the confirmation carries the correlation id and no identity")
+	assert.Equal(t, "service-inventory", first.Service)
+	assert.Equal(t, erasure.OutcomeErased, first.Outcome)
+	assert.Equal(t, keys.CustomerRef(customer), first.CustomerRef)
+	assert.EqualValues(t, 2, first.Counts["services"])
+	assert.Positive(t, first.Counts["audit.logged_actions"])
+
+	assert.Empty(t, list(), "the erased id owns nothing")
+	assert.Zero(t, count(`SELECT count(*) FROM services WHERE customer_id = ?`, customer))
+	assert.Equal(t, 2, count(`SELECT count(*) FROM services WHERE customer_id LIKE 'erased-%' AND state = 'active' AND service_order_id = ?`, serviceOrderID),
+		"the services are kept, anonymised, and still active")
+	assert.Zero(t, count(`SELECT count(*) FROM audit.logged_actions WHERE original_data::text LIKE ? OR new_data::text LIKE ? OR query LIKE ?`, "%"+customer+"%", "%"+customer+"%", "%"+customer+"%"))
+	assert.Equal(t, 1, count(`SELECT count(*) FROM erased_customers WHERE customer_ref = ?`, keys.CustomerRef(customer)))
+	assert.Zero(t, count(`SELECT count(*) FROM erased_customers WHERE customer_ref = ?`, customer), "the ledger never holds the id")
+	body, _ := json.Marshal(first)
+	assert.NotContains(t, string(body), customer, "the confirmation never carries the id")
+
+	// A late service order of the erased customer is stored under a tombstone owner: the id does not come back.
+	completed(uuid.NewString())
+	require.Eventually(t, func() bool {
+		return count(`SELECT count(*) FROM services WHERE customer_id LIKE 'erased-%'`) == 4
+	}, 30*time.Second, 200*time.Millisecond, "the late order's services were not stored")
+	assert.Zero(t, count(`SELECT count(*) FROM services WHERE customer_id = ?`, customer))
+	assert.Empty(t, list())
+
+	// The redelivery of the event changes nothing and confirms again, as nothing_found.
+	require.Eventually(t, func() bool {
+		_ = pub.Publish(context.Background(), "customer.events", "evt.customer.deleted", map[string]string{"id": customer})
+		select {
+		case m := <-confirmations:
+			var c erasure.Confirmation
+			require.NoError(t, json.Unmarshal(m.Body, &c))
+			return c.Outcome == erasure.OutcomeNothingFound
+		case <-time.After(time.Second):
+			return false
+		}
+	}, 30*time.Second, 100*time.Millisecond, "the redelivery was not confirmed")
+
+	// A malformed body is dead-lettered at once, not retried.
+	require.NoError(t, pub.Publish(context.Background(), "customer.events", "evt.customer.deleted", map[string]any{"id": 7}))
+	require.Eventually(t, func() bool {
+		dch, err := conn.Channel()
+		require.NoError(t, err)
+		defer func() { _ = dch.Close() }()
+		dlq, err := dch.QueueDeclarePassive("q.service-inventory.customer.erasure.dlq", true, false, false, false, nil)
+		return err == nil && dlq.Messages == 1
+	}, 30*time.Second, 200*time.Millisecond, "the malformed body was not dead-lettered")
 }
