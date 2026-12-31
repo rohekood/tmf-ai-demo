@@ -1,7 +1,7 @@
 {
   "title": "Identity provider emits the customer id claim for customer tokens",
   "description": "Priority: P2. Split from real-order-management-api-auth. Order Management (and the next services to adopt pkg/apiauth) scope a customer token to its own records by the claim https://tmf.rohekood.com/customer_id (docs/architecture/API_AUTH.md). Auth0's Login Action only adds the email claim today (docs/plans/08_login_customer_provisioning.md), so a customer token reaches no order directly (403). Until it is emitted the BFF reads orders with its service credential and scopes the customer itself. Add the claim in the identity provider's Login Action from the provisioned customer (customer-management), document the Action, (the dev-auth local issuer already mints it: POST /token customerId). External systems stay behind documented interfaces (docs/interfaces/external); the Auth0 tenant configuration itself is operations work to record, not to script here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T04:22:27Z",
@@ -41,5 +40,12 @@
     "pr_number": 953,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/953",
     "pushed_at": "2026-12-31T04:22:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T10:01:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/953",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "node --test identity/auth0/actions 9/9 pass. Shared-input comparison with Go CanonicalCustomerID on 28 adversarial inputs: 25 agree, 3 differ in the fail-closed direction (JS stricter) and 1 (urn:uuid:<32hex>) JS accepts where Go does not (emits a valid canonical uuid, harmless); tracked in real-auth0-customer-id-claim-followups. Claim key matches pkg/apiauth. Backend app_metadata write is an honest, tracked follow-up; the BFF keeps its service credential. CI green."
   }
 }

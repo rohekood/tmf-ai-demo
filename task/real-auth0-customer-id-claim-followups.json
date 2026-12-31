@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-auth0-customer-id-claim review",
+  "description": "Non-blocking findings from the review of PR #953 (task real-auth0-customer-id-claim).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-auth0-customer-id-claim"
+  ],
+  "checklist": [
+    {
+      "step": "canonicalCustomerId (identity/auth0/actions/customer-id-claim.js) differs from Go uuid.Parse in 4 inputs: JS accepts urn:uuid:<32 hex> (Go does not); Go accepts upper-case URN:UUID: prefix, [uuid] and mismatched {uuid] / (JS rejects, fail-closed). Align the JS with Go (or change the comment/doc 'exactly the forms ... accepts' to 'a subset, plus urn:uuid:<32hex>'), and add a shared-vector test",
+      "done": false
+    },
+    {
+      "step": "docs/interfaces/external/identity-provider.md s.2.2 says a token refresh re-runs the Action; Auth0 post-login Actions run on interactive login, not on a refresh-token exchange, so a refreshed token keeps the claims of the original login. Correct the text and state that M2M (client-credentials) tokens never get the claim (post-login does not run for them)",
+      "done": false
+    },
+    {
+      "step": "Add a test that the Action sets the claim on the access token only (api.idToken.setCustomClaim is never called) so the 'access token only' rule is guarded, not just implied",
+      "done": false
+    }
+  ]
+}
