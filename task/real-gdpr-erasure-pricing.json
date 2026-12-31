@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:28:28Z",
@@ -79,5 +79,11 @@
       "decision": "The migrations carry SET LOCAL lock_timeout = '5s' (docs/architecture/MIGRATIONS.md s.3) in front of the kit's rendered text, and the ledger's down file is marked LOSSY; the migration test compares the files with the kit's templates plus that line.",
       "rationale": "The rule asks for lock_timeout on every new migration; the kit's templates do not have it. Rejected: changing the kit (pkg/ is off-limits and shared) and dropping the line (breaks the rule)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-pricing",
+    "pr_number": 992,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/992",
+    "pushed_at": "2026-12-31T19:29:05Z"
+  }
 }
