@@ -9,7 +9,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -70,21 +72,50 @@ func NewREST(svc ports.Engagement, auth apiauth.Authenticator) *REST {
 	return &REST{svc: svc, auth: auth}
 }
 
-// Register mounts the routes and a JSON 404 for every other path on mux, each behind the token
-// check, so no path is reachable without a token.
+// Register mounts the routes and a JSON catch-all for every other request on mux, each behind the
+// token check, so no path is reachable without a token. The catch-all answers 405 with Allow for
+// a known path called with another method and 404 for an unknown path.
 func (h *REST) Register(mux *http.ServeMux) {
-	h.route(mux, "GET "+MessagePath, h.listMessages)
-	h.route(mux, "GET "+MessagePath+"/{id}", h.getMessage)
-	h.route(mux, "POST "+MessagePath+"/{id}/resend", h.resendMessage)
-	h.route(mux, "GET "+DeadLetterPath, h.listDeadLetters)
-	h.route(mux, "POST "+DeadLetterPath+"/{orderId}/replay", h.replayOrder)
-	h.route(mux, "GET "+AccountPath, h.listAccounts)
-	h.route(mux, "GET "+AccountPath+"/{id}", h.getAccount)
-	h.route(mux, "GET "+TransactionPath, h.listTransactions)
-	h.route(mux, "GET "+TransactionPath+"/{id}", h.getTransaction)
-	h.route(mux, "/", func(w http.ResponseWriter, _ *http.Request) {
+	probes := map[string]*http.ServeMux{}
+	mount := func(method, path string, fn http.HandlerFunc) {
+		h.route(mux, method+" "+path, fn)
+		if probes[method] == nil {
+			probes[method] = http.NewServeMux()
+		}
+		probes[method].HandleFunc(path, func(http.ResponseWriter, *http.Request) {})
+	}
+	mount(http.MethodGet, MessagePath, h.listMessages)
+	mount(http.MethodGet, MessagePath+"/{id}", h.getMessage)
+	mount(http.MethodPost, MessagePath+"/{id}/resend", h.resendMessage)
+	mount(http.MethodGet, DeadLetterPath, h.listDeadLetters)
+	mount(http.MethodPost, DeadLetterPath+"/{orderId}/replay", h.replayOrder)
+	mount(http.MethodGet, AccountPath, h.listAccounts)
+	mount(http.MethodGet, AccountPath+"/{id}", h.getAccount)
+	mount(http.MethodGet, TransactionPath, h.listTransactions)
+	mount(http.MethodGet, TransactionPath+"/{id}", h.getTransaction)
+	h.route(mux, "/", func(w http.ResponseWriter, r *http.Request) {
+		if allow := allowedMethods(probes, r.URL); len(allow) > 0 {
+			w.Header().Set("Allow", strings.Join(allow, ", "))
+			writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "this resource does not support "+r.Method)
+			return
+		}
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
+}
+
+// allowedMethods lists the methods with a route for u (GET implies HEAD), sorted; empty for an unknown path.
+func allowedMethods(probes map[string]*http.ServeMux, u *url.URL) []string {
+	var allow []string
+	for method, probe := range probes {
+		if _, pattern := probe.Handler(&http.Request{Method: method, URL: u}); pattern != "" {
+			allow = append(allow, method)
+			if method == http.MethodGet {
+				allow = append(allow, http.MethodHead)
+			}
+		}
+	}
+	sort.Strings(allow)
+	return allow
 }
 
 // route mounts fn on pattern behind the token check.
@@ -110,26 +141,42 @@ func access(w http.ResponseWriter, r *http.Request, anyScope, ownScope string) (
 		return reach{all: true}, true
 	}
 	if p.HasScope(ownScope) && p.CustomerID != "" {
-		return reach{owner: p.CustomerID}, true
+		return reach{owner: canonicalID(p.CustomerID)}, true
 	}
 	forbidden(w, ownScope, "the token does not allow this: it needs the "+ownScope+" scope and a customer, or "+anyScope)
 	return reach{}, false
 }
 
+// canonicalID is the form a customer id is stored and compared in: the lowercase hyphenated uuid
+// for any uuid spelling (an issuer may emit it upper case, braced or without hyphens), any other
+// id unchanged. Customer ids are uuids, so the claim and the query filter are brought to this form
+// before they meet the stored id.
+func canonicalID(id string) string {
+	if u, err := uuid.Parse(id); err == nil {
+		return u.String()
+	}
+	return id
+}
+
 // customerFilter resolves the customer a list is about from the query parameter param. An
 // operator names the customer itself (the use case refuses a missing one). A customer reads its
 // own records, the parameter may be left out; naming another customer is a 403 (whether or not
-// that customer has any records), and a present but empty value is a 400 rather than "everyone".
+// that customer has any records), a present but empty value is a 400 rather than "everyone", and so
+// is a repeated parameter, whatever the order of its values (a customer filters on itself alone).
 func customerFilter(w http.ResponseWriter, q url.Values, rc reach, param, anyScope string) (string, bool) {
 	value := q.Get(param)
 	if rc.all {
 		return value, true
 	}
+	if len(q[param]) > 1 {
+		writeError(w, http.StatusBadRequest, "badRequest", param+" must be given once")
+		return "", false
+	}
 	if q.Has(param) && value == "" {
 		writeError(w, http.StatusBadRequest, "badRequest", param+" must not be empty")
 		return "", false
 	}
-	if value != "" && value != rc.owner {
+	if value != "" && canonicalID(value) != rc.owner {
 		forbidden(w, anyScope, "the token does not allow reading another customer's records")
 		return "", false
 	}

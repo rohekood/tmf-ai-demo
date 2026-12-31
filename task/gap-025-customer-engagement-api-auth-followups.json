@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth (PR https://github.com/rohekood/tmf-ai-demo/pull/831).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -10,21 +10,47 @@
   "checklist": [
     {
       "step": "A customer list repeating the filter (receiver.id=<own>&receiver.id=<other>) answers 200 with the first value ignoring the rest, while the reverse order is 403; no data leaks (the token's customer is always used) but refuse any repeated or multi-valued filter from a customer with 400 (or document the first-value rule in API_AUTH.md), with a test",
-      "done": false
+      "done": true
     },
     {
       "step": "The customer claim is compared as an exact string with the stored customer_id: a token whose customer_id claim differs in case (uppercase uuid) from the stored id gets an empty list and a 403 on its own id as filter. Same in the sibling services; decide once (canonicalise uuid claims in pkg/apiauth, or document that the issuer must emit the canonical lowercase form) and apply it to every sibling",
-      "done": false
+      "done": true
     },
     {
       "step": "A wrong method on a known path (e.g. POST communicationMessage) with a valid token answers 404 'no such resource' from the catch-all instead of 405 with Allow; add a method-aware 405 behind the token check, or document the 404",
-      "done": false
+      "done": true
     },
     {
-      "step": "gap-025-customer-engagement-chart (its checklist does not yet mention auth) sets AUTH_ISSUER_URL and AUTH_AUDIENCE (the service refuses to start without them) and a network policy so only the BFF reaches the service",
-      "done": false
+      "step": "gap-025-customer-engagement-chart (its checklist does not yet mention auth) sets AUTH_ISSUER_URL and AUTH_AUDIENCE (the service refuses to start without them) and a network policy so only the BFF reaches the service (tracking only: the chart work is the new task gap-025-customer-engagement-chart-auth, created here; releases/ is not edited by this task)",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T14:45:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Repeated or multi-valued customer filters answer 400 ('must be given once'), checked after the operator branch and before the 403 and empty-value checks, for all three list endpoints; an operator's repeated filter keeps the first value.",
+      "rationale": "Refusing is stricter than documenting the first-value rule: both orders now answer identically and nothing depends on which value the query parser sees first. Rejected: documenting only, because the order-dependent 200/403 is a trap for clients. Operators were left alone because they name any customer and nothing is leaked."
+    },
+    {
+      "timestamp": "2026-12-31T14:45:59Z",
+      "recorded_by": "task-worker",
+      "decision": "The customer claim is canonicalised inside customer-engagement (any uuid spelling, and the query filter, become the lowercase hyphenated uuid; non-uuid ids compare unchanged), not in pkg/apiauth and not by documenting an issuer rule.",
+      "rationale": "pkg/ is shared and out of scope here, so the canonical home (pkg/apiauth) is tracked in the new task gap-025-apiauth-customer-claim-canonical, which also covers the sibling services. Rejected: 'the issuer must emit lowercase' as the only rule, because a violation silently shows an empty list and a 403 on the customer's own id; rejected: case-insensitive comparison of arbitrary strings, since only uuids are known to be case-insensitive. Stored ids are lowercase uuids from customer-management."
+    },
+    {
+      "timestamp": "2026-12-31T14:45:59Z",
+      "recorded_by": "task-worker",
+      "decision": "A known path with the wrong method answers 405 with Allow (GET, HEAD or POST) and body code methodNotAllowed from the catch-all, which sits behind the token check; unauthenticated stays 401, an unknown path 404. No scope is required for the 405.",
+      "rationale": "The method table is derived from the same route registrations through per-method probe muxes, so it cannot drift from the routes. The 405 reveals only the public API shape, which is documented, and a customer token without scopes sees nothing about records. Rejected: documenting the 404, since clients and tooling rely on Allow."
+    },
+    {
+      "timestamp": "2026-12-31T14:45:59Z",
+      "recorded_by": "task-worker",
+      "decision": "The chart item is tracking only: new task gap-025-customer-engagement-chart-auth covers AUTH_ISSUER_URL, AUTH_AUDIENCE and the BFF-only network policy.",
+      "rationale": "releases/charts is out of this task's area, and the existing chart task checklists must not be edited."
+    }
+  ],
+  "stage": "implementing"
 }

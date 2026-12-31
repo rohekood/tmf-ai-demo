@@ -1,0 +1,33 @@
+{
+  "title": "Canonicalise the customer uuid claim in pkg/apiauth and apply it to every sibling service",
+  "description": "A token whose customer_id claim is an uppercase (or braced, or hyphenless) uuid never matches the stored lowercase id, so the customer sees an empty list and a 403 on its own id. Customer Engagement canonicalises locally (gap-025-customer-engagement-api-auth-followups); the decision is to do it once in pkg/apiauth so every service gets it.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "pkg/apiauth, services",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/apiauth: Principal.CustomerID is the lowercase hyphenated uuid when the claim parses as a uuid and unchanged otherwise, with tests (upper, braced, urn, hyphenless, non-uuid)",
+      "done": false
+    },
+    {
+      "step": "Sibling services that compare the claim with a stored customer id (order-management, product-inventory, appointment, billing-invoicing, rating, service-inventory) get a test with an uppercase claim and the filter; customer-engagement drops its local canonicalID for the shared behaviour (keep the filter-value canonicalisation)",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/API_AUTH.md: remove the 'other services compare exactly' caveat added by the customer-engagement follow-up and state the rule once",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T14:45:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by gap-025-customer-engagement-api-auth-followups as the follow-up for a change outside its area.",
+      "rationale": "pkg/ and releases/ are shared areas and other tasks' checklists must not be edited."
+    }
+  ]
+}

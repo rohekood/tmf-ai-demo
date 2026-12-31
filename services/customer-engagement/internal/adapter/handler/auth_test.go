@@ -170,3 +170,105 @@ func TestListFailuresForACustomerMapToStatuses(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, getAs(serve(newSvc()), cust, handler.TransactionPath+"?"+q).Code, q)
 	}
 }
+
+func TestACustomerRepeatingTheFilterIsRefused(t *testing.T) {
+	cust := customerToken("cust-1", handler.ScopeMessageRead, handler.ScopeLoyaltyRead)
+	lists := []struct{ path, param string }{
+		{handler.MessagePath, "receiver.id"}, {handler.AccountPath, "relatedParty.id"}, {handler.TransactionPath, "relatedParty.id"},
+	}
+	for _, l := range lists {
+		// Both orders, and the same value twice, are one answer: 400, nothing queried.
+		for _, q := range []string{
+			"?" + l.param + "=cust-1&" + l.param + "=cust-2",
+			"?" + l.param + "=cust-2&" + l.param + "=cust-1",
+			"?" + l.param + "=cust-1&" + l.param + "=cust-1",
+			"?" + l.param + "=cust-1&" + l.param + "=",
+		} {
+			svc := newSvc()
+			rec := getAs(serve(svc), cust, l.path+q)
+			assert.Equal(t, http.StatusBadRequest, rec.Code, l.path+q)
+			assert.Contains(t, rec.Body.String(), "must be given once")
+			untouched(t, svc)
+		}
+		// An operator names the customer itself; the first value is the one it asked for.
+		svc := newSvc()
+		require.Equal(t, http.StatusOK, getAs(serve(svc), operatorToken(), l.path+"?"+l.param+"=cust-2&"+l.param+"=cust-3").Code)
+		assert.Equal(t, "cust-2", svc.gotCustomer)
+	}
+}
+
+func TestTheCustomerClaimAndFilterAreComparedAsCanonicalUUIDs(t *testing.T) {
+	const id = "0b7e1c3a-5d2f-4e8a-9c61-2f4a7d9e8b10"
+	upper := "0B7E1C3A-5D2F-4E8A-9C61-2F4A7D9E8B10"
+	for _, claim := range []string{id, upper, "{" + upper + "}", "0b7e1c3a5d2f4e8a9c612f4a7d9e8b10"} {
+		cust := customerToken(claim, handler.ScopeMessageRead, handler.ScopeLoyaltyRead)
+		svc := newSvc()
+		svc.messages[0].CustomerID = id
+		svc.accounts[0].CustomerID = id
+		// The stored id is read for the claim however it is spelt, with or without the filter.
+		for _, q := range []string{"", "?receiver.id=" + id, "?receiver.id=" + upper} {
+			svc.gotCustomer = ""
+			require.Equal(t, http.StatusOK, getAs(serve(svc), cust, handler.MessagePath+q).Code, claim+q)
+			assert.Equal(t, id, svc.gotCustomer, claim+q)
+		}
+		assert.Equal(t, http.StatusOK, getAs(serve(svc), cust, handler.MessagePath+"/m-1").Code, claim)
+		assert.Equal(t, http.StatusOK, getAs(serve(svc), cust, handler.AccountPath+"/a-1").Code, claim)
+		// Another customer stays refused.
+		other := newSvc()
+		rec := getAs(serve(other), cust, handler.MessagePath+"?receiver.id=cust-2")
+		assert.Equal(t, http.StatusForbidden, rec.Code, claim)
+		untouched(t, other)
+	}
+	// A claim that is no uuid is compared as it is, case included.
+	cust := customerToken("Cust-1", handler.ScopeMessageRead)
+	svc := newSvc()
+	assert.Equal(t, http.StatusOK, getAs(serve(svc), cust, handler.MessagePath).Code)
+	assert.Equal(t, "Cust-1", svc.gotCustomer)
+	assert.Equal(t, http.StatusNotFound, getAs(serve(svc), cust, handler.MessagePath+"/m-1").Code, "stored cust-1 is another id")
+}
+
+func send(h http.Handler, method, tok, path string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, nil)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestAWrongMethodOnAKnownPathIsA405WithAllowBehindTheTokenCheck(t *testing.T) {
+	op := operatorToken()
+	for _, tc := range []struct{ method, path, allow string }{
+		{http.MethodPost, handler.MessagePath, "GET, HEAD"},
+		{http.MethodDelete, handler.MessagePath + "/m-1", "GET, HEAD"},
+		{http.MethodGet, handler.MessagePath + "/m-1/resend", "POST"},
+		{http.MethodPut, handler.MessagePath + "/m-1/resend", "POST"},
+		{http.MethodPatch, handler.AccountPath, "GET, HEAD"},
+		{http.MethodPost, handler.AccountPath + "/a-1", "GET, HEAD"},
+		{http.MethodPost, handler.TransactionPath, "GET, HEAD"},
+		{http.MethodPut, handler.TransactionPath + "/t-1", "GET, HEAD"},
+		{http.MethodPost, handler.DeadLetterPath, "GET, HEAD"},
+		{http.MethodGet, handler.DeadLetterPath + "/o-1/replay", "POST"},
+	} {
+		svc := newSvc()
+		// No token, a forged one: still 401, the path is not confirmed.
+		assert.Equal(t, http.StatusUnauthorized, send(serve(svc), tc.method, "", tc.path).Code, tc.method+" "+tc.path)
+		assert.Equal(t, http.StatusUnauthorized, send(serve(svc), tc.method, "forged", tc.path).Code, tc.method+" "+tc.path)
+		// Any valid token, even one without a scope, is told the method is wrong.
+		for _, tok := range []string{op, customerToken("cust-1")} {
+			rec := send(serve(svc), tc.method, tok, tc.path)
+			assert.Equal(t, http.StatusMethodNotAllowed, rec.Code, tc.method+" "+tc.path)
+			assert.Equal(t, tc.allow, rec.Header().Get("Allow"), tc.method+" "+tc.path)
+			assert.Contains(t, rec.Body.String(), `"code":"methodNotAllowed"`)
+		}
+		untouched(t, svc)
+	}
+	// An unknown path stays 404 for any method, 401 without a token.
+	for _, m := range []string{http.MethodGet, http.MethodPost} {
+		rec := send(serve(newSvc()), m, op, "/no/such/path")
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+		assert.Empty(t, rec.Header().Get("Allow"))
+		assert.Equal(t, http.StatusUnauthorized, send(serve(newSvc()), m, "", "/no/such/path").Code)
+	}
+}
