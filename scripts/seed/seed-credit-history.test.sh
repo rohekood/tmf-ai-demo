@@ -28,6 +28,7 @@ grep -q 'COALESCE(NULLIF(:'"'"'defaults'"'"', '"''"')::int, credit_history.defau
 grep -q 'COALESCE(NULLIF(:'"'"'arrears'"'"', '"''"')::numeric, credit_history.arrears_amount)' "$work/sql" || fail "an omitted --arrears would overwrite the stored value"
 grep -q 'EXCLUDED.defaults_last_24_months\|EXCLUDED.arrears_amount' "$work/sql" && fail "defaults/arrears overwritten unconditionally"
 grep -qx 'since=' "$work/args" || fail "since variable"
+grep -q "canonical_customer_id(:'customer')" "$work/sql" || fail "the customer id is not stored in its canonical form"
 grep -q 'ON CONFLICT (customer_id) DO UPDATE' "$work/sql" || fail "not an upsert"
 grep -q 'COALESCE(EXCLUDED.customer_since, credit_history.customer_since)' "$work/sql" || fail "an empty --since would erase the stored date"
 # The summary prints what the database stored (RETURNING), so a new row shows its 0s, not "kept".

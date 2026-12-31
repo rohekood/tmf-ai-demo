@@ -267,6 +267,9 @@ func TestMigration000007_IsIdempotentAndWalksDown(t *testing.T) {
 	require.NoError(t, m.Up())
 	seedHistory(t, db, lowerID, 1, 1)
 	require.NoError(t, m.Steps(-1))
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM pg_trigger WHERE tgname = 'a_canonical_customer_id'`), "down drops the safety net")
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM pg_proc WHERE proname IN ('canonical_customer_id', 'canonicalise_customer_id')`))
 	require.NoError(t, m.Up())
+	assert.EqualValues(t, 2, count(t, db, `SELECT count(*) FROM pg_trigger WHERE tgname = 'a_canonical_customer_id'`))
 	assert.Len(t, historyOf(t, db, lowerID), 1)
 }

@@ -109,6 +109,12 @@
       "recorded_by": "task-worker",
       "decision": "No chart change in this round: the migration ships in the image and the chart already carries the 0.5.0 bump of this PR. A pod of the previous release running during a rolling deploy can still write a non-canonical id after the migration; documented in the service ARCHITECTURE.md (an erase replay after the old pods are gone finds it).",
       "rationale": "docs/KUBERNETES.md section 6 bumps for chart content only. Rejected: a CHECK constraint forcing canonical uuids, which would make the previous release fail its writes during the rollout."
+    },
+    {
+      "timestamp": "2026-12-31T01:37:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 2: migration 000007 now creates a permanent IMMUTABLE canonical_customer_id(text) and BEFORE INSERT OR UPDATE OF customer_id triggers (a_canonical_customer_id) on credit_history and credit_exemptions. The function matches Go exactly (btrim of the strings.TrimSpace Unicode set; Parse's 36, 36+9 urn, 36+2 any-ASCII-ends and 32 hex forms), proved by a Go/SQL parity test on a shared list plus 400 deterministic mutations. The seed script calls the function and the trigger covers it too. The file sets SET LOCAL lock_timeout = '5s' and documents backup + maintenance window + rollback means restore; the down file drops the triggers/functions and is a documented no-op for the data.",
+      "rationale": "The 'residual' (old pod writing another form during a rolling deploy) is closed at the database. Rejected: a CHECK constraint (the previous release would fail its writes, unsafe in expand/contract); a down file that fails loudly (the safety-net drop is harmless and keeps walk down/up working in dev). 000007 is not on main, so editing it in place is allowed. The audit-rewrite performance note was left: it runs once and the function is cheap; not worth the added risk."
     }
   ],
   "git": {
@@ -140,5 +146,5 @@
     ],
     "notes": "Round 1 re-review. Verified: tests -race -p 1 pass; credit-check coverage 100%; golangci-lint 0 issues, go vet, gofmt clean; check-modules-standalone exit 0; check-helm-charts OK; CI green on head 49393e4e. Own mutation (erase.go canonicalisation removed) killed by TestCanonical_EraseFindsWhatWasWrittenUnderAnotherForm and TestCanonical_RetentionOfARowKeptForAnUpperCaseId. Application SQL audited: every credit-check statement touching customer_id (exemptions, history Find, RecordCustomerSince, erase, purge, assess) is canonical on both sides; non-uuid ids only trimmed, consistent with pkg/erasure (uuid.Parse accepts the same forms the migration regex rewrites). Migration merge logic, audit rewrite scope (credit_history and credit_exemptions copies only), triggers re-enabled in the same implicit transaction (rolls back with it on failure), idempotence and the retention-job concurrency judgement are sound. Blocking items are the seed script, the deploy-timing residual and the MIGRATIONS.md conformance of 000007. Non-blocking findings in real-gdpr-erasure-credit-check-followups."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

@@ -147,10 +147,23 @@ audit copies written before (`credit_exemptions`, `credit_history` and `audit.lo
 the rewrite so it does not copy the old id again). Two `credit_history` rows that differ only in the form of the id are **merged**
 into one under the canonical id, keeping the most restrictive facts: the highest `defaults_last_24_months` and `arrears_amount`,
 the earliest `customer_since`, the earliest `erasure_requested_at` (a restricted row stays restricted, without a tenure date, and
-its retention clock is not restarted), the earliest `created_at`. The statements are idempotent and the down migration is a no-op
-(the old forms are not kept). A pod of the previous release that is still running during a rolling deploy can still write an id in
-another form after the migration; that row is not found by an erase until a replay of the event after the old pods are gone
-(the erase is idempotent and the confirmation is re-published on a redelivery).
+its retention clock is not restarted), the earliest `created_at`. The statements are idempotent.
+
+*Permanent safety net.* The migration also creates the `IMMUTABLE` function `canonical_customer_id(text)` and a `BEFORE INSERT OR
+UPDATE OF customer_id` trigger (`a_canonical_customer_id`) on `credit_history` and `credit_exemptions` that sets `NEW.customer_id` to
+it. So no writer can store another form: not a pod of the previous release during a rolling deploy, not the psql seed script, not
+a person. A `BEFORE` trigger runs before the `ON CONFLICT` arbiter, so an old pod's upsert of an upper-case id merges into the
+canonical row, and the `AFTER` audit trigger copies the canonical id. The SQL function agrees exactly with
+`domain.CanonicalCustomerID` (`strings.TrimSpace` + google/uuid `Parse`: the odd 36+2 byte form that drops the first byte and
+ignores the last, the Unicode white space of `TrimSpace`, a case-insensitive `urn:uuid:`), proved on a shared list of inputs plus
+a deterministic set of mutations (`TestCanonicalCustomerID_SQLAgreesWithGo`); a raw upper-case insert and upsert followed by an
+erase leave nothing (`TestCanonicalTrigger_RawWritesAreCanonicalAndErasedWholly`).
+
+*Deploying 000007 (MIGRATIONS.md s.3).* The file sets `SET LOCAL lock_timeout = '5s'`. The merge of rows is **irreversible**:
+take a backup right before the deploy ([BACKUP_RESTORE.md](../../../docs/BACKUP_RESTORE.md)), deploy in a maintenance window
+agreed with the owner, and note that **rollback means restore** from that backup. The down file is a deliberate no-op for the
+data (the old forms of the ids and the merged rows are not kept; the canonical ids are valid for the previous release); it only
+drops the trigger and the functions so a developer's database can walk down and up again.
 
 **Several replicas run the retention job** (`usecase.PurgeRestricted` runs in every replica). That is harmless without a lock:
 the purge is one `DELETE ... RETURNING` in a transaction, a concurrent `DELETE` waits for the row locks of the first and then
