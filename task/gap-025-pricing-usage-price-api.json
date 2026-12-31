@@ -1,0 +1,26 @@
+{
+  "title": "Pricing: usage price endpoint for Rating (usagePrice)",
+  "description": "Rating's usage slice (gap-025-rating-usage) asks Pricing what a quantity of usage costs and stores the answer; Pricing has no such API (it is pure EDA, services/pricing/docs/ARCHITECTURE.md). Provide the endpoint Rating calls: POST /tmf-api/pricing/v1/usagePrice, bearer token of scope usage:price (client credentials, pkg/apiauth), body {customerId, offeringId, usageType, quantity, usageDate}; 200 {currency, netAmount, taxAmount, taxRate} for the whole quantity (customer tier discount and campaigns applied, VAT from the offering's tax category, tax amount authoritative, rounded once), 404 when the offering has no usage price for the usage type. The price comes from the replica's usage prices (price_lookup), which Pricing already replicates but never uses as a unit price. Contract: services/rating/docs/ARCHITECTURE.md s.7 and services/rating/internal/adapter/pricing.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/pricing",
+  "depends_on": [
+    "gap-025-rating-usage"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: how the replica stores usage prices per usage type (the catalog's usage price characteristic) and how a tiered or per-block usage price is applied to the quantity",
+      "done": false
+    },
+    {
+      "step": "Failing tests first: POST /tmf-api/pricing/v1/usagePrice behind pkg/apiauth (scope usage:price, 401/403), 200 with net, tax and rate for the quantity, 404 without a usage price, 400 for a bad body; touched Go files at 100% coverage",
+      "done": false
+    },
+    {
+      "step": "Service docs (services/pricing/docs/ARCHITECTURE.md s.2), the chart (port, network policy from rating) and docs/ANALYSIS.md updated; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

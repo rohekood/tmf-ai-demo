@@ -1,0 +1,58 @@
+{
+  "title": "Follow-ups from gap-025-rating-usage",
+  "description": "Work split off gap-025-rating-usage (usage ingest in services/rating) that touched shared areas or other services and was out of scope there. Usage rating answers 503 until the Pricing endpoint exists and the deployments carry PRICING_URL.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "docs, releases/charts, docker-compose.yml, services/billing-invoicing",
+  "depends_on": [
+    "gap-025-rating-usage"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ANALYSIS.md line 84 (Rating row): replace 'usage rating (TMF635): `gap-025-rating-usage`' with the delivered ingest: POST /tmf-api/usageManagement/v4/usage (scope usage:write), priced by Pricing through PRICING_URL (contract in services/rating/docs/ARCHITECTURE.md s.7), 201/200/409/204, one usage charge per usage id (charges.usage_id unique), 503 until Pricing's usagePrice endpoint exists. docs/ARCHITECTURE.md needs no change.",
+      "done": false
+    },
+    {
+      "step": "Wire PRICING_URL, AUTH_TOKEN_URL, PRICING_CLIENT_ID and PRICING_CLIENT_SECRET into docker-compose.yml (service rating) and the dev issuer, and into releases/charts/rating (env, secret reference, egress to Pricing, bump the rating chart and then the umbrella chart); the service refuses to start with PRICING_URL but without the others",
+      "done": false
+    },
+    {
+      "step": "services/billing-invoicing: charges of type 'usage' have no orderId or itemId characteristic (they carry usageId, usageType, usageDate): check how bill runs, the payment hold and termination credits treat an empty OrderID/ItemID and add tests, before any deployment sets PRICING_URL",
+      "done": false
+    },
+    {
+      "step": "Once gap-025-pricing-usage-price-api and the wiring above are in: run the compose smoke (post a usage record, see one usage charge, post it again and see nothing added) and record it",
+      "done": false
+    },
+    {
+      "step": "Optional: a scope table row for usage:write in docs/architecture/API_AUTH.md and the token-issuer client for the usage source",
+      "done": false
+    },
+    {
+      "step": "Rating usage TMF635 conformance: the POST body is a reduced shape (usageDate, top-level quantity, billingAccount, productOffering) and DisallowUnknownFields answers 400 to a standard Usage (date, status, @type, href, usageCharacteristic[quantity], relatedParty, ratedProductUsage); the 201 body is a TMF678 charge, not a Usage resource. Accept the standard names (date, usageCharacteristic with name quantity, @type) or document the deviation as a mediation contract in docs/interfaces and ignore unknown standard fields",
+      "done": false
+    },
+    {
+      "step": "Concurrent POSTs of one id both call Pricing before the insert (one wins, the loser answers the stored row, correct); optional: pg_advisory_xact_lock on the usage id so Pricing is asked once",
+      "done": false
+    },
+    {
+      "step": "Usage 502 logs the Pricing failure with the error text: check that the body or status text of Pricing's answer never carries PII before enabling in production",
+      "done": false
+    },
+    {
+      "step": "Migration 000003 down test (TestMigration3Down_...) only has a non-free usage row and does not assert the restored charges_net_minor_check (net > 0) or type check: add a free (net 0) usage row and assert an insert of net 0 / type 'usage' fails after the down",
+      "done": false
+    },
+    {
+      "step": "Document that ListCharges hides every net_minor <= 0 row (today only free usage); a future credit/negative charge needs its own visibility rule and the charges_source_check (net > 0 for order charges) revisited. Add to services/rating/docs/ARCHITECTURE.md",
+      "done": false
+    },
+    {
+      "step": "Rolling deploy: old pods' ListCharges has no net filter and would list zero/usage rows once PRICING_URL is set (usage is 503 until then, so none exist during the rollout); note in the rollout step of the wiring task that Pricing wiring must follow full rollout of the new rating image",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

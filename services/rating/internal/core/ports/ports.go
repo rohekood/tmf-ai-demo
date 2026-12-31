@@ -17,6 +17,28 @@ type Repository interface {
 	GetCharge(ctx context.Context, id string) (domain.Charge, error)
 	// ListCharges returns the customer's charges, newest first, and their total.
 	ListCharges(ctx context.Context, customerID string, offset, limit int) ([]domain.Charge, int64, error)
+	// CreateUsageCharge inserts the usage charge unless its usage id is stored already and reports
+	// whether it inserted it. A stored record is never replaced.
+	CreateUsageCharge(ctx context.Context, c domain.Charge) (inserted bool, err error)
+	// GetUsageCharge returns the charge of the usage record, or domain.ErrNotFound.
+	GetUsageCharge(ctx context.Context, usageID string) (domain.Charge, error)
+}
+
+// UsagePricer prices usage: Pricing owns prices, tax and discounts, so Rating asks it and keeps no
+// price logic of its own. It returns domain.ErrNoUsagePrice when the offering has no price for the
+// usage type and an error wrapping domain.ErrPriceUnavailable when it cannot answer.
+type UsagePricer interface {
+	PriceUsage(ctx context.Context, q domain.UsagePriceQuery) (domain.UsagePriceAnswer, error)
+}
+
+// UsageResult is the outcome of rating a usage record.
+type UsageResult struct {
+	// Charge is the record's charge (a zero charge when Free).
+	Charge domain.Charge
+	// Created is false for a record that was rated before (a redelivery).
+	Created bool
+	// Free is true when Pricing priced the usage at zero: the charge is stored but there is nothing to bill.
+	Free bool
 }
 
 // TransactionManager runs fn in one database transaction.
@@ -30,4 +52,6 @@ type Rating interface {
 	RateOrder(ctx context.Context, e domain.OrderEvent) error
 	GetCharge(ctx context.Context, id string) (domain.Charge, error)
 	ListCharges(ctx context.Context, customerID string, offset, limit int) ([]domain.Charge, int64, error)
+	// RateUsage rates one usage record into a usage charge, once per usage id.
+	RateUsage(ctx context.Context, u domain.UsageRecord) (UsageResult, error)
 }

@@ -24,6 +24,35 @@ type fakeRepo struct {
 	getErr    error
 	listed    string
 	listErr   error
+
+	usage       map[string]domain.Charge
+	usageCreate []domain.Charge
+	usageGetErr error
+	usageErr    error
+	// racer, when set, stores the usage charge just before CreateUsageCharge looks (a second replica).
+	racer *domain.Charge
+}
+
+func (f *fakeRepo) CreateUsageCharge(_ context.Context, c domain.Charge) (bool, error) {
+	f.usageCreate = append(f.usageCreate, c)
+	if f.usageErr != nil {
+		return false, f.usageErr
+	}
+	if f.racer != nil {
+		f.usage = map[string]domain.Charge{c.UsageID: *f.racer}
+		return false, nil
+	}
+	f.usage = map[string]domain.Charge{c.UsageID: c}
+	return true, nil
+}
+func (f *fakeRepo) GetUsageCharge(_ context.Context, id string) (domain.Charge, error) {
+	if f.usageGetErr != nil {
+		return domain.Charge{}, f.usageGetErr
+	}
+	if c, ok := f.usage[id]; ok {
+		return c, nil
+	}
+	return domain.Charge{}, domain.ErrNotFound
 }
 
 func (f *fakeRepo) CreateCharges(_ context.Context, cs []domain.Charge) (int64, error) {
@@ -64,7 +93,7 @@ const items = `[{"id":"i1","offeringId":"o","quantity":2,"itemPrice":[
 func setup() (*usecase.Service, *fakeRepo, *fakeTM) {
 	repo := &fakeRepo{}
 	tm := &fakeTM{repo: repo}
-	return usecase.New(repo, tm), repo, tm
+	return usecase.New(repo, tm, nil), repo, tm
 }
 
 func order(customer, itemsJSON string) domain.OrderEvent {

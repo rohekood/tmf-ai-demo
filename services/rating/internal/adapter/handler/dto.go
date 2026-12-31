@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -63,7 +64,7 @@ func pad2(n int64) string {
 }
 
 func fromCharge(c domain.Charge) chargeDTO {
-	return chargeDTO{
+	d := chargeDTO{
 		ID: c.ID, Href: ChargePath + "/" + c.ID, Type: c.Type, Date: c.RatedAt.Format(time.RFC3339), IsBilled: c.Billed,
 		Description:       "order " + c.OrderID + " item " + c.ItemKey,
 		TaxExcludedAmount: decimal(c.Net, c.Currency),
@@ -79,4 +80,39 @@ func fromCharge(c domain.Charge) chargeDTO {
 		},
 		AtType: "AppliedCustomerBillingRate",
 	}
+	if c.Type == domain.TypeUsage {
+		// A usage charge has no order and no unit amount (Pricing priced the whole quantity).
+		d.Description = "usage " + c.UsageID
+		d.Characteristic = []characteristic{
+			{Name: "usageId", Value: c.UsageID},
+			{Name: "usageType", Value: c.UsageType},
+			{Name: "usageDate", Value: c.UsageDate.Format(time.RFC3339Nano)},
+			{Name: "offeringId", Value: c.OfferingID},
+			{Name: "quantity", Value: strconv.FormatInt(c.Quantity, 10)},
+		}
+	}
+	return d
+}
+
+// usageDTO is the usage record a usage source posts: a TMF635 Usage reduced to what rating needs.
+// billingAccount.id is the customer id (one account per customer), productOffering.id the offering
+// whose usage price applies, quantity a whole number of the usage type's unit.
+type usageDTO struct {
+	ID              string `json:"id"`
+	UsageDate       string `json:"usageDate"`
+	UsageType       string `json:"usageType"`
+	Quantity        int64  `json:"quantity"`
+	BillingAccount  ref    `json:"billingAccount"`
+	ProductOffering ref    `json:"productOffering"`
+}
+
+func (u usageDTO) record() (domain.UsageRecord, error) {
+	date, err := time.Parse(time.RFC3339, u.UsageDate)
+	if err != nil {
+		return domain.UsageRecord{}, fmt.Errorf("%w: usageDate must be an RFC 3339 timestamp", domain.ErrInvalidUsage)
+	}
+	return domain.UsageRecord{
+		ID: u.ID, CustomerID: u.BillingAccount.ID, OfferingID: u.ProductOffering.ID,
+		Type: u.UsageType, Quantity: u.Quantity, Date: date,
+	}, nil
 }

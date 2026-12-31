@@ -36,6 +36,9 @@ const (
 	TypeOneTime   = "oneTime"
 )
 
+// A usage charge (TypeUsage, usage.go) has no order: its UsageID, UsageType and UsageDate are set
+// and OrderID and ItemKey are empty; an order charge has the reverse.
+
 const (
 	// maxCustomerIDLen bounds the opaque customer id read from an event or a query string.
 	maxCustomerIDLen = 128
@@ -68,6 +71,11 @@ type Charge struct {
 	Tax      int64
 	Gross    int64
 	Currency string
+	// UsageID, UsageType and UsageDate are set for a usage charge only: the usage source's record id
+	// (the idempotency key), the kind of usage and when it happened.
+	UsageID   string
+	UsageType string
+	UsageDate time.Time
 	// Billed is false until an invoice picks the charge up (TMF678 isBilled).
 	Billed  bool
 	RatedAt time.Time

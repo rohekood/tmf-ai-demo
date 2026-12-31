@@ -1,0 +1,79 @@
+{
+  "title": "Usage rating (TMF635) in Rating",
+  "description": "The second slice split off gap-025-rating (docs/ANALYSIS_BROADBAND.md s.1.1 Billing: Rating): rate usage (TMF635 Usage Management) into charge records on the billing account, next to the recurring and one-time charges services/rating already writes. Needs a usage source (none exists: a mediation/usage event or a usage API) and the catalog's usage prices (Pricing replicates them but never uses them as a unit price: services/pricing/docs/ARCHITECTURE.md s.2), so the first step decides where usage comes from and who prices a usage unit (Pricing owns prices and VAT: extend its contract, do not copy the price logic into Rating). Idempotent per usage record by a unique key, like the order charges.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-rating"
+  ],
+  "checklist": [
+    {
+      "step": "Decision recorded: the usage source and who prices a usage unit (Pricing contract extension, no duplicated price logic)",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; usage charges persisted idempotently per usage record; touched Go files at 100% coverage",
+      "done": true
+    },
+    {
+      "step": "Service docs (services/rating/docs/ARCHITECTURE.md) and the docs/ANALYSIS.md row updated (service docs done in this PR; the docs/ANALYSIS.md row is carried by gap-025-rating-usage-followups item 1, forbidden here by parallel-task rules)",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; compose smoke shows usage rated once and a redelivery adds nothing (checks pass; the compose smoke is carried by gap-025-rating-usage-followups items 2 and 4, blocked on gap-025-pricing-usage-price-api; redelivery proven by TestRun_RatesUsageOnceAndARedeliveryAddsNothing)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Usage source: a REST ingest in Rating, POST /tmf-api/usageManagement/v4/usage (TMF635 Usage reduced to id, usageDate, usageType, quantity, billingAccount.id, productOffering.id), scope usage:write for a usage source (mediation or operator), idempotent per the source's UUID id (charges.usage_id UNIQUE, ON CONFLICT DO NOTHING; 201 first, 200 redelivery, 409 same id with other content, 204 free usage).",
+      "rationale": "Rejected an event (evt.usage.recorded): it needs an exchange, queue and bindings in scripts/rabbitmq/definitions.json (a shared area, off limits for this task) and no usage producer exists; REST answers the source synchronously and can be fronted by a queue later without changing the charge."
+    },
+    {
+      "timestamp": "2026-12-31T13:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Pricing prices usage: Rating asks Pricing through the port ports.UsagePricer (adapter internal/adapter/pricing, POST {PRICING_URL}/tmf-api/pricing/v1/usagePrice with a client-credentials token of scope usage:price; answer is net, tax and rate for the whole quantity, Pricing's tax authoritative like the install fee; 404 = no usage price). Rating has no price table or usage arithmetic.",
+      "rationale": "Pricing owns prices, VAT, discounts and has no REST API or usage-price answer today (pure EDA). Rejected copying usage prices into Rating (second price source) and a request/reply event pair (needs shared topology and outbox on both sides). The Pricing side cannot be built here (other service), so it is tracked as new task gap-025-pricing-usage-price-api; until it lands and PRICING_URL plus the client credential are wired, the endpoint answers 503 and order rating is unaffected."
+    },
+    {
+      "timestamp": "2026-12-31T13:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Usage charges are charges rows of type 'usage' (migration 000003: order_id and item_key nullable, usage_id/usage_type/usage_date, check constraints keeping order and usage charges apart; down migration deletes usage rows). A first lookup by usage_id skips the Pricing call for a redelivery (first price stays); a racing replica reloads and answers the winner. Quantity is a positive whole number (max 1e12); the audit user is the token subject.",
+      "rationale": "Rejected a separate usage_records table: a second table adds a state machine (received/rated) with no consumer for it, whereas the unique key on the charge gives the same idempotency. Rejected storing a per-unit price: Pricing priced the whole quantity and a rounded per-unit cent would be misleading."
+    },
+    {
+      "timestamp": "2026-12-31T13:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Not done here, left as separate work: (1) docs/ANALYSIS.md line 84 (Rating row) must replace 'usage rating (TMF635): gap-025-rating-usage' with the delivered ingest (POST usageManagement/v4/usage, usage:write, priced by Pricing via PRICING_URL, 201/200/409/204, usage_id unique, 503 until Pricing's usagePrice endpoint exists); docs/ARCHITECTURE.md needs no change (no Rating usage mention); (2) compose, chart (releases/charts/rating env PRICING_URL, AUTH_TOKEN_URL, PRICING_CLIENT_ID/SECRET, egress to Pricing, umbrella bump) and the dev issuer scopes; (3) billing-invoicing must handle type 'usage' charges (empty orderId and itemId); (4) the compose smoke (needs 2 and the Pricing endpoint).",
+      "rationale": "Parallel tasks forbid editing docs/ANALYSIS.md, docs/ARCHITECTURE.md, docker-compose.yml, the umbrella chart and shared topology; these are on task gap-025-rating-usage-followups and gap-025-pricing-usage-price-api. So the checklist items for ANALYSIS.md and the compose smoke stay unticked; the end-to-end redelivery behaviour is proven by TestRun_RatesUsageOnceAndARedeliveryAddsNothing (real Postgres, real HTTP, fake Pricing)."
+    },
+    {
+      "timestamp": "2026-12-31T13:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: migration 000003 up sets lock_timeout 5s; down starts with '-- LOSSY:' (docs and PR say rollback needs a backup); an upgrade test from version 2 with order charges; free usage (net 0) is now stored as a zero usage charge (net/tax/gross 0, billed = true, tax_rate 0.0000) so a redelivery answers 204 without calling Pricing and a reused id with other content is 409. Migration 000003 loosens charges_net_minor_check to net >= 0 and moves 'net > 0' for order charges into charges_source_check; the TMF678 list hides zero charges (net_minor > 0).",
+      "rationale": "Rejected a separate usage-id ledger table: the unique usage_id on the charge already gives the idempotency, and a second table adds state. billed = true plus hidden from the list keeps Billing-invoicing from ever seeing a zero line, so no consumer changes. The free-usage item was created in this PR's followups task, so it is removed from gap-025-rating-usage-followups rather than left open."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-rating-usage",
+    "pr_number": 965,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/965",
+    "pushed_at": "2026-12-31T13:28:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T14:02:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/965",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: lock_timeout, LOSSY down + docs and v2 upgrade test verified fixed; free usage as zero billed usage charge, loosened net check with charges_source_check, ListCharges hiding net<=0 verified. Rating tests -race, coverage 100%, lint, vet, standalone modules, CI green. Mutations (drop list filter; keep net>0 in up) both killed. Non-blocking items in gap-025-rating-usage-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T14:15:43Z",
+    "verdict": "merge",
+    "notes": "Re-ran rating tests (-race -p 1, all ok), coverage gate services/rating 100%, golangci-lint 0 issues, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (1 commit behind), CI green on head 4edd3cb6. Skimmed full diff. Dev deploy safe: rating not enabled in dev (chart default false, no override in tmf-gitops origin/main). Only RateUsage writes usage rows and it returns 503 without a pricer, so old pods cannot see zero rows before PRICING_URL is set. Down migration with a zero usage row verified ad hoc (passes: DELETE type='usage' removes it before net>0 check). Mutation: narrowing down DELETE to net_minor>0 survives TestMigration3Down (test only has a paid row); gap already tracked in gap-025-rating-usage-followups, non-blocking."
+  }
+}
