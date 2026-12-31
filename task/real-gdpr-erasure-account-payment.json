@@ -44,7 +44,7 @@
     },
     {
       "step": "Retention clock follows the owner rule (end of the FINANCIAL year of issue + 84 months, PERSONAL_DATA.md 4.7): validated deployer setting for the financial year end (month/day, default 31 December, documented as a setting), PurgeErased computes from it, startup log states the effective clock, test with a non-December year end either side of the boundary; or purge disabled by default until configured",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -113,6 +113,12 @@
       "recorded_by": "task-worker",
       "decision": "Edited docker-compose.yml, account-payment's environment block only: APP_ENV defaults to local (was empty) and ERASURE_REF_KEY is passed through, as product-inventory does.",
       "rationale": "Orchestrator go-ahead (message during this task) after sibling erasure PRs #990 and #993 restart-looped the stack: the service now refuses to start without the key unless APP_ENV is a development value. local is not production, so the mock gateway default is unchanged. Rejected: leaving compose alone (breaks a working stack) and touching other services' blocks, definitions.json or the chart (follow-ups)."
+    },
+    {
+      "timestamp": "2026-12-31T21:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The retention clock of PurgeErased is the end of the financial year holding payment_date, plus the retention months (84 minimum). The year end is the deployer setting ACCOUNT_PAYMENT_FINANCIAL_YEAR_END (MM-DD, default 12-31), validated at startup (02-30, 04-31, other forms refuse the start), logged at startup as 'payment retention clock', documented in services/account-payment/docs/ARCHITECTURE.md and PERSONAL_DATA.md 4.7. The default is a deployer setting, not a fact about the business: it is the calendar year until the deployer says otherwise. 02-29 is accepted and means the last day of February (29 Feb in leap years, 28 Feb otherwise). The cutoff is computed in SQL on payment_date (timestamp without time zone, written in UTC) as the day after the year end, compared with now() AT TIME ZONE 'UTC'.",
+      "rationale": "PERSONAL_DATA.md 4.7 (owner, 2026-12-28) says 7 years from the end of the financial year of issue; the calendar year deleted irreversibly up to 11 months early when the year does not end in December. Rejected: purge disabled by default (the default 12-31 is the safe common case and the setting is explicit and logged); separate MONTH and DAY variables (one MM-DD value cannot be half set); refusing 02-29 (a last-day-of-February year end is real); reading 02-29 as 1 March in common years (setting would not say what it does). Proven by tests on both sides of a 03-31 boundary (TestPurgeCutoffIsTheDayAfterTheFinancialYear, TestPurgeErasedUsesTheFinancialYearEnd) and by mutations: reverting to date_trunc('year') fails TestPurgeErasedUsesTheFinancialYearEnd, changing > to >= in the year-end comparison fails the cutoff table test."
     }
   ],
   "git": {
@@ -134,5 +140,5 @@
     ],
     "notes": "Tests -race -p 1 pass (all account-payment packages 100%), coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone rc=0, docker compose config -q ok, CI green on head 6415a066. Retention: 7 years and delete-at-end are owner-decided 2026-12-28 (PERSONAL_DATA.md header and 4.7), so the job is not an invented value; the calendar-year proxy for the financial-year clock is documented and tracked in followups (non-blocking). Migrations 000008/000009 are kit templates verbatim and create only new objects (no table lock); 000010 has SET LOCAL lock_timeout. CloseCustomerAccount/HandleCustomerDeleted have no remaining callers; the erase leaves the account closed. Default queue: one consumer with routing-key dispatch, so no round-robin split. request_hash replacement only touches payments of the erased customer's accounts (unique per account+key). Mutations: dropping erased_at filter in the payment purge and bypassing the ledger check in CreateAccount were both caught by tests. | pr-decision override: the calendar-year approximation is not non-blocking, because early deletion of financial records contradicts the owner's decision and is irreversible."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

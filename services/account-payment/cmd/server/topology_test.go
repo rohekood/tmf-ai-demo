@@ -277,6 +277,8 @@ func TestRun_RefusesBadErasureAndRetentionConfiguration(t *testing.T) {
 		"no erasure key outside development":      {map[string]string{"APP_ENV": "staging", "GATEWAY_ALLOW_MOCK": "true"}, "ERASURE_REF_KEY"},
 		"retention shorter than the legal period": {map[string]string{"ACCOUNT_PAYMENT_RETENTION_MONTHS": "83"}, "ACCOUNT_PAYMENT_RETENTION_MONTHS"},
 		"retention not a number":                  {map[string]string{"ACCOUNT_PAYMENT_RETENTION_MONTHS": "seven years"}, "ACCOUNT_PAYMENT_RETENTION_MONTHS"},
+		"financial year end not a date":           {map[string]string{"ACCOUNT_PAYMENT_FINANCIAL_YEAR_END": "02-30"}, "ACCOUNT_PAYMENT_FINANCIAL_YEAR_END"},
+		"financial year end not MM-DD":            {map[string]string{"ACCOUNT_PAYMENT_FINANCIAL_YEAR_END": "March"}, "ACCOUNT_PAYMENT_FINANCIAL_YEAR_END"},
 		"retention interval not a duration":       {map[string]string{"ACCOUNT_PAYMENT_RETENTION_INTERVAL": "daily"}, "ACCOUNT_PAYMENT_RETENTION_INTERVAL"},
 	} {
 		t.Run(name, func(t *testing.T) {

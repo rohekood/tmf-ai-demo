@@ -46,6 +46,7 @@ type Eraser struct {
 	retention string // the outbox pruner's retention, as an interval
 	scrub     string // the outbox scrub statement
 	now       func() time.Time
+	yearEnd   FinancialYearEnd // the end of the financial year, for the retention clock
 }
 
 var (
@@ -55,13 +56,17 @@ var (
 
 // NewEraser builds the eraser. outboxRetention is the outbox pruner's retention: PUBLISHED rows
 // younger than it are scrubbed, older ones are the pruner's.
-func NewEraser(db *gorm.DB, keys *erasure.Keys, outboxRetention time.Duration) *Eraser {
+// yearEnd is the deployer's financial year end (the zero value means DefaultFinancialYearEnd).
+func NewEraser(db *gorm.DB, keys *erasure.Keys, outboxRetention time.Duration, yearEnd FinancialYearEnd) *Eraser {
+	if yearEnd == (FinancialYearEnd{}) {
+		yearEnd = DefaultFinancialYearEnd
+	}
 	// outboxMatch is a constant over this service's own columns: the kit refuses only a Match without
 	// $1, and the tests run the statement.
 	scrub, _ := erasure.OutboxScrubStatement(erasure.OutboxScrubConfig{Match: outboxMatch})
 	return &Eraser{
 		repo: &postgresRepo{db: db, keys: keys}, keys: keys, retention: erasure.IntervalArg(outboxRetention),
-		scrub: scrub, now: time.Now,
+		scrub: scrub, now: time.Now, yearEnd: yearEnd,
 	}
 }
 
@@ -226,8 +231,9 @@ func (e *Eraser) confirm(tx *gorm.DB, ctx context.Context, customerID string, ou
 }
 
 // PurgeErased implements ports.RetentionStore (PERSONAL_DATA.md 4.7: payment records and the closed
-// billing account are kept 7 years). A payment of an anonymised account goes when the calendar year
-// of its payment date, taken as the financial year of issue, ended retentionMonths ago; an
+// billing account are kept 7 years from the end of the financial year of issue). A payment of an
+// anonymised account goes when the financial year that holds its payment date (the year end is the
+// deployer's, see FinancialYearEnd) ended retentionMonths ago; an
 // anonymised account goes once it has no payment left and was created retentionMonths ago. The
 // deletes are audited as the system user; the rows they copy are anonymised already.
 func (e *Eraser) PurgeErased(ctx context.Context, retentionMonths int) (ports.RetentionResult, error) {
@@ -237,7 +243,7 @@ func (e *Eraser) PurgeErased(ctx context.Context, retentionMonths int) (ports.Re
 			return err
 		}
 		pay := tx.Exec(`DELETE FROM payments p USING billing_accounts a WHERE p.account_id = a.id AND a.erased_at IS NOT NULL
-			AND date_trunc('year', p.payment_date) + interval '1 year' + make_interval(months => ?) <= now() AT TIME ZONE 'UTC'`, retentionMonths)
+			AND `+e.yearEnd.purgeCutoffSQL()+` + make_interval(months => ?) <= now() AT TIME ZONE 'UTC'`, retentionMonths)
 		if pay.Error != nil {
 			return pay.Error
 		}

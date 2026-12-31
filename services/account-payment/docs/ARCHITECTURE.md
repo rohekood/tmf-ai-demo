@@ -180,11 +180,17 @@ account only; the customer's name and id stayed for ever. It now erases the cust
   records across services, 4.4). The money fields, the gateway reference and the dates stay: they identify no person
   without the token.
 * **Retention job.** `usecase.PurgeErased` runs at start and every `ACCOUNT_PAYMENT_RETENTION_INTERVAL` (default 24h): it
-  deletes the payments of anonymised accounts whose calendar year (taken as the financial year of issue, 4.7) ended
+  deletes the payments of anonymised accounts whose financial year (the one that holds the payment date, 4.7) ended
   `ACCOUNT_PAYMENT_RETENTION_MONTHS` ago (default and minimum 84: the period can be made longer, never shorter than the legal
   one), then the anonymised accounts that have no payment left and were created that long ago. Only accounts with
   `erased_at` are ever touched: a customer who exists keeps everything. The deletes are audited as the system; the audit
-  rows already hold anonymised data. Rejected: counting from the erasure date (the clock of the legal duty is the
+  rows already hold anonymised data. The financial year ends on `ACCOUNT_PAYMENT_FINANCIAL_YEAR_END` (`MM-DD`, default
+  `12-31`): a **deployer setting, not a fact about the business**: the default is the calendar year until the deployer says
+  what the financial year is, and a deployer whose year ends on another day must set it, or the job counts from the wrong
+  day (deleting a payment up to 11 months early cannot be undone). The cutoff is the day after that year end, in UTC (`payment_date` is a
+  timestamp without time zone, written in UTC), plus the retention months. An impossible day (`02-30`, `04-31`) or any other
+  form stops the start; `02-29` is accepted and means the last day of February (29 February in a leap year, 28 February
+  otherwise). The start logs the effective clock (`payment retention clock`). Rejected: counting from the erasure date (the clock of the legal duty is the
   invoice's, and an old payment would be kept 7 more years).
 * **Not here.** Asking the payment provider to delete the vaulted method (D4, task `real-gdpr-erasure-external-systems`);
   the platform-wide audit retention (`real-audit-log-retention`); the ledger's own retention (4.5).
@@ -498,8 +504,8 @@ on an order cancel) and so that Billing and Invoicing can notice it (`docs/inter
   the saga consumer is on, because the outbox relay and the saga's replies need it.
 * `ACCOUNT_PAYMENT_OUTBOX_RETENTION` (default `168h`): how long the relay's published outbox rows are kept before the hourly pruner deletes them.
 * `ERASURE_REF_KEY` (required unless `APP_ENV` is dev, development, test or local), `ACCOUNT_PAYMENT_ERASURE_QUEUE` (default
-  `q.account.payment`), `ACCOUNT_PAYMENT_RETENTION_MONTHS` (default and minimum `84`), `ACCOUNT_PAYMENT_RETENTION_INTERVAL` (default
-  `24h`): see "Erasing a customer".
+  `q.account.payment`), `ACCOUNT_PAYMENT_RETENTION_MONTHS` (default and minimum `84`), `ACCOUNT_PAYMENT_FINANCIAL_YEAR_END` (`MM-DD`, default
+  `12-31`, a deployer setting), `ACCOUNT_PAYMENT_RETENTION_INTERVAL` (default `24h`): see "Erasing a customer".
 * `SAGA_PAYMENT_CONSUMER` (default on; `false` turns the saga's payment consumer and publisher off).
 * `GATEWAY_TIMEOUT` (default `10s`): the deadline of each gateway call, a Go duration above 0 and below
   30s; anything else stops the start.

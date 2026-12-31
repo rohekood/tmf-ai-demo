@@ -55,6 +55,7 @@ const erasureQueueEnv = "ACCOUNT_PAYMENT_ERASURE_QUEUE"
 const (
 	retentionMonthsEnv     = "ACCOUNT_PAYMENT_RETENTION_MONTHS"
 	defaultRetentionMonths = 84
+	financialYearEndEnv    = "ACCOUNT_PAYMENT_FINANCIAL_YEAR_END"
 	retentionIntervalEnv   = "ACCOUNT_PAYMENT_RETENTION_INTERVAL"
 	defaultRetentionEvery  = 24 * time.Hour
 )
@@ -170,6 +171,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	yearEnd, err := repository.ParseFinancialYearEnd(getEnv(financialYearEndEnv))
+	if err != nil {
+		return fmt.Errorf("%s: %w", financialYearEndEnv, err)
+	}
+	slog.Info("payment retention clock", "financialYearEnd", yearEnd.String(), "retentionMonths", retentionMonths,
+		"rule", "payments of erased accounts are deleted retentionMonths after the end of the financial year of the payment date")
 	retentionEvery, err := envconfig.PositiveDuration(retentionIntervalEnv, getEnv(retentionIntervalEnv), defaultRetentionEvery, "24h")
 	if err != nil {
 		return err
@@ -203,7 +210,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	uc := usecase.New(repository.NewRepository(db, repository.WithErasureKeys(erasureKeys)), gw, usecase.WithGatewayTimeout(gwTimeout))
 	events := handler.NewEventHandler(uc)
-	eraser := repository.NewEraser(db, erasureKeys, retention)
+	eraser := repository.NewEraser(db, erasureKeys, retention, yearEnd)
 	erasures := handler.NewErasureHandler(eraser)
 
 	// The publisher relays the outbox (the operator's evt.payment.refunded) and, with the saga's

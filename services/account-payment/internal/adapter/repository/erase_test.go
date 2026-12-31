@@ -60,7 +60,7 @@ func failRow(t *testing.T, db *gorm.DB, needle string) {
 
 func newEraser(t *testing.T, db *gorm.DB) *repository.Eraser {
 	t.Helper()
-	return repository.NewEraser(db, testKeys(t), outboxKeep)
+	return repository.NewEraser(db, testKeys(t), outboxKeep, repository.FinancialYearEnd{})
 }
 
 func newRepo(t *testing.T, db *gorm.DB) interface {
