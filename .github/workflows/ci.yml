@@ -224,6 +224,9 @@ jobs:
       # --with-deps: the runner image already has Chromium's libraries, and the apt step (dbus upgrade)
       # hung the job until its timeout.
       - name: Install Playwright Chromium
+        timeout-minutes: 4
+        env:
+          DEBUG: pw:install
         run: yarn playwright install chromium
 
       # Every Storybook story as a browser test (vitest.stories.config.ts); separate from the unit
