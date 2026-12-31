@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-catalog-cart-offering-payload-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-008-catalog-cart-offering-payload-followups-followups-followups (PR #697, https://github.com/rohekood/tmf-ai-demo/pull/697).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "services/pricing",
   "depends_on": [
@@ -14,9 +14,24 @@
     },
     {
       "step": "Coordinate gap-008-onetime-fee-cart/-order/-quote with the open item in gap-023-vat-rate-overrides-followups (per-line taxRate carried and shown by cart, order, quote): the fee line has its own tax rate, so the two must agree on one shape; add a depends_on or a decision entry",
-      "done": false
+      "done": true
     }
   ],
-  "questions": [],
-  "decisions": []
+  "questions": [
+    {
+      "timestamp": "2026-12-31T13:08:20Z",
+      "raised_by": "task-worker",
+      "question": "Is the first bill the first captured payment (first recurring period plus the one-time fee, VAT on both) until a bill run exists, or should the fee be a separate payment?",
+      "context": "Interpretation recorded in the parent's decisions and gap-008-onetime-fee-payment. Only the owner can confirm; if a separate payment is wanted, gap-008-onetime-fee-payment must be adjusted."
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:08:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The fee line's tax rate is already per line in the shipped shape: cart cartTotalPrice[] oneTime entry, cart item price[] oneTime, order orderTotalPrice[]/item price[] and quote Totals.OneTime/Item.OneTime each carry {priceType, amount, netAmount, taxAmount, taxRate, currency}. gap-023-vat-rate-overrides-followups item 'cart, order and quote carry and show the per-line taxRate' must therefore extend these entries (recurring entry gets the same taxRate field, one shape for both) and not add a second structure. No depends_on added: both gap-008-onetime-fee-cart/-order/-quote are closed, so the ordering is already satisfied.",
+      "rationale": "Rejected a separate fee-tax field or a depends_on edge: the data already exists on the oneTime entries and the dependencies are closed; an extra edge would only add noise. Left gap-023 file untouched (outside this task's scope)."
+    }
+  ],
+  "stage": "implementing"
 }
