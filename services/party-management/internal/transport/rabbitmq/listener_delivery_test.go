@@ -208,6 +208,7 @@ func TestListener_HandleCommand_SagaCommandsDoNotRequireABearerToken(t *testing.
 func TestBearerRequired(t *testing.T) {
 	assert.False(t, bearerRequired(CmdPartyFinalizeDeletion))
 	assert.False(t, bearerRequired(CmdPartyCancelDeletion))
+	assert.False(t, bearerRequired(CmdPartyInitiateDeletion))
 	for _, key := range []string{CmdPartyCreate, CmdPartyUpdate, CmdPartyPatch, CmdPartyDelete, CmdPartyPurge, QueryPartyGet, QueryPartySearch} {
 		assert.True(t, bearerRequired(key), key)
 	}

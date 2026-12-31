@@ -1920,6 +1920,22 @@
       "vhost": "/",
       "destination": "party.commands",
       "destination_type": "queue",
+      "routing_key": "cmd.party.initiate_deletion",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "tmf.party",
+      "destination_type": "exchange",
+      "routing_key": "cmd.party.initiate_deletion",
+      "arguments": {}
+    },
+    {
+      "source": "tmf.party",
+      "vhost": "/",
+      "destination": "party.commands",
+      "destination_type": "queue",
       "routing_key": "query.party.get",
       "arguments": {}
     },

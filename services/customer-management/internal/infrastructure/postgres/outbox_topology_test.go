@@ -29,3 +29,10 @@ func TestEventsExchange_CustomerEventsReachEveryConsumer(t *testing.T) {
 	// customer.events queue that consumes party events from tmf.events (no loop).
 	assert.Empty(t, topologytest.Routes(t, EventsExchange, "evt.party.updated"))
 }
+
+// The command that starts a person's deletion after the erasure of their last customer is relayed
+// to customer.events like every outbox row; the broker must carry it on to party-management's
+// command queue (customer.events -> tmf.party -> party.commands) and nowhere else.
+func TestEventsExchange_PartyDeletionCommandReachesPartyManagementOnly(t *testing.T) {
+	assert.Equal(t, []string{"party.commands"}, topologytest.Routes(t, EventsExchange, "cmd.party.initiate_deletion"))
+}

@@ -10,35 +10,35 @@
   "checklist": [
     {
       "step": "Failing tests first: a customer erase whose person has no other customer queues the party deletion command in the outbox in the same transaction as the delete",
-      "done": false
+      "done": true
     },
     {
       "step": "A person with another non-erased customer keeps the party: no command is queued; the last customer erased of a person with several starts it",
-      "done": false
+      "done": true
     },
     {
       "step": "Idempotent and race-safe: two customers of one person erased concurrently start exactly one party deletion, never zero (per-party advisory lock taken in the erase transaction, integration test against Postgres); a redelivered delete command or a retried request starts none twice",
-      "done": false
+      "done": true
     },
     {
       "step": "No loop: an erasure of requested_by system (party deletion event, retry worker) never starts a party deletion; a customer without a party starts none",
-      "done": false
+      "done": true
     },
     {
       "step": "Works for self-service DELETE and for staff erasure (the same cmd.customer.delete path); the command is sent without a user token and party-management accepts it (bearerRequired exemption) and runs the same pre-check, which refuses when a customer exists again",
-      "done": false
+      "done": true
     },
     {
       "step": "Topology: binding customer.events to tmf.party for the new key in scripts/rabbitmq/definitions.json, party.commands binding, party-management listener binds the key; raise-gitops task item for the cluster sync",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/architecture/PERSONAL_DATA.md 4.2 item 3 and docs/ERASURE_RUNBOOK.md 8.1 rewritten (automatic start, manual steps only for a failed or refused start, the answer to the data subject waits for the party-management confirmation); the reword item of real-gdpr-erasure-party-management-followups is ticked off there",
-      "done": false
+      "done": true
     },
     {
       "step": "100% coverage of services/customer-management and services/party-management (COVERAGE_MODULES scripts/coverage-gate.sh go), run-checks green, mutation test of the other-customer check and of the race guard",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -47,6 +47,42 @@
       "recorded_by": "task-worker",
       "decision": "Owner decision 2026-12-31, answer to the question 'GDPR: when a customer asks to be erased, should that also erase the person behind it (the party: name, contacts, identification, attachments)? Today it doesn't: customer erasure only removes customer data, and the person is erased only when someone separately deletes the party': 'Yes, if no other customer (Recommended)'. Given directly by the user to the orchestrator.",
       "rationale": "Recorded verbatim as the requirement of this task; it overrides PERSONAL_DATA.md 4.2 item 3 ('a customer deletion does not erase the party')."
+    },
+    {
+      "timestamp": "2026-12-31T10:52:27Z",
+      "recorded_by": "task-worker",
+      "decision": "The 'no other customer' decision is made inside the erase transaction: pg_advisory_xact_lock on the party id first, then the delete, then a count of the customers left (SearchCustomers party_id); none left queues cmd.party.initiate_deletion in the outbox in the same transaction.",
+      "rationale": "Atomic with the delete (no crash window between the erase and the start) and race-safe: without the lock two concurrent erasures of one person's customers each still see the other and start nothing (the integration test failed every round in the mutation test). Rejected: counting after commit in a handler (same zero-start race, plus a lost command on a crash), a DB constraint (nothing to constrain, the fact is an absence of rows), SERIALIZABLE isolation (retries on every erase for a rare case)."
+    },
+    {
+      "timestamp": "2026-12-31T10:52:27Z",
+      "recorded_by": "task-worker",
+      "decision": "'No other customer' means no other existing customer of the party in any status (Closed and Suspended included), not only active ones.",
+      "rationale": "The owner said 'no other customer' and a person with a retained customer record must keep their party; the party deletion would otherwise erase that customer through handlePartyDeleted. The manual path (runbook 8.1 item 3, cmd.party.delete, whose pre-check counts active customers only) still erases a person who has only closed customers. Rejected: counting active only (erases a person who still has a closed customer without anyone asking for it)."
+    },
+    {
+      "timestamp": "2026-12-31T10:52:27Z",
+      "recorded_by": "task-worker",
+      "decision": "A new command cmd.party.initiate_deletion, written to the customer outbox and routed customer.events -> tmf.party -> party.commands (two bindings added to scripts/rabbitmq/definitions.json), handled by the same code as cmd.party.delete but exempt from the bearer check and without the RPC pre-check. A raise-gitops task item records the cluster sync.",
+      "rationale": "The outbox does not store tokens (GAP-012), so cmd.party.delete (bearer required, pre-check RPC forwards the caller's token to query.customer.search) cannot be sent from the erase path. The saga's own check in customer-management (evt.party.deletion_initiated cancels when a customer is active) still protects, and a party already gone or pending is a success so a redelivery never dead-letters. Rejected: publishing directly after the commit (lost on a crash), reusing cmd.party.delete with a service token (no service-token mechanism), a new consumer queue."
+    },
+    {
+      "timestamp": "2026-12-31T10:52:27Z",
+      "recorded_by": "task-worker",
+      "decision": "An erasure whose request is requested_by system (handlePartyDeleted, the retry worker of such a request) never starts a party deletion; self and staff erasures do.",
+      "rationale": "Breaks the loop party deletion -> handlePartyDeleted -> customer erase -> party deletion without a flag that a retry would lose: the ledger row already carries the kind. Side effect: a system-initiated erasure from another service would not start one either; none exists today. Rejected: a context flag (lost when the worker retries), a new ledger column (migration for no gain)."
+    },
+    {
+      "timestamp": "2026-12-31T10:52:27Z",
+      "recorded_by": "task-worker",
+      "decision": "The queued command carries no user header, and party-management audits it as system.customer-management.",
+      "rationale": "The existing test TestASelfServiceErasureLeavesNoTraceOfTheCustomersOwnID requires that no outbox row keeps a user header after an erasure (PERSONAL_DATA.md 4.9); I kept that rule instead of narrowing the test to non-system users."
+    },
+    {
+      "timestamp": "2026-12-31T10:52:27Z",
+      "recorded_by": "task-worker",
+      "decision": "The immediate reply of cmd.customer.delete / DELETE stays 'deleted' (the customer is erased); waiting for the party confirmation before answering the data subject is a documented operator rule (PERSONAL_DATA.md 4.2 item 3, runbook 8.1 item 1), not code.",
+      "rationale": "No code path answers the data subject today; the erasure is asynchronous across services and the answer is given by the operator against the confirmations. Rejected: delaying the RPC reply until party-management confirms (an RPC would hang for the saga and every other service's confirmation already works the same way)."
     }
   ],
   "stage": "implementing"

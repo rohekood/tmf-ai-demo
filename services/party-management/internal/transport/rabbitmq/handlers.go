@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"tmf/pkg/audituser"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/party-management/internal/domain"
 	"tmf/services/party-management/internal/partyid"
@@ -48,6 +49,10 @@ const (
 	CmdPartyFinalizeDeletion = "cmd.party.finalize_deletion"
 	CmdPartyCancelDeletion   = "cmd.party.cancel_deletion"
 	CmdPartyPurge            = "cmd.party.purge"
+	// CmdPartyInitiateDeletion is sent by customer-management, through its outbox and the
+	// customer.events exchange, when the customer it erased was the last of the person (owner decision
+	// 2026-12-31). It starts the same saga as cmd.party.delete, without a user token.
+	CmdPartyInitiateDeletion = "cmd.party.initiate_deletion"
 )
 
 // CustomerChecker is a port for checking whether a party has linked customers.
@@ -720,7 +725,27 @@ func (h *Handlers) HandlePatchParty(ctx context.Context, d amqp.Delivery) error 
 	return fmt.Errorf("%w: %s", domain.ErrInvalidType, payload.ID)
 }
 
+// HandleDeleteParty is cmd.party.delete: a user (staff, through the BFF) starts the party deletion.
+// The pre-check refuses it while the party has an active customer.
 func (h *Handlers) HandleDeleteParty(ctx context.Context, d amqp.Delivery) error {
+	return h.initiateDeletion(ctx, d, true)
+}
+
+// HandleInitiateDeletion is cmd.party.initiate_deletion: customer-management erased the last customer
+// of the person and asks for the deletion of the person. It carries no token, so the pre-check RPC
+// (which forwards the caller's token) cannot run; the saga's own check does the job: customer-management
+// answers evt.party.deletion_initiated with cmd.party.cancel_deletion when any active customer exists.
+// A party that is already gone is a success (nothing left to start), and a party already pending too.
+func (h *Handlers) HandleInitiateDeletion(ctx context.Context, d amqp.Delivery) error {
+	// The command carries no user (the data subject's id is kept out of the sender's outbox): the
+	// audit rows of the saga start name the service that sent it.
+	if user, _ := d.Headers["user"].(string); user == "" {
+		ctx = context.WithValue(ctx, domain.UserContextKey, audituser.SystemUser("customer-management"))
+	}
+	return h.initiateDeletion(ctx, d, false)
+}
+
+func (h *Handlers) initiateDeletion(ctx context.Context, d amqp.Delivery, precheck bool) error {
 	ctx = h.extractUser(ctx, d)
 	var payload DeletePartyPayload
 	if err := json.Unmarshal(d.Body, &payload); err != nil {
@@ -735,7 +760,7 @@ func (h *Handlers) HandleDeleteParty(ctx context.Context, d amqp.Delivery) error
 	// Pre-check: reject immediately if the party has linked customers. It fails closed: when the
 	// check cannot be completed the delete is refused with an INTERNAL error reply, because
 	// proceeding would let a party with customers into the saga unchecked.
-	if h.customerChecker != nil {
+	if precheck && h.customerChecker != nil {
 		hasCustomers, err := h.customerChecker.HasCustomers(ctx, payload.ID)
 		if err != nil {
 			return fmt.Errorf("%w for party %s: %w", errCustomerCheckFailed, payload.ID, err)
@@ -748,6 +773,10 @@ func (h *Handlers) HandleDeleteParty(ctx context.Context, d amqp.Delivery) error
 	// 1. Get current party
 	if err := h.tm.Run(ctx, func(txCtx context.Context) error {
 		party, err := h.repo.GetParty(txCtx, payload.ID)
+		if errors.Is(err, domain.ErrNotFound) && !precheck {
+			slog.Info("party deletion not started: the party is already gone", "party_id", payload.ID)
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("failed to get party: %w", err)
 		}

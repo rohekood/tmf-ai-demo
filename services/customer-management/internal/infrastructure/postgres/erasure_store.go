@@ -323,6 +323,19 @@ func (s *ErasureStore) ScrubOutbox(ctx context.Context, customerID string, reten
 	return res.RowsAffected, nil
 }
 
+// LockParty takes pg_advisory_xact_lock on a 64-bit hash of the party id, held until the transaction
+// ends. A hash collision of two party ids only makes their erasures wait for each other.
+func (s *ErasureStore) LockParty(ctx context.Context, partyID string) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "customer-erasure-party:"+partyID).Error; err != nil {
+		return fmt.Errorf("failed to lock the party: %w", err)
+	}
+	return nil
+}
+
 // InTx implements erasure.TxRunner: fn runs in one transaction of the TransactionManager (so the
 // audit user is set and the repositories find the transaction in the context).
 func (s *ErasureStore) InTx(ctx context.Context, fn func(ctx context.Context, tx erasure.StateTx) error) error {

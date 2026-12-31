@@ -190,6 +190,7 @@ func TestProcessErrors(t *testing.T) {
 	assert.Equal(t, domain.ErasureCommitted, r.store.rows[id].State)
 
 	// Recording the failed attempt can itself fail: both causes are reported.
+	r.repo.customers["cust-1"] = true // the last loop round deleted it before its lock failed
 	r.repo.delErr = errors.New("first")
 	r.tm.err = errors.New("tx down")
 	err = r.svc.Process(ctx, id)

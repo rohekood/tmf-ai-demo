@@ -23,6 +23,14 @@ import (
 // EvtCustomerDeleted is the event that means "erase this customer from every service".
 const EvtCustomerDeleted = "evt.customer.deleted"
 
+// CmdPartyInitiateDeletion is the command that starts the deletion of a person after the erasure of
+// their last customer. It is written to the outbox in the erase transaction, so it exists exactly
+// when the delete committed; the relay publishes it to the customer.events exchange, which
+// scripts/rabbitmq/definitions.json binds to party-management's command queue. It carries only the
+// party id and no user token: party-management accepts it unauthenticated like the saga commands and
+// runs the same pre-check as cmd.party.delete.
+const CmdPartyInitiateDeletion = "cmd.party.initiate_deletion"
+
 // DefaultReportAfter is when an erasure that is not complete counts as overdue and alerts
 // (decided by the owner on 2026-12-28; a data subject must be answered within one month).
 const DefaultReportAfter = 72 * time.Hour
@@ -161,8 +169,11 @@ func (s *Service) Process(ctx context.Context, requestID string) error {
 	if _, err := s.journal.AppendRequest(ctx, req.RequestID, customerID); err != nil {
 		return s.attemptFailed(ctx, req, err)
 	}
+	// An erasure that a party deletion caused (requested_by system: the party event, the retry worker)
+	// never starts one: the person is already gone or going.
+	startParty := req.RequestedBy != domain.RequesterSystem
 	err = kit.GuardedDelete(ctx, s.runner, req.RequestID, func(ctx context.Context) error {
-		return s.erase(ctx, customerID)
+		return s.erase(ctx, customerID, startParty)
 	})
 	switch {
 	case err == nil, errors.Is(err, kit.ErrRequestVoided), errors.Is(err, kit.ErrAlreadyDeleted):
@@ -178,14 +189,70 @@ func (s *Service) Process(ctx context.Context, requestID string) error {
 // erase is the delete transaction: the customer (its child rows cascade), the redaction of its audit
 // copies (after the data change, so the rows the delete just wrote are covered), the scrub of its own
 // outbox rows (and their identity headers) and the evt.customer.deleted that tells every service to erase.
-func (s *Service) erase(ctx context.Context, customerID string) error {
+// When startParty is set and the customer had a party, the party is locked first and, once the customer
+// is gone, the person is erased as well if no other customer is left (startPartyDeletion).
+func (s *Service) erase(ctx context.Context, customerID string, startParty bool) error {
+	partyID, err := s.lockPartyOf(ctx, customerID, startParty)
+	if err != nil {
+		return err
+	}
 	if err := s.repo.DeleteCustomer(ctx, customerID); err != nil {
 		return fmt.Errorf("failed to delete customer: %w", err)
 	}
 	if _, err := s.store.RedactAudit(ctx, customerID, kit.NewTombstoneID()); err != nil {
 		return err
 	}
-	return s.publishDeleted(ctx, customerID)
+	if err := s.publishDeleted(ctx, customerID); err != nil {
+		return err
+	}
+	return s.startPartyDeletion(ctx, partyID)
+}
+
+// lockPartyOf returns the party of the customer and takes its lock, or "" when the erasure must not
+// start a party deletion (startParty is false) or the customer has no party. The lock is taken before
+// the delete: two erasures of customers of one person run one after the other from here to commit.
+func (s *Service) lockPartyOf(ctx context.Context, customerID string, startParty bool) (string, error) {
+	if !startParty {
+		return "", nil
+	}
+	c, err := s.repo.GetCustomer(ctx, customerID)
+	if err != nil {
+		return "", err // domain.ErrNotFound reaches Process, which voids the request
+	}
+	if c.PartyID == "" {
+		return "", nil
+	}
+	if err := s.store.LockParty(ctx, c.PartyID); err != nil {
+		return "", err
+	}
+	return c.PartyID, nil
+}
+
+// startPartyDeletion queues CmdPartyInitiateDeletion when no customer of the person is left. It runs
+// in the erase transaction under the party lock, after the customer's delete: the customers it counts
+// are those that exist once this delete and every earlier committed one are applied, so of two
+// concurrent last erasures exactly one (the later to commit) finds none, and the command is atomic with
+// the delete. A customer created for the person after the commit is caught by the pre-check of
+// cmd.party.delete and by customer-management's evt.party.deletion_initiated check.
+func (s *Service) startPartyDeletion(ctx context.Context, partyID string) error {
+	if partyID == "" {
+		return nil
+	}
+	left, err := s.repo.SearchCustomers(ctx, map[string]any{"party_id": partyID})
+	if err != nil {
+		return fmt.Errorf("failed to count the other customers of the party: %w", err)
+	}
+	if len(left) > 0 {
+		return nil
+	}
+	// The row carries no user header: the outbox stores the context's user, and a customer's erasure
+	// leaves no user header in any outbox row (PERSONAL_DATA.md 4.9). party-management audits the
+	// command as the service that sent it.
+	if err := s.events.Publish(context.WithValue(ctx, domain.UserContextKey, nil), CmdPartyInitiateDeletion, map[string]string{"id": partyID}); err != nil {
+		return fmt.Errorf("failed to queue the party deletion: %w", err)
+	}
+	slog.Info("party deletion queued: the erased customer was the last of the person")
+	return nil
 }
 
 // publishDeleted queues evt.customer.deleted, then strips the acting user's headers from every outbox

@@ -171,6 +171,7 @@ type fakeStore struct {
 	redacted   []string
 	scrubbed   []string
 	stripped   []string
+	locked     []string
 	voids      [][]string
 	customers  []string
 	attempts   []error
@@ -315,6 +316,11 @@ func (s *fakeStore) StripOutboxIdentity(_ context.Context, id string) (int64, er
 	return 1, s.errs["StripOutboxIdentity"]
 }
 
+func (s *fakeStore) LockParty(_ context.Context, partyID string) error {
+	s.locked = append(s.locked, partyID)
+	return s.errs["LockParty"]
+}
+
 func (s *fakeStore) ScrubOutbox(_ context.Context, id string, _ time.Duration) (int64, error) {
 	s.scrubbed = append(s.scrubbed, id)
 	return 1, s.errs["ScrubOutbox"]
@@ -325,6 +331,8 @@ type fakeRepo struct {
 	domain.Repository
 	customers map[string]bool
 	created   map[string]time.Time
+	party     map[string]string // customer id -> party id
+	searchErr error
 	getErr    error
 	delErr    error
 	deleted   []string
@@ -337,7 +345,20 @@ func (r *fakeRepo) GetCustomer(_ context.Context, id string) (*domain.Customer, 
 	if !r.customers[id] {
 		return nil, domain.ErrNotFound
 	}
-	return &domain.Customer{ID: id, CreatedAt: r.created[id]}, nil
+	return &domain.Customer{ID: id, CreatedAt: r.created[id], PartyID: r.party[id]}, nil
+}
+
+func (r *fakeRepo) SearchCustomers(_ context.Context, criteria map[string]any) ([]domain.Customer, error) {
+	if r.searchErr != nil {
+		return nil, r.searchErr
+	}
+	var out []domain.Customer
+	for id := range r.customers {
+		if r.party[id] == criteria["party_id"] {
+			out = append(out, domain.Customer{ID: id, PartyID: r.party[id]})
+		}
+	}
+	return out, nil
 }
 
 func (r *fakeRepo) DeleteCustomer(_ context.Context, id string) error {
@@ -353,13 +374,17 @@ func (r *fakeRepo) DeleteCustomer(_ context.Context, id string) error {
 }
 
 type fakeEvents struct {
-	err    error
-	events []string
+	err     error
+	failKey string // the only routing key whose publish fails
+	events  []string
 }
 
 func (e *fakeEvents) Publish(_ context.Context, key string, payload any) error {
 	if e.err != nil {
 		return e.err
+	}
+	if e.failKey != "" && e.failKey == key {
+		return errors.New("publish failed")
 	}
 	e.events = append(e.events, key+":"+payload.(map[string]string)["id"])
 	return nil

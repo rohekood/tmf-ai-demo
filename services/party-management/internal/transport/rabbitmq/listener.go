@@ -80,6 +80,8 @@ func (l *Listener) GetHandler(routingKey string, h *Handlers) (func(context.Cont
 		return h.HandleGetParty, true
 	case QueryPartySearch:
 		return h.HandleSearchParty, true
+	case CmdPartyInitiateDeletion:
+		return h.HandleInitiateDeletion, true
 	case CmdPartyFinalizeDeletion:
 		return h.HandleFinalizeDeletion, true
 	case CmdPartyCancelDeletion:
@@ -92,12 +94,12 @@ func (l *Listener) GetHandler(routingKey string, h *Handlers) (func(context.Cont
 }
 
 // bearerRequired reports whether a command must carry an Authorization header. The saga commands
-// customer-management sends in reaction to a party event (finalize/cancel deletion) are the
-// exception: the outbox does not store the originating user's bearer token (GAP-012), so the
-// event, and the command sent in reaction to it, carry the user's identity (the "user" header)
-// but no token.
+// customer-management sends in reaction to a party event (finalize/cancel deletion) and after the
+// erasure of a person's last customer (initiate deletion) are the exception: the outbox does not
+// store the originating user's bearer token (GAP-012), so the event, and the command sent in
+// reaction to it, carry the user's identity (the "user" header) but no token.
 func bearerRequired(routingKey string) bool {
-	return routingKey != CmdPartyFinalizeDeletion && routingKey != CmdPartyCancelDeletion
+	return routingKey != CmdPartyFinalizeDeletion && routingKey != CmdPartyCancelDeletion && routingKey != CmdPartyInitiateDeletion
 }
 
 func (l *Listener) Start(ctx context.Context, h *Handlers) error {
@@ -138,6 +140,7 @@ func (l *Listener) Start(ctx context.Context, h *Handlers) error {
 		CmdPartyDelete,
 		CmdPartyFinalizeDeletion,
 		CmdPartyCancelDeletion,
+		CmdPartyInitiateDeletion,
 		CmdPartyPurge,
 		QueryPartyGet,
 		QueryPartySearch,
