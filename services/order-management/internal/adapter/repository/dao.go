@@ -16,10 +16,11 @@ type OrderTable struct {
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	// The fulfilment (the service order's state): all NULL until the first report.
-	FulfilmentServiceOrderID *string `gorm:"type:uuid"`
-	FulfilmentState          *string
-	FulfilmentReason         *string
-	FulfilmentAt             *time.Time
+	FulfilmentServiceOrderID  *string `gorm:"type:uuid"`
+	FulfilmentState           *string
+	FulfilmentReason          *string
+	FulfilmentAt              *time.Time
+	FulfilmentNothingToFulfil bool `gorm:"not null;default:false"`
 	// The installation (the completed field work order): both NULL until the visit is reported.
 	InstallationWorkOrderID *string `gorm:"type:uuid"`
 	InstallationCompletedAt *time.Time

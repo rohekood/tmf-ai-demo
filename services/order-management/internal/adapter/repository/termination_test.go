@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -81,6 +82,53 @@ func TestCreateTermination_ACancelledOrdersProductCanBeEnded(t *testing.T) {
 	repo := repository.NewRepository(db)
 	p := soldProduct(t, repo, db, "cancelled-order")
 	require.NoError(t, repo.CreateTermination(context.Background(), terminationOrder(p), []domain.OwnedProduct{p}, terminationEvent))
+}
+
+// A sale whose service order has nothing to fulfil (no resource item: still acknowledged; no
+// service item: reported completed) is reported as such by the event, and the product can be ended
+// while the sale's fulfilment is not final; once an operator takes the order (inProgress) it cannot.
+func TestCreateTermination_ASaleWithNothingToFulfilCanBeEnded(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	for _, state := range []string{"acknowledged", "completed"} {
+		p := soldProduct(t, repo, db, "")
+		cmd := domain.FulfilmentCommand{ServiceOrderID: uuid.NewString(), OrderID: p.OrderID, State: state, NothingToFulfil: true, At: t0}
+		_, err := repo.RecordFulfilment(context.Background(), cmd, t0, fulfilChanged)
+		require.NoError(t, err)
+
+		require.NoError(t, repo.CreateTermination(context.Background(), terminationOrder(p), []domain.OwnedProduct{p}, terminationEvent), state)
+	}
+
+	p := soldProduct(t, repo, db, "")
+	so := uuid.NewString()
+	for i, state := range []string{"acknowledged", "inProgress"} {
+		_, err := repo.RecordFulfilment(context.Background(), domain.FulfilmentCommand{ServiceOrderID: so, OrderID: p.OrderID, State: state, NothingToFulfil: i == 0, At: t0.Add(time.Duration(i) * time.Minute)}, t0, fulfilChanged)
+		require.NoError(t, err)
+	}
+	err := repo.CreateTermination(context.Background(), terminationOrder(p), []domain.OwnedProduct{p}, terminationEvent)
+	assert.ErrorIs(t, err, domain.ErrNotTerminable)
+}
+
+// A termination order that decomposes to no service item (the offering has no termination rule) is
+// reported completed with nothingToFulfil by Order Decomposition, under the termination order's id:
+// the fulfilment is recorded on the termination order itself, flag included.
+func TestRecordFulfilment_ATerminationWithNothingToTakeDownIsCompletedWithTheFlag(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	p := soldProduct(t, repo, db, "completed")
+	order := terminationOrder(p)
+	require.NoError(t, repo.CreateTermination(context.Background(), order, []domain.OwnedProduct{p}, terminationEvent))
+
+	so := uuid.NewString()
+	cmd := domain.FulfilmentCommand{ServiceOrderID: so, OrderID: order.ID, State: "completed", NothingToFulfil: true, At: t0.Add(time.Minute)}
+	result, err := repo.RecordFulfilment(context.Background(), cmd, t0.Add(time.Hour), fulfilChanged)
+	require.NoError(t, err)
+	assert.Equal(t, domain.FulfilmentApplied, result)
+
+	got, err := repo.GetOrder(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.KindTermination, got.Kind)
+	assert.Equal(t, domain.Fulfilment{ServiceOrderID: so, State: "completed", NothingToFulfil: true, At: t0.Add(time.Minute)}, *got.Fulfilment)
 }
 
 func TestCreateTermination_Refusals(t *testing.T) {

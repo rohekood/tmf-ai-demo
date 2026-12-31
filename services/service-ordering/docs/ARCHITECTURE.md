@@ -106,7 +106,11 @@ acknowledged --> inProgress --> completed
   end it (`completed` or `failed`); operators and tests use REST (`PATCH serviceOrder/{id}` with
   `{"state": ...}`, the TMF641 `cancelServiceOrder`). Activation's result will drive the last step
   later. An order with no item that needs a pool resource stays `acknowledged`: it starts when a
-  component takes it, not before (starting it would claim fulfilment began with nothing doing it).
+  component takes it, not before (starting it would claim fulfilment began with nothing doing it). With fulfilment on, its acknowledged
+  event carries `nothingToFulfil: true` (`Order.NothingToFulfil`, set at creation for the announcement only, not stored), so Order Management
+  does not make the product wait for a final state that will not come (`real-product-termination-without-fulfilment`). The order is
+  deliberately **not** completed or cancelled for that: Service Inventory would create an active service for a `completed` order's items with
+  nothing provisioned, and a cancel would say something nobody asked for.
 * **PATCH is a state driver, not a general TMF641 update.** The state belongs to Service Ordering, so
   `PATCH serviceOrder/{id}` stays the operator and fulfilment-component way to move an order (gated by
   `serviceorder:update:any`, plus `serviceorder:cancel:any` for `cancelled`; a component that holds only
@@ -603,8 +607,12 @@ REST `POST serviceOrder` takes the same body.
 * `evt.service.order.state.changed` of the delete order carries `action: delete` items; Order Management records it as the termination
   order's fulfilment and Service Inventory ends the services (docs/interfaces/service-inventory.json). Migration `000008`: `action`
   accepts `delete`, the item columns `terminates_order_id`/`terminates_item_id` (a CHECK keeps them together and only on a delete).
-* **Limitation.** An original service order with no resource items never leaves `acknowledged`, so a product bought that way cannot be
-  terminated (the delete order fails with the reason above and Order Management refuses the termination: `409`).
+* **An original that never started** (`real-product-termination-without-fulfilment`). An original that is still `acknowledged` and holds no
+  resource order was never started because no item needs a pool resource (with fulfilment on, a started order is `inProgress` in its
+  creating transaction): nothing was allocated or configured for it, so the item is **skipped** like a failed or cancelled original, and
+  the delete order releases nothing and completes at once. An acknowledged original that does hold a resource order still fails the delete
+  order "not at the end of its fulfilment". Order Management accepts the termination of such a sale because the original's acknowledged
+  event said `nothingToFulfil` (above); it is replaced by the next state if an operator takes the order.
 
 ### Tests
 The retry: `internal/core/domain/retry_test.go` (the id scheme, the copy), `internal/usecase/termination_test.go` (the termination of a retried product: the retry's activations and resources, idempotent; a retry that

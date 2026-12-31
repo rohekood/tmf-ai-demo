@@ -1065,6 +1065,31 @@ func TestRecordFulfilment_FailureLeavesNothingBehind(t *testing.T) {
 }
 
 // The fulfilment columns are set together or not at all, and only to a service order state.
+// The flag of the latest applied event stands: an acknowledged order with nothing to fulfil is
+// recorded as such, and the next state (an operator took the order) replaces it.
+func TestRecordFulfilment_NothingToFulfilIsRecordedAndReplacedByTheNextState(t *testing.T) {
+	db := setupDB(t)
+	repo, order := completedOrder(t, db)
+	so := uuid.NewString()
+	ctx := context.Background()
+
+	cmd := fulfilCmd(order, so, "acknowledged", t0.Add(time.Minute))
+	cmd.NothingToFulfil = true
+	result, err := repo.RecordFulfilment(ctx, cmd, t0.Add(time.Hour), fulfilChanged)
+	require.NoError(t, err)
+	assert.Equal(t, domain.FulfilmentApplied, result)
+	stored, err := repo.GetOrder(ctx, order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.Fulfilment{ServiceOrderID: so, State: "acknowledged", NothingToFulfil: true, At: t0.Add(time.Minute)}, *stored.Fulfilment)
+
+	result, err = repo.RecordFulfilment(ctx, fulfilCmd(order, so, "inProgress", t0.Add(2*time.Minute)), t0.Add(time.Hour), fulfilChanged)
+	require.NoError(t, err)
+	assert.Equal(t, domain.FulfilmentApplied, result)
+	stored, err = repo.GetOrder(ctx, order.ID)
+	require.NoError(t, err)
+	assert.False(t, stored.Fulfilment.NothingToFulfil)
+}
+
 func TestFulfilmentColumns_AreConstrained(t *testing.T) {
 	db := setupDB(t)
 	_, order := storedOrder(t, db)

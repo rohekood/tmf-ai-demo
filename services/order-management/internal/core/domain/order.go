@@ -282,6 +282,11 @@ type Fulfilment struct {
 	// At is the latest date the recorded event carried (a failed order carries no date of its own,
 	// so its At is that of the state before).
 	At time.Time
+	// NothingToFulfil is set when the event that recorded this state said the service order has
+	// nothing that will ever be fulfilled (no resource item that Service Ordering starts, or no
+	// service item that Order Decomposition found): the state will not move on its own, so a
+	// termination does not wait for it (CheckOriginal). The next recorded state replaces it.
+	NothingToFulfil bool
 }
 
 // Fallout reports whether the fulfilment failed: the service order failed after the product order
@@ -312,6 +317,8 @@ type FulfilmentCommand struct {
 	Reason  string
 	// At is the latest date the event carries.
 	At time.Time
+	// NothingToFulfil is the event's nothingToFulfil flag (see Fulfilment).
+	NothingToFulfil bool
 }
 
 // Validate rejects an event that can never be processed: ids that are not UUIDs (no product order

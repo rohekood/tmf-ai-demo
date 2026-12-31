@@ -139,8 +139,68 @@ func TestOrderCompleted_NothingToDecomposeQueuesNoCommand(t *testing.T) {
 	require.NoError(t, uc.OrderCompleted(context.Background(), evt(`[{"id":"1","offeringId":"PO_UNLINKED"}]`)))
 
 	require.Len(t, repo.saved, 1, "the decomposition is stored for the redelivery check")
-	assert.Nil(t, repo.events[0])
 	assert.Equal(t, []string{"1"}, repo.saved[0].UnmappedItems)
+	require.NotNil(t, repo.events[0])
+	assert.NotEqual(t, "cmd.service.order.create", repo.events[0].Topic, "no service order is created")
+}
+
+// An order that decomposes to no service item has no service order that will ever report, so the
+// decomposition itself reports the fulfilment: evt.service.order.state.changed, completed, with
+// nothingToFulfil, for the product order (Order Management records it, so the product can be ended).
+func TestOrderCompleted_NothingToDecomposeReportsNothingToFulfil(t *testing.T) {
+	for name, items := range map[string]string{
+		"no rule":        `[{"id":"1","offeringId":"PO_UNLINKED"}]`,
+		"no items":       `[]`,
+		"no items given": ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &fakeRepo{stored: true}
+			uc := usecase.NewDecompositionUseCase(repo, broadband())
+			e := evt(items)
+			e.Items = []byte(items)
+
+			require.NoError(t, uc.OrderCompleted(context.Background(), e))
+
+			require.NotNil(t, repo.events[0])
+			assert.Equal(t, "evt.service.order.state.changed", repo.events[0].Topic)
+			assert.Equal(t, domain.OutboxStatusPending, repo.events[0].Status)
+			var body struct {
+				ServiceOrder struct {
+					ID, ExternalID, OrderID, SagaID, CustomerID, State string
+					NothingToFulfil                                    bool
+					OrderDate, CompletionDate                          time.Time
+					Items                                              []json.RawMessage `json:"serviceOrderItem"`
+				} `json:"serviceOrder"`
+			}
+			require.NoError(t, json.Unmarshal(repo.events[0].Payload, &body))
+			so := body.ServiceOrder
+			assert.Equal(t, repo.saved[0].ID, so.ID, "the id of the decomposition stands for the service order that does not exist")
+			assert.Equal(t, e.OrderID, so.ExternalID)
+			assert.Equal(t, e.OrderID, so.OrderID)
+			assert.Equal(t, "saga", so.SagaID)
+			assert.Equal(t, "c", so.CustomerID)
+			assert.Equal(t, "completed", so.State)
+			assert.True(t, so.NothingToFulfil)
+			assert.False(t, so.OrderDate.IsZero())
+			assert.True(t, so.CompletionDate.Equal(so.OrderDate))
+			assert.NotNil(t, so.Items, "serviceOrderItem is an empty array, not null")
+			assert.Empty(t, so.Items)
+		})
+	}
+}
+
+// The same holds for a termination: the delete items of a product whose offering has no
+// termination rule decompose to nothing, and the termination order's fulfilment is reported done.
+func TestTerminationRequested_NothingToTakeDownReportsNothingToFulfil(t *testing.T) {
+	repo := &fakeRepo{stored: true}
+	uc := usecase.NewDecompositionUseCase(repo, broadband())
+
+	require.NoError(t, uc.TerminationRequested(context.Background(), evt(
+		`[{"id":"1","action":"delete","offeringId":"PO_UNLINKED","originalOrderId":"o-sold","originalItemId":"1"}]`)))
+
+	require.NotNil(t, repo.events[0])
+	assert.Equal(t, "evt.service.order.state.changed", repo.events[0].Topic)
+	assert.Contains(t, string(repo.events[0].Payload), `"nothingToFulfil":true`)
 }
 
 func TestOrderCompleted_RedeliveryIsNotAnError(t *testing.T) {

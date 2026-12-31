@@ -45,6 +45,19 @@ func (s *Service) resolveTargets(ctx context.Context, order domain.Order) (targe
 		case domain.StateFailed, domain.StateCancelled:
 			continue
 		case domain.StateCompleted:
+		case domain.StateAcknowledged:
+			// With fulfilment on, an order that is still acknowledged and has no resource request was never
+			// started because no item needs a pool resource: nothing was allocated or configured for it,
+			// so there is nothing to take down (and it is not at the end of its fulfilment, as it never
+			// will be).
+			reqs, err := s.repo.ListRequests(ctx, original.ID)
+			if err != nil {
+				return nil, "", err
+			}
+			if len(reqs) > 0 {
+				return nil, fmt.Sprintf("the service order of product order %s is %s, not at the end of its fulfilment", t.OrderID, original.State), nil
+			}
+			continue
 		default:
 			return nil, fmt.Sprintf("the service order of product order %s is %s, not at the end of its fulfilment", t.OrderID, original.State), nil
 		}

@@ -91,7 +91,7 @@ func toDomain(row OrderTable) domain.ProductOrder {
 	if row.FulfilmentState != nil {
 		o.Fulfilment = &domain.Fulfilment{
 			ServiceOrderID: *row.FulfilmentServiceOrderID, State: *row.FulfilmentState,
-			At: row.FulfilmentAt.UTC(),
+			At: row.FulfilmentAt.UTC(), NothingToFulfil: row.FulfilmentNothingToFulfil,
 		}
 		if row.FulfilmentReason != nil {
 			o.Fulfilment.Reason = *row.FulfilmentReason
@@ -415,11 +415,11 @@ func (r *postgresRepo) RecordFulfilment(ctx context.Context, cmd domain.Fulfilme
 		}
 		if err := tx.Model(&OrderTable{}).Where("id = ?", cmd.OrderID).Updates(map[string]any{
 			"fulfilment_service_order_id": cmd.ServiceOrderID, "fulfilment_state": cmd.State,
-			"fulfilment_reason": cmd.Reason, "fulfilment_at": cmd.At.UTC(), "updated_at": at.UTC(),
+			"fulfilment_reason": cmd.Reason, "fulfilment_at": cmd.At.UTC(), "fulfilment_nothing_to_fulfil": cmd.NothingToFulfil, "updated_at": at.UTC(),
 		}).Error; err != nil {
 			return err
 		}
-		order.Fulfilment = &domain.Fulfilment{ServiceOrderID: cmd.ServiceOrderID, State: cmd.State, Reason: cmd.Reason, At: cmd.At.UTC()}
+		order.Fulfilment = &domain.Fulfilment{ServiceOrderID: cmd.ServiceOrderID, State: cmd.State, Reason: cmd.Reason, At: cmd.At.UTC(), NothingToFulfil: cmd.NothingToFulfil}
 		evt := changed(order, previous)
 		return tx.Create(&OutboxTable{
 			ID: evt.ID, Topic: evt.Topic, Payload: evt.Payload, Status: evt.Status, CreatedAt: evt.CreatedAt,

@@ -40,5 +40,11 @@
       "id": "string (the specification id)",
       "deletedAt": "RFC 3339 (the catalog's own time of the delete)"
     }
+  },
+  "evt.service.order.state.changed": {
+    "description": "Published by services/order-decomposition through its transactional outbox to ex.domain.service (routing key evt.service.order.state.changed, the key Service Ordering publishes its service order states under, docs/interfaces/service-ordering.json; no new binding: q.order.management.fulfilment, q.service.inventory and q.assurance.service already consume it), at most once per product order, in the transaction that stores the decomposition, only when the order decomposed to no service item (every item without a decomposition rule or, for a termination order, without a termination rule, or an order with no items): no cmd.service.order.create is queued then, so no service order will ever exist to report the order's fulfilment. The event is that of a completed service order that was never created: serviceOrder.id is the id of the stored decomposition, externalId and orderId the product order id (the termination order id for a termination), sagaId and customerId those of the order, state completed, nothingToFulfil true, orderDate and completionDate the time of the decomposition, serviceOrderItem an empty array. Order Management records it as the fulfilment of the product order, with nothingToFulfil, which lets the product the order sold be terminated (docs/interfaces/order-management.json, services/order-management/docs/ARCHITECTURE.md s.1.7). Service Inventory creates no service from it (no add item: its completed handler logs an order that creates no service) and Assurance acts on failed events only. Idempotent: a redelivered order stores and publishes nothing more. Orders decomposed before this event existed have none (an operator can not re-trigger it).",
+    "payload": {
+      "serviceOrder": "{id: uuid (the decomposition), externalId, orderId (the product order id), sagaId?, customerId?, state: completed, nothingToFulfil: true, orderDate: RFC 3339, completionDate: RFC 3339, serviceOrderItem: []}"
+    }
   }
 }

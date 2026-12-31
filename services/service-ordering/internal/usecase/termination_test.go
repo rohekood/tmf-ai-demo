@@ -503,3 +503,90 @@ func TestCreateOrder_ATerminationFailsWhenTheRetriesCannotBeListed(t *testing.T)
 
 	require.ErrorIs(t, err, errBoom)
 }
+
+// An order none of whose items needs a pool resource stays acknowledged for good: it is announced
+// with nothingToFulfil (Order Management lets its product be terminated), and its termination has
+// nothing to take down, so the delete order completes at once, releasing nothing.
+func TestCreateOrder_ANewOrderWithNoResourceItemIsAnnouncedAsNothingToFulfil(t *testing.T) {
+	ctx := context.Background()
+	t.Run("only a CFS and a router RFS", func(t *testing.T) {
+		svc, repo, pub := allocating()
+		r := broadband(0, true)
+
+		o, _, err := svc.CreateOrder(ctx, r)
+
+		require.NoError(t, err)
+		assert.Equal(t, domain.StateAcknowledged, repo.orders[o.ID].State)
+		require.Len(t, pub.events, 1)
+		assert.True(t, pub.events[0].order.NothingToFulfil)
+	})
+	t.Run("a GPON item has something to fulfil", func(t *testing.T) {
+		svc, _, pub := allocating()
+
+		_, _, err := svc.CreateOrder(ctx, broadband(1, true))
+
+		require.NoError(t, err)
+		require.Len(t, pub.events, 2)
+		assert.False(t, pub.events[0].order.NothingToFulfil)
+		assert.False(t, pub.events[1].order.NothingToFulfil)
+	})
+	t.Run("an order driven over REST (allocation off) is not announced as nothing to fulfil", func(t *testing.T) {
+		svc, _, pub, _ := setup()
+
+		_, _, err := svc.CreateOrder(ctx, broadband(0, true))
+
+		require.NoError(t, err)
+		assert.False(t, pub.events[0].order.NothingToFulfil)
+	})
+	t.Run("a termination is not", func(t *testing.T) {
+		svc, _, pub, _ := soldFibre(t)
+
+		_, _, err := svc.CreateOrder(ctx, terminationOf())
+
+		require.NoError(t, err)
+		for _, e := range pub.events {
+			assert.False(t, e.order.NothingToFulfil)
+		}
+	})
+}
+
+func TestCreateOrder_ATerminationOfAnOrderWithNoResourceItemHasNothingToTakeDown(t *testing.T) {
+	svc, repo, pub := allocating()
+	ctx := context.Background()
+	sold, _, err := svc.CreateOrder(ctx, broadband(0, true))
+	require.NoError(t, err)
+	require.Equal(t, domain.StateAcknowledged, repo.orders[sold.ID].State)
+	pub.events, pub.commands = nil, nil
+
+	got, _, err := svc.CreateOrder(ctx, terminationOf())
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCompleted, got.State)
+	assert.Empty(t, deactivations(pub))
+	assert.Empty(t, cancels(pub))
+	assert.Equal(t, domain.StateAcknowledged, repo.orders[sold.ID].State, "the sold order is not touched")
+}
+
+// Safety net: an acknowledged original that does hold a resource request is under way, not idle, so
+// the delete order fails as for any order not at the end of its fulfilment; and a lookup that fails
+// is not taken for "no request".
+func TestCreateOrder_ATerminationOfAnAcknowledgedOrderWithAResourceRequestFailsAndLookupFailuresPropagate(t *testing.T) {
+	svc, repo, pub := allocating()
+	ctx := context.Background()
+	sold, _, err := svc.CreateOrder(ctx, broadband(0, true))
+	require.NoError(t, err)
+	repo.requests = append(repo.requests, domain.ResourceRequest{ExternalID: "x", ServiceOrderID: sold.ID, ItemID: "i1.1"})
+
+	got, _, err := svc.CreateOrder(ctx, terminationOf())
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, got.State)
+	assert.Contains(t, got.Reason, "is acknowledged, not at the end of its fulfilment")
+	assert.Empty(t, cancels(pub))
+
+	repo.reqListErr = errBoom
+	req := terminationOf()
+	req.ExternalID = "term-2"
+	_, _, err = svc.CreateOrder(ctx, req)
+	assert.ErrorIs(t, err, errBoom)
+}
