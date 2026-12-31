@@ -1,14 +1,23 @@
 {
   "title": "Make the BFF debug subscriber stress test deterministic",
   "description": "TestDebugSubscriber_ConcurrentReconcile_StressNoLeak (services/bff/internal/transport/rabbitmq/debug_cost_test.go:333, '1 starts overlapped a running consumer') failed once under CPU load (parallel mutation runs) and passed on rerun. Found in the review of PR #807 (task real-credit-exemption-and-precheck-config); split out of real-credit-exemption-and-precheck-config-followups because it is outside services/credit-check.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
-  "area": "services/bff",
+  "area": "services/self-service/bff",
   "depends_on": [],
   "checklist": [
     {
       "step": "TestDebugSubscriber_ConcurrentReconcile_StressNoLeak (bff/internal/transport/rabbitmq/debug_cost_test.go:333, '1 starts overlapped a running consumer') failed once under CPU load (parallel mutation runs) and passed on rerun. Make it deterministic",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T17:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the test, not production code. The overlap check counted open fake channels (>2 means overlap), but Reconcile detaches a consumer and closes it outside the mutex, so under CPU load several detached consumers can legitimately be closing at once (documented duplicate window in debug_subscriber.go). Reproduced 4 of 30 runs failing at GOMAXPROCS=2 with 30 parallel processes. The start hook now asserts from the subscriber's own state under s.mu (cur == nil, starting == true) plus an in-flight start counter of 1.",
+      "rationale": "Rejected changing production: the subscriber never starts while cur is set or another start is in flight; making close synchronous would hold the mutex across slow broker closes, which the design avoids. After the fix 30 processes x 40 runs (1200) under -race with GOMAXPROCS=2 all passed."
     }
   ]
 }

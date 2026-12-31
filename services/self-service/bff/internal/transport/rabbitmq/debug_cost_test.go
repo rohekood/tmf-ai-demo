@@ -281,10 +281,11 @@ func TestNewDebugSubscriber(t *testing.T) {
 }
 
 // Many goroutines toggle the wanted state and Reconcile concurrently (run with
-// -race): at most one consumer is running at any time (plus at most one that
-// was just detached and whose close is still in progress outside the mutex),
-// and after the final Stop none is left (every channel opened was closed
-// exactly once).
+// -race): a consumer is only ever started while none is registered as running
+// and no other start is in flight (so at most one consumer is running at any
+// time; any number of detached ones may still be closing outside the mutex,
+// depending on scheduling), and after the final Stop none is left (every
+// channel opened was closed exactly once).
 func TestDebugSubscriber_ConcurrentReconcile_StressNoLeak(t *testing.T) {
 	var active atomic.Bool
 	f := &subFake{}
@@ -299,19 +300,25 @@ func TestDebugSubscriber_ConcurrentReconcile_StressNoLeak(t *testing.T) {
 		}
 		return n
 	}
-	var overlap atomic.Int32
-	s := &DebugSubscriber{
+	var overlap, inFlight atomic.Int32
+	var s *DebugSubscriber
+	s = &DebugSubscriber{
 		active:      active.Load,
 		exchange:    "tmf.events",
 		newConsumer: f.newConsumer,
 		start: func(dc *DebugConsumer, ex string) error {
-			err := f.start(dc, ex)
-			// This consumer is open; more than one other open consumer means a
-			// second running one (one being closed outside the lock is fine).
-			if open() > 2 {
+			// The invariant is read from the subscriber's own state, not from
+			// the count of open channels: a detached consumer's close may lag
+			// arbitrarily under load, and several can be closing at once.
+			s.mu.Lock()
+			running, starting := s.cur != nil, s.starting
+			s.mu.Unlock()
+			concurrent := inFlight.Add(1) != 1
+			defer inFlight.Add(-1)
+			if running || !starting || concurrent {
 				overlap.Add(1)
 			}
-			return err
+			return f.start(dc, ex)
 		},
 		lost: make(chan error, 1),
 	}
