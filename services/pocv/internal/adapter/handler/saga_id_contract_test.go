@@ -70,6 +70,10 @@ func (r *memSagaRepo) ListStalePendingIDs(context.Context, []domain.SagaStatus, 
 	return nil, nil
 }
 
+func (r *memSagaRepo) ListHeld(context.Context, string, int) ([]*domain.SagaInstance, error) {
+	return nil, nil
+}
+
 // noTx is a TransactionManager for the in-memory repository: no real transaction to open.
 type noTx struct{}
 

@@ -231,6 +231,7 @@ func (h *RabbitMQHandler) HandleOrderReviewed(ctx context.Context, payload []byt
 		OrderID  string `json:"orderId"`
 		Decision string `json:"decision"`
 		Result   string `json:"result"`
+		Reason   string `json:"reason"`
 	}
 	if err := json.Unmarshal(payload, &evt); err != nil {
 		return malformed("order reviewed event", err)
@@ -238,7 +239,7 @@ func (h *RabbitMQHandler) HandleOrderReviewed(ctx context.Context, payload []byt
 	if err := requireSagaAndOrder("order reviewed event", evt.SagaID, evt.OrderID); err != nil {
 		return err
 	}
-	return h.useCase.HandleOrderReviewed(ctx, evt.SagaID, evt.OrderID, evt.Decision, evt.Result)
+	return h.useCase.HandleOrderReviewed(ctx, evt.SagaID, evt.OrderID, evt.Decision, evt.Result, evt.Reason)
 }
 
 // requireSagaAndOrder dead-letters (rabbitmq.Permanent) an event without a sagaId or with an

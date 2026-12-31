@@ -449,7 +449,7 @@ func execMigrationFile(t *testing.T, db *sql.DB, name string) error {
 }
 
 // TestMigrate_DownPolicy pins the down-migration policy: reversible downs
-// (000002, 000004, 000005, 000006, 000007, 000008, 000009, 000010, 000011, 000012) work, and the destructive ones (000001, 000003)
+// (000002, 000004, 000005, 000006, 000007, 000008, 000009, 000010, 000011, 000012, 000013) work, and the destructive ones (000001, 000003)
 // refuse explicitly instead of failing on data or silently losing it.
 func TestMigrate_DownPolicy(t *testing.T) {
 	url := startPG(t)
@@ -656,6 +656,28 @@ func TestMigrate_DownPolicy(t *testing.T) {
 	}
 	if def := scalar(t, db, auditFn); !strings.Contains(def, "payment_method_token") {
 		t.Error("000012 up must exclude payment_method_token from the audit rows")
+	}
+
+	// 000013 adds the partial index of HELD sagas (the monitor's review SLA sweep); down drops it;
+	// the up is idempotent.
+	const heldIdx = `SELECT count(*)::text FROM pg_indexes WHERE tablename = 'saga_instances' AND indexname = 'idx_saga_instances_held'
+		AND indexdef LIKE '%(id)%' AND indexdef LIKE '%HELD%'`
+	if n := scalar(t, db, heldIdx); n != "1" {
+		t.Error("000013 up must create the HELD partial index")
+	}
+	if err := execMigrationFile(t, db, "000013_saga_held_index.down.sql"); err != nil {
+		t.Fatalf("000013 down: %v", err)
+	}
+	if n := scalar(t, db, heldIdx); n != "0" {
+		t.Error("000013 down must drop the HELD index")
+	}
+	for i := 0; i < 2; i++ {
+		if err := execMigrationFile(t, db, "000013_saga_held_index.up.sql"); err != nil {
+			t.Fatalf("000013 up (run %d): %v", i, err)
+		}
+	}
+	if n := scalar(t, db, heldIdx); n != "1" {
+		t.Error("000013 up must recreate the HELD index")
 	}
 
 	if err := execMigrationFile(t, db, "000002_add_audit.down.sql"); err != nil {

@@ -35,6 +35,8 @@ const (
 // full timeout again) until maxAttempts re-sends were made, then the saga is
 // marked FAILED, which frees the cart's active slot.
 //
+// With WithReviewSLA it also applies the credit referral review SLA to HELD sagas (ReviewTick).
+//
 // It is safe to run on several replicas and to tick repeatedly: each saga is
 // re-read under SELECT ... FOR UPDATE and only transitioned while it is still
 // pending and still stale, so the replica that loses the race sees TIMED_OUT
@@ -47,6 +49,7 @@ type TimeoutMonitor struct {
 	now      func() time.Time
 
 	maxAttempts int
+	sla         *ReviewSLA // the review SLA of HELD sagas; nil: HELD sagas are left alone
 }
 
 // TimeoutOption customises a TimeoutMonitor.
@@ -92,6 +95,11 @@ func (m *TimeoutMonitor) Run(ctx context.Context) {
 				slog.ErrorContext(ctx, "Saga timeout tick failed", "error", err)
 			} else if n > 0 {
 				slog.InfoContext(ctx, "Stale sagas handled", "count", n)
+			}
+			if r, e, err := m.ReviewTick(ctx); err != nil {
+				slog.ErrorContext(ctx, "Credit review SLA tick failed", "error", err)
+			} else if r+e > 0 {
+				slog.InfoContext(ctx, "Held credit reviews handled", "reminded", r, "expired", e)
 			}
 		}
 	}

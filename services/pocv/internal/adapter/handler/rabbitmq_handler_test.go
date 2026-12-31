@@ -22,7 +22,7 @@ type mockSagaUseCase struct {
 	handleOrderCreated      func(ctx context.Context, sagaID, orderID string) error
 	startReferredSaga       func(ctx context.Context, cartID, sagaID, token string, ref domain.CreditReferral) error
 	handleOrderHeld         func(ctx context.Context, sagaID, orderID string) error
-	handleOrderReviewed     func(ctx context.Context, sagaID, orderID, decision, result string) error
+	handleOrderReviewed     func(ctx context.Context, sagaID, orderID, decision, result, reason string) error
 	getSaga                 func(ctx context.Context, id string) (*domain.SagaInstance, error)
 	startSagaFromQuote      func(ctx context.Context, q domain.AcceptedQuote) error
 	quoteHandover           domain.QuoteHandover // reported when startSagaFromQuote succeeds
@@ -100,9 +100,9 @@ func (m *mockSagaUseCase) HandleOrderHeld(ctx context.Context, sagaID, orderID s
 	return nil
 }
 
-func (m *mockSagaUseCase) HandleOrderReviewed(ctx context.Context, sagaID, orderID, decision, result string) error {
+func (m *mockSagaUseCase) HandleOrderReviewed(ctx context.Context, sagaID, orderID, decision, result, reason string) error {
 	if m.handleOrderReviewed != nil {
-		return m.handleOrderReviewed(ctx, sagaID, orderID, decision, result)
+		return m.handleOrderReviewed(ctx, sagaID, orderID, decision, result, reason)
 	}
 	return nil
 }
@@ -570,8 +570,11 @@ func TestHandleOrderHeldAndReviewed(t *testing.T) {
 		t.Run("reviewed "+tt.name, func(t *testing.T) {
 			var called bool
 			var got [4]string
-			uc := &mockSagaUseCase{handleOrderReviewed: func(_ context.Context, s, o, d, r string) error {
+			uc := &mockSagaUseCase{handleOrderReviewed: func(_ context.Context, s, o, d, r, why string) error {
 				called, got = true, [4]string{s, o, d, r}
+				if why != "" {
+					t.Errorf("reason = %q, want none", why)
+				}
 				return tt.mockErr
 			}}
 			err := NewRabbitMQHandler(uc, &mockPublisher{}).HandleOrderReviewed(context.Background(), []byte(tt.payload))
@@ -586,6 +589,25 @@ func TestHandleOrderHeldAndReviewed(t *testing.T) {
 				t.Errorf("got %v", got)
 			}
 		})
+	}
+}
+
+// The reason of the review answer reaches the use case: it is how an automatic expiry is told from
+// an operator's rejection.
+func TestHandleOrderReviewed_PassesTheReason(t *testing.T) {
+	const sagaID = "5b9f0d0e-6a53-4c8e-9f55-0e0b3a8e7a11"
+	const orderID = "0c1d2e3f-6a53-4c8e-9f55-0e0b3a8e7a22"
+	var got string
+	uc := &mockSagaUseCase{handleOrderReviewed: func(_ context.Context, _, _, _, _, reason string) error {
+		got = reason
+		return nil
+	}}
+	payload := `{"sagaId":"` + sagaID + `","orderId":"` + orderID + `","decision":"rejected","result":"applied","reason":"review expired"}`
+	if err := NewRabbitMQHandler(uc, &mockPublisher{}).HandleOrderReviewed(context.Background(), []byte(payload)); err != nil {
+		t.Fatal(err)
+	}
+	if got != "review expired" {
+		t.Errorf("reason = %q", got)
 	}
 }
 

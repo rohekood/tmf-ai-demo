@@ -11,6 +11,7 @@ import (
 
 	"tmf/pkg/dbpool"
 	"tmf/services/pocv/internal/app"
+	"tmf/services/pocv/internal/usecase"
 )
 
 func testLogger() (*slog.Logger, *bytes.Buffer) {
@@ -91,7 +92,10 @@ func TestRun_KeepsDefaultsWithoutEnvironment(t *testing.T) {
 	if err := run(context.Background(), env(nil), logger); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got != app.DefaultConfig() {
+	// The SLA holds a *time.Location, which every load makes anew: TestRun_ReviewSLA checks it.
+	want := app.DefaultConfig()
+	got.ReviewSLA, want.ReviewSLA = usecase.ReviewSLA{}, usecase.ReviewSLA{}
+	if got != want {
 		t.Fatalf("expected defaults, got %+v", got)
 	}
 }
@@ -263,6 +267,52 @@ func TestRun_RejectsInvalidOutboxRetention(t *testing.T) {
 		}
 		if !strings.Contains(buf.String(), "want a positive duration") {
 			t.Fatalf("%q: missing log: %s", v, buf.String())
+		}
+	}
+}
+
+func TestRun_ReviewSLA(t *testing.T) {
+	var got app.Config
+	swapRunApp(t, func(_ context.Context, cfg app.Config) error { got = cfg; return nil })
+	logger, _ := testLogger()
+
+	// Without environment the owner's policy applies: 4 working hours, 3 days.
+	if err := run(context.Background(), env(nil), logger); err != nil {
+		t.Fatal(err)
+	}
+	if !got.ReviewSLA.Enabled() || got.ReviewSLA.ReminderAfter != 4*time.Hour || got.ReviewSLA.ExpireAfter != 72*time.Hour {
+		t.Fatalf("default SLA = %+v", got.ReviewSLA)
+	}
+
+	err := run(context.Background(), env(map[string]string{
+		"CREDIT_REVIEW_REMINDER_AFTER": "2h",
+		"CREDIT_REVIEW_EXPIRE_AFTER":   "48h",
+		"CREDIT_REVIEW_TIMEZONE":       "UTC",
+		"CREDIT_REVIEW_WORKDAY_START":  "08:00",
+		"CREDIT_REVIEW_WORKDAY_END":    "18:00",
+	}), logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ReviewSLA.ReminderAfter != 2*time.Hour || got.ReviewSLA.ExpireAfter != 48*time.Hour {
+		t.Fatalf("SLA from env = %+v", got.ReviewSLA)
+	}
+}
+
+func TestRun_RejectsAnInvalidReviewSLA(t *testing.T) {
+	swapRunApp(t, func(context.Context, app.Config) error { t.Fatal("must not start"); return nil })
+	for name, vars := range map[string]map[string]string{
+		"reminder not a duration": {"CREDIT_REVIEW_REMINDER_AFTER": "soon"},
+		"expiry not positive":     {"CREDIT_REVIEW_EXPIRE_AFTER": "0s"},
+		"unknown zone":            {"CREDIT_REVIEW_TIMEZONE": "Mars/Olympus"},
+		"workday start not time":  {"CREDIT_REVIEW_WORKDAY_START": "morning"},
+		"workday reversed":        {"CREDIT_REVIEW_WORKDAY_START": "18:00", "CREDIT_REVIEW_WORKDAY_END": "09:00"},
+	} {
+		logger, buf := testLogger()
+		if err := run(context.Background(), env(vars), logger); err == nil {
+			t.Errorf("%s: expected an error", name)
+		} else if !strings.Contains(buf.String(), "POCV Service failed") {
+			t.Errorf("%s: failure not logged: %s", name, buf.String())
 		}
 	}
 }

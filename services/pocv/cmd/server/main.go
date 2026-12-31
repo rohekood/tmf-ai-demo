@@ -11,6 +11,7 @@ import (
 	"tmf/pkg/envconfig"
 	"tmf/pkg/httpport"
 	"tmf/services/pocv/internal/app"
+	"tmf/services/pocv/internal/usecase"
 )
 
 // Seams for tests: the process exit and the service runner.
@@ -75,6 +76,11 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 		return err
 	}
 
+	if cfg.ReviewSLA, err = reviewSLAFromEnv(getenv, cfg.ReviewSLA); err != nil {
+		logger.Error("POCV Service failed", "error", err)
+		return err
+	}
+
 	if cfg.DBPool, err = dbpool.ConfigFromEnv(getenv); err != nil {
 		logger.Error("POCV Service failed", "error", err)
 		return err
@@ -86,4 +92,35 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 	}
 	logger.Info("POCV Service Stopped.")
 	return nil
+}
+
+// reviewSLAFromEnv reads the review SLA of held credit-referral orders (every variable is
+// optional; an invalid value is rejected at startup rather than ignored):
+//
+//	CREDIT_REVIEW_REMINDER_AFTER  working time before the operator is reminded (default 4h)
+//	CREDIT_REVIEW_EXPIRE_AFTER    wall-clock time before the order is rejected as expired (default 72h)
+//	CREDIT_REVIEW_TIMEZONE        IANA time zone of the working hours (default Europe/Amsterdam)
+//	CREDIT_REVIEW_WORKDAY_START   HH:MM, Monday to Friday (default 09:00)
+//	CREDIT_REVIEW_WORKDAY_END     HH:MM (default 17:00)
+func reviewSLAFromEnv(getenv func(string) string, def usecase.ReviewSLA) (usecase.ReviewSLA, error) {
+	reminder, err := envconfig.PositiveDuration("CREDIT_REVIEW_REMINDER_AFTER", getenv("CREDIT_REVIEW_REMINDER_AFTER"), def.ReminderAfter, "4h")
+	if err != nil {
+		return def, err
+	}
+	expire, err := envconfig.PositiveDuration("CREDIT_REVIEW_EXPIRE_AFTER", getenv("CREDIT_REVIEW_EXPIRE_AFTER"), def.ExpireAfter, "72h")
+	if err != nil {
+		return def, err
+	}
+	return usecase.NewReviewSLA(reminder, expire,
+		valueOr(getenv("CREDIT_REVIEW_TIMEZONE"), usecase.DefaultReviewTimezone),
+		valueOr(getenv("CREDIT_REVIEW_WORKDAY_START"), usecase.DefaultWorkdayStart),
+		valueOr(getenv("CREDIT_REVIEW_WORKDAY_END"), usecase.DefaultWorkdayEnd))
+}
+
+// valueOr is v, or def when v is empty.
+func valueOr(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
 }
