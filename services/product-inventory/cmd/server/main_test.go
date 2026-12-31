@@ -243,6 +243,24 @@ func TestRun_RefusesToStartWithoutAuthConfiguration(t *testing.T) {
 	}
 }
 
+func TestRun_RefusesAPlainHttpIssuerInProduction(t *testing.T) {
+	err := run(context.Background(), func(k string) string {
+		switch k {
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
+		case "AUTH_ISSUER_URL":
+			return "http://issuer.example"
+		case "APP_ENV":
+			return "production"
+		}
+		return authEnv(k)
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "plain-http")
+	assert.Contains(t, err.Error(), "APP_ENV=production")
+	assert.NotContains(t, err.Error(), "database", "refused before any connection")
+}
+
 func TestRun_NoDBURL(t *testing.T) {
 	err := run(context.Background(), func(k string) string { return "" })
 	if err == nil {

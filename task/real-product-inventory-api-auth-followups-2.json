@@ -1,19 +1,15 @@
 {
-  "title": "Follow-ups from real-product-inventory-api-auth review",
-  "description": "Non-blocking findings from the review of real-product-inventory-api-auth (PR #797, https://github.com/rohekood/tmf-ai-demo/pull/797).",
+  "title": "Follow-ups (part 2) from real-product-inventory-api-auth review: BFF and e2e",
+  "description": "Remaining non-blocking findings from the review of real-product-inventory-api-auth (PR #797), split out of real-product-inventory-api-auth-followups because they lie outside services/product-inventory.",
   "status": "open",
   "milestone": "M5",
-  "area": "services/product-inventory",
+  "area": "services/self-service",
   "depends_on": [
     "real-product-inventory-api-auth"
   ],
   "checklist": [
     {
       "step": "Possible flaky test: in the reviewer's first full run (module-wide, race, with other containers busy) the self-service/bff internal/transport/http package reported FAIL (test name not captured); it passed on three reruns. Run it repeatedly under -race -count and load (e.g. -count=20) to find and fix the unstable test",
-      "done": false
-    },
-    {
-      "step": "services/product-inventory/cmd/server/main_test.go: add a startup test that AUTH_ISSUER_URL=http://... with APP_ENV=production makes run() return the apiauth refusal (only the missing-variable refusal is tested at service level; the plain-http refusal is tested in pkg/apiauth only), as the PR description claims the service refuses it",
       "done": false
     },
     {
