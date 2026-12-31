@@ -179,3 +179,32 @@ func TestCharges_AnEmptyPageEndsTheReadEvenIfTheTotalIsLarger(t *testing.T) {
 	assert.Empty(t, got)
 	assert.Equal(t, 1, calls)
 }
+
+// issuer is a token source that hands out tok-1, tok-2, ... and can be invalidated.
+type issuer struct{ n int }
+
+func (s *issuer) Token(context.Context) (string, error) {
+	s.n++
+	return fmt.Sprintf("tok-%d", s.n), nil
+}
+func (s *issuer) Invalidate() {}
+
+func TestCharges_A401DropsTheTokenAndThePageIsRequestedOnceMoreWithANewOne(t *testing.T) {
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		if len(auth) == 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("X-Total-Count", "1")
+		_, _ = fmt.Fprintf(w, "[%s]", fmt.Sprintf(full, "a"))
+	}))
+	defer srv.Close()
+
+	got, err := ratingclient.New(srv.URL, 2*time.Second, &issuer{}).Charges(context.Background(), "c1")
+
+	require.NoError(t, err)
+	assert.Len(t, got, 1)
+	assert.Equal(t, []string{"Bearer tok-1", "Bearer tok-2"}, auth)
+}

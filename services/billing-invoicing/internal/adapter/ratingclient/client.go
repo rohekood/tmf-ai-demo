@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/billing-invoicing/internal/adapter/tokenrefresh"
 	"tmf/services/billing-invoicing/internal/core/domain"
 	"tmf/services/billing-invoicing/internal/core/ports"
 )
@@ -122,19 +123,17 @@ func (c *Client) Charges(ctx context.Context, billingAccountID string) ([]domain
 
 func (c *Client) page(ctx context.Context, billingAccountID string, offset int) ([]domain.RatedCharge, int, error) {
 	q := url.Values{"billingAccount.id": {billingAccountID}, "offset": {strconv.Itoa(offset)}, "limit": {strconv.Itoa(pageSize)}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+chargePath+"?"+q.Encode(), nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	tok, err := c.tokens.Token(ctx)
-	if err != nil {
-		return nil, 0, fmt.Errorf("no token for rating: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	if id, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok {
-		req.Header.Set(rabbitmq.HeaderCorrelationID, id)
-	}
-	resp, err := c.http.Do(req)
+	resp, err := tokenrefresh.Do(ctx, c.http, c.tokens, "rating", func(tok string) (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+chargePath+"?"+q.Encode(), nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		if id, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok {
+			req.Header.Set(rabbitmq.HeaderCorrelationID, id)
+		}
+		return req, nil
+	})
 	if err != nil {
 		return nil, 0, err
 	}

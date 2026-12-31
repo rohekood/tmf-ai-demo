@@ -35,6 +35,7 @@ import (
 	"tmf/services/billing-invoicing/internal/adapter/publisher"
 	"tmf/services/billing-invoicing/internal/adapter/ratingclient"
 	"tmf/services/billing-invoicing/internal/adapter/repository"
+	"tmf/services/billing-invoicing/internal/adapter/tokenrefresh"
 	"tmf/services/billing-invoicing/internal/adapter/worker"
 	"tmf/services/billing-invoicing/internal/core/domain"
 	"tmf/services/billing-invoicing/internal/core/ports"
@@ -152,10 +153,20 @@ func orderSource(getEnv func(string) string) (ports.OrderSource, error) {
 			return nil, fmt.Errorf("%s environment variable is required with ORDER_MANAGEMENT_URL: Order Management only answers a bearer token", k)
 		}
 	}
-	return orderclient.New(base, orderTimeout, &apiauth.ClientCredentials{
+	return orderclient.New(base, orderTimeout, renewing(&apiauth.ClientCredentials{
 		TokenURL: getEnv("AUTH_TOKEN_URL"), Audience: getEnv("AUTH_AUDIENCE"), Scope: orderScope,
 		ClientID: getEnv("ORDER_MANAGEMENT_CLIENT_ID"), ClientSecret: getEnv("ORDER_MANAGEMENT_CLIENT_SECRET"),
-	}), nil
+	})), nil
+}
+
+// renewing makes the credential a token source that drops its cached token when a service refuses it
+// (a 401): apiauth keeps a token until shortly before its expiry, so one revoked or rotated at the
+// issuer would otherwise fail every call until then. Each renewal is a new credential with c's settings.
+func renewing(c *apiauth.ClientCredentials) *tokenrefresh.Renewing {
+	return tokenrefresh.New(func() tokenrefresh.Source {
+		return &apiauth.ClientCredentials{TokenURL: c.TokenURL, Audience: c.Audience, Scope: c.Scope,
+			ClientID: c.ClientID, ClientSecret: c.ClientSecret, Client: c.Client}
+	})
 }
 
 // collectionScope is the scope Account Payment's billCollection operation needs: it charges the
@@ -301,10 +312,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout, ratingTokens),
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout, renewing(ratingTokens)),
 		paymentclient.New(paymentURL, paymentTimeout), publisher.NewOutboxPublisher()).WithClock(clock).
 		WithOrderSource(orders).
-		WithCollector(collectionclient.New(paymentURL, paymentTimeout, collectionTokens)).
+		WithCollector(collectionclient.New(paymentURL, paymentTimeout, renewing(collectionTokens))).
 		WithCollectionClaims(collectionLease, usecase.DefaultCollectionBatch).WithCollectionBackoff(collectionBackoff)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the

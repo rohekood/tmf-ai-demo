@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/billing-invoicing/internal/adapter/tokenrefresh"
 	"tmf/services/billing-invoicing/internal/core/domain"
 	"tmf/services/billing-invoicing/internal/core/ports"
 )
@@ -59,19 +60,17 @@ type orderJSON struct {
 // CompletedOrder reads the order. An unknown order, or one that is not completed, answers false: only
 // a completed order has the link Billing records (its externalId is the checkout saga that paid for it).
 func (c *Client) CompletedOrder(ctx context.Context, orderID string) (domain.OrderCompletedEvent, bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+orderPath+url.PathEscape(orderID), nil)
-	if err != nil {
-		return domain.OrderCompletedEvent{}, false, err
-	}
-	tok, err := c.tokens.Token(ctx)
-	if err != nil {
-		return domain.OrderCompletedEvent{}, false, fmt.Errorf("no token for order management: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	if id, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok {
-		req.Header.Set(rabbitmq.HeaderCorrelationID, id)
-	}
-	resp, err := c.http.Do(req)
+	resp, err := tokenrefresh.Do(ctx, c.http, c.tokens, "order management", func(tok string) (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+orderPath+url.PathEscape(orderID), nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		if id, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok {
+			req.Header.Set(rabbitmq.HeaderCorrelationID, id)
+		}
+		return req, nil
+	})
 	if err != nil {
 		return domain.OrderCompletedEvent{}, false, err
 	}

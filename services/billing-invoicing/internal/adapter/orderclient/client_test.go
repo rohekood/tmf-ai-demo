@@ -128,3 +128,31 @@ func TestCompletedOrder_Failures(t *testing.T) {
 		assert.Error(t, err)
 	})
 }
+
+// issuer is a token source that hands out tok-1, tok-2, ... and drops its count on Invalidate.
+type issuer struct{ n int }
+
+func (s *issuer) Token(context.Context) (string, error) {
+	s.n++
+	return fmt.Sprintf("tok-%d", s.n), nil
+}
+func (s *issuer) Invalidate() {}
+
+func TestCompletedOrder_A401DropsTheTokenAndTheLookupIsRepeatedOnceWithANewOne(t *testing.T) {
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		if len(auth) == 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = fmt.Fprint(w, completed)
+	}))
+	t.Cleanup(srv.Close)
+
+	_, ok, err := orderclient.New(srv.URL, 2*time.Second, &issuer{}).CompletedOrder(context.Background(), "o1")
+
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, []string{"Bearer tok-1", "Bearer tok-2"}, auth)
+}

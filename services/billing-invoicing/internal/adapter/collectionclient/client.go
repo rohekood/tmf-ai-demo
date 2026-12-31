@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"tmf/pkg/rabbitmq"
+	"tmf/services/billing-invoicing/internal/adapter/tokenrefresh"
 	"tmf/services/billing-invoicing/internal/core/domain"
 	"tmf/services/billing-invoicing/internal/core/ports"
 )
@@ -85,20 +86,18 @@ func (c *Client) collect(ctx context.Context, ch domain.CollectionCharge) (domai
 		"bill":       map[string]string{"id": ch.BillID},
 		"amount":     map[string]any{"unit": ch.Currency, "value": json.Number(domain.FormatMinor(ch.Amount))},
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+Path, bytes.NewReader(body))
-	if err != nil {
-		return domain.CollectionResult{}, err
-	}
-	tok, err := c.tokens.Token(ctx)
-	if err != nil {
-		return domain.CollectionResult{}, fmt.Errorf("no token for account payment: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Content-Type", "application/json")
-	if id, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok {
-		req.Header.Set(rabbitmq.HeaderCorrelationID, id)
-	}
-	resp, err := c.http.Do(req)
+	resp, err := tokenrefresh.Do(ctx, c.http, c.tokens, "account payment", func(tok string) (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+Path, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "application/json")
+		if id, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok {
+			req.Header.Set(rabbitmq.HeaderCorrelationID, id)
+		}
+		return req, nil
+	})
 	if err != nil {
 		return domain.CollectionResult{}, err
 	}

@@ -3,6 +3,7 @@ package collectionclient_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -136,4 +137,36 @@ func TestCollect_ATransportFailureAndABadRequestAreUnavailable(t *testing.T) {
 	defer short.Close()
 	_, err = collectionclient.New(short.URL, time.Second, &tokens{token: "t"}).Collect(context.Background(), charge)
 	assert.ErrorIs(t, err, domain.ErrCollectionUnavailable, "a body cut short")
+}
+
+// issuer is a token source that hands out tok-1, tok-2, ... and can be invalidated.
+type issuer struct{ n int }
+
+func (s *issuer) Token(context.Context) (string, error) {
+	s.n++
+	return fmt.Sprintf("tok-%d", s.n), nil
+}
+func (s *issuer) Invalidate() {}
+
+func TestCollect_A401DropsTheTokenAndTheChargeIsRepeatedOnceWithANewOneAndTheSameBody(t *testing.T) {
+	var auth, bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		auth, bodies = append(auth, r.Header.Get("Authorization")), append(bodies, string(b))
+		if len(auth) == 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"pay-1","status":"done"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	res, err := collectionclient.New(srv.URL, 2*time.Second, &issuer{}).Collect(context.Background(), charge)
+
+	require.NoError(t, err)
+	assert.True(t, res.Paid)
+	assert.Equal(t, []string{"Bearer tok-1", "Bearer tok-2"}, auth)
+	require.Len(t, bodies, 2)
+	assert.Equal(t, bodies[0], bodies[1])
 }
