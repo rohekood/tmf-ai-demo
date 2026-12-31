@@ -51,5 +51,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review at 8f7d23cd after rework. (1) TestExemptions_StatusFilterAgreesWithStatusAtAtTheBoundaries uses one microsecond-truncated now passed to both SQL (q.Now) and StatusAt, DB now() not used, so it cannot flake on time; 13 cases cover from/until at now, +-1us, revoked variants, all four filters, each non-empty and compared exactly. Mutants killed: active valid_until > ? to >= ?, and active without revoked_at IS NULL. (2) limit=0 and limit=-1 now 400 (handler test), omitted stays 50, ARCHITECTURE.md updated. Passed: go test -race -p 1 -count=1 all ok, coverage-gate 100%, golangci-lint 0, go vet, check-modules-standalone rc=0, CI green. Non-blocking: X-Total-Count decision already tracked in real-credit-exemption-and-precheck-config-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T14:33:15Z",
+    "verdict": "merge",
+    "notes": "Head 3445170c. Re-ran go test -race -p 1 -count=1 for services/credit-check (all ok), coverage-gate 100%, golangci-lint 0 issues, check-modules-standalone rc=0, validate-task-board clean, merge-tree vs origin/main clean, CI all green. Read the diff. Boundary test TestExemptions_StatusFilterAgreesWithStatusAtAtTheBoundaries kills mutants: active valid_until > ? to >= ?, scheduled valid_from > ? to >= ?, expired valid_until <= ? to < ?. limit=0 and limit=-1 return 400 (handler test)."
   }
 }
