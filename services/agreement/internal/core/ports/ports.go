@@ -27,7 +27,8 @@ type Repository interface {
 	// ListAgreements returns agreements newest first.
 	ListAgreements(ctx context.Context, f Filter, offset, limit int) ([]domain.Agreement, error)
 	// SaveSignature stores the signature fields of a, only while the stored signature state is
-	// still from; otherwise (answered concurrently) it returns domain.ErrInvalidTransition.
+	// still from; otherwise (answered concurrently) it returns domain.ErrInvalidTransition. It never
+	// writes to an anonymised agreement: that returns domain.ErrCustomerErased.
 	SaveSignature(ctx context.Context, a domain.Agreement, from string) error
 }
 
