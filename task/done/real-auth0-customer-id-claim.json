@@ -1,0 +1,56 @@
+{
+  "title": "Identity provider emits the customer id claim for customer tokens",
+  "description": "Priority: P2. Split from real-order-management-api-auth. Order Management (and the next services to adopt pkg/apiauth) scope a customer token to its own records by the claim https://tmf.rohekood.com/customer_id (docs/architecture/API_AUTH.md). Auth0's Login Action only adds the email claim today (docs/plans/08_login_customer_provisioning.md), so a customer token reaches no order directly (403). Until it is emitted the BFF reads orders with its service credential and scopes the customer itself. Add the claim in the identity provider's Login Action from the provisioned customer (customer-management), document the Action, (the dev-auth local issuer already mints it: POST /token customerId). External systems stay behind documented interfaces (docs/interfaces/external); the Auth0 tenant configuration itself is operations work to record, not to script here.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-order-management-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "Login Action (documented, versioned in the repo) adds https://tmf.rohekood.com/customer_id for a provisioned customer and omits it for others",
+      "done": true
+    },
+    {
+      "step": "Smoke: a customer token minted locally (POST /token customerId) reads and cancels its own order directly at Order Management and gets 404 for another customer's",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T04:22:27Z",
+      "recorded_by": "task-worker",
+      "decision": "The Action reads only app_metadata.customer_id (backend-written) and emits it canonicalised, on the access token only; it omits the claim for a non-uuid value (so an erased-<uuid> tombstone), a truthy app_metadata.customer_erased and a blocked user. Writing app_metadata is a follow-up task (real-auth0-customer-id-app-metadata-sync).",
+      "rationale": "user_metadata is user-editable so it would let a user claim any customer; calling customer-management from the Action by email needs a network call, a secret and a public endpoint in the login path. Rejected: ID-token claim (browser readable) and a lookup in the Action. The backend writer is a code change in services the task did not scope, so it is a follow-up; until then a real token carries no claim and the BFF keeps its service credential."
+    },
+    {
+      "timestamp": "2026-12-31T04:22:27Z",
+      "recorded_by": "task-worker",
+      "decision": "The Action is plain JavaScript in identity/auth0/actions with node:test tests (no dependencies); CI wiring is the follow-up real-auth0-customer-id-claim-ci.",
+      "rationale": "The task forbids editing .github/ and scripts/ci-*. Rejected: a Go reimplementation (not what Auth0 runs) and a package.json/jest setup (extra dependency tree)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-auth0-customer-id-claim",
+    "pr_number": 953,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/953",
+    "pushed_at": "2026-12-31T04:22:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T10:01:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/953",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "node --test identity/auth0/actions 9/9 pass. Shared-input comparison with Go CanonicalCustomerID on 28 adversarial inputs: 25 agree, 3 differ in the fail-closed direction (JS stricter) and 1 (urn:uuid:<32hex>) JS accepts where Go does not (emits a valid canonical uuid, harmless); tracked in real-auth0-customer-id-claim-followups. Claim key matches pkg/apiauth. Backend app_metadata write is an honest, tracked follow-up; the BFF keeps its service credential. CI green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T10:07:22Z",
+    "verdict": "merge",
+    "notes": "Re-ran node --test identity/auth0/actions (9/9). Mutation: reading user_metadata.customer_id as fallback fails 'user_metadata is never a source'. Read Action and docs diff; claim key matches pkg/apiauth. urn:uuid:<32hex> divergence: Go uuid.Parse rejects it and CanonicalCustomerID returns it unchanged; JS emits the canonical uuid of the same 128 bits, never a different customer, and the backend writes canonical ids so the input never occurs; harmless. Doc 2.2 refresh wording is conditional ('a token refresh that re-runs the Action'); erasure does not rely on it (records carry tombstone ids, customer_erased guard, 2.3); wording tracked in follow-ups. merge-tree vs origin/main clean; 0 behind. CI on head: all checks pass."
+  }
+}

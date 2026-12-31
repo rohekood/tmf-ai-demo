@@ -1,0 +1,28 @@
+{
+  "title": "Backend writes and clears app_metadata.customer_id in the identity provider",
+  "description": "Priority: P2. Follow-up of real-auth0-customer-id-claim. The Login Action identity/auth0/actions/customer-id-claim.js emits the customer id claim from app_metadata.customer_id, but nothing writes it yet, so a real Auth0 token still carries no claim. After provisioning (POST /api/v1/me/provision) the backend must write app_metadata.customer_id (the customer-management id) with the Auth0 Management API through a documented port (docs/interfaces/external/identity-provider.md s.2.2), and on erasure (evt.customer.deleted) remove it and set app_metadata.customer_erased (or delete the user). Never user_metadata. The M2M credential has update:users_app_metadata only and reaches the service through gitops/SOPS, never kubectl create. A mock adapter for tests and the dev stack; refuse to start with the mock in production like the other external ports. Once it lands the BFF can read orders with the customer's own token instead of its service credential (real-order-management-api-auth).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-auth0-customer-id-claim"
+  ],
+  "checklist": [
+    {
+      "step": "Port for the Management API write with a mock and a real adapter; the contract in docs/interfaces/external/identity-provider.md updated",
+      "done": false
+    },
+    {
+      "step": "Provisioning writes app_metadata.customer_id after the customer is resolved or created; a failure does not fail the provision but is retried and logged without the email",
+      "done": false
+    },
+    {
+      "step": "Erasure clears app_metadata.customer_id and sets customer_erased; a test proves an erased customer gets no claim",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ]
+}
