@@ -31,5 +31,11 @@
       "decision": "GET exemptions takes status (active|scheduled|expired|revoked), limit (1..500, default 50) and offset; the response stays a plain array (no envelope or total).",
       "rationale": "Keeps the contract backward compatible for existing callers; a page shorter than limit is the last. Status is filtered in SQL with the use case's clock so it matches domain.Exemption.StatusAt. Rejected: an envelope with totals (breaking change) and keyset paging (offset is enough for an operator list); limit above 500 is a 400, not silently clamped."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-credit-exemption-and-precheck-config-followups",
+    "pr_number": 963,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/963",
+    "pushed_at": "2026-12-31T13:18:31Z"
+  }
 }
