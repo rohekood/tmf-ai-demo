@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-sla review",
   "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla (PR #975, https://github.com/rohekood/tmf-ai-demo/pull/975).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, docs",
   "depends_on": [
@@ -50,8 +50,15 @@
   "review": {
     "reviewed_at": "2026-12-31T22:07:43Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1002",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "pocv tests -race all packages pass, coverage gate 100%, golangci-lint 0, go vet clean, check-modules-standalone exit 0. Mutations: legacy boundary 12->11 and dropping the expiry-mark condition both fail tests; removing the stuck guard survives (test weakness, tracked in gap-025-credit-referral-review-sla-followups-followups). Order Management review is idempotent (already_applied). Non-blocking findings in gap-025-credit-referral-review-sla-followups-followups. CI: all green except Go (services/order-management) still queued at review time (service not touched by this PR)."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "services/pocv/internal/usecase/review_sla_test.go",
+        "line": 597,
+        "summary": "services/pocv/internal/usecase/review_sla_test.go:597-614 (TestReviewTick_ResendsAnUnansweredExpiryThenAlertsOnce): the stuck-ERROR count is asserted before the 'after the alert' tick, and that tick checks only the outbox count (the stuck path queues no command). Replacing the guard in expiryFollowUp (review_sla.go, hasHistoryEvent(entries, HistoryCreditReviewExpiryStuck)) with 'if false' keeps all TestReviewTick tests green (reproduced), although the alert would then repeat on every tick. Fix: move the strings.Count(...StuckLogMessage) == 1 assertion (and a history count of credit-review-expiry-stuck == 1) after the 'after the alert' tick, and re-run the mutation to see it fail."
+      }
+    ],
+    "notes": "pocv tests -race all packages pass, coverage gate 100%, golangci-lint 0, go vet clean, check-modules-standalone exit 0. Mutations: legacy boundary 12->11 and dropping the expiry-mark condition both fail tests; removing the stuck guard survives (test weakness, tracked in gap-025-credit-referral-review-sla-followups-followups). Order Management review is idempotent (already_applied). Non-blocking findings in gap-025-credit-referral-review-sla-followups-followups. CI: all green except Go (services/order-management) still queued at review time (service not touched by this PR). pr-decision override: the reviewer's surviving mutation is blocking. 'Alerts once' is the headline behaviour of this change (one ERROR instead of one per minute tick) and the test is named for it, yet cannot fail if it breaks; the fix is moving two assertions. The race (operator types 'review expired' after the monitor mark) is acceptable: the order is rejected either way and only the reason code differs; keep it in the existing follow-up. Owner SLA decision (reminder ~4 working hours, auto-reject ~3 days, Amsterdam tz) is unaffected."
+  },
+  "stage": "needs_work"
 }
