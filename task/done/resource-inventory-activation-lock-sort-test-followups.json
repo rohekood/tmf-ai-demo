@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from resource-inventory-activation-lock-sort-test review",
   "description": "Non-blocking findings from the review of PR #949 (task resource-inventory-activation-lock-sort-test).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-inventory",
   "depends_on": [
@@ -22,11 +22,17 @@
       "rationale": "Mutation-checked: changing the namespace or the statement text fails with a clear message; removing the sort still fails with a deadlock. Rejected a boolean flag: a counter also shows the pause fired exactly once."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/resource-inventory-activation-lock-sort-test-followups",
     "pr_number": 968,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/968",
     "pushed_at": "2026-12-31T13:51:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T14:14:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/968",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutations verified: namespace changed and statement text changed fail with the 'never fired' message; sort removed fails with deadlock. Counter is once-guarded so it cannot exceed 1. Tests, 100% coverage, lint, vet, standalone modules, CI all green."
   }
 }
