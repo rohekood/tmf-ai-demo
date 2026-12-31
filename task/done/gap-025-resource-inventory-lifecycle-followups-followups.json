@@ -1,0 +1,53 @@
+{
+  "title": "Follow-ups from gap-025-resource-inventory-lifecycle-followups review",
+  "description": "Non-blocking findings from the review of gap-025-resource-inventory-lifecycle-followups (PR #924), recorded here because they lived only in a PR comment. A duplicate item id within one call was judged not worth a task: the items of one resource order have unique ids, and a duplicate under ON CONFLICT DO NOTHING keeps one row either way.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/resource-inventory",
+  "depends_on": [
+    "gap-025-resource-inventory-lifecycle-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The pg_locks probe in the repository test rendezvous (lockWaiting in postgres_repo_test.go) counts blocked advisory locks of every database on the server: filter it by the current database (pg_locks.database = (SELECT oid FROM pg_database WHERE datname = current_database())), so a lock wait in another test database cannot end the rendezvous early",
+      "done": true
+    },
+    {
+      "step": "ReleaseResources updates every row of an order while ActivateResources (holding only an activation advisory lock, not the order lock) updates the rows of one external id, both without a defined row order, so two such transactions can deadlock on row locks (Postgres aborts one, the broker retry recovers). Decide whether to take the activation locks in ReleaseResources too (after the order lock, in sorted order) or to accept the retry, record a decision, and add a test if a lock is added",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T02:58:00Z",
+      "recorded_by": "task-worker",
+      "decision": "ReleaseResources takes the activation advisory locks (distinct external ids of the rows it will retire, sorted) after the order lock and before its update, instead of accepting the broker retry on a deadlock. Proved by TestReleaseAndActivate_QueueOnTheActivationLockNotOnRows: the release holds its updated rows uncommitted until the activation is blocked, and the test asserts the activation waits on an advisory lock; without the fix it waits on a transactionid (row) lock and the test fails.",
+      "rationale": "Rejected accepting the retry: a deadlock aborts a transaction and costs a redelivery for a path that is cheap to make deadlock-free, and the lock order (order, then activations sorted) is the one CreateResources already uses, so no new cycle arises. A real two-statement row-lock deadlock could not be forced deterministically (both statements scan rows in the same physical order), so the test shows the bad interleaving (queuing on rows) instead. The external ids are read after the order lock, which keeps the order's rows stable until the update."
+    },
+    {
+      "timestamp": "2026-12-31T02:58:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The test pg_locks probe is scoped to the test database by joining pg_stat_activity on pid and filtering datname = current_database(), not by pg_locks.database.",
+      "rationale": "pg_locks.database is NULL for transactionid locks, so a database filter on it would hide row-lock waits (the release/activate test needs them). Joining the backend's datname scopes every lock type. Proved by TestRendezvousProbe_IsScopedToItsDatabase: a blocked advisory lock in a second created database is not seen, one in the probe's own database is."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-inventory-lifecycle-followups-followups",
+    "pr_number": 948,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/948",
+    "pushed_at": "2026-12-31T03:00:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T03:09:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/948",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (-race, -count=1 full; -count=5 new), 100% coverage gate, golangci-lint, vet, gofmt, standalone modules (exit 0), CI green. Lock order order->activations(sorted) is identical in Create and Release; Activate takes one activation lock only, so no cycle. Release reads external ids under the order lock (rows of the order cannot be added or change external id). Mutation (drop Release activation lock) fails the test with transactionid instead of advisory. Probe scoping via pg_stat_activity datname verified (pg_locks.database is NULL for transactionid). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T03:23:07Z",
+    "verdict": "merge",
+    "notes": "Re-ran full -race -p 1 -count=1 suite, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone (exit 0), merge-tree vs origin/main clean, CI green on head 7df8fc5e. Lock order checked from code: only postgres_repo.go writes; Create/Release take order lock then sorted distinct activation locks, Activate only one activation lock, so no cycle. Both keys use two-int4 form with distinct namespaces. Race test fails (not vacuous) if the activation never blocks, as it asserts the waiting lock types equal [advisory]; probe test creates a real second database. Mutation of dropping the sort in lockActivations survived the repository tests (pre-existing, shared with CreateResources, not introduced here)."
+  }
+}

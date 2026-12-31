@@ -134,9 +134,13 @@ ex.domain.service   evt.service.activation.completed {serviceActivation: {extern
   `CreateResources` locks its distinct externalIds in sorted order, so two completions with
   overlapping sets cannot deadlock. The two-key form namespaces the lock against other advisory-lock
   users and cuts collisions (a collision only serialises two unrelated externalIds, never breaks
-  correctness). The retirement needs no lock: it inserts its retired rows first, so against a
-  completion of the same order the unique (resource order, item) insert already blocks until the
-  other commits, and against an activation the row lock plus the `state` re-check decide it.
+  correctness). The retirement takes the order lock, then the activation locks of the external
+  ids of the rows it retires (distinct, sorted), before it updates them: `ActivateResources` updates
+  the rows of one external id while the retirement updates every row of the order, both in no
+  defined row order, so without a common lock the two could deadlock on row locks. With it they queue
+  on the advisory lock (proved by a test that holds the retirement's updated rows uncommitted and
+  checks what the activation waits on). The lock order is always order, then activations, so it
+  cannot deadlock with `CreateResources`, which takes the same two in the same order.
 * **Errors**: a body that is not JSON, without `serviceActivation.externalId` or not `completed` is
   dead-lettered; a database failure is retried. The writes are audited like the resources.
 
