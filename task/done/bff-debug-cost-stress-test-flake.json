@@ -1,0 +1,40 @@
+{
+  "title": "Make the BFF debug subscriber stress test deterministic",
+  "description": "TestDebugSubscriber_ConcurrentReconcile_StressNoLeak (services/bff/internal/transport/rabbitmq/debug_cost_test.go:333, '1 starts overlapped a running consumer') failed once under CPU load (parallel mutation runs) and passed on rerun. Found in the review of PR #807 (task real-credit-exemption-and-precheck-config); split out of real-credit-exemption-and-precheck-config-followups because it is outside services/credit-check.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "TestDebugSubscriber_ConcurrentReconcile_StressNoLeak (bff/internal/transport/rabbitmq/debug_cost_test.go:333, '1 starts overlapped a running consumer') failed once under CPU load (parallel mutation runs) and passed on rerun. Make it deterministic",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T17:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the test, not production code. The overlap check counted open fake channels (>2 means overlap), but Reconcile detaches a consumer and closes it outside the mutex, so under CPU load several detached consumers can legitimately be closing at once (documented duplicate window in debug_subscriber.go). Reproduced 4 of 30 runs failing at GOMAXPROCS=2 with 30 parallel processes. The start hook now asserts from the subscriber's own state under s.mu (cur == nil, starting == true) plus an in-flight start counter of 1.",
+      "rationale": "Rejected changing production: the subscriber never starts while cur is set or another start is in flight; making close synchronous would hold the mutex across slow broker closes, which the design avoids. After the fix 30 processes x 40 runs (1200) under -race with GOMAXPROCS=2 all passed."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-debug-cost-stress-test-flake",
+    "pr_number": 985,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/985",
+    "pushed_at": "2026-12-31T17:25:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:30:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/985",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only change. Mutation (Reconcile ignores starting flag) fails the test with overlap and leak errors; 10 procs x count=20, GOMAXPROCS=2, -race all pass; bff tests, coverage gate 100%, lint, vet, standalone modules pass; CI green. Hook runs with s.mu released (startUnlocked), no deadlock. Leak check (open()==0, each channel closed exactly once) retained."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T19:49:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran bff rabbitmq package with -race (pass), bff coverage gate 100%, golangci-lint 0 issues, check-modules-standalone rc=0, validate-task-board clean, merge-tree vs origin/main clean (branch 5 behind, no conflicts). Read the test-only diff. Own mutation: registering s.cur before start (cur set while starting) fails StressNoLeak with 122 overlapping starts. The reviewer's hang mutation (case want without cur==nil) is acceptable as the filed follow-up: CI timeout catches it. CI on head bbaf24ac was still queued; code identical to 37d3a5bf, which was green."
+  }
+}
