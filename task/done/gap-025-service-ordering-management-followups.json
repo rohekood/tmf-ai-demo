@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-management review",
   "description": "Non-blocking findings of the review of gap-025-service-ordering-management (PR #744, services/service-ordering).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/service-ordering",
   "depends_on": [
@@ -51,22 +51,10 @@
     "pushed_at": "2026-12-31T13:14:08Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T14:07:16Z",
+    "reviewed_at": "2026-12-31T15:02:01Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/961",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "PATCH strict decode rejects TMF meta fields (@type, @baseType, @schemaLocation, href, id) that TMF630/TMF641 clients commonly send on PATCH (TMF630 asks for @type on PATCH of polymorphic resources). DisallowUnknownFields on patchDTO (dto.go:137) makes PATCH {state, @type} a 400. Required: tolerate the TMF meta fields (@type, @baseType, @schemaLocation, href, id equal to the path id if you wish) on PATCH while still rejecting real attributes (description, requestedStartDate, ...) with 400; add tests: state+@type OK, state+description 400; update the interface doc and ARCHITECTURE.md accordingly and the 400 message.",
-        "file": "services/service-ordering/internal/adapter/handler/handler.go",
-        "line": 502
-      },
-      {
-        "summary": "Test gap: no handler test for state+reason / state+cancellationReason accepted together with strict decode is missing a dedicated case only partly (line 244 covers cancelled+cancellationReason+reason); acceptable, but add trailing-data PATCH case ({\"state\":\"inProgress\"}{\"x\":1} -> 400) to prove strict path keeps the second-document check.",
-        "file": "services/service-ordering/internal/adapter/handler/handler_test.go",
-        "line": 250
-      }
-    ],
-    "notes": "Tests -race -p 1 pass for services/service-ordering, CI all green. Verified: strict PATCH only, create tolerant, state required in interface doc, ARCHITECTURE.md accurate, PR-only followups task removed with decision. Blocking: strict decode rejects TMF meta fields. Flaky amqpconn test had no tracking task; created amqpconn-dial-tests-flake."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review at 8ee8edab. patchDTO accepts and ignores @type, @baseType, @schemaLocation, href, id (id must equal path id, else 400); DisallowUnknownFields and trailing-data check intact; real attributes still 400. Tests -race -p 1 pass; coverage gate services/service-ordering 100%; golangci-lint 0 issues; go vet ok; check-modules-standalone exit 0; CI green. Own mutation (id equality check disabled) is killed by TestPatchOrder. Interface doc, ARCHITECTURE.md and 400 messages updated; no merge-patch content type is documented or enforced (decoder ignores Content-Type), unchanged. No non-blocking findings."
+  }
 }
