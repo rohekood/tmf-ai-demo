@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-inventory-api-auth-followups-2 review",
   "description": "Non-blocking findings from the review of real-product-inventory-api-auth-followups-2 (PR #1003).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -10,15 +10,24 @@
   "checklist": [
     {
       "step": "Move setBearer and errNoTokenSource out of me_order_handlers.go into their own file (e.g. bearer.go) in internal/transport/http; it is shared by product, order, cancel, terminate and appointment handlers",
-      "done": false
+      "done": true
     },
     {
       "step": "Make the next flaky BFF test identifiable: have CI (and the review runs) print failing test names for internal/transport/http (go test -json or gotestsum), since the original flake's test name was never captured and could not be reproduced",
-      "done": false
+      "done": true
     },
     {
       "step": "services/recommendation/cmd/server/main_test.go TestRun_ServesRecommendationsEndToEnd: the Authorization header is asserted twice (inside the stub handler and again via holdingsAuth); drop the in-handler assert or the recorded copy, keeping the call count assertion",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:27:45Z",
+      "recorded_by": "task-worker",
+      "decision": "No CI or script change for the failing-test-name item: scripts/coverage-gate.sh already prints a 'failure lines' section (grep -n of --- FAIL, === FAIL, FAIL, panic:, DATA RACE, fatal error) before the full log, for every module including internal/transport/http, and scripts/coverage-gate.test.sh (case failing-test-named) asserts it.",
+      "rationale": "CI runs the BFF tests only through the gate (ci.yml 'Race tests and coverage gate'), so a flaky test's name is already surfaced. Rejected switching to go test -json/gotestsum: it would edit shared scripts/ci workflow files (workflow-scope push risk) for no extra information."
     }
   ]
 }

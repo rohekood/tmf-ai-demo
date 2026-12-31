@@ -138,7 +138,6 @@ func TestRun_ServesRecommendationsEndToEnd(t *testing.T) {
 	inv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		holdingsCalls.Add(1)
 		holdingsAuth.Store(r.Header.Get("Authorization"))
-		assert.Equal(t, "Bearer svc-token", r.Header.Get("Authorization"), "Product Inventory is read with the service token")
 		assert.Equal(t, "c-1", r.URL.Query().Get("relatedParty.id"))
 		_, _ = w.Write([]byte(`[{"status":"created","productOffering":{"id":"fiber-500"}}]`))
 	}))
