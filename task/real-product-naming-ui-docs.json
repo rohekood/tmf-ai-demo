@@ -19,7 +19,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T11:08:28Z",
@@ -27,5 +27,11 @@
       "decision": "No owner-decided product name exists on the board or in docs, so the name is configurable (runtime APP_NAME via config.js, build-time VITE_APP_NAME) with the neutral default 'TMF Self-Service'. README title is 'TMF Platform'. Chart descriptions use 'TMF platform'/'Test/staging stand-in'. Charts bumped by patch (bff 0.10.2, pricing/mock-billing/mock-gis 0.3.1, umbrella 0.54.1, Chart.lock refreshed) per docs/KUBERNETES.md section 6.",
       "rationale": "A question would block a P2 task for a cosmetic choice; a neutral default plus config lets the owner set the name without code. The favicon aria-label is a static SVG and cannot read runtime config, so it carries the neutral default; making it dynamic was rejected as not worth a build step. Mock wording kept as 'test/staging'. Not added to the self-service chart values (would force a minor bump); APP_NAME is read from the container env if set."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-naming-ui-docs",
+    "pr_number": 956,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/956",
+    "pushed_at": "2026-12-31T11:08:43Z"
+  }
 }
