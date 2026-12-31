@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sort"
 	"sync"
 	"time"
 
@@ -24,10 +25,12 @@ type Service struct {
 	// orders is where a bill run finds the saga of an order completed before it was recorded
 	// (WithOrderSource); nil leaves such an order held back.
 	orders ports.OrderSource
-	// backfillAt is, per account with more unrecorded orders than one run looks up, where the next
-	// run starts looking (a rotation, so orders that never resolve cannot starve the others).
+	// backfillAt is, per account with more unrecorded orders than one run looks up, the last order id
+	// the previous run looked up: the next run starts at the first order id after it (a rotation, so
+	// orders that never resolve cannot starve the others, and one that does not depend on the list,
+	// which shrinks and changes between runs). Per replica, lost on restart.
 	backfillMu sync.Mutex
-	backfillAt map[string]int
+	backfillAt map[string]string
 	now        func() time.Time
 	// col charges the issued bills (WithCollector); lease and batch are the collection worker's claims.
 	col     ports.PaymentCollector
@@ -214,9 +217,12 @@ func (s *Service) backfillOrders(ctx context.Context, accountID string, charges 
 }
 
 // backfillBatch picks the orders this run looks up: all of them up to maxBackfill, else maxBackfill
-// of them from a start that moves on with every run (and wraps), so that orders that never resolve
-// (unknown, not completed, another customer's) do not take every run's lookups and starve the
-// orders after them. The start is remembered per account in memory; a restart begins at the first.
+// of them, in order id order, starting after the last order id the previous run looked up (and
+// wrapping), so that orders that never resolve (unknown, not completed, another customer's) do not
+// take every run's lookups and starve the orders after them. The cursor is an order id, not an index,
+// so orders recorded (or added) between runs do not make a run skip any: every pending order is
+// reached within ceil(n/maxBackfill) runs. It is remembered per account in memory (per replica); a
+// restart begins at the first.
 func (s *Service) backfillBatch(accountID string, pending []string) []string {
 	s.backfillMu.Lock()
 	defer s.backfillMu.Unlock()
@@ -226,14 +232,16 @@ func (s *Service) backfillBatch(accountID string, pending []string) []string {
 	}
 	slog.Info("more orders to backfill than one run looks up: the rest wait for the next runs", "billingAccountId", accountID, "orders", len(pending))
 	if s.backfillAt == nil {
-		s.backfillAt = map[string]int{}
+		s.backfillAt = map[string]string{}
 	}
-	start := s.backfillAt[accountID] % len(pending)
-	s.backfillAt[accountID] = (start + maxBackfill) % len(pending)
+	sorted := append([]string(nil), pending...)
+	sort.Strings(sorted)
+	start := sort.SearchStrings(sorted, s.backfillAt[accountID]+"\x00") % len(sorted)
 	batch := make([]string, 0, maxBackfill)
 	for i := 0; i < maxBackfill; i++ {
-		batch = append(batch, pending[(start+i)%len(pending)])
+		batch = append(batch, sorted[(start+i)%len(sorted)])
 	}
+	s.backfillAt[accountID] = batch[len(batch)-1]
 	return batch
 }
 

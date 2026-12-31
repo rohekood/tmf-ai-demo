@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-order-saga-backfill-followups review",
   "description": "Non-blocking findings from the review of gap-025-invoicing-order-saga-backfill-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1001).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,13 +10,27 @@
   "checklist": [
     {
       "step": "tokenrefresh.Renewing.Invalidate is unconditional: a burst of concurrent 401s each replaces the credential (N token fetches, a thundering herd against the issuer), and a late 401 that was answered for the old token drops a token another goroutine already renewed. Make it compare-and-swap (Token returns the source it used, or Invalidate takes it, and only replaces when it is still current) and test it with concurrent 401s counting token fetches.",
-      "done": false
+      "done": true
     },
     {
       "step": "backfillBatch: the rotation cursor is an index into the pending list, which shrinks and changes between runs as orders are recorded, so a cycle can skip some orders for one round (still reached eventually). Consider keeping the last looked-up order id as the cursor instead of an index, and note in the chart or service docs that the cursor is per replica and lost on restart.",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:29:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Renewing is compare-and-invalidate with a generation Handle: TokenFor returns the token plus the handle of the credential it came from, Invalidate(handle) replaces the credential only when the handle is still current. Single-flight is inherited: the replacement credential (apiauth.ClientCredentials) holds its mutex across the fetch, so a burst of 401s yields one replacement and one fetch.",
+      "rationale": "Rejected: Do snapshotting the generation before sending (a token from a newer generation could then be blamed on the older handle), and a new lock in Renewing around the fetch (duplicates the credential's own lock). Unconditional Invalidate() removed from the interface; test fakes updated."
+    },
+    {
+      "timestamp": "2026-12-31T23:29:01Z",
+      "recorded_by": "task-worker",
+      "decision": "backfillBatch cursor is the last order id looked up per account; the pending ids are sorted and the next run starts at the first id greater than the cursor, wrapping. Documented in services/billing-invoicing/docs/ARCHITECTURE.md as per replica and lost on restart.",
+      "rationale": "Rejected: an index into the pending list (skips orders when the list shrinks), and a created_at cursor (the charge list carries no order timestamp, and ids are enough for a total order). The chart was not touched (releases/charts is off-limits for this task); the doc note covers the service docs."
+    }
+  ],
+  "stage": "implementing"
 }

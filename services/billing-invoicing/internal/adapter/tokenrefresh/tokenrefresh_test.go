@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -26,6 +27,18 @@ func (c counting) Token(context.Context) (string, error) {
 	return "tok-" + string(rune('0'+c.n.Add(1))), nil
 }
 
+// caching fetches its token once, like apiauth.ClientCredentials, and counts the fetches.
+type caching struct {
+	n    *atomic.Int32
+	once sync.Once
+	tok  string
+}
+
+func (c *caching) Token(context.Context) (string, error) {
+	c.once.Do(func() { c.tok = "tok-" + string(rune('0'+c.n.Add(1))) })
+	return c.tok, nil
+}
+
 type plain struct{}
 
 func (plain) Token(context.Context) (string, error) { return "plain", nil }
@@ -43,10 +56,10 @@ func builder(url string) func(string) (*http.Request, error) {
 func TestRenewing_InvalidateMakesTheNextTokenANewOne(t *testing.T) {
 	var made atomic.Int32
 	r := New(func() Source { return counting{n: &made} })
-	a, err := r.Token(context.Background())
+	a, h, err := r.TokenFor(context.Background())
 	require.NoError(t, err)
 
-	r.Invalidate()
+	r.Invalidate(h)
 	b, err := r.Token(context.Background())
 
 	require.NoError(t, err)
@@ -156,4 +169,45 @@ func TestDo_Failures(t *testing.T) {
 		_, err := Do(context.Background(), srv.Client(), r, "x", builder(srv.URL))
 		assert.ErrorContains(t, err, "revoked client")
 	})
+}
+
+func TestRenewing_ABurstOf401sForOneTokenRefreshesOnce(t *testing.T) {
+	var made atomic.Int32
+	r := New(func() Source { return &caching{n: &made} })
+	_, h, err := r.TokenFor(context.Background())
+	require.NoError(t, err)
+	const n = 50
+	toks := make([]string, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.Invalidate(h) // each of the n requests got a 401 for the same token
+			toks[i], _ = r.Token(context.Background())
+		}()
+	}
+	wg.Wait()
+
+	assert.EqualValues(t, 2, made.Load(), "one token at the start, one refresh for the whole burst")
+	for _, tok := range toks {
+		assert.Equal(t, "tok-2", tok)
+	}
+}
+
+func TestRenewing_ALate401ForAnOldTokenKeepsTheTokenAlreadyRenewed(t *testing.T) {
+	var made atomic.Int32
+	r := New(func() Source { return &caching{n: &made} })
+	_, old, err := r.TokenFor(context.Background())
+	require.NoError(t, err)
+	r.Invalidate(old)
+	renewed, err := r.Token(context.Background())
+	require.NoError(t, err)
+
+	r.Invalidate(old) // the late 401, answered for the token before the refresh
+	after, err := r.Token(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, renewed, after)
+	assert.EqualValues(t, 2, made.Load())
 }
