@@ -155,8 +155,13 @@ replicas:
   the row is inserted `initial` (or read back), claimed with the row lock Resend takes
   (`SELECT ... FOR UPDATE SKIP LOCKED`), the channel is called, the row becomes `completed`, and the
   transaction commits. A row another transaction holds (a resend, or another consumer replica) is
-  not sent: `domain.ErrResendInProgress` is returned and the event is retried, finding the message
-  completed or, if the holder rolled back, sending it; so an event and an operator resend of the
+  not sent: deliver first **waits** for the holder, looking again every 250ms for up to
+  `DefaultLockWait` (12s: the 10s send bound plus a margin for the holder's commit; below the
+  consumer's 30s message timeout), because the consumer's own retries (500ms, 1s, 2s: about 3.5s)
+  are shorter than a send and would dead-letter a valid event behind a slow resend. Only a row
+  still held after that returns `domain.ErrResendInProgress` (transient, never `Permanent`: the
+  consumer retries the event), which then finds the message
+  completed or, if the holder rolled back, sends it; so an event and an operator resend of the
   same `initial` message cannot both send it. A failure returns an error, the consumer retries the
   event (three attempts in all, then it is dead-lettered and an operator replays it) and the send is
   repeated: **at-least-once send, exactly-once record**. The remaining window is a send that
@@ -164,6 +169,16 @@ replicas:
   `initial`, so the retry sends again; see section 5.1. For the log channel a repeat is one
   more log line; a real channel needs the protection listed in `gap-025-customer-engagement-real-channel`.
   Tests: `TestDeliver_*`, `TestDeliver_ConcurrentDeliveriesAndResendsSendOnce` (real Postgres).
+  Tests: `TestDeliver_WaitsForAHolderThatSettlesWithinTheLockWait`,
+  `TestDeliver_GivesUpAfterTheLockWaitWithTheTransientError`,
+  `TestEvents_AHeldMessageIsRetriedNotDeadLettered`.
+  **Connection budget**: a delivery holds one pooled connection for the whole transaction, up to
+  the 10s send bound, or up to 12s more while it waits for a holder. The orders and the bills
+  consumer run in parallel (one delivery each at a time), next to the outbox relay (one
+  connection) and the HTTP requests (a resend holds one for up to 10s). The `pkg/dbpool` default
+  `MaxOpenConns` of 10 covers the two consumers and the relay with 7 left for requests; a
+  deployment that lowers `DB_MAX_OPEN_CONNS` below 4 (two consumers, relay, one request) can
+  stall deliveries and must raise it instead of the send bound.
 * **A channel that refuses the send** is counted (`RecordSendFailure`, one statement, only on an
   `initial` row): below `MaxSendAttempts` (3) the error is returned and the event is retried; the
   shared consumer retries a handler three times in process, so one delivery reaches the ceiling:

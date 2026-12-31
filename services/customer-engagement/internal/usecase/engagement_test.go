@@ -679,6 +679,7 @@ func TestHeldAndRejectedWithoutAnyCustomerAreAckedAndWriteNothing(t *testing.T) 
 // is not sent a second time; the event is retried, and by then finds it settled.
 func TestDeliver_ARowAnotherTransactionHoldsIsNotSentAndTheEventIsRetried(t *testing.T) {
 	s, repo, ch := setup()
+	s.sleep = func(context.Context, time.Duration) error { return nil }
 	repo.lockErr = domain.ErrResendInProgress
 
 	err := s.OrderCreated(context.Background(), event(""))
@@ -1273,4 +1274,59 @@ func TestResend_Failures(t *testing.T) {
 		_, err := s.Resend(ctx, uuid.NewString())
 		assert.EqualError(t, err, "tx")
 	})
+}
+
+func TestDeliver_WaitsForAHolderThatSettlesWithinTheLockWait(t *testing.T) {
+	s, repo, ch := setup()
+	repo.lockErr = domain.ErrResendInProgress
+	var slept []time.Duration
+	s.sleep = func(_ context.Context, d time.Duration) error {
+		slept = append(slept, d)
+		if len(slept) == 3 {
+			repo.lockErr = nil // the holder committed
+			repo.lockState = domain.StateCompleted
+		}
+		return nil
+	}
+
+	require.NoError(t, s.OrderCreated(context.Background(), event("")))
+
+	assert.Equal(t, []time.Duration{DefaultLockPoll, DefaultLockPoll, DefaultLockPoll}, slept)
+	assert.Empty(t, ch.sent, "the holder sent it")
+}
+
+func TestDeliver_GivesUpAfterTheLockWaitWithTheTransientError(t *testing.T) {
+	s, repo, ch, _ := setupCustomers(WithLockWait(time.Second, 250*time.Millisecond))
+	repo.lockErr = domain.ErrResendInProgress
+	var slept time.Duration
+	s.sleep = func(_ context.Context, d time.Duration) error { slept += d; return nil }
+
+	err := s.OrderCreated(context.Background(), event(""))
+
+	assert.ErrorIs(t, err, domain.ErrResendInProgress)
+	assert.Equal(t, time.Second, slept, "waited the whole bound, no more")
+	assert.Empty(t, ch.sent)
+}
+
+func TestDeliver_TheWaitIsLongerThanASend(t *testing.T) {
+	assert.Greater(t, DefaultLockWait, DefaultSendTimeout)
+	assert.Less(t, DefaultLockWait, 30*time.Second, "below the consumer message timeout")
+}
+
+func TestDeliver_ACancelledWaitStops(t *testing.T) {
+	s, repo, _ := setup()
+	repo.lockErr = domain.ErrResendInProgress
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := s.OrderCreated(ctx, event(""))
+
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestSleepCtx(t *testing.T) {
+	require.NoError(t, sleepCtx(context.Background(), time.Millisecond))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.ErrorIs(t, sleepCtx(ctx, time.Hour), context.Canceled)
 }

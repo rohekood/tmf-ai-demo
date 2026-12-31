@@ -789,3 +789,20 @@ func TestHandleDeadLetter_AFailureToKeepIsLoggedWithTheIds(t *testing.T) {
 	assert.Contains(t, logs.String(), `"reason":"unclassified_customer"`)
 	assert.Contains(t, logs.String(), "q.customer.engagement.dlq")
 }
+
+// An event refused because another transaction holds its message is transient: the consumer
+// retries it (not dead-lettered), and by then the holder has settled the message.
+func TestEvents_AHeldMessageIsRetriedNotDeadLettered(t *testing.T) {
+	svc := newSvc()
+	ev := handler.NewEvents(svc)
+	ctx := context.Background()
+	svc.err = domain.ErrResendInProgress
+
+	orderErr := ev.HandleOrderCreated(ctx, []byte(`{"orderId":"o-1","customerId":"c-1"}`))
+	require.ErrorIs(t, orderErr, domain.ErrResendInProgress)
+	assert.False(t, rabbitmq.IsPermanent(orderErr))
+
+	billErr := ev.HandleBillIssued(ctx, []byte(`{"billId":"b-1","customerId":"c-1"}`))
+	require.ErrorIs(t, billErr, domain.ErrResendInProgress)
+	assert.False(t, rabbitmq.IsPermanent(billErr))
+}
