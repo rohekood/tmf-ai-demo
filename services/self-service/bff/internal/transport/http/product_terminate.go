@@ -35,7 +35,8 @@ func (h *ProductHandler) EnableTermination(orderManagementURL string) {
 }
 
 // SetTerminationTokenSource sets the service credential presented to Order Management to end a
-// product (scope order:create:any); without one Order Management refuses the call.
+// product (scope order:create:any); without one the BFF fails closed and
+// sends nothing.
 func (h *ProductHandler) SetTerminationTokenSource(ts TokenSource) { h.terminateTokens = ts }
 
 // productTerminated is the answer of a termination: the product and the termination order that
@@ -136,12 +137,8 @@ func (h *ProductHandler) read(ctx context.Context, pathAndQuery string) ([]byte,
 	if err != nil {
 		return nil, 0, err
 	}
-	if h.tokens != nil {
-		token, err := h.tokens.Token(ctx)
-		if err != nil {
-			return nil, 0, err
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+	if err := setBearer(ctx, req, h.tokens); err != nil {
+		return nil, 0, err
 	}
 	return h.do(req)
 }
@@ -161,12 +158,8 @@ func (h *ProductHandler) requestTermination(ctx context.Context, id string) ([]b
 		return nil, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if h.terminateTokens != nil {
-		token, err := h.terminateTokens.Token(ctx)
-		if err != nil {
-			return nil, 0, err
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+	if err := setBearer(ctx, req, h.terminateTokens); err != nil {
+		return nil, 0, err
 	}
 	return h.do(req)
 }

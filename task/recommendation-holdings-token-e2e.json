@@ -1,0 +1,20 @@
+{
+  "title": "Compose-level evidence that recommendation reads Product Inventory with the service token",
+  "description": "Follow-up of real-product-inventory-api-auth-followups-2. The recommendation service is proven at unit/wiring level (services/recommendation/cmd/server/main_test.go) to present the service token on the holdings call, but the stub handler there does not assert it was called, and no compose or e2e case exercises it with a seeded product and a catalog offering (the compose smoke returns 201 with an empty catalog, which never reads holdings). Needs shared areas (docker-compose.yml, scripts/ci-*, tests/e2e).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/recommendation",
+  "depends_on": [
+    "real-product-inventory-api-auth-followups-2"
+  ],
+  "checklist": [
+    {
+      "step": "In services/recommendation/cmd/server/main_test.go assert the Product Inventory stub was called (count) in TestRun_ServesRecommendationsEndToEnd",
+      "done": false
+    },
+    {
+      "step": "Add a compose/e2e case with a seeded product and a catalog offering that asserts the recommendation response depends on the holdings read with the service token (a token-less call would 401 and yield no upsell)",
+      "done": false
+    }
+  ]
+}

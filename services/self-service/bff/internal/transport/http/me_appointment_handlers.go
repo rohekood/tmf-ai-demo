@@ -63,7 +63,7 @@ func NewMeAppointmentHandler(orders *MeOrderHandler) *MeAppointmentHandler {
 }
 
 // SetTokenSource sets the service credential presented to Appointment Management; without one the
-// calls carry no Authorization header (the service then refuses them).
+// BFF fails closed: no call is sent to Appointment Management.
 func (h *MeAppointmentHandler) SetTokenSource(ts TokenSource) { h.tokens = ts }
 
 // Enable sets Appointment Management's base URL; empty leaves the routes off.
@@ -361,12 +361,8 @@ func (h *MeAppointmentHandler) call(ctx context.Context, method, pathAndQuery st
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if h.tokens != nil {
-		token, err := h.tokens.Token(ctx)
-		if err != nil {
-			return nil, 0, err
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+	if err := setBearer(ctx, req, h.tokens); err != nil {
+		return nil, 0, err
 	}
 	resp, err := h.client.Do(req)
 	if err != nil {

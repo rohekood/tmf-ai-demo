@@ -30,6 +30,24 @@ type TokenSource interface {
 	Token(ctx context.Context) (string, error)
 }
 
+// errNoTokenSource is returned instead of calling a backend API when no service credential is
+// wired: the BFF fails closed rather than sending an unauthenticated request.
+var errNoTokenSource = errors.New("no service token source configured")
+
+// setBearer presents the service token from ts on req. A nil ts is an error (fail closed): the
+// caller must not send the request.
+func setBearer(ctx context.Context, req *http.Request, ts TokenSource) error {
+	if ts == nil {
+		return errNoTokenSource
+	}
+	token, err := ts.Token(ctx)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	return nil
+}
+
 // MeOrderHandler serves the caller's own TMF622 productOrder (GET /api/me/orders/{id}).
 //
 // Order Management authenticates its callers (a bearer token, scope-checked): the BFF reads as
@@ -58,7 +76,7 @@ func NewMeOrderHandler(rpc RPCClient) *MeOrderHandler {
 func (h *MeOrderHandler) Enable(baseURL string) { h.baseURL = baseURL }
 
 // SetTokenSource sets the service credential presented to Order Management; without one the
-// requests carry no token and Order Management refuses them.
+// BFF fails closed and sends nothing.
 func (h *MeOrderHandler) SetTokenSource(ts TokenSource) { h.tokens = ts }
 
 // RegisterRoutes registers the route when an Order Management URL is configured. It is not in the
@@ -116,12 +134,8 @@ func (h *MeOrderHandler) fetch(ctx context.Context, id string) ([]byte, int, err
 	if err != nil {
 		return nil, 0, err
 	}
-	if h.tokens != nil {
-		token, err := h.tokens.Token(ctx)
-		if err != nil {
-			return nil, 0, err
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+	if err := setBearer(ctx, req, h.tokens); err != nil {
+		return nil, 0, err
 	}
 	resp, err := h.client.Do(req)
 	if err != nil {

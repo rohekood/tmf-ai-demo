@@ -38,6 +38,7 @@ func productMux(t *testing.T, rec *callRecorder, baseURL string) *http.ServeMux 
 	t.Helper()
 	h := NewProductHandler(&MockRPCClient{CallRPCFunc: rec.handle})
 	h.Enable(baseURL)
+	h.SetTokenSource(stubTokens{token: "t"})
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	return mux
@@ -176,6 +177,7 @@ func TestProducts_ResolutionFailures(t *testing.T) {
 			return tc.rpc(key)
 		}})
 		h.Enable(inv.srv.URL)
+		h.SetTokenSource(stubTokens{token: "t"})
 		mux := http.NewServeMux()
 		h.RegisterRoutes(mux)
 
@@ -243,6 +245,7 @@ func TestHandler_EnableProductInventoryRegistersTheRoutes(t *testing.T) {
 	inv := newInventoryStub(t, 200, `[]`)
 	h := NewHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle}, nil)
 	h.EnableProductInventory(inv.srv.URL)
+	h.SetProductInventoryTokenSource(stubTokens{token: "t"})
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	if rr := callProducts(mux, "/api/me/products", "u@example.com"); rr.Code != 200 {
@@ -284,6 +287,25 @@ func TestProducts_ATokenFailureIsAGeneric502AndNothingIsSent(t *testing.T) {
 	rr := callProducts(mux, "/api/me/products", "u@example.com")
 	if rr.Code != http.StatusBadGateway || strings.Contains(rr.Body.String(), "secret") || calls != 0 {
 		t.Errorf("got %d %q with %d upstream calls", rr.Code, rr.Body.String(), calls)
+	}
+}
+
+// Fail closed: the handler enabled without a token source never calls Product Inventory.
+func TestProducts_NoTokenSourceFailsClosedAndSendsNothing(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
+	defer srv.Close()
+	h := NewProductHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
+	h.Enable(srv.URL)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	for _, path := range []string{"/api/me/products", "/api/me/products/p1"} {
+		if rr := callProducts(mux, path, "u@example.com"); rr.Code != http.StatusBadGateway {
+			t.Errorf("%s: status = %d, want 502", path, rr.Code)
+		}
+	}
+	if calls != 0 {
+		t.Errorf("Product Inventory was called %d times without a token source", calls)
 	}
 }
 

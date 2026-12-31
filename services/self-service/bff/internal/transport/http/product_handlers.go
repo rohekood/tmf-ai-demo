@@ -51,8 +51,8 @@ func NewProductHandler(rpc RPCClient) *ProductHandler {
 // Enable sets Product Inventory's base URL; empty leaves the routes off.
 func (h *ProductHandler) Enable(baseURL string) { h.baseURL = baseURL }
 
-// SetTokenSource sets the service credential presented to Product Inventory; without one the
-// requests carry no token and Product Inventory refuses them.
+// SetTokenSource sets the service credential presented to Product Inventory; without one the BFF fails
+// closed: the read answers 502 and nothing is sent to Product Inventory.
 func (h *ProductHandler) SetTokenSource(ts TokenSource) { h.tokens = ts }
 
 // RegisterRoutes registers the routes when a Product Inventory URL is configured. They are not in
@@ -117,13 +117,9 @@ func (h *ProductHandler) forward(w http.ResponseWriter, r *http.Request, pathAnd
 		writeProductUpstreamFailure(w, err)
 		return
 	}
-	if h.tokens != nil {
-		token, err := h.tokens.Token(ctx)
-		if err != nil {
-			writeProductUpstreamFailure(w, err)
-			return
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+	if err := setBearer(ctx, req, h.tokens); err != nil {
+		writeProductUpstreamFailure(w, err)
+		return
 	}
 	resp, err := h.client.Do(req)
 	if err != nil {

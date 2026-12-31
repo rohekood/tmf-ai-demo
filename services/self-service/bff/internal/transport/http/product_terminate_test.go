@@ -173,6 +173,7 @@ func TestProductTerminate_TransportAndTokenFailuresAre502(t *testing.T) {
 	dead.Close()
 	h := NewProductHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
 	h.Enable(s.srv.URL)
+	h.SetTokenSource(stubTokens{token: "t"})
 	h.EnableTermination(deadURL)
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
@@ -183,6 +184,7 @@ func TestProductTerminate_TransportAndTokenFailuresAre502(t *testing.T) {
 	// Product Inventory unreachable.
 	h = NewProductHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
 	h.Enable(deadURL)
+	h.SetTokenSource(stubTokens{token: "t"})
 	h.EnableTermination(s.srv.URL)
 	mux = http.NewServeMux()
 	h.RegisterRoutes(mux)
@@ -221,15 +223,22 @@ func TestProductTerminate_TransportAndTokenFailuresAre502(t *testing.T) {
 	}
 }
 
-func TestProductTerminate_NoTokenSourcesSendNoAuthorization(t *testing.T) {
+// Fail closed: no read token source sends nothing at all; no termination token source reads the
+// product but posts no order.
+func TestProductTerminate_NoTokenSourcesFailClosedAndSendNothing(t *testing.T) {
 	s := newTerminateStub(t, 200, activeProduct, 201, orderCreated)
 	h := NewProductHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
 	h.Enable(s.srv.URL)
 	h.EnableTermination(s.srv.URL)
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
-	if rr := postTerminate(mux, productUUID, "u@example.com"); rr.Code != 200 || s.orderAuth != "" || s.readAuth != "" {
-		t.Errorf("got %d, auth %q/%q", rr.Code, s.readAuth, s.orderAuth)
+	if rr := postTerminate(mux, productUUID, "u@example.com"); rr.Code != 502 || len(s.calls) != 0 {
+		t.Errorf("no read token: got %d, upstream %v", rr.Code, s.calls)
+	}
+
+	h.SetTokenSource(stubTokens{token: "read-token"})
+	if rr := postTerminate(mux, productUUID, "u@example.com"); rr.Code != 502 || len(s.calls) != 1 || s.orderAuth != "" {
+		t.Errorf("no termination token: got %d, upstream %v", rr.Code, s.calls)
 	}
 }
 
@@ -244,6 +253,7 @@ func TestProductTerminate_BadURLsAre502(t *testing.T) {
 	}
 	s := newTerminateStub(t, 200, activeProduct, 201, orderCreated)
 	h.Enable(s.srv.URL)
+	h.SetTokenSource(stubTokens{token: "t"})
 	if rr := postTerminate(mux, productUUID, "u@example.com"); rr.Code != 502 {
 		t.Errorf("bad order url: %d", rr.Code)
 	}
@@ -277,6 +287,7 @@ func TestProductTerminate_CallerResolutionFailureIs500(t *testing.T) {
 		return nil, errors.New("broker down")
 	}})
 	h.Enable(s.srv.URL)
+	h.SetTokenSource(stubTokens{token: "t"})
 	h.EnableTermination(s.srv.URL)
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
@@ -289,6 +300,7 @@ func TestProductTerminate_RouteIsOffWithoutOrderManagement(t *testing.T) {
 	s := newTerminateStub(t, 200, activeProduct, 201, orderCreated)
 	h := NewProductHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
 	h.Enable(s.srv.URL)
+	h.SetTokenSource(stubTokens{token: "t"})
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	if rr := postTerminate(mux, productUUID, "u@example.com"); rr.Code != 404 && rr.Code != 405 {
@@ -300,6 +312,7 @@ func TestHandler_ProductTerminationWiringReachesTheProductHandler(t *testing.T) 
 	s := newTerminateStub(t, 200, activeProduct, 201, orderCreated)
 	h := NewHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle}, nil)
 	h.EnableProductInventory(s.srv.URL)
+	h.SetProductInventoryTokenSource(stubTokens{token: "t"})
 	h.EnableProductTermination(s.srv.URL)
 	h.SetProductTerminationTokenSource(stubTokens{token: "tt"})
 	mux := http.NewServeMux()
