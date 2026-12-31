@@ -1,9 +1,9 @@
 {
-  "title": "Follow-ups of GDPR erasure in service-inventory: topology, compose env, PERSONAL_DATA row, chart key",
+  "title": "Follow-ups of GDPR erasure in service-inventory: topology, PERSONAL_DATA row, chart key",
   "description": "real-gdpr-erasure-service-inventory consumes evt.customer.deleted on q.service-inventory.customer.erasure (ERASURE_QUEUE) but, by instruction, did not edit the shared files. Until the first item lands, service-inventory does not start where queues are declared passively,.",
   "status": "open",
   "milestone": "M5",
-  "area": "scripts/rabbitmq, docker-compose.yml, docs/architecture/PERSONAL_DATA.md, releases/charts",
+  "area": "scripts/rabbitmq, docs/architecture/PERSONAL_DATA.md, releases/charts",
   "depends_on": [
     "real-gdpr-erasure-service-inventory"
   ],

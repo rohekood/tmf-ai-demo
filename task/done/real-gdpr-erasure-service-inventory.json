@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: service-inventory erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P3. service-inventory holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. The service inventory is keyed by customer id. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/service-inventory",
   "skill": "service-architecture-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:24:00Z",
@@ -93,16 +92,10 @@
     "pushed_at": "2026-12-31T19:26:04Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T19:55:06Z",
+    "reviewed_at": "2026-12-31T20:39:03Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/990",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docker-compose.yml: service-inventory sets neither APP_ENV nor ERASURE_REF_KEY, so LoadConsumerKeys fails (ErrKeysMissing) and the container restart-loops on every 'docker compose up'. Merging breaks a working stack. Add 'APP_ENV=${APP_ENV:-local}' and 'ERASURE_REF_KEY=${ERASURE_REF_KEY:-}' to the service-inventory environment, as product-inventory has (docker-compose.yml ~line 543). Touching this shared file is authorised for this PR (orchestrator go-ahead required to be recorded); remove that item from the followups task.",
-        "file": "docker-compose.yml",
-        "line": 944
-      }
-    ],
-    "notes": "Otherwise sound: tests -race pass, coverage 100%, golangci-lint/go vet clean, check-modules-standalone exit 0, two mutations killed (late-write ledger check; tombstone update). Advisory lock is race-free (erase and create take the same per-customer lock before ledger write/check, READ COMMITTED sees the committed ledger, no other lock in erase so no deadlock). A crash after commit before publish is re-confirmed on redelivery (erase is idempotent, outcome nothing_found like product-inventory). TestTerminateServices_TakesTheLocksOfSeveralProductOrdersInOrder passed 15/15 with -race and has no timing dependence beyond container start: not a code flake. e2e does not start service-inventory; missing definitions.json entries do not break compose (non-passive declare) and stay in followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 2d59ecd7). Compose diff vs main is one hunk in the service-inventory block (APP_ENV=${APP_ENV:-local}, ERASURE_REF_KEY=${ERASURE_REF_KEY:-}), same form as product-inventory; docker compose config -q passes and renders APP_ENV local for service-inventory. Since the last reviewed head only docker-compose.yml and task files changed. Tests -race -p 1 pass (split by package), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone exit 0, CI green. Mutation: the binary against a throwaway postgres without APP_ENV fails with \"erasure keys missing: ERASURE_REF_KEY is required unless APP_ENV is one of dev, development, test, local\"; with APP_ENV=local key loading passes with the dev-key warning. Followups task no longer carries the compose item (title/area cleaned)."
   }
 }
