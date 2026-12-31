@@ -142,8 +142,12 @@ func (h *REST) patchOrder(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
+	if in.ID != nil && *in.ID != id {
+		writeError(w, http.StatusBadRequest, "badRequest", "id in the body is not the id in the path")
+		return
+	}
 	if in.State == "" {
-		writeError(w, http.StatusBadRequest, "badRequest", "state is required: PATCH accepts only state, reason and cancellationReason (the other service order attributes are set when the order is created)")
+		writeError(w, http.StatusBadRequest, "badRequest", "state is required: PATCH accepts only state, reason and cancellationReason, besides the TMF meta fields @type, @baseType, @schemaLocation, href and id (the other service order attributes are set when the order is created)")
 		return
 	}
 	if in.State == domain.StateCancelled && !hasScope(w, r, ScopeCancel) {
@@ -518,7 +522,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any, strict bool) bool
 	}
 	msg := "request body is not valid JSON for this resource"
 	if strict {
-		msg += " (PATCH accepts only state, reason and cancellationReason)"
+		msg += " (PATCH accepts only state, reason and cancellationReason, besides the TMF meta fields @type, @baseType, @schemaLocation, href and id)"
 	}
 	writeError(w, http.StatusBadRequest, "badRequest", msg)
 	return false

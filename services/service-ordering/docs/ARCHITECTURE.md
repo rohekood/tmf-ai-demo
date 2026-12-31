@@ -112,8 +112,10 @@ acknowledged --> inProgress --> completed
   `serviceorder:update:any`, plus `serviceorder:cancel:any` for `cancelled`; a component that holds only
   the update scope cannot cancel) and is not removed once the components call `Transition` from their
   events: it remains the manual override. It accepts only `state`, `reason` and `cancellationReason`, and `state`
-  is required: any other field in the body (for example `description` or `requestedStartDate`, also next to a
-  `state`) and a body without `state` are each a 400 in the standard error body, never a silent drop (the
+  is required. The TMF630 meta fields `@type`, `@baseType`, `@schemaLocation`, `href` and `id` are tolerated
+  and ignored (an `id` must be the path id, else 400) so a standard client body is not refused; any other
+  field in the body (for example `description` or `requestedStartDate`, also next to a
+  `state`), a second JSON document after the body, and a body without `state` are each a 400 in the standard error body, never a silent drop (the
   create body, by contrast, tolerates unknown fields).
   The other TMF641 attributes are fixed when the order is created (they are not stored for later change).
 

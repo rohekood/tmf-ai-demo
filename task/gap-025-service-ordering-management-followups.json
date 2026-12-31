@@ -36,6 +36,12 @@
       "recorded_by": "task-worker",
       "decision": "PATCH decodes strictly (unknown field is a 400 in the standard error body) while create stays tolerant; state is marked required in docs/interfaces/service-ordering.json; the reviewer-created follow-up task gap-025-service-ordering-management-followups-followups (added only in this PR, not on main) is removed from the PR because both its items are now covered.",
       "rationale": "Doc said PATCH accepts only state/reason/cancellationReason but extra fields beside state were silently dropped. Rejected: strict decode for all endpoints (TMF clients send read-only/extension fields on create) and keeping the follow-up task (redundant)."
+    },
+    {
+      "timestamp": "2026-12-31T14:13:09Z",
+      "recorded_by": "task-worker",
+      "decision": "PATCH tolerates the TMF630 meta fields @type, @baseType, @schemaLocation, href and id as explicit patchDTO fields that are ignored; an id in the body must equal the path id (else 400); DisallowUnknownFields stays for every other field.",
+      "rationale": "Standard TMF clients echo meta fields, so refusing them broke interop. Rejected: dropping strict decode (would silently drop real attributes like description), and ignoring id entirely (a mismatching id likely signals a client addressing the wrong order)."
     }
   ],
   "git": {
@@ -62,5 +68,5 @@
     ],
     "notes": "Tests -race -p 1 pass for services/service-ordering, CI all green. Verified: strict PATCH only, create tolerant, state required in interface doc, ARCHITECTURE.md accurate, PR-only followups task removed with decision. Blocking: strict decode rejects TMF meta fields. Flaky amqpconn test had no tracking task; created amqpconn-dial-tests-flake."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

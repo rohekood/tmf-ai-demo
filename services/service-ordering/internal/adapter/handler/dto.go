@@ -133,11 +133,19 @@ func formatted(t *time.Time) *string {
 }
 
 // patchDTO is the body of PATCH serviceOrder: the state to move to, with the reason of a failure
-// (reason) or of a cancellation (cancellationReason).
+// (reason) or of a cancellation (cancellationReason). The TMF630 meta fields (@type, @baseType,
+// @schemaLocation, href, id) are accepted so a standard client body is not refused, but they carry
+// nothing to act on: they are ignored, except that an id must be the path id. Any other field is
+// rejected by the strict decode.
 type patchDTO struct {
-	State              string `json:"state"`
-	Reason             string `json:"reason,omitempty"`
-	CancellationReason string `json:"cancellationReason,omitempty"`
+	Type               string  `json:"@type,omitempty"`
+	BaseType           string  `json:"@baseType,omitempty"`
+	SchemaLocation     string  `json:"@schemaLocation,omitempty"`
+	Href               string  `json:"href,omitempty"`
+	ID                 *string `json:"id,omitempty"`
+	State              string  `json:"state"`
+	Reason             string  `json:"reason,omitempty"`
+	CancellationReason string  `json:"cancellationReason,omitempty"`
 }
 
 func (d patchDTO) toRequest(id string) domain.TransitionRequest {
