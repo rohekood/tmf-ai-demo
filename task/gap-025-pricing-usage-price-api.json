@@ -54,5 +54,11 @@
       "rationale": "A bump makes releases/charts/tmf-platform/Chart.lock stale and scripts/check-helm-charts.sh fails; the umbrella is out of this task's area. When the pricing chart is next released the umbrella needs the version bump and a regenerated Chart.lock (pricing is disabled in the umbrella and absent from tmf-gitops dev, so nothing deploys now)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-pricing-usage-price-api",
+    "pr_number": 972,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/972",
+    "pushed_at": "2026-12-31T14:38:34Z"
+  }
 }
