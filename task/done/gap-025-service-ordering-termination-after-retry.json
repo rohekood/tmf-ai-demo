@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1 (head e9ae5528). Tests -race -p 1 pass (all service-ordering packages), coverage gate 100%, golangci-lint 0 issues, vet and gofmt clean, check-modules-standalone exit 0, CI green. Mutations: oldest-first iteration now fails TestCreateOrder_ATerminationOfTwoLiveRetriesTargetsTheNewestOne; own mutation (only completed counts as live) fails the still-running-retry test. Removed 'o.ID != original.ID' is safe: the search runs only when the original is failed, and failed is final, so the original appears in the ListOrders result as failed and is skipped by the state check. Non-blocking findings remain in gap-025-service-ordering-termination-after-retry-followups (no new ones)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T02:47:49Z",
+    "verdict": "merge",
+    "notes": "Re-ran oldest-first iteration mutation in liveFulfilment (killed by TwoLiveRetriesTargetsTheNewestOne) and dropped the StateCancelled clause (killed by SkipsANewerRetryThatEnded/cancelled). Full service-ordering tests with -race pass, coverage gate 100%, golangci-lint and go vet clean, check-modules-standalone rc 0, board validates, merge-tree vs origin/main clean, CI summary passes on head 87b12b11."
   }
 }
