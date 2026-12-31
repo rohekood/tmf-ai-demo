@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests (race, per package), coverage gate 100%, golangci-lint, go vet, standalone modules check, CI all green. Mutations (drop tombstone condition from SaveSignature UPDATE; put the schema before pg_catalog in the pinned path) each fail a test. Deferred items moved to real-gdpr-erasure-agreement-retention."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T20:24:41Z",
+    "verdict": "merge",
+    "notes": "Re-ran agreement tests per package with -race (all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone rc=0, validate-task-board clean, merge-tree vs origin/main clean (2 commits behind), CI all green on head 8f0bd983 incl. CodeQL. Read migration 000009: lock_timeout in up and down, down body identical to 000006 function (CREATE OR REPLACE without SET clears the pin), schema read from catalog. Tombstone prefix erased- matches pkg/erasure NewTombstoneID and domain.IsTombstone; LIKE pattern is a constant with no wildcard chars beyond the trailing %. Own mutations: SaveSignature erased->ErrInvalidTransition fails TestSaveSignature_RefusesAnAnonymisedAgreement; dropping pg_temp from the pinned path fails TestMigration000009_TriggerIgnoresAHostileSearchPath. Moved items are recorded in a decision and carried in real-gdpr-erasure-agreement-retention (item 2 gained a '(shared docs)' note); only the 3 task files changed."
   }
 }
