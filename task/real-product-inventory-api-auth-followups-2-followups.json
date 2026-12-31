@@ -15,6 +15,10 @@
     {
       "step": "Make the next flaky BFF test identifiable: have CI (and the review runs) print failing test names for internal/transport/http (go test -json or gotestsum), since the original flake's test name was never captured and could not be reproduced",
       "done": false
+    },
+    {
+      "step": "services/recommendation/cmd/server/main_test.go TestRun_ServesRecommendationsEndToEnd: the Authorization header is asserted twice (inside the stub handler and again via holdingsAuth); drop the in-handler assert or the recorded copy, keeping the call count assertion",
+      "done": false
     }
   ]
 }

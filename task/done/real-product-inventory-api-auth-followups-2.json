@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups (part 2) from real-product-inventory-api-auth review: BFF and e2e",
   "description": "Remaining non-blocking findings from the review of real-product-inventory-api-auth (PR #797), split out of real-product-inventory-api-auth-followups because they lie outside services/product-inventory.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T21:55:00Z",
@@ -55,16 +54,10 @@
     "pushed_at": "2026-12-31T21:55:58Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T22:07:36Z",
+    "reviewed_at": "2026-12-31T22:28:10Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1003",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Checklist item 3 is ticked done but its deliverable (a tests/e2e or smoke case with a seeded product and catalog offering showing the holdings are read with the service token) does not exist; the cited test TestRun_ServesRecommendationsEndToEnd predates this task and is the same 'unit test with a stub server only' the item was raised against, and its stub does not count calls. Either add the call-counter assertion (a few lines) and the e2e case, or un-tick the item / reword it to what was delivered and move the remainder to recommendation-holdings-token-e2e",
-        "file": "task/real-product-inventory-api-auth-followups-2.json",
-        "line": 0
-      }
-    ],
-    "notes": "Code is sound: all six sites fixed, no other outbound HTTP in the bff, tests/lint/vet/coverage 100%/modules-standalone pass, two mutations killed. Only the item-3 bookkeeping blocks."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1: item 3 now honestly describes the counting-stub evidence (exactly one holdings call carrying Bearer svc-token); mutation dropping the Authorization header fails the test. The compose/e2e case stays open in recommendation-holdings-token-e2e with an explicit deliverable. Recommendation and BFF tests, coverage 100%, golangci-lint, modules-standalone pass; BFF code unchanged. One minor non-blocking finding tracked in the followups task."
   }
 }
