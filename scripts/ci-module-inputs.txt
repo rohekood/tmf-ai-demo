@@ -32,6 +32,18 @@ pkg tests/
 services/pocv services/
 services/pocv tests/
 
+# tests/e2e builds and starts these services (buildService in e2e_test.go), so a change to one of them
+# must run the end-to-end suite: a stale e2e assertion otherwise only shows up after the merge.
+tests/e2e services/customer-management/
+tests/e2e services/party-management/
+tests/e2e services/product-catalog-management/
+tests/e2e services/shopping-cart/
+tests/e2e services/pocv/
+tests/e2e services/qualification/
+tests/e2e services/pricing/
+tests/e2e services/order-management/
+tests/e2e services/resource-allocation/
+
 # pkg/erasure cites documents, and pgtest reads customer-management's audit migration.
 pkg docs/architecture/PERSONAL_DATA.md
 pkg docs/PRODUCTION_SECRETS.md
