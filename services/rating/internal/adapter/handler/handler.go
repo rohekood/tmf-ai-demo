@@ -1,5 +1,5 @@
 // Package handler is the northbound adapters: the REST API (TMF678 appliedCustomerBillingRate,
-// read-only) and the handler of the order-completed event the service consumes.
+// read-only, and the TMF635 usage ingest) and the handler of the order-completed event the service consumes.
 package handler
 
 import (
@@ -24,6 +24,12 @@ const (
 	// ChargePath is the TMF678 appliedCustomerBillingRate collection.
 	ChargePath = "/tmf-api/customerBillManagement/v4/appliedCustomerBillingRate"
 
+	// UsagePath is the TMF635 usage collection the usage source posts its records to.
+	UsagePath = "/tmf-api/usageManagement/v4/usage"
+
+	// maxUsageBody bounds a usage record's body.
+	maxUsageBody = 16 << 10
+
 	defaultLimit = 100
 	maxLimit     = 500
 )
@@ -35,9 +41,12 @@ const (
 const (
 	ScopeChargeRead    = "charge:read"
 	ScopeChargeReadAny = "charge:read:any"
+	// ScopeUsageWrite lets a usage source (mediation, an operator) post usage records for any
+	// billing account; no customer token may.
+	ScopeUsageWrite = "usage:write"
 )
 
-// REST serves the read API. Every request needs a valid bearer token (a 401 otherwise, also for an
+// REST serves the read API and the usage ingest. Every request needs a valid bearer token (a 401 otherwise, also for an
 // unknown path) and a read scope (a 403 otherwise, before the query string or the id is read); a
 // customer token reaches the charges of its own billing account only, and another customer's
 // charge answers the same 404 as an unknown id, so the API does not reveal which ids exist.
@@ -56,6 +65,7 @@ func NewREST(svc ports.Rating, auth apiauth.Authenticator) *REST {
 func (h *REST) Register(mux *http.ServeMux) {
 	h.route(mux, "GET "+ChargePath, h.listCharges)
 	h.route(mux, "GET "+ChargePath+"/{id}", h.getCharge)
+	h.route(mux, "POST "+UsagePath, h.postUsage)
 	h.route(mux, "/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
 	})
@@ -161,6 +171,42 @@ func (h *REST) getCharge(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fromCharge(c))
 }
 
+// postUsage rates one usage record: 201 with the charge, 200 with the stored charge when the record
+// was rated before (a redelivery changes nothing), 204 when Pricing priced the usage at zero.
+func (h *REST) postUsage(w http.ResponseWriter, r *http.Request) {
+	p, _ := apiauth.PrincipalFrom(r.Context())
+	if !p.HasScope(ScopeUsageWrite) {
+		forbidden(w, ScopeUsageWrite, "the token does not allow this: it needs the "+ScopeUsageWrite+" scope")
+		return
+	}
+	var in usageDTO
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxUsageBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, "badRequest", "the body is not a usage record")
+		return
+	}
+	rec, err := in.record()
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	// The audit trigger attributes the write to the calling usage source.
+	ctx := context.WithValue(r.Context(), rabbitmq.ContextKeyUserID, p.Subject)
+	res, err := h.svc.RateUsage(ctx, rec)
+	switch {
+	case err != nil:
+		writeFailure(w, err)
+	case res.Free:
+		w.WriteHeader(http.StatusNoContent)
+	case res.Created:
+		w.Header().Set("Location", ChargePath+"/"+res.Charge.ID)
+		writeJSON(w, http.StatusCreated, fromCharge(res.Charge))
+	default:
+		writeJSON(w, http.StatusOK, fromCharge(res.Charge))
+	}
+}
+
 // writeFailure maps a use case error to its status. Anything unrecognised is a 500 whose cause
 // is logged and never sent to the client.
 func writeFailure(w http.ResponseWriter, err error) {
@@ -169,6 +215,17 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "badRequest", "a billingAccount.id of 1-128 characters is required")
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
+	case errors.Is(err, domain.ErrInvalidUsage):
+		writeError(w, http.StatusBadRequest, "badRequest", err.Error())
+	case errors.Is(err, domain.ErrUsageConflict):
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, domain.ErrNoUsagePrice):
+		writeError(w, http.StatusUnprocessableEntity, "noUsagePrice", "the offering has no price for this usage type")
+	case errors.Is(err, domain.ErrPriceUnavailable):
+		slog.Error("usage could not be priced", "error", err)
+		writeError(w, http.StatusBadGateway, "pricingUnavailable", "the price could not be fetched, retry later")
+	case errors.Is(err, domain.ErrUsageDisabled):
+		writeError(w, http.StatusServiceUnavailable, "usageDisabled", err.Error())
 	default:
 		slog.Error("rating request failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internalError", "internal error")

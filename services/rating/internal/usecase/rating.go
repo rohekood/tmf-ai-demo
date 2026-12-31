@@ -3,6 +3,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -16,12 +17,15 @@ import (
 type Service struct {
 	repo ports.Repository
 	tm   ports.TransactionManager
-	now  func() time.Time
+	// pricer prices usage; nil when the service has no Pricing configured (usage is then refused).
+	pricer ports.UsagePricer
+	now    func() time.Time
 }
 
-// New returns the service over its repository and transaction manager.
-func New(repo ports.Repository, tm ports.TransactionManager) *Service {
-	return &Service{repo: repo, tm: tm, now: time.Now}
+// New returns the service over its repository and transaction manager. pricer prices usage and
+// may be nil: usage rating is then refused with domain.ErrUsageDisabled.
+func New(repo ports.Repository, tm ports.TransactionManager, pricer ports.UsagePricer) *Service {
+	return &Service{repo: repo, tm: tm, pricer: pricer, now: time.Now}
 }
 
 var _ ports.Rating = (*Service)(nil)
@@ -69,4 +73,63 @@ func (s *Service) ListCharges(ctx context.Context, customerID string, offset, li
 		return nil, 0, domain.ErrInvalidRequest
 	}
 	return s.repo.ListCharges(ctx, customerID, offset, limit)
+}
+
+// RateUsage rates a usage record into a usage charge. Pricing prices it (the whole quantity: net,
+// tax rate and tax); Rating stores the answer. Storing is idempotent per usage id by a database
+// unique key: a record that is rated already answers its stored charge without asking Pricing
+// again (the first price stays), and a second replica racing on the same id inserts nothing. The
+// same id with other content is domain.ErrUsageConflict. A usage priced at zero has no charge.
+// Nothing is stored when Pricing fails, so the source can resend.
+func (s *Service) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.UsageResult, error) {
+	if s.pricer == nil {
+		return ports.UsageResult{}, domain.ErrUsageDisabled
+	}
+	if err := u.Validate(); err != nil {
+		return ports.UsageResult{}, err
+	}
+	if c, err := s.repo.GetUsageCharge(ctx, u.ID); err == nil {
+		return s.rated(u, c)
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return ports.UsageResult{}, err
+	}
+	answer, err := s.pricer.PriceUsage(ctx, domain.UsagePriceQuery{
+		CustomerID: u.CustomerID, OfferingID: u.OfferingID, UsageType: u.Type, Quantity: u.Quantity, Date: u.Date,
+	})
+	if err != nil {
+		return ports.UsageResult{}, err
+	}
+	c, ok, err := domain.RateUsage(u, answer, s.now())
+	if err != nil {
+		return ports.UsageResult{}, err
+	}
+	if !ok {
+		slog.InfoContext(ctx, "usage is free: nothing to charge", "usageId", u.ID)
+		return ports.UsageResult{Free: true}, nil
+	}
+	var inserted bool
+	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
+		inserted, err = s.repo.CreateUsageCharge(ctx, c)
+		return err
+	}); err != nil {
+		return ports.UsageResult{}, err
+	}
+	if inserted {
+		slog.InfoContext(ctx, "usage rated", "usageId", u.ID, "customerId", u.CustomerID, "usageType", u.Type)
+		return ports.UsageResult{Charge: c, Created: true}, nil
+	}
+	// Another delivery stored it between the lookup and the insert.
+	stored, err := s.repo.GetUsageCharge(ctx, u.ID)
+	if err != nil {
+		return ports.UsageResult{}, err
+	}
+	return s.rated(u, stored)
+}
+
+// rated answers the stored charge of a record that was rated before, or the conflict.
+func (s *Service) rated(u domain.UsageRecord, stored domain.Charge) (ports.UsageResult, error) {
+	if !u.Same(stored) {
+		return ports.UsageResult{}, domain.ErrUsageConflict
+	}
+	return ports.UsageResult{Charge: stored}, nil
 }

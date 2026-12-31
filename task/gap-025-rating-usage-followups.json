@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from gap-025-rating-usage",
+  "description": "Work split off gap-025-rating-usage (usage ingest in services/rating) that touched shared areas or other services and was out of scope there. Usage rating answers 503 until the Pricing endpoint exists and the deployments carry PRICING_URL.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "docs, releases/charts, docker-compose.yml, services/billing-invoicing",
+  "depends_on": [
+    "gap-025-rating-usage"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ANALYSIS.md line 84 (Rating row): replace 'usage rating (TMF635): `gap-025-rating-usage`' with the delivered ingest: POST /tmf-api/usageManagement/v4/usage (scope usage:write), priced by Pricing through PRICING_URL (contract in services/rating/docs/ARCHITECTURE.md s.7), 201/200/409/204, one usage charge per usage id (charges.usage_id unique), 503 until Pricing's usagePrice endpoint exists. docs/ARCHITECTURE.md needs no change.",
+      "done": false
+    },
+    {
+      "step": "Wire PRICING_URL, AUTH_TOKEN_URL, PRICING_CLIENT_ID and PRICING_CLIENT_SECRET into docker-compose.yml (service rating) and the dev issuer, and into releases/charts/rating (env, secret reference, egress to Pricing, bump the rating chart and then the umbrella chart); the service refuses to start with PRICING_URL but without the others",
+      "done": false
+    },
+    {
+      "step": "services/billing-invoicing: charges of type 'usage' have no orderId or itemId characteristic (they carry usageId, usageType, usageDate): check how bill runs, the payment hold and termination credits treat an empty OrderID/ItemID and add tests, before any deployment sets PRICING_URL",
+      "done": false
+    },
+    {
+      "step": "Once gap-025-pricing-usage-price-api and the wiring above are in: run the compose smoke (post a usage record, see one usage charge, post it again and see nothing added) and record it",
+      "done": false
+    },
+    {
+      "step": "Optional: a scope table row for usage:write in docs/architecture/API_AUTH.md and the token-issuer client for the usage source",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

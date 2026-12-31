@@ -49,7 +49,7 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -2))
+	require.NoError(t, repository.Steps(url, -3))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'charges'`).Scan(&n).Error)
 	assert.Zero(t, n)
@@ -150,7 +150,7 @@ func TestTableRefusesWrongAmounts(t *testing.T) {
 		"negative tax":              func(c *domain.Charge) { c.Tax, c.Gross = -1, c.Net-1 },
 		"tax rate above one":        func(c *domain.Charge) { c.TaxRate = "1.5000" },
 		"zero quantity":             func(c *domain.Charge) { c.Quantity = 0 },
-		"unknown type":              func(c *domain.Charge) { c.Type = "usage" },
+		"unknown type":              func(c *domain.Charge) { c.Type = "refund" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := newDB(t)

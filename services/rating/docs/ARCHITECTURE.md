@@ -4,11 +4,14 @@
 Rating turns what a customer ordered into **charge records on the customer's billing account**
 (`docs/ANALYSIS_BROADBAND.md` s.1.1 Billing: Rating; `docs/ANALYSIS.md` s.2.2; owner answer D to Q1
 on `gap-025-order-to-cash-scope`). This is the **first slice**: the recurring and one-time charges
-of a completed order. **Usage rating (TMF635) is a later split** (`gap-025-rating-usage`).
+of a completed order. **Usage rating (TMF635)** is the second slice (`gap-025-rating-usage`, section 7): a
+usage source posts usage records to a REST endpoint and Rating stores one `usage` charge per record, priced
+by Pricing.
 
-Northbound: a read-only REST API (TMF678 `appliedCustomerBillingRate`) behind a bearer token
-(`gap-025-rating-api-auth`, section 4). Southbound: nothing. The service publishes no events (so it has no
-outbox, see the decisions below), calls no other service and keeps no replica.
+Northbound: the TMF678 `appliedCustomerBillingRate` read API and the TMF635 usage ingest, both behind a
+bearer token (`gap-025-rating-api-auth`, section 4). Southbound: only Pricing, asked for the price of a
+usage record (section 7); the order charges need no call. The service publishes no events (so it has no
+outbox, see the decisions below) and keeps no replica.
 
 ```
 ex.domain.order  evt.order.management.completed -> q.rating -> one charge per order item and type
@@ -57,9 +60,10 @@ and rounds.
   never read as 0%), and a rate that is present is validated even on a free entry.
 
 ## 2. Model (`internal/core/domain`)
-**Charge** = TMF678 `AppliedCustomerBillingRate`: `type` (`recurring` | `oneTime`), the order, the
+**Charge** = TMF678 `AppliedCustomerBillingRate`: `type` (`recurring` | `oneTime` | `usage`), the order, the
 order item (`itemKey` = the item's id, `#<position>` for an item without one), the offering, the
 quantity, unit amount, net, VAT rate, tax, gross (cents), currency, `billed` (false) and `ratedAt`.
+A `usage` charge has no order or item but a `usageId`, `usageType` and `usageDate` (section 7).
 
 **The billing account is the customer id.** Account Payment keeps one billing account per customer
 (`billing_accounts.customer_id` is unique) in its own database, and Rating reads no other service's
@@ -81,7 +85,7 @@ The table also refuses what the domain must never produce (`gross = net + tax`, 
 between 0 and 1, a positive quantity, a known type).
 
 ## 4. REST API (`internal/adapter/handler`)
-Read-only, on the same port as the probes (`HTTP_PORT`, default 8080):
+Read-only (plus the usage ingest of section 7), on the same port as the probes (`HTTP_PORT`, default 8080):
 * `GET /tmf-api/customerBillManagement/v4/appliedCustomerBillingRate?billingAccount.id=<customer id>[&offset=&limit=]`
   newest first, `X-Total-Count`; `billingAccount.id` is required (1-128 characters).
 * `GET .../appliedCustomerBillingRate/{id}`.
@@ -101,10 +105,14 @@ is checked before the query string or the id is read.
 Ownership: a customer lists its own account (the `billingAccount.id` filter may be left out); naming another account is `403`
 whether or not it has charges, an empty `billingAccount.id=` is `400` (never "everyone"). A charge by id of another account answers
 the same `404` as an unknown id. An operator names the account (the use case refuses a missing one with `400`). A missing scope (or
-a customer token without the customer claim) is `403` with `error="insufficient_scope"`. The API only reads, so it writes no audit
-row; the order consumer's writes keep their own audit user (`system.rating`) and `X-User-ID` is ignored.
+a customer token without the customer claim) is `403` with `error="insufficient_scope"`. The read API writes no audit
+row; the order consumer's writes keep their own audit user (`system.rating`), the usage ingest's is the token's subject (section 7), and `X-User-ID` is ignored.
 
 ## 5. Operations
+* **Runbook: usage answers `502`.** Pricing could not answer (down, token refused, an answer Rating cannot
+  read; the log line says which). Nothing was stored: the usage source resends the same record (same
+  `id`). `422` means Pricing has no usage price for that offering and usage type: fix the catalog, then
+  resend. `409` is a bug of the source (an id reused with other content).
 * **Runbook: `q.rating.dlq` is not empty.** Alert `RatingDlqNotEmpty` (chart `rating`, `prometheusRule.enabled`,
   off by default; needs the Prometheus Operator CRDs and the RabbitMQ Prometheus plugin's per-queue metrics,
   `prometheusRule.dlq.metric`, default `rabbitmq_detailed_queue_messages_ready{queue="q.rating.dlq"}`). A message
@@ -137,7 +145,10 @@ row; the order consumer's writes keep their own audit user (`system.rating`) and
   consumer. Shutdown on SIGTERM stops the consumer, then the HTTP server, then the pool.
 * Migrations are embedded (`internal/adapter/repository/migrations`): 000001 `charges`, 000002 the
   audit trigger (`audit.logged_actions`; the acting user comes from the context, else
-  `system.rating`).
+  `system.rating`), 000003 usage charges (section 7; its down migration deletes the usage charges).
+* Optional `PRICING_URL` (absolute http(s) URL of Pricing) enables usage rating; with it `AUTH_TOKEN_URL`,
+  `AUTH_AUDIENCE` and `PRICING_CLIENT_ID` (and `PRICING_CLIENT_SECRET`) are required, else the service does
+  not start. Without it the usage endpoint answers `503` and everything else works as before.
 * Compose: service `rating` (port 8098), database `tmf_rating_db` from `scripts/db-init.sql`.
   Chart and gitops mirror: `gap-025-rating-chart` (tmf-gitops is on hold).
 
@@ -160,3 +171,56 @@ row; the order consumer's writes keep their own audit user (`system.rating`) and
   than rated without VAT.
 * No billing period or proration: a recurring charge is "one period of the item"; periods belong to
   invoicing.
+
+## 7. Usage rating (TMF635, `gap-025-rating-usage`)
+**Decisions.**
+* **Source: a REST ingest, not an event.** `POST /tmf-api/usageManagement/v4/usage` takes one usage record
+  from a usage source (a mediation system or an operator) with a client-credentials token of the scope
+  `usage:write`; a customer token never may. Rejected: an event on the broker (`evt.usage.recorded`),
+  because the exchange, queue and bindings live in the shared `scripts/rabbitmq/definitions.json`
+  and no usage producer exists yet; a REST ingest needs no shared topology, answers the source
+  synchronously (it learns of a failure and resends) and can be put behind a queue later without changing
+  the charge. The body is a TMF635 `Usage` reduced to what rating needs: `id` (UUID, the source's id of the
+  record), `usageDate` (RFC 3339), `usageType`, `quantity` (a whole number of the type's unit),
+  `billingAccount.id` (the customer id) and `productOffering.id`.
+* **Pricing prices; Rating stores the answer.** Pricing owns prices, tier discounts, campaigns and VAT
+  (`services/pricing/docs/ARCHITECTURE.md` s.2: it keeps usage prices in its replica but never uses one as
+  a unit price). Rating has no price table and does no usage arithmetic. The port `ports.UsagePricer` is
+  implemented by `internal/adapter/pricing`, which calls Pricing's usage price endpoint:
+  `POST {PRICING_URL}/tmf-api/pricing/v1/usagePrice`, bearer token of scope `usage:price` (Rating's
+  client-credentials token), body `{customerId, offeringId, usageType, quantity, usageDate}`, answer `200
+  {currency, netAmount, taxAmount, taxRate}` **for the whole quantity** (as for the install fee, Pricing's
+  tax amount is authoritative, so no rounding rule is duplicated), `404` when the offering has no price for
+  the usage type. **The Pricing side of this contract does not exist yet** (Pricing is pure EDA today with no
+  REST API): it is tracked as `gap-025-pricing-usage-price-api`; until it lands and the chart and compose
+  carry `PRICING_URL` and the client credential, the endpoint answers `503`. Rejected: a request/reply pair
+  of events over the broker (needs shared topology and an outbox on both sides, for a synchronous question),
+  and copying the usage price into Rating (a second price source).
+* **A usage charge** is a `charges` row of `type = 'usage'` (migration 000003): no order, no item, the
+  source's `usage_id`, `usage_type` and `usage_date`, the quantity, Pricing's net, VAT rate, tax and gross,
+  and `billed = false` for Invoicing to pick up like any charge. It has no unit amount (Pricing priced the
+  quantity). Check constraints keep order charges and usage charges apart.
+* **Idempotent per usage record.** `charges.usage_id` is `UNIQUE` and the insert is `ON CONFLICT
+  (usage_id) DO NOTHING`. A record rated before answers its stored charge (`200`; the first price
+  stays) without asking Pricing again; two replicas racing on one id insert once and both answer the
+  stored charge. The same id with a different customer, offering, type, quantity or date is `409`
+  and never replaces the record. The id is global: the source must use UUIDs.
+* **Free usage** (Pricing answers a net amount of zero, e.g. within an allowance) has no charge: `204`,
+  nothing stored; a resend asks Pricing again.
+
+| Answer | Meaning |
+| --- | --- |
+| `201` | rated now: the charge (TMF678 body), `Location` its URL |
+| `200` | rated before: the stored charge |
+| `204` | free usage, no charge |
+| `400` | not a usage record (the message names the field) |
+| `409` | the id was used with other content |
+| `422` | Pricing has no usage price for the offering and type |
+| `502` | Pricing could not answer; nothing stored, resend |
+| `503` | usage rating is not configured (`PRICING_URL` unset) |
+
+The scope is checked before the body is read. The audit user of the insert is the token's subject (the
+usage source). Usage charges are listed and read through the same TMF678 API as the order charges
+(`type` `usage`, characteristics `usageId`, `usageType`, `usageDate`, `offeringId`, `quantity`).
+Tests: `TestRateUsage_*` (use case), `TestCreateUsageCharge_*` (unique key, concurrency),
+`TestRun_RatesUsageOnceAndARedeliveryAddsNothing` (end to end).

@@ -20,6 +20,7 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/rating/internal/adapter/handler"
 	"tmf/services/rating/internal/core/domain"
+	"tmf/services/rating/internal/core/ports"
 )
 
 var charged = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
@@ -34,6 +35,17 @@ type fakeSvc struct {
 	gotOffset   int
 	gotLimit    int
 	total       int64
+
+	usageIn   []domain.UsageRecord
+	usageUser any
+	usageRes  ports.UsageResult
+	usageErr  error
+}
+
+func (f *fakeSvc) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.UsageResult, error) {
+	f.usageIn = append(f.usageIn, u)
+	f.usageUser = ctx.Value(rabbitmq.ContextKeyUserID)
+	return f.usageRes, f.usageErr
 }
 
 func (f *fakeSvc) RateOrder(_ context.Context, e domain.OrderEvent) error {

@@ -59,7 +59,7 @@ func (r *Repo) ListCharges(ctx context.Context, customerID string, offset, limit
 		return nil, 0, err
 	}
 	var rows []ChargeModel
-	if err := q.Order("rated_at DESC, order_id, item_key, type").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+	if err := q.Order("rated_at DESC, order_id, item_key, type, id").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
 	out := make([]domain.Charge, len(rows))
@@ -67,4 +67,28 @@ func (r *Repo) ListCharges(ctx context.Context, customerID string, offset, limit
 		out[i] = m.toDomain()
 	}
 	return out, total, nil
+}
+
+// CreateUsageCharge inserts the usage charge; the unique key on usage_id is the idempotency: a
+// charge whose usage id is stored is skipped by ON CONFLICT DO NOTHING and reported as not inserted.
+func (r *Repo) CreateUsageCharge(ctx context.Context, c domain.Charge) (bool, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return false, err
+	}
+	row := chargeModel(c)
+	res := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "usage_id"}}, DoNothing: true}).Create(&row)
+	return res.RowsAffected == 1, res.Error
+}
+
+// GetUsageCharge returns the charge of a usage record or domain.ErrNotFound.
+func (r *Repo) GetUsageCharge(ctx context.Context, usageID string) (domain.Charge, error) {
+	var m ChargeModel
+	if err := GetTx(ctx, r.db).First(&m, "usage_id = ?", usageID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.Charge{}, domain.ErrNotFound
+		}
+		return domain.Charge{}, err
+	}
+	return m.toDomain(), nil
 }

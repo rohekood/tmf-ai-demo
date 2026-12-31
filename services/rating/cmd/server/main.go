@@ -1,6 +1,7 @@
 // Command server runs the Rating service: it rates the items of every completed order, recurring
 // and one-time, into charge records on the customer's billing account (TMF678
-// appliedCustomerBillingRate), with the read API and the probes on one port.
+// appliedCustomerBillingRate), and rates the usage records a usage source posts (TMF635, priced by
+// Pricing), with the API and the probes on one port.
 package main
 
 import (
@@ -23,7 +24,9 @@ import (
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/rating/internal/adapter/handler"
+	"tmf/services/rating/internal/adapter/pricing"
 	"tmf/services/rating/internal/adapter/repository"
+	"tmf/services/rating/internal/core/ports"
 	"tmf/services/rating/internal/usecase"
 )
 
@@ -34,6 +37,8 @@ const (
 	// queue bound to its completed event (scripts/rabbitmq/definitions.json).
 	orderExchange = "ex.domain.order"
 	ratingQueue   = "q.rating"
+	// pricingScope is the scope of the token Rating presents to Pricing to price usage.
+	pricingScope = "usage:price"
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -106,7 +111,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	slog.Info("database migrations applied successfully")
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db))
+	pricer, err := usagePricer(getEnv)
+	if err != nil {
+		return err
+	}
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), pricer)
 	events := handler.NewEvents(uc)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
@@ -154,4 +163,27 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	<-ctx.Done()
 	slog.Info("Shutting down...")
 	return nil
+}
+
+// usagePricer builds the client of Pricing that usage rating needs, from PRICING_URL (an absolute
+// http or https URL). Without PRICING_URL it returns nil and the service refuses usage records
+// (503); the order charges do not need Pricing. With it, the client-credentials settings are
+// required (Pricing only answers a bearer token): AUTH_TOKEN_URL, AUTH_AUDIENCE and
+// PRICING_CLIENT_ID, with PRICING_CLIENT_SECRET (optional for the dev-auth issuer).
+func usagePricer(getEnv func(string) string) (ports.UsagePricer, error) {
+	base := getEnv("PRICING_URL")
+	if base == "" {
+		slog.Warn("PRICING_URL is not set: usage records are refused")
+		return nil, nil
+	}
+	for _, k := range []string{"AUTH_TOKEN_URL", "AUTH_AUDIENCE", "PRICING_CLIENT_ID"} {
+		if getEnv(k) == "" {
+			return nil, fmt.Errorf("%s is required with PRICING_URL: Pricing only answers a bearer token", k)
+		}
+	}
+	tokens := &apiauth.ClientCredentials{
+		TokenURL: getEnv("AUTH_TOKEN_URL"), Audience: getEnv("AUTH_AUDIENCE"), Scope: pricingScope,
+		ClientID: getEnv("PRICING_CLIENT_ID"), ClientSecret: getEnv("PRICING_CLIENT_SECRET"),
+	}
+	return pricing.New(base, tokens, nil)
 }

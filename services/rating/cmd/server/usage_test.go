@@ -1,0 +1,195 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const usagePath = "/tmf-api/usageManagement/v4/usage"
+
+func TestUsagePricer_Configuration(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+	p, err := usagePricer(env(nil))
+	require.NoError(t, err)
+	assert.Nil(t, p, "without PRICING_URL usage is refused (and the interface is really nil)")
+
+	full := map[string]string{
+		"PRICING_URL": "http://pricing:8080", "AUTH_TOKEN_URL": "http://issuer/token", "AUTH_AUDIENCE": "aud",
+		"PRICING_CLIENT_ID": "rating",
+	}
+	p, err = usagePricer(env(full))
+	require.NoError(t, err)
+	assert.NotNil(t, p)
+
+	for _, missing := range []string{"AUTH_TOKEN_URL", "AUTH_AUDIENCE", "PRICING_CLIENT_ID"} {
+		cfg := map[string]string{}
+		for k, v := range full {
+			if k != missing {
+				cfg[k] = v
+			}
+		}
+		_, err = usagePricer(env(cfg))
+		assert.ErrorContains(t, err, missing)
+	}
+
+	bad := map[string]string{}
+	for k, v := range full {
+		bad[k] = v
+	}
+	bad["PRICING_URL"] = "pricing:8080"
+	_, err = usagePricer(env(bad))
+	assert.ErrorContains(t, err, "absolute http or https URL")
+}
+
+func TestRun_RefusesToStartWithAnUnusablePricingConfiguration(t *testing.T) {
+	err := run(context.Background(), envWith(map[string]string{"DB_URL": testDBURL, "PRICING_URL": "http://pricing"}))
+	assert.ErrorContains(t, err, "AUTH_TOKEN_URL")
+}
+
+// The whole flow: a usage source posts a record, Rating asks Pricing (with its own client-credentials
+// token), stores the answer once, and a redelivery adds nothing and does not ask Pricing again.
+func TestRun_RatesUsageOnceAndARedeliveryAddsNothing(t *testing.T) {
+	var priced atomic.Int64
+	var lastAuth atomic.Value
+	pricing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		priced.Add(1)
+		lastAuth.Store(r.Header.Get("Authorization"))
+		var q map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&q)
+		switch q["usageType"] {
+		case "voice":
+			http.NotFound(w, r)
+		case "free":
+			_, _ = io.WriteString(w, `{"currency":"EUR","netAmount":0,"taxAmount":0}`)
+		case "broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			// 1500 units at 0.0083 EUR, 20% VAT: Pricing did the arithmetic.
+			_, _ = io.WriteString(w, `{"currency":"EUR","netAmount":12.45,"taxAmount":2.49,"taxRate":0.2}`)
+		}
+	}))
+	defer pricing.Close()
+
+	dbURL := newDatabase(t, "rating_usage")
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{
+			"DB_URL": dbURL, "HTTP_PORT": testProbePort, "PRICING_URL": pricing.URL,
+			"AUTH_TOKEN_URL": strings.TrimRight(testIssuer.URL, "/") + "/token", "PRICING_CLIENT_ID": "rating",
+		}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + probePort()
+
+	customer := "cust-" + uuid.NewString()
+	body := func(id, usageType string, qty int) []byte {
+		b, err := json.Marshal(map[string]any{
+			"id": id, "usageDate": "2026-12-30T12:00:00Z", "usageType": usageType, "quantity": qty,
+			"billingAccount": map[string]any{"id": customer}, "productOffering": map[string]any{"id": "off-1"},
+		})
+		require.NoError(t, err)
+		return b
+	}
+	do := func(tok, method, path string, payload []byte) (int, []byte) {
+		req, err := http.NewRequest(method, base+path, bytes.NewReader(payload))
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		raw, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, raw
+	}
+	source := token("mediation", "", "usage:write")
+	id := uuid.NewString()
+
+	code, raw := do(source, http.MethodPost, usagePath, body(id, "data", 1500))
+	require.Equal(t, http.StatusCreated, code, string(raw))
+	var created map[string]any
+	require.NoError(t, json.Unmarshal(raw, &created))
+	assert.Equal(t, "usage", created["type"])
+	assert.Equal(t, 12.45, created["taxExcludedAmount"].(map[string]any)["value"])
+	assert.Equal(t, 14.94, created["taxIncludedAmount"].(map[string]any)["value"])
+	assert.EqualValues(t, 1, priced.Load())
+	n, scope := testIssuer.Calls()
+	assert.Positive(t, n)
+	assert.Equal(t, "usage:price", scope, "Rating asks Pricing with its own token and scope")
+	assert.True(t, strings.HasPrefix(lastAuth.Load().(string), "Bearer "))
+
+	// A redelivery (and one more) answers the stored charge and does not ask Pricing again.
+	for i := 0; i < 2; i++ {
+		code, raw = do(source, http.MethodPost, usagePath, body(id, "data", 1500))
+		require.Equal(t, http.StatusOK, code, string(raw))
+		var again map[string]any
+		require.NoError(t, json.Unmarshal(raw, &again))
+		assert.Equal(t, created["id"], again["id"])
+	}
+	assert.EqualValues(t, 1, priced.Load())
+
+	// The charge is on the customer's account, once.
+	code, raw = do(operatorToken(), http.MethodGet, chargePath+"?billingAccount.id="+customer, nil)
+	require.Equal(t, http.StatusOK, code)
+	var listed []map[string]any
+	require.NoError(t, json.Unmarshal(raw, &listed))
+	assert.Len(t, listed, 1)
+
+	// The same id with other content is refused, not replaced.
+	code, _ = do(source, http.MethodPost, usagePath, body(id, "data", 1501))
+	assert.Equal(t, http.StatusConflict, code)
+
+	// No usage price, a free usage and a Pricing failure.
+	code, _ = do(source, http.MethodPost, usagePath, body(uuid.NewString(), "voice", 10))
+	assert.Equal(t, http.StatusUnprocessableEntity, code)
+	code, _ = do(source, http.MethodPost, usagePath, body(uuid.NewString(), "free", 10))
+	assert.Equal(t, http.StatusNoContent, code)
+	failing := uuid.NewString()
+	code, _ = do(source, http.MethodPost, usagePath, body(failing, "broken", 10))
+	assert.Equal(t, http.StatusBadGateway, code)
+
+	code, raw = do(operatorToken(), http.MethodGet, chargePath+"?billingAccount.id="+customer, nil)
+	require.Equal(t, http.StatusOK, code)
+	require.NoError(t, json.Unmarshal(raw, &listed))
+	assert.Len(t, listed, 1, "a refused, free or failed usage stores nothing")
+}
+
+func TestRun_RefusesUsageWithoutPricing(t *testing.T) {
+	dbURL := newDatabase(t, "rating_usage_off")
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort})) }()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	port := probePort()
+	waitProbe(t, port, "/readyz", http.StatusOK)
+
+	body := `{"id":"` + uuid.NewString() + `","usageDate":"2026-12-30T12:00:00Z","usageType":"data","quantity":1,
+		"billingAccount":{"id":"c"},"productOffering":{"id":"o"}}`
+	req, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+port+usagePath, strings.NewReader(body))
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+token("mediation", "", "usage:write"))
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+}

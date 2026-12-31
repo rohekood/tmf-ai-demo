@@ -1,7 +1,7 @@
 {
   "title": "Usage rating (TMF635) in Rating",
   "description": "The second slice split off gap-025-rating (docs/ANALYSIS_BROADBAND.md s.1.1 Billing: Rating): rate usage (TMF635 Usage Management) into charge records on the billing account, next to the recurring and one-time charges services/rating already writes. Needs a usage source (none exists: a mediation/usage event or a usage API) and the catalog's usage prices (Pricing replicates them but never uses them as a unit price: services/pricing/docs/ARCHITECTURE.md s.2), so the first step decides where usage comes from and who prices a usage unit (Pricing owns prices and VAT: extend its contract, do not copy the price logic into Rating). Idempotent per usage record by a unique key, like the order charges.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/rating",
   "depends_on": [
@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "Decision recorded: the usage source and who prices a usage unit (Pricing contract extension, no duplicated price logic)",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; usage charges persisted idempotently per usage record; touched Go files at 100% coverage",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs (services/rating/docs/ARCHITECTURE.md) and the docs/ANALYSIS.md row updated",
@@ -26,5 +26,31 @@
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Usage source: a REST ingest in Rating, POST /tmf-api/usageManagement/v4/usage (TMF635 Usage reduced to id, usageDate, usageType, quantity, billingAccount.id, productOffering.id), scope usage:write for a usage source (mediation or operator), idempotent per the source's UUID id (charges.usage_id UNIQUE, ON CONFLICT DO NOTHING; 201 first, 200 redelivery, 409 same id with other content, 204 free usage).",
+      "rationale": "Rejected an event (evt.usage.recorded): it needs an exchange, queue and bindings in scripts/rabbitmq/definitions.json (a shared area, off limits for this task) and no usage producer exists; REST answers the source synchronously and can be fronted by a queue later without changing the charge."
+    },
+    {
+      "timestamp": "2026-12-31T13:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Pricing prices usage: Rating asks Pricing through the port ports.UsagePricer (adapter internal/adapter/pricing, POST {PRICING_URL}/tmf-api/pricing/v1/usagePrice with a client-credentials token of scope usage:price; answer is net, tax and rate for the whole quantity, Pricing's tax authoritative like the install fee; 404 = no usage price). Rating has no price table or usage arithmetic.",
+      "rationale": "Pricing owns prices, VAT, discounts and has no REST API or usage-price answer today (pure EDA). Rejected copying usage prices into Rating (second price source) and a request/reply event pair (needs shared topology and outbox on both sides). The Pricing side cannot be built here (other service), so it is tracked as new task gap-025-pricing-usage-price-api; until it lands and PRICING_URL plus the client credential are wired, the endpoint answers 503 and order rating is unaffected."
+    },
+    {
+      "timestamp": "2026-12-31T13:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Usage charges are charges rows of type 'usage' (migration 000003: order_id and item_key nullable, usage_id/usage_type/usage_date, check constraints keeping order and usage charges apart; down migration deletes usage rows). A first lookup by usage_id skips the Pricing call for a redelivery (first price stays); a racing replica reloads and answers the winner. Quantity is a positive whole number (max 1e12); the audit user is the token subject.",
+      "rationale": "Rejected a separate usage_records table: a second table adds a state machine (received/rated) with no consumer for it, whereas the unique key on the charge gives the same idempotency. Rejected storing a per-unit price: Pricing priced the whole quantity and a rounded per-unit cent would be misleading."
+    },
+    {
+      "timestamp": "2026-12-31T13:18:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Not done here, left as separate work: (1) docs/ANALYSIS.md line 84 (Rating row) must replace 'usage rating (TMF635): gap-025-rating-usage' with the delivered ingest (POST usageManagement/v4/usage, usage:write, priced by Pricing via PRICING_URL, 201/200/409/204, usage_id unique, 503 until Pricing's usagePrice endpoint exists); docs/ARCHITECTURE.md needs no change (no Rating usage mention); (2) compose, chart (releases/charts/rating env PRICING_URL, AUTH_TOKEN_URL, PRICING_CLIENT_ID/SECRET, egress to Pricing, umbrella bump) and the dev issuer scopes; (3) billing-invoicing must handle type 'usage' charges (empty orderId and itemId); (4) the compose smoke (needs 2 and the Pricing endpoint).",
+      "rationale": "Parallel tasks forbid editing docs/ANALYSIS.md, docs/ARCHITECTURE.md, docker-compose.yml, the umbrella chart and shared topology; these are on task gap-025-rating-usage-followups and gap-025-pricing-usage-price-api. So the checklist items for ANALYSIS.md and the compose smoke stay unticked; the end-to-end redelivery behaviour is proven by TestRun_RatesUsageOnceAndARedeliveryAddsNothing (real Postgres, real HTTP, fake Pricing)."
+    }
+  ],
+  "stage": "implementing"
 }
