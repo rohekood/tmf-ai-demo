@@ -3,7 +3,7 @@
   "description": "TMF622 ProductOrder state machine (acknowledged -> inProgress -> completed, or failed / partial) says the order state follows its fulfilment. Order Management instead stores the order as completed when the checkout saga completes and keeps fulfilment beside it (fulfilment.state), for purchases and terminations (order-management ARCHITECTURE s.1.7, 'The order's state does not follow its fulfilment'). Under the workspace rule 'settle from TM Forum's intent before asking the owner' (CLAUDE.md), the deviation is withdrawn: decided in real-product-termination-order-followups-followups, recorded by the agent under owner delegation. This task implements it across order-management and every reader of state, so a client reading only state gets the TMF622 outcome.",
   "status": "open",
   "milestone": "M5",
-  "area": "services/order-management, services/self-service, services/assurance, services/appointment, docs/interfaces",
+  "area": "services/order-management, services/self-service, services/assurance, services/appointment, docs/interfaces, services/billing-invoicing, services/product-inventory, services/agreement, services/customer-engagement, scripts",
   "depends_on": [
     "real-product-termination-order-followups-followups"
   ],
@@ -22,6 +22,10 @@
     },
     {
       "step": "Adapt every consumer of order state: services/self-service/bff me_order_handlers.go, me_order_cancel.go, product_terminate.go, me_appointment_handlers.go; self-service UI features/ordering (types.ts, api.ts, OrderConfirmationPage.tsx, smoke/run.mjs); services/assurance and services/appointment handlers/DTOs that read the order state; the e2e/smoke scripts; each with tests",
+      "done": false
+    },
+    {
+      "step": "Adapt the consumers of the order events and of the held state the plan above does not name: evt.order.management.completed is read by services/billing-invoicing (events.go), services/product-inventory (rabbitmq_handler.go, activates the product), services/agreement and services/customer-engagement; decide whether 'completed' stays 'accepted and published' (rename or add an event) or moves to fulfilment completion, record it as a decision and adapt each handler with tests; scripts/review-held-order.sh and tests/e2e (order state asserts, cf. e2e-order-state-completed-after-saga) read the state too",
       "done": false
     },
     {
