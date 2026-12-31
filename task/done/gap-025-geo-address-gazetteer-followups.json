@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-geo-address-gazetteer review",
   "description": "Non-blocking findings from the review of PR #753 (https://github.com/rohekood/tmf-ai-demo/pull/753) of gap-025-geo-address-gazetteer.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -62,15 +62,10 @@
     "pushed_at": "2026-12-31T21:42:18Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T22:24:52Z",
+    "reviewed_at": "2026-12-31T23:04:58Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1000",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: seed-gazetteer.test.sh line 'if GAZETTEER_OPERATOR=\" \" ... fail \"a blank operator was accepted\"' is vacuous (scripts/seed/seed-gazetteer.test.sh, last line of the audit-user block). The psql stub prints nothing when STUB_OUT is unset, so the script exits 1 ('database returned no row') even without the guard. I removed the guard ([ -n \"${operator// }\" ] || bad ...) from a copy of scripts/seed/seed-gazetteer.sh (line ~63) and the test still printed 'ok' (exit 0), reproducing the reviewer's surviving mutation. Fix: run with STUB_OUT='Z|T' so the stub succeeds, capture the status and output, and assert exit status 2 and the 'GAZETTEER_OPERATOR must not be blank' message (and that psql was not invoked); then re-run the mutation and confirm the test fails."
-      }
-    ],
-    "notes": "Geo-address tests (cmd, internal; race, -p 1), coverage gate 100%, golangci-lint, vet, check-modules-standalone, helm lint, check-helm-charts, shellcheck x3, seed test, CI 43 pass/3 skipped. Rollout: geo-address is not enabled in dev (tmf-gitops origin/main), so merging changes nothing in dev; strict/gazetteer or explicit gazetteerStrict=false is a prerequisite for enabling it anywhere. Mutations: parseStrict default flipped (caught), chart gazetteerStrict false (caught by check-helm-charts), blank-operator guard removed (SURVIVED: weak test, tracked in follow-ups). Non-blocking finding in gap-025-geo-address-gazetteer-followups-followups. OVERRIDE by pr-decision: the accept is withdrawn because the blank-operator test claims to cover the guard but passes without it (no-vacuous-tests bar, same treatment as #996 and #1002); the fix is a two-line assertion change, so it is blocking, not a follow-up. Everything else was fine: rollout verified read-only (no geo-address in tmf-gitops origin/main clusters, so merge cannot affect a running environment)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Only the seed test and task files changed since the previous accepted review; Go unchanged. Blank-operator test now sets STUB_OUT='Z|T' and asserts exit 2 plus message. Mutation: guard line deleted -> test FAILS ('expected exit 2, got 0'); restored -> ok. Seed test ok, shellcheck v0.10.0 clean on both seed scripts, check-helm-charts OK, CI all green (45 checks: pass, 3 skipped). No follow-ups: the reviewer followups file was removed, no new non-blocking findings."
+  }
 }
