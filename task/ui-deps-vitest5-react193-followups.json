@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-deps-vitest5-react193 review",
+  "description": "Non-blocking findings from the review of PR #942 (https://github.com/rohekood/tmf-ai-demo/pull/942), parent task ui-deps-vitest5-react193.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/self-service/ui",
+  "depends_on": [
+    "ui-deps-vitest5-react193"
+  ],
+  "checklist": [
+    {
+      "step": "Upgrade @testing-library/jest-dom to 8.x (peer vitest >=5 <6, @testing-library/dom >=10) and delete the local shim services/self-service/ui/src/test/jest-dom-vitest.d.ts with its two eslint-disables; yarn build, lint, test and the 100% coverage gate must stay green",
+      "done": false
+    },
+    {
+      "step": "Fix the existing task ui-stories-tests-ci-wiring: it names .github/workflows/self-service-ci.yml, which no longer exists (CI is ci.yml + scripts/ci-plan.sh); update its area/description, and note that test:stories needs Playwright Chromium in the UI job. This is the CI gap PR #942 deliberately left open (CI never runs test:stories, the only consumer of @vitest/browser-playwright)",
+      "done": false
+    }
+  ]
+}
