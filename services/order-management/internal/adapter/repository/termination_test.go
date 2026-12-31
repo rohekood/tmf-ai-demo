@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -81,6 +82,31 @@ func TestCreateTermination_ACancelledOrdersProductCanBeEnded(t *testing.T) {
 	repo := repository.NewRepository(db)
 	p := soldProduct(t, repo, db, "cancelled-order")
 	require.NoError(t, repo.CreateTermination(context.Background(), terminationOrder(p), []domain.OwnedProduct{p}, terminationEvent))
+}
+
+// A sale whose service order has nothing to fulfil (no resource item: still acknowledged; no
+// service item: reported completed) is reported as such by the event, and the product can be ended
+// while the sale's fulfilment is not final; once an operator takes the order (inProgress) it cannot.
+func TestCreateTermination_ASaleWithNothingToFulfilCanBeEnded(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	for _, state := range []string{"acknowledged", "completed"} {
+		p := soldProduct(t, repo, db, "")
+		cmd := domain.FulfilmentCommand{ServiceOrderID: uuid.NewString(), OrderID: p.OrderID, State: state, NothingToFulfil: true, At: t0}
+		_, err := repo.RecordFulfilment(context.Background(), cmd, t0, fulfilChanged)
+		require.NoError(t, err)
+
+		require.NoError(t, repo.CreateTermination(context.Background(), terminationOrder(p), []domain.OwnedProduct{p}, terminationEvent), state)
+	}
+
+	p := soldProduct(t, repo, db, "")
+	so := uuid.NewString()
+	for i, state := range []string{"acknowledged", "inProgress"} {
+		_, err := repo.RecordFulfilment(context.Background(), domain.FulfilmentCommand{ServiceOrderID: so, OrderID: p.OrderID, State: state, NothingToFulfil: i == 0, At: t0.Add(time.Duration(i) * time.Minute)}, t0, fulfilChanged)
+		require.NoError(t, err)
+	}
+	err := repo.CreateTermination(context.Background(), terminationOrder(p), []domain.OwnedProduct{p}, terminationEvent)
+	assert.ErrorIs(t, err, domain.ErrNotTerminable)
 }
 
 func TestCreateTermination_Refusals(t *testing.T) {

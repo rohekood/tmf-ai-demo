@@ -142,6 +142,7 @@ func (h *OrderHandler) HandleServiceOrderStateChanged(ctx context.Context, paylo
 			StartDate          *time.Time `json:"startDate"`
 			CompletionDate     *time.Time `json:"completionDate"`
 			CancellationDate   *time.Time `json:"cancellationDate"`
+			NothingToFulfil    bool       `json:"nothingToFulfil"`
 		} `json:"serviceOrder"`
 	}
 	if err := json.Unmarshal(payload, &evt); err != nil {
@@ -167,7 +168,7 @@ func (h *OrderHandler) HandleServiceOrderStateChanged(ctx context.Context, paylo
 		productOrderID = so.ExternalID
 	}
 	err := h.uc.RecordFulfilment(ctx, domain.FulfilmentCommand{
-		ServiceOrderID: so.ID, OrderID: productOrderID, State: so.State, Reason: reason, At: at,
+		ServiceOrderID: so.ID, OrderID: productOrderID, State: so.State, Reason: reason, At: at, NothingToFulfil: so.NothingToFulfil,
 	})
 	if errors.Is(err, domain.ErrInvalidCommand) || errors.Is(err, domain.ErrNotFound) {
 		return rabbitmq.Permanent(err)

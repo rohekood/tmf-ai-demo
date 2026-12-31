@@ -51,9 +51,9 @@ func (u *decompositionUseCase) decompose(ctx context.Context, evt domain.OrderCo
 	if err != nil {
 		return err
 	}
-	var out *domain.OutboxEvent
-	if len(d.ServiceOrder.Items) > 0 {
-		out = serviceOrderCommand(d)
+	out := serviceOrderCommand(d)
+	if len(d.ServiceOrder.Items) == 0 {
+		out = nothingToFulfilEvent(d)
 	}
 	stored, err := u.repo.SaveDecomposition(ctx, d, out)
 	if err != nil {
@@ -66,6 +66,37 @@ func (u *decompositionUseCase) decompose(ctx context.Context, evt domain.OrderCo
 		slog.Info("order already decomposed", "orderId", d.OrderID)
 	}
 	return nil
+}
+
+// nothingToFulfilEvent is evt.service.order.state.changed for an order with no service item: a
+// completed service order that was never created, with the id of the decomposition, no items and
+// nothingToFulfil. Service Inventory creates no service from it (no add item), Assurance acts on failed
+// ones only, and Order Management records it as the fulfilment of the product order.
+func nothingToFulfilEvent(d domain.Decomposition) *domain.OutboxEvent {
+	type serviceOrder struct {
+		ID               string            `json:"id"`
+		ExternalID       string            `json:"externalId"`
+		OrderID          string            `json:"orderId"`
+		SagaID           string            `json:"sagaId,omitempty"`
+		CustomerID       string            `json:"customerId,omitempty"`
+		State            string            `json:"state"`
+		NothingToFulfil  bool              `json:"nothingToFulfil"`
+		OrderDate        time.Time         `json:"orderDate"`
+		CompletionDate   time.Time         `json:"completionDate"`
+		ServiceOrderItem []json.RawMessage `json:"serviceOrderItem"`
+	}
+	// Strings, times and an empty slice: marshalling cannot fail.
+	payload, _ := json.Marshal(struct {
+		ServiceOrder serviceOrder `json:"serviceOrder"`
+	}{serviceOrder{
+		ID: d.ID, ExternalID: d.OrderID, OrderID: d.OrderID, SagaID: d.SagaID, CustomerID: d.CustomerID,
+		State: "completed", NothingToFulfil: true, OrderDate: d.CreatedAt, CompletionDate: d.CreatedAt,
+		ServiceOrderItem: []json.RawMessage{},
+	}})
+	return &domain.OutboxEvent{
+		ID: uuid.NewString(), Topic: domain.TopicServiceOrderStateChanged, Payload: payload,
+		Status: domain.OutboxStatusPending, CreatedAt: d.CreatedAt,
+	}
 }
 
 // serviceOrderCommand is cmd.service.order.create: the decomposed TMF641 service order.

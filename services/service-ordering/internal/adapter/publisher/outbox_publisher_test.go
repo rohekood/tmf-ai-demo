@@ -147,3 +147,24 @@ func TestAnEventThatCannotBeWrittenRollsTheStateChangeBack(t *testing.T) {
 	require.NoError(t, f.db.Table("service_orders").Count(&n).Error)
 	assert.Zero(t, n, "no order without its event")
 }
+
+// The acknowledged event of an order no item of which needs a pool resource says nothingToFulfil,
+// and only that one: the event of an order that starts fulfilment does not.
+func TestTheAcknowledgedEventOfAnOrderWithNoResourceItemSaysNothingToFulfil(t *testing.T) {
+	db := newDB(t)
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(),
+		usecase.WithClock(func() time.Time { return now }), usecase.WithResourceAllocation(true))
+	f := flow{db: db, uc: uc}
+	idle := domain.OrderRequest{ExternalID: "po-idle", OrderID: "po-idle", Items: []domain.ItemRequest{
+		{ID: "i1.1", SpecificationID: "CFS_HSI", SpecificationType: "CustomerFacingServiceSpecification"}}}
+	_, _, err := uc.CreateOrder(context.Background(), idle)
+	require.NoError(t, err)
+	_, _, err = uc.CreateOrder(context.Background(), request("po-busy"))
+	require.NoError(t, err)
+
+	var idleFlag, busyFlag int64
+	require.NoError(t, f.db.Table("outbox_events").Where("payload->'serviceOrder'->>'externalId' = 'po-idle' AND payload->'serviceOrder'->>'nothingToFulfil' = 'true' AND payload->'serviceOrder'->>'state' = 'acknowledged'").Count(&idleFlag).Error)
+	require.NoError(t, f.db.Table("outbox_events").Where("payload->'serviceOrder'->>'externalId' = 'po-busy' AND payload->'serviceOrder' ? 'nothingToFulfil'").Count(&busyFlag).Error)
+	assert.EqualValues(t, 1, idleFlag)
+	assert.Zero(t, busyFlag)
+}

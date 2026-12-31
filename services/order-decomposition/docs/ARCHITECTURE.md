@@ -85,7 +85,15 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   holds only while the specification, and every RFS it depends on, is `Active` or `Launched`: an
   order is never decomposed into half a service. A dependency that is not an RFS is not decomposed
   (this slice goes one level down). An item without a rule (an offering the catalog does not link) yields no service item, is logged at warn and recorded in
-  `decompositions.unmapped_items`. The offerings the product catalog *generates* ids for (the seeded
+  `decompositions.unmapped_items`. An order that decomposes to **no service item at all** (every item unmapped, or no items) has no service
+  order that will ever report its fulfilment: the decomposition publishes `evt.service.order.state.changed` itself, through the same outbox
+  row as the command would have used (so it is stored and published once per order), as a `completed` service order that was never created
+  (`serviceOrder.id` = the decomposition id, `externalId`/`orderId` = the order, no items, `nothingToFulfil: true`; `docs/interfaces/order-decomposition.json`).
+  Order Management records it as the order's fulfilment, which lets a product bought that way be terminated
+  (`real-product-termination-without-fulfilment`, order-management ARCHITECTURE s.1.7). It uses the routing key Service Ordering already publishes
+  and Order Management already consumes, so no new binding (reuse chosen over a new event: no new topology; Service Inventory creates no
+  service from an order with no add item, Assurance acts on `failed` only). The same holds for a termination order whose items have no
+  termination rule. A catalog that is not loaded yet publishes nothing (the order is retried, see below). The offerings the product catalog *generates* ids for (the seeded
   `Fiber Internet 1000`, `Fiber Internet 500 Installed` and `Wifi 6 Router` are UUIDs) are linked to their
   specification by the demo seed (see below), not by configuration. Rule changes are therefore data
   changes in the service catalog, not code.

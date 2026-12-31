@@ -68,8 +68,8 @@ func TestMigration000004_DownThenUpRoundTrip(t *testing.T) {
 	}
 
 	require.NoError(t, m.Up())
-	require.EqualValues(t, 10, version())
-	require.NoError(t, m.Steps(-6), "000010 to 000005 down")
+	require.EqualValues(t, 11, version())
+	require.NoError(t, m.Steps(-7), "000011 to 000005 down")
 	require.EqualValues(t, 4, version())
 	want := indexDef()
 	assert.Contains(t, want, "(created_at)")
@@ -264,7 +264,7 @@ func TestMigrations000008To000010_DownThenUpRoundTrip(t *testing.T) {
 		return count(`SELECT count(*) FROM pg_proc WHERE proname = 'redact_subject' AND prosrc LIKE '%user_name     = CASE%'`) == 1
 	}
 
-	require.NoError(t, m.Up())
+	require.NoError(t, m.Migrate(10))
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
 	assert.True(t, pseudonymises())
@@ -282,4 +282,36 @@ func TestMigrations000008To000010_DownThenUpRoundTrip(t *testing.T) {
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
 	assert.True(t, pseudonymises())
+}
+
+// TestMigration000011_DownThenUpRoundTrip: the nothing-to-fulfil flag is added by the up migration
+// (false for every stored order) and dropped by the down one, which leaves the orders as they were.
+func TestMigration000011_DownThenUpRoundTrip(t *testing.T) {
+	url := freshDBURL(t, "migration_nothing_to_fulfil")
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	db := openGorm(t, url)
+	columns := func() []string {
+		var cols []string
+		require.NoError(t, db.Raw(`SELECT column_name FROM information_schema.columns WHERE table_name = 'product_orders' AND column_name = 'fulfilment_nothing_to_fulfil'`).Scan(&cols).Error)
+		return cols
+	}
+
+	require.NoError(t, m.Migrate(10))
+	assert.Empty(t, columns())
+	require.NoError(t, db.Exec(`INSERT INTO product_orders (id, saga_id, cart_id, customer_id, state, cart, created_at, updated_at)
+		VALUES (gen_random_uuid(), gen_random_uuid(), 'c', 'u', 'acknowledged', '{}', now(), now())`).Error)
+
+	require.NoError(t, m.Steps(1), "000011 up")
+	assert.Equal(t, []string{"fulfilment_nothing_to_fulfil"}, columns())
+	var flagged int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM product_orders WHERE fulfilment_nothing_to_fulfil`).Scan(&flagged).Error)
+	assert.Zero(t, flagged, "an existing order has something to fulfil")
+
+	require.NoError(t, m.Steps(-1), "000011 down")
+	assert.Empty(t, columns())
+	var orders int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM product_orders`).Scan(&orders).Error)
+	assert.EqualValues(t, 1, orders)
 }

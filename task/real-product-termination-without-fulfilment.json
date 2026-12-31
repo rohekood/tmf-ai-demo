@@ -1,7 +1,7 @@
 {
   "title": "Terminate products whose sale has no fulfilment to finish (no decomposition rule, or a service order that never leaves acknowledged)",
   "description": "Priority: P3. Known limitation of real-product-termination-order: the API refuses a termination (409, \"has not reported yet\") while the order that sold the product has no final fulfilment, and an offering with no decomposition rule produces no service order, and a service order with no resource items stays acknowledged for good, so a product bought either way cannot be ended through the API although there is nothing (or nothing real) to take down. Decide how such a sale is recognised as having no fulfilment to wait for (decomposition records unmapped items; Service Ordering knows an order with no resource items), let Order Management accept the termination for it, and still end it in Product Inventory and Billing.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/order-management, services/order-decomposition, services/service-ordering",
   "depends_on": [
@@ -10,19 +10,28 @@
   "checklist": [
     {
       "step": "Decide and record how Order Management learns that a sale has no fulfilment (an event from Order Decomposition for an order with no service items, or Service Ordering completing an order that has no resource items), with the rejected alternatives",
-      "done": false
+      "done": true
     },
     {
       "step": "Order Management CheckOriginal accepts such a sale; the delete flow ends the product in Product Inventory and Billing and takes nothing down; failing test first, tests to 100%",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs: order-management ARCHITECTURE s.1.7 known limitations, order-decomposition and service-ordering ARCHITECTURE, interface docs",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks and scripts/coverage-gate.sh go pass",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T16:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Order Management learns a sale has no fulfilment to wait for from evt.service.order.state.changed with an additive boolean serviceOrder.nothingToFulfil. Order Decomposition publishes it itself (completed, no items, id = the decomposition id) for an order that decomposed to no service item (no decomposition rule, or no termination rule, or no items); Service Ordering sets it on the acknowledged event of a new add order with no item needing a pool resource (fulfilment on). Order Management stores the flag of the latest recorded event (migration 000011, boolean default false), CheckOriginal accepts a sale whose fulfilment has it, and the REST read shows fulfilment.nothingToFulfil. Service Ordering skips an original that is acknowledged with no resource order when it resolves a delete order's targets, so the delete order completes at once.",
+      "rationale": "Reuses an event and a binding that already exist (q.order.management.fulfilment on ex.domain.service), so no new routing key, queue or binding and no change to scripts/rabbitmq/definitions.json or the gitops topology; additive, so any rollout order works and old consumers ignore the field (Service Inventory creates nothing from an order with no add item, Assurance acts on failed only). Rejected: a new Decomposition event (new topology in a shared area for one boolean); Service Ordering completing or cancelling the order with no resource items (Service Inventory would create active services with nothing provisioned, completed would claim a fulfilment that never ran, cancelled says the customer cancelled; its documented meaning is that a component takes it); Order Management deciding from the order's items (the rules live in Decomposition's catalog replica); one signal for both cases (Service Ordering never sees an order with no service item, Decomposition does not know which specifications need pool resources); encoding the flag in fulfilment.reason (a string match instead of a field). Deploy impact: order-management, order-decomposition and service-ordering are not enabled in tmf-gitops clusters/dev (chart default false), so nothing is deployed; the migration is an expand."
     }
   ]
 }

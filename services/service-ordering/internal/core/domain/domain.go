@@ -160,6 +160,11 @@ type Order struct {
 	StartedAt          *time.Time
 	CompletedAt        *time.Time
 	CancelledAt        *time.Time
+	// NothingToFulfil is set, for the announcement of a newly stored order only (it is not stored),
+	// when fulfilment is on and no item of the order needs a pool resource: nothing starts it, so it
+	// stays acknowledged until a component takes it. The event carries it so Order Management does
+	// not make the product wait for a final state that will not come.
+	NothingToFulfil bool
 }
 
 // ItemRequest is one requested service order item.

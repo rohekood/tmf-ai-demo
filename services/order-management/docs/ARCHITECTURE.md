@@ -348,7 +348,8 @@ POST /tmf-api/productOrderingManagement/v4/productOrder
    `productOrderItem`) is read from this service and checked by `domain.CheckOriginal`: it must be `completed` with a recorded
    fulfilment that is `completed`, `failed` or `cancelled`, or `cancelled` (s.1.5: a cancelled order's products were never withdrawn, so
    they can be ended). A sale still being fulfilled (no fulfilment reported yet, `acknowledged`, `inProgress`) is `409` with the reason:
-   a termination that ran before the service order finished would leave a service nobody owns. A termination order is not a sale.
+   a termination that ran before the service order finished would leave a service nobody owns. A sale whose service order reported
+   `nothingToFulfil` is accepted whatever its state (see "A sale with no fulfilment to wait for" below). A termination order is not a sale.
 4. **One termination per product.** The table `product_terminations(product_id primary key, order_id)` is claimed in the same
    transaction as the order, so two requests for the same product (a retry, a double click, an operator and the customer) create one
    order; the loser is `409`.
@@ -434,10 +435,48 @@ customer's account and offsets future bills; it is not refunded to the card by d
 the customer asks or leaves (`real-product-termination-credit-payout`). Rejected: voiding the unbilled prepaid charge (money was
 collected at checkout, so it would leave collected money without a VAT invoice).
 
-**Known limitations.** An offering with no decomposition rule yields no service order, and a service order whose original never left
-`acknowledged` (no resource items) never reports a final fulfilment, so a product bought that way cannot be terminated through this API
-(`409`, "has not reported yet"); follow-up `real-product-termination-without-fulfilment`. A product whose sale was `failed` is ended in
-Inventory and Billing, with no service to take down.
+**A sale with no fulfilment to wait for (`real-product-termination-without-fulfilment`).** Two kinds of sale never reach a final
+fulfilment, and `CheckOriginal` accepts both once the service order has said so (`Fulfilment.NothingToFulfil`):
+* an offering with **no decomposition rule** (or no termination rule) yields no service order at all: Order Decomposition publishes
+  `evt.service.order.state.changed` itself (`completed`, `nothingToFulfil: true`, no items) for an order that decomposed to no service
+  item;
+* a service order **with no item that needs a pool resource** (a router: only `RFS_CPE`) is never started and stays `acknowledged`: Service
+  Ordering announces its acknowledged event with `nothingToFulfil: true`.
+
+The flag is stored with the fulfilment (migration 11, `fulfilment_nothing_to_fulfil boolean not null default false`), is that of the
+latest recorded event (the next state, e.g. an operator driving the order, replaces it), and is shown by the REST read as
+`fulfilment.nothingToFulfil`. The delete flow then ends the product in Product Inventory and Billing as for any product, and takes nothing
+down: Order Decomposition finds no termination rule (its own `nothingToFulfil` event is the termination order's fulfilment) or Service
+Ordering skips an original that is acknowledged with no resource order and completes the delete order at once.
+Decision, with the alternatives rejected:
+* *Reuse `evt.service.order.state.changed` with an additive field*, not a new event: it is already bound to `q.order.management.fulfilment`
+  (and to Service Inventory and Assurance, which ignore it: no add item, not failed), so there is **no new routing key, queue or binding**
+  (no change to `scripts/rabbitmq/definitions.json` or the cluster topology), and an older Order Management that ignores the field still
+  accepts the termination of a `completed` report. Rejected: a new `evt.order.decomposition.no-fulfilment` event (new topology in a shared
+  area for one boolean); Order Management reading the decomposition (it would call another service's database or API, and the answer
+  changes with the catalog); Order Management guessing from the order's items (the rules live in the catalog replica of Order Decomposition).
+* *Decomposition reports "no service items", Service Ordering reports "no resource items"*, each at the point where it knows, rather than
+  one of them for both: Service Ordering never sees an order with no service item, and Order Decomposition does not know which
+  specifications need pool resources.
+* *Service Ordering does not complete (or cancel) such an order.* Rejected: Service Inventory creates an active service for every item of a
+  `completed` order, with nothing provisioned behind it, and `completed` would claim a fulfilment that never ran; `cancelled` would
+  say the customer cancelled. The order keeps its documented meaning (it starts when a component takes it).
+* A `completed` report for the no-service-item case, an `acknowledged` one for the no-resource-item case: the first is final (there is no
+  service order to move on), the second is the order as it is.
+
+**Deploy order and compatibility.** The event change is additive (a new optional field; a new publisher of an existing event; no new
+topology). Order Management, Order Decomposition and Service Ordering can be rolled in any order: a consumer still on the old version ignores
+`nothingToFulfil`, and Order Management reads a `completed` event from Order Decomposition like any other. Until Order Management is
+upgraded the products of such sales stay `409`, as before. In the dev cluster (`tmf-gitops` `clusters/dev/release/apps/tmf-platform.yaml`)
+order-management, order-decomposition and service-ordering are not enabled (the chart default is `false`), so nothing is deployed
+today. The migration is an expand (a column with a default): the older binary runs on the new schema. Orders decomposed or acknowledged
+**before** the upgrade have no such event, so their products stay `409` until they are fixed by hand (set the fulfilment of the order, or
+re-send the event).
+
+**Known limitations.** A product whose sale was `failed` is ended in Inventory and Billing, with no service to take down. A sale that
+was decomposed or announced before this change (above) still needs the manual fix. Service Ordering marks an order `nothingToFulfil`
+only with fulfilment on (`SERVICE_ORDERING_RESOURCE_ALLOCATION`, the default): an order driven by hand over REST keeps the 409 until
+an operator takes it to a final state.
 
 ### 1.8 Customer erasure (`evt.customer.deleted`, `real-gdpr-erasure-order-management`)
 The contract is `docs/architecture/PERSONAL_DATA.md` s.4 (event shapes: `docs/interfaces/customer-erasure.json`); the shared kit is

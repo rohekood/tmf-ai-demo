@@ -68,6 +68,9 @@ func TestCheckOriginal(t *testing.T) {
 		{"fulfilment completed", ProductOrder{State: StateCompleted, Fulfilment: fulfil(FulfilmentCompleted)}, true, true},
 		{"fulfilment failed", ProductOrder{State: StateCompleted, Fulfilment: fulfil(FulfilmentFailed)}, true, true},
 		{"fulfilment cancelled", ProductOrder{State: StateCompleted, Fulfilment: fulfil(FulfilmentCancelled)}, true, true},
+		{"nothing to fulfil, acknowledged", ProductOrder{State: StateCompleted, Fulfilment: &Fulfilment{State: FulfilmentAcknowledged, NothingToFulfil: true}}, true, true},
+		{"nothing to fulfil, completed", ProductOrder{State: StateCompleted, Fulfilment: &Fulfilment{State: FulfilmentCompleted, NothingToFulfil: true}}, true, true},
+		{"nothing to fulfil does not accept a held order", ProductOrder{State: StateHeld, Fulfilment: &Fulfilment{State: FulfilmentAcknowledged, NothingToFulfil: true}}, true, false},
 	}
 	for _, tc := range cases {
 		err := CheckOriginal(tc.order, tc.known, p)
