@@ -1,0 +1,67 @@
+{
+  "title": "Upgrade self-service UI to vitest 5 and React 19.3 together",
+  "description": "Dependabot PRs #787 (@vitest/browser-playwright 5.1.2 alone: its peer requires vitest 5.1.2 while vitest and @vitest/coverage-v8 are pinned at 4.1.12; CI stayed green only because CI never runs `yarn test:stories`, the only consumer of @vitest/browser-playwright) and #789 (react-dom 19.3.1 alone; react stays 19.2.x so React refuses to run with mismatched react/react-dom) cannot merge as-is. Do both upgrades coherently in one change.",
+  "status": "inprogress",
+  "milestone": "M4",
+  "area": "services/self-service/ui",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "vitest, @vitest/coverage-v8 and @vitest/browser-playwright (plus @vitest/browser if present) are upgraded to 5.x together, one shared version",
+      "done": true
+    },
+    {
+      "step": "react, react-dom, @types/react and @types/react-dom are at ^19.3 together; yarn why react and yarn why react-dom each show exactly one version in yarn.lock",
+      "done": true
+    },
+    {
+      "step": "Storybook @storybook/addon-vitest compatibility with vitest 5 is checked and recorded",
+      "done": true
+    },
+    {
+      "step": "vitest 5 breaking changes handled (Node >=22, Vite >=6.4, removed deprecated entry points, sequential option); Node version in UI Dockerfile, .devcontainer and CI setup-node verified",
+      "done": true
+    },
+    {
+      "step": "yarn test:stories passes locally (or the container limitation is stated explicitly)",
+      "done": true
+    },
+    {
+      "step": "Decide and record whether CI should run test:stories; if yes, add it in scripts/ci-plan.sh / .github/workflows/ci.yml, coordinating with ci-ui-trigger-external-inputs by a decision only",
+      "done": true
+    },
+    {
+      "step": "yarn install --immutable passes; yarn lint, yarn build, yarn test pass",
+      "done": true
+    },
+    {
+      "step": "scripts/coverage-gate.sh ui reports 100%",
+      "done": true
+    },
+    {
+      "step": "PR body states it supersedes Dependabot #787 and #789",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T01:03:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Do not add test:stories to CI in this PR.",
+      "rationale": "Adding it edits .github/workflows/ci.yml (a human-merge path) and needs Playwright browsers in the job, and ci-ui-trigger-external-inputs is editing the same ui rule. Rejected: bundling it here, which would block this dependency fix on owner merge and collide with that task. Recommend a follow-up task once that one lands."
+    },
+    {
+      "timestamp": "2026-12-31T01:03:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Declare the jest-dom matcher augmentation locally in src/test/jest-dom-vitest.d.ts.",
+      "rationale": "vitest 5 changed Assertion to Assertion<R, T>; the one-parameter augmentation shipped by @testing-library/jest-dom 6.9.1 no longer merges, so tsc -b failed with TS2339 on every jest-dom matcher. Rejected: loosening tsconfig or excluding tests from the build; upgrading jest-dom (8.0.0 exists) is a separate, larger change."
+    },
+    {
+      "timestamp": "2026-12-31T01:03:28Z",
+      "recorded_by": "task-worker",
+      "decision": "@storybook/addon-vitest 11.0.7 accepted for vitest 5.",
+      "rationale": "Its peer range is vitest ^4 || ^5 and @vitest/browser-playwright ^4 || ^5; test:stories passes (20 files, 135 tests). Node 26 in Dockerfile and CI setup-node already meets vitest 5's Node >=22; no config used removed entry points or the sequential option."
+    }
+  ]
+}
