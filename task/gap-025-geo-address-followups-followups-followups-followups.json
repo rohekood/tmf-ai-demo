@@ -15,6 +15,10 @@
     {
       "step": "Comment next to the 10 s timeout in services/qualification/internal/usecase/check_eligibility.go naming geo-address rpcQueueTTL (15 s, services/geo-address/cmd/server/main.go), which must stay above it. Do it once the task working in services/qualification is merged.",
       "done": false
+    },
+    {
+      "step": "TestNewLegacyCodec (services/geo-address/cmd/server/main_test.go): assert the missing-key warning appears exactly once per newLegacyCodec call (strings.Count) and, through run, once per start; today it asserts presence only.",
+      "done": false
     }
   ],
   "questions": [],
