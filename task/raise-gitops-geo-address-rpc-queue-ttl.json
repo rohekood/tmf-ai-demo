@@ -1,6 +1,6 @@
 {
   "title": "Raise the q.geo.address.rpc message TTL and dead-letter queue bound on the GitOps board",
-  "description": "scripts/rabbitmq/definitions.json now declares q.geo.address.rpc with x-message-ttl 15000 (RPC replies are useless after qualification's 10 s timeout; without it a restart loop builds a backlog answered in a burst) and q.geo.address.rpc.dlq with x-max-length 1000. The service declares the same arguments (non-passive mode) and RabbitMQ refuses to redeclare a queue with other arguments, so the GitOps Queue objects must match exactly, and an existing queue must be deleted and recreated (arguments are not hot-applicable). See services/geo-address/docs/ARCHITECTURE.md (RPC queue backlog and migration). This board must not edit the GitOps repository: this task tracks getting the items onto its board.",
+  "description": "scripts/rabbitmq/definitions.json now declares q.geo.address.rpc with x-message-ttl 15000 (RPC replies are useless after qualification's 10 s timeout; without it a restart loop builds a backlog answered in a burst) and q.geo.address.rpc.dlq with x-max-length 1000. The service declares the same arguments (non-passive mode) and RabbitMQ refuses to redeclare a queue with other arguments, so the GitOps Queue objects must match exactly, and an existing queue must be deleted and recreated (arguments are not hot-applicable). Rollout order: the GitOps values must also set env.extra RABBITMQ_PASSIVE_DECLARE=true for geo-address (as the other service charts do; otherwise the new image declares the queue non-passively and a queue without the arguments gives 406 PRECONDITION_FAILED, a crash loop), and the queues with the arguments must exist before the new image rolls out: queues with the arguments first, then the image. See services/geo-address/docs/ARCHITECTURE.md (RPC queue backlog and migration). This board must not edit the GitOps repository: this task tracks getting the items onto its board.",
   "status": "open",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
@@ -10,6 +10,10 @@
   "checklist": [
     {
       "step": "Queue q.geo.address.rpc: arguments x-dead-letter-exchange q.geo.address.rpc.dlx and x-message-ttl 15000; queue q.geo.address.rpc.dlq: argument x-max-length 1000",
+      "done": false
+    },
+    {
+      "step": "geo-address HelmRelease values: env.extra RABBITMQ_PASSIVE_DECLARE=true, and the queues with the arguments exist before the new image rolls out (queues with the arguments first, then the image)",
       "done": false
     },
     {

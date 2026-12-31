@@ -266,6 +266,12 @@ it), (3) apply the new definitions (GitOps `Queue` objects with the arguments), 
 replicas. Queries published between 2 and 3 are lost (nothing is bound); qualification
 times out and answers "not eligible" for that window, as it does while the service is down today.
 
+*Kubernetes rollout.* Rule of thumb: queues with the arguments first, then the image. The
+deployment (GitOps values, `env.extra`) must set `RABBITMQ_PASSIVE_DECLARE=true`, as the other
+service charts do: without it the new image declares the queue non-passively and a queue created
+without `x-message-ttl` gives `406 PRECONDITION_FAILED` (a crash loop). The chart
+(`releases/charts/geo-address/values.yaml`) does not say this yet; see the follow-up task.
+
 ## 4. Layout and configuration
 Hexagonal: `internal/core/domain` (rules), `internal/core/ports`, `internal/usecase`,
 `internal/adapter/handler` (HTTP and RPC), `internal/adapter/gis` (the stand-in for `ports.GIS`),
