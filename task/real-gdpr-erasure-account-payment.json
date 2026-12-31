@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: account-payment erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P1. account-payment holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. It consumes the event today but only sets the account state to closed (event_handler.go:80); the customer's name (the account name is made up from it) and customer_id stay. #800 (payment tokenization) is in flight in this service. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/account-payment",
   "skill": "service-architecture-review",
@@ -130,15 +130,19 @@
   "review": {
     "reviewed_at": "2026-12-31T21:41:30Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/994",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking: financial year is evaluated in UTC, a payment in the last 1-2 hours of the year end (Amsterdam time) is cut off a year early; tracked in followups"
       },
       {
         "summary": "Non-blocking: billing-invoicing has no invoice retention job or year-end setting yet; it must adopt an equal setting; tracked in followups"
+      },
+      {
+        "summary": "Blocking (pr-decision override of non-blocking finding 1): purgeCutoffSQL (services/account-payment/internal/adapter/repository/financial_year.go:47) reads payment_date in UTC, but the financial year end is a local business date (Amsterdam, UTC+1/+2). A payment at 23:30 UTC on 31 Dec is 1 Jan in Amsterdam, so it belongs to the NEXT financial year, yet the SQL puts it in the old one and PurgeErased (erase.go ~line 243) deletes it a full year early (about 6 years after the payment, not 7 years from the end of its year). The same applies to any year end (03-31, 06-30: 22:00-24:00 UTC in summer time). This is the same class as the earlier more_work (deleting before the legal retention period ends); a legal retention floor must never be under-run, even in a 1-2 hour window, and a cheap fix exists. Required: evaluate payment_date in a configurable business zone (e.g. ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE, IANA name validated at startup, default Europe/Amsterdam; in SQL: (p.payment_date AT TIME ZONE 'UTC') AT TIME ZONE <zone> to get the local date, and convert the local cutoff back to UTC before comparing with now()), or at minimum add a one-day safety margin to the cutoff. Add a test with a payment at 23:30 UTC on the year end (and one in summer time) that must be kept, document the setting in services/account-payment/docs/ARCHITECTURE.md and PERSONAL_DATA.md 4.7, and drop or update the matching follow-up step in task/real-gdpr-erasure-account-payment-followups.json."
       }
     ],
-    "notes": "Re-review of head 5d51f66d after rework. SQL cutoff worked through for FY ends 03-31, 06-30, 12-31, 01-01, 02-29 (last day of FY and first day of next, leap and common years): cutoff is always the day after the FY end at day 1 of a month plus 84 months, so never earlier than retention. Own mutations (> to >=, dropping the LEAST for 02-29) both caught. Row test is not date-flaky (y derived from now with the 1 April guard). Tests -race -p 1 all packages pass, coverage 100%, golangci-lint 0, go vet clean, check-modules-standalone rc=0, docker compose config -q ok, CI all jobs and CI summary green. Rework touched no compose file."
-  }
+    "notes": "Re-review of head 5d51f66d after rework. SQL cutoff worked through for FY ends 03-31, 06-30, 12-31, 01-01, 02-29 (last day of FY and first day of next, leap and common years): cutoff is always the day after the FY end at day 1 of a month plus 84 months, so never earlier than retention. Own mutations (> to >=, dropping the LEAST for 02-29) both caught. Row test is not date-flaky (y derived from now with the 1 April guard). Tests -race -p 1 all packages pass, coverage 100%, golangci-lint 0, go vet clean, check-modules-standalone rc=0, docker compose config -q ok, CI all jobs and CI summary green. Rework touched no compose file. pr-decision override: finding 1 is blocking, not non-blocking; the other checks in this note were not re-run because the verdict changed on reading the diff and SQL (cutoff arithmetic for 12-31, 02-29 re-derived by hand and correct in UTC)."
+  },
+  "stage": "needs_work"
 }
