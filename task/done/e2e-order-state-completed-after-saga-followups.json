@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from e2e-order-state-completed-after-saga review",
   "description": "Non-blocking findings from the review of PR #727 (https://github.com/rohekood/tmf-ai-demo/pull/727) for task e2e-order-state-completed-after-saga.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "tests/e2e",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T14:33:24Z",
@@ -27,5 +26,12 @@
     "pr_number": 971,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/971",
     "pushed_at": "2026-12-31T14:34:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T14:54:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/971",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "tests/e2e runs `go test -count=1 -race ./...` via coverage-gate.sh in the existing 'Go (tests/e2e)' matrix leg (no skips; 'no statements' only concerns coverage after tests pass). The 9 added service lines match buildService in e2e_test.go (mock-gis and mock-billing live in qualification and pocv). On this PR the leg passed (test step 2m06s). Mutation: dropping the order-management line fails real-e2e-builds-order-management. Non-blocking findings tracked in the followups task."
   }
 }
