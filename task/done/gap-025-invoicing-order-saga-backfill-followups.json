@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-order-saga-backfill review",
   "description": "Non-blocking findings from the review of gap-025-invoicing-order-saga-backfill (PR https://github.com/rohekood/tmf-ai-demo/pull/984).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -46,11 +46,17 @@
       "rationale": "Least privilege: no egress to a service the pod does not call. The secret is only a secretKeyRef to an existing Secret, as for rating and collection. Rejected: always rendering the egress rule like the others (opens a port for nothing); an umbrella guard (off-limits here)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-order-saga-backfill-followups",
     "pr_number": 1001,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1001",
     "pushed_at": "2026-12-31T21:46:20Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T22:20:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1001",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran split -race tests (all packages), coverage gate 100%, golangci-lint, vet, standalone modules, helm lint/check-helm-charts, shellcheck, two mutations (both killed). 401 collection retry verified safe: account-payment applies apiauth.Middleware before any side effect and derives the key bill-<id> server-side, replay returns the stored payment. Non-blocking findings tracked in gap-025-invoicing-order-saga-backfill-followups-followups."
   }
 }
