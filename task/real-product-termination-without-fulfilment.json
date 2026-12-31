@@ -23,15 +23,29 @@
     {
       "step": "harness:run-checks and scripts/coverage-gate.sh go pass",
       "done": true
+    },
+    {
+      "step": "Migration 000011 sets lock_timeout (up and down), per MIGRATIONS.md s.3 (review round 1)",
+      "done": true
+    },
+    {
+      "step": "A termination order that decomposes to no item (no termination rule) gets a completed fulfilment with nothingToFulfil recorded on the termination order itself; add a test and a sentence to order-management ARCHITECTURE s.1.7 stating what the termination order's fulfilment means then (taken from the followups, review round 1)",
+      "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T16:20:00Z",
       "recorded_by": "task-worker",
       "decision": "Order Management learns a sale has no fulfilment to wait for from evt.service.order.state.changed with an additive boolean serviceOrder.nothingToFulfil. Order Decomposition publishes it itself (completed, no items, id = the decomposition id) for an order that decomposed to no service item (no decomposition rule, or no termination rule, or no items); Service Ordering sets it on the acknowledged event of a new add order with no item needing a pool resource (fulfilment on). Order Management stores the flag of the latest recorded event (migration 000011, boolean default false), CheckOriginal accepts a sale whose fulfilment has it, and the REST read shows fulfilment.nothingToFulfil. Service Ordering skips an original that is acknowledged with no resource order when it resolves a delete order's targets, so the delete order completes at once.",
       "rationale": "Reuses an event and a binding that already exist (q.order.management.fulfilment on ex.domain.service), so no new routing key, queue or binding and no change to scripts/rabbitmq/definitions.json or the gitops topology; additive, so any rollout order works and old consumers ignore the field (Service Inventory creates nothing from an order with no add item, Assurance acts on failed only). Rejected: a new Decomposition event (new topology in a shared area for one boolean); Service Ordering completing or cancelling the order with no resource items (Service Inventory would create active services with nothing provisioned, completed would claim a fulfilment that never ran, cancelled says the customer cancelled; its documented meaning is that a component takes it); Order Management deciding from the order's items (the rules live in Decomposition's catalog replica); one signal for both cases (Service Ordering never sees an order with no service item, Decomposition does not know which specifications need pool resources); encoding the flag in fulfilment.reason (a string match instead of a field). Deploy impact: order-management, order-decomposition and service-ordering are not enabled in tmf-gitops clusters/dev (chart default false), so nothing is deployed; the migration is an expand."
+    },
+    {
+      "timestamp": "2026-12-31T17:03:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The Assurance SLA clock gap for an acknowledged order with nothingToFulfil stays in the followups file and is documented in ARCHITECTURE s.1.7 known limitations; not fixed here.",
+      "rationale": "Assurance ends the clock only on fulfilment.changed completed or cancelled. Order Management could only close it by publishing a fulfilmentState it does not hold (completed for an order that is acknowledged), which misreports the fulfilment to every consumer, or by adding a field that only a change in services/assurance (off-limits here) would read. Rejected: faking completed in the event."
     }
   ],
   "git": {

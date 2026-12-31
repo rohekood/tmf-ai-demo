@@ -109,6 +109,28 @@ func TestCreateTermination_ASaleWithNothingToFulfilCanBeEnded(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotTerminable)
 }
 
+// A termination order that decomposes to no service item (the offering has no termination rule) is
+// reported completed with nothingToFulfil by Order Decomposition, under the termination order's id:
+// the fulfilment is recorded on the termination order itself, flag included.
+func TestRecordFulfilment_ATerminationWithNothingToTakeDownIsCompletedWithTheFlag(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	p := soldProduct(t, repo, db, "completed")
+	order := terminationOrder(p)
+	require.NoError(t, repo.CreateTermination(context.Background(), order, []domain.OwnedProduct{p}, terminationEvent))
+
+	so := uuid.NewString()
+	cmd := domain.FulfilmentCommand{ServiceOrderID: so, OrderID: order.ID, State: "completed", NothingToFulfil: true, At: t0.Add(time.Minute)}
+	result, err := repo.RecordFulfilment(context.Background(), cmd, t0.Add(time.Hour), fulfilChanged)
+	require.NoError(t, err)
+	assert.Equal(t, domain.FulfilmentApplied, result)
+
+	got, err := repo.GetOrder(context.Background(), order.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.KindTermination, got.Kind)
+	assert.Equal(t, domain.Fulfilment{ServiceOrderID: so, State: "completed", NothingToFulfil: true, At: t0.Add(time.Minute)}, *got.Fulfilment)
+}
+
 func TestCreateTermination_Refusals(t *testing.T) {
 	db := setupDB(t)
 	repo := repository.NewRepository(db)

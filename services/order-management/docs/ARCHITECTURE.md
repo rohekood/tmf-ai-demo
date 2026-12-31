@@ -473,7 +473,15 @@ today. The migration is an expand (a column with a default): the older binary ru
 **before** the upgrade have no such event, so their products stay `409` until they are fixed by hand (set the fulfilment of the order, or
 re-send the event).
 
-**Known limitations.** A product whose sale was `failed` is ended in Inventory and Billing, with no service to take down. A sale that
+**A termination order that decomposes to no item.** When the offering of every product being ended has no termination rule, Order Decomposition
+reports the termination order itself (its `orderId`) `completed` with `nothingToFulfil: true`; the fulfilment, flag included, is recorded on the
+termination order like on a sale, and means "nothing was taken down", not that a service was removed. The products are ended in Product
+Inventory and Billing regardless.
+
+**Known limitations.** Assurance's B2B order SLA clock ends only on `evt.order.management.fulfilment.changed` `completed` or `cancelled`, and
+that event does not carry `nothingToFulfil`: the clock of a sale Service Ordering leaves `acknowledged` with `nothingToFulfil` stays open and
+eventually breaches (tracked in `real-product-termination-without-fulfilment-followups`; fixing it needs the event to carry the flag and
+Assurance to close on it, i.e. a change in `services/assurance`). A product whose sale was `failed` is ended in Inventory and Billing, with no service to take down. A sale that
 was decomposed or announced before this change (above) still needs the manual fix. Service Ordering marks an order `nothingToFulfil`
 only with fulfilment on (`SERVICE_ORDERING_RESOURCE_ALLOCATION`, the default): an order driven by hand over REST keeps the 409 until
 an operator takes it to a final state.
