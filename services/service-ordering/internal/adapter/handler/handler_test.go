@@ -248,6 +248,11 @@ func TestPatchOrder(t *testing.T) {
 	assert.Equal(t, "because", svc.gotTransition.Reason, "without a cancellationReason, reason is used")
 
 	assert.Equal(t, http.StatusBadRequest, call(serve(svc), http.MethodPatch, path, "[").Code)
+	noState := &fakeSvc{}
+	rec = call(serve(noState), http.MethodPatch, path, `{"description":"new","requestedStartDate":"2026-01-01T00:00:00Z"}`)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "state is required")
+	assert.Equal(t, domain.TransitionRequest{}, noState.gotTransition, "no transition is attempted without a state")
 	for err, status := range map[error]int{
 		domain.ErrInvalidRequest: http.StatusBadRequest, domain.ErrNotFound: http.StatusNotFound,
 		domain.ErrInvalidTransition: http.StatusConflict, errBoom: http.StatusInternalServerError,

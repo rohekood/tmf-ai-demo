@@ -107,6 +107,13 @@ acknowledged --> inProgress --> completed
   `{"state": ...}`, the TMF641 `cancelServiceOrder`). Activation's result will drive the last step
   later. An order with no item that needs a pool resource stays `acknowledged`: it starts when a
   component takes it, not before (starting it would claim fulfilment began with nothing doing it).
+* **PATCH is a state driver, not a general TMF641 update.** The state belongs to Service Ordering, so
+  `PATCH serviceOrder/{id}` stays the operator and fulfilment-component way to move an order (gated by
+  `serviceorder:update:any`, plus `serviceorder:cancel:any` for `cancelled`; a component that holds only
+  the update scope cannot cancel) and is not removed once the components call `Transition` from their
+  events: it remains the manual override. It accepts only `state`, `reason` and `cancellationReason`; a body
+  without `state` (for example one that only sets `description` or `requestedStartDate`) is a 400 that says so.
+  The other TMF641 attributes are fixed when the order is created (they are not stored for later change).
 
 ## 4. Events (`internal/adapter/publisher`, `adapter/worker`)
 One event, **`evt.service.order.state.changed`**, on `ex.domain.service` through the transactional

@@ -142,6 +142,10 @@ func (h *REST) patchOrder(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &in) {
 		return
 	}
+	if in.State == "" {
+		writeError(w, http.StatusBadRequest, "badRequest", "state is required: PATCH accepts only state, reason and cancellationReason (the other service order attributes are set when the order is created)")
+		return
+	}
 	if in.State == domain.StateCancelled && !hasScope(w, r, ScopeCancel) {
 		return
 	}

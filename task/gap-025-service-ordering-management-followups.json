@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-management review",
   "description": "Non-blocking findings of the review of gap-025-service-ordering-management (PR #744, services/service-ordering).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/service-ordering",
   "depends_on": [
@@ -10,13 +10,27 @@
   "checklist": [
     {
       "step": "TMF641 PATCH semantics: PATCH serviceOrder/{id} accepts only {state, reason, cancellationReason} (a body with other TMF641 attributes such as description or requestedStartDate is a 400 'state \"\" is not one an order can be moved to'), and in TMF641 the state is owned by the SOM, not set by the client. Decide whether the PATCH state driver is kept only until the fulfilment components call Transition from their events (then remove it, or restrict it by the gap-025-service-ordering-api-auth role), and whether the mutable TMF641 attributes (description, requestedStartDate, requestedCompletionDate, note) are accepted; record the decision",
-      "done": false
+      "done": true
     },
     {
       "step": "TestConcurrentDuplicateCreatesStoreOneOrderAndOneEvent fails slowly (waits out its 30s bound) when ON CONFLICT DO NOTHING is dropped; make the failure fast, e.g. stop waiting for the lock count when a racer reports an error early",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:11:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep PATCH serviceOrder/{id} as the state driver (role-gated by serviceorder:update:any, cancel also needs serviceorder:cancel:any) and do not accept description/requestedStartDate/requestedCompletionDate/note; a body without state is now a clear 400 'state is required'.",
+      "rationale": "Operators and tests still need a manual override even once fulfilment components call Transition, and the gap-025-service-ordering-api-auth scopes already restrict it. The other TMF641 attributes are not stored by the service (no columns), so accepting them would silently drop data; adding them needs a migration and a schema change, a separate feature. Rejected: removing PATCH (loses the override) and silently ignoring unknown attributes (misleading 400 message before)."
+    },
+    {
+      "timestamp": "2026-12-31T13:11:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Make the concurrent-create race test fail fast by ending the lock-wait as soon as any racer has already reported a result.",
+      "rationale": "Without ON CONFLICT DO NOTHING a racer finishes early and the lock count never reaches racers-1, so the wait ran to its 30s bound; now the assertions report it at once. Kept the 30s bound for genuine hangs."
+    }
+  ],
+  "stage": "implementing"
 }

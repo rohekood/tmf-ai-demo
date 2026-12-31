@@ -144,7 +144,11 @@ func TestConcurrentDuplicateCreatesStoreOneOrderAndOneEvent(t *testing.T) {
 	for i := 1; i < racers; i++ {
 		start()
 	}
-	waitFor(t, g, "the other racers to wait for the first insert", func() bool { return lockWaiters(t, f.db) == racers-1 })
+	waitFor(t, g, "the other racers to wait for the first insert", func() bool {
+		// A racer that already finished did not wait for the lock: it failed (or skipped the
+		// insert), so stop waiting and let the assertions below report it at once.
+		return lockWaiters(t, f.db) == racers-1 || len(results) > 0
+	})
 	g.open()
 
 	created := 0
