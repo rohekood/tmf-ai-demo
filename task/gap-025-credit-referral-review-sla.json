@@ -85,5 +85,11 @@
       "answered_at": "2026-12-26T12:42:35Z"
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-sla",
+    "pr_number": 975,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/975",
+    "pushed_at": "2026-12-31T15:12:35Z"
+  }
 }
