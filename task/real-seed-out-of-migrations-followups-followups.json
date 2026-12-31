@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "scripts/ci-module-inputs.txt: the new 'services/service-catalog scripts/seed/' and 'services/product-configurator scripts/seed/' lines are dead, because scripts/ci-changed-modules.sh already selects every module for any change under scripts/ (line 88); the real_case seed-scripts in ci-changed-modules.test.sh cannot fail (verified: deleting the service-catalog line still passes). Remove the two lines and the vacuous real_case, or keep them only with a comment saying they are documentation",
-      "done": false
-    },
-    {
       "step": "service-catalog TestMain files: wait.ForSQL (pgx, via the new direct moby/moby/api import) is used nowhere else; 76+ other TestMain files use wait.ForLog. The 64s failure's root cause is unconfirmed (not reproduced). If the flake recurs elsewhere, move the Postgres readiness wait into one shared test helper instead of copying the ForSQL block into four files; if it never recurs, record that the mitigation is unproven",
       "done": false
     },

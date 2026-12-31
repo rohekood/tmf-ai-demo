@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-seed-out-of-migrations review",
   "description": "Non-blocking findings from the review of PR #969 (https://github.com/rohekood/tmf-ai-demo/pull/969), parent task real-seed-out-of-migrations.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/product-configurator, services/service-catalog, scripts/seed",
   "depends_on": [
@@ -19,6 +19,10 @@
     {
       "step": "services/service-catalog cmd/server TestMain/test took 64s and failed once in a full -race -p 1 run (two clean reruns at 9s and 8s); find the timing-sensitive step (container start or readiness wait) and make it deterministic",
       "done": true
+    },
+    {
+      "step": "Remove the dead 'services/service-catalog scripts/seed/' and 'services/product-configurator scripts/seed/' lines from scripts/ci-module-inputs.txt and the vacuous real_case seed-scripts from scripts/ci-changed-modules.test.sh (scripts/ci-changed-modules.sh:88 already selects every module for any scripts/ change, so checklist item 1 is met by the catch-all); record that in a decision, and drop item 1 of the followups-followups task",
+      "done": false
     }
   ],
   "decisions": [
@@ -44,8 +48,15 @@
   "review": {
     "reviewed_at": "2026-12-31T20:28:32Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/991",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Ran shell tests, shellcheck, service-catalog tests (-race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone (exit 0), CI green on head. COALESCE probe verified against real postgres:16. Two mutations killed/found: removing COALESCE fails the shell test; removing the scripts/seed mapping does NOT fail anything (dead config, see followups). Non-blocking findings in real-seed-out-of-migrations-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Dead config and a test that cannot fail: with the new scripts/seed/ lines deleted ci-changed-modules.test.sh still passes (verified), because scripts/ci-changed-modules.sh:88 selects all modules for any scripts/ path. Adding them lowers the bar; remove them and the seed-scripts real_case, record the catch-all in a decision",
+        "file": "scripts/ci-module-inputs.txt",
+        "line": 54
+      }
+    ],
+    "notes": "Ran shell tests, shellcheck, service-catalog tests (-race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone (exit 0), CI green on head. COALESCE probe verified against real postgres:16. Two mutations killed/found: removing COALESCE fails the shell test; removing the scripts/seed mapping does NOT fail anything (dead config, see followups). Non-blocking findings in real-seed-out-of-migrations-followups-followups. pr-decision override (2026-12-31): everything else re-verified (shell tests, shellcheck, service-catalog tests by package, coverage 100%, golangci-lint, standalone exit 0, COALESCE mutation killed, go.sum unchanged), but the filed follow-up for the dead lines is a small in-PR fix, not a deferral: a vacuous test and dead config must not be merged and claimed as the checklist item 1 deliverable."
+  },
+  "stage": "needs_work"
 }
