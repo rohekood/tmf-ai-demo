@@ -23,6 +23,22 @@
     {
       "step": "The saga commands cmd.party.finalize_deletion and cmd.party.cancel_deletion are authorised by broker access control only, and finalize is now an irreversible erase: gap-010-backend-scope-enforcement should authorise them by origin before this is exposed to untrusted publishers",
       "done": false
+    },
+    {
+      "step": "Outbox rows keep headers.user after the scrub (the scrubbed rows keep the payload-less row and the kept evt.party.deleted and stateChange rows keep the user of the command, which can be the person own id; DEAD rows are never pruned). Kit-wide: decide to clear headers.user in the kit scrub statement for every service and add it to PERSONAL_DATA.md 4.9",
+      "done": false
+    },
+    {
+      "step": "Every party erase makes customer-management log a warning \"erasure confirmation for a customer with no request\" (party refs are not customer refs): either let party-management confirmations be recognised as a non-request (outcome or service filter) or document the expected warning so on-call does not chase it",
+      "done": false
+    },
+    {
+      "step": "Sweep on several replicas: each pod lists the Deleted rows and a loser of the per-party lock confirms the erase again (duplicate confirmations). Harmless, but take a pg_try_advisory_lock for the sweep as a whole, or skip a party whose ledger entry exists",
+      "done": false
+    },
+    {
+      "step": "Decide (owner) whether a customer erasure through self-service DELETE /api/customers/{id} should also start the party deletion when the person has no other open customer (PERSONAL_DATA.md 4.2 item 3 today: the person data stays until a party deletion)",
+      "done": false
     }
   ]
 }
