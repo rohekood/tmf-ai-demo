@@ -27,6 +27,10 @@
     {
       "step": "Prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4; the job belongs to real-data-retention-policy, add pricing to its table list",
       "done": false
+    },
+    {
+      "step": "The tmf-gitops pricing deployment must not be treated as GDPR-erasing until item 1 is on: keep pricing out of customer-management's ERASURE_EXPECTED_SERVICES (already the case) and PERSONAL_DATA.md section 5 'no' until then; when the flip lands set the pricing row to 'yes' with the behaviour summary",
+      "done": false
     }
   ]
 }
