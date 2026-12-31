@@ -1,0 +1,11 @@
+{{- if and .Values.env.nms.url .Values.env.nms.templates }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "service-activation.nmsTemplatesConfigMap" . }}
+  labels:
+    {{- include "service-activation.labels" . | nindent 4 }}
+data:
+  {{ .Values.env.nms.templatesKey }}: |
+    {{- .Values.env.nms.templates | nindent 4 }}
+{{- end }}

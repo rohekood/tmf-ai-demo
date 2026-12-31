@@ -251,14 +251,26 @@ func (s *Service) finishDeactivation(ctx context.Context, d domain.Deactivation)
 // Resume finishes the requested activations and deactivations last updated before the time. An
 // item that fails again (the network is still unavailable, inside its retry budget) is logged and
 // deferred: its last update moves to now, so it is not picked up again before the staleness period
-// has passed again and a still-failing head of the queue cannot starve newer commands. The retry
+// has passed again and a still-failing head of the queue cannot starve newer commands. The commands
+// are claimed (locked with SKIP LOCKED and their last update bumped, in a short transaction) before
+// the network is called, so two replicas never work on the same command. The retry
 // budget is still measured from when the command was stored. Only a failure to list them is returned.
 func (s *Service) Resume(ctx context.Context, before time.Time, limit int) (int, error) {
-	acts, err := s.repo.ListStaleActivations(ctx, before, limit)
-	if err != nil {
-		return 0, err
-	}
-	deacts, err := s.repo.ListStaleDeactivations(ctx, before, limit)
+	var (
+		acts   []domain.Activation
+		deacts []domain.Deactivation
+	)
+	// The claim is a short transaction of its own: it locks the stale rows and bumps their last
+	// update, so a second replica skips them; the network is called after it committed.
+	err := s.tm.Run(ctx, func(ctx context.Context) error {
+		var err error
+		now := s.now()
+		if acts, err = s.repo.ClaimStaleActivations(ctx, before, now, limit); err != nil {
+			return err
+		}
+		deacts, err = s.repo.ClaimStaleDeactivations(ctx, before, now, limit)
+		return err
+	})
 	if err != nil {
 		return 0, err
 	}

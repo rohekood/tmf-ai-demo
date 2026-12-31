@@ -414,7 +414,27 @@ func TestCreateDeactivation_ReportsAFailedReadAfterAConflict(t *testing.T) {
 	assert.ErrorContains(t, err, "db read deactivation failed")
 }
 
-func TestListStale_ReturnsOnlyOldRequestedCommandsOldestFirst(t *testing.T) {
+func claimActs(t *testing.T, db *gorm.DB, before time.Time, limit int) []domain.Activation {
+	t.Helper()
+	var out []domain.Activation
+	require.NoError(t, run(t, db, func(ctx context.Context) (err error) {
+		out, err = repository.NewRepo(db).ClaimStaleActivations(ctx, before, t0.Add(time.Hour), limit)
+		return err
+	}))
+	return out
+}
+
+func claimDeacts(t *testing.T, db *gorm.DB, before time.Time, limit int) []domain.Deactivation {
+	t.Helper()
+	var out []domain.Deactivation
+	require.NoError(t, run(t, db, func(ctx context.Context) (err error) {
+		out, err = repository.NewRepo(db).ClaimStaleDeactivations(ctx, before, t0.Add(time.Hour), limit)
+		return err
+	}))
+	return out
+}
+
+func TestClaimStale_ReturnsOnlyOldRequestedCommandsOldestFirst(t *testing.T) {
 	db := newDB(t)
 	repo := repository.NewRepo(db)
 	old1, old2, fresh, done := newActivation(1, "so"), newActivation(2, "so"), newActivation(30, "so"), newActivation(4, "so")
@@ -441,31 +461,62 @@ func TestListStale_ReturnsOnlyOldRequestedCommandsOldestFirst(t *testing.T) {
 	}))
 	before := t0.Add(10 * time.Second)
 
-	acts, err := repo.ListStaleActivations(context.Background(), before, 10)
-	require.NoError(t, err)
+	acts := claimActs(t, db, before, 10)
 	require.Len(t, acts, 2, "a finished or a recently handled activation is left alone")
 	assert.Equal(t, []string{old1.ID, old2.ID}, []string{acts[0].ID, acts[1].ID}, "oldest first")
+	assert.Empty(t, claimActs(t, db, before, 10), "a claimed activation is not stale any more")
 
-	acts, err = repo.ListStaleActivations(context.Background(), before, 1)
-	require.NoError(t, err)
+	acts = claimActs(t, db, t0.Add(2*time.Hour), 1)
 	assert.Len(t, acts, 1, "the limit applies")
 
-	deacts, err := repo.ListStaleDeactivations(context.Background(), before, 10)
-	require.NoError(t, err)
+	deacts := claimDeacts(t, db, before, 10)
 	require.Len(t, deacts, 1)
 	assert.Equal(t, oldD.ID, deacts[0].ID)
+	assert.Empty(t, claimDeacts(t, db, before, 10))
+	got, err := repo.GetActivation(context.Background(), old1.ID)
+	require.NoError(t, err)
+	assert.True(t, t0.Add(time.Hour).Equal(got.UpdatedAt), "the claim bumps the last update")
 }
 
-func TestListStale_ReportFailedQueries(t *testing.T) {
+func TestClaimStale_RunsOutsideATransactionNever(t *testing.T) {
+	repo := repository.NewRepo(newDB(t))
+	_, err := repo.ClaimStaleActivations(context.Background(), t0, t0, 1)
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+	_, err = repo.ClaimStaleDeactivations(context.Background(), t0, t0, 1)
+	assert.ErrorIs(t, err, repository.ErrNoTransaction)
+}
+
+func TestClaimStale_ReportFailedQueriesAndUpdates(t *testing.T) {
 	db := newDB(t)
+	repo := repository.NewRepo(db)
+	a, d := newActivation(1, "so"), newDeactivation(1)
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		if _, _, err := repo.CreateActivation(ctx, a); err != nil {
+			return err
+		}
+		_, _, err := repo.CreateDeactivation(ctx, d)
+		return err
+	}))
+	claim := func() error {
+		return run(t, db, func(ctx context.Context) error {
+			if _, err := repo.ClaimStaleActivations(ctx, t0.Add(time.Minute), t0, 1); err != nil {
+				return err
+			}
+			_, err := repo.ClaimStaleDeactivations(ctx, t0.Add(time.Minute), t0, 1)
+			return err
+		})
+	}
+
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("fail-claim-update", func(tx *gorm.DB) {
+		_ = tx.AddError(fmt.Errorf("update refused"))
+	}))
+	assert.ErrorContains(t, claim(), "db claim stale activations failed")
+	require.NoError(t, db.Callback().Update().Remove("fail-claim-update"))
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail-stale", func(tx *gorm.DB) {
 		_ = tx.AddError(fmt.Errorf("query refused"))
 	}))
-	repo := repository.NewRepo(db)
-	_, err := repo.ListStaleActivations(context.Background(), t0, 1)
-	assert.ErrorContains(t, err, "db list stale activations failed")
-	_, err = repo.ListStaleDeactivations(context.Background(), t0, 1)
-	assert.ErrorContains(t, err, "db list stale deactivations failed")
+	assert.ErrorContains(t, claim(), "db claim stale activations failed")
+	require.NoError(t, db.Callback().Query().Remove("fail-stale"))
 }
 
 func TestDefer_MovesOnlyAStillRequestedCommandOutOfTheStaleWindow(t *testing.T) {
@@ -506,18 +557,14 @@ func TestDefer_MovesOnlyAStillRequestedCommandOutOfTheStaleWindow(t *testing.T) 
 		return nil
 	}))
 
-	acts, err := repo.ListStaleActivations(context.Background(), t0.Add(30*time.Minute), 10)
-	require.NoError(t, err)
-	assert.Empty(t, acts, "the deferred activation is no longer stale")
+	assert.Empty(t, claimActs(t, db, t0.Add(30*time.Minute), 10), "the deferred activation is no longer stale")
 	got, err := repo.GetActivation(context.Background(), pending.ID)
 	require.NoError(t, err)
 	assert.True(t, at.Equal(got.UpdatedAt))
 	got, err = repo.GetActivation(context.Background(), done.ID)
 	require.NoError(t, err)
 	assert.True(t, t0.Add(time.Second).Equal(got.UpdatedAt), "a finished activation keeps its last update")
-	deacts, err := repo.ListStaleDeactivations(context.Background(), t0.Add(30*time.Minute), 10)
-	require.NoError(t, err)
-	assert.Empty(t, deacts)
+	assert.Empty(t, claimDeacts(t, db, t0.Add(30*time.Minute), 10))
 }
 
 func TestDefer_ReportsFailures(t *testing.T) {

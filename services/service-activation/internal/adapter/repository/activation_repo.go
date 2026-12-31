@@ -179,13 +179,14 @@ func (r *Repo) SaveDeactivation(ctx context.Context, d domain.Deactivation) erro
 	return nil
 }
 
-// ListStaleActivations lists the activations still requested whose last update is before the time.
-func (r *Repo) ListStaleActivations(ctx context.Context, before time.Time, limit int) ([]domain.Activation, error) {
-	var rows []ActivationModel
-	err := GetTx(ctx, r.db).Where("state = ? AND updated_at < ?", domain.StateRequested, before).
-		Order("updated_at, id").Limit(limit).Find(&rows).Error
+// ClaimStaleActivations claims the activations still requested whose last update is before the
+// time, oldest first: it locks them with FOR UPDATE SKIP LOCKED (so a second replica skips what a
+// first one is claiming) and moves their last update to now, so that once the claim transaction
+// commits they are not stale for another replica either. It must run in a transaction.
+func (r *Repo) ClaimStaleActivations(ctx context.Context, before, now time.Time, limit int) ([]domain.Activation, error) {
+	rows, err := claimStale(ctx, before, now, limit, func(m ActivationModel) string { return m.ID })
 	if err != nil {
-		return nil, fmt.Errorf("db list stale activations failed: %w", err)
+		return nil, fmt.Errorf("db claim stale activations failed: %w", err)
 	}
 	out := make([]domain.Activation, len(rows))
 	for i, m := range rows {
@@ -194,19 +195,45 @@ func (r *Repo) ListStaleActivations(ctx context.Context, before time.Time, limit
 	return out, nil
 }
 
-// ListStaleDeactivations lists the deactivations still requested whose last update is before the time.
-func (r *Repo) ListStaleDeactivations(ctx context.Context, before time.Time, limit int) ([]domain.Deactivation, error) {
-	var rows []DeactivationModel
-	err := GetTx(ctx, r.db).Where("state = ? AND updated_at < ?", domain.StateRequested, before).
-		Order("updated_at, id").Limit(limit).Find(&rows).Error
+// ClaimStaleDeactivations is ClaimStaleActivations for deactivations.
+func (r *Repo) ClaimStaleDeactivations(ctx context.Context, before, now time.Time, limit int) ([]domain.Deactivation, error) {
+	rows, err := claimStale(ctx, before, now, limit, func(m DeactivationModel) string { return m.ID })
 	if err != nil {
-		return nil, fmt.Errorf("db list stale deactivations failed: %w", err)
+		return nil, fmt.Errorf("db claim stale deactivations failed: %w", err)
 	}
 	out := make([]domain.Deactivation, len(rows))
 	for i, m := range rows {
 		out[i] = m.toDomain()
 	}
 	return out, nil
+}
+
+// claimStale selects up to limit requested rows of M last updated before the time, oldest first,
+// locking them and skipping the rows another transaction holds, and sets their updated_at to now.
+func claimStale[M any](ctx context.Context, before, now time.Time, limit int, id func(M) string) ([]M, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []M
+	err = tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+		Where("state = ? AND updated_at < ?", domain.StateRequested, before).
+		Order("updated_at, id").Limit(limit).Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return rows, nil
+	}
+	ids := make([]string, len(rows))
+	for i, m := range rows {
+		ids[i] = id(m)
+	}
+	var model M
+	if err := tx.Model(&model).Where("id IN ?", ids).Update("updated_at", now).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 // DeferActivation moves the last update of a still requested activation to at.

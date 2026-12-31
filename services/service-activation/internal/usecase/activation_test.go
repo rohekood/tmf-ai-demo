@@ -75,7 +75,7 @@ func (r *fakeRepo) SaveDeactivation(_ context.Context, d domain.Deactivation) er
 	return nil
 }
 
-func (r *fakeRepo) ListStaleActivations(_ context.Context, before time.Time, limit int) ([]domain.Activation, error) {
+func (r *fakeRepo) ClaimStaleActivations(_ context.Context, before, now time.Time, limit int) ([]domain.Activation, error) {
 	if r.staleErr != nil {
 		return nil, r.staleErr
 	}
@@ -89,10 +89,14 @@ func (r *fakeRepo) ListStaleActivations(_ context.Context, before time.Time, lim
 	if len(out) > limit {
 		out = out[:limit]
 	}
+	for _, a := range out {
+		a.UpdatedAt = now
+		r.byID[a.ID] = a
+	}
 	return out, nil
 }
 
-func (r *fakeRepo) ListStaleDeactivations(_ context.Context, before time.Time, limit int) ([]domain.Deactivation, error) {
+func (r *fakeRepo) ClaimStaleDeactivations(_ context.Context, before, now time.Time, limit int) ([]domain.Deactivation, error) {
 	if r.staleDeacErr != nil {
 		return nil, r.staleDeacErr
 	}
@@ -105,6 +109,10 @@ func (r *fakeRepo) ListStaleDeactivations(_ context.Context, before time.Time, l
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.Before(out[j].UpdatedAt) })
 	if len(out) > limit {
 		out = out[:limit]
+	}
+	for _, d := range out {
+		d.UpdatedAt = now
+		r.deactivations[d.ID] = d
 	}
 	return out, nil
 }

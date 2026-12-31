@@ -32,14 +32,16 @@ type Repository interface {
 	LockDeactivation(ctx context.Context, id string) (domain.Deactivation, error)
 	// SaveDeactivation stores the outcome fields of d.
 	SaveDeactivation(ctx context.Context, d domain.Deactivation) error
-	// ListStaleActivations returns up to limit activations still requested whose last update is
+	// ClaimStaleActivations returns up to limit activations still requested whose last update is
 	// before the time, oldest first: commands the consumer gave up on while the network was
-	// unavailable.
-	ListStaleActivations(ctx context.Context, before time.Time, limit int) ([]domain.Activation, error)
-	// ListStaleDeactivations is ListStaleActivations for deactivations.
-	ListStaleDeactivations(ctx context.Context, before time.Time, limit int) ([]domain.Deactivation, error)
+	// unavailable. It locks them (skipping rows another transaction holds) and sets their last
+	// update to now, so a second replica does not return them: call it in a short transaction of its
+	// own and work on the result after it committed.
+	ClaimStaleActivations(ctx context.Context, before, now time.Time, limit int) ([]domain.Activation, error)
+	// ClaimStaleDeactivations is ClaimStaleActivations for deactivations.
+	ClaimStaleDeactivations(ctx context.Context, before, now time.Time, limit int) ([]domain.Deactivation, error)
 	// DeferActivation sets the last update of an activation that is still requested to at, so that
-	// ListStaleActivations does not return it again before the staleness period has passed again:
+	// ClaimStaleActivations does not return it again before the staleness period has passed again:
 	// the back-off of a resume attempt that failed. A finished activation is left alone.
 	DeferActivation(ctx context.Context, id string, at time.Time) error
 	// DeferDeactivation is DeferActivation for deactivations.
