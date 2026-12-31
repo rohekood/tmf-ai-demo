@@ -39,5 +39,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "README-only. Claims verified: CartPage renders OneTimeFee; order-management carries the oneTime total price; billing-invoicing TypeOneTime and main_test 'the install fee is a line of its own'; 'not taken at checkout' matches the owner decision in task/done/gap-008-onetime-fee-payment.json; wording says billed, not charged, so no automatic card charge implied. Replace instead of delete judged correct; checklist wording and title updated to match. CodeQL jobs green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T21:28:13Z",
+    "verdict": "merge",
+    "notes": "Read the diff (README.md sentence plus this task's files only). Verified claims in code: CartPage.tsx renders OneTimeFee; order-management rest_handler.go carries the oneTime total price; billing-invoicing domain.go TypeOneTime and main_test.go 'the install fee is a line of its own'; owner decision 2026-12-26 in gap-008-onetime-fee-payment.json (fee not taken at checkout, charged on first bill). Replace instead of delete serves the goal (README no longer false), checklist/title reword is honest. validate-task-board clean; merge-tree vs origin/main clean (branch 4 behind, not rebased); CI all green on head incl. CI summary."
   }
 }
