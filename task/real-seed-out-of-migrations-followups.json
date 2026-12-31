@@ -22,7 +22,7 @@
     },
     {
       "step": "Remove the dead 'services/service-catalog scripts/seed/' and 'services/product-configurator scripts/seed/' lines from scripts/ci-module-inputs.txt and the vacuous real_case seed-scripts from scripts/ci-changed-modules.test.sh (scripts/ci-changed-modules.sh:88 already selects every module for any scripts/ change, so checklist item 1 is met by the catch-all); record that in a decision, and drop item 1 of the followups-followups task",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -37,6 +37,12 @@
       "recorded_by": "task-worker",
       "decision": "The 'no version row' probe uses COALESCE((SELECT ... FROM schema_migrations LIMIT 1), 'no version row'); the offline shell test checks the SQL text and the timeout message with a shim answering that state.",
       "rationale": "The psql shim cannot evaluate SQL, so the SQL itself is asserted by pattern (the probe SQL is standard COALESCE/scalar-subselect, not run against a real Postgres here);. Rejected: a real Postgres in the shell test (the file is deliberately offline)."
+    },
+    {
+      "timestamp": "2026-12-31T20:33:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the 'services/service-catalog scripts/seed/' and 'services/product-configurator scripts/seed/' lines from scripts/ci-module-inputs.txt and the seed-scripts real_case from scripts/ci-changed-modules.test.sh. Checklist item 1 (a seed-only change selects both modules) is met by the existing catch-all at scripts/ci-changed-modules.sh:88, which selects every module for any change under scripts/.",
+      "rationale": "The mapping lines were dead config and the real_case could not fail (it passed with the lines deleted). Rejected: keeping the lines as documentation (config that has no effect misleads and lowers the bar, and the script comment/catch-all already documents the behaviour); adding a catch-all real_case (the existing scripts/ cases in ci-changed-modules.test.sh already cover the catch-all). The followups-followups task has no item about these lines, so nothing to drop there."
     }
   ],
   "git": {
@@ -58,5 +64,5 @@
     ],
     "notes": "Ran shell tests, shellcheck, service-catalog tests (-race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone (exit 0), CI green on head. COALESCE probe verified against real postgres:16. Two mutations killed/found: removing COALESCE fails the shell test; removing the scripts/seed mapping does NOT fail anything (dead config, see followups). Non-blocking findings in real-seed-out-of-migrations-followups-followups. pr-decision override (2026-12-31): everything else re-verified (shell tests, shellcheck, service-catalog tests by package, coverage 100%, golangci-lint, standalone exit 0, COALESCE mutation killed, go.sum unchanged), but the filed follow-up for the dead lines is a small in-PR fix, not a deferral: a vacuous test and dead config must not be merged and claimed as the checklist item 1 deliverable."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

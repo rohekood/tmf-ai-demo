@@ -50,10 +50,6 @@ pkg docs/PRODUCTION_SECRETS.md
 pkg docs/BACKUP_RESTORE.md
 pkg/erasure/pgtest services/customer-management/internal/infrastructure/postgres/migrations/
 
-# The seed scripts (scripts/seed/) are run against these modules' databases by their Go tests.
-services/service-catalog scripts/seed/
-services/product-configurator scripts/seed/
-
 # Interface contracts and shared fixtures read by many modules (pkg/contract.Dir, pocv's contract.Load,
 # the usecase/handler contract tests, the attachment-url and customer-status fixtures).
 * docs/interfaces/
