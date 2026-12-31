@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T15:46:17Z",
@@ -49,5 +49,11 @@
       "decision": "Shellcheck item not implemented; ci-shellcheck-devcontainer-setup already owns it.",
       "rationale": "It touches .devcontainer, .claude/harness.json and CI, outside this task's area; no new task needed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-network-inventory-port-followups-followups",
+    "pr_number": 978,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/978",
+    "pushed_at": "2026-12-31T15:48:56Z"
+  }
 }
