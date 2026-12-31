@@ -100,5 +100,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1: lock_timeout in 000005 up+down, per-command back-off (state-guarded defer, budget from CreatedAt), https-only bearer token except loopback, empty/./.. segments refused. Verified with own mutations (state guard dropped, defer dropped, dot check dropped: each caught). Tests -race, coverage 100%, lint, vet, standalone modules, CI green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T15:08:24Z",
+    "verdict": "merge",
+    "notes": "Round 1 re-check. Re-ran service-activation tests (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (branch 5 behind). Verified lock_timeout in migration 000005 up/down (matches resource-allocation 000006 convention), back-off in Resume with deferAttempt only logging, budget measured from CreatedAt, token refused over non-loopback http, empty/./.. segments and refs refused. Own mutations all caught: https check disabled, segment guard reduced to '..', DeferDeactivation removed, exhausted() forced false. CI: no failures, 27 pass at check time, remaining queued."
   }
 }
