@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-sla review",
   "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla (PR #975, https://github.com/rohekood/tmf-ai-demo/pull/975).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv, docs",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T21:47:28Z",
@@ -47,5 +46,12 @@
     "pr_number": 1002,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1002",
     "pushed_at": "2026-12-31T21:47:50Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T22:07:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1002",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pocv tests -race all packages pass, coverage gate 100%, golangci-lint 0, go vet clean, check-modules-standalone exit 0. Mutations: legacy boundary 12->11 and dropping the expiry-mark condition both fail tests; removing the stuck guard survives (test weakness, tracked in gap-025-credit-referral-review-sla-followups-followups). Order Management review is idempotent (already_applied). Non-blocking findings in gap-025-credit-referral-review-sla-followups-followups. CI: all green except Go (services/order-management) still queued at review time (service not touched by this PR)."
   }
 }
