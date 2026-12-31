@@ -83,5 +83,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests order-management and order-decomposition green with -race, 100% coverage; golangci-lint, go vet, check-modules-standalone (exit 0), CI green. Mutation (created_at < flipped to >) killed by the repository test. kind on fulfilment.changed is additive: assurance consumers use json.Unmarshal without DisallowUnknownFields. Filters use bound parameters, bad kind/state/date are 400, createdBefore converted to UTC. Alert log carries ids and the service order reason only. TMF622 deviation (state stays completed) accepted as a recorded, scoped extension of the existing convention for purchases; owner confirmation requested in real-product-termination-order-followups-followups. Checklist item 6 (compose smoke) not done by the worker; reviewer filed real-product-termination-failure-smoke and real-product-termination-deactivation-retry. Non-blocking findings in real-product-termination-order-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T14:25:47Z",
+    "verdict": "merge",
+    "notes": "Re-ran order-management and order-decomposition tests (-race -p 1, 100% statements), golangci-lint both, check-modules-standalone (exit 0), validate-task-board clean, merge-tree vs origin/main clean, CI green on head. Skimmed the diff: kind on fulfilment.changed is additive (assurance uses plain json.Unmarshal); filters are bound parameters, validated (unknown kind/state/date answer 400); REST caller sees the 'Termination failed' note and fulfilment.fallout without relying on state. Mutation (open filter IS NULL clause removed) killed by repository test. New tasks well-formed."
   }
 }
