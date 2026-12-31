@@ -132,6 +132,9 @@ func listQuery(v url.Values) (ports.ExemptionQuery, error) {
 	if q.Limit, err = intParam(v, "limit"); err != nil {
 		return q, err
 	}
+	if v.Has("limit") && q.Limit < 1 {
+		return q, errors.New("limit must be at least 1 (omit it for the default page)")
+	}
 	q.Offset, err = intParam(v, "offset")
 	return q, err
 }

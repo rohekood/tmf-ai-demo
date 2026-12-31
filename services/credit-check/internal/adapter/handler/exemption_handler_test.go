@@ -240,7 +240,7 @@ func TestExemptionAPI_ListReadsTheStatusAndThePage(t *testing.T) {
 
 func TestExemptionAPI_ListRefusesAnInvalidQuery(t *testing.T) {
 	e := newAdminEnv(t)
-	for _, q := range []string{"limit=ten", "offset=1.5"} {
+	for _, q := range []string{"limit=ten", "offset=1.5", "limit=0", "limit=-1"} {
 		resp, body := e.do(t, "GET", handler.ExemptionsPath+"?"+q, "", &adminClaims)
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, q)
 		assert.Contains(t, body, `"code":"badRequest"`)
