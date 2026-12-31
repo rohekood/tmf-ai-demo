@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-deps-vitest5-react193 review",
   "description": "Non-blocking findings from the review of PR #942 (https://github.com/rohekood/tmf-ai-demo/pull/942), parent task ui-deps-vitest5-react193.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/self-service/ui",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "Upgrade @testing-library/jest-dom to 8.x (peer vitest >=5 <6, @testing-library/dom >=10) and delete the local shim services/self-service/ui/src/test/jest-dom-vitest.d.ts with its two eslint-disables; yarn build, lint, test and the 100% coverage gate must stay green",
-      "done": false
+      "done": true
     },
     {
       "step": "Fix the existing task ui-stories-tests-ci-wiring: it names .github/workflows/self-service-ci.yml, which no longer exists (CI is ci.yml + scripts/ci-plan.sh); update its area/description, and note that test:stories needs Playwright Chromium in the UI job. This is the CI gap PR #942 deliberately left open (CI never runs test:stories, the only consumer of @vitest/browser-playwright)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:21:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Upgraded @testing-library/jest-dom to ^8.0.0 (8.0.0 published; peers vitest >=5 <6 optional, @testing-library/dom >=10 <11, both satisfied) and deleted the shim. setup.ts now imports '@testing-library/jest-dom/vitest'.",
+      "rationale": "8.x's types only augment vitest via the /vitest entry, not the bare import (the bare import left toBeInTheDocument untyped in tsc). Rejected: keeping the shim."
+    },
+    {
+      "timestamp": "2026-12-31T23:21:30Z",
+      "recorded_by": "task-worker",
+      "decision": "ui-stories-tests-ci-wiring is already closed (PR #947 merged the CI job, which runs test:stories on the runner's Chrome); I only corrected its stale area/description (self-service-ci.yml -> ci.yml + scripts/ci-plan.sh) in task/done/, kept it closed, and the Chromium note is in its description.",
+      "rationale": "The checklist premise (CI never runs test:stories) is out of date; reopening it would be wrong."
     }
   ]
 }

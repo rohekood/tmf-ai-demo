@@ -1,4 +1,4 @@
-import '@testing-library/jest-dom'
+import '@testing-library/jest-dom/vitest'
 
 // Node 25+ ships a built-in Web Storage global that, without
 // --localstorage-file, is undefined and shadows jsdom's implementation.
