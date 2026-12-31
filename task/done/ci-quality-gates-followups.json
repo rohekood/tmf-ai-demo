@@ -81,5 +81,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "All script self-tests, shellcheck v0.10.0, actionlint, check-helm-charts.sh, party-management tests (-race, plus a loaded 15x run of the concurrency test) and the party-management coverage gate (100%) pass; CI green on head. Own mutations of ci-summary.sh, ci-plan.sh and the ci.yml wiring were all caught. Non-blocking findings tracked in ci-quality-gates-followups-followups. The PR touches .github/workflows/: the owner merges."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T00:51:31Z",
+    "verdict": "merge",
+    "notes": "Re-ran all 9 script self-tests (REQUIRE_CGO=1), actionlint 1.7.12 (stdin), shellcheck v0.10.0 on scripts/, check-helm-charts.sh, validate-task-board (clean), party-management postgres package -race -count=3 (ok), party-management coverage gate (100%), merge-tree vs origin/main clean (head is 1 commit behind). Read ci.yml in full and ci-plan.sh, ci-summary.sh, ci-changed-modules.sh, coverage-gate.sh, concurrency_test.go diffs. Own mutation: dropping --no-renames in ci-plan.sh is caught by ci-plan.test.sh (ui-rename). CI summary: every job is in needs (wiring-tested), always() runs, empty/unknown/cancelled fail; skipped-only passes only by the plan, which is the same trust boundary as any ci.yml edit, so the reviewer's two non-blocking findings stay non-blocking. All 45 PR checks pass."
   }
 }
