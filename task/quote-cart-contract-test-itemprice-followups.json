@@ -21,5 +21,11 @@
       "decision": "No workflow change: the gap is already closed on main by .github/workflows/ci.yml (ci-quality-gates, #929/#937/#940). Marked the item done with no code change.",
       "rationale": "ci.yml runs on every pull_request to main with no path filter on the workflow, plans a Go matrix via scripts/ci-plan.sh and runs the race tests plus the 100% coverage gate per module. scripts/ci-module-inputs.txt has the rule 'services/quote services/shopping-cart/internal/' and scripts/ci-changed-modules.test.sh case quote-reads-shopping-cart asserts a shopping-cart cart.go change selects services/quote and services/shopping-cart; 'docs/interfaces/' selects every module. scripts/ci-changed-modules.test.sh passes. Rejected adding a second always-run all-modules workflow: it would duplicate ci.yml, run every module's tests on every PR (slow, Docker Hub flake exposure), and touch humanMergePaths for no gain over the per-module change detection that already covers cross-module inputs."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/quote-cart-contract-test-itemprice-followups",
+    "pr_number": 959,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/959",
+    "pushed_at": "2026-12-31T13:08:48Z"
+  }
 }
