@@ -409,7 +409,9 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   database is opened. `handler.NewREST` takes the `Authenticator`, so a handler cannot be built without one.
 * **Every path but the three probes needs a valid token**, including an unknown path and a wrong
   method (all `401` with `WWW-Authenticate: Bearer`). One mux serves both: `GET /healthz`,
-  `/readyz` and `/health` are the only open entries.
+  `/readyz` and `/health` are the only open entries. With a valid token (any scope), a known path
+  called with the wrong method is `405` with `Allow` (`GET, HEAD` or `POST`) and the TMF error body
+  `methodNotAllowed`; an unknown path stays `404` (`gap-025-customer-engagement-api-auth-followups`).
 * **Scopes.** A plain scope is a customer's own and needs the customer claim; an `:any` scope is an
   operator's (or a calling service's) and reaches every customer:
 
@@ -423,7 +425,11 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
 * **Ownership.** The scope is checked first (`403` with `error="insufficient_scope"`), before the
   query string or the id is read. A customer list reads the token's customer: `receiver.id` /
   `relatedParty.id` may be left out or name that customer; naming another customer is `403` (not an
-  empty page), and a present but empty value is `400`. A customer reads a record by id only when its
+  empty page), and a present but empty value, or a repeated filter (`receiver.id=a&receiver.id=b`, in
+  either order, even the same value twice), is `400`: a customer filters on itself alone. An operator's
+  repeated filter uses the first value. The customer claim is canonicalised before it is compared
+  with the stored id: any uuid spelling (upper case, braced, without hyphens) becomes the lowercase
+  hyphenated form, as does the filter value; an id that is no uuid is compared as it is. A customer reads a record by id only when its
   customer is the token's: another customer's record, and one without a customer, are `404`,
   identical to an unknown id. An operator names the customer itself (the filter stays required).
   A customer token that carries no customer claim owns nothing (`403`).

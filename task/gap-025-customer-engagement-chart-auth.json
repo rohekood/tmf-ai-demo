@@ -1,0 +1,38 @@
+{
+  "title": "Customer Engagement chart: AUTH_ISSUER_URL, AUTH_AUDIENCE and a BFF-only network policy",
+  "description": "Customer Engagement refuses to start without AUTH_ISSUER_URL and AUTH_AUDIENCE (gap-025-customer-engagement-api-auth), and its API should be reachable only from the BFF. gap-025-customer-engagement-chart's checklist predates this and does not mention auth, and it must not be edited.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-customer-engagement-chart",
+    "gap-025-customer-engagement-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/customer-engagement sets AUTH_ISSUER_URL and AUTH_AUDIENCE (required values, template fails without them, no plain-http issuer) with chart version bump",
+      "done": false
+    },
+    {
+      "step": "networkPolicy ingress allows only the BFF pods (opt-in release-scoped selector) plus the probes' kubelet path, with umbrella guards and scripts/check-helm-charts.sh cases, docs/KUBERNETES.md",
+      "done": false
+    },
+    {
+      "step": "gitops values for the two settings in a raise-gitops task (this board must not edit tmf-gitops)",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes (helm lint --strict, scripts/check-helm-charts.sh)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T14:45:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by gap-025-customer-engagement-api-auth-followups as the follow-up for a change outside its area.",
+      "rationale": "pkg/ and releases/ are shared areas and other tasks' checklists must not be edited."
+    }
+  ]
+}

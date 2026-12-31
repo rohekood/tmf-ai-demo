@@ -609,7 +609,8 @@ func TestResend_MapsTheUseCaseOutcomeToAStatus(t *testing.T) {
 func TestResend_OnlyPostReachesIt(t *testing.T) {
 	svc := newSvc()
 	rec := getAs(serve(svc), resender(), handler.MessagePath+"/m-2/resend")
-	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+	assert.Equal(t, "POST", rec.Header().Get("Allow"))
 	assert.Zero(t, svc.gotCalls)
 }
 
@@ -754,7 +755,8 @@ func TestReplay_MapsTheOutcomeToAStatusAndTheReason(t *testing.T) {
 func TestReplay_OnlyPostReachesIt(t *testing.T) {
 	svc := newSvc()
 	rec := getAs(serve(svc), replayer(), handler.DeadLetterPath+"/o-1/replay")
-	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+	assert.Equal(t, "POST", rec.Header().Get("Allow"))
 	assert.Zero(t, svc.gotCalls)
 }
 
