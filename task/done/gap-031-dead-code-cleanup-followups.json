@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified tmf-gitops origin/main has Binding cart-commands-price-update (ex.domain.commerce -> q.cart.commands, key cmd.cart.price.update), matching scripts/rabbitmq/definitions.json and the shopping-cart consumer (q.cart.commands on ex.domain.commerce). Item obsolete; decision records the evidence. JSON-only change, no code, no smoke surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T13:16:16Z",
+    "verdict": "merge",
+    "notes": "Checked tmf-gitops origin/main bindings.yaml has cmd.cart.price.update ex.domain.commerce -> q.cart.commands; matches scripts/rabbitmq/definitions.json:2059 and the shopping-cart HandleUpdatePrice consumer. Validate-task-board clean; merge-tree vs origin/main clean; CI green on head. JSON-only diff, no code to test."
   }
 }
