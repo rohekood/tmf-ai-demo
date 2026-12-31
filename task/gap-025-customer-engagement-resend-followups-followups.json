@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T13:13:36Z",
@@ -29,5 +29,11 @@
       "decision": "deliver waits for a held row by polling LockMessageForResend every 250ms for up to 12s (DefaultLockWait = send bound + 2s), then returns the transient ErrResendInProgress. Pool sizing is documented in the service ARCHITECTURE.md, not enforced by a test.",
       "rationale": "Rejected: longer consumer retry policy (pkg/rabbitmq is shared and affects all errors; WithMaxRetries/backoff would also slow real failures); blocking FOR UPDATE with lock_timeout (changes the Resend 409 port semantics and needs a new repo method). Polling keeps the port unchanged. Rejected a pool config test: MaxOpenConns lives in shared pkg/dbpool and a deployment env value cannot be pinned by a unit test."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-resend-followups-followups",
+    "pr_number": 960,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/960",
+    "pushed_at": "2026-12-31T13:13:52Z"
+  }
 }
