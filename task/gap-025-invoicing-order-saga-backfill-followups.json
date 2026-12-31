@@ -46,5 +46,11 @@
       "rationale": "Least privilege: no egress to a service the pod does not call. The secret is only a secretKeyRef to an existing Secret, as for rating and collection. Rejected: always rendering the egress rule like the others (opens a port for nothing); an umbrella guard (off-limits here)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-order-saga-backfill-followups",
+    "pr_number": 1001,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1001",
+    "pushed_at": "2026-12-31T21:46:20Z"
+  }
 }
