@@ -55,9 +55,8 @@ func mockPendingIndividual(repo *MockRepository) {
 func TestListener_HandleCommand_TransientErrorIsRetriedThenSucceeds(t *testing.T) {
 	h, repo, pub := setupHandlerWithMocks()
 	mockPendingIndividual(repo)
-	repo.On("GetIndividual", testifymock.Anything, "p1").Return(nil, errors.New("connection reset")).Twice()
-	repo.On("GetIndividual", testifymock.Anything, "p1").Return(&domain.Individual{Party: domain.Party{ID: "p1"}}, nil)
-	repo.On("UpdateIndividual", testifymock.Anything, testifymock.Anything).Return(nil)
+	repo.On("ErasePerson", testifymock.Anything, "p1", testifymock.Anything).Return(nil, errors.New("connection reset")).Twice()
+	repo.On("ErasePerson", testifymock.Anything, "p1", testifymock.Anything).Return(domain.ErasureResult{Found: true}, nil)
 	pub.On("Publish", testifymock.Anything, EventExchange, testifymock.Anything, testifymock.Anything).Return(nil)
 	acker := &fakeAcker{}
 
@@ -65,28 +64,28 @@ func TestListener_HandleCommand_TransientErrorIsRetriedThenSucceeds(t *testing.T
 
 	assert.Equal(t, 1, acker.acks)
 	assert.Empty(t, acker.nacks)
-	repo.AssertNumberOfCalls(t, "GetIndividual", 3)
-	repo.AssertNumberOfCalls(t, "UpdateIndividual", 1)
+	repo.AssertNumberOfCalls(t, "ErasePerson", 3)
+	repo.AssertNumberOfCalls(t, "ErasePerson", 3)
 }
 
 func TestListener_HandleCommand_TransientErrorIsDeadLetteredAfterTheRetries(t *testing.T) {
 	h, repo, _ := setupHandlerWithMocks()
 	mockPendingIndividual(repo)
-	repo.On("GetIndividual", testifymock.Anything, "p1").Return(nil, errors.New("connection reset"))
+	repo.On("ErasePerson", testifymock.Anything, "p1", testifymock.Anything).Return(nil, errors.New("connection reset"))
 	acker := &fakeAcker{}
 
 	fastRetry(2).handleCommand(context.Background(), &fakeReplyPublisher{}, h, finalizeDelivery(acker))
 
 	assert.Equal(t, []bool{false}, acker.nacks)
 	assert.Zero(t, acker.acks)
-	repo.AssertNumberOfCalls(t, "GetIndividual", 3) // first attempt + 2 retries
+	repo.AssertNumberOfCalls(t, "ErasePerson", 3) // first attempt + 2 retries
 }
 
 func TestListener_HandleCommand_PermanentErrorIsDeadLetteredWithoutRetry(t *testing.T) {
 	// A missing individual row is marked rabbitmq.Permanent by loadIndividual.
 	h, repo, _ := setupHandlerWithMocks()
 	mockPendingIndividual(repo)
-	repo.On("GetIndividual", testifymock.Anything, "p1").Return(nil, domain.ErrNotFound)
+	repo.On("ErasePerson", testifymock.Anything, "p1", testifymock.Anything).Return(nil, domain.ErrNotFound)
 	acker := &fakeAcker{}
 
 	// A retry budget of 3 with a short backoff: a wrongly retried error shows as extra attempts.
@@ -95,7 +94,7 @@ func TestListener_HandleCommand_PermanentErrorIsDeadLetteredWithoutRetry(t *test
 
 	assert.Equal(t, []bool{false}, acker.nacks)
 	assert.Zero(t, acker.acks)
-	repo.AssertNumberOfCalls(t, "GetIndividual", 1)
+	repo.AssertNumberOfCalls(t, "ErasePerson", 1)
 }
 
 func TestListener_HandleCommand_NonInternalErrorsAreNotRetried(t *testing.T) {
@@ -131,7 +130,7 @@ func TestListener_HandleCommand_NonInternalErrorsAreNotRetried(t *testing.T) {
 func TestListener_HandleCommand_RPCRequestIsAnsweredWithoutRetry(t *testing.T) {
 	h, repo, _ := setupHandlerWithMocks()
 	mockPendingIndividual(repo)
-	repo.On("GetIndividual", testifymock.Anything, "p1").Return(nil, errors.New("connection reset"))
+	repo.On("ErasePerson", testifymock.Anything, "p1", testifymock.Anything).Return(nil, errors.New("connection reset"))
 	acker := &fakeAcker{}
 	pub := &fakeReplyPublisher{}
 	d := finalizeDelivery(acker)
@@ -145,13 +144,13 @@ func TestListener_HandleCommand_RPCRequestIsAnsweredWithoutRetry(t *testing.T) {
 	assert.JSONEq(t, `{"error":"internal error","code":"INTERNAL"}`, string(pub.published[0].msg.Body))
 	assert.Equal(t, 1, acker.acks)
 	assert.Empty(t, acker.nacks)
-	repo.AssertNumberOfCalls(t, "GetIndividual", 1)
+	repo.AssertNumberOfCalls(t, "ErasePerson", 1)
 }
 
 func TestListener_HandleCommand_ShutdownDuringRetryLeavesDeliveryUnacked(t *testing.T) {
 	h, repo, _ := setupHandlerWithMocks()
 	mockPendingIndividual(repo)
-	repo.On("GetIndividual", testifymock.Anything, "p1").Return(nil, errors.New("connection reset"))
+	repo.On("ErasePerson", testifymock.Anything, "p1", testifymock.Anything).Return(nil, errors.New("connection reset"))
 	acker := &fakeAcker{}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

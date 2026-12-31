@@ -14,7 +14,7 @@ import (
 
 func TestSearchParties_Generic(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind1 := &domain.Individual{
@@ -115,7 +115,7 @@ func TestSearchParties_Generic(t *testing.T) {
 
 func TestSearchParties_ByEmail(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	target := &domain.Individual{
@@ -176,7 +176,7 @@ func TestSearchParties_ByEmail(t *testing.T) {
 
 func TestPartyEmail_UniqueConstraint(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	first := &domain.Individual{
@@ -230,7 +230,7 @@ func TestPartyEmail_UniqueConstraint(t *testing.T) {
 
 func TestSearchParties_ByEmail_CaseInsensitive(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	mk := func(id, email string) *domain.Individual {

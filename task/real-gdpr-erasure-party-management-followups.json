@@ -1,0 +1,44 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-party-management",
+  "description": "Open items left by task real-gdpr-erasure-party-management, none blocking it.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/party-management",
+  "depends_on": [
+    "real-gdpr-erasure-party-management"
+  ],
+  "checklist": [
+    {
+      "step": "A redelivery after a lost confirmation reports nothing_found for an erase the first delivery performed (the same limitation as product-inventory, credit-check and agreement). Derive the outcome from the ledger or accept it for all services in PERSONAL_DATA.md 4.10",
+      "done": false
+    },
+    {
+      "step": "Audit gap: contact mediums, identifications and the other child tables have no audit trigger (a standards gap, not a privacy risk). Decide whether to audit them and, if so, add them to the audit redaction whitelist in the same migration",
+      "done": false
+    },
+    {
+      "step": "The saga commands cmd.party.finalize_deletion and cmd.party.cancel_deletion are authorised by broker access control only, and finalize is now an irreversible erase: gap-010-backend-scope-enforcement should authorise them by origin before this is exposed to untrusted publishers",
+      "done": false
+    },
+    {
+      "step": "Outbox rows keep headers.user after the scrub (the scrubbed rows keep the payload-less row and the kept evt.party.deleted and stateChange rows keep the user of the command, which can be the person own id; DEAD rows are never pruned). Kit-wide: decide to clear headers.user in the kit scrub statement for every service and add it to PERSONAL_DATA.md 4.9",
+      "done": false
+    },
+    {
+      "step": "Every party erase makes customer-management log a warning \"erasure confirmation for a customer with no request\" (party refs are not customer refs): either let party-management confirmations be recognised as a non-request (outcome or service filter) or document the expected warning so on-call does not chase it",
+      "done": false
+    },
+    {
+      "step": "Sweep on several replicas: each pod lists the Deleted rows and a loser of the per-party lock confirms the erase again (duplicate confirmations). Harmless, but take a pg_try_advisory_lock for the sweep as a whole, or skip a party whose ledger entry exists",
+      "done": false
+    },
+    {
+      "step": "Owner decision 2026-12-31 (decided, to implement in a separate customer-management task after this PR merges): when a customer is erased and the person has no other active customer, the party deletion starts automatically; a person with another active customer keeps the party. Implement it (PERSONAL_DATA.md 4.2 item 3 and docs/ERASURE_RUNBOOK.md section 8.1 change with it: section 8.1 now says the decision is open and the operator starts the deletion by hand, replace that text and the manual steps in the same PR; the data subject answer must wait for the party confirmation)",
+      "done": false
+    },
+    {
+      "step": "docs/ERASURE_RUNBOOK.md section 8.1 (around line 177) still calls the customer-erasure-to-party-erasure link an open owner decision: reword to 'decided 2026-12-31, until task <the customer-management task> lands the operator starts the party deletion by hand' (stale text, not harmful: the manual steps are correct today)",
+      "done": false
+    }
+  ]
+}

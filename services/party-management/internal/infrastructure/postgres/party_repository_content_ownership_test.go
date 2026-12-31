@@ -23,7 +23,7 @@ func contentRows(t *testing.T, partyID string) int64 {
 // attachment is live or its content is orphaned.
 func TestAttachmentContent_CrossPartyRead(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	victim := newInd("own-victim")
@@ -70,7 +70,7 @@ func TestAttachmentContent_CrossPartyRead(t *testing.T) {
 // id is silently replaced: the outcome must not tell a taken id from a free one by an error.
 func TestAttachmentContent_CrossPartyOverwrite(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	victim := newInd("ow-victim")
@@ -98,7 +98,7 @@ func TestAttachmentContent_CrossPartyOverwrite(t *testing.T) {
 // regenerated instead of failing with a primary-key violation.
 func TestAttachmentIDs_ForeignRowRegenerated(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	victim := newInd("ids-victim")
@@ -134,12 +134,12 @@ func TestAttachmentIDs_ForeignRowRegenerated(t *testing.T) {
 func TestAttachmentContent_LostRaceIsGeneric(t *testing.T) {
 	db, _ := setupTestDB(t)
 	f := newFaultDB(t)
-	repo := NewPartyRepository(f.DB)
+	repo := NewPartyRepository(f.DB, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	winner := newInd("race-winner")
 	winner.Attachments = nil
-	require.NoError(t, NewPartyRepository(db).CreateIndividual(ctx, winner))
+	require.NoError(t, NewPartyRepository(db, testKeys, testOutboxRetention).CreateIndividual(ctx, winner))
 
 	contentID := uuid.NewString()
 	require.NoError(t, f.Callback().Row().After("gorm:row").Register("race:steal", func(tx *gorm.DB) {
@@ -163,7 +163,7 @@ func TestAttachmentContent_LostRaceIsGeneric(t *testing.T) {
 // ref_id points nowhere. Reads and updates tolerate it: no error, just no bytes.
 func TestAttachmentContent_DanglingRefIDIsTolerated(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind, org := newInd("dangling-ind"), newOrg("dangling-org")
@@ -196,7 +196,7 @@ func TestAttachmentContent_DanglingRefIDIsTolerated(t *testing.T) {
 // the bytes.
 func TestAttachmentContent_UpdateKeepsContentReferencedByRefID(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := newInd("refid-keep")
@@ -218,7 +218,7 @@ func TestAttachmentContent_UpdateKeepsContentReferencedByRefID(t *testing.T) {
 // attachment deletes them.
 func TestAttachmentContent_UpdateKeepsAndDeletes(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := newInd("upd-keep")
@@ -245,7 +245,7 @@ func TestAttachmentContent_UpdateKeepsAndDeletes(t *testing.T) {
 
 func TestAttachmentContent_DeletedWithParty(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind, org := newInd("del-ind"), newOrg("del-org")
@@ -262,7 +262,7 @@ func TestAttachmentContent_DeletedWithParty(t *testing.T) {
 
 func TestGetOrganization_LoadsAttachmentBytes(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	org := newOrg("getorg-bytes")

@@ -11,6 +11,7 @@ import (
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/party-management/internal/domain"
+	"tmf/services/party-management/internal/partyid"
 
 	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -294,6 +295,7 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 		if err := json.Unmarshal(d.Body, &payload); err != nil {
 			return fmt.Errorf("failed to unmarshal Individual payload: %w", err)
 		}
+		payload.ID = partyid.Canonical(payload.ID)
 
 		// An id-less create derives its id from the message's correlation id, so a redelivery
 		// or retry of the same message maps to the same party instead of inserting a duplicate.
@@ -365,6 +367,7 @@ func (h *Handlers) HandleCreateParty(ctx context.Context, d amqp.Delivery) error
 		if err := json.Unmarshal(d.Body, &payload); err != nil {
 			return fmt.Errorf("failed to unmarshal Organization payload: %w", err)
 		}
+		payload.ID = partyid.Canonical(payload.ID)
 
 		// An id-less create derives its id from the message's correlation id, so a redelivery
 		// or retry of the same message maps to the same party instead of inserting a duplicate.
@@ -450,6 +453,7 @@ func (h *Handlers) HandleUpdateParty(ctx context.Context, d amqp.Delivery) error
 		if err := json.Unmarshal(d.Body, &payload); err != nil {
 			return fmt.Errorf("failed to unmarshal Update payload: %w", err)
 		}
+		payload.ID = partyid.Canonical(payload.ID)
 
 		// Status is handled separately as it's not in CreateIndividualPayload
 		var statusPayload struct {
@@ -532,6 +536,7 @@ func (h *Handlers) HandleUpdateParty(ctx context.Context, d amqp.Delivery) error
 		if err := json.Unmarshal(d.Body, &payload); err != nil {
 			return fmt.Errorf("failed to unmarshal Organization update payload: %w", err)
 		}
+		payload.ID = partyid.Canonical(payload.ID)
 
 		var statusPayload struct {
 			Status string `json:"status"`
@@ -616,6 +621,7 @@ func (h *Handlers) HandlePatchParty(ctx context.Context, d amqp.Delivery) error 
 	if err := json.Unmarshal(d.Body, &payload); err != nil {
 		return fmt.Errorf("failed to unmarshal PatchPartyPayload: %w", err)
 	}
+	payload.ID = partyid.Canonical(payload.ID)
 
 	if err := payload.Validate(); err != nil {
 		return err
@@ -720,6 +726,7 @@ func (h *Handlers) HandleDeleteParty(ctx context.Context, d amqp.Delivery) error
 	if err := json.Unmarshal(d.Body, &payload); err != nil {
 		return fmt.Errorf("failed to unmarshal DeletePartyPayload: %w", err)
 	}
+	payload.ID = partyid.Canonical(payload.ID)
 
 	if payload.ID == "" {
 		return domain.ErrIDRequired
@@ -832,59 +839,64 @@ func (h *Handlers) loadOrganization(ctx context.Context, id string) (*domain.Org
 	return org, nil
 }
 
+// HandleFinalizeDeletion is saga step 2. It no longer soft-deletes: the party is the person, so the
+// finalisation hard-erases it (docs/architecture/PERSONAL_DATA.md 3.2, 4.2) in the same transaction
+// that writes evt.party.deleted: every row and the attachment bytes, the audit copies, the outbox rows
+// that name it, the tombstone and the confirmation. A redelivery after the erase (the party is gone but
+// the ledger knows it) confirms again and succeeds; a party that never existed is still the not-found
+// error and leaves no tombstone. A party in Deleted (soft-deleted by an earlier release) is erased too,
+// without a second evt.party.deleted.
 func (h *Handlers) HandleFinalizeDeletion(ctx context.Context, d amqp.Delivery) error {
 	ctx = h.extractUser(ctx, d)
 	var payload DeletePartyPayload // Reusing payload structure as it has ID
 	if err := json.Unmarshal(d.Body, &payload); err != nil {
 		return fmt.Errorf("failed to unmarshal payload: %w", err)
 	}
+	payload.ID = partyid.Canonical(payload.ID)
 
 	return h.tm.Run(ctx, func(txCtx context.Context) error {
 		party, err := h.repo.GetParty(txCtx, payload.ID)
+		if errors.Is(err, domain.ErrNotFound) {
+			// Gone: a rerun is confirmed again, anything else keeps the error of the lookup.
+			if _, eraseErr := h.repo.ErasePerson(txCtx, payload.ID, domain.PartyStatusDeletionPending, domain.PartyStatusDeleted); !errors.Is(eraseErr, domain.ErrNotFound) {
+				return eraseErr
+			}
+		}
 		if err != nil {
 			return err
 		}
 
-		if party.Status != string(domain.PartyStatusDeletionPending) {
+		status := domain.PartyStatus(party.Status)
+		if status != domain.PartyStatusDeletionPending && status != domain.PartyStatusDeleted {
 			slog.Warn("skipping finalize deletion: party not in pending state", "id", payload.ID, "status", party.Status)
 			return nil
 		}
 
-		// Soft Delete: Update to "Deleted"
-		newStatus := string(domain.PartyStatusDeleted)
-
-		if party.Type == domain.PartyTypeIndividual {
-			ind, err := h.loadIndividual(txCtx, payload.ID)
-			if err != nil {
-				return err
-			}
-			ind.Status = newStatus
-			if err := h.repo.UpdateIndividual(txCtx, ind); err != nil {
-				return fmt.Errorf("failed to finalize deletion (ind): %w", err)
-			}
-		} else {
-			org, err := h.loadOrganization(txCtx, payload.ID)
-			if err != nil {
-				return err
-			}
-			org.Status = newStatus
-			if err := h.repo.UpdateOrganization(txCtx, org); err != nil {
-				return fmt.Errorf("failed to finalize deletion (org): %w", err)
-			}
+		if _, err := h.repo.ErasePerson(txCtx, payload.ID, domain.PartyStatusDeletionPending, domain.PartyStatusDeleted); errors.Is(err, domain.ErrNotErasable) {
+			slog.Warn("skipping finalize deletion: party changed state", "id", payload.ID)
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if status == domain.PartyStatusDeleted {
+			slog.Info("soft-deleted party erased", "id", payload.ID)
+			return nil
 		}
 
+		// Written after the erase scrubbed the outbox: the events carry the id and the states only, and
+		// the scrub keeps them (they are what the deletion saga needs).
 		if err := h.publishEvent(txCtx, EvtPartyDeleted, map[string]any{"id": payload.ID}); err != nil {
 			return err
 		}
 		if err := h.publishEvent(txCtx, EvtPartyStateChange, map[string]any{
 			"id":       payload.ID,
 			"oldState": domain.PartyStatusDeletionPending,
-			"newState": newStatus,
+			"newState": domain.PartyStatusDeleted,
 		}); err != nil {
 			return err
 		}
 
-		slog.Info("party deletion finalized (soft delete)", "id", payload.ID)
+		slog.Info("party deletion finalized (hard erase)", "id", payload.ID)
 		return nil
 	})
 }
@@ -895,6 +907,7 @@ func (h *Handlers) HandleCancelDeletion(ctx context.Context, d amqp.Delivery) er
 	if err := json.Unmarshal(d.Body, &payload); err != nil {
 		return fmt.Errorf("failed to unmarshal payload: %w", err)
 	}
+	payload.ID = partyid.Canonical(payload.ID)
 
 	return h.tm.Run(ctx, func(txCtx context.Context) error {
 		party, err := h.repo.GetParty(txCtx, payload.ID)
@@ -951,11 +964,23 @@ func (h *Handlers) HandleCustomerCreated(ctx context.Context, d amqp.Delivery) e
 		return err
 	}
 
+	payload.PartyID = partyid.Canonical(payload.PartyID)
 	if payload.PartyID == "" {
 		return nil
 	}
 
 	return h.tm.Run(ctx, func(txCtx context.Context) error {
+		// A late event of an erased person must not touch (or relink) anything: acknowledge it without
+		// writing (PERSONAL_DATA.md 4.5). The check runs under the lock of the erase.
+		erased, err := h.repo.IsErased(txCtx, payload.PartyID)
+		if err != nil {
+			return fmt.Errorf("failed to check the erasure ledger for party %s: %w", payload.PartyID, err)
+		}
+		if erased {
+			slog.Info("ignoring customer created for an erased party", "party_id", payload.PartyID)
+			return nil
+		}
+
 		// Check if party is in deletion pending
 		party, err := h.repo.GetParty(txCtx, payload.PartyID)
 		if errors.Is(err, domain.ErrNotFound) {
@@ -1012,6 +1037,7 @@ func (h *Handlers) HandleGetParty(ctx context.Context, d amqp.Delivery) error {
 	if err := json.Unmarshal(d.Body, &payload); err != nil {
 		return fmt.Errorf("failed to unmarshal GetPartyPayload: %w", err)
 	}
+	payload.ID = partyid.Canonical(payload.ID)
 
 	if payload.ID == "" {
 		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, domain.ErrIDRequired))
@@ -1036,32 +1062,77 @@ func (h *Handlers) HandleGetParty(ctx context.Context, d amqp.Delivery) error {
 	return h.replyTo(ctx, d, org)
 }
 
+// HandlePurgeParty is the manual command for a party in Deleted, and the way to remove the parties
+// that earlier releases soft-deleted. It goes through the same erase as the finalisation
+// (ErasePerson: rows, attachment bytes, audit, outbox, tombstone, confirmation), so nothing it removes
+// is left in a copy and the removal is confirmed. It is idempotent: a party that is already erased is
+// confirmed again and the reply is the same "purged".
 func (h *Handlers) HandlePurgeParty(ctx context.Context, d amqp.Delivery) error {
 	ctx = h.extractUser(ctx, d)
 	var payload DeletePartyPayload
 	if err := json.Unmarshal(d.Body, &payload); err != nil {
 		return fmt.Errorf("failed to unmarshal PurgePartyPayload: %w", err)
 	}
+	payload.ID = partyid.Canonical(payload.ID)
 	if payload.ID == "" {
 		return domain.ErrIDRequired
 	}
 
+	// A party that is gone is left to the erase, which answers "purged" for one it erased before and
+	// not found for one that never existed.
 	party, err := h.repo.GetParty(ctx, payload.ID)
-	if err != nil {
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+	case err != nil:
 		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
-	}
-	if party.Status != string(domain.PartyStatusDeleted) {
+	case party.Status != string(domain.PartyStatusDeleted):
 		return h.replyTo(ctx, d, map[string]string{"error": "party must be in Deleted status to be permanently removed"})
 	}
 
 	if err := h.tm.Run(ctx, func(txCtx context.Context) error {
-		return h.repo.DeleteParty(txCtx, payload.ID)
+		_, err := h.repo.ErasePerson(txCtx, payload.ID, domain.PartyStatusDeleted)
+		return err
 	}); err != nil {
+		if errors.Is(err, domain.ErrNotErasable) {
+			return h.replyTo(ctx, d, map[string]string{"error": "party must be in Deleted status to be permanently removed"})
+		}
 		return h.replyTo(ctx, d, logAndReply(ctx, d.CorrelationId, err))
 	}
 
-	slog.Info("party permanently deleted", "party_id", payload.ID)
+	slog.Info("party permanently erased", "party_id", payload.ID)
 	return h.replyTo(ctx, d, map[string]string{"status": "purged", "id": payload.ID})
+}
+
+// sweepBatch is how many soft-deleted parties one page of EraseDeletedParties reads.
+const sweepBatch = 100
+
+// EraseDeletedParties hard-erases every party still in Deleted, the soft-deleted parties of the
+// releases before the hard erase (PERSONAL_DATA.md 3.2: no soft-deleted personal data remains). It
+// runs at start; each party is its own transaction and a failure is logged and skipped (the next start
+// retries it), so one bad row never blocks the rest. It returns how many it erased and how many failed.
+func (h *Handlers) EraseDeletedParties(ctx context.Context) (erased, failed int, err error) {
+	after := ""
+	for {
+		ids, err := h.repo.DeletedPartyIDs(ctx, after, sweepBatch)
+		if err != nil {
+			return erased, failed, err
+		}
+		for _, id := range ids {
+			after = id
+			if err := h.tm.Run(ctx, func(txCtx context.Context) error {
+				_, err := h.repo.ErasePerson(txCtx, id, domain.PartyStatusDeleted)
+				return err
+			}); err != nil {
+				slog.Error("failed to erase a soft-deleted party", "party_id", id, "error", err)
+				failed++
+				continue
+			}
+			erased++
+		}
+		if len(ids) < sweepBatch {
+			return erased, failed, nil
+		}
+	}
 }
 
 func (h *Handlers) HandleSearchParty(ctx context.Context, d amqp.Delivery) error {
@@ -1226,7 +1297,7 @@ func (h *Handlers) mapRelatedParties(dtos []RelatedPartyDTO, partyID string) []d
 		res = append(res, domain.RelatedParty{
 			ID:               dto.ID,
 			PartyID:          partyID,
-			RelatedPartyID:   dto.RelatedPartyID,
+			RelatedPartyID:   partyid.Canonical(dto.RelatedPartyID),
 			RelatedPartyName: dto.RelatedPartyName,
 			Role:             dto.Role,
 			Permissions:      dto.Permissions,

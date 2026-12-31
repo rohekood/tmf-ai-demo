@@ -44,8 +44,14 @@ var (
 	rabbitURL string
 )
 
+// productionSweep is the start-up erase of soft-deleted parties as main.go wires it; TestMain
+// replaces it with a no-op (many tests run on a database handle that is not connected) and the tests
+// of the sweep put this one back.
+var productionSweep = sweepSoftDeleted
+
 func TestMain(m *testing.M) {
 	listenHTTP = kernelAssignedPort(listenHTTP)
+	sweepSoftDeleted = func(context.Context, *rabbitTransport.Handlers) (int, int, error) { return 0, 0, nil }
 	code := m.Run()
 	ctx := context.Background()
 	if pgC != nil {
@@ -215,7 +221,7 @@ func TestRun_FullStack(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, os.Getenv, dialDB, newRabbitConn, runMigrations, newPublisher, newListener,
+		done <- run(ctx, devEnvOS, dialDB, newRabbitConn, runMigrations, newPublisher, newListener,
 			slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	}()
 	port := httpPort()
@@ -271,7 +277,7 @@ func TestRun_ListenerStartFailureStopsService(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- run(context.Background(), os.Getenv, dial, newRabbitConn, migrate, pub,
+		done <- run(context.Background(), devEnvOS, dial, newRabbitConn, migrate, pub,
 			func(rmqConnManager, bool) (*rabbitTransport.Listener, error) {
 				return rabbitTransport.NewListener(conn, false)
 			}, slog.New(slog.NewTextHandler(os.Stderr, nil)))
@@ -526,7 +532,7 @@ func TestRun_ResumesPublishingAndConsumingAfterBrokerConnectionLoss(t *testing.T
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, os.Getenv, dialDB, newRabbitConn, runMigrations, newPublisher, newListener,
+		done <- run(ctx, devEnvOS, dialDB, newRabbitConn, runMigrations, newPublisher, newListener,
 			slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	}()
 	port := httpPort()
@@ -621,7 +627,7 @@ func TestRun_HTTPServerFailureStopsService(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- run(context.Background(), os.Getenv, dial, rabbit, migrate, pub,
+		done <- run(context.Background(), devEnvOS, dial, rabbit, migrate, pub,
 			func(rmqConnManager, bool) (*rabbitTransport.Listener, error) { return nil, nil },
 			slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	}()
@@ -647,7 +653,7 @@ func TestRun_ShutdownTimesOutOnStuckConnection(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, os.Getenv, dial, rabbit, migrate, pub,
+		done <- run(ctx, devEnvOS, dial, rabbit, migrate, pub,
 			func(rmqConnManager, bool) (*rabbitTransport.Listener, error) { return nil, nil },
 			slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	}()
@@ -701,4 +707,73 @@ func TestMainFunc_ContinuesWithoutTracing(t *testing.T) {
 	// A tracer failure is logged, not fatal: the service still tries to start (and
 	// here fails on the unreachable database, which proves it got that far).
 	assert.NotPanics(t, main)
+}
+
+// A party an earlier release soft-deleted is erased when the service starts: the real sweep, wired as
+// main.go wires it, on a real database; the log line names counts, never a party.
+func TestRun_StartUpSweepErasesSoftDeletedParties(t *testing.T) {
+	pg, url := stack(t)
+	setMigrations(t, migrationsDir(t))
+	require.NoError(t, runMigrations(pg))
+	db, err := dialDB(pg)
+	require.NoError(t, err)
+	const id = "5a5a5a5a-0000-4000-8000-000000000001"
+	require.NoError(t, db.Exec(`DELETE FROM erased_customers`).Error)
+	require.NoError(t, db.Exec(`DELETE FROM parties WHERE id = ?`, id).Error)
+	require.NoError(t, db.Exec(`INSERT INTO parties (id, type, status) VALUES (?, 'Individual', 'Deleted')`, id).Error)
+	require.NoError(t, db.Exec(`INSERT INTO individuals (id, given_name) VALUES (?, 'Zorqon')`, id).Error)
+
+	old := sweepSoftDeleted
+	sweepSoftDeleted = productionSweep
+	t.Cleanup(func() { sweepSoftDeleted = old })
+	t.Setenv("POSTGRES_URL", pg)
+	t.Setenv("RABBITMQ_URL", url)
+	t.Setenv("HTTP_PORT", testHTTPPort)
+	t.Setenv("RABBITMQ_AUTO_DECLARE", "true")
+	var logs syncBuffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, devEnvOS, dialDB, newRabbitConn, runMigrations, newPublisher, newListener,
+			slog.New(slog.NewTextHandler(&logs, nil)))
+	}()
+
+	require.Eventually(t, func() bool {
+		select {
+		case err := <-done:
+			t.Fatalf("run stopped early: %v\n%s", err, logs.String())
+		default:
+		}
+		var n int64
+		_ = db.Raw(`SELECT count(*) FROM parties WHERE id = ?`, id).Scan(&n).Error
+		return n == 0
+	}, 30*time.Second, 100*time.Millisecond, "the soft-deleted party is erased at start")
+	require.Eventually(t, func() bool { return strings.Contains(logs.String(), "soft-deleted parties erased") }, 10*time.Second, 50*time.Millisecond)
+	assert.NotContains(t, logs.String(), id)
+	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM individuals WHERE id = ?`, id).Scan(&n).Error)
+	assert.Zero(t, n)
+	require.NoError(t, db.Raw(`SELECT count(*) FROM erased_customers`).Scan(&n).Error)
+	assert.EqualValues(t, 1, n)
+
+	cancel()
+	require.NoError(t, <-done)
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

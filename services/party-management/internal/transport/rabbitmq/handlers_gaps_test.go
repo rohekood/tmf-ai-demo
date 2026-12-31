@@ -113,7 +113,7 @@ func TestHandlePurgeParty_DeleteError(t *testing.T) {
 	h, repo, pub := setupHandlerWithMocks()
 	ctx := context.Background()
 	repo.On("GetParty", ctx, "p-1").Return(&domain.Party{ID: "p-1", Status: string(domain.PartyStatusDeleted)}, nil)
-	repo.On("DeleteParty", ctx, "p-1").Return(errors.New("fk violation"))
+	repo.On("ErasePerson", ctx, "p-1", testifymock.Anything).Return(nil, errors.New("fk violation"))
 	var reply any
 	pub.On("Publish", ctx, "", "reply", testifymock.Anything).Run(func(args testifymock.Arguments) {
 		reply = args.Get(3)

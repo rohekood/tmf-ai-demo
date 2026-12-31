@@ -116,11 +116,31 @@ that existed then (`parties`, `individuals`, `organizations`); no later migratio
 contact mediums, identifications and the rest are **not audited** (this is a standards gap, not a
 privacy risk: less is copied).
 
-Retention today: none. Deleting a party is a soft delete: `HandleFinalizeDeletion`
-(`services/party-management/internal/transport/rabbitmq/handlers.go:835`) only sets the status to
-`Deleted` and publishes `evt.party.deleted`; the data stays. A separate manual command,
-`HandlePurgeParty` (`handlers.go:1039`), hard-deletes a party already in `Deleted`; it publishes
-no event and nothing confirms it.
+Retention and erasure (implemented, `real-gdpr-erasure-party-management`). Finalising a party deletion
+(`cmd.party.finalize_deletion`, `HandleFinalizeDeletion`) is a **hard erase**, not a soft delete: in one
+transaction, under the advisory lock of the person (the HMAC ref of the canonical party id), the service
+re-checks the status (`DeletionPending`, or `Deleted` from an earlier release), deletes the party and every
+child table row (attachment bytes included, which frees the unique e-mail index), turns other parties'
+`related_parties` references to the person into the tombstone id with an empty name, redacts the audit rows
+(whitelist: `parties` keeps `type`, `status` and the timestamps, `individuals` nothing, `organizations`
+`is_legal_entity` and `organization_type`; the person's own writes, `user_name` equal to the party id,
+become the tombstone), scrubs the party's `outbox_events` payloads (the saga's own `evt.party.deleted` and
+`evt.party.stateChange`, which carry the id only, are kept), writes the ledger entry (`erased_customers`,
+migration `000017`) and inserts the confirmation `evt.privacy.customer.erased` (`outcome` `erased`, or
+`nothing_found` on a rerun) as an outbox row, so it is relayed to `privacy.events` after the commit, mandatory,
+with no user header (a lost confirmation stays PENDING and is retried). Then `evt.party.deleted` and
+`evt.party.stateChange` go out as before. The manual purge `HandlePurgeParty` calls the same erase (status
+`Deleted` only), is idempotent (an already erased id answers `purged`, an id that never existed `NOT_FOUND`
+and leaves no tombstone), and confirms. A start-up sweep (`EraseDeletedParties`) erases the parties earlier
+releases soft-deleted, so no soft-deleted personal data remains. Late writes are refused: every create and
+update takes the same advisory lock and checks the ledger (`ErrPartyErased`, CONFLICT), and the
+`evt.customer.created` consumer acks an erased party without writing. Ids are stored in the canonical form
+(migration `000018`: `canonical_party_id`, a BEFORE trigger on `parties.id` and
+`related_parties.related_party_id`; the Go form is `internal/partyid`). Limit: an attachment of
+`ref_type` S3 is a URL only; the object in the external bucket is not deleted by this service: the confirmation
+carries `counts.external_attachments_left`, the references are logged once at erase time, and the operator deletes the
+objects by hand (runbook section 8.3; task `real-gdpr-erasure-party-management-s3-attachments` automates it). Not audited (see the audit gap above): contact mediums and
+the other child tables.
 
 The party is the **person**; a customer is that person's role. This contract therefore does
 **not** make `evt.customer.deleted` erase the party (a person can have another customer, or only
@@ -841,7 +861,7 @@ concurrent transactions.
 | Service | Personal data | Consumes today | Task |
 |---|---|---|---|
 | customer-management | yes (3.1) | publishes; erases its rows | `real-gdpr-erasure-customer-management` (audit, outbox, ledger, completion, party flow, runbook) |
-| party-management | yes (3.2) | no | `real-gdpr-erasure-party-management` |
+| party-management | yes (3.2) | no `evt.customer.deleted` (the party is the person, not the customer): finalising a party deletion (`cmd.party.finalize_deletion`) hard-erases the person in one transaction (every table, attachment bytes included), redacts audit, scrubs the outbox, writes the ledger and confirms through the outbox; the manual purge goes through the same erase; a start-up sweep erases the parties earlier releases soft-deleted; no consumer queue of its own | `real-gdpr-erasure-party-management` |
 | account-payment | yes (3.3) | closes only | `real-gdpr-erasure-account-payment` |
 | credit-check | yes (3.4) | yes: deletes exemptions and a clean history, keeps and restricts a history with open arrears or a recent default (retention job), redacts audit, confirms (`retained` when kept) | `real-gdpr-erasure-credit-check` |
 | customer-engagement | yes (3.5) | no | `real-gdpr-erasure-customer-engagement` |
@@ -877,6 +897,7 @@ service that has not adopted it keeps `user_name` in its audit rows. Status per 
 | quote | yes: `user_name` equal to the customer becomes the tombstone | `real-gdpr-erasure-audit-user-pseudonymise-services` |
 | shopping-cart | yes: `user_name` equal to the customer becomes the tombstone | `real-gdpr-erasure-audit-user-pseudonymise-services` |
 | agreement | yes: `user_name` equal to the customer becomes the tombstone (migration `000007`; the creation runs with the `X-User-ID` of the consumed event and the signature with the request's identity) | `real-gdpr-erasure-agreement` |
+| party-management | yes: `user_name` equal to the party (the person's own writes) becomes the tombstone (migration `000019`); the staff's names are kept; the erase itself is audited as `system.party-management` | `real-gdpr-erasure-party-management` |
 | other services | not erasing yet; each adopts it with its own erasure task | |
 
 The subject access export task `real-gdpr-subject-access-export` depends on this inventory; it

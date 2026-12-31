@@ -25,10 +25,6 @@ type partyHandlerCall func(h *Handlers, ctx context.Context, partyID string) err
 
 func deletionPartyCalls() map[string]partyHandlerCall {
 	return map[string]partyHandlerCall{
-		"finalize": func(h *Handlers, ctx context.Context, id string) error {
-			body, _ := json.Marshal(DeletePartyPayload{ID: id})
-			return h.HandleFinalizeDeletion(ctx, amqp.Delivery{Body: body})
-		},
 		"cancel": func(h *Handlers, ctx context.Context, id string) error {
 			body, _ := json.Marshal(DeletePartyPayload{ID: id})
 			return h.HandleCancelDeletion(ctx, amqp.Delivery{Body: body})

@@ -246,13 +246,13 @@ func TestHandleFinalizeDeletion_Organization(t *testing.T) {
 	repo.On("GetParty", ctx, "fin-org").Return(&domain.Party{
 		ID: "fin-org", Type: domain.PartyTypeOrganization, Status: string(domain.PartyStatusDeletionPending),
 	}, nil)
-	repo.On("GetOrganization", ctx, "fin-org").Return(&domain.Organization{Party: domain.Party{ID: "fin-org"}}, nil)
-	repo.On("UpdateOrganization", ctx, testifymock.Anything).Return(nil)
+	repo.On("ErasePerson", ctx, "fin-org", testifymock.Anything).Return(domain.ErasureResult{Found: true}, nil)
 	pub.On("Publish", ctx, EventExchange, testifymock.Anything, testifymock.Anything).Return(nil)
 
 	body, _ := json.Marshal(DeletePartyPayload{ID: "fin-org"})
 	err := h.HandleFinalizeDeletion(ctx, amqp.Delivery{Body: body})
 	assert.NoError(t, err)
+	repo.AssertNotCalled(t, "UpdateOrganization", testifymock.Anything, testifymock.Anything)
 }
 
 func TestHandleCancelDeletion_InvalidJSON(t *testing.T) {

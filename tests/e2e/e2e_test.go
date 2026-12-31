@@ -1462,6 +1462,16 @@ func (s *E2ESuite) partyStatus(conn *pgx.Conn, partyID string) string {
 	return status
 }
 
+// awaitPartyErased waits until the party row is gone: finalising a deletion hard-erases the person
+// (docs/architecture/PERSONAL_DATA.md 3.2), no row with the status Deleted is left. Only call it for a
+// party that was seen to exist (newSagaParty waits for Initialized).
+func (s *E2ESuite) awaitPartyErased(conn *pgx.Conn, partyID string) {
+	s.Require().Eventually(func() bool {
+		var n int
+		return conn.QueryRow(s.ctx, "SELECT count(*) FROM parties WHERE id = $1", partyID).Scan(&n) == nil && n == 0
+	}, 60*time.Second, 200*time.Millisecond, "party %s must be erased (is %q)", partyID, s.partyStatus(conn, partyID))
+}
+
 // awaitPartyStatus waits until the party reaches want.
 func (s *E2ESuite) awaitPartyStatus(conn *pgx.Conn, partyID, want string) {
 	s.Require().Eventually(func() bool { return s.partyStatus(conn, partyID) == want }, 60*time.Second, 200*time.Millisecond,
@@ -1542,7 +1552,7 @@ func (s *E2ESuite) Test9_PartyDeletionSaga_Finalized() {
 	d = s.next(finalizes, "cmd.party.finalize_deletion")
 	s.Contains(string(d.Body), p.id)
 	s.Nil(d.Headers[rabbitmq.HeaderAuthorization], "the saga command carries no token either")
-	s.awaitPartyStatus(p.partyDB, p.id, "Deleted")
+	s.awaitPartyErased(p.partyDB, p.id)
 }
 
 // Test10: the delete pre-check works end to end. party-management asks customer-management
@@ -1615,7 +1625,7 @@ func (s *E2ESuite) Test12_PartyDelete_ClosedCustomerDoesNotBlock() {
 
 	d := s.next(finalizes, "cmd.party.finalize_deletion")
 	s.Contains(string(d.Body), p.id)
-	s.awaitPartyStatus(p.partyDB, p.id, "Deleted")
+	s.awaitPartyErased(p.partyDB, p.id)
 }
 
 // Test13: a catalog write issued over the RabbitMQ command path runs under

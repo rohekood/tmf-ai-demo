@@ -18,10 +18,11 @@ import (
 )
 
 // expected reports whether err is an outcome a caller can handle: success, not found (the party
-// was deleted first) or an invalid payload (a lost race on a content id). Anything else is a
-// 500-class failure (deadlock, serialization, key violation).
+// was deleted first), the party is erased (an update that lost the race to the erase meets the
+// tombstone) or an invalid payload (a lost race on a content id). Anything else is a 500-class
+// failure (deadlock, serialization, key violation).
 func expected(err error) bool {
-	return err == nil || errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrInvalidPayload)
+	return err == nil || errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrPartyErased) || errors.Is(err, domain.ErrInvalidPayload)
 }
 
 // runParallel starts every fn at once and returns their errors in order.
@@ -50,7 +51,7 @@ func withContent(id string, data string) []domain.Attachment {
 // attachments are exactly one writer's set, never a mix.
 func TestConcurrency_ParallelUpdatesOfSameParty(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	for round := range 10 {
@@ -87,7 +88,7 @@ func TestConcurrency_ParallelUpdatesOfSameParty(t *testing.T) {
 // is left behind when the delete wins.
 func TestConcurrency_UpdateRacingDelete(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	for round := range 10 {
@@ -119,7 +120,7 @@ func TestConcurrency_UpdateRacingDelete(t *testing.T) {
 // server error, and neither can read the other's bytes.
 func TestConcurrency_TwoPartiesSameContentID(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	for round := range 10 {
@@ -179,7 +180,7 @@ func TestConcurrency_TwoPartiesSameContentID(t *testing.T) {
 // or gets a regenerated one (or a generic invalid payload); never a server error.
 func TestConcurrency_OppositeOrderSameIDs(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	const ids = 8
@@ -284,7 +285,7 @@ func expectedChildWrite(err error) bool {
 // deadlock, and the caller's own slices keep their order.
 func TestConcurrency_OppositeOrderSameChildIDs(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	const ids = 8

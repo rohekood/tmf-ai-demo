@@ -13,7 +13,7 @@ import (
 // duplicate key error on attachment_contents_pkey.
 func TestUpdate_ResendingStoredAttachmentContent(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	t.Run("individual", func(t *testing.T) {
@@ -49,7 +49,7 @@ func TestUpdate_ResendingStoredAttachmentContent(t *testing.T) {
 // Generated ids of every child row are written back to the domain value, as attachments' are.
 func TestCreate_WritesGeneratedChildIDsBack(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := newInd("genid-ind")

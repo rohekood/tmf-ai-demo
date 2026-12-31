@@ -14,7 +14,7 @@ import (
 func TestPartyRepository_ContextErrors(t *testing.T) {
 	db, _ := setupTestDB(t)
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -79,7 +79,7 @@ func TestPartyRepository_ContextErrors(t *testing.T) {
 
 func TestPartyRepository_DuplicateErrors(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := &domain.Individual{

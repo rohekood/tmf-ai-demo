@@ -23,6 +23,15 @@ env:
   postgres:
     secretName: ""
     secretKey: PARTY_DB_URL
+  # APP_ENV: only dev, development, test or local lets the pod start without the erasure key (a
+  # public development key and a warning). Empty: not set in the pod, i.e. production.
+  appEnv: ""
+  # ERASURE_REF_KEY (GDPR erasure), hex, at least 32 bytes, the same value in every service
+  # (docs/PRODUCTION_SECRETS.md). The pod does not start without it unless appEnv is a development
+  # value. Delivered through SOPS in the gitops repository; keep it out of values.
+  erasure:
+    secretName: ""
+    secretKey: ERASURE_REF_KEY
   # PARTY_MANAGEMENT_OUTBOX_RETENTION: how long a PUBLISHED outbox row is kept before it is pruned (a Go
   # duration; service default 168h, 7 days). Rows that are not PUBLISHED are never pruned.
   extra:

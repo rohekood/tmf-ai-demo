@@ -13,7 +13,7 @@ import (
 
 func TestCreateIndividual_WithAttachments(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := &domain.Individual{
@@ -87,7 +87,7 @@ func TestCreateIndividual_WithAttachments(t *testing.T) {
 // An attachment url at the 2048-character cap is stored and read back whole.
 func TestCreateIndividual_AttachmentLongRefID(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 	long := "https://example.com/" + strings.Repeat("a", domain.MaxAttachmentURLLength-len("https://example.com/"))
 	ind := &domain.Individual{

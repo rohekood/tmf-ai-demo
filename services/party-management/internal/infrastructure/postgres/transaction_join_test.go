@@ -20,7 +20,7 @@ func TestTransactionManagerNestedRunJoinsTheContextTransaction(t *testing.T) {
 	require.NoError(t, db.Exec(`CREATE TABLE tx_join_probe (id text)`).Error)
 	t.Cleanup(func() { _ = db.Exec(`DROP TABLE tx_join_probe`).Error })
 	tm := NewTransactionManager(db)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	user := func(name string) context.Context {
 		return context.WithValue(context.Background(), domain.UserContextKey, name)
 	}

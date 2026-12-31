@@ -6,22 +6,31 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/services/party-management/internal/domain"
+	"tmf/services/party-management/internal/partyid"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 type PartyRepository struct {
-	db *gorm.DB
+	db        *gorm.DB
+	keys      *erasure.Keys
+	retention time.Duration
 }
 
-func NewPartyRepository(db *gorm.DB) *PartyRepository {
-	return &PartyRepository{db: db}
+// NewPartyRepository returns the PostgreSQL repository. keys turn a party id into the customer_ref of
+// the tombstone ledger and the erasure confirmation (PERSONAL_DATA.md 4.5, 4.10); outboxRetention is
+// the age the outbox pruner deletes PUBLISHED rows at (an erase scrubs the younger ones).
+func NewPartyRepository(db *gorm.DB, keys *erasure.Keys, outboxRetention time.Duration) *PartyRepository {
+	return &PartyRepository{db: db, keys: keys, retention: outboxRetention}
 }
 
 func (r *PartyRepository) GetParty(ctx context.Context, id string) (*domain.Party, error) {
+	id = partyid.Canonical(id)
 	var m partyModel
 	if err := GetTx(ctx, r.db).
 		Preload("ContactMediums").
@@ -43,7 +52,8 @@ func (r *PartyRepository) GetParty(ctx context.Context, id string) (*domain.Part
 }
 
 func (r *PartyRepository) CreateIndividual(ctx context.Context, ind *domain.Individual) error {
-	return r.withUser(ctx, func(tx *gorm.DB) error {
+	ind.ID = partyid.Canonical(ind.ID)
+	return r.writeParty(ctx, ind.ID, func(tx *gorm.DB) error {
 		// 1. Create the base party row; the child collections are written by updateSubResources.
 		partyBase := partyToModel(ind.Party)
 
@@ -78,6 +88,7 @@ func (r *PartyRepository) CreateIndividual(ctx context.Context, ind *domain.Indi
 }
 
 func (r *PartyRepository) GetIndividual(ctx context.Context, id string) (*domain.Individual, error) {
+	id = partyid.Canonical(id)
 	var ind domain.Individual
 
 	err := GetTx(ctx, r.db).Transaction(func(tx *gorm.DB) error {
@@ -133,7 +144,8 @@ func (r *PartyRepository) GetIndividual(ctx context.Context, id string) (*domain
 }
 
 func (r *PartyRepository) CreateOrganization(ctx context.Context, org *domain.Organization) error {
-	return r.withUser(ctx, func(tx *gorm.DB) error {
+	org.ID = partyid.Canonical(org.ID)
+	return r.writeParty(ctx, org.ID, func(tx *gorm.DB) error {
 		// 1. Create the base party row; the child collections are written by updateSubResources.
 		partyBase := partyToModel(org.Party)
 
@@ -166,6 +178,7 @@ func (r *PartyRepository) CreateOrganization(ctx context.Context, org *domain.Or
 }
 
 func (r *PartyRepository) GetOrganization(ctx context.Context, id string) (*domain.Organization, error) {
+	id = partyid.Canonical(id)
 	var org domain.Organization
 
 	err := GetTx(ctx, r.db).Transaction(func(tx *gorm.DB) error {
@@ -215,7 +228,8 @@ func (r *PartyRepository) GetOrganization(ctx context.Context, id string) (*doma
 }
 
 func (r *PartyRepository) UpdateIndividual(ctx context.Context, ind *domain.Individual) error {
-	return r.withUser(ctx, func(tx *gorm.DB) error {
+	ind.ID = partyid.Canonical(ind.ID)
+	return r.writeParty(ctx, ind.ID, func(tx *gorm.DB) error {
 		// 1. Update Party (base)
 		base := partyToModel(ind.Party)
 		result := tx.Table("parties").Where("id = ?", ind.ID).Updates(&base)
@@ -264,7 +278,8 @@ func (r *PartyRepository) UpdateIndividual(ctx context.Context, ind *domain.Indi
 }
 
 func (r *PartyRepository) UpdateOrganization(ctx context.Context, org *domain.Organization) error {
-	return r.withUser(ctx, func(tx *gorm.DB) error {
+	org.ID = partyid.Canonical(org.ID)
+	return r.writeParty(ctx, org.ID, func(tx *gorm.DB) error {
 		// 1. Update Party (base)
 		base := partyToModel(org.Party)
 		result := tx.Table("parties").Where("id = ?", org.ID).Updates(&base)
@@ -327,38 +342,6 @@ func (r *PartyRepository) loadAttachmentContents(ctx context.Context, p *domain.
 	return nil
 }
 
-func (r *PartyRepository) DeleteParty(ctx context.Context, id string) error {
-	return r.withUser(ctx, func(tx *gorm.DB) error {
-		// Lock the party row first, as an update does (UPDATE parties is its first statement):
-		// both then take the locks in the same order. Without it a delete holding the
-		// individuals row while an update holds the parties row deadlocks.
-		var p partyModel
-		if err := tx.Table("parties").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&p).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return domain.ErrNotFound
-			}
-			return err
-		}
-
-		switch domain.PartyType(p.Type) {
-		case domain.PartyTypeIndividual:
-			if err := tx.Table("individuals").Where("id = ?", id).Delete(nil).Error; err != nil {
-				return err
-			}
-		case domain.PartyTypeOrganization:
-			if err := tx.Table("organizations").Where("id = ?", id).Delete(nil).Error; err != nil {
-				return err
-			}
-		}
-
-		// attachment_contents rows go with the party (ON DELETE CASCADE on party_id).
-		if err := tx.Table("parties").Where("id = ?", id).Delete(nil).Error; err != nil {
-			return err
-		}
-		return nil
-	})
-}
-
 // emailMatchClause matches contact mediums by type and case-insensitive value.
 // Its LOWER(value) and trailing predicate mirror the partial unique index
 // uq_party_contact_mediums_email (migration 000012) so the planner can use it.
@@ -392,9 +375,9 @@ func (r *PartyRepository) SearchParties(ctx context.Context, criteria map[string
 		}
 
 		searchTerm := "%" + searchVal.(string) + "%"
-		// Search across ID, Type, Names
+		// Search across ID, Type, Names. The id is matched in its canonical form, the one stored.
 		query = query.Where("(parties.id = ? OR parties.type ILIKE ? OR individuals.given_name ILIKE ? OR individuals.family_name ILIKE ? OR organizations.trading_name ILIKE ?)",
-			searchVal, searchTerm, searchTerm, searchTerm, searchTerm)
+			partyid.Canonical(searchVal.(string)), searchTerm, searchTerm, searchTerm, searchTerm)
 	} else if nameVal, ok := criteria["name"]; ok {
 		// Existing Name logic (only used if generic search is NOT present)
 		if !joinedIndividual {
@@ -703,15 +686,40 @@ func replaceRows[T any](tx *gorm.DB, model *T, ownerColumn, owner string, rows [
 	return tx.Create(&ordered).Error
 }
 
+// writeParty runs a write on a party in a transaction (withUser) after the late-write guard of
+// PERSONAL_DATA.md 4.5: under the advisory lock of the person's ledger ref it checks the tombstone
+// ledger, so a command or event that arrives after the erase (a redelivered create, a late update)
+// cannot recreate the data, and one that runs concurrently with the erase either commits first (and
+// the erase removes it) or finds the ledger entry. fn must not be called for an erased party.
+func (r *PartyRepository) writeParty(ctx context.Context, partyID string, fn func(tx *gorm.DB) error) error {
+	return r.withUser(ctx, func(tx *gorm.DB) error {
+		erased, err := r.erasedUnderLock(tx, partyID)
+		if err != nil {
+			return err
+		}
+		if erased {
+			return domain.ErrPartyErased
+		}
+		return fn(tx)
+	})
+}
+
+// withUser runs fn in a transaction whose audit user is the context's (canonical when it is a uuid,
+// so the actor pseudonymisation of an erase, an exact match, finds it: PERSONAL_DATA.md 4.8).
 func (r *PartyRepository) withUser(ctx context.Context, fn func(tx *gorm.DB) error) error {
 	userID, _ := ctx.Value(domain.UserContextKey).(string)
 	if userID == "" {
 		userID = "unknown"
 	}
+	return r.withActor(ctx, partyid.Canonical(userID), fn)
+}
 
-	runWithUser := func(tx *gorm.DB) error {
+// withActor runs fn in the transaction of ctx, or in a new one, after setting the audit user the
+// triggers record for it.
+func (r *PartyRepository) withActor(ctx context.Context, actor string, fn func(tx *gorm.DB) error) error {
+	runWithActor := func(tx *gorm.DB) error {
 		// Set local session variable for audit trigger
-		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", userID).Error; err != nil {
+		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", actor).Error; err != nil {
 			return err
 		}
 		return fn(tx)
@@ -720,13 +728,13 @@ func (r *PartyRepository) withUser(ctx context.Context, fn func(tx *gorm.DB) err
 	// Check if we are already in a transaction
 	if existingTx, ok := ctx.Value(TxKey).(*gorm.DB); ok {
 		// We are in a transaction, reuse it
-		return runWithUser(existingTx)
+		return runWithActor(existingTx)
 	}
 
 	// No existing transaction, start new one
 	db := GetTx(ctx, r.db)
 
 	return db.Transaction(func(tx *gorm.DB) error {
-		return runWithUser(tx)
+		return runWithActor(tx)
 	})
 }

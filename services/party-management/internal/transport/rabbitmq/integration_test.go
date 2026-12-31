@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"testing"
 	"time"
+	"tmf/pkg/erasure"
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/party-management/internal/domain"
@@ -148,7 +149,7 @@ func runTests(m *testing.M) int {
 		return 1
 	}
 
-	sharedRepo = postgres.NewPartyRepository(sharedDB)
+	sharedRepo = postgres.NewPartyRepository(sharedDB, testKeys, testOutboxRetention)
 
 	rabbit, err := runRabbitContainer(ctx)
 	if rabbit != nil {
@@ -196,6 +197,7 @@ func runTests(m *testing.M) int {
 		{EventExchange, "topic"},
 		{CommandExchange, "topic"},
 		{DeadLetterExchange, "fanout"},
+		{erasure.ConfirmationExchange, "topic"},
 	} {
 		if err := ch.ExchangeDeclare(exchange.name, exchange.kind, true, false, false, false, nil); err != nil {
 			fmt.Printf("failed to declare exchange %s: %s\n", exchange.name, err)
@@ -281,7 +283,7 @@ func setupTestSuite(t *testing.T) *IntegrationTestSuite {
 // state, so a test does not hand-roll its own party cleanup.
 func (s *IntegrationTestSuite) cleanData(t *testing.T) {
 	t.Helper()
-	if err := s.DB.Exec("TRUNCATE TABLE parties, outbox_events, audit.logged_actions CASCADE").Error; err != nil {
+	if err := s.DB.Exec("TRUNCATE TABLE parties, outbox_events, erased_customers, audit.logged_actions CASCADE").Error; err != nil {
 		t.Errorf("clean shared data: %v", err)
 	}
 }
@@ -490,9 +492,9 @@ func TestIntegration_FinalizeDeletion(t *testing.T) {
 	err := suite.Handlers.HandleFinalizeDeletion(context.Background(), amqp.Delivery{Body: body})
 	require.NoError(t, err)
 
-	saved, err := suite.Repo.GetIndividual(context.Background(), "int-final-1")
-	require.NoError(t, err)
-	assert.Equal(t, "Deleted", saved.Status)
+	// The finalisation hard-erases the person: nothing is left to read.
+	_, err = suite.Repo.GetIndividual(context.Background(), "int-final-1")
+	require.ErrorIs(t, err, domain.ErrNotFound)
 
 	evt1 := suite.waitForEvent(t, 2*time.Second)
 	require.NotNil(t, evt1)

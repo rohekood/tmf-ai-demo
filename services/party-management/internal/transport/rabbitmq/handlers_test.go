@@ -62,9 +62,30 @@ func (m *MockRepository) UpdateOrganization(ctx context.Context, org *domain.Org
 	return args.Error(0)
 }
 
-func (m *MockRepository) DeleteParty(ctx context.Context, id string) error {
-	args := m.Called(ctx, id)
-	return args.Error(0)
+// ErasePerson records the call with the erasable statuses as a slice, so a test can assert them.
+func (m *MockRepository) ErasePerson(ctx context.Context, id string, erasable ...domain.PartyStatus) (domain.ErasureResult, error) {
+	args := m.Called(ctx, id, erasable)
+	if r, ok := args.Get(0).(domain.ErasureResult); ok {
+		return r, args.Error(1)
+	}
+	return domain.ErasureResult{Found: true}, args.Error(1)
+}
+
+// IsErased answers false unless a test set an expectation: most tests are about a live party.
+func (m *MockRepository) IsErased(ctx context.Context, id string) (bool, error) {
+	for _, c := range m.ExpectedCalls {
+		if c.Method == "IsErased" {
+			args := m.Called(ctx, id)
+			return args.Bool(0), args.Error(1)
+		}
+	}
+	return false, nil
+}
+
+func (m *MockRepository) DeletedPartyIDs(ctx context.Context, after string, limit int) ([]string, error) {
+	args := m.Called(ctx, after, limit)
+	ids, _ := args.Get(0).([]string)
+	return ids, args.Error(1)
 }
 
 func (m *MockRepository) SearchParties(ctx context.Context, criteria map[string]any) ([]domain.Party, error) {

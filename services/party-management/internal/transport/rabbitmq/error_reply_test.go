@@ -140,12 +140,15 @@ func TestHandlers_InlineErrorReplies_AreSafe(t *testing.T) {
 		{"search db error", func(r *MockRepository) { r.On("SearchParties", ctx, testifymock.Anything).Return(nil, raw) },
 			func(h *Handlers) error { return h.HandleSearchParty(ctx, d(`{}`)) },
 			map[string]string{"error": msgInternal, "code": CodeInternal}},
-		{"purge not found", func(r *MockRepository) { r.On("GetParty", ctx, "p").Return(nil, domain.ErrNotFound) },
+		{"purge not found", func(r *MockRepository) {
+			r.On("GetParty", ctx, "p").Return(nil, domain.ErrNotFound)
+			r.On("ErasePerson", ctx, "p", testifymock.Anything).Return(nil, domain.ErrNotFound)
+		},
 			func(h *Handlers) error { return h.HandlePurgeParty(ctx, d(`{"id":"p"}`)) },
 			map[string]string{"error": "party not found", "code": CodeNotFound}},
 		{"purge db error", func(r *MockRepository) {
 			r.On("GetParty", ctx, "p").Return(&domain.Party{ID: "p", Status: string(domain.PartyStatusDeleted)}, nil)
-			r.On("DeleteParty", ctx, "p").Return(raw)
+			r.On("ErasePerson", ctx, "p", testifymock.Anything).Return(nil, raw)
 		},
 			func(h *Handlers) error { return h.HandlePurgeParty(ctx, d(`{"id":"p"}`)) },
 			map[string]string{"error": msgInternal, "code": CodeInternal}},
