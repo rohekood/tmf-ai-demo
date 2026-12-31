@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-031-dead-code-cleanup review",
+  "description": "Non-blocking findings from the review of PR #596 (https://github.com/rohekood/tmf-ai-demo/pull/596) for gap-031-dead-code-cleanup.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/shopping-cart",
+  "depends_on": [
+    "gap-031-dead-code-cleanup"
+  ],
+  "checklist": [
+    {
+      "step": "Add a tmf-gitops board task (tmf-gitops/task/) for the cmd.cart.price.update binding to q.cart.commands in clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml, depending on gap-023-pricing-service",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:08:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Resolved without adding a tmf-gitops task: the binding already exists, so the follow-up is obsolete.",
+      "rationale": "tmf-gitops main already contains Binding cart-commands-price-update (ex.domain.commerce -> q.cart.commands, routingKey cmd.cart.price.update) in clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml. A task to add it would describe finished work. Rejected: creating the task anyway (it would be a no-op, and tmf-gitops is outside this worktree and its work is paused)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-031-dead-code-cleanup-followups",
+    "pr_number": 958,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/958",
+    "pushed_at": "2026-12-31T13:08:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T13:12:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/958",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified tmf-gitops origin/main has Binding cart-commands-price-update (ex.domain.commerce -> q.cart.commands, key cmd.cart.price.update), matching scripts/rabbitmq/definitions.json and the shopping-cart consumer (q.cart.commands on ex.domain.commerce). Item obsolete; decision records the evidence. JSON-only change, no code, no smoke surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T13:16:16Z",
+    "verdict": "merge",
+    "notes": "Checked tmf-gitops origin/main bindings.yaml has cmd.cart.price.update ex.domain.commerce -> q.cart.commands; matches scripts/rabbitmq/definitions.json:2059 and the shopping-cart HandleUpdatePrice consumer. Validate-task-board clean; merge-tree vs origin/main clean; CI green on head. JSON-only diff, no code to test."
+  }
+}
