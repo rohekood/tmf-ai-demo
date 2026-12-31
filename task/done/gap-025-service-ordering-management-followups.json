@@ -1,0 +1,65 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-management review",
+  "description": "Non-blocking findings of the review of gap-025-service-ordering-management (PR #744, services/service-ordering).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-management"
+  ],
+  "checklist": [
+    {
+      "step": "TMF641 PATCH semantics: PATCH serviceOrder/{id} accepts only {state, reason, cancellationReason} (a body with other TMF641 attributes such as description or requestedStartDate is a 400 'state \"\" is not one an order can be moved to'), and in TMF641 the state is owned by the SOM, not set by the client. Decide whether the PATCH state driver is kept only until the fulfilment components call Transition from their events (then remove it, or restrict it by the gap-025-service-ordering-api-auth role), and whether the mutable TMF641 attributes (description, requestedStartDate, requestedCompletionDate, note) are accepted; record the decision",
+      "done": true
+    },
+    {
+      "step": "TestConcurrentDuplicateCreatesStoreOneOrderAndOneEvent fails slowly (waits out its 30s bound) when ON CONFLICT DO NOTHING is dropped; make the failure fast, e.g. stop waiting for the lock count when a racer reports an error early",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:11:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep PATCH serviceOrder/{id} as the state driver (role-gated by serviceorder:update:any, cancel also needs serviceorder:cancel:any) and do not accept description/requestedStartDate/requestedCompletionDate/note; a body without state is now a clear 400 'state is required'.",
+      "rationale": "Operators and tests still need a manual override even once fulfilment components call Transition, and the gap-025-service-ordering-api-auth scopes already restrict it. The other TMF641 attributes are not stored by the service (no columns), so accepting them would silently drop data; adding them needs a migration and a schema change, a separate feature. Rejected: removing PATCH (loses the override) and silently ignoring unknown attributes (misleading 400 message before)."
+    },
+    {
+      "timestamp": "2026-12-31T13:11:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Make the concurrent-create race test fail fast by ending the lock-wait as soon as any racer has already reported a result.",
+      "rationale": "Without ON CONFLICT DO NOTHING a racer finishes early and the lock count never reaches racers-1, so the wait ran to its 30s bound; now the assertions report it at once. Kept the 30s bound for genuine hangs."
+    },
+    {
+      "timestamp": "2026-12-31T13:28:22Z",
+      "recorded_by": "task-worker",
+      "decision": "PATCH decodes strictly (unknown field is a 400 in the standard error body) while create stays tolerant; state is marked required in docs/interfaces/service-ordering.json; the reviewer-created follow-up task gap-025-service-ordering-management-followups-followups (added only in this PR, not on main) is removed from the PR because both its items are now covered.",
+      "rationale": "Doc said PATCH accepts only state/reason/cancellationReason but extra fields beside state were silently dropped. Rejected: strict decode for all endpoints (TMF clients send read-only/extension fields on create) and keeping the follow-up task (redundant)."
+    },
+    {
+      "timestamp": "2026-12-31T14:13:09Z",
+      "recorded_by": "task-worker",
+      "decision": "PATCH tolerates the TMF630 meta fields @type, @baseType, @schemaLocation, href and id as explicit patchDTO fields that are ignored; an id in the body must equal the path id (else 400); DisallowUnknownFields stays for every other field.",
+      "rationale": "Standard TMF clients echo meta fields, so refusing them broke interop. Rejected: dropping strict decode (would silently drop real attributes like description), and ignoring id entirely (a mismatching id likely signals a client addressing the wrong order)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-management-followups",
+    "pr_number": 961,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/961",
+    "pushed_at": "2026-12-31T13:14:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T15:02:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/961",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review at 8ee8edab. patchDTO accepts and ignores @type, @baseType, @schemaLocation, href, id (id must equal path id, else 400); DisallowUnknownFields and trailing-data check intact; real attributes still 400. Tests -race -p 1 pass; coverage gate services/service-ordering 100%; golangci-lint 0 issues; go vet ok; check-modules-standalone exit 0; CI green. Own mutation (id equality check disabled) is killed by TestPatchOrder. Interface doc, ARCHITECTURE.md and 400 messages updated; no merge-patch content type is documented or enforced (decoder ignores Content-Type), unchanged. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T15:32:57Z",
+    "verdict": "merge",
+    "notes": "Head 16a03e64, 6 behind origin/main, merge-tree clean. Read the code diff. Own mutations: removed SchemaLocation field (TestPatchOrder fails) and disabled trailing-data check (TestPatchOrder and TestCreateOrder_Refusals fail). Grepped services/ and tests/e2e: no caller PATCHes serviceOrder outside service-ordering's own tests, which send only state. service-ordering ./... -race -p 1 -count=1 run twice sequentially, all packages 100%, no flake (worker and cmd/server pass both times). Coverage gate 100%, golangci-lint 0 issues, check-modules-standalone rc 0, validate-task-board clean, CI green on head."
+  }
+}

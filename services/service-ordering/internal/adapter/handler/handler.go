@@ -139,7 +139,15 @@ func (h *REST) patchOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in patchDTO
-	if !decodeBody(w, r, &in) {
+	if !decodeStrictBody(w, r, &in) {
+		return
+	}
+	if in.ID != nil && *in.ID != id {
+		writeError(w, http.StatusBadRequest, "badRequest", "id in the body is not the id in the path")
+		return
+	}
+	if in.State == "" {
+		writeError(w, http.StatusBadRequest, "badRequest", "state is required: PATCH accepts only state, reason and cancellationReason, besides the TMF meta fields @type, @baseType, @schemaLocation, href and id (the other service order attributes are set when the order is created)")
 		return
 	}
 	if in.State == domain.StateCancelled && !hasScope(w, r, ScopeCancel) {
@@ -483,7 +491,20 @@ func paging(offsetRaw, limitRaw string) (offset, limit int, ok bool) {
 // ignored, as TMF clients send read-only and extension fields. It answers the error itself and
 // reports false when the body is unusable.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeJSON(w, r, v, false)
+}
+
+// decodeStrictBody is decodeBody for a body whose every field must be one the endpoint acts on:
+// an unknown field is a 400, never silently dropped.
+func decodeStrictBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeJSON(w, r, v, true)
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any, strict bool) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if strict {
+		dec.DisallowUnknownFields()
+	}
 	err := dec.Decode(v)
 	if err == nil {
 		// A second document is not a valid request.
@@ -499,7 +520,11 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 		writeError(w, http.StatusRequestEntityTooLarge, "payloadTooLarge", "request body is larger than 1 MiB")
 		return false
 	}
-	writeError(w, http.StatusBadRequest, "badRequest", "request body is not valid JSON for this resource")
+	msg := "request body is not valid JSON for this resource"
+	if strict {
+		msg += " (PATCH accepts only state, reason and cancellationReason, besides the TMF meta fields @type, @baseType, @schemaLocation, href and id)"
+	}
+	writeError(w, http.StatusBadRequest, "badRequest", msg)
 	return false
 }
 
