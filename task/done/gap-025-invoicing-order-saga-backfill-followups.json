@@ -58,5 +58,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ran split -race tests (all packages), coverage gate 100%, golangci-lint, vet, standalone modules, helm lint/check-helm-charts, shellcheck, two mutations (both killed). 401 collection retry verified safe: account-payment applies apiauth.Middleware before any side effect and derives the key bill-<id> server-side, replay returns the stored payment. Non-blocking findings tracked in gap-025-invoicing-order-saga-backfill-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T22:51:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran billing-invoicing tests with -race -p 1 split by package (all ok), coverage gate 100%, golangci-lint 0 issues, helm lint, check-helm-charts, check-modules-standalone, validate-task-board clean; CI green on head incl. CI summary. Mutations killed: rotation cursor not advancing (usecase starvation test) and Invalidate removed (tokenrefresh test). Collection retry safe: account-payment applies apiauth.Middleware before CollectBill and key is bill-<id>. Finding 1 (unconditional Invalidate): extra token fetches on a 401 burst only, bounded one refresh per failed request, no data correctness effect; acceptable as tracked follow-up. Finding 2 (cursor into changing list): for a stable pending set the step-20 contiguous wrap covers every order in ceil(n/20) runs; resolved orders leave the list so churn only shifts the cursor by fewer than 20 and skipped orders are reached on the next wrap, so eventual coverage holds; not blocking."
   }
 }
