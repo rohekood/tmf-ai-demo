@@ -38,5 +38,11 @@
       "rationale": "updated_at already is the staleness/back-off clock, so bumping it is the lease and the back-off and budget-from-CreatedAt semantics of #967 are unchanged; a lease column (rejected) needs a migration for no gain. A crashed replica's claim simply expires after resumeAfter. A pg advisory lock per run (rejected) serialises whole runs instead of rows."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-activation-followups-followups",
+    "pr_number": 976,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/976",
+    "pushed_at": "2026-12-31T15:41:32Z"
+  }
 }
