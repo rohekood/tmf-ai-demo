@@ -69,5 +69,11 @@
       "rationale": "The tmforum.org page returned 403 to the tool; the swagger holds the normative resource model and field descriptions used here."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/design-tmf677-promotion-campaign-producer",
+    "pr_number": 1007,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1007",
+    "pushed_at": "2026-12-31T23:21:34Z"
+  }
 }
