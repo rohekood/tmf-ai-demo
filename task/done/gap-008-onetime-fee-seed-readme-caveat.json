@@ -1,7 +1,7 @@
 {
-  "title": "Remove the README install-fee caveat from the demo catalog seed paragraph",
+  "title": "Replace the README install-fee caveat in the demo catalog seed paragraph",
   "description": "gap-008-onetime-fee-seed added a sentence to the README demo catalog seed paragraph saying the 99.00 EUR install fee on Fiber Internet 500 Installed is only shown and charged once gap-008-onetime-fee-ui, gap-008-onetime-fee-order and gap-008-onetime-fee-payment land. Once all three have landed the sentence is false; remove it. Follow-up of gap-008-onetime-fee-seed (PR https://github.com/rohekood/tmf-ai-demo/pull/701).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "README.md",
   "depends_on": [
@@ -11,7 +11,7 @@
   ],
   "checklist": [
     {
-      "step": "Verify the three tasks are closed and the fee is shown in the UI, carried on the order and charged once; then delete the sentence starting 'The install fee is only shown and charged once' from the README.md demo catalog seed paragraph",
+      "step": "Verify the three tasks are closed and the fee is shown in the UI and carried on the order; then replace (not delete, see decision) the sentence starting 'The install fee is only shown and charged once' in the README.md demo catalog seed paragraph with the accurate fee timing: not taken at checkout, billed as a oneTime line on the first bill",
       "done": true
     },
     {
@@ -19,7 +19,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T20:30:14Z",
@@ -33,5 +32,12 @@
     "pr_number": 995,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/995",
     "pushed_at": "2026-12-31T20:30:39Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T20:47:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/995",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "README-only. Claims verified: CartPage renders OneTimeFee; order-management carries the oneTime total price; billing-invoicing TypeOneTime and main_test 'the install fee is a line of its own'; 'not taken at checkout' matches the owner decision in task/done/gap-008-onetime-fee-payment.json; wording says billed, not charged, so no automatic card charge implied. Replace instead of delete judged correct; checklist wording and title updated to match. CodeQL jobs green."
   }
 }
