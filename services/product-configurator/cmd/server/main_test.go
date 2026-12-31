@@ -151,8 +151,18 @@ func TestRun_ValidatesConfigurationsAndManagesPoliciesEndToEnd(t *testing.T) {
 	port := boundPort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, env(map[string]string{"DB_URL": newDatabase(t, "e2e")})) }()
-	base := "http://127.0.0.1:" + port()
+	dbURL := newDatabase(t, "e2e")
+	go func() { done <- run(ctx, env(map[string]string{"DB_URL": dbURL})) }()
+	base := "http://127.0.0.1:" + port() // bound after the migrations: the tables exist
+	// The migrations seed nothing: load the reference policies the way an operator does.
+	seed, err := os.ReadFile("../../scripts/seed/product-configurator-policies.sql")
+	require.NoError(t, err)
+	seedDB, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, seedDB.Exec(string(seed)).Error)
+	if sqlDB, err := seedDB.DB(); err == nil {
+		defer func() { _ = sqlDB.Close() }()
+	}
 
 	check := func(ids ...string) (int, map[string]any) {
 		var items []string
@@ -170,14 +180,14 @@ func TestRun_ValidatesConfigurationsAndManagesPoliciesEndToEnd(t *testing.T) {
 	assert.Equal(t, "valid", out["state"], "a line with a router")
 
 	_, out = check("router")
-	assert.Equal(t, "invalid", out["state"], "the seeded rule: a router needs an access line")
+	assert.Equal(t, "invalid", out["state"], "the reference rule: a router needs an access line")
 	assert.Equal(t, "DEPENDENCY_MISSING", out["violation"].([]any)[0].(map[string]any)["code"])
 
 	_, out = check("f1000", "f500")
-	assert.Equal(t, "invalid", out["state"], "the seeded rule: the two lines exclude each other")
+	assert.Equal(t, "invalid", out["state"], "the reference rule: the two lines exclude each other")
 	assert.Equal(t, "INCOMPATIBLE_OFFERINGS", out["violation"].([]any)[0].(map[string]any)["code"])
 
-	// Deactivating a seeded policy takes effect on the next check: the store is read per request.
+	// Deactivating a reference policy takes effect on the next check: the store is read per request.
 	status, body := send(t, "GET", base+policyURL+"/single-access-line", "")
 	require.Equal(t, http.StatusOK, status, body)
 	status, body = send(t, "PATCH", base+policyURL+"/single-access-line", `{"lifecycleStatus":"Inactive"}`)

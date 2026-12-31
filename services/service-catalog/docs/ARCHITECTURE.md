@@ -7,7 +7,7 @@ it. It is the Service Domain "Service Catalog" component of the order-to-cash sc
 (`docs/ANALYSIS.md` s.2.4 and s.2.6, `docs/ANALYSIS_BROADBAND.md` s.3.2; owner answer D to Q1 on
 `gap-025-order-to-cash-scope`). This is the **first two slices** (REST and the events, plus the product offering link of section 1): the
 specifications can be created, read, patched, listed and deleted over REST, and the broadband
-specifications are seeded. Nothing calls it yet: order decomposition (`gap-025-order-decomposition`)
+specifications are loaded by the operator seed (`scripts/seed/seed-reference-data.sh service-specs`). Nothing calls it yet: order decomposition (`gap-025-order-decomposition`)
 is the first consumer, and it maps a product offering to the CFS/RFS it needs. Every change of a
 specification is also published as an event through the transactional outbox (section 6).
 
@@ -50,7 +50,7 @@ service instance carries, for `CFS_HSI` the `ProfileID` and `VlanID`) and a list
   writes cannot both win), a blank or repeated id in one list is a 400. Absent from a PATCH the
   list is left alone, present it replaces the whole list; deleting a specification drops its links.
 * The id is **server-assigned** (a random UUID; TMF treats it as read-only), so a client-supplied `id`
-  is ignored. The seeded specifications have the fixed ids `CFS_HSI`, `RFS_GPON` and `RFS_CPE`.
+  is ignored. The reference specifications the operator seed loads have the fixed ids `CFS_HSI`, `RFS_GPON` and `RFS_CPE` (the seed writes them with SQL: the API cannot choose an id).
 * **Path ids are opaque text, not UUIDs** (the `id` column is `text`: the seeded slugs above are not
   UUIDs, and the seed script and order-decomposition address them by slug). The platform's
   canonical-UUID path rule (appointment, agreement) therefore does not apply: the handler passes the
@@ -91,36 +91,22 @@ PostgreSQL through GORM; the schema is owned by SQL migrations, embedded in the 
   ever read and written with their specification) and `service_specification_relationships`
   (`source_id` cascades on delete, `target_id` does not; unique `(source_id, target_id,
   relationship_type)`, a `position` column keeps the order the client sent).
-* `000002_seed_broadband_specs`: `RFS_GPON` (`OltID`, `SlotPort`), `CFS_HSI` (`ProfileID`, `VlanID`)
-  and the `CFS_HSI` -> `RFS_GPON` dependency, from `docs/ANALYSIS_BROADBAND.md` s.3.2. Idempotent
-  (`ON CONFLICT DO NOTHING`), so a restart never duplicates or resets them; a deleted seed is not
-  restored. It runs before the audit triggers exist, so the seed is not in the audit log.
-* `000005_product_offering_links`: `service_specification_offerings` (`offering_id` primary key,
-  `spec_id` cascading on delete, `position`), seeded with `PO_FIBER_1G_BUNDLE` and
-  `PO_FIBER_SERVICE` linked to `CFS_HSI`, and `QoS` and `SiteID` added to the characteristics of
-  `CFS_HSI` (the matrix of `docs/ANALYSIS_BROADBAND.md` s.5.2 sets `ProfileID`, `QoS` and `SiteID`;
-  the seed of 000002 declared `ProfileID` and `VlanID` only). Idempotent; the seed and the
-  characteristics update are not audited (the trigger is created after the seed and switched off for
-  the update), like 000002.
-* `000006_seed_rfs_cpe`: `RFS_CPE` (`ResourceFacingServiceSpecification`, `Active`, one `DeviceModel`
-  characteristic) and `PO_WIFI6_ROUTER` linked to it, the Device rule of `docs/ANALYSIS_BROADBAND.md`
-  s.5.2 step 4 as data (task `gap-025-order-decomposition-rfs-cpe-rule`). `RFS_CPE` has no
-  dependency: an RFS linked straight to an offering decomposes to one item. Idempotent, and not
-  audited (both triggers are switched off for the statements), like 000002 and 000005.
-  Its down undoes only what the up added: it removes the seeded `PO_WIFI6_ROUTER` link, and deletes
-  `RFS_CPE` only while the row is still exactly as seeded and no other offering links to it and no
-  relationship uses it; a spec edited, extended or used since stays (the up is `ON CONFLICT DO
-  NOTHING`, so a pre-existing `RFS_CPE` is not ours to drop), and an admin-added link is never lost
-  to the cascade. The up never overwrites an admin-edited `RFS_CPE` (`ON CONFLICT DO NOTHING`: after
-  a down that kept an edited row, the next up leaves the edit and only restores the seeded link),
-  and the down's as-seeded comparison ignores `last_update` on purpose (the up sets it to `now()`, so
-  the comparison is about content only). 000005's down drops the table it created and so every link in it (it created the
-  table; a down of a creating migration reverts the feature). A down emits no outbox event, as no
-  migration does: order decomposition's replica of the links is not told, so a rollback needs a
-  resync of the replica (or the offering is relinked through the API).
+* `000002_seed_broadband_specs`: **a no-op** (`SELECT 1`) since task `real-seed-out-of-migrations`.
+  It used to insert `RFS_GPON`, `CFS_HSI` and the `CFS_HSI` -> `RFS_GPON` dependency. The file stays
+  because databases that applied it store version 2 and golang-migrate fails on a missing version;
+  the rows it inserted stay on those databases. See "Seed data is not a migration" below.
 * `000003_audit`: the `audit.logged_actions` table and trigger on both tables
   (`docs/architecture/POSTGRES_STANDARDS.md` s.5).
 * `000004_outbox_events`: the transactional outbox (section 6). It has no audit trigger, on purpose.
+* `000005_product_offering_links`: `service_specification_offerings` (`offering_id` primary key,
+  `spec_id` cascading on delete, `position`) and its audit trigger. It used to seed `PO_FIBER_1G_BUNDLE`
+  and `PO_FIBER_SERVICE` linked to `CFS_HSI` and add `QoS` and `SiteID` to the characteristics of
+  `CFS_HSI`; both statements were removed (the rows stay on databases that ran them). Its down drops
+  the table it created and so every link in it (a down of a creating migration reverts the feature),
+  and no longer edits `CFS_HSI`.
+* `000006_seed_rfs_cpe`: **a no-op**, as 000002 (it used to insert `RFS_CPE` and link `PO_WIFI6_ROUTER`
+  to it); its down is a no-op too, so no down deletes a specification or link an operator owns.
+  A down emits no outbox event, as no migration does.
 
 The domain model carries no `gorm` tags; the repository maps it to DAOs. Writes run inside
 `TransactionManager.Run`, which sets the transaction-local `app.current_user` first (the `X-User-ID`
@@ -128,6 +114,36 @@ header, else `system.service-catalog`) so each audit row names the acting user; 
 its write handle from `WriteTx`, which refuses a context without a transaction
 (`write guard`: a runtime test per write method and a source scan, as in the other services). The
 connection pool is bounded from the `DB_*` variables (`pkg/dbpool`).
+
+### Seed data is not a migration
+
+Migrations are schema only: a new database migrates to an **empty** catalog. The broadband
+specifications (`CFS_HSI`, `RFS_GPON`, `RFS_CPE` and the `CFS_HSI` -> `RFS_GPON` dependency, with the
+four `CFS_HSI` characteristics) are loaded by `scripts/seed/service-specs.sql`, run with
+`scripts/seed/seed-reference-data.sh service-specs` (`SERVICE_CATALOG_PSQL` names the psql command;
+see `scripts/seed/README.md`). The script is idempotent (`ON CONFLICT DO NOTHING`, one transaction),
+audited (the audit trigger is on), and safe to run on a database that already has the rows. The
+offering links (`PO_*` to a specification) are made with the real offering ids by
+`scripts/seed/seed-catalog.sh` through `PATCH /serviceSpecification/<id>`.
+
+* **Why the files `000002` and `000006` still exist.** golang-migrate stores one number, the last
+  applied version, and does not read the files below it, but it fails on a stored version with no file
+  (`no migration found for version N`): deleting or renumbering an applied file would stop every
+  existing database. They are no-ops now (`SELECT 1`); `000005` lost its two seed statements. This is
+  the exception of `docs/architecture/MIGRATIONS.md` s.2 (removing fixture rows, no DDL change; the
+  schema is identical before and after), and the PR says that applied files were edited in place.
+  Rejected: a new migration that deletes the seeded rows (it would delete operator data on every
+  existing database: the rows are indistinguishable from an operator's own) and leaving the seed in
+  place (every new production database would start with demo specifications).
+* **Operator step on an existing database: none required.** The rows the old migrations inserted
+  stay (specifications `CFS_HSI`, `RFS_GPON`, `RFS_CPE`, the relationship, and the links
+  `PO_FIBER_1G_BUNDLE`, `PO_FIBER_SERVICE`, `PO_WIFI6_ROUTER`). They are ordinary catalog data now.
+  The two `PO_FIBER_*` links and `PO_WIFI6_ROUTER` name offerings that do not exist in a catalog built
+  by `seed-catalog.sh` (its ids are generated); an operator who does not want them deletes them through
+  the API (`PATCH` with the `productOffering` list). Running the seed on such a database changes
+  nothing it has.
+* **The downs of 000002, 000005 and 000006 no longer delete operator data.** 000002 and 000006 are
+  no-ops; 000005 drops the links table it created.
 
 ## 4. Operations
 * Config (environment only): `DB_URL` (required), `HTTP_PORT` (default 8080; the API and the probes
@@ -260,7 +276,7 @@ caches the catalog (order decomposition, later) needs no call back. This is the 
   periodic REST resync (`ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL`), so a bad link takes effect
   within seconds and is undone the same way.
 * **The seeded specifications emit no events; a consumer that caches the catalog loads it over
-  REST first.** `CFS_HSI` and `RFS_GPON` come from migration 000002, which writes rows directly and
+  REST first.** `CFS_HSI`, `RFS_GPON` and `RFS_CPE` come from the operator seed, which writes rows directly and
   publishes nothing, so a consumer that only listens to `ex.domain.service` never learns them. Such
   a consumer must do an initial load over REST (`GET /serviceSpecification`) and then apply the
   events. Rejected: a one-off replay or seed-event path, because the same initial REST load is

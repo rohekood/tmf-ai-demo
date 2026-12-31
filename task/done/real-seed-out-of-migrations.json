@@ -1,0 +1,90 @@
+{
+  "title": "Move seed data out of migrations into operator seed scripts",
+  "description": "Priority: P2. Migrations must be schema-only; catalog/policy data belongs to operators. Evidence: services/product-configurator/internal/infrastructure/postgres/migrations/000003_demo_policies.up.sql, services/service-catalog/internal/adapter/repository/migrations/000002_seed_broadband_specs.up.sql and 000006_seed_rfs_cpe.up.sql. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/product-configurator, services/service-catalog, scripts/seed",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Seed content moved to scripts/seed (idempotent, documented); migrations schema-only; compose still seeds through the scripts",
+      "done": true
+    },
+    {
+      "step": "Fresh DB migrates to an empty catalog; tests and docs updated",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T14:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep the applied seed migrations as no-ops (000002 and 000006 of service-catalog, 000003 of product-configurator) and strip the seed statements from service-catalog 000005 (an in-place edit under docs/architecture/MIGRATIONS.md s.2); downs of the seeding migrations become no-ops; seeds move to scripts/seed/*.sql run by seed-reference-data.sh.",
+      "rationale": "golang-migrate stores one version and fails on a stored version with no file, so deleting or renumbering is out; it keeps no checksum, so an edit changes nothing on migrated databases (verified by an upgrade test with a version-7 database holding edited/deleted rows). The edit is DML only, the schema is identical, and the rows are fixture data: the s.2 exception. Rejected: a new migration deleting the seeded rows (would delete operator-edited data on every existing database, rows are indistinguishable from an operator's own); leaving the seed in place (new production databases would start with demo data); making the downs keep deleting (a down would delete operator data)."
+    },
+    {
+      "timestamp": "2026-12-31T14:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Reference data is loaded with SQL through psql (seed-reference-data.sh), not through the REST API.",
+      "rationale": "The service catalog API always generates the specification id, but order decomposition and service ordering address CFS_HSI, RFS_GPON and RFS_CPE by those literal ids (service-ordering resourcePlan keys on RFS_GPON). Policies use SQL too, for the same ids as before and an exact no-op on databases that already hold them. Rejected: REST seeding (ids would differ and break the resource plan). The audit trigger stays on for the seed (rows are attributed to the login) instead of being toggled off as the migrations did: no ACCESS EXCLUSIVE lock on a live table."
+    },
+    {
+      "timestamp": "2026-12-31T14:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The PO_FIBER_1G_BUNDLE, PO_FIBER_SERVICE and PO_WIFI6_ROUTER links are not part of the new seed; seed-catalog.sh already links the real generated offering ids.",
+      "rationale": "Those ids name offerings that do not exist in a catalog built by seed-catalog.sh. Databases that already hold the links keep them. Rejected: seeding dangling links."
+    },
+    {
+      "timestamp": "2026-12-31T14:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Go tests read the seed SQL from ../../../../../scripts/seed; scripts/ci-module-inputs.txt is not updated here.",
+      "rationale": "scripts/ci-* is out of this task's allowed areas. Follow-up for the owner: add 'services/service-catalog scripts/seed/' and 'services/product-configurator scripts/seed/' so a seed-only change selects the two modules in changed-module CI. Rejected: copying the SQL into the modules (it would drift from what operators run)."
+    },
+    {
+      "timestamp": "2026-12-31T14:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart bump and no umbrella bump.",
+      "rationale": "No service chart, image or runtime code changed; only migrations text, tests, scripts/seed and docker-compose.yml. service-catalog and product-configurator are not enabled in the dev cluster (tmf-gitops clusters/dev/release/apps/tmf-platform.yaml has neither; chart defaults are enabled: false), so there is no deploy impact there; the next image build of those services only carries the edited no-op migrations."
+    },
+    {
+      "timestamp": "2026-12-31T15:36:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Seed readiness waits for schema_migrations version >= the newest migration and not dirty; the versions are constants (service-catalog 7, product-configurator 3) in seed-reference-data.sh, and the shell test fails when a constant is not equal to the newest NNNN_*.up.sql of its service.",
+      "rationale": "Rework fix for the race the reviewer found: the old probe only waited for the first table, so in compose the seed could run before the audit triggers existed. Equality (not >=) in the drift test also catches a constant ahead of the files, which would make the seed wait out its timeout. Rejected: reading the version from the migrations dir at run time (the script ships in a seed image without the services' sources)."
+    },
+    {
+      "timestamp": "2026-12-31T15:36:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Restored the one-device-per-order description verbatim from the old migration: 'The demo ships one device per order.' (it contains the word demo).",
+      "rationale": "Fresh and upgraded databases must hold identical rows. Renaming that text for every existing database would need its own data migration (an UPDATE of an operator-owned row), which is out of scope here; rejected keeping the reworded text because it makes fresh and upgraded DBs differ."
+    },
+    {
+      "timestamp": "2026-12-31T15:36:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The seed tests compare the seed against the rows the OLD migration SQL produces, embedded verbatim as testdata fixtures, over every column except the now() timestamps.",
+      "rationale": "Asserting literals again would only restate the seed. The fixtures (service-catalog testdata/old_seed_migrations.sql from old 000002, the seed part of 000005 and 000006; configurator testdata/old_000003_demo_policies.up.sql) are copied from git history, so equality is proven against the real old rows. The configurator upgrade test now loads the same fixture instead of 'd' and '[]'. Mutations checked: relationship role, QoS description and policy description each fail the equality tests."
+    }
+  ],
+  "git": {
+    "branch": "task/real-seed-out-of-migrations",
+    "pr_number": 969,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/969",
+    "pushed_at": "2026-12-31T14:32:41Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T16:29:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/969",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 verified. (a) readiness waits for schema_migrations version >= newest AND NOT dirty (7 / 3); drift test fails on a fake 000008 file; mutations (AND true, constants off by one) fail the shell test. (b) fixtures byte-identical in SQL to the old migrations at merge-base adad0f31 (configurator file identical after a 4-line header comment; service-catalog 000002 and 000006 identical, 000005 only comments differ); mutation of a CFS_HSI characteristic description and of a policy description killed by the equality tests. (c) 'The demo ships one device per order.' restored verbatim. Both modules -race tests pass with 100% coverage gate, go vet, golangci-lint 0 issues, gofmt, check-modules-standalone rc 0, 4 seed shell tests ok, shellcheck clean via docker (stdin), CI green on head 7bb89d37. Non-blocking findings in real-seed-out-of-migrations-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T16:45:42Z",
+    "verdict": "merge",
+    "notes": "Round 1 rework verified independently. Own mutations all killed: (a) seed probe ignoring the version (version > 0) fails seed-reference-data.test.sh, and a fake configurator 000004 file fails the drift test; (b) changing the CFS_HSI->RFS_GPON relationship role in service-specs.sql fails TestReferenceSpecsSeedEqualsTheRowsTheOldMigrationsInserted, renaming a policy id fails the three configurator policy tests; (c) dropping the final period of 'The demo ships one device per order.' fails TestReferencePoliciesSeedEqualsTheRowsTheOldMigrationInserted. Re-ran both modules per package with -race -p 1 (all ok, 100%), coverage-gate for both modules 100%, golangci-lint 0 issues, gofmt clean, check-modules-standalone rc 0, 4 seed shell tests ok, validate-task-board clean, merge-tree vs origin/main clean (branch 6 commits behind main, no conflicts). Followups (empty schema_migrations message, one-off service-catalog cmd/server slow run) are fine as follow-ups: cmd/server ran in 10s here, not reproduced. CI on head b70533fb (task-file-only commit over 7bb89d37) was still running when confirmed: 17 pass, 0 fail."
+  }
+}

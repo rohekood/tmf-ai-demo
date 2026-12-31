@@ -1,22 +1,9 @@
--- The broadband specifications of docs/ANALYSIS_BROADBAND.md s.3.2: the customer facing service
--- CFS_HSI and the resource facing service RFS_GPON that realises it. Idempotent.
-INSERT INTO service_specifications
-    (id, name, description, version, spec_type, lifecycle_status, is_bundle, characteristics, last_update)
-VALUES
-    ('RFS_GPON', 'GPON Port Service', 'Resource facing service: a port on a GPON optical line terminal.', '1.0',
-     'ResourceFacingServiceSpecification', 'Active', false,
-     '[{"name":"OltID","description":"Target Network Element","valueType":"string","configurable":true},
-       {"name":"SlotPort","description":"Physical Port: 1/1/4","valueType":"string","configurable":true}]'::jsonb,
-     now()),
-    ('CFS_HSI', 'High Speed Internet CFS', 'Customer facing service: high speed internet access.', '1.0',
-     'CustomerFacingServiceSpecification', 'Active', false,
-     '[{"name":"ProfileID","description":"Radius Profile","valueType":"string","configurable":true},
-       {"name":"VlanID","description":"C-VLAN tag","valueType":"string","configurable":true}]'::jsonb,
-     now())
-ON CONFLICT DO NOTHING;
-
-INSERT INTO service_specification_relationships
-    (source_id, position, target_id, name, relationship_type, role)
-VALUES
-    ('CFS_HSI', 0, 'RFS_GPON', 'realised by', 'dependency', 'RFS')
-ON CONFLICT DO NOTHING;
+-- No-op since the seed content moved out of the migrations (task real-seed-out-of-migrations):
+-- migrations are schema only, catalog data belongs to the operator. This file used to insert the
+-- broadband specifications CFS_HSI and RFS_GPON and the relationship between them. It is kept, not
+-- deleted or renumbered, because every database that applied it stores version 2 and
+-- golang-migrate fails on a missing version. Databases that already ran the INSERTs keep those
+-- rows (nothing here removes them); a new database starts with an empty catalog. The same rows,
+-- idempotently, are loaded by scripts/seed/seed-reference-data.sh service-specs (see
+-- docs/architecture/MIGRATIONS.md s.2, "removing fixture data from an applied file").
+SELECT 1;

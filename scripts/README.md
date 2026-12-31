@@ -1,6 +1,6 @@
 # scripts/
 
-Shell helpers (`pg-backup.sh`: Postgres backup/restore, see `docs/BACKUP_RESTORE.md`; coverage gate, Dockerfile Go-version guard, catalog seed, smoke runs) and the
+Shell helpers (`pg-backup.sh`: Postgres backup/restore, see `docs/BACKUP_RESTORE.md`; coverage gate, Dockerfile Go-version guard, catalog and reference-data seeds (`scripts/seed/README.md`), smoke runs) and the
 container build context for Postgres and RabbitMQ.
 
 ## Linting shell scripts with shellcheck

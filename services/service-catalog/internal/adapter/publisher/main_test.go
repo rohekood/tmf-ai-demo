@@ -56,7 +56,7 @@ func runTests(m *testing.M) int {
 
 var dbCounter atomic.Int64
 
-// newDB returns a migrated database of the test's own, opened the way production does.
+// newDB returns a migrated database of the test's own with the reference specifications loaded, opened the way production does.
 func newDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	name := fmt.Sprintf("publisher_%d_%d", dbCounter.Add(1), time.Now().UnixNano())
@@ -76,5 +76,11 @@ func newDB(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
+	// The migrations seed nothing: load the reference specifications as the operator seed does, then
+	// empty the audit log so a test sees only its own writes.
+	seed, err := os.ReadFile("../../../../../scripts/seed/service-specs.sql")
+	require.NoError(t, err)
+	require.NoError(t, db.Exec(string(seed)).Error)
+	require.NoError(t, db.Exec(`DELETE FROM audit.logged_actions`).Error)
 	return db
 }
