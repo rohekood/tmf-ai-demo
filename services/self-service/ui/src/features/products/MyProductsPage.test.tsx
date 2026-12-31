@@ -170,10 +170,10 @@ describe('MyProductsPage', () => {
             const dialog = await findConfirmDialog()
             expect(dialog).toHaveAccessibleName('End Fibre 100?')
             const text = dialog.textContent ?? ''
-            expect(text).toMatch(/credit for the unused days of the billing month already charged/i)
+            expect(text).toMatch(/credit for the unused days of the billing period already started/i)
             expect(text).toMatch(/day you end the product counts as used/i)
-            expect(text).toMatch(/taken off your next bill/i)
-            expect(text).toMatch(/rest stays on your account as credit and reduces later bills/i)
+            expect(text).toMatch(/credit appears on your next bill/i)
+            expect(text).toMatch(/more than what is due on that bill, the rest stays on your account as credit and offsets your future bills/i)
             expect(text).toMatch(/not paid back to your card automatically/i)
             expect(text).toMatch(/ask for a refund/i)
             expect(text).toMatch(/cannot be restarted/i)

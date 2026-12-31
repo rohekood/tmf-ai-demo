@@ -1,0 +1,50 @@
+{
+  "title": "Self-service: the end-product confirmation says the credit is kept as account credit",
+  "description": "Priority: P2. Follow-up of real-product-termination-refund-policy-followups (review of PR #809). The owner decided on 2026-12-28 that the pro-rata credit for the unused days appears on the next bill and a leftover negative balance is kept as account credit. real-product-termination-self-service already describes the pro-rata credit but not what happens to a balance larger than the bill, and the board rule forbids editing its checklist from another task. This task carries the wording so it is not lost when the UI is built.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-product-termination-self-service"
+  ],
+  "checklist": [
+    {
+      "step": "The confirmation text of the end-product action states the commercial rule as 'pro-rata credit, kept as account credit': a credit for the unused days of the started period appears on the next bill and any balance beyond what is due stays on the account and offsets future bills; a unit test asserts the text",
+      "done": true
+    },
+    {
+      "step": "The compose smoke screenshot of the confirmation shows the wording; ui-lint, ui-build and the UI coverage gate pass",
+      "done": true
+    },
+    {
+      "step": "harness:validate-task-board passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T04:00:33Z",
+      "recorded_by": "task-worker",
+      "decision": "Reworded the existing END_PRODUCT_RULE in MyProductsPage (and ANALYSIS_ORDERING.md) to the owner's phrasing and added an end-product-confirm smoke scenario; no Storybook story exists for this page, so none was updated.",
+      "rationale": "The dialog already carried a similar rule (credit off the next bill, rest kept as credit); only the wording changed to 'billing period already started', 'appears on your next bill', 'offsets your future bills'. Kept the refund-on-request sentence from the earlier review. Rejected adding a new story: the page has none and the unit and smoke tests cover the text."
+    }
+  ],
+  "git": {
+    "branch": "task/real-product-termination-self-service-credit-text",
+    "pr_number": 951,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/951",
+    "pushed_at": "2026-12-31T04:01:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T04:08:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/951",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Wording matches the owner decisions of 2026-12-28 (credit on next bill, excess kept as account credit and offsets future bills, refund on request only) and billing-invoicing really carries the balance forward. yarn lint, build, UI coverage gate (100%), test:stories and the end-product-confirm smoke (screenshot checked) pass; CI green. Refund-on-request path and periodic bill run do not exist yet: tracked in real-product-termination-self-service-credit-text-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T04:13:56Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn lint, yarn build, UI coverage gate (100%), validate-task-board (clean), merge-tree vs origin/main (clean); CI green on head. Read the whole diff. Owner decisions of 2026-12-28/29 (excess kept as account credit, refund on request only) are real and the wording contradicts neither. 'Appears on your next bill' is no worse than the previous 'taken off your next bill'; periodic bill runs stay a tracked follow-up. Mutation (deleting 'The credit appears on your next bill.') fails the unit test."
+  }
+}

@@ -30,8 +30,8 @@ const ENDING_POLL_MS = 2000;
 
 /** The customer-facing rule of an end: pro-rata credit for the unused days, leftover kept as account credit, refund on request. */
 const END_PRODUCT_RULE =
-    'You will get a credit for the unused days of the billing month already charged; the day you end the product counts as used. ' +
-    'The credit is taken off your next bill. If it is more than that bill, the rest stays on your account as credit and reduces later bills. ' +
+    'You will get a credit for the unused days of the billing period already started; the day you end the product counts as used. ' +
+    'The credit appears on your next bill. If it is more than what is due on that bill, the rest stays on your account as credit and offsets your future bills. ' +
     'It is not paid back to your card automatically: you can ask for a refund of any credit left on your account.';
 
 export default function MyProductsPage() {
