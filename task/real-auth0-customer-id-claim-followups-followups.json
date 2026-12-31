@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "questions": [],
   "decisions": [
     {
@@ -48,5 +48,11 @@
       "decision": "customer-management was not edited. It uses erasure.CanonicalCustomerID in tx_manager.go and gets the stricter behaviour through pkg; it has no SQL canonical function, so it needs no migration; its postgres tests pass unchanged.",
       "rationale": "Another in-flight task owns that service; a Go-only behaviour change flowing through pkg is allowed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-auth0-customer-id-claim-followups-followups",
+    "pr_number": 957,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/957",
+    "pushed_at": "2026-12-31T11:16:00Z"
+  }
 }
