@@ -1,7 +1,8 @@
 {
   "title": "Follow-ups from gap-031-dead-code-cleanup review",
   "description": "Non-blocking findings from the review of PR #596 (https://github.com/rohekood/tmf-ai-demo/pull/596) for gap-031-dead-code-cleanup.",
-  "status": "open",
+  "status": "inprogress",
+  "stage": "implementing",
   "milestone": "M3",
   "area": "services/shopping-cart",
   "depends_on": [
@@ -10,7 +11,15 @@
   "checklist": [
     {
       "step": "Add a tmf-gitops board task (tmf-gitops/task/) for the cmd.cart.price.update binding to q.cart.commands in clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml, depending on gap-023-pricing-service",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:08:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Resolved without adding a tmf-gitops task: the binding already exists, so the follow-up is obsolete.",
+      "rationale": "tmf-gitops main already contains Binding cart-commands-price-update (ex.domain.commerce -> q.cart.commands, routingKey cmd.cart.price.update) in clusters/dev/release/rabbitmq/shopping-cart/bindings.yaml. A task to add it would describe finished work. Rejected: creating the task anyway (it would be a no-op, and tmf-gitops is outside this worktree and its work is paused)."
     }
   ]
 }
