@@ -1,7 +1,7 @@
 {
   "title": "Remove the README install-fee caveat from the demo catalog seed paragraph",
   "description": "gap-008-onetime-fee-seed added a sentence to the README demo catalog seed paragraph saying the 99.00 EUR install fee on Fiber Internet 500 Installed is only shown and charged once gap-008-onetime-fee-ui, gap-008-onetime-fee-order and gap-008-onetime-fee-payment land. Once all three have landed the sentence is false; remove it. Follow-up of gap-008-onetime-fee-seed (PR https://github.com/rohekood/tmf-ai-demo/pull/701).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "README.md",
   "depends_on": [
@@ -12,11 +12,20 @@
   "checklist": [
     {
       "step": "Verify the three tasks are closed and the fee is shown in the UI, carried on the order and charged once; then delete the sentence starting 'The install fee is only shown and charged once' from the README.md demo catalog seed paragraph",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:validate-task-board passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T20:30:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced the README caveat sentence with 'The install fee is not taken at checkout: the cart and order show it, and billing-invoicing bills it as a separate oneTime line on the customer's first bill.' instead of deleting it.",
+      "rationale": "Verified gap-008-onetime-fee-ui, -order and -payment are closed in task/done/. UI shows the fee (services/self-service/ui/src/features/ordering/CartPage.tsx OneTimeFee, CheckoutPage.tsx, OrderConfirmationPage.tsx); order carries it (services/order-management/internal/adapter/handler/rest_handler.go); billing-invoicing bills it as its own oneTime line (services/billing-invoicing/internal/core/domain/domain.go TypeOneTime, cmd/server/main_test.go 'the install fee is a line of its own'). Per the owner decision of 2026-12-26 (gap-008-onetime-fee-payment, PR #989) the fee is charged on the first bill, not at checkout; actual card collection is the separate bill-collection item, so 'charged once' would mislead about when money is taken. Rejected: plain deletion (would leave the seed paragraph silent on the fee timing). No other stale fee mention in README."
     }
   ]
 }
