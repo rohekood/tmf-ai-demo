@@ -2,7 +2,7 @@
   "title": "Release pipeline (CI workflow and ghcr image) for the remaining 22 services",
   "description": "Only 8 services (customer-management, party-management, pocv, product-catalog-management, qualification, self-service, shopping-cart) have a CI workflow and release images (<svc>-v* tags -> ghcr.io/rohekood/<svc>). The other 22 Go services under services/ (account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, geo-address, order-decomposition, order-management, pricing, product-configurator, product-inventory, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering) have none, so no image exists and every tmf-gitops enablement of their charts is blocked. Add one <svc>-ci.yml per service on .github/workflows/_service-ci-template.yml, modelled on shopping-cart-ci.yml, and list them in docs/RELEASING.md. Folds in gap-002-order-management-ci, gap-025-appointment-ci and the 'Add CI workflows for services without one' item of real-release-pipeline-self-service-images-followups. Tests stay in ci.yml (it discovers modules itself). .github/workflows/ is a humanMergePaths path.",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
   "milestone": "M5",
   "area": ".github/workflows, docs",
   "depends_on": [],
@@ -42,5 +42,11 @@
       "decision": "Use the default Dockerfile location (services/<svc>/Dockerfile) with docker_context_path '.', like shopping-cart-ci.yml",
       "rationale": "All 22 Dockerfiles exist at services/<svc>/Dockerfile and COPY pkg and services/<svc> from the repo root. Rejected: setting dockerfile_path explicitly as party-management does (redundant, the template default is the same). mock-billing and mock-gis have charts but no services/ folder, so they are out of scope."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/release-pipeline-remaining-services",
+    "pr_number": 1011,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1011",
+    "pushed_at": "2026-12-31T23:33:15Z"
+  }
 }
