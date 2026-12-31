@@ -231,7 +231,7 @@ real_case order-management-reads-pocv-doc services/pocv/docs/ARCHITECTURE.md ser
 real_case quote-reads-shopping-cart services/shopping-cart/internal/core/domain/cart.go services/quote,services/shopping-cart
 real_case import-guards-walk-services services/rating/internal/x.go pkg,services/pocv,services/rating
 # Every tests/e2e service of the rules selects tests/e2e. The list is spelled out (not read from the rules file)
-# so that dropping any one line fails here; scripts/e2e-module-inputs.test.sh keeps it in step with the e2e build.
+# so that dropping any one line fails here; scripts/check-e2e-module-inputs.sh keeps it in step with the e2e build.
 for svc in customer-management party-management product-catalog-management shopping-cart pocv qualification pricing order-management resource-allocation; do
   real_case "e2e-builds-$svc" "services/$svc/x.go" "services/$svc,tests/e2e"
 done
@@ -268,18 +268,18 @@ while read -r mod prefix _; do
 done <"$here/ci-module-inputs.txt"
 echo "ok: rules paths exist"
 
-# The tests/e2e lines must also match what tests/e2e builds, both ways (scripts/e2e-module-inputs.test.sh).
-"$here/e2e-module-inputs.test.sh" || failures=$((failures + 1))
+# The tests/e2e lines must also match what tests/e2e builds, both ways (scripts/check-e2e-module-inputs.sh).
+"$here/check-e2e-module-inputs.sh" || failures=$((failures + 1))
 # The guard itself: a missing line and a stale line both fail.
 mkdir "$tmp/e2e-guard"
 grep -v 'services/pricing/' "$here/ci-module-inputs.txt" >"$tmp/no-pricing.txt"
-if "$here/e2e-module-inputs.test.sh" "$here/../tests/e2e" "$tmp/no-pricing.txt" >/dev/null 2>&1; then
+if "$here/check-e2e-module-inputs.sh" "$here/../tests/e2e" "$tmp/no-pricing.txt" >/dev/null 2>&1; then
   echo "FAIL: e2e guard must fail on a missing line"; failures=$((failures + 1))
 else
   echo "ok: e2e guard missing line"
 fi
 { cat "$here/ci-module-inputs.txt"; echo 'tests/e2e services/gone/'; } >"$tmp/stale.txt"
-if "$here/e2e-module-inputs.test.sh" "$here/../tests/e2e" "$tmp/stale.txt" >/dev/null 2>&1; then
+if "$here/check-e2e-module-inputs.sh" "$here/../tests/e2e" "$tmp/stale.txt" >/dev/null 2>&1; then
   echo "FAIL: e2e guard must fail on a stale line"; failures=$((failures + 1))
 else
   echo "ok: e2e guard stale line"

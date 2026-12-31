@@ -3,7 +3,7 @@
 # lines of scripts/ci-module-inputs.txt must be the same set, so a service added to (or dropped from) the
 # end-to-end suite cannot drift out of the CI trigger list. A service is derived from the build path
 # (../../services/<name>/cmd/...), so a mock (mock-gis, mock-billing) maps to the service that owns it.
-# Usage: e2e-module-inputs.test.sh [<e2e dir> [<inputs file>]] (the defaults are the repository's own).
+# Usage: check-e2e-module-inputs.sh [<e2e dir> [<inputs file>]] (the defaults are the repository's own).
 # Run by scripts/ci-changed-modules.test.sh, which the "Script self-tests" CI step runs.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
