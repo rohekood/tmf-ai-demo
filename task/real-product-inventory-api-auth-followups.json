@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:12:27Z",
@@ -21,5 +21,11 @@
       "decision": "Only the product-inventory startup test (plain-http issuer with APP_ENV=production) is done here. The other three items (flaky self-service/bff transport test, BFF fail-closed token source, e2e/smoke holdings-with-service-token case) are moved to task real-product-inventory-api-auth-followups-2 and removed from this checklist.",
       "rationale": "They touch services/self-service/bff and tests/e2e or compose smoke, outside this task's area (services/product-inventory); editing other services was rejected as off-limits for this worker."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-inventory-api-auth-followups",
+    "pr_number": 987,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/987",
+    "pushed_at": "2026-12-31T19:15:37Z"
+  }
 }
