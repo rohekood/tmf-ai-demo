@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ci-quality-gates review",
   "description": "Non-blocking findings from the review of PR #929 (https://github.com/rohekood/tmf-ai-demo/pull/929), task ci-quality-gates.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": ".github/workflows/, scripts/",
   "depends_on": [
@@ -37,7 +37,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-30T23:48:53Z",
@@ -75,5 +74,12 @@
     "pr_number": 940,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/940",
     "pushed_at": "2026-12-30T23:54:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T00:37:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/940",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All script self-tests, shellcheck v0.10.0, actionlint, check-helm-charts.sh, party-management tests (-race, plus a loaded 15x run of the concurrency test) and the party-management coverage gate (100%) pass; CI green on head. Own mutations of ci-summary.sh, ci-plan.sh and the ci.yml wiring were all caught. Non-blocking findings tracked in ci-quality-gates-followups-followups. The PR touches .github/workflows/: the owner merges."
   }
 }
