@@ -23,7 +23,7 @@ new_repo() {
 }
 
 printf 'go 1.22\n\nuse (\n\t./pkg\n\t./services/a\n\t./services/b\n)\n' >"$tmp/go.work"
-printf '# comment\n\nservices/b services/a/shared/\nservices/b services/a/one.txt\n* docs/interfaces/\n' >"$tmp/inputs.txt"
+printf '# comment\n\nservices/b services/a/shared/\nservices/b services/a/one.txt\nui docs/ui-only/\nui docs/ui.json\n* docs/interfaces/\n' >"$tmp/inputs.txt"
 new_repo "$tmp/repo" "$tmp/go.work" "$tmp/inputs.txt"
 repo="$tmp/repo"
 
@@ -69,6 +69,9 @@ run_case input-file '["services/a","services/b"]' main services/a/one.txt
 run_case input-file-lookalike '["services/a"]' main services/a/one.txt2
 run_case input-dir-lookalike '["services/a"]' main services/a/sharedx/y.go
 run_case input-dir-substring-lookalike '[]' main vendor/services/a/shared/x.go
+# The ui pseudo-module is a valid rule target but never selects a go.work module or enters the matrix.
+run_case ui-input-dir-not-in-matrix '[]' main docs/ui-only/cases.json
+run_case ui-input-file-not-in-matrix '[]' main docs/ui.json
 run_case input-star "$all" main docs/interfaces/x.json
 run_case input-star-lookalike '[]' main docs/interfaces.md
 
@@ -215,10 +218,14 @@ real_case() {
       echo "FAIL: real-$name: $m not selected in $got"; failures=$((failures + 1)); return
     fi
   done
+  if grep -qF '"ui"' <<<"$got"; then
+    echo "FAIL: real-$name: the ui pseudo-module is in the matrix: $got"; failures=$((failures + 1)); return
+  fi
   echo "ok: real-$name"
 }
 real_case bff-walks-helm-charts releases/charts/bff/values.yaml services/self-service/bff
 real_case account-payment-reads-customer-management services/customer-management/internal/domain/x.go services/account-payment,services/customer-management
+real_case ui-external-attachment-fixture testdata/attachment-url/cases.json services/party-management
 real_case bff-reads-saga-fixtures services/self-service/docs/contracts/saga-status-completed.json services/self-service/bff,services/pocv,services/order-management
 real_case order-management-reads-pocv-doc services/pocv/docs/ARCHITECTURE.md services/order-management
 real_case quote-reads-shopping-cart services/shopping-cart/internal/core/domain/cart.go services/quote,services/shopping-cart

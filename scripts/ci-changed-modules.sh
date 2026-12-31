@@ -7,6 +7,9 @@
 # .golangci.yml, pkg/ (the shared library and its nested modules), scripts/ and the Go workflow itself.
 # A module is also listed when a file it reads from outside its own directory changed, as declared in
 # scripts/ci-module-inputs.txt (e.g. account-payment's contract test reads customer-management's sources).
+# The pseudo-module `ui` in that file lists the files the self-service UI tests read from outside
+# services/self-service/ui/; it is never a go.work module, so it never appears in the matrix: only
+# scripts/ci-plan.sh reads those lines (for its ui output).
 # Fails closed: an unreadable go.work, no modules, or a failing git diff is an error, never "nothing to do".
 set -euo pipefail
 
@@ -65,7 +68,7 @@ if [ -n "$base" ]; then
     mod="${mod%$'\r'}"
     prefix="${prefix%$'\r'}"
     case "$mod" in "" | "#"*) continue ;; esac
-    if [ -z "$prefix" ] || { [ "$mod" != "*" ] && ! grep -qxF "$mod" <<<"$modules"; }; then
+    if [ -z "$prefix" ] || { [ "$mod" != "*" ] && [ "$mod" != "ui" ] && ! grep -qxF "$mod" <<<"$modules"; }; then
       echo "FAIL: bad rule in $inputs: $mod $prefix" >&2
       exit 1
     fi
