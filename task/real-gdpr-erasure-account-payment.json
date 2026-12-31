@@ -43,7 +43,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:38:56Z",
@@ -105,5 +105,11 @@
       "decision": "The existing outbox migration test now migrates to version 6 and back up instead of Steps(-1).",
       "rationale": "Steps(-1) steps down the latest migration, which is no longer the outbox; the assertion of the test (down drops outbox_events and its indexes, up restores them) is unchanged and it also checks the ledger is back."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-account-payment",
+    "pr_number": 994,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/994",
+    "pushed_at": "2026-12-31T19:39:26Z"
+  }
 }
