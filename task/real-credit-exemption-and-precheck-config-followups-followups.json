@@ -9,14 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Add a boundary table test in repository/exemptions_test.go comparing the SQL status filter with domain StatusAt at from==now, until==now, revoked with future window, and null until (mutating active 'valid_until > ?' to '>= ?' currently survives)",
-      "done": false
-    },
-    {
-      "step": "An explicit limit=0 is silently treated as the default page (50) although the docs say limit is 1..500; return 400 for an explicit 0 (distinguish absent from 0 in listQuery)",
-      "done": false
-    },
-    {
       "step": "The list returns a plain array with no X-Total-Count / X-Result-Count headers as service-inventory does; decide whether the operator list should add them for TMF-style paging",
       "done": false
     }

@@ -1,0 +1,67 @@
+{
+  "title": "Follow-ups from real-credit-exemption-and-precheck-config review",
+  "description": "Non-blocking findings from the review of PR #807 (https://github.com/rohekood/tmf-ai-demo/pull/807) of task real-credit-exemption-and-precheck-config.",
+  "status": "inprogress",
+  "milestone": "M5",
+  "area": "services/credit-check",
+  "depends_on": [
+    "real-credit-exemption-and-precheck-config"
+  ],
+  "checklist": [
+    {
+      "step": "TestDebugSubscriber_ConcurrentReconcile_StressNoLeak (bff/internal/transport/rabbitmq/debug_cost_test.go:333, '1 starts overlapped a running consumer') failed once under CPU load (parallel mutation runs) and passed on rerun; not touched by this PR. Make it deterministic (moved to task bff-debug-cost-stress-test-flake: outside services/credit-check)",
+      "done": true
+    },
+    {
+      "step": "List of exemptions is capped at 500 with no paging or status filter (usecase.MaxExemptionList); add a limit/offset or status filter before an operator UI relies on it",
+      "done": true
+    },
+    {
+      "step": "Add a boundary table test in services/credit-check/internal/adapter/repository/exemptions_test.go comparing the SQL status filter with domain StatusAt at from==now, until==now, revoked with a future window, and null until; mutating active 'valid_until > ?' to '>= ?' (exemptions.go:58) must be killed",
+      "done": false
+    },
+    {
+      "step": "An explicit limit=0 must return 400 (docs and decision say limit is 1..500); distinguish absent from 0 in listQuery (exemption_handler.go:132) and add a handler test",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:18:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 1 (bff debug_cost_test.go flaky stress test) is left for a separate task; this task changed only services/credit-check.",
+      "rationale": "The test lives in services/bff, outside the credit-check scope given for this parallel run; editing it here would collide with other workers. Rejected: fixing it in this PR."
+    },
+    {
+      "timestamp": "2026-12-31T13:18:03Z",
+      "recorded_by": "task-worker",
+      "decision": "GET exemptions takes status (active|scheduled|expired|revoked), limit (1..500, default 50) and offset; the response stays a plain array (no envelope or total).",
+      "rationale": "Keeps the contract backward compatible for existing callers; a page shorter than limit is the last. Status is filtered in SQL with the use case's clock so it matches domain.Exemption.StatusAt. Rejected: an envelope with totals (breaking change) and keyset paging (offset is enough for an operator list); limit above 500 is a 400, not silently clamped."
+    }
+  ],
+  "git": {
+    "branch": "task/real-credit-exemption-and-precheck-config-followups",
+    "pr_number": 963,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/963",
+    "pushed_at": "2026-12-31T13:18:31Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T13:33:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/963",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "services/credit-check/internal/adapter/repository/exemptions.go",
+        "line": 58,
+        "summary": "The SQL status predicates decide whether a credit exemption counts as active but have no boundary test; the reviewer own mutation valid_until > ? to >= ? survived. Add a table test against domain StatusAt (from==now, until==now, revoked+future, null until)."
+      },
+      {
+        "file": "services/credit-check/internal/adapter/handler/exemption_handler.go",
+        "line": 132,
+        "summary": "Explicit limit=0 silently becomes 50 though the contract says 1..500 and limit>500 is a 400. Return 400 and test it."
+      }
+    ],
+    "notes": "Reviewed at 694ec1d8. SQL status predicates read against domain StatusAt: revoked first; scheduled = from > now; expired = from <= now AND until <= now; active = from <= now AND (until null OR until > now); equal at from==now (active), until==now (expired), revoked+future (revoked), null until (active). Not proven by a boundary test though (see follow-ups): mutating active 'valid_until > ?' to '>= ?' survived TestExemptions*. ORDER BY created_at DESC, id is deterministic for offset paging; idx_credit_exemptions_created covers the leading key. Default limit 50: no caller in UI, BFF, other services, e2e or charts lists exemptions (only docker-compose/values comments), so no live caller loses rows; operator/curl users now need offset. Authorization unchanged (same handler gate; only the list query changed). Passed: go test -race -p 1 -count=1 for services/credit-check (all ok), coverage-gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone rc=0, CI green. Checklist item 1 (bff stress-test flake) is out of scope and was split into task bff-debug-cost-stress-test-flake. Non-blocking findings in real-credit-exemption-and-precheck-config-followups-followups. | pr-decision override: both follow-up items sit in code this PR introduces, are cheap, and the first is a proven surviving mutation on a credit-decision predicate; 100% line coverage is not mutation adequacy. They must land here, not as follow-ups. Re-ran tests, coverage 100%, lint 0, standalone rc=0 (all fine); CI was still pending at decision time."
+  },
+  "stage": "needs_work"
+}
