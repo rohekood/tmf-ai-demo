@@ -488,9 +488,23 @@ func (r *postgresRepo) GetOrder(ctx context.Context, id string) (domain.ProductO
 	return toDomain(row), nil
 }
 
-func (r *postgresRepo) ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error) {
+func (r *postgresRepo) ListOrders(ctx context.Context, filter domain.OrderFilter, offset, limit int) ([]domain.ProductOrder, error) {
 	var rows []OrderTable
-	if err := r.db.WithContext(ctx).Order("created_at DESC, id").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+	q := r.db.WithContext(ctx)
+	if filter.Kind != "" {
+		q = q.Where("kind = ?", filter.Kind)
+	}
+	switch filter.Fulfilment {
+	case "":
+	case domain.FulfilmentOpen:
+		q = q.Where("(fulfilment_state IS NULL OR fulfilment_state IN ?)", []string{domain.FulfilmentAcknowledged, domain.FulfilmentInProgress})
+	default:
+		q = q.Where("fulfilment_state = ?", filter.Fulfilment)
+	}
+	if !filter.Before.IsZero() {
+		q = q.Where("created_at < ?", filter.Before.UTC())
+	}
+	if err := q.Order("created_at DESC, id").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("db list orders failed: %w", err)
 	}
 	orders := make([]domain.ProductOrder, len(rows))

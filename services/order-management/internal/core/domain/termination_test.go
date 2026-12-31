@@ -103,3 +103,19 @@ func TestRequestCancel_ATerminationOrderCannotBeCancelled(t *testing.T) {
 	_, err := RequestCancel(ProductOrder{Kind: KindTermination, State: StateCompleted})
 	assert.ErrorIs(t, err, ErrNotCancellable)
 }
+
+func TestOrderFilter_ValidatesKindAndFulfilment(t *testing.T) {
+	assert.True(t, OrderFilter{}.Valid())
+	assert.True(t, OrderFilter{Kind: KindTermination, Fulfilment: FulfilmentOpen}.Valid())
+	assert.True(t, OrderFilter{Kind: KindPurchase, Fulfilment: FulfilmentFailed}.Valid())
+	assert.False(t, OrderFilter{Kind: "refund"}.Valid())
+	assert.False(t, OrderFilter{Fulfilment: "stuck"}.Valid())
+}
+
+func TestTerminationFailed_OnlyATerminationWhoseServiceOrderFailed(t *testing.T) {
+	failed := &Fulfilment{State: FulfilmentFailed}
+	assert.True(t, ProductOrder{Kind: KindTermination, Fulfilment: failed}.TerminationFailed())
+	assert.False(t, ProductOrder{Kind: KindPurchase, Fulfilment: failed}.TerminationFailed())
+	assert.False(t, ProductOrder{Kind: KindTermination}.TerminationFailed())
+	assert.False(t, ProductOrder{Kind: KindTermination, Fulfilment: &Fulfilment{State: FulfilmentCompleted}}.TerminationFailed())
+}

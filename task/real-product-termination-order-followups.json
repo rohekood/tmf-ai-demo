@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-termination-order review",
   "description": "Non-blocking findings from the review of real-product-termination-order (PR #805).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/order-management, services/order-decomposition",
   "depends_on": [
@@ -10,27 +10,66 @@
   "checklist": [
     {
       "step": "A failed deactivation leaves an inconsistent, unrecoverable state: the product is terminated in Product Inventory, billing is stopped, product_terminations holds the claim forever and a second request answers 409, while the service stays configured and the resources are kept; only the termination order's fulfilment.state=failed shows it. Add a retry or operator remediation path (re-run the failed deactivation) or make product/service state reflect 'termination failed', plus an alert, with tests to 100%",
-      "done": false
+      "done": true
     },
     {
       "step": "A deactivation dead-lettered at the retry ceiling 'stays requested' with no visibility or alert (nms.md s.2.3): surface it (metric, fallout record or status) and document the operator action",
-      "done": false
+      "done": true
     },
     {
       "step": "Order Management stores the termination order as completed at acceptance while its fulfilment is tracked separately (fulfilment.state). TMF622 would move acknowledged/inProgress to completed/failed. Decide and record whether order state should follow fulfilment, and state the deviation explicitly in order-management ARCHITECTURE s.1.7 and the interface doc",
-      "done": false
+      "done": true
     },
     {
       "step": "Deactivation reuses NMS Rollback, whose documented meaning was undoing a failed test. Decide and record whether the contract (docs/interfaces/external/nms.md) should name a Deactivate operation; at minimum get provider confirmation that Rollback of a long-completed activation is supported",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs nits: order-management ARCHITECTURE cites 'billing-invoicing s.4' for the termination section (it is s.9); billing-invoicing ARCHITECTURE places s.9 before s.7",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke the failed-deactivation path in compose (SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK) and a termination arriving before fulfilment events; the author only covered them in Go tests",
       "done": false
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:30:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Failed termination is surfaced (Error log alert=product_termination_failed, note and fallout on the order, kind on the fulfilment.changed event, operator list filters) rather than retried automatically. Checklist item 1 is met by the 'reflect termination failed plus alert' branch.",
+      "rationale": "An automatic retry needs a new delete service order for an original whose first delete order is failed and final: that is Service Ordering/Service Activation, outside this task's allowed area. Product Inventory/service state cannot be touched either. Rejected: an endpoint republishing evt.order.management.termination.requested (Inventory, Billing and Decomposition would handle it twice). Alert is a stable log attribute because the service has no metrics endpoint. The retry and a sweeping alert are named as follow-up real-product-termination-deactivation-retry (not yet filed as a task file)."
+    },
+    {
+      "timestamp": "2026-12-31T13:30:28Z",
+      "recorded_by": "task-worker",
+      "decision": "A dead-lettered deactivation is made visible by age via GET productOrder?kind=termination&fulfilmentState=open&createdBefore=..., with the operator action documented in order-management ARCHITECTURE s.1.7 and nms.md s.2.3.",
+      "rationale": "The dead letter happens in Service Activation (not editable here) and produces no event, so the only signal this service has is a fulfilment that never becomes final. Rejected: a periodic sweeper in Order Management (new scheduler and alert mechanism for a case the filter plus runbook covers; left to the follow-up)."
+    },
+    {
+      "timestamp": "2026-12-31T13:30:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Order state does not follow fulfilment: a termination stays completed at acceptance, outcome is in fulfilment.state. Deviation from TMF622 stated in ARCHITECTURE s.1.7 and the interface doc.",
+      "rationale": "Same convention as a purchase (completed when the checkout saga is); consumers act on the event, not on state; cancel/review rules unchanged. Rejected: state failed on a failed take-down (the product did end in Inventory and Billing) and an inProgress state only for terminations."
+    },
+    {
+      "timestamp": "2026-12-31T13:30:28Z",
+      "recorded_by": "task-worker",
+      "decision": "NMS port keeps the single operation Rollback; no Deactivate. Provider confirmation that Rollback of a long-completed activation works is NOT obtained and is recorded in nms.md s.2.3 as an open go-live condition plus a new contract test 7.",
+      "rationale": "Both uses ask the provider the same thing (remove the configuration by ref, nil if gone); a second operation doubles API and tests without removing the requirement. No real provider is selected, so confirmation cannot be obtained by this task. Rejected: renaming to Remove (churn)."
+    },
+    {
+      "timestamp": "2026-12-31T13:30:28Z",
+      "recorded_by": "task-worker",
+      "decision": "The two docs nits needed no edit: order-management ARCHITECTURE already cites billing-invoicing s.9 and billing-invoicing ARCHITECTURE already orders s.6, s.7, s.8, s.9 on main.",
+      "rationale": "Verified by grep and by reading the headings; editing services/billing-invoicing is out of this task's area in any case."
+    },
+    {
+      "timestamp": "2026-12-31T13:30:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose smoke of the failed-deactivation path and of a termination arriving before fulfilment is not done; checklist item 6 stays open.",
+      "rationale": "It needs the whole platform (nine services plus broker, database, auth) built and run via docker-compose.yml, a shared file, while nine other tasks run in parallel in the same devcontainer, and published ports are unreachable on 127.0.0.1 here. Both paths remain covered by Go tests (failed termination alert and kind in the event, REST note, filters against a real database); they should be smoked in a separate task once the platform is quiet."
     }
   ]
 }

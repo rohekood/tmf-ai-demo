@@ -311,7 +311,13 @@ func fromDomain(o domain.ProductOrder) productOrder {
 	}
 	if f := o.Fulfilment; f != nil {
 		out.Fulfilment = &fulfilment{ServiceOrderID: f.ServiceOrderID, State: f.State, Reason: f.Reason, Fallout: f.Fallout(), UpdatedAt: f.At}
-		if f.Fallout() {
+		if o.TerminationFailed() {
+			text := "Termination failed: the product has ended in inventory and billing, but its service is still configured and its resources are kept; an operator must finish the take-down"
+			if f.Reason != "" {
+				text += " (" + f.Reason + ")"
+			}
+			out.Notes = append(out.Notes, note{Author: "service-ordering", Text: text})
+		} else if f.Fallout() {
 			text := "Fulfilment failed (fallout)"
 			if f.Reason != "" {
 				text += ": " + f.Reason
@@ -356,7 +362,16 @@ func (h *RestHandler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "badRequest", "offset must be >= 0 and limit between 1 and "+strconv.Itoa(maxLimit))
 		return
 	}
-	orders, err := h.uc.ListOrders(r.Context(), offset, limit)
+	filter := domain.OrderFilter{Kind: q.Get("kind"), Fulfilment: q.Get("fulfilmentState")}
+	if b := q.Get("createdBefore"); b != "" {
+		t, err := time.Parse(time.RFC3339, b)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "badRequest", "createdBefore must be an RFC 3339 date")
+			return
+		}
+		filter.Before = t
+	}
+	orders, err := h.uc.ListOrders(r.Context(), filter, offset, limit)
 	if err != nil {
 		writeFailure(w, err)
 		return

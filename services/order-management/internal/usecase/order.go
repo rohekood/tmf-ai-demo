@@ -4,6 +4,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -198,7 +199,9 @@ func (u *orderUseCase) RecordFulfilment(ctx context.Context, cmd domain.Fulfilme
 		return err
 	}
 	now := u.now()
+	var terminationFailed bool
 	result, err := u.repo.RecordFulfilment(ctx, cmd, now, func(o domain.ProductOrder, previous string) domain.OutboxEvent {
+		terminationFailed = o.TerminationFailed()
 		return fulfilmentChangedEvent(o, previous, now)
 	})
 	if err != nil {
@@ -208,11 +211,29 @@ func (u *orderUseCase) RecordFulfilment(ctx context.Context, cmd domain.Fulfilme
 	case result != domain.FulfilmentApplied:
 		// A redelivery or an event older than what is recorded: the recorded state stands.
 		slog.InfoContext(ctx, "service order state not recorded", "orderId", cmd.OrderID, "serviceOrderId", cmd.ServiceOrderID, "state", cmd.State, "result", result)
+	case terminationFailed:
+		// The product has ended in Product Inventory and Billing, its service stays configured and its
+		// resources are kept: an operator must act (ARCHITECTURE s.1.7). The alert key is stable so a
+		// log based alert rule can match it.
+		slog.ErrorContext(ctx, "product termination failed: the service is still configured and its resources are kept, operator action needed",
+			"alert", AlertTerminationFailed, "orderId", cmd.OrderID, "serviceOrderId", cmd.ServiceOrderID, "reason", cmd.Reason)
 	case cmd.State == domain.FulfilmentFailed:
 		// Recorded only: handling the fallout is gap-025-assurance-sla-and-fallout.
 		slog.WarnContext(ctx, "service order failed: product order has fulfilment fallout", "orderId", cmd.OrderID, "serviceOrderId", cmd.ServiceOrderID, "reason", cmd.Reason)
 	}
 	return nil
+}
+
+// AlertTerminationFailed is the value of the "alert" attribute of the Error log written when the
+// service order of a termination failed.
+const AlertTerminationFailed = "product_termination_failed"
+
+// kindOf is the order's kind; an order stored without one is a purchase.
+func kindOf(o domain.ProductOrder) string {
+	if o.Kind == "" {
+		return domain.KindPurchase
+	}
+	return o.Kind
 }
 
 // fulfilmentChangedEvent is evt.order.management.fulfilment.changed, the product order's
@@ -226,6 +247,7 @@ func fulfilmentChangedEvent(order domain.ProductOrder, previous string, now time
 		SagaID          string    `json:"sagaId"`
 		OrderID         string    `json:"orderId"`
 		CustomerID      string    `json:"customerId"`
+		Kind            string    `json:"kind"`
 		State           string    `json:"state"`
 		ServiceOrderID  string    `json:"serviceOrderId"`
 		FulfilmentState string    `json:"fulfilmentState"`
@@ -233,7 +255,7 @@ func fulfilmentChangedEvent(order domain.ProductOrder, previous string, now time
 		Reason          string    `json:"reason,omitempty"`
 		Fallout         bool      `json:"fallout"`
 		Date            time.Time `json:"date"`
-	}{order.SagaID, order.ID, order.CustomerID, order.State, f.ServiceOrderID, f.State, previous, f.Reason, f.Fallout(), f.At})
+	}{order.SagaID, order.ID, order.CustomerID, kindOf(order), order.State, f.ServiceOrderID, f.State, previous, f.Reason, f.Fallout(), f.At})
 	return domain.OutboxEvent{
 		ID: uuid.NewString(), Topic: domain.EvtFulfilmentChanged, Payload: payload,
 		Status: domain.OutboxStatusPending, CreatedAt: now.UTC(),
@@ -296,8 +318,11 @@ func (u *orderUseCase) GetOrder(ctx context.Context, id string) (domain.ProductO
 	return u.repo.GetOrder(ctx, id)
 }
 
-func (u *orderUseCase) ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error) {
-	return u.repo.ListOrders(ctx, offset, limit)
+func (u *orderUseCase) ListOrders(ctx context.Context, filter domain.OrderFilter, offset, limit int) ([]domain.ProductOrder, error) {
+	if !filter.Valid() {
+		return nil, fmt.Errorf("%w: unknown kind or fulfilment filter", domain.ErrInvalidRequest)
+	}
+	return u.repo.ListOrders(ctx, filter, offset, limit)
 }
 
 func (u *orderUseCase) TerminateProducts(ctx context.Context, req domain.TerminationRequest) (domain.ProductOrder, error) {
