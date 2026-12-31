@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2 on 07ffc4bc. Fix verified: with the DO $check$ guard disabled (IF n > 0 -> n > 99) TestMigration_RefusesADuplicateRedemptionReference now FAILS (error is the unique-key failure; both the message assertion and NotContains 'duplicate key' fire); reverted, tree clean; restored test passes. git diff origin/main...HEAD has no go.work.sum and no unintended files; the only change since round 1 is the test assertion plus the task JSONs. Loyalty merge, triggers, canonicalisation, HEAD 405 test unchanged. Follow-up removals (duplicate-reference test item, go.work.sum item) are honest: both fixed in this PR; remaining four items stay in gap-025-customer-engagement-api-auth-followups-followups-followups. customer-engagement tests -race -p 1 green per package (repository 23s, cmd/server 80s, rest), coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone exit 0, CI green on head including CI summary (11 pass, 5 skipped, 0 failed). No new findings; no visible surface (no smoke run)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T22:24:27Z",
+    "verdict": "merge",
+    "notes": "Round 2 on head 9783c158. Disabled the DO $check$ guard in migration 000008 (IF n > 0 -> n < 0): TestMigration_RefusesADuplicateRedemptionReference FAILS (unique-key error; message assertion and NotContains 'duplicate key' both fire); reverted. git diff origin/main...HEAD has no go.work.sum and no unintended files. Re-ran customer-engagement tests -race -p 1 per package (all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone ok, validate-task-board clean. Follow-up removals honest (4 items remain in the followups-followups-followups task). CI green on head incl. CI summary. No visible surface, no smoke."
   }
 }
