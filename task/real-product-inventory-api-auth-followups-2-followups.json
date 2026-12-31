@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T23:27:45Z",
@@ -29,5 +29,11 @@
       "decision": "No CI or script change for the failing-test-name item: scripts/coverage-gate.sh already prints a 'failure lines' section (grep -n of --- FAIL, === FAIL, FAIL, panic:, DATA RACE, fatal error) before the full log, for every module including internal/transport/http, and scripts/coverage-gate.test.sh (case failing-test-named) asserts it.",
       "rationale": "CI runs the BFF tests only through the gate (ci.yml 'Race tests and coverage gate'), so a flaky test's name is already surfaced. Rejected switching to go test -json/gotestsum: it would edit shared scripts/ci workflow files (workflow-scope push risk) for no extra information."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-inventory-api-auth-followups-2-followups",
+    "pr_number": 1009,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1009",
+    "pushed_at": "2026-12-31T23:28:10Z"
+  }
 }
