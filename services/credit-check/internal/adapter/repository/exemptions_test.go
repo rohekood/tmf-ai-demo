@@ -127,19 +127,22 @@ func TestExemptions_ListIsNewestFirstFilteredAndBounded(t *testing.T) {
 	_, err := store.Revoke(ctx, "op", ids[0], time.Now())
 	require.NoError(t, err)
 
-	all, err := store.List(ctx, ports.ExemptionQuery{Limit: 10})
+	all, allTotal, err := store.List(ctx, ports.ExemptionQuery{Limit: 10})
 	require.NoError(t, err)
 	require.Len(t, all, 3)
 	assert.Equal(t, []string{ids[2], ids[1], ids[0]}, []string{all[0].ID, all[1].ID, all[2].ID})
 	assert.NotNil(t, all[2].RevokedAt, "a revoked exemption is listed")
 	assert.Equal(t, "op", all[2].RevokedBy)
 
-	one, err := store.List(ctx, ports.ExemptionQuery{CustomerID: "c-1", Limit: 10})
+	one, oneTotal, err := store.List(ctx, ports.ExemptionQuery{CustomerID: "c-1", Limit: 10})
 	require.NoError(t, err)
 	assert.Len(t, one, 2)
-	bounded, err := store.List(ctx, ports.ExemptionQuery{Limit: 1})
+	assert.Equal(t, 3, allTotal)
+	assert.Equal(t, 2, oneTotal)
+	bounded, boundedTotal, err := store.List(ctx, ports.ExemptionQuery{Limit: 1})
 	require.NoError(t, err)
 	assert.Len(t, bounded, 1)
+	assert.Equal(t, 3, boundedTotal, "the total ignores the page size")
 }
 
 func TestExemptions_ListFiltersByStatusAndPages(t *testing.T) {
@@ -164,13 +167,15 @@ func TestExemptions_ListFiltersByStatusAndPages(t *testing.T) {
 	_, err := store.Revoke(ctx, "op", revoked.ID, now)
 	require.NoError(t, err)
 
+	var lastTotal int
 	ids := func(q ports.ExemptionQuery) []string {
 		q.Now = now
 		if q.Limit == 0 {
 			q.Limit = 10
 		}
-		got, err := store.List(ctx, q)
+		got, total, err := store.List(ctx, q)
 		require.NoError(t, err)
+		lastTotal = total
 		out := make([]string, 0, len(got))
 		for _, e := range got {
 			assert.True(t, q.Status == "" || e.StatusAt(now) == q.Status, "%s is %s", e.ID, e.StatusAt(now))
@@ -179,16 +184,25 @@ func TestExemptions_ListFiltersByStatusAndPages(t *testing.T) {
 		return out
 	}
 	assert.Equal(t, []string{windowed.ID, open.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionActive, CustomerID: "c-1"}))
+	assert.Equal(t, 2, lastTotal)
 	assert.Equal(t, []string{scheduled.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionScheduled}))
+	assert.Equal(t, 1, lastTotal)
 	assert.Equal(t, []string{expired.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionExpired}))
+	assert.Equal(t, 1, lastTotal)
 	assert.Equal(t, []string{revoked.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionRevoked}))
+	assert.Equal(t, 1, lastTotal)
 	assert.Len(t, ids(ports.ExemptionQuery{}), 5)
+	assert.Equal(t, 5, lastTotal)
 
 	all := []string{revoked.ID, expired.ID, scheduled.ID, windowed.ID, open.ID}
 	assert.Equal(t, all[:2], ids(ports.ExemptionQuery{Limit: 2}))
 	assert.Equal(t, all[2:4], ids(ports.ExemptionQuery{Limit: 2, Offset: 2}))
 	assert.Equal(t, all[4:], ids(ports.ExemptionQuery{Limit: 2, Offset: 4}))
+	assert.Equal(t, 5, lastTotal, "the total is every match, not the page")
 	assert.Empty(t, ids(ports.ExemptionQuery{Limit: 2, Offset: 5}))
+	assert.Equal(t, 5, lastTotal, "an offset at the total leaves an empty page and the full count")
+	assert.Empty(t, ids(ports.ExemptionQuery{Limit: 2, Offset: 500}))
+	assert.Equal(t, 5, lastTotal, "an offset far beyond the total too")
 }
 
 func TestExemptions_RevokeKeepsTheFirstRevocation(t *testing.T) {
@@ -227,7 +241,7 @@ func TestExemptions_ReportDatabaseFailures(t *testing.T) {
 	ctx := context.Background()
 	_, err := store.ActiveFor(ctx, "c-1")
 	require.Error(t, err)
-	_, err = store.List(ctx, ports.ExemptionQuery{Limit: 1})
+	_, _, err = store.List(ctx, ports.ExemptionQuery{Limit: 1})
 	require.Error(t, err)
 	_, err = store.Create(ctx, "op", grant("c-1", "ALL"))
 	require.Error(t, err)
@@ -320,8 +334,12 @@ func TestExemptions_StatusFilterAgreesWithStatusAtAtTheBoundaries(t *testing.T) 
 			}
 		}
 		require.NotEmpty(t, want, "the cases cover %s", status)
-		got, err := store.List(ctx, ports.ExemptionQuery{Status: status, Now: now, Limit: 100})
+		got, total, err := store.List(ctx, ports.ExemptionQuery{Status: status, Now: now, Limit: 100})
 		require.NoError(t, err)
+		assert.Equal(t, len(want), total, "the count of %s agrees with the page", status)
+		_, offTotal, err := store.List(ctx, ports.ExemptionQuery{Status: status, Now: now, Limit: 1, Offset: 100})
+		require.NoError(t, err)
+		assert.Equal(t, len(want), offTotal, "the count of %s survives an offset beyond it", status)
 		have := map[string]string{}
 		for _, e := range got {
 			have[e.ID] = e.ID

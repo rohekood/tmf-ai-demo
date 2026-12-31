@@ -41,9 +41,23 @@ func (r *exemptionRepo) ActiveFor(ctx context.Context, customerID string) ([]dom
 }
 
 // List implements ports.ExemptionStore. The status filter is the SQL form of
-// domain.Exemption.StatusAt, so the page and the status shown agree.
-func (r *exemptionRepo) List(ctx context.Context, q ports.ExemptionQuery) ([]domain.Exemption, error) {
-	tx := r.db.WithContext(ctx).Order("created_at DESC, id").Limit(q.Limit).Offset(q.Offset)
+// domain.Exemption.StatusAt, so the page and the status shown agree. The total counts through the
+// same filtered query as the page (exemptionFilter), so the two cannot drift apart.
+func (r *exemptionRepo) List(ctx context.Context, q ports.ExemptionQuery) ([]domain.Exemption, int, error) {
+	var total int64
+	var rows []CreditExemptionTable
+	err := exemptionFilter(r.db.WithContext(ctx).Model(&CreditExemptionTable{}), q).Count(&total).Error
+	if err == nil {
+		err = exemptionFilter(r.db.WithContext(ctx), q).Order("created_at DESC, id").Limit(q.Limit).Offset(q.Offset).Find(&rows).Error
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	return toExemptions(rows), int(total), nil
+}
+
+// exemptionFilter adds q's customer and status predicates (never its paging) to tx.
+func exemptionFilter(tx *gorm.DB, q ports.ExemptionQuery) *gorm.DB {
 	if customerID := domain.CanonicalCustomerID(q.CustomerID); customerID != "" {
 		tx = tx.Where("customer_id = ?", customerID)
 	}
@@ -57,11 +71,7 @@ func (r *exemptionRepo) List(ctx context.Context, q ports.ExemptionQuery) ([]dom
 	case domain.ExemptionActive:
 		tx = tx.Where("revoked_at IS NULL AND valid_from <= ? AND (valid_until IS NULL OR valid_until > ?)", q.Now, q.Now)
 	}
-	var rows []CreditExemptionTable
-	if err := tx.Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	return toExemptions(rows), nil
+	return tx
 }
 
 // Create implements ports.ExemptionStore.

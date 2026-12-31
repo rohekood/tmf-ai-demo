@@ -54,8 +54,8 @@ func (f fakeStore) Find(_ context.Context, customerID string) (domain.CreditHist
 type noExemptions struct{}
 
 func (noExemptions) ActiveFor(context.Context, string) ([]domain.Exemption, error) { return nil, nil }
-func (noExemptions) List(context.Context, ports.ExemptionQuery) ([]domain.Exemption, error) {
-	return nil, nil
+func (noExemptions) List(context.Context, ports.ExemptionQuery) ([]domain.Exemption, int, error) {
+	return nil, 0, nil
 }
 func (noExemptions) Create(context.Context, string, domain.Exemption) (domain.Exemption, error) {
 	return domain.Exemption{}, nil

@@ -121,13 +121,14 @@ type adminStore struct {
 	revokedID string
 	revokedAt time.Time
 	queries   []ports.ExemptionQuery
+	total     int
 	err       error
 }
 
 func (a *adminStore) ActiveFor(context.Context, string) ([]domain.Exemption, error) { return nil, nil }
-func (a *adminStore) List(_ context.Context, q ports.ExemptionQuery) ([]domain.Exemption, error) {
+func (a *adminStore) List(_ context.Context, q ports.ExemptionQuery) ([]domain.Exemption, int, error) {
 	a.queries = append(a.queries, q)
-	return a.created, a.err
+	return a.created, a.total, a.err
 }
 func (a *adminStore) Create(_ context.Context, actor string, e domain.Exemption) (domain.Exemption, error) {
 	a.actor = actor
@@ -191,16 +192,27 @@ func TestRevokeStampsTheClockAndTheActor(t *testing.T) {
 func TestListCanonicalisesTheFilterAndDefaultsThePage(t *testing.T) {
 	store := &adminStore{}
 	uc := usecase.NewManageExemptions(store, discard(), func() time.Time { return now })
-	_, err := uc.List(context.Background(), ports.ExemptionQuery{CustomerID: "  c-1 "})
+	_, _, err := uc.List(context.Background(), ports.ExemptionQuery{CustomerID: "  c-1 "})
 	require.NoError(t, err)
 	assert.Equal(t, []ports.ExemptionQuery{{CustomerID: "c-1", Now: now, Limit: usecase.DefaultExemptionPage}}, store.queries)
+}
+
+func TestListReturnsTheStoresTotal(t *testing.T) {
+	store := &adminStore{total: 42}
+	uc := usecase.NewManageExemptions(store, discard(), func() time.Time { return now })
+	_, total, err := uc.List(context.Background(), ports.ExemptionQuery{Limit: 1})
+	require.NoError(t, err)
+	assert.Equal(t, 42, total)
+	_, total, err = uc.List(context.Background(), ports.ExemptionQuery{Offset: -1})
+	require.Error(t, err)
+	assert.Zero(t, total)
 }
 
 func TestListPassesTheStatusAndPage(t *testing.T) {
 	store := &adminStore{}
 	uc := usecase.NewManageExemptions(store, discard(), func() time.Time { return now })
 	for _, st := range []domain.ExemptionStatus{domain.ExemptionActive, domain.ExemptionScheduled, domain.ExemptionExpired, domain.ExemptionRevoked} {
-		_, err := uc.List(context.Background(), ports.ExemptionQuery{Status: st, Limit: usecase.MaxExemptionList, Offset: 20})
+		_, _, err := uc.List(context.Background(), ports.ExemptionQuery{Status: st, Limit: usecase.MaxExemptionList, Offset: 20})
 		require.NoError(t, err)
 	}
 	require.Len(t, store.queries, 4)
@@ -213,7 +225,7 @@ func TestListRefusesABadStatusOrPage(t *testing.T) {
 	for _, q := range []ports.ExemptionQuery{
 		{Status: "pending"}, {Limit: -1}, {Limit: usecase.MaxExemptionList + 1}, {Offset: -1},
 	} {
-		_, err := uc.List(context.Background(), q)
+		_, _, err := uc.List(context.Background(), q)
 		require.ErrorIs(t, err, domain.ErrInvalidExemption, "%+v", q)
 	}
 	assert.Empty(t, store.queries, "an invalid query reads nothing")
@@ -221,7 +233,7 @@ func TestListRefusesABadStatusOrPage(t *testing.T) {
 
 func TestListReportsAStoreFailure(t *testing.T) {
 	uc := usecase.NewManageExemptions(&adminStore{err: errors.New("db down")}, discard(), func() time.Time { return now })
-	_, err := uc.List(context.Background(), ports.ExemptionQuery{})
+	_, _, err := uc.List(context.Background(), ports.ExemptionQuery{})
 	require.Error(t, err)
 }
 
@@ -257,7 +269,7 @@ func TestGrantAndListUseTheCanonicalCustomerID(t *testing.T) {
 	_, err := uc.Grant(context.Background(), "op", ports.ExemptionGrant{CustomerID: ucUpper, Reason: "VIP"})
 	require.NoError(t, err)
 	assert.Equal(t, ucLower, store.created[0].CustomerID)
-	_, err = uc.List(context.Background(), ports.ExemptionQuery{CustomerID: ucUpper})
+	_, _, err = uc.List(context.Background(), ports.ExemptionQuery{CustomerID: ucUpper})
 	require.NoError(t, err)
 	assert.Equal(t, ucLower, store.queries[0].CustomerID)
 }

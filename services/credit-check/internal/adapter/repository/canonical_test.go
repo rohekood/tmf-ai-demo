@@ -53,7 +53,7 @@ func TestCanonical_ExemptionIsStoredAndMatchedInTheCanonicalForm(t *testing.T) {
 		active, err := store.ActiveFor(ctx, form)
 		require.NoError(t, err)
 		assert.Len(t, active, 1, form)
-		listed, err := store.List(ctx, ports.ExemptionQuery{CustomerID: form, Limit: 10})
+		listed, _, err := store.List(ctx, ports.ExemptionQuery{CustomerID: form, Limit: 10})
 		require.NoError(t, err)
 		assert.Len(t, listed, 1, form)
 	}

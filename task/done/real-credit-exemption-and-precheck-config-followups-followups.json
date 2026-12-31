@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from real-credit-exemption-and-precheck-config-followups review",
+  "description": "Non-blocking findings from the review of PR #963 (https://github.com/rohekood/tmf-ai-demo/pull/963) of task real-credit-exemption-and-precheck-config-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/credit-check",
+  "depends_on": [
+    "real-credit-exemption-and-precheck-config-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The list returns a plain array with no X-Total-Count / X-Result-Count headers as service-inventory does; decide whether the operator list should add them for TMF-style paging",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T15:01:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Add X-Total-Count and X-Result-Count to GET /credit-check-api/v1/exemptions; the body stays a plain array. The store's List returns (page, total, err); the total is counted through the same filter function (exemptionFilter) as the page, with limit/offset untouched.",
+      "rationale": "product-inventory, service-inventory and resource-allocation all set both headers with the same TMF convention (total = every match, result = page size) and keep an array body, so consistency across the repo wins; TMF630 paging guidance uses these headers. Rejected: leaving it as is (the only paged list in the repo without a total, so an operator UI cannot show page counts and 'shorter than limit is last' breaks on exact multiples); an envelope object {items,total} (breaks the array contract and differs from every other service). Not rejected but accepted: the count and page are two statements, not one snapshot, so a concurrent grant can make them differ by a row; same as service-inventory. docs/interfaces/credit-check.json (outside this task's area) still describes the response without the headers and needs a one-line follow-up."
+    }
+  ],
+  "git": {
+    "branch": "task/real-credit-exemption-and-precheck-config-followups-followups",
+    "pr_number": 974,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/974",
+    "pushed_at": "2026-12-31T15:06:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T16:01:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/974",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1: docs/interfaces/credit-check.json now documents X-Total-Count (every match) and X-Result-Count (this page), matching exemption_handler.go list (both headers set on every 200); last-page rule corrected (offset + X-Result-Count reaches X-Total-Count; short page always last); wording consistent with service-inventory.json/product-inventory.json; JSON parses. Coverage gate credit-check 100% (first run hit a testcontainers postgres readiness timeout, passed on retry), CI green on head. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T16:29:41Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Own mutation: count ignoring the customer/status filter fails TestExemptions_ListIsNewestFirstFilteredAndBounded and TestExemptions_ListFiltersByStatusAndPages (expected 2, got 3/5); reverted. Re-ran credit-check tests with -race -p 1 (all pass; cmd/server and repository hit podman container start timeouts on some runs, passed on rerun), coverage gate 100% passed, golangci-lint 0 issues, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (branch 5 behind), CI on head b13f79d2 all green."
+  }
+}

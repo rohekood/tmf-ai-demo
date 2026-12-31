@@ -62,8 +62,9 @@ type ExemptionStore interface {
 	// not be read.
 	ActiveFor(ctx context.Context, customerID string) ([]domain.Exemption, error)
 	// List returns one page of exemptions, newest first, revoked and expired ones included unless
-	// q filters them out.
-	List(ctx context.Context, q ExemptionQuery) ([]domain.Exemption, error)
+	// q filters them out, with the number of exemptions that match q's filters whatever the page
+	// (the count and the page use the same predicates).
+	List(ctx context.Context, q ExemptionQuery) (page []domain.Exemption, total int, err error)
 	// Create stores a validated exemption and returns it with its id.
 	Create(ctx context.Context, actor string, e domain.Exemption) (domain.Exemption, error)
 	// Revoke withdraws the exemption, recording actor and the time. Revoking one already revoked
@@ -80,8 +81,8 @@ type ExemptionAdminUseCase interface {
 	Revoke(ctx context.Context, actor, id string) (domain.Exemption, error)
 	// List returns one page of the exemptions, newest first. An unknown status, a negative
 	// offset or a limit that is not 1..usecase.MaxExemptionList (0 is the default page) fails with
-	// domain.ErrInvalidExemption.
-	List(ctx context.Context, q ExemptionQuery) ([]domain.Exemption, error)
+	// domain.ErrInvalidExemption. total is every exemption matching the filters, not the page size.
+	List(ctx context.Context, q ExemptionQuery) (page []domain.Exemption, total int, err error)
 	// Now is the clock the statuses are read against.
 	Now() time.Time
 }
