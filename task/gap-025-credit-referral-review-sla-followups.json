@@ -39,6 +39,12 @@
       "recorded_by": "task-worker",
       "decision": "The migration lock_timeout test enforces up and down files after 000012; 000001-000012 are exempt.",
       "rationale": "Those were applied everywhere long ago and are not rewritten; 000013 is the first with the rule. The test also checks the setting precedes the first locking statement, and fails if no migration exercises it."
+    },
+    {
+      "timestamp": "2026-12-31T22:10:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the 'alerts once' test in this PR instead of leaving it as a follow-up: after the final 'after the alert' tick, TestReviewTick_ResendsAnUnansweredExpiryThenAlertsOnce asserts the stuck ERROR log count == 1 and the credit-review-expiry-stuck history entry count == 1. Removed the matching item from task/gap-025-credit-referral-review-sla-followups-followups.json.",
+      "rationale": "pr-decision found the stuck guard in expiryFollowUp was unprotected. Proved: replacing it with 'if false && ...' now fails the test (2 stuck log lines, 2 history entries); the mutation was reverted. Rejected: a separate new test (the existing scenario already reaches the post-alert state)."
     }
   ],
   "git": {
@@ -60,5 +66,5 @@
     ],
     "notes": "pocv tests -race all packages pass, coverage gate 100%, golangci-lint 0, go vet clean, check-modules-standalone exit 0. Mutations: legacy boundary 12->11 and dropping the expiry-mark condition both fail tests; removing the stuck guard survives (test weakness, tracked in gap-025-credit-referral-review-sla-followups-followups). Order Management review is idempotent (already_applied). Non-blocking findings in gap-025-credit-referral-review-sla-followups-followups. CI: all green except Go (services/order-management) still queued at review time (service not touched by this PR). pr-decision override: the reviewer's surviving mutation is blocking. 'Alerts once' is the headline behaviour of this change (one ERROR instead of one per minute tick) and the test is named for it, yet cannot fail if it breaks; the fix is moving two assertions. The race (operator types 'review expired' after the monitor mark) is acceptable: the order is rejected either way and only the reason code differs; keep it in the existing follow-up. Owner SLA decision (reminder ~4 working hours, auto-reject ~3 days, Amsterdam tz) is unaffected."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

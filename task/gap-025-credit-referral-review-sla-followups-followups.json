@@ -13,10 +13,6 @@
       "done": false
     },
     {
-      "step": "TestReviewTick_ResendsAnUnansweredExpiryThenAlertsOnce does not prove the stuck ERROR fires once: the log-count assertion runs before the last tick, which only checks the outbox event count. Mutating the guard 'if hasHistoryEvent(entries, HistoryCreditReviewExpiryStuck)' in expiryFollowUp to 'if false' leaves every pocv/usecase test green (the alert would repeat on every tick). Move the stuck-log count assertion and the history-entry count after the 'after the alert' tick.",
-      "done": false
-    },
-    {
       "step": "Race: an operator who rejects with the free text 'review expired' after the monitor wrote credit-review-expiry-requested but before Order Management answered the monitor's command is classified as an expiry (CREDIT_REVIEW_EXPIRED instead of CREDIT_REVIEW_REJECTED); the order is rejected either way. Either correlate by a command id carried in evt.order.management.reviewed (needs the order-management contract) or word the 'Reserved reason' paragraph of docs/design/04_order_capture_saga.md and services/pocv/docs/ARCHITECTURE.md so it says the mark must be absent ('without the mark'), not that the operator text is always REJECTED.",
       "done": false
     }

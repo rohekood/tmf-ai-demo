@@ -612,8 +612,13 @@ func TestReviewTick_ResendsAnUnansweredExpiryThenAlertsOnce(t *testing.T) {
 	}
 	clock.now = clock.now.Add(240 * time.Hour)
 	tick("after the alert", 1+DefaultExpiryMaxResends)
-	if got := repo.sagas["a"]; got.Status != domain.SagaStatusHeld || !hasHistoryEvent(historyEntries(got.History), domain.HistoryCreditReviewExpiryStuck) {
-		t.Errorf("saga = %s %s", got.Status, got.History)
+	// The alert is once: a later tick must neither log nor record it again.
+	if n := strings.Count(logs.String(), domain.OperatorExpiryStuckLogMessage); n != 1 {
+		t.Errorf("after the alert: %d stuck alerts, want 1:\n%s", n, logs)
+	}
+	got := repo.sagas["a"]
+	if n := countHistoryEvents(historyEntries(got.History), domain.HistoryCreditReviewExpiryStuck); got.Status != domain.SagaStatusHeld || n != 1 {
+		t.Errorf("saga = %s, %d stuck entries, want HELD and 1: %s", got.Status, n, got.History)
 	}
 }
 
