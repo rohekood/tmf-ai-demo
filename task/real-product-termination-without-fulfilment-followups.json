@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-product-termination-without-fulfilment review",
+  "description": "Non-blocking findings from the review of PR #981 (https://github.com/rohekood/tmf-ai-demo/pull/981), task real-product-termination-without-fulfilment.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management, services/order-decomposition, services/service-ordering",
+  "depends_on": [
+    "real-product-termination-without-fulfilment"
+  ],
+  "checklist": [
+    {
+      "step": "Assurance's B2B order SLA clock ends on evt.order.management.fulfilment.changed completed/cancelled only; evt.order.management.fulfilment.changed does not carry nothingToFulfil, so an order Service Ordering leaves acknowledged with nothingToFulfil keeps its clock open and eventually breaches. Carry nothingToFulfil in the fulfilment.changed event and let Assurance close (fulfilled) the clock for it; update docs/interfaces/order-management.json and assurance.json",
+      "done": false
+    },
+    {
+      "step": "A termination order that decomposes to no item (no termination rule) now gets a completed fulfilment with nothingToFulfil recorded on the termination order itself; add a test and a sentence to order-management ARCHITECTURE s.1.7 stating what the termination order's fulfilment means then",
+      "done": false
+    }
+  ]
+}
