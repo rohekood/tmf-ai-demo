@@ -97,5 +97,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests -race pass, pricing coverage 100%, golangci-lint 0 issues, go vet clean, standalone-module check exit 0, CI green on head except summary pending at review time. Mutations killed: header scrub with wrong id; ledger check disabled. Pricing erasure is off in every deployment until followups item 1 lands."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T20:42:48Z",
+    "verdict": "merge",
+    "notes": "Re-ran pricing tests -race by package (pass), coverage gate services/pricing 100%, golangci-lint 0 issues, check-modules-standalone exit 0, merge-tree vs origin/main clean, CI green on head 623671c4 incl. summary. Read the diff. Verified opt-in: startup unchanged with PRICING_ERASURE_QUEUE unset (warning only), PERSONAL_DATA.md s.5 pricing 'no', ERASURE_EXPECTED_SERVICES excludes pricing, followups item 1 turns it on; no other task checklist edited; migrations 000009/000010 carry lock_timeout up and down. Own mutations killed: delete all customers' pending_carts; skip audit redaction."
   }
 }
