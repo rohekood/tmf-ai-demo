@@ -230,6 +230,8 @@ real_case bff-reads-saga-fixtures services/self-service/docs/contracts/saga-stat
 real_case order-management-reads-pocv-doc services/pocv/docs/ARCHITECTURE.md services/order-management
 real_case quote-reads-shopping-cart services/shopping-cart/internal/core/domain/cart.go services/quote,services/shopping-cart
 real_case import-guards-walk-services services/rating/internal/x.go pkg,services/pocv,services/rating
+real_case e2e-builds-order-management services/order-management/internal/x.go services/order-management,tests/e2e
+real_case e2e-builds-resource-allocation services/resource-allocation/cmd/server/main.go services/resource-allocation,tests/e2e
 real_case import-guards-walk-tests tests/e2e/x.go pkg,services/pocv
 real_case pkg-erasure-docs-personal-data docs/architecture/PERSONAL_DATA.md pkg
 real_case pkg-erasure-docs-secrets docs/PRODUCTION_SECRETS.md pkg
@@ -243,7 +245,7 @@ mkdir -p "$repo/services/customer-management"
 echo n >>"$repo/services/customer-management/x.go"
 git -C "$repo" add -A
 git -C "$repo" commit -q -m narrow
-want='["pkg","services/account-payment","services/customer-management","services/pocv"]'
+want='["pkg","services/account-payment","services/customer-management","services/pocv","tests/e2e"]'
 got="$("$repo/scripts/ci-changed-modules.sh" main 2>&1)"
 if [ "$got" != "$want" ]; then
   echo "FAIL: real-narrow: got $got, want $want"; failures=$((failures + 1))

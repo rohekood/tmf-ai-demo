@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from e2e-order-state-completed-after-saga-followups review",
+  "description": "Non-blocking findings from the review of PR #971 (https://github.com/rohekood/tmf-ai-demo/pull/971) for task e2e-order-state-completed-after-saga-followups.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tests/e2e",
+  "depends_on": [
+    "e2e-order-state-completed-after-saga-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Test every tests/e2e line of scripts/ci-module-inputs.txt: only order-management and resource-allocation have a real_case, so dropping the customer-management/party-management/product-catalog-management/shopping-cart/pocv/qualification/pricing lines is not caught (verified: removing the pricing line leaves ci-changed-modules.test.sh green)",
+      "done": false
+    },
+    {
+      "step": "Add a guard that the tests/e2e lines match the buildService calls in tests/e2e/e2e_test.go (a test that parses buildService source dirs and compares with the input list), so a new service built by e2e cannot drift out of the trigger list",
+      "done": false
+    }
+  ]
+}
