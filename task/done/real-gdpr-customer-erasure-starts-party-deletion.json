@@ -1,7 +1,7 @@
 {
   "title": "A customer erasure starts the party deletion when the person has no other customer",
   "description": "Priority P1. Owner decision 2026-12-31: erasing a customer (self-service DELETE /api/customers/{id} or staff cmd.customer.delete) must also erase the person behind it (the party: name, contacts, identification, attachments) when no other customer of that person exists; a person with another customer keeps the party. Until now a customer erasure removes only customer data and the party stays until someone deletes it separately (PERSONAL_DATA.md 4.2 item 3, docs/ERASURE_RUNBOOK.md 8.1 manual steps). The party deletion saga already exists (cmd.party.delete, evt.party.deletion_initiated, customer-management pre-check, cmd.party.finalize_deletion, hard erase in party-management, task real-gdpr-erasure-party-management); this task only starts it after the customer erase. The decision 'no other customer' is made inside the erase transaction under a per-party advisory lock, and the start command is written to the outbox in the same transaction, so it is atomic and race-safe. An erasure that comes from a party deletion (requested_by system) never starts one again (no loop).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/customer-management",
   "depends_on": [
@@ -98,27 +98,10 @@
     "pushed_at": "2026-12-31T10:53:27Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T12:32:41Z",
+    "reviewed_at": "2026-12-31T13:28:25Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/955",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Decision fidelity: the automatic start counts the other customers in ANY status (Closed/Suspended included), while the manual cmd.party.delete pre-check and the saga check (handlePartyDeletionInitiated) count only active ones. The recorded owner answer is 'Yes, if no other customer'; the orchestrator relayed 'another active customer keeps the party'. Ask the owner which one; if 'active', count only customers not Closed/Suspended in startPartyDeletion (handlePartyDeleted then erases the closed ones, as the manual path does today). Safe direction (keeps data, runbook 8.1 item 3 covers the by-hand case) so not blocking."
-      },
-      {
-        "summary": "Trust: cmd.party.initiate_deletion is exempt from the bearer check, unlike cmd.party.delete, and the broker has one guest user with .* rights (all services share it). Anyone able to publish to customer.events or tmf.party can start the erasure of any party that has no active customer, and no pre-check runs (finalize/cancel only act on a party already pending). Same trust class as the saga commands and gap-010 (authorise saga messages by origin), but wider; add to the gap-010 scope: per-service broker users so only customer-management can publish this key."
-      },
-      {
-        "summary": "Add a test or note that a party in a status other than Active/Initialized (Deleted, DeletionPending) given to initiate_deletion is a no-op; today it depends on the shared delete path and the open task party-management-status-transition-guard."
-      },
-      {
-        "summary": "The e2e Test21 (tests/e2e/e2e_test.go) was not run by the reviewer (needs the full compose stack); it runs in the e2e CI job only if that job is enabled for this change."
-      },
-      {
-        "summary": "pr-decision override (blocking): startPartyDeletion counts other customers of any status; the owner option is 'Yes, if no other customer (Recommended)': 'When the last customer account of that person is erased, automatically start the party deletion too. A person with another active customer account (e.g. a business and a private one) keeps the party.' Count only customers that are not Closed/Suspended (same as handlers.go:747 and the cmd.party.delete pre-check), keep LockParty; add tests (closed-only/suspended-only other customer starts, active other keeps) with a mutation check; fix PERSONAL_DATA 4.2 item 3, runbook 8.1, customer-management ARCHITECTURE; append a correcting decision quoting the owner option. Also: no-op test for a Deleted/DeletionPending party given to initiate_deletion; the unauthenticated initiate_deletion goes into the gap-010 broker-users scope as a follow-up (not blocking)."
-      }
-    ],
-    "notes": "Tests (-race) customer-management and party-management green, coverage gate 100%, lint/vet/gofmt/standalone modules/rabbitmq sync green, CI green. Mutations: removing LockParty failed the 15-round concurrency test; removing the system loop guard failed TestAnErasureCausedByAPartyDeletionNeverStartsOne. No migration clash with PR 957 (this PR adds none). pr-decision 2026-12-31 overrode the accept: the 'non-blocking owner question' about counting all statuses was already answered by the owner option text (another ACTIVE customer keeps the party); counting closed customers keeps personal data of people who asked for erasure. No legal-retention reason found in PERSONAL_DATA.md (D3 records are anonymised)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head b9db4279). All five required changes verified: KeepsParty shared by startPartyDeletion and the saga check, LockParty and in-tx outbox kept; tests for Closed-only, Suspended-only, Active-beside-Closed; docs updated; correcting decision appended; Deleted/DeletionPending no-op on initiate_deletion, RPC path unchanged. Tests, 100% coverage gate, lint, vet, standalone modules, rabbitmq sync test and CI green. Two own mutations killed. Open non-blocking items in the followups task."
+  }
 }

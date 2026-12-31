@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Decision fidelity: the automatic start counts the other customers in ANY status (Closed/Suspended included), while the manual cmd.party.delete pre-check and the saga check (handlePartyDeletionInitiated) count only active ones. The recorded owner answer is 'Yes, if no other customer'; the orchestrator relayed 'another active customer keeps the party'. Ask the owner which one; if 'active', count only customers not Closed/Suspended in startPartyDeletion (handlePartyDeleted then erases the closed ones, as the manual path does today). Safe direction (keeps data, runbook 8.1 item 3 covers the by-hand case) so not blocking.",
-      "done": false
+      "done": true
     },
     {
       "step": "Trust: cmd.party.initiate_deletion is exempt from the bearer check, unlike cmd.party.delete, and the broker has one guest user with .* rights (all services share it). Anyone able to publish to customer.events or tmf.party can start the erasure of any party that has no active customer, and no pre-check runs (finalize/cancel only act on a party already pending). Same trust class as the saga commands and gap-010 (authorise saga messages by origin), but wider; add to the gap-010 scope: per-service broker users so only customer-management can publish this key.",
@@ -18,7 +18,7 @@
     },
     {
       "step": "Add a test or note that a party in a status other than Active/Initialized (Deleted, DeletionPending) given to initiate_deletion is a no-op; today it depends on the shared delete path and the open task party-management-status-transition-guard.",
-      "done": false
+      "done": true
     },
     {
       "step": "The e2e Test21 (tests/e2e/e2e_test.go) was not run by the reviewer (needs the full compose stack); it runs in the e2e CI job only if that job is enabled for this change.",
