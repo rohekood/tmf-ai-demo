@@ -27,6 +27,22 @@
     {
       "step": "Optional: a scope table row for usage:write in docs/architecture/API_AUTH.md and the token-issuer client for the usage source",
       "done": false
+    },
+    {
+      "step": "Rating usage TMF635 conformance: the POST body is a reduced shape (usageDate, top-level quantity, billingAccount, productOffering) and DisallowUnknownFields answers 400 to a standard Usage (date, status, @type, href, usageCharacteristic[quantity], relatedParty, ratedProductUsage); the 201 body is a TMF678 charge, not a Usage resource. Accept the standard names (date, usageCharacteristic with name quantity, @type) or document the deviation as a mediation contract in docs/interfaces and ignore unknown standard fields",
+      "done": false
+    },
+    {
+      "step": "Free usage (Pricing net 0) stores nothing, so a redelivery calls Pricing again and a reused id with other content answers 204 instead of 409; decide whether to store zero charges (or a usage record) so idempotency and the 409 check hold for free usage too",
+      "done": false
+    },
+    {
+      "step": "Concurrent POSTs of one id both call Pricing before the insert (one wins, the loser answers the stored row, correct); optional: pg_advisory_xact_lock on the usage id so Pricing is asked once",
+      "done": false
+    },
+    {
+      "step": "Usage 502 logs the Pricing failure with the error text: check that the body or status text of Pricing's answer never carries PII before enabling in production",
+      "done": false
     }
   ],
   "questions": [],

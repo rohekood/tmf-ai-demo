@@ -52,11 +52,34 @@
       "rationale": "Parallel tasks forbid editing docs/ANALYSIS.md, docs/ARCHITECTURE.md, docker-compose.yml, the umbrella chart and shared topology; these are on task gap-025-rating-usage-followups and gap-025-pricing-usage-price-api. So the checklist items for ANALYSIS.md and the compose smoke stay unticked; the end-to-end redelivery behaviour is proven by TestRun_RatesUsageOnceAndARedeliveryAddsNothing (real Postgres, real HTTP, fake Pricing)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-rating-usage",
     "pr_number": 965,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/965",
     "pushed_at": "2026-12-31T13:28:06Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T13:39:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/965",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Migration 000003 up has no SET LOCAL lock_timeout: it takes ACCESS EXCLUSIVE on charges (DROP NOT NULL, ADD COLUMN, DROP/ADD CHECK validated by a table scan, ADD UNIQUE builds an index). docs/architecture/MIGRATIONS.md s.3 and s.5 item 5 require SET LOCAL lock_timeout = '5s' in the file (see resource-allocation 000006).",
+        "file": "services/rating/internal/adapter/repository/migrations/000003_usage_charges.up.sql",
+        "line": 1
+      },
+      {
+        "summary": "Down file deletes usage rows but has no first-line '-- LOSSY: usage charges are deleted' comment (MIGRATIONS.md s.4, s.5 item 4); the rating docs/ARCHITECTURE.md and PR must also say rolling back past 000003 needs a backup first.",
+        "file": "services/rating/internal/adapter/repository/migrations/000003_usage_charges.down.sql",
+        "line": 1
+      },
+      {
+        "summary": "No migration test from the previous version with rows in place (MIGRATIONS.md s.5 item 6): add a test that migrates to version 2, inserts order charges (export_test.go has a Steps helper), applies 000003 and checks the rows survive with NULL usage columns and the new constraints hold.",
+        "file": "services/rating/internal/adapter/repository/usage_repo_test.go",
+        "line": 143
+      }
+    ],
+    "notes": "Tests (-race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone (exit 0) and CI all pass; mutation (drop Quantity from UsageRecord.Same) is killed by TestRateUsage_TheSameIDWithOtherContentIsAConflict. Race: two concurrent POSTs may both call Pricing; one insert wins, the loser reloads and compares content (correct). Money uses big.Rat with half-away rounding into minor units, no float. Audit user is the token subject, scope usage:write enforced, no PII logged. Billing: PRICING_URL is wired nowhere (compose, chart, gitops dev), so no usage charge can be written until followups wire it; merging does not break billing. Non-blocking findings are in gap-025-rating-usage-followups. The two unticked checklist items (ANALYSIS.md row, compose smoke) are carried by the followups task and are acceptable to leave there once the blocking items are fixed."
   }
 }
