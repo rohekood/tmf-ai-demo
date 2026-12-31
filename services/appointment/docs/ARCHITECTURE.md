@@ -231,7 +231,9 @@ port: `/healthz` (liveness), `/readyz` and `/health` (readiness: database ping).
   now that the WFM reports real visits, which are never early. Tests and smoke runs reach the slot
   start by moving the clock (`usecase.WithClock`; `APPOINTMENT_STANDIN_CLOCK_OFFSET` in compose),
   not by weakening the rule. Behaviour change: `PATCH {"state":"inProgress"|"completed"}` before
-  the slot starts, which used to be 200, is now 409.
+  the slot starts, which used to be 200, is now 409. An order already `inProgress` with a future
+  slot (started before the rule existed, or after a clock regression) cannot complete either until
+  its slot starts after the upgrade; this is tested at use-case level.
 * **Path ids must be canonical UUIDs.** `uuid.Parse` also accepts 32-hex, braced and `urn:uuid:`
   forms and upper case; the handler now requires `uuid.String() == id`, so those answer 404 (400 for
   the `appointment.id` filter). Consistent with the BFF (`me_order_handlers.go`, which forwards only

@@ -2,6 +2,7 @@ package usecase_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"testing"
@@ -174,12 +175,28 @@ type blockingWFM struct {
 	deadlines chan time.Time
 }
 
+// errNoDeadline is what a call without a deadline on its context gets after noDeadlineWait: a
+// call site that lost the deadline fails fast with this message, not at the go test timeout.
+var errNoDeadline = errors.New("blockingWFM: the call reached the workforce system without a deadline on its context")
+
+// noDeadlineWait is how long a call with no deadline waits for its caller to give up.
+const noDeadlineWait = 2 * time.Second
+
 func (b *blockingWFM) wait(ctx context.Context) error {
-	if d, ok := ctx.Deadline(); ok {
+	d, ok := ctx.Deadline()
+	if ok {
 		b.deadlines <- d
 	}
-	<-ctx.Done()
-	return ctx.Err()
+	var safety <-chan time.Time
+	if !ok {
+		safety = time.After(noDeadlineWait)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-safety:
+		return errNoDeadline
+	}
 }
 
 func (b *blockingWFM) Dispatch(ctx context.Context, d ports.DispatchRequest) error {

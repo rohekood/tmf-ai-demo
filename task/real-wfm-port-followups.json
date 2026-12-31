@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-wfm-port review",
   "description": "Non-blocking findings from the review of real-wfm-port (PR https://github.com/rohekood/tmf-ai-demo/pull/796).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/appointment, docs/interfaces/external",
   "depends_on": [
@@ -10,19 +10,34 @@
   "checklist": [
     {
       "step": "services/appointment/internal/usecase: the 'complete before the slot starts' 409 is tested only in domain.Transition (domain_test.go TestTransition_NotBeforeTheSlotStarts); add a use-case or handler test with a work order already inProgress and the clock before its slot (reachable after a clock regression, or for orders started before the rule existed), and say in docs/ARCHITECTURE.md and wfm.md section 2.6 that an inProgress order with a future slot cannot complete until the slot starts after the upgrade",
-      "done": false
+      "done": true
     },
     {
       "step": "services/appointment/internal/core/ports/workforcecontract/contract.go:90: 'an older version is ignored' is only checked as 'no error'; the port has no read-back, so the mutation `held.UpdatedAt.After(d.UpdatedAt)` -> `false` in standin.go survives the contract test and is killed only by standin_test.go. Add an observable (e.g. an optional Held/Dispatched probe in Fixture) or state in wfm.md section 10 that this rule cannot be contract-tested",
-      "done": false
+      "done": true
     },
     {
-      "step": "services/appointment/internal/usecase/scheduling.go: ErrNotSupported (501 notSupported) for the technician admin API is unreachable from cmd/server because main always passes WithLocalCrew; when the first real WFM adapter is added, wire WithLocalCrew only for the stand-in and add a main-level test of the 501 path",
-      "done": false
+      "step": "services/appointment/internal/usecase/scheduling.go: ErrNotSupported (501 notSupported) for the technician admin API is unreachable from cmd/server because main always passes WithLocalCrew; when the first real WFM adapter is added, wire WithLocalCrew only for the stand-in and add a main-level test of the 501 path [No real WFM adapter exists (readWorkforceConfig refuses any other), so nothing to wire; moved to task wire-local-crew-for-standin-only.]",
+      "done": true
     },
     {
       "step": "services/appointment/internal/usecase/workforce_test.go: blockingWFM waits on the call's context only, so a call site that loses the boundedWFM deadline (mutant: scheduling.go Reschedule `s.dispatch(...)` -> `s.wfm.Dispatch(...)`, compiles) is killed only by the go test timeout (the reschedule subtest hung until -timeout 60s, 10 minutes by default). Give the blocking fake a safety deadline (e.g. return a distinct error after 2s of waiting with no deadline on ctx) or run each call in a goroutine with a select, so a regression fails fast with a clear message",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:10:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (wire WithLocalCrew only for the stand-in, main-level 501 test) is not implemented; it moved to a new task wire-local-crew-for-standin-only that depends on this one's adapter arriving.",
+      "rationale": "No real WFM adapter exists; main only ever builds the stand-in, so a conditional wiring and a 501 test at main level would test an invented branch. Rejected: adding a fake second adapter kind just to make the path reachable."
+    },
+    {
+      "timestamp": "2026-12-31T13:10:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: documented in wfm.md section 10 that the 'older version is ignored' rule cannot be contract-tested, instead of adding a read-back probe to Fixture.",
+      "rationale": "A probe would widen the port-test fixture surface for every adapter, with no production use; the stand-in test already kills the mutant. Rejected: optional Held probe."
     }
   ]
 }
