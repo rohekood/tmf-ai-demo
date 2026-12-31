@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-management review",
   "description": "Non-blocking findings of the review of gap-025-service-ordering-management (PR #744, services/service-ordering).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/service-ordering",
   "depends_on": [
@@ -41,8 +41,15 @@
   "review": {
     "reviewed_at": "2026-12-31T13:26:20Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/961",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Tests (-race, -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI green. Mutation check: dropping ON CONFLICT DO NOTHING in order_repo.go makes the race test fail in 0.35s with the duplicate-key error. No caller PATCHes without state. Error body matches writeError format. Non-blocking findings tracked in gap-025-service-ordering-management-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision override: the PR's own decision and docs promise that PATCH accepts only state, reason and cancellationReason and that accepting other attributes would silently drop data, but decodeBody (services/service-ordering/internal/adapter/handler/handler.go:489) ignores unknown fields, so PATCH {state, description} still returns 200 and silently drops description. Required: (1) reject unknown/unsupported fields on PATCH with 400 (strict decode for patchOrder only, e.g. DisallowUnknownFields via a decodeBody option; keep create tolerant) with a handler test for state+description; (2) mark state as required in docs/interfaces/service-ordering.json (PATCH payload line and summary); (3) the follow-up task gap-025-service-ordering-management-followups-followups then loses both items: delete or close it.",
+        "file": "services/service-ordering/internal/adapter/handler/handler.go",
+        "line": 489
+      }
+    ],
+    "notes": "Tests (-race, -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI green. Mutation check: dropping ON CONFLICT DO NOTHING in order_repo.go makes the race test fail in 0.35s with the duplicate-key error. No caller PATCHes without state. Error body matches writeError format. Non-blocking findings tracked in gap-025-service-ordering-management-followups-followups. OVERRIDDEN by pr-decision: see comments."
+  },
+  "stage": "needs_work"
 }
