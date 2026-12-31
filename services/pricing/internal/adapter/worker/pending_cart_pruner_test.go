@@ -37,6 +37,13 @@ func (*pruneRepo) RemovePrice(context.Context, string, time.Time) error { return
 func (*pruneRepo) GetPrices(context.Context, []string) (map[string]domain.ListPrice, error) {
 	return nil, nil
 }
+func (*pruneRepo) UpsertUsagePrices(context.Context, string, []domain.UsagePrice, time.Time) error {
+	return nil
+}
+func (*pruneRepo) RemoveUsagePrices(context.Context, string, time.Time) error { return nil }
+func (*pruneRepo) GetUsagePrice(context.Context, string, string) (domain.UsagePrice, bool, error) {
+	return domain.UsagePrice{}, false, nil
+}
 func (*pruneRepo) UpsertCustomerTier(context.Context, string, string, time.Time) error { return nil }
 func (*pruneRepo) GetCustomerTier(context.Context, string) (string, bool, error) {
 	return "", false, nil

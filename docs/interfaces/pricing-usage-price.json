@@ -1,0 +1,44 @@
+{
+  "description": "The usage price call: Rating (services/rating, internal/adapter/pricing) asks Pricing (services/pricing, internal/adapter/handler/usage_price_http.go) what a quantity of usage costs. This file is the shared contract: services/pricing's handler test replays every case below against the real use case and asserts the answer byte for byte, and services/rating's client test sends the case requests and reads the case answers, so neither side can change the wire without failing the other. Contract text: services/rating/docs/ARCHITECTURE.md s.7 and services/pricing/docs/ARCHITECTURE.md s.2 (usage prices).",
+  "method": "POST",
+  "path": "/tmf-api/pricing/v1/usagePrice",
+  "auth": "Authorization: Bearer <client-credentials token of the scope usage:price>; 401 without a valid token, 403 without the scope (checked before the body is read)",
+  "money": "netAmount and taxAmount are JSON numbers with exactly two decimals for the WHOLE quantity (rounded once, half up), taxRate is the tax category's fraction as written in Pricing's rate table (0.1, 0.24, 0); taxAmount is authoritative (tax = round2(net x rate), gross = net + tax)",
+  "statuses": {
+    "200": "priced: {currency, netAmount, taxAmount, taxRate}",
+    "400": "not a question Pricing can answer (a body field is missing or malformed); Rating treats it as a failure",
+    "401": "no valid bearer token",
+    "403": "the token lacks the scope usage:price",
+    "404": "the offering has no usage price for the usage type: the only answer Rating reads as 'no price'",
+    "503": "usage prices are not configured in Pricing, or the customer is not replicated yet (never 404): retry"
+  },
+  "cases": [
+    {
+      "name": "tiered customer with a sub-cent unit price: priced once for the whole quantity",
+      "given": {"unitAmount": "0.000500", "currency": "EUR", "taxCategory": "reduced", "tier": "VIP", "campaignPercent": 10},
+      "request": {"customerId": "22222222-2222-4222-8222-222222222222", "offeringId": "11111111-1111-4111-8111-111111111111", "usageType": "data-mb", "quantity": 1500, "usageDate": "2026-12-30T11:00:00Z"},
+      "status": 200,
+      "response": {"currency": "EUR", "netAmount": 0.53, "taxAmount": 0.05, "taxRate": 0.1}
+    },
+    {
+      "name": "whole amounts keep two decimals",
+      "given": {"unitAmount": "0.250000", "currency": "EUR", "taxCategory": "", "tier": "Standard", "campaignPercent": 0},
+      "request": {"customerId": "22222222-2222-4222-8222-222222222222", "offeringId": "11111111-1111-4111-8111-111111111111", "usageType": "sms", "quantity": 50, "usageDate": "2026-12-30T11:00:00Z"},
+      "status": 200,
+      "response": {"currency": "EUR", "netAmount": 12.50, "taxAmount": 3.00, "taxRate": 0.24}
+    },
+    {
+      "name": "free usage is priced at zero, not refused",
+      "given": {"unitAmount": "0.000000", "currency": "EUR", "taxCategory": "zero", "tier": "Standard", "campaignPercent": 0},
+      "request": {"customerId": "22222222-2222-4222-8222-222222222222", "offeringId": "11111111-1111-4111-8111-111111111111", "usageType": "sms", "quantity": 7, "usageDate": "2026-12-30T11:00:00Z"},
+      "status": 200,
+      "response": {"currency": "EUR", "netAmount": 0.00, "taxAmount": 0.00, "taxRate": 0}
+    },
+    {
+      "name": "no usage price for the usage type",
+      "given": null,
+      "request": {"customerId": "22222222-2222-4222-8222-222222222222", "offeringId": "11111111-1111-4111-8111-111111111111", "usageType": "roaming", "quantity": 1, "usageDate": "2026-12-30T11:00:00Z"},
+      "status": 404
+    }
+  ]
+}

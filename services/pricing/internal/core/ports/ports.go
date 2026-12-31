@@ -22,6 +22,16 @@ type Repository interface {
 	// GetPrices returns the active replicated prices of the offerings, keyed by offering id;
 	// offerings without an active price are absent from the map.
 	GetPrices(ctx context.Context, offeringIDs []string) (map[string]domain.ListPrice, error)
+	// UpsertUsagePrices replaces the whole set of usage prices of an offering (insert, or replace
+	// when at is strictly newer than the stored state: an older or repeated event changes
+	// nothing). An empty set clears them.
+	UpsertUsagePrices(ctx context.Context, offeringID string, prices []domain.UsagePrice, at time.Time) error
+	// RemoveUsagePrices deactivates the usage prices of an offering as of at (it was deleted),
+	// keeping a tombstone like RemovePrice.
+	RemoveUsagePrices(ctx context.Context, offeringID string, at time.Time) error
+	// GetUsagePrice returns the active usage price of the offering for the usage type; found is
+	// false when there is none.
+	GetUsagePrice(ctx context.Context, offeringID, usageType string) (price domain.UsagePrice, found bool, err error)
 	// UpsertCustomerTier stores the tier of a customer (insert, or replace when at is strictly
 	// newer than the stored state: an older or repeated event changes nothing).
 	UpsertCustomerTier(ctx context.Context, customerID, tier string, at time.Time) error
@@ -63,6 +73,18 @@ type SyncCatalogUseCase interface {
 	SyncOffering(ctx context.Context, price domain.ListPrice) error
 	// RemoveOffering stops the offering from pricing carts, as of at.
 	RemoveOffering(ctx context.Context, offeringID string, at time.Time) error
+	// SyncUsagePrices replicates the whole set of usage prices of an offering as of at (an empty
+	// set clears them).
+	SyncUsagePrices(ctx context.Context, offeringID string, prices []domain.UsagePrice, at time.Time) error
+	// RemoveUsagePrices stops a deleted offering from answering usage prices, as of at.
+	RemoveUsagePrices(ctx context.Context, offeringID string, at time.Time) error
+}
+
+// UsagePriceUseCase answers Rating's question: what a quantity of usage costs.
+type UsagePriceUseCase interface {
+	// QuoteUsage prices the query for the whole quantity. Errors: domain.ErrInvalidUsageQuery,
+	// domain.ErrNoUsagePrice, domain.ErrCustomerNotReplicated, or an infrastructure failure.
+	QuoteUsage(ctx context.Context, q domain.UsageQuery) (domain.UsageQuote, error)
 }
 
 // SyncCustomerUseCase keeps the customer-tier replica current.

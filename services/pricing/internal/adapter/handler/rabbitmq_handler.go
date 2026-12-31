@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -72,19 +73,25 @@ type catalogOfferingEvent struct {
 	// required there (see the delete branch of HandleCatalogEvent).
 	DeletedAt       time.Time `json:"deletedAt"`
 	ProductOffering *struct {
-		ID                   string    `json:"id"`
-		LastUpdate           time.Time `json:"lastUpdate"`
-		ProductOfferingPrice []struct {
-			PriceType string `json:"priceType"`
-			Price     struct {
-				Unit  string  `json:"unit"`
-				Value float64 `json:"value"`
-			} `json:"price"`
-			// Tax is TMF620 ProductOfferingPrice.tax[]: the TaxItems of the price. Only the
-			// taxCategory is read; Pricing owns the rates.
-			Tax []taxItem `json:"tax"`
-		} `json:"productOfferingPrice"`
+		ID                   string          `json:"id"`
+		LastUpdate           time.Time       `json:"lastUpdate"`
+		ProductOfferingPrice []offeringPrice `json:"productOfferingPrice"`
 	} `json:"productOffering"`
+}
+
+// offeringPrice is a TMF620 ProductOfferingPrice as far as Pricing reads it.
+type offeringPrice struct {
+	PriceType string `json:"priceType"`
+	// UnitOfMeasure names the usage type of a "usage" price (e.g. "data-mb").
+	UnitOfMeasure string `json:"unitOfMeasure"`
+	Price         struct {
+		Unit string `json:"unit"`
+		// Value stays the number's text: a usage price is read as an exact decimal, never a float.
+		Value json.Number `json:"value"`
+	} `json:"price"`
+	// Tax is TMF620 ProductOfferingPrice.tax[]: the TaxItems of the price. Only the
+	// taxCategory is read; Pricing owns the rates.
+	Tax []taxItem `json:"tax"`
 }
 
 // Price types in the order Pricing prefers them for the unit price: the recurring charge is
@@ -111,6 +118,42 @@ func taxCategory(items []taxItem) string {
 		}
 	}
 	return ""
+}
+
+// priceTypeUsage is the catalog price type of a usage price.
+const priceTypeUsage = "usage"
+
+// usagePrices reads the usage prices of an offering: the "usage" entries of its price list, the
+// price's unitOfMeasure being the usage type and its value the price of one unit. The first price
+// of a usage type wins (like the unit price). An entry that cannot be priced (no or an invalid
+// usage type, no currency, an amount that is not a non-negative number with at most six
+// decimals) is skipped with a WARN: it never stops the rest of the offering from replicating.
+func usagePrices(offeringID string, prices []offeringPrice) []domain.UsagePrice {
+	var out []domain.UsagePrice
+	seen := map[string]bool{}
+	for _, p := range prices {
+		if p.PriceType != priceTypeUsage {
+			continue
+		}
+		skip := func(reason string) {
+			slog.Warn("skipping a usage price of an offering", "offeringId", offeringID, "usageType", p.UnitOfMeasure, "reason", reason)
+		}
+		amount, err := domain.ParseUsageAmount(p.Price.Value.String())
+		switch {
+		case !domain.ValidUsageType(p.UnitOfMeasure):
+			skip("unitOfMeasure is not a valid usage type")
+		case seen[p.UnitOfMeasure]:
+			skip("the usage type has an earlier price")
+		case p.Price.Unit == "":
+			skip("no currency")
+		case err != nil:
+			skip(err.Error())
+		default:
+			seen[p.UnitOfMeasure] = true
+			out = append(out, domain.UsagePrice{UsageType: p.UnitOfMeasure, UnitAmount: amount, Currency: p.Price.Unit, TaxCategory: taxCategory(p.Tax)})
+		}
+	}
+	return out
 }
 
 // orderingTime is the timestamp that orders a replica write: the producer's own (the offering's
@@ -144,6 +187,9 @@ func (h *PricingHandler) HandleCatalogEvent(ctx context.Context, payload []byte)
 		if event.DeletedAt.IsZero() {
 			return rabbitmq.Permanent(errors.New("catalog offering delete event has no deletedAt"))
 		}
+		if err := h.catalogUC.RemoveUsagePrices(ctx, event.ID, event.DeletedAt.UTC()); err != nil {
+			return err
+		}
 		return h.catalogUC.RemoveOffering(ctx, event.ID, event.DeletedAt.UTC())
 	}
 	o := event.ProductOffering
@@ -154,15 +200,23 @@ func (h *PricingHandler) HandleCatalogEvent(ctx context.Context, payload []byte)
 		return rabbitmq.Permanent(err)
 	}
 	at := orderingTime(o.LastUpdate)
+	// The usage prices are replicated with every offering event (an empty set clears them), and
+	// before the unit price so that an offering with usage prices only still stores them.
+	usage := usagePrices(o.ID, o.ProductOfferingPrice)
+	if err := h.catalogUC.SyncUsagePrices(ctx, o.ID, usage, at); err != nil {
+		return err
+	}
 	for _, t := range unitPriceTypes {
 		for _, p := range o.ProductOfferingPrice {
 			if p.PriceType == t {
-				price := domain.ListPrice{OfferingID: o.ID, Amount: p.Price.Value, Currency: p.Price.Unit, TaxCategory: taxCategory(p.Tax), UpdatedAt: at}
+				amount, _ := p.Price.Value.Float64()
+				price := domain.ListPrice{OfferingID: o.ID, Amount: amount, Currency: p.Price.Unit, TaxCategory: taxCategory(p.Tax), UpdatedAt: at}
 				if t == priceTypeRecurring {
 					// The first one_time price next to the recurring winner is the offering's fee.
 					for _, f := range o.ProductOfferingPrice {
 						if f.PriceType == priceTypeOneTime {
-							price.OneTime = &domain.OneTimeFee{Amount: f.Price.Value, Currency: f.Price.Unit, TaxCategory: taxCategory(f.Tax)}
+							fee, _ := f.Price.Value.Float64()
+							price.OneTime = &domain.OneTimeFee{Amount: fee, Currency: f.Price.Unit, TaxCategory: taxCategory(f.Tax)}
 							break
 						}
 					}

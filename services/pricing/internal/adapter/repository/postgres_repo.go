@@ -93,6 +93,62 @@ func (r *postgresRepo) GetPrices(ctx context.Context, offeringIDs []string) (map
 	return prices, nil
 }
 
+// usagePriceJSON is the stored form of a usage price (the shape documented in migration 000008).
+type usagePriceJSON struct {
+	UsageType   string `json:"usageType"`
+	UnitAmount  string `json:"unitAmount"`
+	Currency    string `json:"currency"`
+	TaxCategory string `json:"taxCategory"`
+}
+
+func (r *postgresRepo) UpsertUsagePrices(ctx context.Context, offeringID string, prices []domain.UsagePrice, at time.Time) error {
+	stored := make([]usagePriceJSON, len(prices))
+	for i, p := range prices {
+		stored[i] = usagePriceJSON(p)
+	}
+	// Marshalling a slice of structs of strings cannot fail.
+	raw, _ := json.Marshal(stored)
+	row := UsagePricesTable{OfferingID: offeringID, Prices: raw, SourceUpdatedAt: at, Active: true}
+	return r.writeUsagePrices(ctx, row)
+}
+
+func (r *postgresRepo) RemoveUsagePrices(ctx context.Context, offeringID string, at time.Time) error {
+	// An offering never replicated gets a tombstone too, so an older update arriving after its
+	// delete cannot create the prices.
+	return r.writeUsagePrices(ctx, UsagePricesTable{OfferingID: offeringID, Prices: []byte("[]"), SourceUpdatedAt: at, Active: false})
+}
+
+func (r *postgresRepo) writeUsagePrices(ctx context.Context, row UsagePricesTable) error {
+	return r.withUser(ctx, func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "offering_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"prices", "updated_at", "source_updated_at", "active"}),
+			Where:     newerThan("usage_prices"),
+		}).Create(&row).Error
+	})
+}
+
+func (r *postgresRepo) GetUsagePrice(ctx context.Context, offeringID, usageType string) (domain.UsagePrice, bool, error) {
+	var row UsagePricesTable
+	err := r.db.WithContext(ctx).Where("offering_id = ? AND active", offeringID).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.UsagePrice{}, false, nil
+	}
+	if err != nil {
+		return domain.UsagePrice{}, false, fmt.Errorf("db get usage prices failed: %w", err)
+	}
+	var stored []usagePriceJSON
+	if err := json.Unmarshal(row.Prices, &stored); err != nil {
+		return domain.UsagePrice{}, false, fmt.Errorf("offering %s has unreadable usage prices: %w", offeringID, err)
+	}
+	for _, p := range stored {
+		if p.UsageType == usageType {
+			return domain.UsagePrice(p), true, nil
+		}
+	}
+	return domain.UsagePrice{}, false, nil
+}
+
 func (r *postgresRepo) UpsertCustomerTier(ctx context.Context, customerID, tier string, at time.Time) error {
 	row := CustomerTierTable{ID: customerID, Tier: tier, SourceUpdatedAt: at}
 	return r.withUser(ctx, func(tx *gorm.DB) error {

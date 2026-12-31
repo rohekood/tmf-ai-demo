@@ -82,3 +82,17 @@ type CampaignTable struct {
 
 // TableName is the table of the campaign replica.
 func (CampaignTable) TableName() string { return "campaigns" }
+
+// UsagePricesTable is the usage price replica: the whole set of an offering in one row.
+type UsagePricesTable struct {
+	OfferingID string `gorm:"primaryKey;type:uuid"`
+	Prices     []byte `gorm:"type:jsonb;not null"` // [usagePriceJSON]
+	UpdatedAt  time.Time
+	// SourceUpdatedAt is the producer's timestamp of the state the row holds (orders writes).
+	SourceUpdatedAt time.Time `gorm:"not null"`
+	// Active is false for a tombstone: the offering was deleted.
+	Active bool `gorm:"not null"`
+}
+
+// TableName is the table of the usage price replica.
+func (UsagePricesTable) TableName() string { return "usage_prices" }

@@ -1,7 +1,7 @@
 {
   "title": "Pricing: usage price endpoint for Rating (usagePrice)",
   "description": "Rating's usage slice (gap-025-rating-usage) asks Pricing what a quantity of usage costs and stores the answer; Pricing has no such API (it is pure EDA, services/pricing/docs/ARCHITECTURE.md). Provide the endpoint Rating calls: POST /tmf-api/pricing/v1/usagePrice, bearer token of scope usage:price (client credentials, pkg/apiauth), body {customerId, offeringId, usageType, quantity, usageDate}; 200 {currency, netAmount, taxAmount, taxRate} for the whole quantity (customer tier discount and campaigns applied, VAT from the offering's tax category, tax amount authoritative, rounded once), 404 when the offering has no usage price for the usage type. The price comes from the replica's usage prices (price_lookup), which Pricing already replicates but never uses as a unit price. Contract: services/rating/docs/ARCHITECTURE.md s.7 and services/rating/internal/adapter/pricing.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/pricing",
   "depends_on": [
@@ -10,17 +10,49 @@
   "checklist": [
     {
       "step": "Decision recorded: how the replica stores usage prices per usage type (the catalog's usage price characteristic) and how a tiered or per-block usage price is applied to the quantity",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first: POST /tmf-api/pricing/v1/usagePrice behind pkg/apiauth (scope usage:price, 401/403), 200 with net, tax and rate for the quantity, 404 without a usage price, 400 for a bad body; touched Go files at 100% coverage",
-      "done": false
+      "done": true
     },
     {
       "step": "Service docs (services/pricing/docs/ARCHITECTURE.md s.2), the chart (port, network policy from rating) and docs/ANALYSIS.md updated; harness:run-checks passes",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T14:36:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Usage prices are replicated into a new table usage_prices (migration 000008), one row per offering holding the whole set as JSONB [{usageType, unitAmount, currency, taxCategory}], usage type = the catalog usage price's unitOfMeasure, unit amount = price of one unit stored as an exact 6-decimal string, ordered by the offering's lastUpdate/deletedAt with tombstones. A usage price is flat per unit: tiered and per-block prices are not applied because the catalog's price is a single Money value with a unit of measure and nothing can produce tiers or blocks.",
+      "rationale": "price_lookup cannot hold it (its active flag means 'has a unit price' and the cart reads it; a usage-only offering has no unit price), so the task text 'the replica's usage prices (price_lookup)' was not true: usage prices were never replicated. Rejected: one row per (offering, usage type) (replacing a set atomically and keeping an order-safe tombstone needs more statements), extra columns on price_lookup, and inventing a tier/block structure no producer fills."
+    },
+    {
+      "timestamp": "2026-12-31T14:36:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Money: exact math/big arithmetic, rounded once and half up to cents on the whole quantity: net = round2(unit x quantity x (100 - discount%)/100), tax = round2(net x rate of the price's tax category), tax authoritative. Discount = tier percentage plus every campaign applying at usageDate, added up and capped at 100% (as for a cart line). Answer amounts are JSON numbers written from decimal text with two decimals.",
+      "rationale": "Consistent with the cart's rules (percentages of list, additive, tax on the rounded net) but a cart rounds the discount per unit, which a sub-cent unit price (0.0005/MB) cannot; so the discount applies to the whole quantity. Campaigns use the usage date, not the call time, so a late-rated record gets its day's campaign. Rejected: float64 (the cart's type; the task says no float) and per-unit rounding (0.0005 x 1500 would round to 0 or 0.01 x 1500)."
+    },
+    {
+      "timestamp": "2026-12-31T14:36:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Auth is opt-in by configuration and never open: AUTH_ISSUER_URL and AUTH_AUDIENCE both set validates the token (scope usage:price, 401/403); both unset answers 503; only one set stops the service at startup. The customer not being replicated yet is 503 with Retry-After, never 404 (Rating reads 404 as 'no price'); no usage price is 404 and is decided before the customer is looked at. Non-UUID ids are 400.",
+      "rationale": "Requiring the issuer always would stop every existing deployment, including docker-compose (which this task may not edit), from starting. A guess at the Standard tier is refused for the same reason a cart is not priced without a tier: Pricing never guesses."
+    },
+    {
+      "timestamp": "2026-12-31T14:36:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Contract test: a shared fixture docs/interfaces/pricing-usage-price.json; Pricing's handler test replays every case against the real use case and compares the answer (number text included), and a new test file in Rating's pricing adapter (contract_test.go) sends and reads the same cases.",
+      "rationale": "A one-sided test cannot stop drift. Only a new test file was added on the Rating side (plus a one-sentence update of its s.7, which said the Pricing side did not exist)."
+    },
+    {
+      "timestamp": "2026-12-31T14:36:50Z",
+      "recorded_by": "task-worker",
+      "decision": "The pricing chart gets a Service (off by default, render fails when enabled without env.authIssuerUrl/authAudience), the auth env, networkPolicy.ingress.ratingPods and an auth egress rule, but its version is NOT bumped.",
+      "rationale": "A bump makes releases/charts/tmf-platform/Chart.lock stale and scripts/check-helm-charts.sh fails; the umbrella is out of this task's area. When the pricing chart is next released the umbrella needs the version bump and a regenerated Chart.lock (pricing is disabled in the umbrella and absent from tmf-gitops dev, so nothing deploys now)."
+    }
+  ],
+  "stage": "implementing"
 }
