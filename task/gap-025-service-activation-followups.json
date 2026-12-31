@@ -82,5 +82,11 @@
       "rationale": "The chart and secrets (SOPS via gitops) are a separate concern with its own task; defaults keep the deployed behaviour (mock NMS) working unchanged, with the retry budget and resumer active at their defaults."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-activation-followups",
+    "pr_number": 967,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/967",
+    "pushed_at": "2026-12-31T13:45:00Z"
+  }
 }
