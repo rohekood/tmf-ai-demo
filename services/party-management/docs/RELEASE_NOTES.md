@@ -9,7 +9,15 @@ Behaviour change and **irreversible data change**. See ARCHITECTURE.md section 8
 - `cmd.party.finalize_deletion` now **hard-erases** the person (every table, attachment bytes included,
   audit redacted, outbox scrubbed, ledger entry, confirmation `evt.privacy.customer.erased` through the
   outbox) instead of setting the status to `Deleted`. `cmd.party.purge` goes through the same erase and is
-  idempotent. At start the service erases the parties earlier releases soft-deleted.
+  idempotent.
+- **The first start after the deploy irreversibly deletes every party that earlier releases soft-deleted**
+  (status `Deleted`, persons and organisations): the start-up sweep hard-erases each one, with no undo. **Take a
+  backup first** (restoring it is the only way back) and record the count beforehand with the SQL in
+  docs/ERASURE_RUNBOOK.md section 8.2. The sweep runs on every start and on each replica; that is safe (a
+  per-party advisory lock, a loser only confirms again) and finds nothing after the first start.
+- A customer erasure does not erase the person (section 8.1 of the runbook). An attachment of `ref_type` S3 leaves
+  its object in the external bucket: the confirmation counts it in `counts.external_attachments_left` and the
+  references are logged once (runbook section 8.3).
 - A create or update of an erased person is refused with `CONFLICT`; `evt.customer.created` of an erased
   party is acked without a write.
 - **New required configuration**: `ERASURE_REF_KEY` (same value in every service) unless `APP_ENV` is a

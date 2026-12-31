@@ -3,6 +3,7 @@ package privacy_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -559,4 +560,19 @@ func TestAFailedAttemptNeverRunsAsTheDataSubject(t *testing.T) {
 		assert.ElementsMatch(t, []string{"cust-1", "cust-2"}, r.repo.deleted)
 		assertNoTransactionNamesTheCustomer(t, r, "cust-1", "cust-2")
 	})
+}
+
+// docs/interfaces/customer-erasure.json: counts is free-form per service, so a key this service has
+// never heard of (party-management reports external_attachments_left) is accepted and the
+// confirmation still counts as erased.
+func TestConfirmationHandlerToleratesAnyCountsKey(t *testing.T) {
+	r := newRig(t)
+	id := r.record("cust-1")
+	require.NoError(t, r.svc.Process(ctx, id))
+	body := []byte(fmt.Sprintf(`{"customerRef":%q,"service":"quote","outcome":"erased","erasedAt":"2026-12-31T00:00:00Z","counts":{"external_attachments_left":2,"anything_new":7}}`,
+		r.keys.CustomerRef("cust-1")))
+
+	require.NoError(t, r.svc.ConfirmationHandler()(ctx, body))
+
+	assert.Contains(t, r.store.rows[id].Confirmations, "quote")
 }

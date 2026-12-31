@@ -1,9 +1,11 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -475,6 +477,7 @@ func TestErasePerson_FailuresRollBack(t *testing.T) {
 		"inbound references": {op: "raw", sql: "UPDATE related_parties SET related_party_id"},
 		"audit redaction":    {op: "query", sql: "audit.redact_subject"},
 		"outbox scrub":       {op: "raw", sql: "UPDATE outbox_events"},
+		"external lookup":    {op: "query", sql: "ref_type <>"},
 		"tombstone":          {op: "raw", sql: "INSERT INTO erased_customers"},
 		"confirmation":       {op: "create", table: "outbox_events"},
 	}
@@ -566,4 +569,58 @@ func TestOutboxWorker_RoutesTheConfirmationToThePrivacyExchange(t *testing.T) {
 	byKey := map[string]call{calls[0].key: calls[0], calls[1].key: calls[1]}
 	assert.Equal(t, call{erasure.ConfirmationExchange, erasure.ConfirmationRoutingKey, nil}, byKey[erasure.ConfirmationRoutingKey])
 	assert.Equal(t, call{"tmf.events", "evt.party.updated", "someone"}, byKey["evt.party.updated"])
+}
+
+// A party whose attachments live in an external store (ref_type S3, a URL or a key) leaves objects
+// this service cannot delete: the confirmation counts them, so it never claims a complete erasure
+// silently, and the references are logged once, with the hash of the id and never the id, so the
+// operator can delete the objects (docs/ERASURE_RUNBOOK.md). Internal attachments are not counted.
+func TestErasePerson_CountsAndLogsTheExternalAttachmentObjectsLeftBehind(t *testing.T) {
+	db, _ := setupTestDB(t)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
+	ctx := context.Background()
+	id := uuid.NewString()
+	ind := person(id, "extern")
+	ind.Attachments = append(ind.Attachments,
+		domain.Attachment{ID: uuid.NewString(), Name: "scan.pdf", MimeType: "application/pdf", RefType: "S3", RefID: "s3://bucket/key-one"},
+		domain.Attachment{ID: uuid.NewString(), Name: "scan2.pdf", MimeType: "application/pdf", RefID: "https://files.example/two"})
+	require.NoError(t, repo.CreateIndividual(ctx, ind))
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(prev)
+
+	res, err := repo.ErasePerson(ctx, id, allStatuses...)
+
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, res.Counts["external_attachments_left"])
+	cs := confirmations(t, db)
+	require.Len(t, cs, 1)
+	assert.Equal(t, erasure.OutcomeErased, cs[0].Outcome)
+	assert.EqualValues(t, 2, cs[0].Counts["external_attachments_left"])
+	out := logs.String()
+	assert.Contains(t, out, "s3://bucket/key-one")
+	assert.Contains(t, out, "https://files.example/two")
+	assert.Contains(t, out, testKeys.CustomerRef(id))
+	assert.NotContains(t, out, id, "the log never names the person")
+
+	// A rerun finds no row and logs nothing.
+	logs.Reset()
+	again, err := repo.ErasePerson(ctx, id, allStatuses...)
+	require.NoError(t, err)
+	assert.NotContains(t, again.Counts, "external_attachments_left")
+	assert.Empty(t, logs.String())
+}
+
+// A person with internal attachments only leaves nothing outside the database: no count, no log.
+func TestErasePerson_InternalAttachmentsOnlyLeaveNoExternalCount(t *testing.T) {
+	db, _ := setupTestDB(t)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
+	id := uuid.NewString()
+	require.NoError(t, repo.CreateIndividual(context.Background(), person(id, "intern")))
+
+	res, err := repo.ErasePerson(context.Background(), id, allStatuses...)
+
+	require.NoError(t, err)
+	assert.NotContains(t, res.Counts, "external_attachments_left")
 }

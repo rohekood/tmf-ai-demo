@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Attachments of ref_type S3 are URL-only rows: the erase removes the row but not the object in the external bucket. Add the deletion of the external object (with real-gdpr-erasure-external-systems: credentials, bucket contract, retries and reporting) and report it in the confirmation counts or outcome",
-      "done": false
-    },
-    {
       "step": "A redelivery after a lost confirmation reports nothing_found for an erase the first delivery performed (the same limitation as product-inventory, credit-check and agreement). Derive the outcome from the ledger or accept it for all services in PERSONAL_DATA.md 4.10",
       "done": false
     },

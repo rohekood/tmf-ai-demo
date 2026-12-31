@@ -163,3 +163,76 @@ never an e-mail address, a name, a phone number, a national id or anything deriv
 operational databases, the broker and the logs while the customer exists. The service does not
 validate the content of an id (it cannot tell a pseudonym from a name), only its length (1 to 255, as the kit requires).
 The Auth0 claim that carries the id to a token is the task `real-auth0-customer-id-claim`: it must carry the opaque id, never the e-mail.
+
+## 8. party-management (the person)
+
+The party is the **person**; a customer is that person's role (PERSONAL_DATA.md 3.2, 4.2 item 3). Three things an
+operator must know. Service design: `services/party-management/docs/ARCHITECTURE.md` section 8.
+
+### 8.1 A customer erasure does not erase the person
+
+An erasure request (`cmd.customer.delete`, self-service `DELETE /api/customers/{id}`) erases the **customer** from every
+service. It does **not** erase the party: the person's name, birth date, contact mediums, identifications and attachments
+stay in party-management, **by the current contract** (PERSONAL_DATA.md 4.2 item 3), until a party deletion is finalised.
+Whether a customer erasure should also start the party deletion is an open owner decision (recorded in the follow-ups of
+task `real-gdpr-erasure-party-management`); until it is decided the operator does it by hand when the data subject asked for
+the person to be erased too, and the answer to the data subject must not say "everything is erased" before it is done:
+
+1. Find the party id (the customer's `partyId` is on the customer record **before** the erasure; look it up first, it is
+   not kept afterwards, or ask the data subject's records).
+2. Start the party deletion as staff: BFF `DELETE /api/parties/{id}`, which sends `cmd.party.delete`. The pre-check refuses
+   it while the party has an active customer (a customer that is not `Closed` or `Suspended`); erase or close those first.
+   The saga then runs by itself: `DeletionPending`, `evt.party.deletion_initiated`, customer-management answers, and
+   `cmd.party.finalize_deletion` hard-erases the person (every table, audit copies, outbox rows, a confirmation). A refusal
+   by customer-management sends `cmd.party.cancel_deletion` and the party is `Active` again: read the reason, fix it, retry.
+3. Check it: party-management published `evt.privacy.customer.erased` with `service = party-management` and outcome `erased`
+   (the person's `customer_ref` is the HMAC of the **party id**); a `GET` of the party answers not found.
+   customer-management logs a warning "erasure confirmation for a customer with no request" for it: expected, a party ref is
+   not a customer ref.
+
+### 8.2 The start-up sweep is an irreversible hard erase (first start after the deploy)
+
+On start, the first party-management release with the erase (chart 0.5.0) **hard-erases every party that earlier releases
+soft-deleted** (status `Deleted`, persons and organisations alike): every table, the attachment bytes, audit copies and
+outbox rows, with a confirmation each. There is no undo and no soft-delete to fall back on: a restore from a backup is the
+only way back. So, **before the deploy**:
+
+1. Take a backup of the party-management database and check that it restores (BACKUP_RESTORE.md).
+2. Record the count that the sweep will erase and keep it in the change record:
+
+```sql
+-- read-only, run before the deploy: what the first start will erase for good
+SELECT count(*) AS soft_deleted_parties,
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM individuals i WHERE i.id = p.id)) AS persons,
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM organizations o WHERE o.id = p.id)) AS organisations
+FROM parties p WHERE p.status = 'Deleted';
+```
+
+3. After the first start, the same query answers 0, the log shows one erase per party and the broker received that many
+   `evt.privacy.customer.erased` from party-management. If the count was not what the owner expected, restore the backup
+   **before** the sweep runs (do not deploy), because after it the rows are gone.
+4. Review the list with the owner if a `Deleted` party was kept on purpose (for example under a legal hold): the sweep does
+   not know about holds.
+
+### 8.3 Attachments in an external store leave an object behind (manual step)
+
+An attachment with `ref_type` `S3` (a URL or a key, no bytes in the database) is only a pointer: the erase removes the row,
+**not the object in the external bucket**. A scan of an identity document can therefore remain at the storage provider.
+The service does not delete it (tracked in task `real-gdpr-erasure-party-management-s3-attachments`), and the erase makes the
+operator's list possible this way, because the rows are gone after the commit:
+
+* The confirmation `evt.privacy.customer.erased` (outcome stays `erased`) carries `counts.external_attachments_left`, the
+  number of such objects. The key is absent when there are none. **A confirmation with this count above 0 is not a complete
+  erasure**: do not tell the data subject it is until the objects are deleted.
+* The references themselves are in the party-management **log**, one warning at erase time, message
+  `erased party left external attachment objects to delete by hand`, fields `customerRef` (the HMAC, never the party id) and
+  `objects` (the list of references, in the `ref_id` form stored). Search the log by `customerRef` (compute it from the party
+  id as in section 1) or by the message.
+* The operator deletes each listed object at the storage provider (with the credentials of that bucket), records the
+  deletion in the data-protection contact's records, and only then answers the data subject.
+* **Trade-off**: the references can embed a file name, so the log line holds personal data until the log is rotated. We chose
+  the log over a table in the database (which would keep the data where the erase just removed it, and would need its own
+  erasure) and over leaving the operator no list at all. Keep the retention of the party-management log **short** (the
+  platform's log retention, at most 30 days, shorter if the log store allows), act on the line within the 72 hour alert window, and
+  do not copy the line into tickets; the line is written inside the erase transaction (a retried erase logs it again, harmless)
+  and a rerun of an already erased party logs nothing, so **keep the first line** until the objects are deleted.

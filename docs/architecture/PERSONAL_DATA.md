@@ -137,8 +137,9 @@ update takes the same advisory lock and checks the ledger (`ErrPartyErased`, CON
 `evt.customer.created` consumer acks an erased party without writing. Ids are stored in the canonical form
 (migration `000018`: `canonical_party_id`, a BEFORE trigger on `parties.id` and
 `related_parties.related_party_id`; the Go form is `internal/partyid`). Limit: an attachment of
-`ref_type` S3 is a URL only; the object in the external bucket is not deleted by this service
-(`real-gdpr-erasure-party-management-followups`). Not audited (see the audit gap above): contact mediums and
+`ref_type` S3 is a URL only; the object in the external bucket is not deleted by this service: the confirmation
+carries `counts.external_attachments_left`, the references are logged once at erase time, and the operator deletes the
+objects by hand (runbook section 8.3; task `real-gdpr-erasure-party-management-s3-attachments` automates it). Not audited (see the audit gap above): contact mediums and
 the other child tables.
 
 The party is the **person**; a customer is that person's role. This contract therefore does

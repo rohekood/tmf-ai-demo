@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T03:52:35Z",
@@ -96,6 +96,12 @@
       "recorded_by": "task-worker",
       "decision": "Chart party-management 0.5.0 and umbrella tmf-platform 0.53.0 (minor: new template env and values), Chart.lock refreshed on a temp copy; docker-compose sets APP_ENV default local and ERASURE_REF_KEY. The cluster items are raised as raise-gitops-party-management-erasure-items; tmf-gitops is not edited (on hold).",
       "rationale": "docs/KUBERNETES.md section 6 and the paused tmf-gitops work. Rejected: editing tmf-gitops or creating the Secret with kubectl (secrets go through SOPS in enercon-gitops)."
+    },
+    {
+      "timestamp": "2026-12-31T04:31:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: the confirmation keeps outcome erased and adds counts.external_attachments_left (only when above 0) for attachments with ref_type other than Internal; the references are logged once at erase time (slog warn with the erasure ref, never the party id) inside the erase transaction; the S3 follow-up moved to the new task real-gdpr-erasure-party-management-s3-attachments (removed from the followups task, which this PR created); runbook section 8 and release notes updated; PERSONAL_DATA.md and customer-erasure.json describe the key.",
+      "rationale": "counts is already free-form and customer-management's consumer decodes it as map[string]int64 (a test now pins that an unknown key is accepted), so no contract break; a distinct outcome would change the enum every consumer validates. Log vs database table for the list: a table would keep the data the erase just removed and need its own erasure; the trade-off (references can embed a file name, so keep log retention short) is in runbook 8.3. Rejected: logging after the commit (a crash loses the only list) and logging the party id."
     }
   ],
   "git": {
