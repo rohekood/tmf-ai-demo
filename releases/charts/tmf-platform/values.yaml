@@ -53,7 +53,10 @@ bff:
 # billing-invoicing.env.authIssuerUrl and authAudience (its API needs a
 # bearer token; the render fails without them), billing-invoicing.env.rating.tokenUrl and clientId
 # (it reads Rating with a client-credentials token, Auth0 M2M scope charge:read:any only; the render
-# fails without them) and the RATING_CLIENT_SECRET secret key, its own database (tmf_billing_invoicing_db and its role,
+# fails without them) and the RATING_CLIENT_SECRET secret key, billing-invoicing.env.accountPayment.clientId
+# (it charges each issued bill through Account Payment with a client-credentials token, a second Auth0
+# M2M application with scope payment:collect:any only; the render fails without it) and the
+# ACCOUNT_PAYMENT_CLIENT_SECRET secret key, its own database (tmf_billing_invoicing_db and its role,
 # the BILLING_INVOICING_DB_URL secret key) and the broker (the RABBITMQ_URL secret key, the
 # ex.domain.billing exchange and the q.billing.invoicing queue, bound to ex.domain.order for
 # evt.order.management.termination.requested and evt.order.management.completed; the service does not

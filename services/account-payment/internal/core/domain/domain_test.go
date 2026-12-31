@@ -141,6 +141,7 @@ func TestHashTellsRequestsApart(t *testing.T) {
 		"currency":    func(r *CaptureRequest) { r.Currency = "USD" },
 		"amount":      func(r *CaptureRequest) { r.AmountMinor = 1251 },
 		"bill":        func(r *CaptureRequest) { r.BillID = "6f1c1d1e-0000-4000-8000-000000000001" },
+		"off session": func(r *CaptureRequest) { r.OffSession = true },
 	} {
 		r := validRequest()
 		mut(&r)
@@ -241,4 +242,28 @@ func TestRefundedEventBody(t *testing.T) {
 	assert.Equal(t, "c1", body["customerId"])
 	assert.Equal(t, "b1", body["billId"])
 	assert.Equal(t, "already_refunded", body["result"])
+}
+
+func TestCollectRequest(t *testing.T) {
+	const bill = "6f1c1d1e-0000-4000-8000-000000000001"
+	r := CollectRequest{CustomerID: "cust-1", BillID: bill, Currency: "EUR", AmountMinor: 3630}
+	assert.NoError(t, r.Validate())
+	assert.Equal(t, "bill-"+bill, BillKeyFor(bill))
+
+	for name, mut := range map[string]func(*CollectRequest){
+		"no customer": func(r *CollectRequest) { r.CustomerID = " " },
+		"no bill":     func(r *CollectRequest) { r.BillID = "" },
+		"bad bill":    func(r *CollectRequest) { r.BillID = "not-a-uuid" },
+	} {
+		bad := r
+		mut(&bad)
+		assert.ErrorIs(t, bad.Validate(), ErrInvalid, name)
+	}
+
+	c := r.CaptureRequestFor("acc-1", "tok-1")
+	assert.NoError(t, c.Validate())
+	assert.Equal(t, CaptureRequest{
+		AccountID: "acc-1", IdempotencyKey: "bill-" + bill, Name: "Bill", Description: "Customer bill " + bill,
+		PaymentMethodID: "tok-1", Currency: "EUR", AmountMinor: 3630, BillID: bill, OffSession: true,
+	}, c)
 }

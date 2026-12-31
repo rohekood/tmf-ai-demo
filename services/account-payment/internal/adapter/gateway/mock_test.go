@@ -112,6 +112,8 @@ func TestMockPassesTheGatewayContract(t *testing.T) {
 		Approve: domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "k-ok", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 100},
 		Decline: domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "k-no", PaymentMethodID: DecliningMethod, Currency: "EUR", AmountMinor: 100},
 		Refund:  domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "k-refund", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 250},
+		OffSession: domain.CaptureRequest{AccountID: "a1", IdempotencyKey: "bill-1", PaymentMethodID: "pm-1", Currency: "EUR", AmountMinor: 300,
+			BillID: "6f1c1d1e-0000-4000-8000-000000000001", OffSession: true},
 	})
 }
 

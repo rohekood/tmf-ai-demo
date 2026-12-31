@@ -87,6 +87,8 @@ type fakeRepo struct {
 	reverseNone bool
 	// reverseAccounts is the billing account each ReverseAllocation call was scoped to.
 	reverseAccounts []string
+	// col is the collection side of the fake (collection_test.go).
+	col fakeCollections
 }
 
 func (f *fakeRepo) ReverseAllocation(_ context.Context, account, id, status string, at time.Time) (domain.Allocation, bool, error) {
@@ -239,6 +241,20 @@ func TestRunBill_CreatesTheBillOfTheUnbilledCharges(t *testing.T) {
 	assert.Equal(t, repo.created, res.Bills)
 	assert.Equal(t, int64(1200), res.Bills[0].Gross)
 	assert.Equal(t, []string{"c1"}, repo.locked, "the account is locked before anything is decided")
+}
+
+func TestRunBill_EachNewBillIsBornWithItsCollectionPending(t *testing.T) {
+	repo := &fakeRepo{}
+
+	res, err := newService(&fakeSource{charges: []domain.RatedCharge{charge()}}, repo).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	require.Len(t, res.Bills, 1)
+	want := domain.NewCollection(res.Bills[0])
+	assert.Equal(t, &want, res.Bills[0].Collection)
+	assert.Equal(t, domain.CollectionPending, want.State)
+	assert.Equal(t, res.Bills[0].BillDate, want.NextAttemptAt, "due when the bill is issued")
+	assert.Equal(t, repo.created, res.Bills, "the repository stores the collection with the bill")
 }
 
 func TestRunBill_AnnouncesEachNewBillInTheTransactionOfTheBill(t *testing.T) {

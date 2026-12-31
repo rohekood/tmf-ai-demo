@@ -199,7 +199,11 @@ func envWith(overrides map[string]string) func(string) string {
 	base := map[string]string{"DB_URL": testDBURL, "RATING_URL": "http://rating.invalid:8080", "RABBITMQ_URL": brokerURL,
 		"ACCOUNT_PAYMENT_URL": "http://account-payment.invalid:8080",
 		"AUTH_ISSUER_URL":     testIssuer.URL, "AUTH_AUDIENCE": apiauthtest.Audience,
-		"AUTH_TOKEN_URL": testIssuer.URL + "token", "RATING_CLIENT_ID": "billing-invoicing", "RATING_CLIENT_SECRET": "s3cret"}
+		"AUTH_TOKEN_URL": testIssuer.URL + "token", "RATING_CLIENT_ID": "billing-invoicing", "RATING_CLIENT_SECRET": "s3cret",
+		"ACCOUNT_PAYMENT_CLIENT_ID": "billing-invoicing-collect", "ACCOUNT_PAYMENT_CLIENT_SECRET": "s3cret2",
+		// The worker that charges bills looks again every hour: a test that is about something else
+		// sees no pass but the one at start (nothing is due then). The collection tests shorten it.
+		"BILL_COLLECTION_INTERVAL": "1h"}
 	return func(k string) string {
 		if v, ok := overrides[k]; ok {
 			return v
@@ -349,6 +353,7 @@ func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 	t.Setenv("AUTH_TOKEN_URL", testIssuer.URL+"token")
 	t.Setenv("RATING_CLIENT_ID", "billing-invoicing")
+	t.Setenv("ACCOUNT_PAYMENT_CLIENT_ID", "billing-invoicing-collect")
 	t.Setenv("HTTP_PORT", testProbePort)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)

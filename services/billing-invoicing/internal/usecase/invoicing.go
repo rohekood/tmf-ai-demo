@@ -21,12 +21,17 @@ type Service struct {
 	pay  ports.PaymentSource
 	pub  ports.EventPublisher
 	now  func() time.Time
+	// col charges the issued bills (WithCollector); lease and batch are the collection worker's claims.
+	col     ports.PaymentCollector
+	lease   time.Duration
+	batch   int
+	backoff func(attempt int) time.Duration
 }
 
 // New returns the service over its repository, transaction manager, charge source, payment source
 // and event publisher.
 func New(repo ports.Repository, tm ports.TransactionManager, src ports.ChargeSource, pay ports.PaymentSource, pub ports.EventPublisher) *Service {
-	return &Service{repo: repo, tm: tm, src: src, pay: pay, pub: pub, now: time.Now}
+	return &Service{repo: repo, tm: tm, src: src, pay: pay, pub: pub, now: time.Now, lease: DefaultCollectionLease, batch: DefaultCollectionBatch, backoff: domain.CollectionBackoff}
 }
 
 // WithClock sets the clock the service reads (time.Now by default); main wires a variable so an
@@ -112,6 +117,10 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 			return nil
 		case len(bills) == 0:
 			return nil
+		}
+		for i := range bills {
+			c := domain.NewCollection(bills[i])
+			bills[i].Collection = &c
 		}
 		result.State, result.Bills = domain.RunCreated, bills
 		if err := s.repo.CreateBills(ctx, bills); err != nil {

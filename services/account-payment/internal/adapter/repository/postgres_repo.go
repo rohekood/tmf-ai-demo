@@ -290,6 +290,22 @@ func (r *postgresRepo) ListPayments(ctx context.Context, accountID string, offse
 	return out, nil
 }
 
+// PaymentMethodOnFile reads the method of the account's latest payment the gateway captured: any
+// status but declined (a declined payment says nothing of the method). Latest by payment date, the
+// id breaking a tie, so every replica reads the same method.
+func (r *postgresRepo) PaymentMethodOnFile(ctx context.Context, accountID string) (string, error) {
+	var row PaymentTable
+	err := r.conn(ctx).Where("account_id = ? AND status <> ?", accountID, domain.PaymentDeclined).
+		Order("payment_date DESC, id").Limit(1).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("db get payment method on file failed: %w", err)
+	}
+	return row.PaymentMethodID, nil
+}
+
 // ListPaymentsByKey reads the payments with the idempotency key of any account, oldest first.
 func (r *postgresRepo) ListPaymentsByKey(ctx context.Context, key string) ([]domain.Payment, error) {
 	var rows []PaymentTable

@@ -147,6 +147,20 @@ func TestRun_RefusesToStartWithoutARatingCredential(t *testing.T) {
 	}
 }
 
+func TestRun_RefusesToStartWithoutACollectionCredential(t *testing.T) {
+	for _, k := range []string{"AUTH_TOKEN_URL", "AUTH_AUDIENCE", "ACCOUNT_PAYMENT_CLIENT_ID"} {
+		// A database that cannot be reached: the refusal must come before it is opened.
+		err := run(context.Background(), envWith(map[string]string{
+			k: "", "DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable"}))
+		require.Error(t, err, k)
+		assert.ErrorContains(t, err, k+" environment variable is required", k)
+		assert.NotContains(t, err.Error(), "connect", "refused before the database is opened")
+	}
+	err := run(context.Background(), envWith(map[string]string{"BILL_COLLECTION_INTERVAL": "often", "DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable"}))
+	assert.ErrorContains(t, err, "BILL_COLLECTION_INTERVAL")
+	assert.NotContains(t, err.Error(), "connect")
+}
+
 // A bill run reads Rating's charges as itself: it fetches a token with the read-any scope and the
 // client id from the issuer and sends it (the Rating stand-in answers 401 to anything else).
 func TestRun_ABillRunReadsRatingWithItsClientCredentialsToken(t *testing.T) {

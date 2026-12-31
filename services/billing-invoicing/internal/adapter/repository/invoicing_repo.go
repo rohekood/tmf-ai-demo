@@ -3,8 +3,10 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -199,6 +201,13 @@ func (r *Repo) CreateBills(ctx context.Context, bills []domain.Bill) error {
 			return err
 		}
 		if err := tx.Create(lineModels(b, uuid.NewString)).Error; err != nil {
+			return err
+		}
+		// The bill's collection is born with it, in the same transaction: an issued bill is always
+		// going to be charged (or recorded as not due), never forgotten.
+		c := domain.NewCollection(b)
+		if err := tx.Create(&CollectionModel{BillID: c.BillID, BillingAccountID: c.BillingAccountID, State: c.State,
+			NextAttemptAt: c.NextAttemptAt.UTC(), CreatedAt: c.UpdatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC()}).Error; err != nil {
 			return err
 		}
 		for _, a := range b.Allocations {
@@ -413,9 +422,20 @@ func (r *Repo) withLines(ctx context.Context, rows []BillModel) ([]domain.Bill, 
 	for _, a := range allocs {
 		paid[a.BillID] = append(paid[a.BillID], a)
 	}
+	var collections []CollectionModel
+	if err := GetTx(ctx, r.db).Where("bill_id IN ?", ids).Find(&collections).Error; err != nil {
+		return nil, err
+	}
+	collectionOf := map[string]domain.Collection{}
+	for _, c := range collections {
+		collectionOf[c.BillID] = c.toDomain()
+	}
 	out := make([]domain.Bill, len(rows))
 	for i, m := range rows {
 		out[i] = m.toDomain(byBill[m.ID])
+		if c, ok := collectionOf[m.ID]; ok {
+			out[i].Collection = &c
+		}
 		out[i].CarriedFrom = from[m.ID]
 		for _, a := range paid[m.ID] {
 			d := a.toDomain()
@@ -424,4 +444,81 @@ func (r *Repo) withLines(ctx context.Context, rows []BillModel) ([]domain.Bill, 
 		}
 	}
 	return out, nil
+}
+
+// claimSQL moves the due collections to their claimed state and returns them. The inner SELECT
+// takes the rows FOR UPDATE SKIP LOCKED: a row another replica is claiming is passed over, not
+// waited for, so replicas share the work and none claims a row twice at once. A claim that is
+// still leased is not due (claimed_until in the future), which is what keeps a slow worker's row
+// from being taken over while it works. The UPDATE repeats the due test on the row itself, so a row
+// another claim took between the SELECT and the UPDATE (PostgreSQL re-checks the row after waiting
+// for the other transaction) is not claimed a second time even if the lock were ever dropped.
+const claimSQL = `
+WITH due AS (
+    SELECT bill_id FROM bill_collections
+    WHERE (state = 'pending' AND next_attempt_at <= @now)
+       OR (state IN ('collecting', 'charged') AND claimed_until <= @now)
+    ORDER BY next_attempt_at, bill_id
+    LIMIT @limit
+    FOR UPDATE SKIP LOCKED)
+UPDATE bill_collections c
+SET state = CASE WHEN c.state = 'charged' THEN 'charged' ELSE 'collecting' END,
+    attempts = c.attempts + 1, claimed_until = @until, updated_at = @now
+FROM due
+WHERE c.bill_id = due.bill_id
+  AND ((c.state = 'pending' AND c.next_attempt_at <= @now) OR (c.state IN ('collecting', 'charged') AND c.claimed_until <= @now))
+RETURNING c.*`
+
+// ClaimCollections claims up to limit due collections (see ports.Repository).
+func (r *Repo) ClaimCollections(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]domain.Collection, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []CollectionModel
+	if err := tx.Raw(claimSQL, sql.Named("now", now.UTC()), sql.Named("until", now.Add(lease).UTC()), sql.Named("limit", limit)).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]domain.Collection, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].NextAttemptAt.Equal(out[j].NextAttemptAt) {
+			return out[i].NextAttemptAt.Before(out[j].NextAttemptAt)
+		}
+		return out[i].BillID < out[j].BillID
+	})
+	return out, nil
+}
+
+// UpdateCollection moves the collection if it is in one of the from states (see ports.Repository).
+// Leaving the claim (any state but collecting and charged) clears the lease.
+func (r *Repo) UpdateCollection(ctx context.Context, billID string, from []string, u domain.CollectionUpdate, now time.Time) (bool, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return false, err
+	}
+	set := map[string]any{"state": u.State, "updated_at": now.UTC()}
+	if u.State != domain.CollectionCollecting && u.State != domain.CollectionCharged {
+		set["claimed_until"] = nil
+	}
+	if u.Amount > 0 {
+		set["amount_minor"], set["currency"] = u.Amount, u.Currency
+	}
+	if u.PaymentID != "" {
+		set["payment_id"] = u.PaymentID
+	}
+	if u.FailureReason != "" {
+		set["failure_reason"] = u.FailureReason
+	}
+	if u.LastError != "" {
+		set["last_error"] = u.LastError
+	}
+	if !u.NextAttemptAt.IsZero() {
+		set["next_attempt_at"] = u.NextAttemptAt.UTC()
+	}
+	res := tx.Model(&CollectionModel{}).Where("bill_id = ? AND state IN ?", billID, from).Updates(set)
+	return res.RowsAffected == 1, res.Error
 }

@@ -44,8 +44,9 @@ const (
 // RestHandler serves the billing account (create, read) and payment (capture, read) resources and,
 // when WithOperatorRefund is given, the operator's refund of a bill payment.
 type RestHandler struct {
-	uc     ports.UseCase
-	refund *operatorRefund
+	uc      ports.UseCase
+	refund  *operatorRefund
+	collect *billCollection
 }
 
 // RestOption configures NewRestHandler.
@@ -73,6 +74,10 @@ func (h *RestHandler) Handler() http.Handler {
 		// The one route behind a token: without WithOperatorRefund it does not exist at all, so
 		// the refund can never be reached unauthenticated.
 		mux.Handle("POST "+PaymentPath+"/{id}/refund", h.refund.handler(h.uc))
+	}
+	if h.collect != nil {
+		// Behind a token like the refund: without WithBillCollection the route does not exist.
+		mux.Handle("POST "+BillCollectionPath, h.collect.handler(h.uc))
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "notFound", "no such resource")
@@ -386,6 +391,8 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "accountNotActive", err.Error())
 	case errors.Is(err, domain.ErrKeyReused):
 		writeError(w, http.StatusUnprocessableEntity, "idempotencyKeyReused", err.Error())
+	case errors.Is(err, domain.ErrNoPaymentMethod):
+		writeError(w, http.StatusConflict, "noPaymentMethod", err.Error())
 	case errors.Is(err, domain.ErrNotBillPayment):
 		writeError(w, http.StatusUnprocessableEntity, "notBillPayment", err.Error())
 	case errors.Is(err, domain.ErrNotRefundable):

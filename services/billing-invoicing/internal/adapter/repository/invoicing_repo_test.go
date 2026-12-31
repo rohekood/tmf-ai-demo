@@ -35,6 +35,12 @@ func bill(account, period, currency, chargeID string) domain.Bill {
 	}
 }
 
+// pending is the bill as it reads back: with its collection, waiting to be charged since the bill was issued.
+func pending(b domain.Bill) domain.Bill {
+	b.Collection = &domain.Collection{BillID: b.ID, BillingAccountID: b.BillingAccountID, State: domain.CollectionPending, NextAttemptAt: b.BillDate, UpdatedAt: b.BillDate}
+	return b
+}
+
 func create(t *testing.T, db *gorm.DB, bills ...domain.Bill) error {
 	t.Helper()
 	return run(t, db, func(ctx context.Context) error { return repository.NewRepo(db).CreateBills(ctx, bills) })
@@ -60,9 +66,9 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -10))
+	require.NoError(t, repository.Steps(url, -11))
 	var n int64
-	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines', 'terminated_items', 'credit_notes', 'order_sagas', 'payment_allocations')`).Scan(&n).Error)
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('bills', 'bill_lines', 'terminated_items', 'credit_notes', 'order_sagas', 'payment_allocations', 'bill_collections')`).Scan(&n).Error)
 	assert.Zero(t, n)
 	require.NoError(t, repository.Migrate(url))
 }
@@ -109,7 +115,7 @@ func TestMigration9_CheckoutAllocationAmountIsWhatTheBillTook(t *testing.T) {
 
 	require.NoError(t, repository.Migrate(url))
 	assert.Equal(t, []int64{11998, 498, 700}, amounts())
-	require.NoError(t, repository.Steps(url, -2))
+	require.NoError(t, repository.Steps(url, -3))
 	assert.Equal(t, []int64{11997, 500, 700}, amounts())
 }
 
@@ -120,7 +126,7 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	var tables []string
 	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN ('schema_migrations', 'outbox_events')`).Scan(&tables).Error)
-	require.ElementsMatch(t, []string{"bills", "bill_lines", "terminated_items", "credit_notes", "order_sagas", "payment_allocations"}, tables)
+	require.ElementsMatch(t, []string{"bills", "bill_lines", "terminated_items", "credit_notes", "order_sagas", "payment_allocations", "bill_collections"}, tables)
 	for _, table := range tables {
 		var n int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.triggers
@@ -166,7 +172,7 @@ func TestCreateAndReadBills(t *testing.T) {
 
 	got, err := repo.GetBill(ctx, b.ID)
 	require.NoError(t, err)
-	assert.Equal(t, b, got, "a bill and its lines in order, as stored")
+	assert.Equal(t, pending(b), got, "a bill and its lines in order, as stored, with its collection waiting to be charged")
 
 	period, err := repo.BillsOfPeriod(ctx, "c1", "2026-12")
 	require.NoError(t, err)
@@ -600,7 +606,7 @@ func TestCreditNotes_AreAppliedByTheBillThatCarriesTheirLine(t *testing.T) {
 
 	got, err := repo.GetBill(ctx, b.ID)
 	require.NoError(t, err)
-	assert.Equal(t, b, got, "the credit line is stored negative and read back as it was")
+	assert.Equal(t, pending(b), got, "the credit line is stored negative and read back as it was")
 	applied, err := repo.GetCreditNote(ctx, n.ID)
 	require.NoError(t, err)
 	assert.Equal(t, domain.CreditApplied, applied.State)
@@ -731,7 +737,7 @@ func TestMigration6_DownRestoresTheNonNegativeSchemaAndTotalsTheRemainingLines(t
 	only.Period = "2027-02"
 	require.NoError(t, create(t, db, mixed, only))
 
-	require.NoError(t, repository.Steps(url, -5))
+	require.NoError(t, repository.Steps(url, -6))
 
 	var bills []string
 	require.NoError(t, db.Raw(`SELECT id FROM bills`).Scan(&bills).Error)
@@ -780,7 +786,7 @@ func TestCreditBalance_IsOpenUntilALaterBillTakesItOverOnce(t *testing.T) {
 
 	got, err := repo.GetBill(ctx, next.ID)
 	require.NoError(t, err)
-	assert.Equal(t, next, got, "the carried balance and its source are stored and read back")
+	assert.Equal(t, pending(next), got, "the carried balance and its source are stored and read back")
 	assert.Equal(t, int64(11998-7740), got.AmountDue())
 	prior, err := repo.GetBill(ctx, final.ID)
 	require.NoError(t, err)
@@ -836,7 +842,7 @@ func TestMigration7_DownDropsTheCarryAndKeepsTheBills(t *testing.T) {
 	db := openDB(t, url)
 	require.NoError(t, create(t, db, bill("c1", "2026-12", "EUR", uuid.NewString())))
 
-	require.NoError(t, repository.Steps(url, -4))
+	require.NoError(t, repository.Steps(url, -5))
 
 	var n, cols int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM bills`).Scan(&n).Error)

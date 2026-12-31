@@ -23,7 +23,7 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 	for _, route := range []string{
 		"POST " + AccountPath, "GET " + AccountPath, "GET " + AccountPath + "/{id}",
 		"POST " + PaymentPath, "GET " + PaymentPath, "GET " + PaymentPath + "/{id}",
-		"POST " + PaymentPath + "/{id}/refund",
+		"POST " + PaymentPath + "/{id}/refund", "POST " + BillCollectionPath,
 	} {
 		_, ok := doc[route]
 		assert.True(t, ok, "account-payment.json documents %s", route)
@@ -55,6 +55,11 @@ func TestContractDocumentsTheRoutes(t *testing.T) {
 	for _, decision := range []string{ScopeRefundAny, "401", "403", "insufficient_scope", "audit user", "refund-<payment id>", "notBillPayment", "notRefundable",
 		"refundDeclined", "transactional outbox", "outbox_events", "evt.payment.refunded", "billingAccountId", "customerId", "Idempotent-Replayed"} {
 		assert.Contains(t, refund, decision, "the operator refund's decisions are documented")
+	}
+	collect := doc["POST "+BillCollectionPath].Description
+	for _, decision := range []string{ScopeCollectAny, "401", "403", "insufficient_scope", "bill-<billId>", "Idempotent-Replayed", "idempotencyKeyReused",
+		"noPaymentMethod", "unknownAccount", "accountNotActive", "off session", "paymentItem", "AuthenticationRequired"} {
+		assert.Contains(t, collect, decision, "the bill collection's decisions are documented")
 	}
 	assert.Contains(t, doc["GET "+AccountPath].Description, CustomerFilter)
 	assert.Contains(t, doc["GET "+PaymentPath].Description, AccountFilter)

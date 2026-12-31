@@ -170,7 +170,7 @@ For production-like environments, the services are designed to be deployed on Ku
 - **Secrets**: Sensitive data (DB URLs, RabbitMQ credentials) should be managed via K8s Secrets.
 - **Deployments**: Each service is deployed as a stateless `Deployment` with a corresponding `Service`.
 - **Configuration**: Environment variables (`DB_URL`, `RABBIT_URL`) are used to inject configuration.
-- **Service credentials**: Billing and Invoicing reads Rating as itself (OAuth2 client credentials, scope `charge:read:any`): `AUTH_TOKEN_URL`, `RATING_CLIENT_ID` and the `RATING_CLIENT_SECRET` secret key, required by the chart (`billing-invoicing.env.rating`).
+- **Service credentials**: Billing and Invoicing reads Rating as itself (OAuth2 client credentials, scope `charge:read:any`): `AUTH_TOKEN_URL`, `RATING_CLIENT_ID` and the `RATING_CLIENT_SECRET` secret key, required by the chart (`billing-invoicing.env.rating`). It also charges each issued bill through Account Payment as itself, scope `payment:collect:any`, with its own client: `ACCOUNT_PAYMENT_CLIENT_ID` and the `ACCOUNT_PAYMENT_CLIENT_SECRET` secret key (`billing-invoicing.env.accountPayment`). Charging is off by default (`billing-invoicing.env.collectionEnabled`, `BILL_COLLECTION_ENABLED`): it stays off until the customer consent and mandate wording exists (owner decision pending).
 
 *See `docs/KUBERNETES.md` for detailed manifest examples and `docs/RELEASING.md` for how services are released and their images published.*
 

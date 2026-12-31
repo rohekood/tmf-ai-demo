@@ -447,6 +447,30 @@ func TestABillShowsThePaymentsAllocatedToIt(t *testing.T) {
 	assert.Equal(t, []any{}, decode[map[string]any](t, do(serve(&fakeSvc{get: bill()}), http.MethodGet, handler.BillPath+"/b1", ""))["payment"], "an empty list, not null")
 }
 
+func TestABillShowsHowItsCollectionWent(t *testing.T) {
+	read := func(c *domain.Collection) map[string]any {
+		b := bill()
+		b.Collection = c
+		return decode[map[string]any](t, do(serve(&fakeSvc{get: b}), http.MethodGet, handler.BillPath+"/b1", ""))
+	}
+	assert.NotContains(t, read(nil), "collection", "a bill read without it shows none")
+
+	got := read(&domain.Collection{BillID: "b1", State: domain.CollectionPending, Attempts: 0, UpdatedAt: at})
+	assert.Equal(t, map[string]any{"state": "pending", "attempts": 0.0, "lastUpdate": "2026-12-10T08:00:00Z"}, got["collection"],
+		"before the first attempt there is no amount, payment or failure")
+
+	got = read(&domain.Collection{BillID: "b1", State: domain.CollectionCollected, Attempts: 2, Amount: 1805, PaymentID: "pay-9", UpdatedAt: at.Add(time.Hour), LastError: "secret internals"})
+	assert.Equal(t, map[string]any{
+		"state": "collected", "attempts": 2.0, "amount": map[string]any{"unit": "EUR", "value": 18.05},
+		"payment":    map[string]any{"id": "pay-9", "href": "/tmf-api/paymentManagement/v4/payment/pay-9", "@referredType": "Payment"},
+		"lastUpdate": "2026-12-10T09:00:00Z",
+	}, got["collection"], "the transient error text is for the logs, never the API")
+
+	got = read(&domain.Collection{BillID: "b1", State: domain.CollectionFailed, Attempts: 1, Amount: 1805, FailureReason: "PaymentMethodDeclined", UpdatedAt: at})
+	assert.Equal(t, "failed", got["collection"].(map[string]any)["state"])
+	assert.Equal(t, "PaymentMethodDeclined", got["collection"].(map[string]any)["failureReason"], "a failed collection is recorded on the bill")
+}
+
 func TestPaymentAllocation_AnOperatorAllocatesTheLaterPaymentsOfAnAccount(t *testing.T) {
 	svc := &fakeSvc{alloc: domain.AllocationResult{
 		Allocated: []domain.Allocation{{PaymentID: "p1", BillID: "b1", Kind: domain.AllocBill, Amount: 700, AllocatedAt: at}},

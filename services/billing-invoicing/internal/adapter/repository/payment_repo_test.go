@@ -259,7 +259,7 @@ func TestMigration8_DownDropsTheAllocationsAndKeepsTheBills(t *testing.T) {
 	db := openDB(t, url)
 	require.NoError(t, create(t, db, bill("c1", "2026-12", "EUR", uuid.NewString())))
 
-	require.NoError(t, repository.Steps(url, -3))
+	require.NoError(t, repository.Steps(url, -4))
 
 	var bills, tables, cols int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM bills`).Scan(&bills).Error)
@@ -556,7 +556,7 @@ func TestMigration10_ChecksTheReversalAndDownDropsTheReversedAllocationsKeepingT
 	assert.Error(t, db.Exec(`UPDATE payment_allocations SET reversed_status = 'x' WHERE payment_id = ?`, undone).Error, "a known status")
 	assert.Error(t, db.Exec(`UPDATE payment_allocations SET reversed_at = NULL WHERE payment_id = ?`, undone).Error, "a status needs a time")
 
-	require.NoError(t, repository.Steps(url, -1))
+	require.NoError(t, repository.Steps(url, -2))
 
 	var ids []string
 	require.NoError(t, db.Raw(`SELECT payment_id::text FROM payment_allocations`).Scan(&ids).Error)

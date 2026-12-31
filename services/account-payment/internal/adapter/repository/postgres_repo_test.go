@@ -413,6 +413,46 @@ func TestWritesAreAuditedAsTheActingUser(t *testing.T) {
 	assert.Equal(t, "system.account-payment", paymentUser)
 }
 
+func TestPaymentMethodOnFileIsTheLatestCapturedPaymentsMethod(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	ctx := context.Background()
+	acc := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, acc))
+
+	_, err := repo.PaymentMethodOnFile(ctx, acc.ID)
+	assert.ErrorIs(t, err, domain.ErrNotFound, "no payment, no method")
+
+	save := func(key, method string, at time.Time, approved bool) domain.Payment {
+		req := domain.CaptureRequest{AccountID: acc.ID, IdempotencyKey: key, PaymentMethodID: method, Currency: "EUR", AmountMinor: 100}
+		p := domain.NewPayment(req, domain.GatewayResult{Approved: approved, Reference: "ref-" + key}, at)
+		_, _, err := repo.SavePayment(ctx, p)
+		require.NoError(t, err)
+		return p
+	}
+	save("declined-only", "tok-declined", t0, false)
+	_, err = repo.PaymentMethodOnFile(ctx, acc.ID)
+	assert.ErrorIs(t, err, domain.ErrNotFound, "a declined payment says nothing of the method")
+
+	first := save("first", "tok-1", t0.Add(time.Hour), true)
+	got, err := repo.PaymentMethodOnFile(ctx, acc.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "tok-1", got)
+
+	save("newer-declined", "tok-bad", t0.Add(3*time.Hour), false)
+	save("newer", "tok-2", t0.Add(2*time.Hour), true)
+	got, err = repo.PaymentMethodOnFile(ctx, acc.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "tok-2", got, "the latest captured payment, declined ones aside")
+
+	// A refunded or voided payment captured money with the method, so it still counts.
+	_, err = repo.RefundPayment(ctx, first.ID, "rf", t0)
+	require.NoError(t, err)
+	other := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, other))
+	_, err = repo.PaymentMethodOnFile(ctx, other.ID)
+	assert.ErrorIs(t, err, domain.ErrNotFound, "another account's payments are not this account's method")
+}
+
 func TestDatabaseFailuresAreReported(t *testing.T) {
 	ctx := context.Background()
 	t.Run("create account", func(t *testing.T) {
@@ -507,6 +547,13 @@ func TestDatabaseFailuresAreReported(t *testing.T) {
 		failWhen(t, db, "update", "payments")
 		_, err := repository.NewRepository(db).RefundPayment(ctx, uuid.NewString(), "rf", t0)
 		assert.ErrorIs(t, err, errInjected)
+	})
+	t.Run("payment method on file", func(t *testing.T) {
+		db := setupDB(t)
+		failWhen(t, db, "query", "payments")
+		_, err := repository.NewRepository(db).PaymentMethodOnFile(ctx, uuid.NewString())
+		assert.ErrorIs(t, err, errInjected)
+		assert.NotErrorIs(t, err, domain.ErrNotFound)
 	})
 	t.Run("record void", func(t *testing.T) {
 		db := setupDB(t)

@@ -24,6 +24,17 @@ type PaymentSource interface {
 	Payments(ctx context.Context, billingAccountID string) ([]domain.Payment, error)
 }
 
+// PaymentCollector charges an issued bill through Account Payment, to the payment method the
+// customer has on file there. Billing never sees the method.
+type PaymentCollector interface {
+	// Collect asks Account Payment to charge the bill. Account Payment charges once per bill (the
+	// bill id is the idempotency key it derives), so asking again, after a failure or a restart in
+	// the middle, never charges twice and answers the first result. A definite answer, a captured
+	// payment or a refusal with its reason, is returned; anything that may pass (Account Payment or
+	// the gateway unreachable, a token that could not be had) wraps domain.ErrCollectionUnavailable.
+	Collect(ctx context.Context, charge domain.CollectionCharge) (domain.CollectionResult, error)
+}
+
 // Repository stores the bills. Every write takes the context's transaction
 // (TransactionManager.Run), so the audit trigger records who changed what.
 type Repository interface {
@@ -83,6 +94,16 @@ type Repository interface {
 	// account: another account's payment id is never touched) or its
 	// allocation is reversed already; otherwise the allocation as reversed.
 	ReverseAllocation(ctx context.Context, billingAccountID, paymentID, status string, now time.Time) (domain.Allocation, bool, error)
+	// ClaimCollections moves up to limit collections that are due (pending with their attempt time
+	// reached, or collecting or charged with their lease run out: a worker died) to collecting (a
+	// charged one stays charged), counts the attempt and leases them until now+lease, and returns
+	// them. Rows are taken FOR UPDATE SKIP LOCKED, so two replicas never claim the same row. Call it
+	// in a transaction of its own that commits at once.
+	ClaimCollections(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]domain.Collection, error)
+	// UpdateCollection applies the update to the bill's collection if it is in one of the states
+	// in from, and reports whether it did: a collection that moved on (another worker finished it
+	// after this one's lease ran out) is left alone, so a terminal state is never overwritten.
+	UpdateCollection(ctx context.Context, billID string, from []string, u domain.CollectionUpdate, now time.Time) (bool, error)
 	// ListBills returns the billing account's bills, newest first, and their total.
 	ListBills(ctx context.Context, billingAccountID string, offset, limit int) ([]domain.Bill, int64, error)
 }

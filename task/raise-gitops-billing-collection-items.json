@@ -1,0 +1,24 @@
+{
+  "title": "Raise the billing collection deployment items on the tmf-gitops board",
+  "description": "real-recurring-bill-collection makes billing-invoicing charge each bill as itself through Account Payment, which needs a second machine-to-machine credential in the cluster. Deploying it is configuration in tmf-gitops, which this board must not edit (and tmf-gitops work is on hold unless the owner says otherwise). This task tracks getting it onto that board. Chart: billing-invoicing 0.5.0 (env.accountPayment.clientId, ACCOUNT_PAYMENT_CLIENT_SECRET secret key, optional env.collectionInterval); the umbrella refuses to render billing-invoicing without env.accountPayment.clientId.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "real-recurring-bill-collection"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for a second Auth0 machine-to-machine application allowed only payment:collect:any on the platform API (audience billing-invoicing's authAudience), its client id as billing-invoicing.env.accountPayment.clientId and its secret as ACCOUNT_PAYMENT_CLIENT_SECRET in tmf-secrets (SOPS in rainoko/enercon-gitops, never kubectl), and account-payment's AUTH_ISSUER_URL/AUTH_AUDIENCE already set for the refund route.",
+      "done": false
+    },
+    {
+      "step": "Same task: allow billing-invoicing egress to account-payment's port (networkPolicy.egress) if it is not open already, and set env.collectionInterval only if 15s is not wanted.",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ]
+}

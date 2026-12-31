@@ -8,11 +8,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -26,12 +28,14 @@ import (
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/billing-invoicing/internal/adapter/collectionclient"
 	"tmf/services/billing-invoicing/internal/adapter/handler"
 	"tmf/services/billing-invoicing/internal/adapter/paymentclient"
 	"tmf/services/billing-invoicing/internal/adapter/publisher"
 	"tmf/services/billing-invoicing/internal/adapter/ratingclient"
 	"tmf/services/billing-invoicing/internal/adapter/repository"
 	"tmf/services/billing-invoicing/internal/adapter/worker"
+	"tmf/services/billing-invoicing/internal/core/domain"
 	"tmf/services/billing-invoicing/internal/usecase"
 )
 
@@ -54,6 +58,9 @@ const (
 	// defaultOutboxRetention is how long a published outbox row is kept, unless
 	// BILLING_INVOICING_OUTBOX_RETENTION says otherwise.
 	defaultOutboxRetention = 7 * 24 * time.Hour
+	// defaultCollectionInterval is how often a replica looks for bills to charge, unless
+	// BILL_COLLECTION_INTERVAL says otherwise.
+	defaultCollectionInterval = 15 * time.Second
 )
 
 // Seams for tests: the process exit, the migration run, the HTTP bind and the broker publisher, so
@@ -70,6 +77,13 @@ var (
 	// rabbitRetryDelay is the pause between attempts to re-establish the consumer's connection.
 	rabbitRetryDelay = 2 * time.Second
 	newConsumerFunc  = rabbitmq.NewConsumerWithConnection
+	// collectionLease and collectionBackoff are the collection worker's lease on a claimed bill and
+	// its wait before a failed attempt is retried: seams so a test can watch a dead worker's claim
+	// being taken over and a retry, which take minutes at the defaults.
+	collectionLease   = usecase.DefaultCollectionLease
+	collectionBackoff = domain.CollectionBackoff
+	// logOutput is where the service logs (a test reads it to see what the service said at start).
+	logOutput io.Writer = os.Stdout
 	// clock is the service's time, a seam so a test can run bills of successive periods.
 	clock = time.Now
 )
@@ -112,6 +126,42 @@ func ratingCredential(getEnv func(string) string) (*apiauth.ClientCredentials, e
 	}, nil
 }
 
+// collectionScope is the scope Account Payment's billCollection operation needs: it charges the
+// bill of any customer to the payment method on file, so the credential is Billing's own and carries
+// nothing else.
+const collectionScope = "payment:collect:any"
+
+// collectionCredential is the client-credentials token source for Account Payment's collection of a
+// bill, built from the environment; a missing token URL, audience or client id is an error (a bill
+// that cannot be charged is a bill nobody pays).
+func collectionCredential(getEnv func(string) string) (*apiauth.ClientCredentials, error) {
+	for _, k := range []string{"AUTH_TOKEN_URL", "AUTH_AUDIENCE", "ACCOUNT_PAYMENT_CLIENT_ID"} {
+		if getEnv(k) == "" {
+			return nil, fmt.Errorf("%s environment variable is required: Account Payment only collects a bill for a bearer token", k)
+		}
+	}
+	return &apiauth.ClientCredentials{
+		TokenURL: getEnv("AUTH_TOKEN_URL"), Audience: getEnv("AUTH_AUDIENCE"), Scope: collectionScope,
+		ClientID: getEnv("ACCOUNT_PAYMENT_CLIENT_ID"), ClientSecret: getEnv("ACCOUNT_PAYMENT_CLIENT_SECRET"),
+	}, nil
+}
+
+// collectionEnabled reads BILL_COLLECTION_ENABLED, the switch of the collection worker: off unless
+// it says true, because charging a customer's card without their action (an off-session charge)
+// needs the customer's agreement to it and its wording and evidence are not decided yet. An empty
+// value is off; anything that is not a boolean is an error (a typo must not leave charging on or
+// off by accident).
+func collectionEnabled(raw string) (bool, error) {
+	if raw == "" {
+		return false, nil
+	}
+	on, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("BILL_COLLECTION_ENABLED must be true or false, got %q", raw)
+	}
+	return on, nil
+}
+
 // httpURL reports whether raw is an http(s) URL with a host.
 func httpURL(raw string) bool {
 	u, err := url.Parse(raw)
@@ -124,13 +174,17 @@ func httpURL(raw string) bool {
 // Account Payment service, which the bill run reads the customer's payments from) and RABBITMQ_URL (all required),
 // AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see pkg/apiauth: a service without them does not start),
 // AUTH_TOKEN_URL (the issuer's token endpoint) and RATING_CLIENT_ID, RATING_CLIENT_SECRET (the credential it reads
-// Rating's charges with; the secret is empty for the dev-auth issuer),
+// Rating's charges with; the secret is empty for the dev-auth issuer), ACCOUNT_PAYMENT_CLIENT_ID (required) and
+// ACCOUNT_PAYMENT_CLIENT_SECRET (the credential its collection worker charges each issued bill through Account
+// Payment with, scope payment:collect:any), BILL_COLLECTION_ENABLED (true to start the collection worker; default false:
+// bills are not charged until it is set) and BILL_COLLECTION_INTERVAL (how often a replica looks for bills to
+// charge, default 15s),
 // HTTP_PORT (default 8080), BILLING_INVOICING_OUTBOX_RETENTION (how long published outbox rows are
 // kept, default 168h) and the DB_* pool settings of pkg/dbpool. A bill run never waits for the
 // broker: the relay publishes its events afterwards, and the consumers only record (which products
 // ended, which saga paid for which order).
 func run(ctx context.Context, getEnv func(string) string) error {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := slog.New(slog.NewJSONHandler(logOutput, nil))
 	slog.SetDefault(logger)
 
 	dbURL := getEnv("DB_URL")
@@ -158,6 +212,18 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// Rating answers a bearer token only: the service reads its charges as itself, so a bill run
 	// never runs without a credential (it would answer chargesUnavailable every time).
 	ratingTokens, err := ratingCredential(getEnv)
+	if err != nil {
+		return err
+	}
+	collectionTokens, err := collectionCredential(getEnv)
+	if err != nil {
+		return err
+	}
+	collectionEvery, err := envconfig.PositiveDuration("BILL_COLLECTION_INTERVAL", getEnv("BILL_COLLECTION_INTERVAL"), defaultCollectionInterval, "15s")
+	if err != nil {
+		return err
+	}
+	collectionOn, err := collectionEnabled(getEnv("BILL_COLLECTION_ENABLED"))
 	if err != nil {
 		return err
 	}
@@ -200,7 +266,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = pub.Close() }()
 
 	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout, ratingTokens),
-		paymentclient.New(paymentURL, paymentTimeout), publisher.NewOutboxPublisher()).WithClock(clock)
+		paymentclient.New(paymentURL, paymentTimeout), publisher.NewOutboxPublisher()).WithClock(clock).
+		WithCollector(collectionclient.New(paymentURL, paymentTimeout, collectionTokens)).
+		WithCollectionClaims(collectionLease, usecase.DefaultCollectionBatch).WithCollectionBackoff(collectionBackoff)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
@@ -254,7 +322,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Run waits for the relay before returning, so no tick is left running against the pool or the
 	// publisher closed by the defers above (deferred last, run first).
-	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
+	outboxDone, prunerDone, collectDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	outboxWorker := worker.NewOutboxWorker(db, pub, eventsExchange)
 	go func() {
 		defer close(outboxDone)
@@ -264,7 +332,20 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		defer close(prunerDone)
 		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
 	}()
-	defer func() { <-outboxDone; <-prunerDone }()
+	// The collection worker charges the issued bills (docs: ARCHITECTURE.md s.4b); every replica runs
+	// one, but only when BILL_COLLECTION_ENABLED says so: off, the bills still get their pending
+	// collection and nothing is charged.
+	if collectionOn {
+		slog.Info("bill collection is enabled: issued bills are charged to the payment method on file", "interval", collectionEvery)
+		go func() {
+			defer close(collectDone)
+			worker.NewCollectionWorker(uc, collectionEvery).Start(ctx)
+		}()
+	} else {
+		slog.Warn("bill collection is disabled (BILL_COLLECTION_ENABLED is not true): issued bills wait pending and are not charged")
+		close(collectDone)
+	}
+	defer func() { <-outboxDone; <-prunerDone; <-collectDone }()
 
 	slog.Info("Billing Invoicing Service Started", "addr", srv.Addr())
 	<-ctx.Done()

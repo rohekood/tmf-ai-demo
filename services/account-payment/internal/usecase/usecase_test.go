@@ -41,6 +41,9 @@ type fakeRepo struct {
 	// outbox are the events SaveOutboxEvent stored, in order; a failed commit loses them with the
 	// payments.
 	outbox []outboxRow
+	// lock, when set, makes WithPaymentLock mutually exclusive, as the database's advisory lock is
+	// across replicas.
+	lock *sync.Mutex
 }
 
 // outboxRow is an event stored in the fake outbox.
@@ -148,6 +151,10 @@ func (r *fakeRepo) WithPaymentLock(ctx context.Context, _, _ string, fn func(con
 	if err := r.fail["WithPaymentLock"]; err != nil {
 		return err
 	}
+	if r.lock != nil {
+		r.lock.Lock()
+		defer r.lock.Unlock()
+	}
 	if r.afterLock != nil {
 		r.afterLock()
 	}
@@ -196,6 +203,24 @@ func (r *fakeRepo) ListPayments(_ context.Context, _ string, _, _ int) ([]domain
 		return nil, err
 	}
 	return []domain.Payment{{ID: "p"}}, nil
+}
+
+// PaymentMethodOnFile is the method of the account's newest payment that is not declined.
+func (r *fakeRepo) PaymentMethodOnFile(_ context.Context, accountID string) (string, error) {
+	if err := r.fail["PaymentMethodOnFile"]; err != nil {
+		return "", err
+	}
+	var best domain.Payment
+	found := false
+	for _, p := range r.payments {
+		if p.AccountID == accountID && p.Status != domain.PaymentDeclined && (!found || p.PaymentDate.After(best.PaymentDate)) {
+			best, found = p, true
+		}
+	}
+	if !found {
+		return "", domain.ErrNotFound
+	}
+	return best.PaymentMethodID, nil
 }
 
 func (r *fakeRepo) ListPaymentsByKey(_ context.Context, key string) ([]domain.Payment, error) {
