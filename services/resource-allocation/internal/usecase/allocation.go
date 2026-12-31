@@ -175,33 +175,41 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 	return order, created, nil
 }
 
+// inventoryCall runs one call to the network inventory under its own deadline. When that deadline
+// (and not the caller's context) is what ended the call, the error is wrapped as
+// domain.ErrInventoryUnavailable, so the logs and the REST answer tell an inventory that did not
+// answer from a caller that gave up; the context's error stays in the chain.
+func inventoryCall[T any](ctx context.Context, timeout time.Duration, call func(context.Context) (T, error)) (T, error) {
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	v, err := call(callCtx)
+	if err != nil && ctx.Err() == nil && errors.Is(callCtx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) {
+		slog.WarnContext(ctx, "network inventory did not answer within its deadline", "timeout", timeout)
+		err = fmt.Errorf("%w: no answer within %s: %w", domain.ErrInventoryUnavailable, timeout, err)
+	}
+	return v, err
+}
+
 // reserve is one Reserve of the inventory under its deadline.
 func (s *Service) reserve(ctx context.Context, r domain.ReserveRequest) (domain.Allocation, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.invTimeout)
-	defer cancel()
-	return s.inv.Reserve(ctx, r)
+	return inventoryCall(ctx, s.invTimeout, func(c context.Context) (domain.Allocation, error) { return s.inv.Reserve(c, r) })
 }
 
 // pools is one read of every pool under the same deadline as the writes: a hung provider holds a
 // consumer or an HTTP request no longer than a Reserve would.
 func (s *Service) pools(ctx context.Context) ([]domain.Pool, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.invTimeout)
-	defer cancel()
-	return s.inv.Pools(ctx)
+	return inventoryCall(ctx, s.invTimeout, s.inv.Pools)
 }
 
 // pool is one read of the pool of a specification, under the deadline.
 func (s *Service) pool(ctx context.Context, specificationID string) (domain.Pool, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.invTimeout)
-	defer cancel()
-	return s.inv.Pool(ctx, specificationID)
+	return inventoryCall(ctx, s.invTimeout, func(c context.Context) (domain.Pool, error) { return s.inv.Pool(c, specificationID) })
 }
 
 // release is one Release of the inventory under its deadline.
 func (s *Service) release(ctx context.Context, keys []string) error {
-	ctx, cancel := context.WithTimeout(ctx, s.invTimeout)
-	defer cancel()
-	return s.inv.Release(ctx, keys)
+	_, err := inventoryCall(ctx, s.invTimeout, func(c context.Context) (struct{}, error) { return struct{}{}, s.inv.Release(c, keys) })
+	return err
 }
 
 // checkSpecifications refuses an order item whose specification is not in the catalog.

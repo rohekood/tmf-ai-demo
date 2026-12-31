@@ -30,6 +30,11 @@ var (
 	ErrNotSupported = errors.New("not supported")
 
 	ErrAllocationContended = errors.New("allocation contended")
+
+	// ErrInventoryUnavailable is the network inventory not answering within the per-call
+	// deadline. It is transient and no verdict on the pool (REST 504, the command is retried);
+	// a caller's own cancel or deadline is not wrapped in it.
+	ErrInventoryUnavailable = errors.New("network inventory unavailable")
 )
 
 // Routing keys. The commands are consumed from q.resource.allocation (bound to ex.domain.resource

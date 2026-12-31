@@ -184,7 +184,8 @@ answer". The use case decides what to do from that alone.
 | the request is invalid (empty key or specification, a key that already holds another specification) | an error wrapping `domain.ErrInvalidRequest` | definite for a command: it is dead-lettered (`rabbitmq.Permanent`), REST answers 400. The platform validates before the call, so this is a contract violation to fix |
 | the provider has no pool for a specification the catalog has (an unmapped class) | an error that names the status and the provider's error code | transient for the platform: retried until an operator fixes the mapping. **Not** `ErrPoolExhausted`: that would fail customers' orders for a configuration error |
 | 401 or 403 (credential rejected or expired) | an error | transient: retried; alerts an operator |
-| 429, 5xx, timeout, connection failure, cancelled context | an error (a cancelled or timed out context returns the context's error) | transient |
+| 429, 5xx, connection failure, cancelled context | an error (a cancelled context returns the context's error) | transient |
+| no answer within the platform's per-call deadline (`RESOURCE_INVENTORY_TIMEOUT`) | the adapter returns the context's error; the use case wraps it as `domain.ErrInventoryUnavailable` (`ErrInventoryUnavailable` (`services/resource-allocation/internal/core/domain/domain.go`)) with `context.DeadlineExceeded` still in the chain | transient and no verdict on the pool: logged as "network inventory did not answer within its deadline", the command is retried, REST answers 504 `inventoryTimeout` with `Retry-After`; never a failed order. A caller's own cancel or deadline is **not** wrapped (it stays the bare context error), so the two can be told apart |
 | 2xx with a body that is not an answer (no resource id or name on a reservation) | an error | transient |
 | release of a key the provider does not know, or already released | nil | answer |
 | release the provider cannot perform (5xx, timeout) | an error | transient: the cancellation is not stored, the command is retried |
@@ -402,6 +403,24 @@ A real adapter's tests call `inventorycontract.Run` with the OSS sandbox and a f
 stocked pool, an empty one and an unknown one; staging runs the same test against the sandbox. The
 test does not cover timeouts, retries, partial failure, authentication or rate limits (sections 5 to
 7); the adapter's own tests do.
+
+### End-to-end run through the stand-in
+
+Run on 2026-12-31 in an isolated compose project (`docker compose -p tmfri`, the PR's compose
+defaults, RabbitMQ and PostgreSQL on other host ports, the `dev-auth` profile for the token
+issuer) with `rabbitmq postgres token-issuer product-catalog-management product-configurator pocv
+resource-allocation account-payment order-management shopping-cart pricing service-catalog
+order-decomposition service-ordering`, then `catalog-seed`:
+
+* `scripts/smoke-pocv-saga-payment.sh`: the authorized saga ends COMPLETED with an order and the
+  declined one compensates (the inventory is released) and ends FAILED.
+* The same authorized saga with the seeded "Fiber Internet 1000" offering (linked to `CFS_HSI`):
+  the checkout saga completes, Order Management creates the product order, Order Decomposition
+  sends the service order to Service Ordering, which sends `cmd.resource.order.create` to Resource
+  Allocation (`resources allocated`, 3 items from the stand-in), receives
+  `evt.resource.order.completed` and requests the activation (`cmd.service.activation.create`;
+  service-activation was not part of the run). `tests/e2e` does not start Service Ordering, so this
+  chain is not covered there.
 
 ## 11. Not implemented by the stand-in
 
