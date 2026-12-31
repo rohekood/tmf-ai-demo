@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-backup-restore-migration-policy-followups-followups review",
+  "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy-followups-followups (PR #980, https://github.com/rohekood/tmf-ai-demo/pull/980).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docs",
+  "depends_on": [
+    "real-backup-restore-migration-policy-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The real-Postgres extension_only case in scripts/pg-backup.test.sh (pgcrypto, hstore) only creates base types and functions, so the deptype 'e' exclusion for pg_type and pg_namespace is unproven: changing the pg_type clause to deptype = 'x' leaves all tests green (reviewer mutation). Install a tiny test extension in the container (docker exec writing myext.control and myext--1.0.sql into /usr/share/postgresql/16/extension, with a non-relocatable CREATE SCHEMA, an enum, composite, domain, range and a table) and assert object_count is 0; the reviewer ran exactly that by hand: 0, and table + enum counted 2.",
+      "done": false
+    },
+    {
+      "step": "range_only reports 'got 6' in the real-Postgres case: the range type's constructor functions (and the multirange's) are counted as functions on top of the type. Harmless for the refusal gate, but the 'N objects' in the refusal message overstates; either note it in the test or accept it explicitly.",
+      "done": false
+    }
+  ]
+}

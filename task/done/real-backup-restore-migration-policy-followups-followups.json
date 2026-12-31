@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-backup-restore-migration-policy-followups review",
   "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy-followups (PR #970, https://github.com/rohekood/tmf-ai-demo/pull/970).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "docs",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T16:17:50Z",
@@ -47,5 +46,12 @@
     "pr_number": 980,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/980",
     "pushed_at": "2026-12-31T16:18:12Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T16:59:01Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/980",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: pg-backup.test.sh (real postgres:16.6 case ran, 12 real object_count cases ok; CI Scripts job log shows them ok, not SKIP), customer-management tests -race -p 1 (all packages ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone rc 0, shellcheck v0.10.0 clean on both scripts. Own checks: custom extension (schema, enum, composite, domain, range, table) counts 0; table + enum counts 2 (row/array types not double counted). Mutation moving the bind back into the goroutine: DATA RACE and test FAIL within -race -count=20; with the fix -count=20 green. Mutation dropping the deptype e exclusion for types survives the test suite (follow-up filed). Non-blocking findings in real-backup-restore-migration-policy-followups-followups-followups."
   }
 }
