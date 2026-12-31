@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-resend-followups review",
   "description": "Non-blocking findings from the review of PR #931 (https://github.com/rohekood/tmf-ai-demo/pull/931) of gap-025-customer-engagement-resend-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T13:13:36Z",
@@ -35,5 +34,12 @@
     "pr_number": 960,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/960",
     "pushed_at": "2026-12-31T13:13:52Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T13:28:26Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/960",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race, coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI green. Mutation (poll returns at once) fails 3 tests. Doc edited is the service ARCHITECTURE.md. Non-blocking findings in gap-025-customer-engagement-resend-followups-followups-followups."
   }
 }
