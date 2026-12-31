@@ -1,7 +1,7 @@
 {
   "title": "Service Ordering: terminate a product whose failed service order was retried",
   "description": "gap-025-assurance-resume-failed-service-order places a retry of a failed service order under externalId <orderId>:retry:<ticketId> (orderId = the product order id). The termination of a product (a service order of delete items, 'Termination' in services/service-ordering/docs/ARCHITECTURE.md) resolves its targets against the service order whose externalId is terminates.orderId, which is the failed original, not its (possibly completed) retry: it treats the original as 'failed: nothing to undo' and skips the items, so the services the retry created are not deactivated and their resources are not released. Resolve the target to the product order's live fulfilment: the newest non-failed service order with that orderId (the retry), falling back to the original.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -57,17 +57,10 @@
     "pushed_at": "2026-12-31T01:59:28Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T02:16:39Z",
+    "reviewed_at": "2026-12-31T02:37:06Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/945",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: no test distinguishes the newest live retry from the oldest. Mutation: iterate liveFulfilment's orders oldest-first (services/service-ordering/internal/usecase/termination.go:99) and the whole usecase package still passes. TestCreateOrder_ATerminationPrefersTheNewerRetryOverAnOlderOne (termination_test.go:409) sets the older retry to failed before terminating, so only one candidate remains; the cancelled-newer test also leaves one. The documented decision (newest, not 'the one with live activations', ARCHITECTURE.md Termination) is therefore unproven. Add a test with two retries that are both live (e.g. both completed with activations) and assert the deactivation targets the newer one's activation; make the existing test name truthful.",
-        "file": "services/service-ordering/internal/usecase/termination_test.go",
-        "line": 409
-      }
-    ],
-    "notes": "Tests pass with -race (all service-ordering packages), coverage gate 100%, lint/vet/gofmt clean, check-modules-standalone exit 0, CI green. Mutation: liveFulfilment disabled -> 6 new tests fail (verified independently). Real ListOrders sorts created_at DESC, id (order_repo_test proves newest first against Postgres). Non-blocking findings in gap-025-service-ordering-termination-after-retry-followups. | pr-decision override: accept withdrawn for the surviving 'oldest' mutation (see comments). Tie-break checked: created_at is app-supplied, microsecond-truncated, retries come from separate ticket transactions, so a tie is not realistic: non-blocking. Limit 100 with DESC finds the newest. A running retry fails the delete order with a reason that Order Management turns into a 409. Tests (-race, all packages) pass; merge-tree vs origin/main clean."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1 (head e9ae5528). Tests -race -p 1 pass (all service-ordering packages), coverage gate 100%, golangci-lint 0 issues, vet and gofmt clean, check-modules-standalone exit 0, CI green. Mutations: oldest-first iteration now fails TestCreateOrder_ATerminationOfTwoLiveRetriesTargetsTheNewestOne; own mutation (only completed counts as live) fails the still-running-retry test. Removed 'o.ID != original.ID' is safe: the search runs only when the original is failed, and failed is final, so the original appears in the ListOrders result as failed and is skipped by the state check. Non-blocking findings remain in gap-025-service-ordering-termination-after-retry-followups (no new ones)."
+  }
 }
