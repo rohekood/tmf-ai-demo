@@ -385,6 +385,8 @@ order-management  evt.order.management.termination.requested
 The fulfilment of the termination order is recorded on it as for a purchase (s.1.4), so `fulfilment.state` is `completed` once the
 resources are released, or `failed` (with the reason, the resources kept) when a deactivation failed.
 
+**Superseded (2026-12-31, `real-product-termination-order-followups-followups`): TMF622 settles it, so the order state is to follow its fulfilment (acknowledged, inProgress, completed, failed, partial); implementation is task `product-order-state-follows-fulfilment`. Until it lands, the text below describes the behaviour.**
+
 **The order's state does not follow its fulfilment (decision, `real-product-termination-order-followups`; deviation from TMF622).** TMF622
 would hold a product order in `acknowledged`/`inProgress` and move it to `completed` or `failed` when it is fulfilled. This service
 stores a termination as `completed` when it is accepted and keeps the take-down in `fulfilment` (s.1.4), exactly as for a purchase.

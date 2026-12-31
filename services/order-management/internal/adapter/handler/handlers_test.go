@@ -319,6 +319,23 @@ func TestRest_ListOrdersPassesTheFilter(t *testing.T) {
 	assert.Equal(t, domain.OrderFilter{Kind: "termination", Fulfilment: "open", Before: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}, uc.filter)
 }
 
+// createdBefore carries a time zone: Z, an encoded offset (%2B) and, leniently, a "+" the client left
+// unencoded (it arrives as a space) all name the same instant; a date without a zone is a 400.
+func TestRest_ListOrdersCreatedBeforeTimeZones(t *testing.T) {
+	want := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	for _, v := range []string{"2026-12-01T09:00:00Z", "2026-12-01T10:00:00%2B01:00", "2026-12-01T10:00:00+01:00", "2026-12-01T04:00:00-05:00"} {
+		uc := &fakeUC{}
+		resp, _ := get(t, rest(uc), handler.BasePath+"?createdBefore="+v)
+		assert.Equal(t, http.StatusOK, resp.StatusCode, v)
+		assert.True(t, want.Equal(uc.filter.Before), v)
+	}
+	for _, v := range []string{"2026-12-01", "2026-12-01T09:00:00"} {
+		resp, body := get(t, rest(&fakeUC{}), handler.BasePath+"?createdBefore="+v)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, v)
+		assert.Contains(t, body, "time zone")
+	}
+}
+
 func TestRest_ListOrdersRejectsABadFilter(t *testing.T) {
 	resp, body := get(t, rest(&fakeUC{}), handler.BasePath+"?createdBefore=yesterday")
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)

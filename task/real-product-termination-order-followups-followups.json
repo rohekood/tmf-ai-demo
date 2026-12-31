@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-termination-order-followups review",
   "description": "Non-blocking findings from the review of real-product-termination-order-followups (PR #966).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/order-management",
   "depends_on": [
@@ -9,16 +9,37 @@
   ],
   "checklist": [
     {
-      "step": "Index the columns the new operator filters use (orders.kind, fulfilment_state, created_at; ListOrders sorts by created_at DESC and was unindexed already) with a migration up and down, or record the expected table size that makes it unnecessary",
-      "done": false
+      "step": "Index the columns the new operator filters use (orders.kind, fulfilment_state, created_at; ListOrders sorts by created_at DESC and was unindexed already) with a migration up and down, or record the expected table size that makes it unnecessary -- done: migration 000012 adds (kind, created_at DESC) and a partial (fulfilment_state, created_at DESC); created_at was already indexed (000001)",
+      "done": true
     },
     {
-      "step": "Owner confirmation of the recorded TMF622 deviation (order state stays completed and does not follow fulfilment, for purchases and terminations): ask whether state should follow fulfilment (acknowledged/inProgress -> completed/failed/partial); if yes, a task across both kinds, the cancel and review rules and every reader of state",
-      "done": false
+      "step": "Owner confirmation of the recorded TMF622 deviation (order state stays completed and does not follow fulfilment, for purchases and terminations): ask whether state should follow fulfilment (acknowledged/inProgress -> completed/failed/partial); if yes, a task across both kinds, the cancel and review rules and every reader of state -- decided (TMF622 settles it, workspace rule: no owner question); implementation is task product-order-state-follows-fulfilment",
+      "done": true
     },
     {
-      "step": "createdBefore must carry a time zone (RFC 3339): a '+' offset unencoded in a URL arrives as a space and answers 400; document the %2B or Z form in the interface doc or accept a date-only value",
-      "done": false
+      "step": "createdBefore must carry a time zone (RFC 3339): a '+' offset unencoded in a URL arrives as a space and answers 400; document the %2B or Z form in the interface doc or accept a date-only value -- done: documented Z / %2B in docs/interfaces/order-management.json, a zone-less value answers 400, an unencoded + (arrives as a space) is read as +",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Index orders with migration 000012: (kind, created_at DESC) and a partial (fulfilment_state, created_at DESC) WHERE fulfilment_state IS NOT NULL AND fulfilment_state <> 'completed'. No new created_at index: idx_product_orders_created_at (000001) already exists and serves createdBefore and the ORDER BY. Plain CREATE INDEX with SET LOCAL lock_timeout = '5s', not CONCURRENTLY.",
+      "rationale": "The operator filters look for the minority (terminations, failed/open fulfilment), so the indexes are selective; the partial one excludes the completed majority and the NULLs. CONCURRENTLY cannot run in golang-migrate's multi-statement transaction, and SET LOCAL needs that transaction; MIGRATIONS.md s.3 asks for lock_timeout, and pocv 000009 is the precedent for a plain index. Rejected: three single-column indexes (do not serve the sort); a CONCURRENTLY file without lock_timeout (the doc asks for it); no index on the grounds of table size (one row per checkout, unbounded growth, cheap insurance)."
+    },
+    {
+      "timestamp": "2026-12-31T21:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF622 ProductOrder state follows fulfilment (acknowledged -> inProgress -> completed, or failed / partial), reversing the earlier recorded deviation (order-management ARCHITECTURE s.1.7). Decided by the agent under owner delegation, not by the owner.",
+      "rationale": "TMF622 (Product Ordering, ProductOrder state machine: acknowledged, inProgress, completed, failed, partial, cancelled, held, rejected, pending) moves the order to a final state when the order is fulfilled. The workspace rule in /workspaces/tmf-solution/CLAUDE.md says to follow TMF over an earlier recommended deviation and to ask the owner only when TMF does not settle it. Implementation is not done here: it changes the order's state machine (checkout saga completion, cancel and review rules, installation), the events and every reader of state (BFF me_order handlers and cancel, self-service UI ordering types and confirmation page, assurance, appointment, e2e/smoke), so it is a separate cross-kind task, product-order-state-follows-fulfilment. Rejected: changing only order-management here (BFF/UI would show wrong states in between); keeping the deviation (contradicts the workspace rule)."
+    },
+    {
+      "timestamp": "2026-12-31T21:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "createdBefore stays RFC 3339 date-time and must carry a zone; documented as Z or %2B. Also tolerated: an unencoded + (arrives as a space) is read as +. No date-only form.",
+      "rationale": "TMF630 (REST design guidelines) types date-times as ISO 8601 with a zone and defines no date-only filter; a date-only value would need a server-side zone choice that the operator cannot see. A space cannot occur in a valid value, so reading it as + is unambiguous and removes the 400 trap. A zone-less value stays 400 (message names the zone)."
     }
   ]
 }
