@@ -39,5 +39,11 @@
       "rationale": "TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -v -run TestE2ESuite/Test21 in tests/e2e: PASS (1.57s, suite 49s). No workflow mentions tests/e2e, so CI does not run it for this change; the local run is the only evidence."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-gdpr-customer-erasure-starts-party-deletion-followups",
+    "pr_number": 1012,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1012",
+    "pushed_at": "2026-12-31T23:39:45Z"
+  }
 }
