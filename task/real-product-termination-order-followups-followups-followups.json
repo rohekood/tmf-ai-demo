@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-termination-order-followups-followups review",
   "description": "Non-blocking findings from the review of real-product-termination-order-followups-followups (PR #998).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/order-management",
   "depends_on": [
@@ -10,19 +10,40 @@
   "checklist": [
     {
       "step": "Migration 000012 test checks only the index names: assert the definitions too (pg_indexes.indexdef: kind index is (kind, created_at DESC), the fulfilment one is partial with WHERE fulfilment_state IS NOT NULL AND fulfilment_state <> 'completed'); a mutation that dropped the WHERE clause survived the test",
-      "done": false
+      "done": true
     },
     {
       "step": "The partial fulfilment_state index cannot serve fulfilmentState=open (ListOrders matches fulfilment_state IS NULL OR IN (acknowledged, inProgress), and the predicate excludes NULL), so a bare open filter without kind walks idx_product_orders_created_at (EXPLAIN on 200k rows); kind=termination&open uses the kind index. Either let the predicate include NULL (WHERE fulfilment_state IS NULL OR fulfilment_state NOT IN ('completed')) so open and failed are both served, or state in the migration comment that only failed/acknowledged/inProgress are covered",
-      "done": false
+      "done": true
     },
     {
       "step": "Record a size estimate for product_orders next to the plain CREATE INDEX in 000012 (docs/architecture/MIGRATIONS.md s.3 asks CONCURRENTLY in its own file for large tables; the file says 'acceptable at this table's size' without a number), or revisit with a CONCURRENTLY-only file once the table grows",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/interfaces/order-management.json POST productOrder text still describes the TMF622 deviation as current ('deviation from TMF622 ... never follows the take-down'): add the superseded note as in ARCHITECTURE s.1.7, until product-order-state-follows-fulfilment lands",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:06:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: new migration 000013 recreates idx_product_orders_fulfilment_state_created_at with predicate WHERE fulfilment_state IS NULL OR fulfilment_state <> 'completed' (same key columns).",
+      "rationale": "Measured with EXPLAIN on 200k orders (about 30 open): open used idx_product_orders_created_at + Filter (cost 6166 for LIMIT 50) with the old predicate, and this index (cost 284) with the new one; failed uses it in both. Rejected: documenting the gap only (the operator's open list is the main query); a created_at-first key (serves open but not failed by condition). Test TestOrderListIndexes_OpenFilterUsesTheFulfilmentIndex pins it, and reverting the predicate fails it."
+    },
+    {
+      "timestamp": "2026-12-31T23:06:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: the size estimate lives in the comment of the new 000013 up file, not in 000012.",
+      "rationale": "000012 is merged and applied; MIGRATIONS.md s.2 forbids editing a merged migration, even a comment. 000013 rebuilds the same index, so its comment states the estimate (about 1 KB per order, 1M orders about 1 GB table, index a few MB at most, build seconds per million rows) and the rule to use CONCURRENTLY in its own file past about 5M rows. Rejected: editing 000012; a CONCURRENTLY-only file now (table is far below that size)."
+    },
+    {
+      "timestamp": "2026-12-31T23:06:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4: the POST text in docs/interfaces/order-management.json carries a SUPERSEDED note (2026-12-31) before the current-behaviour description, pointing at task product-order-state-follows-fulfilment and ARCHITECTURE s.1.7.",
+      "rationale": "Same wording as s.1.7 so the two docs agree; the current behaviour text is kept because it is still true until the implementation lands."
     }
   ]
 }
