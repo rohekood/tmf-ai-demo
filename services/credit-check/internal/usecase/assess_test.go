@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tmf/services/credit-check/internal/core/domain"
+	"tmf/services/credit-check/internal/core/ports"
 	"tmf/services/credit-check/internal/usecase"
 )
 
@@ -69,7 +70,7 @@ func (f *fakeExemptions) ActiveFor(_ context.Context, customerID string) ([]doma
 	f.reads = append(f.reads, customerID)
 	return f.byCustomer[customerID], f.err
 }
-func (*fakeExemptions) List(context.Context, string, int) ([]domain.Exemption, error) {
+func (*fakeExemptions) List(context.Context, ports.ExemptionQuery) ([]domain.Exemption, error) {
 	return nil, nil
 }
 func (*fakeExemptions) Create(context.Context, string, domain.Exemption) (domain.Exemption, error) {

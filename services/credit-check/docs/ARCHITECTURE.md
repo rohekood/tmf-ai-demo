@@ -236,7 +236,7 @@ no customer-level scope, a customer never reads or changes an exemption):
 
 | Route | Does |
 |-------|------|
-| `GET /credit-check-api/v1/exemptions[?customerId=]` | lists, newest first (at most 500), revoked and expired ones included, each with its `status` (`active`, `scheduled`, `expired`, `revoked`) |
+| `GET /credit-check-api/v1/exemptions[?customerId=&status=&limit=&offset=]` | lists one page, newest first, revoked and expired ones included unless `status` (`active`, `scheduled`, `expired`, `revoked`) filters them, each with its `status`; `limit` is 1..500 (default 50), `offset` skips that many; a page shorter than `limit` is the last; 400 for an unknown status or a bad number |
 | `POST /credit-check-api/v1/exemptions` | grants `{customerId, currency?, reason, validFrom?, validUntil?}` (currency defaults to `ALL`, `validFrom` to now, no end); 201 with `Location`; 400 for an invalid body (unknown fields refused, `validUntil` must be after `validFrom` and in the future) |
 | `POST /credit-check-api/v1/exemptions/{id}/revoke` | withdraws it; 200; revoking again changes nothing (the first revocation is kept); 404 for an unknown id |
 

@@ -10,8 +10,12 @@ import (
 	"tmf/services/credit-check/internal/core/ports"
 )
 
-// MaxExemptionList bounds one listing of exemptions.
-const MaxExemptionList = 500
+const (
+	// MaxExemptionList bounds one page of exemptions.
+	MaxExemptionList = 500
+	// DefaultExemptionPage is the page size when the caller names none.
+	DefaultExemptionPage = 50
+)
 
 // ManageExemptions is the admin side of the credit exemptions: grant, revoke, list. The log line
 // of each change is, with the audit trigger of the table, the trail of who exempted whom and why.
@@ -55,6 +59,22 @@ func (u *ManageExemptions) Revoke(ctx context.Context, actor, id string) (domain
 }
 
 // List implements ports.ExemptionAdminUseCase.
-func (u *ManageExemptions) List(ctx context.Context, customerID string) ([]domain.Exemption, error) {
-	return u.store.List(ctx, domain.CanonicalCustomerID(customerID), MaxExemptionList)
+func (u *ManageExemptions) List(ctx context.Context, q ports.ExemptionQuery) ([]domain.Exemption, error) {
+	switch q.Status {
+	case "", domain.ExemptionActive, domain.ExemptionScheduled, domain.ExemptionExpired, domain.ExemptionRevoked:
+	default:
+		return nil, fmt.Errorf("%w: unknown status %q (active, scheduled, expired or revoked)", domain.ErrInvalidExemption, q.Status)
+	}
+	if q.Limit < 0 || q.Limit > MaxExemptionList {
+		return nil, fmt.Errorf("%w: limit must be between 1 and %d", domain.ErrInvalidExemption, MaxExemptionList)
+	}
+	if q.Offset < 0 {
+		return nil, fmt.Errorf("%w: offset must not be negative", domain.ErrInvalidExemption)
+	}
+	if q.Limit == 0 {
+		q.Limit = DefaultExemptionPage
+	}
+	q.CustomerID = domain.CanonicalCustomerID(q.CustomerID)
+	q.Now = u.now()
+	return u.store.List(ctx, q)
 }

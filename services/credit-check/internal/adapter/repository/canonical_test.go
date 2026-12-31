@@ -12,6 +12,7 @@ import (
 
 	"tmf/services/credit-check/internal/adapter/repository"
 	"tmf/services/credit-check/internal/core/domain"
+	"tmf/services/credit-check/internal/core/ports"
 )
 
 // The customer id is stored and matched in its canonical form (lower case, hyphenated uuid), the
@@ -52,7 +53,7 @@ func TestCanonical_ExemptionIsStoredAndMatchedInTheCanonicalForm(t *testing.T) {
 		active, err := store.ActiveFor(ctx, form)
 		require.NoError(t, err)
 		assert.Len(t, active, 1, form)
-		listed, err := store.List(ctx, form, 10)
+		listed, err := store.List(ctx, ports.ExemptionQuery{CustomerID: form, Limit: 10})
 		require.NoError(t, err)
 		assert.Len(t, listed, 1, form)
 	}

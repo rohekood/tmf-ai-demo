@@ -13,6 +13,7 @@ import (
 
 	"tmf/services/credit-check/internal/adapter/repository"
 	"tmf/services/credit-check/internal/core/domain"
+	"tmf/services/credit-check/internal/core/ports"
 )
 
 func grant(customer, currency string) domain.Exemption {
@@ -126,19 +127,68 @@ func TestExemptions_ListIsNewestFirstFilteredAndBounded(t *testing.T) {
 	_, err := store.Revoke(ctx, "op", ids[0], time.Now())
 	require.NoError(t, err)
 
-	all, err := store.List(ctx, "", 10)
+	all, err := store.List(ctx, ports.ExemptionQuery{Limit: 10})
 	require.NoError(t, err)
 	require.Len(t, all, 3)
 	assert.Equal(t, []string{ids[2], ids[1], ids[0]}, []string{all[0].ID, all[1].ID, all[2].ID})
 	assert.NotNil(t, all[2].RevokedAt, "a revoked exemption is listed")
 	assert.Equal(t, "op", all[2].RevokedBy)
 
-	one, err := store.List(ctx, "c-1", 10)
+	one, err := store.List(ctx, ports.ExemptionQuery{CustomerID: "c-1", Limit: 10})
 	require.NoError(t, err)
 	assert.Len(t, one, 2)
-	bounded, err := store.List(ctx, "", 1)
+	bounded, err := store.List(ctx, ports.ExemptionQuery{Limit: 1})
 	require.NoError(t, err)
 	assert.Len(t, bounded, 1)
+}
+
+func TestExemptions_ListFiltersByStatusAndPages(t *testing.T) {
+	db := migrated(t, "ex_list_status")
+	store := repository.NewExemptionStore(db, testKeys)
+	ctx := context.Background()
+	now := time.Now()
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	mk := func(customer string, from time.Time, until *time.Time) domain.Exemption {
+		e := grant(customer, "ALL")
+		e.ValidFrom, e.ValidUntil = from, until
+		got, err := store.Create(ctx, "op", e)
+		require.NoError(t, err)
+		time.Sleep(5 * time.Millisecond)
+		return got
+	}
+	open := mk("c-1", past, nil)
+	windowed := mk("c-1", past, &future)
+	scheduled := mk("c-1", future, nil)
+	expired := mk("c-2", past.Add(-time.Hour), &past)
+	revoked := mk("c-2", past, nil)
+	_, err := store.Revoke(ctx, "op", revoked.ID, now)
+	require.NoError(t, err)
+
+	ids := func(q ports.ExemptionQuery) []string {
+		q.Now = now
+		if q.Limit == 0 {
+			q.Limit = 10
+		}
+		got, err := store.List(ctx, q)
+		require.NoError(t, err)
+		out := make([]string, 0, len(got))
+		for _, e := range got {
+			assert.True(t, q.Status == "" || e.StatusAt(now) == q.Status, "%s is %s", e.ID, e.StatusAt(now))
+			out = append(out, e.ID)
+		}
+		return out
+	}
+	assert.Equal(t, []string{windowed.ID, open.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionActive, CustomerID: "c-1"}))
+	assert.Equal(t, []string{scheduled.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionScheduled}))
+	assert.Equal(t, []string{expired.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionExpired}))
+	assert.Equal(t, []string{revoked.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionRevoked}))
+	assert.Len(t, ids(ports.ExemptionQuery{}), 5)
+
+	all := []string{revoked.ID, expired.ID, scheduled.ID, windowed.ID, open.ID}
+	assert.Equal(t, all[:2], ids(ports.ExemptionQuery{Limit: 2}))
+	assert.Equal(t, all[2:4], ids(ports.ExemptionQuery{Limit: 2, Offset: 2}))
+	assert.Equal(t, all[4:], ids(ports.ExemptionQuery{Limit: 2, Offset: 4}))
+	assert.Empty(t, ids(ports.ExemptionQuery{Limit: 2, Offset: 5}))
 }
 
 func TestExemptions_RevokeKeepsTheFirstRevocation(t *testing.T) {
@@ -177,7 +227,7 @@ func TestExemptions_ReportDatabaseFailures(t *testing.T) {
 	ctx := context.Background()
 	_, err := store.ActiveFor(ctx, "c-1")
 	require.Error(t, err)
-	_, err = store.List(ctx, "", 1)
+	_, err = store.List(ctx, ports.ExemptionQuery{Limit: 1})
 	require.Error(t, err)
 	_, err = store.Create(ctx, "op", grant("c-1", "ALL"))
 	require.Error(t, err)

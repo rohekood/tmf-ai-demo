@@ -28,7 +28,7 @@ type fakeAdmin struct {
 	grants   []ports.ExemptionGrant
 	actor    string
 	revoked  string
-	listed   []string
+	listed   []ports.ExemptionQuery
 	result   domain.Exemption
 	list     []domain.Exemption
 	err      error
@@ -44,8 +44,8 @@ func (f *fakeAdmin) Revoke(_ context.Context, actor, id string) (domain.Exemptio
 	f.actor, f.revoked = actor, id
 	return f.result, f.err
 }
-func (f *fakeAdmin) List(_ context.Context, customerID string) ([]domain.Exemption, error) {
-	f.listed = append(f.listed, customerID)
+func (f *fakeAdmin) List(_ context.Context, q ports.ExemptionQuery) ([]domain.Exemption, error) {
+	f.listed = append(f.listed, q)
 	return f.list, f.err
 }
 func (f *fakeAdmin) Now() time.Time { return f.clockNow }
@@ -228,7 +228,29 @@ func TestExemptionAPI_ListShowsStatusesAndFiltersByCustomer(t *testing.T) {
 	require.Len(t, got, 3)
 	assert.Equal(t, []any{"active", "expired", "revoked"}, []any{got[0]["status"], got[1]["status"], got[2]["status"]})
 	assert.Equal(t, "op-2", got[2]["revokedBy"])
-	assert.Equal(t, []string{"c-1"}, e.uc.listed)
+	assert.Equal(t, []ports.ExemptionQuery{{CustomerID: "c-1"}}, e.uc.listed)
+}
+
+func TestExemptionAPI_ListReadsTheStatusAndThePage(t *testing.T) {
+	e := newAdminEnv(t)
+	resp, body := e.do(t, "GET", handler.ExemptionsPath+"?customerId=c-1&status=revoked&limit=20&offset=40", "", &adminClaims)
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	assert.Equal(t, []ports.ExemptionQuery{{CustomerID: "c-1", Status: domain.ExemptionRevoked, Limit: 20, Offset: 40}}, e.uc.listed)
+}
+
+func TestExemptionAPI_ListRefusesAnInvalidQuery(t *testing.T) {
+	e := newAdminEnv(t)
+	for _, q := range []string{"limit=ten", "offset=1.5"} {
+		resp, body := e.do(t, "GET", handler.ExemptionsPath+"?"+q, "", &adminClaims)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, q)
+		assert.Contains(t, body, `"code":"badRequest"`)
+	}
+	assert.Empty(t, e.uc.listed, "a malformed number never reaches the use case")
+
+	e.uc.err = fmt.Errorf("%w: unknown status %q", domain.ErrInvalidExemption, "x")
+	resp, body := e.do(t, "GET", handler.ExemptionsPath+"?status=x", "", &adminClaims)
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.Contains(t, body, "unknown status")
 }
 
 func TestExemptionAPI_ListOfNothingIsAnEmptyArray(t *testing.T) {
@@ -236,7 +258,7 @@ func TestExemptionAPI_ListOfNothingIsAnEmptyArray(t *testing.T) {
 	resp, body := e.do(t, "GET", handler.ExemptionsPath, "", &adminClaims)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.JSONEq(t, `[]`, body)
-	assert.Equal(t, []string{""}, e.uc.listed)
+	assert.Equal(t, []ports.ExemptionQuery{{}}, e.uc.listed)
 
 	e.uc.err = errors.New("db down")
 	resp, _ = e.do(t, "GET", handler.ExemptionsPath, "", &adminClaims)

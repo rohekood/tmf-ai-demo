@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-exemption-and-precheck-config review",
   "description": "Non-blocking findings from the review of PR #807 (https://github.com/rohekood/tmf-ai-demo/pull/807) of task real-credit-exemption-and-precheck-config.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [
@@ -14,7 +14,22 @@
     },
     {
       "step": "List of exemptions is capped at 500 with no paging or status filter (usecase.MaxExemptionList); add a limit/offset or status filter before an operator UI relies on it",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:18:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 1 (bff debug_cost_test.go flaky stress test) is left for a separate task; this task changed only services/credit-check.",
+      "rationale": "The test lives in services/bff, outside the credit-check scope given for this parallel run; editing it here would collide with other workers. Rejected: fixing it in this PR."
+    },
+    {
+      "timestamp": "2026-12-31T13:18:03Z",
+      "recorded_by": "task-worker",
+      "decision": "GET exemptions takes status (active|scheduled|expired|revoked), limit (1..500, default 50) and offset; the response stays a plain array (no envelope or total).",
+      "rationale": "Keeps the contract backward compatible for existing callers; a page shorter than limit is the last. Status is filtered in SQL with the use case's clock so it matches domain.Exemption.StatusAt. Rejected: an envelope with totals (breaking change) and keyset paging (offset is enough for an operator list); limit above 500 is a 400, not silently clamped."
     }
   ]
 }
