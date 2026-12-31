@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-inventory-api-auth review",
   "description": "Non-blocking findings from the review of real-product-inventory-api-auth (PR #797, https://github.com/rohekood/tmf-ai-demo/pull/797).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/product-inventory",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:12:27Z",
@@ -27,5 +26,12 @@
     "pr_number": 987,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/987",
     "pushed_at": "2026-12-31T19:15:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:55:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/987",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "TestRun_RefusesAPlainHttpIssuerInProduction pins the refusal: disabling the production check in pkg/apiauth makes it fail, and dropping the FromEnv error return in main.go fails it on the reason assertions (plain-http, APP_ENV=production, not database). Moved items carried verbatim to real-product-inventory-api-auth-followups-2. Tests, 100% coverage gate, lint, vet, standalone modules, CI green."
   }
 }
