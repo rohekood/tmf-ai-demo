@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/973).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -34,8 +34,14 @@
   "review": {
     "reviewed_at": "2026-12-31T21:29:58Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/996",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Tests (all packages, -race), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; Go (services/customer-engagement) CI job passed. Mutations: sum->max in the account merge is caught; disabling the duplicate-reference guard SURVIVES (error echoes SQL text) - tracked in followups. Non-blocking findings in gap-025-customer-engagement-api-auth-followups-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision (blocking): TestMigration_RefusesADuplicateRedemptionReference (canonical_test.go) is vacuous for the guard it names. With the DO $check$ guard disabled it still passes: the unique key loyalty_transactions_reference_key fails the UPDATE and golang-migrate echoes the SQL file, which contains 'redemption reference'. Pin the guard: assert ErrorContains '1 redemption reference(s)' (the file has a % placeholder, so it cannot match the echoed SQL) and NotContains 'duplicate key'. Re-run with the guard disabled to confirm the test fails.",
+        "file": "services/customer-engagement/internal/adapter/repository/canonical_test.go"
+      }
+    ],
+    "notes": "Tests (all packages, -race), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; Go (services/customer-engagement) CI job passed. Mutations: sum->max in the account merge is caught; disabling the duplicate-reference guard SURVIVES (error echoes SQL text) - tracked in followups. Non-blocking findings in gap-025-customer-engagement-api-auth-followups-followups-followups. | pr-decision override: the surviving mutation is blocking under the no-vacuous-tests bar, not a non-blocking follow-up (move that checklist item from the followups-followups task into this fix). Re-ran: all customer-engagement packages with -race, coverage 100%, golangci-lint, check-modules-standalone all pass; loyalty merge, irreversibility docs and search_path pin (same as credit-check 000007) verified. go.work.sum line is identical on origin/main now (#987), so not a merge-tree change; merge main to drop it from the PR diff."
+  },
+  "stage": "needs_work"
 }
