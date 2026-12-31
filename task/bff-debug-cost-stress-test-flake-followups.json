@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-debug-cost-stress-test-flake review",
   "description": "Non-blocking findings from the review of PR #985 (task bff-debug-cost-stress-test-flake).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "In TestDebugSubscriber_ConcurrentReconcile_StressNoLeak the 'running' (s.cur != nil) arm of the start-hook assertion is not reachable as a clean failure: mutating Reconcile to start without the s.cur == nil check makes Reconcile loop forever, so the test hangs until the timeout instead of reporting overlap. Add a bounded unit test (or a start-count cap) that fails cleanly for that mutation.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:03:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The stress test's start hook now fails the start (returns an error) when it detects an overlap, and a separate bounded test (TestDebugSubscriber_ReconcileDoesNotStartWhileRunning) caps starts at one and runs Reconcile with a 5s deadline. The 'running' arm is kept: it is reachable under the mutation (the second loop iteration sees s.cur != nil), the problem was only the endless loop.",
+      "rationale": "Returning an error from start ends Reconcile's loop (no pending, so no retry), so the failure is reported in well under a second. Rejected: adding a start cap or iteration limit to production Reconcile (a test-only concern), and removing the arm (it is the assertion that catches the regression). Verified with the mutation 'case want && s.cur == nil' -> 'case want': both tests fail fast with messages."
     }
   ]
 }

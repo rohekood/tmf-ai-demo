@@ -317,6 +317,10 @@ func TestDebugSubscriber_ConcurrentReconcile_StressNoLeak(t *testing.T) {
 			defer inFlight.Add(-1)
 			if running || !starting || concurrent {
 				overlap.Add(1)
+				// Fail the start so a Reconcile that wrongly starts while a
+				// consumer is current returns instead of looping forever and
+				// hanging the test to the CI timeout.
+				return errors.New("start overlapped a running consumer")
 			}
 			return f.start(dc, ex)
 		},
@@ -355,6 +359,34 @@ func TestDebugSubscriber_ConcurrentReconcile_StressNoLeak(t *testing.T) {
 	if s.cur != nil || s.starting {
 		t.Errorf("after Stop: cur=%v starting=%v", s.cur, s.starting)
 	}
+}
+
+// A Reconcile never starts a second consumer while one is current. The start
+// hook is bounded: a second start (a Reconcile that dropped its s.cur == nil
+// check would loop forever) is failed, which ends the loop, so the regression
+// is reported instead of hanging until the test timeout.
+func TestDebugSubscriber_ReconcileDoesNotStartWhileRunning(t *testing.T) {
+	f := &subFake{}
+	active := true
+	s := newTestSubscriber(f, &active)
+	var starts atomic.Int32
+	s.start = func(dc *DebugConsumer, ex string) error {
+		if starts.Add(1) > 1 {
+			return errors.New("second start while a consumer is current")
+		}
+		return f.start(dc, ex)
+	}
+	done := make(chan struct{})
+	go func() { s.Reconcile(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Reconcile did not return: it keeps starting consumers while one is current")
+	}
+	if n := starts.Load(); n != 1 {
+		t.Errorf("start called %d times, want 1 (a consumer was started while one was current)", n)
+	}
+	s.Stop()
 }
 
 // Stop must not wait for a slow broker start, and the consumer that start
