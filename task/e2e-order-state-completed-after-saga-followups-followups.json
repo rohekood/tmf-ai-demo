@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from e2e-order-state-completed-after-saga-followups review",
   "description": "Non-blocking findings from the review of PR #971 (https://github.com/rohekood/tmf-ai-demo/pull/971) for task e2e-order-state-completed-after-saga-followups.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "tests/e2e",
   "depends_on": [
@@ -14,7 +14,7 @@
     },
     {
       "step": "Add a guard that the tests/e2e lines match the buildService calls in tests/e2e/e2e_test.go (a test that parses buildService source dirs and compares with the input list), so a new service built by e2e cannot drift out of the trigger list",
-      "done": true
+      "done": false
     }
   ],
   "decisions": [
@@ -40,8 +40,25 @@
   "review": {
     "reviewed_at": "2026-12-31T16:21:24Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/977",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Ran ci-changed-modules, ci-plan, ci-summary self-tests (green), shellcheck v0.10.0 on both scripts (clean), CI green on head 7f1df3ac incl. Scripts job logging the guard ok lines. Non-blocking findings tracked in e2e-order-state-completed-after-saga-followups-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "scripts/check-e2e-module-inputs.sh",
+        "line": 19,
+        "summary": "A gofmt-wrapped multi-line buildService call is silently ignored and the guard passes (verified in a scratch copy); join lines and fail when the count of 'buildService(' call sites differs from parsed paths."
+      },
+      {
+        "file": "scripts/check-e2e-module-inputs.sh",
+        "line": 19,
+        "summary": "A commented-out buildService call is counted as built (verified); strip // comment lines before parsing."
+      },
+      {
+        "file": "scripts/ci-changed-modules.test.sh",
+        "line": null,
+        "summary": "Add negative cases for a multi-line call, a commented-out call and the zero-calls branch (empty e2e dir must fail)."
+      }
+    ],
+    "notes": "Ran ci-changed-modules, ci-plan, ci-summary self-tests (green), shellcheck v0.10.0 on both scripts (clean), CI green on head 7f1df3ac incl. Scripts job logging the guard ok lines. Non-blocking findings tracked in e2e-order-state-completed-after-saga-followups-followups-followups. Overridden by pr-decision: the reviewer's two non-blocking findings mean the guard misses a normal way to add a service, so checklist item 2 is not met; all three follow-up items moved into this PR and the followups task file removed."
+  },
+  "stage": "needs_work"
 }
