@@ -102,3 +102,19 @@ func TestCanonicalTrigger_RawWritesAreCanonicalAndErasedWholly(t *testing.T) {
 	assert.Zero(t, auditMentionsFold(t, db, lowerID))
 	assert.Zero(t, auditMentionsFold(t, db, "Jane Doe"))
 }
+
+// Migration 000008: a value wrapped in two arbitrary bytes is not a uuid, in SQL as in Go and in the
+// Auth0 Action (google/uuid's Parse would take it), and a braced one still is.
+func TestCanonicalCustomerID_SQLRejectsWrappedForms(t *testing.T) {
+	db := migrated(t, "canon_sql_strict")
+	const id = "0a1b2c3d-0000-4000-8000-abcdef012345"
+	for _, in := range []string{"x" + id + "y", "[" + id + "]", "(" + id + ")", "{" + id + "]", "{" + id, "\x01" + id + "\x7f"} {
+		var got string
+		require.NoError(t, db.Raw(`SELECT canonical_customer_id(?)`, in).Scan(&got).Error, "%q", in)
+		assert.Equal(t, in, got, "%q", in)
+		assert.Equal(t, in, domain.CanonicalCustomerID(in), "%q", in)
+	}
+	var got string
+	require.NoError(t, db.Raw(`SELECT canonical_customer_id(?)`, "{"+strings.ToUpper(id)+"}").Scan(&got).Error)
+	assert.Equal(t, id, got)
+}

@@ -154,8 +154,9 @@ UPDATE OF customer_id` trigger (`a_canonical_customer_id`) on `credit_history` a
 it. So no writer can store another form: not a pod of the previous release during a rolling deploy, not the psql seed script, not
 a person. A `BEFORE` trigger runs before the `ON CONFLICT` arbiter, so an old pod's upsert of an upper-case id merges into the
 canonical row, and the `AFTER` audit trigger copies the canonical id. The SQL function agrees exactly with
-`domain.CanonicalCustomerID` (`strings.TrimSpace` + google/uuid `Parse`: the odd 36+2 byte form that drops the first byte and
-ignores the last, the Unicode white space of `TrimSpace`, a case-insensitive `urn:uuid:`), proved on a shared list of inputs plus
+`domain.CanonicalCustomerID` (`strings.TrimSpace` + `erasure.CanonicalCustomerID`: hyphenated, 32 hex, `{hyphenated}` and a
+case-insensitive `urn:uuid:<hyphenated>` only; migration `000008` dropped the odd 36+2 byte form that google/uuid `Parse` takes, any byte
+before and after a uuid; the Unicode white space of `TrimSpace`), proved on a shared list of inputs plus
 a deterministic set of mutations (`TestCanonicalCustomerID_SQLAgreesWithGo`); a raw upper-case insert and upsert followed by an
 erase leave nothing (`TestCanonicalTrigger_RawWritesAreCanonicalAndErasedWholly`).
 

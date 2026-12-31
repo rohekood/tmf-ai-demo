@@ -51,9 +51,9 @@ test('api.idToken.setCustomClaim is never called, for any user', () => {
   assert.doesNotThrow(() => onExecutePostLogin({ user: { app_metadata: { customer_id: ID } } }, { accessToken: { setCustomClaim: () => {} } }));
 });
 
-// The vectors are shared with the Go test of pkg/erasure.CanonicalCustomerID (uuid.Parse), so the two
-// canonicalisations cannot drift. canonical null = the Action rejects (no claim); where it accepts the
-// result must be exactly the Go one, and it must never accept what Go rejects.
+// The vectors are shared with the Go test of pkg/erasure.CanonicalCustomerID, so the two
+// canonicalisations cannot drift. canonical null = both reject (no claim); where they accept the
+// result is exactly the same string.
 test('canonicalCustomerId matches the shared vectors with pkg/erasure', () => {
   const file = path.join(__dirname, '..', '..', '..', 'pkg', 'erasure', 'testdata', 'customer_id_vectors.json');
   const { vectors } = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -62,9 +62,36 @@ test('canonicalCustomerId matches the shared vectors with pkg/erasure', () => {
     assert.equal(canonicalCustomerId(v.input), v.canonical, v.name);
     const claim = run({ app_metadata: { customer_id: v.input } }).access;
     assert.deepEqual(claim, v.canonical === null ? {} : { [CUSTOMER_ID_CLAIM]: v.canonical }, v.name);
-    if (v.canonical !== null) {
-      assert.equal(v.go, undefined, `${v.name}: accepted by the Action, so Go must agree`);
+  }
+});
+
+// Differential check: pkg/erasure's TestCanonicalCustomerIDDifferentialTable writes what Go does on a
+// generated corpus (every form of a uuid, every single character mutation, every wrapping pair). The
+// Action must accept exactly the inputs Go canonicalises, with the same output, and nothing else.
+test('canonicalCustomerId agrees with Go on the generated differential table', () => {
+  const file = path.join(__dirname, '..', '..', '..', 'pkg', 'erasure', 'testdata', 'customer_id_differential.json');
+  const { cases } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(cases.length > 2000);
+  const canonical = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  let accepted = 0;
+  for (const c of cases) {
+    // Go returns what it does not accept unchanged; an input that is already canonical is accepted
+    const goAccepts = canonical.test(c.canonical);
+    assert.equal(goAccepts, c.canonical !== c.input || canonical.test(c.input), JSON.stringify(c.input));
+    const got = canonicalCustomerId(c.input);
+    assert.equal(got, goAccepts ? c.canonical : null, JSON.stringify(c.input));
+    const claim = run({ app_metadata: { customer_id: c.input } }).access;
+    assert.deepEqual(claim, goAccepts ? { [CUSTOMER_ID_CLAIM]: c.canonical } : {}, JSON.stringify(c.input));
+    if (goAccepts) {
+      accepted += 1;
     }
+  }
+  assert.ok(accepted > 100);
+});
+
+test('wrapped values uuid.Parse would take are refused', () => {
+  for (const v of [`x${ID}y`, `[${ID}]`, `(${ID})`, `{${ID}]`, `\u0000${ID}\u0000`]) {
+    assert.equal(canonicalCustomerId(v), null, JSON.stringify(v));
   }
 });
 

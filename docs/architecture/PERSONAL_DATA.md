@@ -781,8 +781,10 @@ or over 255 characters, is `rabbitmq.Permanent` (dead-lettered without retries);
 returns is retried; nil acknowledges, after the commit.
 
 **3. The erase** (`svc.Erase`): one transaction, idempotent. **Canonical ids**: `Keys.CustomerRef`
-canonicalises a uuid id (`erasure.CanonicalCustomerID`: `uuid.Parse(id).String()`, lowercase and
-hyphenated, whatever the arrival form: upper case, braced, `urn:uuid:`, unhyphenated) before the HMAC,
+canonicalises a uuid id (`erasure.CanonicalCustomerID`, lowercase and hyphenated, from exactly four arrival
+forms in either case: hyphenated, 32 hex, `{hyphenated}`, `urn:uuid:<hyphenated>`; not `uuid.Parse`'s odd
+`x<uuid>y` / `[<uuid>]` forms, which it ignores the first and last byte of; the SQL functions of credit-check,
+agreement and party-management and the Auth0 Action accept the same set) before the HMAC,
 so one uuid has one ref and an uppercase id cannot pass the tombstone-ledger check; an id that is not
 a uuid is used as given. Existing ledgers stay valid for ids the platform generates (`uuid.NewString`,
 already canonical), whose refs written before map to themselves. **Exception**: customer-management

@@ -1,5 +1,5 @@
 {
- "_doc": "Shared vectors for the customer id canonical form. Consumed by pkg/erasure (Go uuid.Parse via CanonicalCustomerID) and identity/auth0/actions (JS). canonical: the JS Action output, null = rejected (no claim). go: Go's CanonicalCustomerID output when it differs from canonical; Go returns an unparseable input unchanged, so a Go-rejected input has no go entry and canonical null. JS must never accept an input Go rejects, and must give the same string wherever it accepts.",
+ "_doc": "Shared vectors for the customer id canonical form. Consumed by pkg/erasure (CanonicalCustomerID) and identity/auth0/actions (JS), which accept exactly the same inputs: hyphenated (any case), 32 hex, {hyphenated} and urn:uuid:<hyphenated> (prefix in any case), nothing else. canonical: the output of both; null = both reject (Go returns the input unchanged, the Action sets no claim).",
  "vectors": [
   {
    "name": "hyphenated lower",
@@ -92,46 +92,39 @@
    "canonical": "00000000-0000-0000-0000-000000000000"
   },
   {
-   "name": "square brackets: Go ignores first/last byte",
+   "name": "square brackets: Go rejects too",
    "input": "[3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60]",
-   "canonical": null,
-   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+   "canonical": null
   },
   {
-   "name": "parentheses: Go ignores first/last byte",
+   "name": "parentheses: Go rejects too",
    "input": "(3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60)",
-   "canonical": null,
-   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+   "canonical": null
   },
   {
    "name": "mismatched {uuid]",
    "input": "{3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60]",
-   "canonical": null,
-   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+   "canonical": null
   },
   {
    "name": "mismatched [uuid}",
    "input": "[3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60}",
-   "canonical": null,
-   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+   "canonical": null
   },
   {
-   "name": "opening brace only, any trailing byte",
+   "name": "opening brace only, Go rejects too",
    "input": "{3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60x",
-   "canonical": null,
-   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+   "canonical": null
   },
   {
    "name": "any wrapping byte pair",
    "input": "x3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60y",
-   "canonical": null,
-   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+   "canonical": null
   },
   {
    "name": "NUL wrapping bytes",
    "input": "\u00003f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60\u0000",
-   "canonical": null,
-   "go": "3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60"
+   "canonical": null
   },
   {
    "name": "trailing newline",
@@ -185,37 +178,37 @@
   },
   {
    "name": "fullwidth digits",
-   "input": "\uff13f2c9d1e-7a4b-4c55-9e0a-1b2c\uff13d4e5f60",
+   "input": "３f2c9d1e-7a4b-4c55-9e0a-1b2c３d4e5f60",
    "canonical": null
   },
   {
    "name": "fullwidth hyphen",
-   "input": "3f2c9d1e\uff0d7a4b\uff0d4c55\uff0d9e0a\uff0d1b2c3d4e5f60",
+   "input": "3f2c9d1e－7a4b－4c55－9e0a－1b2c3d4e5f60",
    "canonical": null
   },
   {
    "name": "cyrillic a lookalike",
-   "input": "3f2c9d1e-7\u04304b-4c55-9e0\u0430-1b2c3d4e5f60",
+   "input": "3f2c9d1e-7а4b-4c55-9e0а-1b2c3d4e5f60",
    "canonical": null
   },
   {
    "name": "en dash separators",
-   "input": "3f2c9d1e\u20137a4b\u20134c55\u20139e0a\u20131b2c3d4e5f60",
+   "input": "3f2c9d1e–7a4b–4c55–9e0a–1b2c3d4e5f60",
    "canonical": null
   },
   {
    "name": "kelvin sign / non-hex letter",
-   "input": "3f2\u212a9d1e-7a4b-4\u212a55-9e0a-1b2\u212a3d4e5f60",
+   "input": "3f2K9d1e-7a4b-4K55-9e0a-1b2K3d4e5f60",
    "canonical": null
   },
   {
    "name": "zero width space",
-   "input": "3f2c9d1e\u200b-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "input": "3f2c9d1e​-7a4b-4c55-9e0a-1b2c3d4e5f60",
    "canonical": null
   },
   {
    "name": "RTL override",
-   "input": "\u202e3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
+   "input": "‮3f2c9d1e-7a4b-4c55-9e0a-1b2c3d4e5f60",
    "canonical": null
   },
   {

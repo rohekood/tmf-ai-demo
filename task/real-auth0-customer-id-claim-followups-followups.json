@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-auth0-customer-id-claim-followups review",
   "description": "Non-blocking findings from the review of PR #954 (task real-auth0-customer-id-claim-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -10,15 +10,43 @@
   "checklist": [
     {
       "step": "Tighten pkg/erasure.CanonicalCustomerID: uuid.Parse ignores the first and last byte of any 38-byte value, so 'x<uuid>x', NUL-wrapped, [uuid], (uuid) and mismatched {uuid] canonicalise to a real customer's id (also in pkg/audituser.FromContext, CustomerRef, credit-check/agreement/shopping-cart stores, customer-management tx_manager). Review found it not exploitable for authorisation (customer-scoped handlers compare the verified token claim to stored ids by exact string, never via CanonicalCustomerID, and the target uuid must already be known), but it is looseness at the erasure/audit boundary: accept only hyphenated, 32 hex, {hyphenated} and urn:uuid:<hyphenated>, return anything else unchanged. Migration: check no stored id or ledger ref was ever written from a junk-wrapped form (ids come from uuid generation, so expected none), update pkg/erasure/testdata/customer_id_vectors.json (the go field entries become plain rejections, and the JS then equals Go exactly) and the Action doc comment",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a differential check that enforces 'the Action never accepts what Go rejects or canonicalises differently' beyond the listed vectors (e.g. generate wrapped/mutated variants of a uuid in the node test and compare against a Go-produced table, or fuzz uuid.Parse vs a mirror of the JS rules)",
-      "done": false
+      "done": true
     },
     {
       "step": "pkg/erasure/ids_test.go TestCanonicalCustomerIDSharedVectors: the final 'if v.Canonical != nil' assert duplicates the switch's assert when go is nil; drop it or make it assert v.Go == nil there",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T11:13:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The urn:uuid: prefix stays case-insensitive in Go, SQL and the JS Action (ASCII case only); braces only as {hyphenated}; urn:uuid:<32 hex> and {32 hex} stay rejected.",
+      "rationale": "All three already agreed on case-insensitive urn prefix and the shared vectors pin it; making it case-sensitive would change accepted data for no security gain. Rejected: Unicode simple folding (Kelvin sign etc.), the Go check is ASCII-only."
+    },
+    {
+      "timestamp": "2026-12-31T11:13:30Z",
+      "recorded_by": "task-worker",
+      "decision": "New forward migrations credit-check 000008, agreement 000008, party-management 000020 replace the canonical SQL functions (CREATE OR REPLACE, same signature, pinned search_path, lock_timeout), with a DO check that no stored id is junk-wrapped and no data rewrite; the down file restores the previous function. No chart change.",
+      "rationale": "The SQL functions accepted any ASCII byte pair around a dashed uuid, so Go and SQL would have disagreed. Since the 000007/000006/000018 triggers every junk-wrapped write was already stored as the bare uuid, so nothing to rewrite; the check fails the migration if the trigger was bypassed. Ledger refs are HMACs of the bare uuid, unchanged. Migrations ship in the image (KUBERNETES.md), so no chart bump. Rejected: a data rewrite (nothing to rewrite)."
+    },
+    {
+      "timestamp": "2026-12-31T11:13:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Differential check: pkg/erasure generates a deterministic ~2800-input corpus (all forms of three uuids, exhaustive single-char substitution/insert/delete on the hyphenated form, seeded samples on the other forms, every wrapping pair) and pins CanonicalCustomerID's output to testdata/customer_id_differential.json (regenerate with UPDATE_DIFFERENTIAL=1); the node test replays the table against the Action.",
+      "rationale": "Deterministic, fast (ms) and keeps one source of truth in Go, instead of a second generator in JS that could drift. Rejected: a Go fuzz target (not deterministic, no JS side)."
+    },
+    {
+      "timestamp": "2026-12-31T11:13:30Z",
+      "recorded_by": "task-worker",
+      "decision": "customer-management was not edited. It uses erasure.CanonicalCustomerID in tx_manager.go and gets the stricter behaviour through pkg; it has no SQL canonical function, so it needs no migration; its postgres tests pass unchanged.",
+      "rationale": "Another in-flight task owns that service; a Go-only behaviour change flowing through pkg is allowed."
     }
   ]
 }
