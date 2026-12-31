@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/973).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Stored customer_id is written exactly as the event carries it (no canonicalisation on the write path), while the token claim and filter are now canonicalised to the lowercase hyphenated uuid: a record stored under a non-canonical spelling would be invisible to its own customer (availability only, no cross-customer match is possible). Canonicalise customer ids on ingest in customer-engagement (or reject non-uuid ids), with a test, and note it next to the read-side rule in API_AUTH.md",
+      "done": false
+    },
+    {
+      "step": "Add a handler test that a HEAD request on a POST-only path (e.g. HEAD .../resend) answers 405 with Allow: POST behind the token check, and that HEAD on a GET path reaches the handler, to pin the HEAD handling of the probe-mux table",
+      "done": false
+    }
+  ]
+}

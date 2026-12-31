@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth (PR https://github.com/rohekood/tmf-ai-demo/pull/831).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -52,11 +52,17 @@
       "rationale": "releases/charts is out of this task's area, and the existing chart task checklists must not be edited."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-api-auth-followups",
     "pr_number": 973,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/973",
     "pushed_at": "2026-12-31T14:48:36Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T15:07:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/973",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (-race), 100% coverage gate, golangci-lint, go vet, standalone modules check, CI green. Mutations (claim not canonicalised; repeated-filter guard disabled) both killed by tests. Non-blocking findings tracked in gap-025-customer-engagement-api-auth-followups-followups."
   }
 }
