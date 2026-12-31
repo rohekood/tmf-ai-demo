@@ -50,5 +50,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests, coverage gate 100%, golangci-lint, go vet, standalone-modules and helm checks pass; helm default render identical to main, configured render checked (token only as secretKeyRef, checksum rolls pods, egress only with url, fails without templates); two mutations (no SKIP LOCKED, no updated_at bump) are killed. Non-blocking findings tracked in gap-025-service-activation-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T16:45:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-activation tests with -race -p 1 (internal/... and cmd/server, all ok; cmd/server passes locally here and in CI's service-activation job via coverage-gate ./... with race, 100%), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone and check-helm-charts rc 0, task board valid, merge-tree vs origin/main clean (branch 5 behind). Rendered chart default (identical to main with networkPolicy on) and configured (token only secretKeyRef, ConfigMap + checksum, nms egress only with url, required fails without templates). Own mutations killed: claim without updated_at bump (publisher race test 3/3 and repo test), SKIP LOCKED dropped (SkipsACommandAnotherReplicaIsClaiming), claim ignoring staleness (repo tests). Race test does catch no-bump. Chart version bump and templatesConfigMap roll are tracked in gap-025-service-activation-followups-followups-followups. All 46 CI checks green on head 89165787."
   }
 }
