@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T10:17:00Z",
@@ -41,5 +41,11 @@
       "decision": "Did NOT adopt the checklist premise that post-login Actions do not run on a refresh-token exchange. Docs section 2.2 keeps saying a refresh re-runs the Action, now with the cited Auth0 page and consequences, and states M2M tokens never get the claim.",
       "rationale": "Auth0's current page 'About the Post Login Trigger' (https://auth0.com/docs/customize/actions/explore-triggers/post-login) says the trigger runs 'when a Refresh Token is exchanged'. Writing the opposite would be false. M2M tokens go through the separate credentials-exchange trigger, so post-login does not run for them, as the checklist states."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-auth0-customer-id-claim-followups",
+    "pr_number": 954,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/954",
+    "pushed_at": "2026-12-31T10:22:16Z"
+  }
 }
