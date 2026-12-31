@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T23:21:30Z",
@@ -31,5 +31,11 @@
       "decision": "ui-stories-tests-ci-wiring is already closed (PR #947 merged the CI job, which runs test:stories on the runner's Chrome); I only corrected its stale area/description (self-service-ci.yml -> ci.yml + scripts/ci-plan.sh) in task/done/, kept it closed, and the Chromium note is in its description.",
       "rationale": "The checklist premise (CI never runs test:stories) is out of date; reopening it would be wrong."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-deps-vitest5-react193-followups",
+    "pr_number": 1008,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1008",
+    "pushed_at": "2026-12-31T23:21:53Z"
+  }
 }
