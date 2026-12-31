@@ -1,17 +1,26 @@
 {
   "title": "amqpconn Dial tests flake in CI (TestDial_ChannelLifecycle, TestDialNamed_SetsConnectionName)",
   "description": "Seen failing intermittently in the qualification CI job while reviewing PR #961 (gap-025-service-ordering-management-followups); the tests live in services/qualification/internal/infrastructure/amqpconn/amqpconn_test.go. Find the cause (broker readiness, timing, connection-name lookup via the management API) and make them deterministic.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification",
   "checklist": [
     {
       "step": "Reproduce the flake (loop the two tests with -race -count) and record the cause",
-      "done": false
+      "done": true
     },
     {
       "step": "Fix the tests (or code) so they pass 50 consecutive runs without sleeps that depend on timing",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T17:06:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Make the shared-broker helper poll a real AMQP handshake with a bounded deadline before use",
+      "rationale": "Cause: the shared RabbitMQ container is started once (sync.Once) and its result cached; testcontainers' log-based wait ('Server startup complete') can return before the AMQP listener completes a handshake on a loaded CI runner, so the first Dial (TestDial_ChannelLifecycle, the first test using the broker) fails, and because the outcome is cached TestDialNamed_SetsConnectionName fails too. The tests never use the management API, so connection-name lookup lag is ruled out. Fix: brokerURL now polls a real amqp.Dial (200ms interval, 1 minute bounded deadline) before caching the URL, with a unit test for the deadline path. The flake did not reproduce locally (6 sequential, 18 six-way-parallel, 30 -count runs all passed), so the cause is inferred from the code path and CI symptoms, not observed. Verification: 50 fresh-process/fresh-container runs all exit 0 under 5-way parallel load, plus 100 in-process passes (-count=50 of both tests). Rejected: fixed sleeps (timing dependent), retrying inside amqpconn.Dial (changes production behaviour for a test problem). Follow-up: the same tcrabbit.Run + once + immediate Dial pattern exists in many other services' tests (e.g. services/order-management/cmd/server/main_test.go, services/pricing, services/appointment); not edited here."
     }
   ]
 }
