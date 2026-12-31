@@ -189,6 +189,7 @@ func TestMeOrderCancel_ATokenFailureSendsNoCancel(t *testing.T) {
 	om := newOMStub(t, 200, ownedOrder, 201, cancelOK)
 	h := NewMeOrderHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
 	h.Enable(om.srv.URL)
+	h.SetTokenSource(stubTokens{token: "t"})
 	h.SetCancelTokenSource(stubTokens{err: errors.New("idp down: client secret rejected")})
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
@@ -198,14 +199,27 @@ func TestMeOrderCancel_ATokenFailureSendsNoCancel(t *testing.T) {
 	}
 }
 
-func TestMeOrderCancel_NoTokenSourceSendsNoAuthorization(t *testing.T) {
-	om := newOMStub(t, 200, ownedOrder, 401, `{}`)
+// Fail closed: without a cancel token source nothing is posted; without a read token source the
+// order is not even read.
+func TestMeOrderCancel_NoTokenSourceFailsClosedAndSendsNothing(t *testing.T) {
+	om := newOMStub(t, 200, ownedOrder, 201, cancelOK)
 	h := NewMeOrderHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
 	h.Enable(om.srv.URL)
+	h.SetTokenSource(stubTokens{token: "read-token"})
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
-	if rr := postCancel(mux, orderID, "u@example.com"); rr.Code != 502 || om.cancelAuth != "" {
-		t.Errorf("got %d, auth %q", rr.Code, om.cancelAuth)
+	if rr := postCancel(mux, orderID, "u@example.com"); rr.Code != 502 || len(om.calls) != 1 || om.cancelAuth != "" {
+		t.Errorf("no cancel token: got %d, upstream %v", rr.Code, om.calls)
+	}
+
+	om = newOMStub(t, 200, ownedOrder, 201, cancelOK)
+	h = NewMeOrderHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
+	h.Enable(om.srv.URL)
+	h.SetCancelTokenSource(stubTokens{token: "cancel-token"})
+	mux = http.NewServeMux()
+	h.RegisterRoutes(mux)
+	if rr := postCancel(mux, orderID, "u@example.com"); rr.Code != 502 || len(om.calls) != 0 {
+		t.Errorf("no read token: got %d, upstream %v", rr.Code, om.calls)
 	}
 }
 
@@ -218,6 +232,7 @@ func TestMeOrderCancel_BadURLIs502(t *testing.T) {
 func TestMeOrderCancel_CancelRequestBuildFailureIs502(t *testing.T) {
 	h := NewMeOrderHandler(&MockRPCClient{})
 	h.Enable("http://bad host")
+	h.SetTokenSource(stubTokens{token: "t"})
 	if _, _, err := h.requestCancel(t.Context(), orderID); err == nil {
 		t.Error("want an error for a URL that cannot be built")
 	}
@@ -251,6 +266,7 @@ func TestMeOrderCancel_CallerResolutionFailureIs500(t *testing.T) {
 		return nil, errors.New("broker down")
 	}})
 	h.Enable(om.srv.URL)
+	h.SetTokenSource(stubTokens{token: "t"})
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	if rr := postCancel(mux, orderID, "u@example.com"); rr.Code != 500 || len(om.calls) != 0 {
@@ -268,6 +284,7 @@ func TestHandler_SetOrderCancelTokenSourceReachesTheOrderHandler(t *testing.T) {
 	om := newOMStub(t, 200, ownedOrder, 201, cancelOK)
 	h := NewHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle}, nil)
 	h.EnableOrderManagement(om.srv.URL)
+	h.SetOrderManagementTokenSource(stubTokens{token: "t"})
 	h.SetOrderCancelTokenSource(stubTokens{token: "ct"})
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)

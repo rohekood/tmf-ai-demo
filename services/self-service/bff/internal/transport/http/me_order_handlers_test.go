@@ -20,6 +20,7 @@ func orderMux(t *testing.T, rec *callRecorder, baseURL string) *http.ServeMux {
 	t.Helper()
 	h := NewMeOrderHandler(&MockRPCClient{CallRPCFunc: rec.handle})
 	h.Enable(baseURL)
+	h.SetTokenSource(stubTokens{token: "t"})
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	return mux
@@ -109,6 +110,7 @@ func TestMeOrders_CallerResolutionFailure(t *testing.T) {
 		return nil, errors.New("broker down")
 	}})
 	h.Enable(om.srv.URL)
+	h.SetTokenSource(stubTokens{token: "t"})
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	if rr := callProducts(mux, "/api/me/orders/"+orderID, "u@example.com"); rr.Code != 500 || len(om.got) != 0 {
@@ -158,6 +160,7 @@ func TestHandler_EnableOrderManagementRegistersTheRoute(t *testing.T) {
 	om := newInventoryStub(t, 200, ownedOrder)
 	h := NewHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle}, nil)
 	h.EnableOrderManagement(om.srv.URL)
+	h.SetOrderManagementTokenSource(stubTokens{token: "t"})
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	if rr := callProducts(mux, "/api/me/orders/"+orderID, "u@example.com"); rr.Code != 200 {
@@ -204,6 +207,20 @@ func TestMeOrders_ATokenFailureIsAGeneric502AndNothingIsSent(t *testing.T) {
 	rr := callProducts(mux, "/api/me/orders/"+orderID, "u@example.com")
 	if rr.Code != http.StatusBadGateway || strings.Contains(rr.Body.String(), "secret") || calls != 0 {
 		t.Errorf("got %d %q with %d upstream calls", rr.Code, rr.Body.String(), calls)
+	}
+}
+
+// Fail closed: the handler enabled without a token source never calls Order Management.
+func TestMeOrders_NoTokenSourceFailsClosedAndSendsNothing(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
+	defer srv.Close()
+	h := NewMeOrderHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
+	h.Enable(srv.URL)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	if rr := callProducts(mux, "/api/me/orders/"+orderID, "u@example.com"); rr.Code != http.StatusBadGateway || calls != 0 {
+		t.Errorf("got %d with %d upstream calls, want 502 and none", rr.Code, calls)
 	}
 }
 

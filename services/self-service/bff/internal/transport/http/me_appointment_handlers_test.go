@@ -73,8 +73,10 @@ func newApptEnv(t *testing.T, orderStatus int, order string) *apptEnv {
 func apptMux(rec *callRecorder, omURL, apptURL string) *http.ServeMux {
 	orders := NewMeOrderHandler(&MockRPCClient{CallRPCFunc: rec.handle})
 	orders.Enable(omURL)
+	orders.SetTokenSource(stubTokens{token: "om-token"})
 	h := NewMeAppointmentHandler(orders)
 	h.Enable(apptURL)
+	h.SetTokenSource(stubTokens{token: "appt-token"})
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	return mux
@@ -184,8 +186,10 @@ func TestAppointment_RequiresAUUIDAndAVerifiedEmailAndAResolvableCaller(t *testi
 			return nil, errors.New("broker down")
 		}})
 		orders.Enable(e.om.srv.URL)
+		orders.SetTokenSource(stubTokens{token: "t"})
 		h := NewMeAppointmentHandler(orders)
 		h.Enable(e.appt.srv.URL)
+		h.SetTokenSource(stubTokens{token: "t"})
 		m := http.NewServeMux()
 		h.RegisterRoutes(m)
 		return m
@@ -471,6 +475,8 @@ func TestHandler_EnableAppointmentRegistersTheRoutes(t *testing.T) {
 	e := newApptEnv(t, 200, apptOrder)
 	h := NewHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle}, nil)
 	h.EnableOrderManagement(e.om.srv.URL)
+	h.SetOrderManagementTokenSource(stubTokens{token: "t"})
+	h.SetAppointmentTokenSource(stubTokens{token: "t"})
 	h.EnableAppointment(e.appt.srv.URL)
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
@@ -524,6 +530,7 @@ func TestAppointment_EveryCallCarriesTheServiceToken(t *testing.T) {
 	e, auths := newAuthRecordingEnv(t)
 	h := NewHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle}, nil)
 	h.EnableOrderManagement(e.om.srv.URL)
+	h.SetOrderManagementTokenSource(stubTokens{token: "t"})
 	h.EnableAppointment(e.appt.srv.URL)
 	h.SetAppointmentTokenSource(stubTokens{token: "appt-token"})
 	mux := http.NewServeMux()
@@ -570,10 +577,22 @@ func TestAppointment_TokenFailureIsAGeneric502AndNothingIsSent(t *testing.T) {
 	}
 }
 
-func TestAppointment_NoTokenSourceSendsNoAuthorization(t *testing.T) {
+// Fail closed: with no token source wired, every call is a generic 502 and nothing reaches the service.
+func TestAppointment_NoTokenSourceFailsClosedAndSendsNothing(t *testing.T) {
 	e, auths := newAuthRecordingEnv(t)
-	call(e.mux, "GET", apptPath, "", "u@example.com")
-	if len(*auths) != 1 || (*auths)[0] != "" {
-		t.Errorf("auths = %q, want one empty", *auths)
+	orders := NewMeOrderHandler(&MockRPCClient{CallRPCFunc: readyCustomer().handle})
+	orders.Enable(e.om.srv.URL)
+	orders.SetTokenSource(stubTokens{token: "om-token"})
+	h := NewMeAppointmentHandler(orders)
+	h.Enable(e.appt.srv.URL)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	for _, req := range []struct{ method, path, body string }{{"GET", apptPath, ""}, {"POST", apptPath + "/slots", `{}`}, {"POST", apptPath, apptBookBody}} {
+		if rr := call(mux, req.method, req.path, req.body, "u@example.com"); rr.Code != 502 {
+			t.Errorf("%s %s: %d, want 502", req.method, req.path, rr.Code)
+		}
+	}
+	if len(*auths) != 0 {
+		t.Errorf("appointment service was called %d times without a token source", len(*auths))
 	}
 }

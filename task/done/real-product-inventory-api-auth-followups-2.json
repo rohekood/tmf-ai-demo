@@ -1,0 +1,68 @@
+{
+  "title": "Follow-ups (part 2) from real-product-inventory-api-auth review: BFF and e2e",
+  "description": "Remaining non-blocking findings from the review of real-product-inventory-api-auth (PR #797), split out of real-product-inventory-api-auth-followups because they lie outside services/product-inventory.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-product-inventory-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "Possible flaky test: in the reviewer's first full run (module-wide, race, with other containers busy) the self-service/bff internal/transport/http package reported FAIL (test name not captured); it passed on three reruns. Run it repeatedly under -race -count and load (e.g. -count=20) to find and fix the unstable test",
+      "done": true
+    },
+    {
+      "step": "BFF ProductHandler.forward: a nil token source silently sends the request without Authorization (Product Inventory then answers 401, surfaced as a generic 502); main always sets it, but fail closed instead (Enable without SetTokenSource should be a wiring error), same question for the order handler",
+      "done": true
+    },
+    {
+      "step": "Recommendation to Product Inventory: service-level evidence that the service token is presented on the holdings call: the Product Inventory stub in services/recommendation/cmd/server/main_test.go TestRun_ServesRecommendationsEndToEnd counts calls and records the Authorization header, asserting exactly one holdings call carrying Bearer svc-token (mutation-checked). The compose/e2e case with a seeded product and catalog offering is NOT part of this task: tracked in recommendation-holdings-token-e2e",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Flaky test not reproduced; no code change for checklist item 1.",
+      "rationale": "Ran the internal/transport/http package with -race: once alone, 12 iterations under 24 CPU-burning processes on 24 cores (hit the 9m package timeout at iteration scale, no test failure, no DATA RACE reported before the timeout), then 8 complete iterations (-count=8) under 12 CPU-burning processes: ok in 400s. No FAIL, no race. The original failure's test name was never captured, so there is nothing to target; the one candidate is a timing-sensitive websocket/wall-clock test under heavy container load, which was not observed. Rejected: guessing at a fix or loosening timeouts without evidence."
+    },
+    {
+      "timestamp": "2026-12-31T21:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fail closed in every BFF forwarder through one helper, setBearer(ctx, req, ts), which returns errNoTokenSource for a nil TokenSource before any upstream call is made.",
+      "rationale": "Applied to all six call sites that built a bearer conditionally: ProductHandler.forward and .read, the product termination order POST, the order read (fetch), the order cancel POST and the appointment call. Each answers its existing generic 502 per request (the upstream text and reason are logged, never sent), so the BFF boots as before but never sends an unauthenticated request. Rejected: refusing to construct/enable without a source (Enable and SetTokenSource are separate setters called in any order from main and from many tests, so a construction-time error would need a wider API change; the per-request refusal gives the same guarantee and tests prove no upstream call). Tests: *_NoTokenSource*FailsClosed* in the product, order, cancel, terminate and appointment test files assert 502 and zero upstream calls; existing fixtures now wire token sources."
+    },
+    {
+      "timestamp": "2026-12-31T21:55:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 3 (end-to-end evidence for the recommendation service token): no code in the BFF area; the evidence already exists in services/recommendation/cmd/server/main_test.go TestRun_ServesRecommendationsEndToEnd, and a compose e2e is left to a follow-up task.",
+      "rationale": "The recommendation service is not the BFF (it is services/recommendation, outside my area), and a compose smoke with a seeded product and offering needs docker-compose.yml, scripts/ci-* and the e2e module, which are shared areas. The existing test runs the real run() wiring: a client-credentials exchange against a stub issuer (asserting scope product:read:any and the audience), then a stub Product Inventory that asserts Authorization == Bearer svc-token and relatedParty.id on the holdings call, and the response only has the UPSELL_NEXT_TIER item if the holdings were read. Gap: the stub handler does not count that it was called; a follow-up task adds that and the seeded compose case."
+    },
+    {
+      "timestamp": "2026-12-31T22:10:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: item 3 reworded to what was delivered (counting-stub evidence at service level); the compose/e2e case stays in recommendation-holdings-token-e2e. No e2e evidence is claimed.",
+      "rationale": "The reviewer was right that the earlier decision cited a pre-existing test whose stub did not count calls. Now the stub in TestRun_ServesRecommendationsEndToEnd counts holdings calls and records the Authorization header; asserts exactly 1 call with Bearer svc-token. Mutation: replacing the Authorization header set in services/recommendation/internal/adapter/inventory/inventory.go with a no-op made the test fail (expected Bearer svc-token, got empty); reverted. Recommendation module tests, coverage gate (100%), golangci-lint and vet pass. Rejected: ticking the item as e2e evidence, since a compose case needs docker-compose.yml, scripts and tests/e2e, which are shared areas off-limits here."
+    }
+  ],
+  "git": {
+    "branch": "task/real-product-inventory-api-auth-followups-2",
+    "pr_number": 1003,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1003",
+    "pushed_at": "2026-12-31T21:55:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T22:28:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1003",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1: item 3 now honestly describes the counting-stub evidence (exactly one holdings call carrying Bearer svc-token); mutation dropping the Authorization header fails the test. The compose/e2e case stays open in recommendation-holdings-token-e2e with an explicit deliverable. Recommendation and BFF tests, coverage 100%, golangci-lint, modules-standalone pass; BFF code unchanged. One minor non-blocking finding tracked in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T22:44:39Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 74be9794: BFF tests (-race -p 1, split by package) and recommendation tests pass; coverage gates 100% for both modules; golangci-lint 0 issues; check-modules-standalone and validate-task-board clean; CI green incl. CI summary. Grepped every outbound HTTP call in the BFF (6 sites in transport/http): all go through setBearer. Mutation: setBearer returning nil for a nil source fails 5 NoTokenSource tests; no-op of the Authorization set in inventory.go fails TestRun_ServesRecommendationsEndToEnd (expected Bearer svc-token). Item 3 is worded as service-level evidence; the e2e case is tracked in recommendation-holdings-token-e2e (open, with deliverable). Flaky-test item: decision honestly records not reproduced, no change. Mutations reverted; tree clean."
+  }
+}

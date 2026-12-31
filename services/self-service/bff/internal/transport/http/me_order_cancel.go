@@ -24,7 +24,8 @@ const (
 )
 
 // SetCancelTokenSource sets the service credential presented to Order Management for the cancel
-// (scope order:cancel:any); without one the cancel is refused by Order Management.
+// (scope order:cancel:any); without one the BFF fails closed and
+// sends nothing.
 func (h *MeOrderHandler) SetCancelTokenSource(ts TokenSource) { h.cancelTokens = ts }
 
 // orderCancelled is the answer of a cancel: the order and its new state.
@@ -107,12 +108,8 @@ func (h *MeOrderHandler) requestCancel(ctx context.Context, id string) ([]byte, 
 		return nil, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if h.cancelTokens != nil {
-		token, err := h.cancelTokens.Token(ctx)
-		if err != nil {
-			return nil, 0, err
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+	if err := setBearer(ctx, req, h.cancelTokens); err != nil {
+		return nil, 0, err
 	}
 	resp, err := h.client.Do(req)
 	if err != nil {

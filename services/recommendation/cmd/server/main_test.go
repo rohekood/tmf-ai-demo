@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,7 +133,11 @@ func TestRun_RefusesToStartWithoutTheServiceCredential(t *testing.T) {
 func TestRun_ServesRecommendationsEndToEnd(t *testing.T) {
 	var form url.Values
 	tokenURL := issuer(t, &form)
+	var holdingsCalls atomic.Int32
+	var holdingsAuth atomic.Value
 	inv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		holdingsCalls.Add(1)
+		holdingsAuth.Store(r.Header.Get("Authorization"))
 		assert.Equal(t, "Bearer svc-token", r.Header.Get("Authorization"), "Product Inventory is read with the service token")
 		assert.Equal(t, "c-1", r.URL.Query().Get("relatedParty.id"))
 		_, _ = w.Write([]byte(`[{"status":"created","productOffering":{"id":"fiber-500"}}]`))
@@ -172,6 +177,8 @@ func TestRun_ServesRecommendationsEndToEnd(t *testing.T) {
 	assert.Equal(t, "fiber-1000", out.Items[0].Offering.ID)
 	assert.Equal(t, "UPSELL_NEXT_TIER", out.Items[0].Code)
 	assert.Equal(t, "router", out.Items[1].Offering.ID)
+	assert.Equal(t, int32(1), holdingsCalls.Load(), "the holdings read reached Product Inventory exactly once")
+	assert.Equal(t, "Bearer svc-token", holdingsAuth.Load(), "and carried the service token")
 	assert.Equal(t, "client_credentials", form.Get("grant_type"))
 	assert.Equal(t, "recommendation", form.Get("client_id"))
 	assert.Equal(t, "product:read:any", form.Get("scope"))
