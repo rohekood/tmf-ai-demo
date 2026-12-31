@@ -1,9 +1,11 @@
 package usecase
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +25,7 @@ type fakeRepo struct {
 	orders    []domain.ProductOrder
 	getErr    error
 	listErr   error
+	filter    domain.OrderFilter
 	gotID     string
 
 	cancelErr    error
@@ -170,7 +173,8 @@ func (f *fakeRepo) GetOrder(_ context.Context, id string) (domain.ProductOrder, 
 
 func (f *fakeRepo) PruneOutbox(context.Context, time.Time) (int64, error) { return 0, nil }
 
-func (f *fakeRepo) ListOrders(context.Context, int, int) ([]domain.ProductOrder, error) {
+func (f *fakeRepo) ListOrders(_ context.Context, filter domain.OrderFilter, _, _ int) ([]domain.ProductOrder, error) {
+	f.filter = filter
 	return f.orders, f.listErr
 }
 
@@ -256,9 +260,20 @@ func TestGetOrder_NonUUIDIdIsNotFoundWithoutAQuery(t *testing.T) {
 
 func TestListOrders_PassesThrough(t *testing.T) {
 	repo := &fakeRepo{orders: []domain.ProductOrder{{ID: "a"}}}
-	got, err := NewOrderUseCase(repo).ListOrders(context.Background(), 0, 10)
+	filter := domain.OrderFilter{Kind: domain.KindTermination, Fulfilment: domain.FulfilmentFailed}
+	got, err := NewOrderUseCase(repo).ListOrders(context.Background(), filter, 0, 10)
 	require.NoError(t, err)
 	assert.Len(t, got, 1)
+	assert.Equal(t, filter, repo.filter)
+}
+
+func TestListOrders_RefusesAnUnknownFilter(t *testing.T) {
+	repo := &fakeRepo{}
+	uc := NewOrderUseCase(repo)
+	for _, f := range []domain.OrderFilter{{Kind: "x"}, {Fulfilment: "x"}} {
+		_, err := uc.ListOrders(context.Background(), f, 0, 10)
+		require.ErrorIs(t, err, domain.ErrInvalidRequest)
+	}
 }
 
 func TestCancelOrder_AnswersWithTheCommandsIdsAndTheResult(t *testing.T) {
@@ -506,9 +521,37 @@ func TestRecordFulfilment_AppliedQueuesTheNotification(t *testing.T) {
 	assert.Equal(t, domain.EvtFulfilmentChanged, evt.Topic)
 	assert.Equal(t, domain.OutboxStatusPending, evt.Status)
 	assert.True(t, evt.CreatedAt.Equal(now))
-	assert.JSONEq(t, `{"sagaId":"`+order.SagaID+`","orderId":"`+order.ID+`","customerId":"cust-1","state":"completed",
+	assert.JSONEq(t, `{"sagaId":"`+order.SagaID+`","orderId":"`+order.ID+`","customerId":"cust-1","kind":"purchase","state":"completed",
 		"serviceOrderId":"`+cmd.ServiceOrderID+`","fulfilmentState":"failed","previousFulfilmentState":"inProgress",
 		"reason":"no capacity","fallout":true,"date":"2026-12-02T09:00:00Z"}`, string(evt.Payload))
+}
+
+func TestRecordFulfilment_AFailedTerminationIsAnAlertAndTheEventSaysItIsATermination(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	cmd := fulfilCmd(domain.FulfilmentFailed)
+	order := domain.ProductOrder{ID: cmd.OrderID, Kind: domain.KindTermination, State: domain.StateCompleted,
+		Fulfilment: &domain.Fulfilment{ServiceOrderID: cmd.ServiceOrderID, State: cmd.State, Reason: cmd.Reason, At: cmd.At}}
+	repo := &fakeRepo{fulfilResult: domain.FulfilmentApplied, fulfilOrder: order}
+
+	require.NoError(t, NewOrderUseCase(repo).RecordFulfilment(context.Background(), cmd))
+
+	assert.Contains(t, logs.String(), "level=ERROR")
+	assert.Contains(t, logs.String(), "alert="+AlertTerminationFailed)
+	assert.Contains(t, logs.String(), "orderId="+cmd.OrderID)
+	assert.Contains(t, string(repo.fulfilEvents[0].Payload), `"kind":"termination"`)
+
+	// A purchase that failed stays the Warn it was; a termination that moves on is no alert.
+	logs.Reset()
+	order.Kind = ""
+	repo.fulfilOrder = order
+	require.NoError(t, NewOrderUseCase(repo).RecordFulfilment(context.Background(), cmd))
+	assert.Contains(t, logs.String(), "level=WARN")
+	assert.NotContains(t, logs.String(), "alert=")
+	assert.Contains(t, string(repo.fulfilEvents[1].Payload), `"kind":"purchase"`)
 }
 
 func TestRecordFulfilment_TheFirstReportHasNoPreviousStateAndOnlyAFailedOneIsFallout(t *testing.T) {

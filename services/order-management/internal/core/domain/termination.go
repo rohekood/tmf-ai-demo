@@ -190,3 +190,40 @@ func TerminationIDs(order ProductOrder) []string {
 	}
 	return ids
 }
+
+// FulfilmentOpen is the OrderFilter.Fulfilment value for an order whose service order has not
+// reached a final state: no report yet, acknowledged or inProgress.
+const FulfilmentOpen = "open"
+
+// OrderFilter narrows the operator's list of orders. The zero value selects every order.
+type OrderFilter struct {
+	// Kind is KindPurchase or KindTermination; empty is both.
+	Kind string
+	// Fulfilment is one fulfilment state (acknowledged, inProgress, completed, failed,
+	// cancelled) or FulfilmentOpen; empty is any.
+	Fulfilment string
+	// Before keeps the orders created before it; the zero time keeps every date. With
+	// Fulfilment = FulfilmentOpen it finds the orders whose service order has been running too long.
+	Before time.Time
+}
+
+// Valid reports whether the filter names a known kind and fulfilment state.
+func (f OrderFilter) Valid() bool {
+	switch f.Kind {
+	case "", KindPurchase, KindTermination:
+	default:
+		return false
+	}
+	switch f.Fulfilment {
+	case "", FulfilmentOpen, FulfilmentAcknowledged, FulfilmentInProgress, FulfilmentCompleted, FulfilmentFailed, FulfilmentCancelled:
+		return true
+	}
+	return false
+}
+
+// TerminationFailed reports whether the order is a termination whose service order failed: the
+// product has ended in Product Inventory and Billing but its service stays configured and its
+// resources are kept, and only an operator can finish the take-down.
+func (o ProductOrder) TerminationFailed() bool {
+	return o.Kind == KindTermination && o.Fulfilment != nil && o.Fulfilment.Fallout()
+}

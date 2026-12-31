@@ -1,0 +1,24 @@
+{
+  "title": "Compose smoke of a failed and a stuck product termination",
+  "description": "Left undone by real-product-termination-order-followups (PR #966, checklist item 6) because the shared compose file and nine parallel tasks made a full platform run impractical. Smoke, on a quiet platform, the failed-deactivation path (SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK) and a termination arriving before the purchase's fulfilment events, and look at the artifacts.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "docker-compose.yml, services/order-management, services/service-activation",
+  "depends_on": [
+    "real-product-termination-order-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Compose smoke with SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK: the termination order shows fulfilment.state failed, fallout true and the 'Termination failed' note; GET productOrder?kind=termination&fulfilmentState=failed lists it; the Error log carries alert=product_termination_failed; evt.order.management.fulfilment.changed carries kind termination; logs and screenshots saved",
+      "done": false
+    },
+    {
+      "step": "Compose smoke of a termination requested before the purchase's fulfilment events arrive, plus a stuck one found with fulfilmentState=open&createdBefore=",
+      "done": false
+    },
+    {
+      "step": "At least one edge case: bad kind, bad fulfilmentState and a createdBefore that is no date answer 400",
+      "done": false
+    }
+  ]
+}

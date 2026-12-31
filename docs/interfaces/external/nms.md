@@ -68,6 +68,29 @@ the call at `activation.go:193`). Here the call's outcome decides the service or
 A provider must therefore return `nil` for a `ref` it does not know or has already taken back (the idempotency rule of section 3 is what makes
 the redelivery of a deactivation safe), and `ErrRejected` only for a refusal that retrying cannot change.
 
+**Decision (`real-product-termination-order-followups`): the port keeps one operation, `Rollback`, and does not get a `Deactivate`.** Both uses
+ask the provider the same thing, "remove the configuration `ref` names and answer `nil` when it is already gone"; what differs is only
+when it is asked and what the platform does with the answer, and that is the platform's business (the deactivation is a separate
+aggregate with its own result events). A second operation would double the provider's API and the contract tests for one behaviour, and
+a provider that implemented `Rollback` for an unfinished activation only would still need the stricter reading below, so the name would
+not remove the requirement. Rejected: renaming `Rollback` to `Remove` (churn in the port, the mock and every adapter for a name). Read
+`Rollback` in this contract as "take the configuration back", whenever it is called.
+
+**What a provider must therefore guarantee, and what is still open.** `Rollback(ref)` must work on a configuration that has been live for
+months (it is not limited to a configuration whose test just failed), including while a customer's traffic is on it. **The provider's
+confirmation of this is not yet obtained** (no real provider is selected; the mock accepts any `ref`). It is a go-live condition of the
+real adapter, recorded here so it cannot be forgotten: the provider confirms in writing that `Rollback` of a long-completed activation
+is supported and says how long it takes (so the 8 s call deadline of section 5 can be checked against it), and contract test 7 below
+passes in its sandbox.
+
+**Operator action when a deactivation is dead-lettered.** A deactivation that keeps failing with a transient error is retried up to the
+consumer's ceiling and then dead-lettered (`q.service.activation.dlq`); the deactivation stays `requested`, no result event is
+published, so the delete service order never ends and the termination order's fulfilment stays `inProgress`. The operator finds it with
+`GET /tmf-api/productOrderingManagement/v4/productOrder?kind=termination&fulfilmentState=open&createdBefore=<an hour ago>` (Order
+Management, scope `order:read:any`), reads the failed message in `q.service.activation.dlq`, fixes the provider and replays the message
+(shovel the dead letter back to `q.service.activation`); a replay is safe because `Rollback` is idempotent. If the configuration was in
+fact removed by hand, the replay completes at once.
+
 ## 3. Idempotency
 
 The port documents (`ports.go:50-52`) that both calls are idempotent on the activation's external
@@ -159,6 +182,8 @@ provider's sandbox:
    configuration it returns `Passed=false` and no error.
 5. `Rollback` of a configured `ref` succeeds; a second `Rollback` of the same `ref` succeeds.
 6. A cancelled context makes every call return promptly.
+7. `Rollback` of a `ref` whose configuration was applied long ago, passed its test and is in use (a sandbox configuration that is not
+   freshly applied) succeeds and the configuration is gone afterwards; this is the termination's take-down (section 2.3).
 
 ## 11. Not implemented by the current mock
 

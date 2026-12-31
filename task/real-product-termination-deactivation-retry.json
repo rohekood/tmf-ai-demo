@@ -1,0 +1,28 @@
+{
+  "title": "Retry or remediate a failed or dead-lettered termination deactivation",
+  "description": "Named in the real-product-termination-order-followups decisions (PR #966, review). A failed deactivation leaves the product ended in Inventory and Billing but the service still configured; Order Management now only surfaces it (alert=product_termination_failed, fulfilment.fallout, list filters). Build the recovery: Service Ordering must accept a new delete service order for an original whose first delete order is failed and final, and Service Activation must retry or let an operator replay. Also a sweeping alert for terminations stuck open past an expected time and a dead-letter metric in Service Activation (see services/order-management/docs/ARCHITECTURE.md s.1.7 and docs/interfaces/external/nms.md s.2.3).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/service-ordering, services/service-activation, services/order-management",
+  "depends_on": [
+    "real-product-termination-order-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record how a failed delete service order is retried (new delete order for the same original vs reopening) in Service Ordering, with the state machine documented",
+      "done": false
+    },
+    {
+      "step": "Operator trigger for the retry (endpoint or command) that does not republish evt.order.management.termination.requested; Order Management fulfilment returns from failed to inProgress/completed and the fallout ticket resolves",
+      "done": false
+    },
+    {
+      "step": "Dead-lettered deactivation (q.service.activation.dlq) raises an alert: a dead-letter metric in Service Activation and a scheduled sweep of terminations open past the expected take-down time",
+      "done": false
+    },
+    {
+      "step": "Tests first, 100% coverage of touched files; docs and interface JSON updated",
+      "done": false
+    }
+  ]
+}

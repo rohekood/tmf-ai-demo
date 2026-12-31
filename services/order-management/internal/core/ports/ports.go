@@ -66,8 +66,8 @@ type Repository interface {
 	RecordInstallation(ctx context.Context, cmd domain.InstallationCommand, at time.Time, installed func(order domain.ProductOrder) domain.OutboxEvent) (result, orderState string, err error)
 	// GetOrder returns the order with the id, or domain.ErrNotFound.
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
-	// ListOrders returns orders newest first.
-	ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error)
+	// ListOrders returns the orders the filter selects, newest first.
+	ListOrders(ctx context.Context, filter domain.OrderFilter, offset, limit int) ([]domain.ProductOrder, error)
 	// PruneOutbox deletes the PUBLISHED outbox rows created before the cutoff and returns how many
 	// it removed; PENDING rows are never deleted.
 	PruneOutbox(ctx context.Context, before time.Time) (int64, error)
@@ -133,5 +133,7 @@ type OrderUseCase interface {
 	// domain.ErrNotTerminable, domain.ErrTerminationUnavailable (no product inventory configured).
 	TerminateProducts(ctx context.Context, req domain.TerminationRequest) (domain.ProductOrder, error)
 	GetOrder(ctx context.Context, id string) (domain.ProductOrder, error)
-	ListOrders(ctx context.Context, offset, limit int) ([]domain.ProductOrder, error)
+	// ListOrders returns the orders the filter selects (domain.ErrInvalidRequest for a filter that
+	// names an unknown kind or fulfilment state), newest first.
+	ListOrders(ctx context.Context, filter domain.OrderFilter, offset, limit int) ([]domain.ProductOrder, error)
 }

@@ -254,20 +254,60 @@ func TestListOrders_NewestFirstWithPaging(t *testing.T) {
 		ids = append(ids, o.ID)
 	}
 
-	all, err := repo.ListOrders(context.Background(), 0, 10)
+	all, err := repo.ListOrders(context.Background(), domain.OrderFilter{}, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, all, 3)
 	assert.Equal(t, []string{ids[2], ids[1], ids[0]}, []string{all[0].ID, all[1].ID, all[2].ID})
 
-	page, err := repo.ListOrders(context.Background(), 1, 1)
+	page, err := repo.ListOrders(context.Background(), domain.OrderFilter{}, 1, 1)
 	require.NoError(t, err)
 	require.Len(t, page, 1)
 	assert.Equal(t, ids[1], page[0].ID)
 
 	failWhen(t, db, "query", "product_orders")
-	_, err = repo.ListOrders(context.Background(), 0, 10)
+	_, err = repo.ListOrders(context.Background(), domain.OrderFilter{}, 0, 10)
 	require.ErrorIs(t, err, errInjected)
 	assert.Contains(t, err.Error(), "db list orders failed")
+}
+
+func TestListOrders_FiltersByKindFulfilmentAndAge(t *testing.T) {
+	db := setupDB(t)
+	require.NoError(t, db.Exec("DELETE FROM product_orders").Error)
+	repo := repository.NewRepository(db)
+	store := func(minute int, kind, fulfilment string) string {
+		o := newOrder(uuid.NewString(), t0.Add(time.Duration(minute)*time.Minute))
+		_, err := repo.CreateOrder(context.Background(), o, eventFor)
+		require.NoError(t, err)
+		require.NoError(t, db.Exec(`UPDATE product_orders SET kind = ? WHERE id = ?`, kind, o.ID).Error)
+		if fulfilment != "" {
+			require.NoError(t, db.Exec(`UPDATE product_orders SET fulfilment_service_order_id = ?, fulfilment_state = ?, fulfilment_at = now() WHERE id = ?`,
+				uuid.NewString(), fulfilment, o.ID).Error)
+		}
+		return o.ID
+	}
+	purchaseNone := store(0, domain.KindPurchase, "")
+	purchaseFailed := store(1, domain.KindPurchase, domain.FulfilmentFailed)
+	termAck := store(2, domain.KindTermination, domain.FulfilmentAcknowledged)
+	termInProgress := store(3, domain.KindTermination, domain.FulfilmentInProgress)
+	termFailed := store(4, domain.KindTermination, domain.FulfilmentFailed)
+	termDone := store(5, domain.KindTermination, domain.FulfilmentCompleted)
+
+	ids := func(f domain.OrderFilter) []string {
+		got, err := repo.ListOrders(context.Background(), f, 0, 50)
+		require.NoError(t, err)
+		out := make([]string, len(got))
+		for i, o := range got {
+			out[i] = o.ID
+		}
+		return out
+	}
+	assert.Len(t, ids(domain.OrderFilter{}), 6)
+	assert.Equal(t, []string{termDone, termFailed, termInProgress, termAck}, ids(domain.OrderFilter{Kind: domain.KindTermination}))
+	assert.Equal(t, []string{termFailed}, ids(domain.OrderFilter{Kind: domain.KindTermination, Fulfilment: domain.FulfilmentFailed}))
+	assert.Equal(t, []string{termInProgress, termAck}, ids(domain.OrderFilter{Kind: domain.KindTermination, Fulfilment: domain.FulfilmentOpen}))
+	assert.Equal(t, []string{termInProgress, termAck, purchaseNone}, ids(domain.OrderFilter{Fulfilment: domain.FulfilmentOpen}))
+	assert.Equal(t, []string{purchaseFailed, purchaseNone}, ids(domain.OrderFilter{Kind: domain.KindPurchase, Before: t0.Add(2 * time.Minute)}))
+	assert.Equal(t, []string{termAck}, ids(domain.OrderFilter{Kind: domain.KindTermination, Fulfilment: domain.FulfilmentOpen, Before: t0.Add(3 * time.Minute)}))
 }
 
 func TestOutboxStatusDefaultMatchesTheDomainConstant(t *testing.T) {

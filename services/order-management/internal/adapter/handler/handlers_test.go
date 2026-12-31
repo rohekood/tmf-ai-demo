@@ -31,6 +31,7 @@ type fakeUC struct {
 	offset    int
 	limit     int
 	listErr   error
+	filter    domain.OrderFilter
 	cancels   []domain.CancelCommand
 	completes []domain.CompleteCommand
 	holds     []domain.HoldCommand
@@ -95,7 +96,8 @@ func (f *fakeUC) GetOrder(context.Context, string) (domain.ProductOrder, error) 
 	return f.order, f.err
 }
 
-func (f *fakeUC) ListOrders(_ context.Context, offset, limit int) ([]domain.ProductOrder, error) {
+func (f *fakeUC) ListOrders(_ context.Context, filter domain.OrderFilter, offset, limit int) ([]domain.ProductOrder, error) {
+	f.filter = filter
 	f.offset, f.limit = offset, limit
 	return f.orders, f.listErr
 }
@@ -308,6 +310,38 @@ func TestRest_ListOrdersPagesAndCounts(t *testing.T) {
 	_, _ = get(t, h, handler.BasePath+"?offset=5&limit=7")
 	assert.Equal(t, 5, uc.offset)
 	assert.Equal(t, 7, uc.limit)
+}
+
+func TestRest_ListOrdersPassesTheFilter(t *testing.T) {
+	uc := &fakeUC{}
+	resp, _ := get(t, rest(uc), handler.BasePath+"?kind=termination&fulfilmentState=open&createdBefore=2026-12-01T10:00:00Z")
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, domain.OrderFilter{Kind: "termination", Fulfilment: "open", Before: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}, uc.filter)
+}
+
+func TestRest_ListOrdersRejectsABadFilter(t *testing.T) {
+	resp, body := get(t, rest(&fakeUC{}), handler.BasePath+"?createdBefore=yesterday")
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.Contains(t, body, "createdBefore")
+
+	resp, _ = get(t, rest(&fakeUC{err: nil, listErr: domain.ErrInvalidRequest}), handler.BasePath+"?kind=x")
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}
+
+func TestRest_ATerminationWhoseServiceOrderFailedSaysSo(t *testing.T) {
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	uc := &fakeUC{order: domain.ProductOrder{ID: "t", Kind: domain.KindTermination, Cart: []byte(`{}`),
+		Fulfilment: &domain.Fulfilment{ServiceOrderID: "s", State: domain.FulfilmentFailed, Reason: "service deactivation failed: refused", At: at}}}
+	_, body := get(t, rest(uc), handler.BasePath+"/t")
+	assert.Contains(t, body, `"fallout":true`)
+	assert.Contains(t, body, "Termination failed")
+	assert.Contains(t, body, "operator must finish the take-down (service deactivation failed: refused)")
+	assert.NotContains(t, body, "Fulfilment failed (fallout)")
+
+	uc.order.Fulfilment.Reason = ""
+	_, body = get(t, rest(uc), handler.BasePath+"/t")
+	assert.Contains(t, body, "take-down")
+	assert.NotContains(t, body, "(service")
 }
 
 func TestRest_ListOrdersRejectsBadPaging(t *testing.T) {

@@ -384,6 +384,42 @@ order-management  evt.order.management.termination.requested
 The fulfilment of the termination order is recorded on it as for a purchase (s.1.4), so `fulfilment.state` is `completed` once the
 resources are released, or `failed` (with the reason, the resources kept) when a deactivation failed.
 
+**The order's state does not follow its fulfilment (decision, `real-product-termination-order-followups`; deviation from TMF622).** TMF622
+would hold a product order in `acknowledged`/`inProgress` and move it to `completed` or `failed` when it is fulfilled. This service
+stores a termination as `completed` when it is accepted and keeps the take-down in `fulfilment` (s.1.4), exactly as for a purchase.
+Why: Product Inventory, Billing and Order Decomposition act on the termination event, not on the order's state, so nothing needs the
+order to wait; a `completed` order that is only `accepted` is the same convention the whole service uses (the purchase is `completed`
+when its checkout saga is, long before it is fulfilled); and one rule for both kinds keeps the cancel rules (s.1.5), the review rules and
+every reader of `state` unchanged. The cost: a client that reads only `state` sees `completed` for a termination that may still fail, so
+a TMF622 client must read `fulfilment.state` (`completed`, `failed`) for the outcome; the interface doc says so. Rejected: moving
+`state` to `failed` when the service order fails (the product *has* ended in Inventory and Billing: `failed` would say the opposite, and
+a retry would have to undo it), and a new `inProgress` state for terminations only (a second meaning of `completed` per kind).
+
+**A failed take-down (`fulfilment.state = failed` on a termination).** Product Inventory has marked the product `terminated` and Billing
+has stopped charging it, `product_terminations` keeps the claim (a second request for the product is `409`, which is right: the product
+is ended), but a deactivation failed, so the service stays configured on the network and its resources are kept (Service Ordering,
+s.Termination: a configuration that may still run must not free its port). Nothing else records this, so it is surfaced here:
+* the REST read of the order carries `fulfilment.fallout: true` and a note `Termination failed: ...` with the reason (`TerminationFailed`);
+* the fulfilment notification `evt.order.management.fulfilment.changed` carries `kind: termination`, so a consumer can tell it from a failed purchase;
+* Order Management logs it at Error with `alert=product_termination_failed` (orderId, serviceOrderId, reason): the alert rule matches that
+  attribute (this service has no metrics endpoint; a counter would add a new mechanism for one event);
+* the operator lists the failures with `GET .../productOrder?kind=termination&fulfilmentState=failed` (scope `order:read:any`).
+Services/assurance opens its fallout ticket from the same service order event (s.1.4). **Operator action:** remove the configuration at
+the NMS (or fix the provider), then resolve the ticket. **Not built: an automatic retry of the failed deactivation**, because it needs
+a new delete service order for an original whose first delete order is failed and final, and Service Ordering decides that (follow-up
+`real-product-termination-deactivation-retry`, services/service-ordering and service-activation). Rejected here: an endpoint that
+re-publishes `evt.order.management.termination.requested` (Product Inventory, Billing and Decomposition would all handle it again, and
+Service Ordering would see a second delete order for the same original).
+
+**A deactivation that never answers (dead-lettered).** When Service Activation cannot reach the NMS it retries, then dead-letters
+the command (`q.service.activation.dlq`) and the deactivation stays `requested` (`docs/interfaces/external/nms.md` s.2.3): there is no
+result event, so the fulfilment of the termination order stays `inProgress` (or `acknowledged`) with no failure to alert on. This service
+makes it visible by age: `GET .../productOrder?kind=termination&fulfilmentState=open&createdBefore=<now minus the expected take-down time>`
+lists the terminations with no final answer (an hour is far beyond a normal one), and the same query without `kind` finds purchases
+whose service order is stuck. Operator action: read the message in `q.service.activation.dlq`, fix the provider and replay it
+(`nms.md` s.2.3). Not built: a scheduled sweep that raises the alert by itself, and a dead-letter metric in Service Activation
+(follow-up `real-product-termination-deactivation-retry`, which owns both).
+
 **A termination order cannot be cancelled** (`RequestCancel` answers `ErrNotCancellable`, `409`): it is already completed, and undoing
 a termination is a new purchase.
 
