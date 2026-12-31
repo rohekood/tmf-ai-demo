@@ -11,9 +11,17 @@ imagePullSecrets: []
 # so the token stays unmounted (a breached pod cannot use it to reach the API server).
 automountServiceAccountToken: false
 
-# pricing is a pure consumer service (no business HTTP endpoint, only the probe server below)
+# pricing is an event consumer; its one HTTP API is the usage price endpoint Rating calls
+# (POST /tmf-api/pricing/v1/usagePrice, bearer token of the scope usage:price), served on the probe
+# port (health.port). It is OFF by default: enable the Service only for a release that Rating
+# reaches (rating.env.pricingUrl / PRICING_URL = http://<release>-pricing:<service.port>), and then
+# env.authIssuerUrl and env.authAudience are REQUIRED (the render fails without them). Keep the
+# Service ClusterIP and expose it through no ingress or gateway mapping. Set
+# networkPolicy.ingress.ratingPods so the network policy admits Rating's pods.
 service:
   enabled: false
+  type: ClusterIP
+  port: 8080
 
 # Probe server: every pod answers on health.port (HTTP_PORT). No Kubernetes Service is needed,
 # the kubelet probes the pod directly.
@@ -64,6 +72,15 @@ env:
   postgres:
     secretName: ""
     secretKey: PRICING_DB_URL
+  # AUTH_ISSUER_URL (the exact "iss" of the tokens, trailing slash included) and AUTH_AUDIENCE: the
+  # usage price endpoint validates the bearer token against them. Both or neither: with neither the
+  # endpoint answers 503 (a release without usage rating), with only one the pod does not start.
+  # Required when service.enabled. A plain-http issuer (the dev-auth one) is refused in Kubernetes.
+  authIssuerUrl: ""
+  authAudience: ""
+  # CUSTOMER_ID_CLAIM_KEY and APP_ENV (pkg/apiauth), empty = not set in the pod.
+  customerIdClaimKey: ""
+  appEnv: ""
   # Extra container env (list of EnvVar).
   # PRICING_VAT_RATE: the one VAT rate added to every priced cart, a fraction from 0 to 1 (0.24 is
   # 24 %, 0 or unset is no tax). The default is 0.24; set your own rate per environment.
@@ -139,8 +156,12 @@ podDisruptionBudget:
 networkPolicy:
   enabled: false
   ingress:
-    # Pure consumer: nothing calls it in-cluster, so ingress stays denied by default. Add peers
-    # here to let them reach the probe port.
+    # Nothing is admitted by default. Rating is the only in-cluster caller (its usage rating asks
+    # POST /tmf-api/pricing/v1/usagePrice through PRICING_URL): set ratingPods to true so the rating
+    # pods of the same release may reach health.port (needs rating deployed under that release name,
+    # as the umbrella does). Other peers go under `from` (list of NetworkPolicyPeer); with both unset
+    # the policy denies all ingress.
+    ratingPods: false
     from: []
   egress:
     dns:
@@ -154,6 +175,10 @@ networkPolicy:
     rabbitmq:
       to: []
       ports: [5672, 5671]
+    # The issuer's JWKS (HTTPS, fetched to verify token signatures); Auth0 has no fixed IP.
+    auth:
+      to: []
+      ports: [443]
     # Extra raw egress rules (list of NetworkPolicyEgressRule).
     extra: []
 

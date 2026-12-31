@@ -1,0 +1,20 @@
+{{- if .Values.service.enabled }}
+{{- if not (and .Values.env.authIssuerUrl .Values.env.authAudience) }}
+{{- fail "pricing.service.enabled needs env.authIssuerUrl and env.authAudience: the usage price endpoint it exposes answers only a bearer token (without them it answers 503)" }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "pricing.fullname" . }}
+  labels:
+    {{- include "pricing.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: health
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "pricing.selectorLabels" . | nindent 4 }}
+{{- end }}

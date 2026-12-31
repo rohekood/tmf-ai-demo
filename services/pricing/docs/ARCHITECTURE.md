@@ -1,8 +1,9 @@
 # Architecture: Pricing Service
 
 ## Overview
-Pricing answers every cart change with a price. It is pure EDA (no RPC, no shared database): it
+Pricing answers every cart change with a price. It is pure EDA (no RPC to other services, no shared database): it
 keeps a **local replica** of the data it prices from, fed by events, and keeps **no durable cart state** beyond the pending carts of section 3a.
+The one synchronous API is the usage price endpoint Rating calls (section 2a); it reads the same replicas and calls nobody.
 Design: `docs/design/03_cart_pricing_flow.md`; plan: `docs/plans/FINAL_IMPLEMENTATION_PLAN.md` 3.2
 (owner decision Q2: Pricing is its own service).
 
@@ -132,6 +133,64 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
   cart with mixed currencies or an empty cart gets **no answer** (logged): the cart keeps the
   prices it has, and the next cart change is priced again. It never guesses a price.
 
+## 2a. Usage prices (`gap-025-pricing-usage-price-api`)
+Rating asks what a quantity of usage costs (`services/rating/docs/ARCHITECTURE.md` s.7). The contract is
+`docs/interfaces/pricing-usage-price.json`; Pricing's handler test replays its cases against the real use
+case and Rating's client test (`internal/adapter/pricing/contract_test.go`) sends and reads the same cases,
+so neither side can change the wire alone.
+
+`POST /tmf-api/pricing/v1/usagePrice` on the service's HTTP port (`HTTP_PORT`, shared with the probes), bearer
+token of the scope `usage:price` (client credentials, `pkg/apiauth`; no customer token carries it), body
+`{customerId, offeringId, usageType, quantity, usageDate}`:
+
+| Answer | Meaning |
+| --- | --- |
+| `200` | `{currency, netAmount, taxAmount, taxRate}` for the **whole quantity**: JSON numbers, amounts with two decimals |
+| `400` | a field is missing or malformed (ids are UUIDs, `usageType` 1-64 of letters, digits, `.`, `_`, `-`, `quantity` a whole number from 1 to 10^12, `usageDate` RFC 3339); Rating reads it as a failure |
+| `401` / `403` | no valid token / no `usage:price` scope (checked before the body is read) |
+| `404` | the offering has no usage price for the usage type (or was deleted): the only answer Rating reads as "no price" |
+| `503` | usage prices are not configured (no `AUTH_ISSUER_URL`/`AUTH_AUDIENCE`), or the customer is not replicated yet (`Retry-After`; never a 404, which Rating would read as "no price") |
+
+**Decisions.**
+* **Replica: a table of its own, one row per offering.** The catalog's usage price is a TMF620
+  `productOfferingPrice` of `priceType` `usage` whose `unitOfMeasure` is the **usage type** (`data-mb`, `sms`)
+  and whose `price` is the price of **one unit** of it. `price_lookup` cannot hold it (that row is the unit
+  price of a cart, and an offering with only usage prices has none), so migration 000008 adds `usage_prices`:
+  `offering_id` (PK), `prices` JSONB `[{usageType, unitAmount, currency, taxCategory}]`, `source_updated_at`,
+  `active`, audited. The whole set of an offering is one row, so an offering event replaces it atomically and is
+  ordered by `lastUpdate` like every replica (an older or repeated event changes nothing; a delete leaves a
+  tombstone, also for an offering never seen, so a late update cannot bring the prices back; an update without
+  usage prices clears them). Rejected: a row per (offering, usage type) (replacing a set needs a second statement
+  and a separate tombstone to be order-safe); extra columns on `price_lookup` (its `active` means "has a unit
+  price" and the cart reads it). The first price of a usage type wins; an entry with no valid `unitOfMeasure`, no
+  currency or an amount that is negative, has more than six decimals or is not below 10^8 is skipped with a WARN
+  and never stops the rest of the offering from replicating. The unit amount is read from the event's number text
+  and stored as an exact decimal string (`NUMERIC` semantics, six decimals): a unit price is often a fraction of a
+  cent (0.0005 per MB), and no float touches it.
+* **Tiered and per-block prices are not applied: a usage price is flat per unit.** The catalog's price is a
+  single money value with a unit of measure (`Money` and `unitOfMeasure`, no tiers, blocks or allowances), so
+  there is nothing to tier; inventing a structure in Pricing that no producer can fill would be dead code and a
+  second source of truth. The price of the quantity is `unit x quantity`. When the catalog models tiers or blocks
+  (a TMF620 price with a `pricingLogic` / `PriceTier`), the extension is a new field in the stored JSON and a
+  step in `domain.QuoteUsage`, not a change of the wire. Free usage inside an allowance is a price of zero
+  (answered `200` with net 0), as Rating expects.
+* **Money.** Exact arithmetic (`math/big` rationals), **rounded once**, half up to cents, never per unit:
+  `net = round2(unit x quantity x (100 - discount%) / 100)`, `tax = round2(net x rate)`, gross = net + tax; the
+  tax amount is authoritative, Rating adds no rule. The discount is a **percentage of the list price**, exactly
+  like a cart line (section 2): the customer's tier discount first, then every campaign that applies, added up
+  (no compounding) and never beyond 100 %. Differences from the cart that follow from the quantity: the discount
+  is applied to the whole quantity (a cart rounds it per unit, which a sub-cent unit price cannot), and campaigns
+  are evaluated **at `usageDate`** (the moment of the usage), not at the time of the call, so a late-rated
+  record gets the campaign of its day; the tier is the one replicated now (no history is kept). VAT is the rate
+  of the price's tax category (`PRICING_TAX_RATES`, else `PRICING_VAT_RATE`), exclusive, no region.
+* **Authentication is opt-in by configuration, never open.** With `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` set the
+  endpoint validates the token (`pkg/apiauth`); with neither set it answers `503` (so compose and deployments
+  without usage rating need no issuer and keep starting); with only one set the service does not start.
+  Rejected: requiring them always (it would stop every existing deployment, including compose, from starting).
+* **The customer must be replicated.** A customer whose tier is not in the replica yet is a `503`, never a guess
+  at Standard (a cart gets no answer in the same case). No usage price is a `404` whoever asks, so it is decided
+  before the customer is looked at.
+
 ## 3a. Pending carts and replica backfill
 A cart Pricing cannot price because a replica row is missing (the customer's tier not replicated,
 an offering without a price, or mixed currencies that a price change could fix) is remembered in
@@ -204,7 +263,7 @@ separate fee price and are absent when no item has a fee. The cart ignores `disc
 
 ## 5. Persistence
 Postgres, golang-migrate (`internal/infrastructure/postgres/migrations`), no AutoMigrate:
-`price_lookup` (with the one-time fee columns, migration 000007), `customer_tiers`, `campaigns`, `pending_carts` (all audited), `outbox_events`.
+`price_lookup` (with the one-time fee columns, migration 000007), `customer_tiers`, `campaigns`, `pending_carts`, `usage_prices` (section 2a, migration 000008) (all audited), `outbox_events`.
 
 **Replicas are order-safe.** Each replica row carries `source_updated_at`, the producer's own
 timestamp of the state it holds: the offering's `lastUpdate` (`evt.catalog.offering.*`), the
@@ -235,7 +294,9 @@ transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, w
 `X-User-ID`/`X-Correlation-ID` of the message that caused it (never an Authorization token).
 
 ## 6. Operations
-* Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `PRICING_TAX_RATES` (rate table per tax category, default empty; the demo value is `reduced=0.10,zero=0`), `PRICING_PENDING_CART_TTL` (how long a pending cart waits before it is pruned, default 720h, see 3a), `HTTP_PORT` (probe server, default 8080), `DB_*` pool.
+* Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `PRICING_TAX_RATES` (rate table per tax category, default empty; the demo value is `reduced=0.10,zero=0`), `PRICING_PENDING_CART_TTL` (how long a pending cart waits before it is pruned, default 720h, see 3a), `HTTP_PORT` (probe server and usage price endpoint, default 8080), `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (the usage price endpoint's token issuer, both or neither, see 2a; `CUSTOMER_ID_CLAIM_KEY` and `APP_ENV` as in `pkg/apiauth`), `DB_*` pool.
+* Backfill of usage prices: like the other replicas (section 3a), an offering's usage prices arrive with its next `evt.catalog.offering.*`; offerings that existed before this slice need a re-save (PATCH with the current name) to fill `usage_prices`, until then they answer `404`. Migration 000008's down file drops the table (`-- LOSSY`: a rollback past it needs the re-save again).
+* Rating reaches the endpoint at `PRICING_URL` (the pricing release's Service, `http://<release>-pricing:8080`, chart `service.enabled`) with a client-credentials token of the scope `usage:price`.
 * Probes: `/healthz` (liveness), `/readyz` and `/health` (database and broker).
 * Known limits: a cart that Pricing could not price is priced when the missing replica row
   arrives (section 3a), but only if it became pending after that slice was deployed (carts

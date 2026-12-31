@@ -194,9 +194,9 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   client-credentials token), body `{customerId, offeringId, usageType, quantity, usageDate}`, answer `200
   {currency, netAmount, taxAmount, taxRate}` **for the whole quantity** (as for the install fee, Pricing's
   tax amount is authoritative, so no rounding rule is duplicated), `404` when the offering has no price for
-  the usage type. **The Pricing side of this contract does not exist yet** (Pricing is pure EDA today with no
-  REST API): it is tracked as `gap-025-pricing-usage-price-api`; until it lands and the chart and compose
-  carry `PRICING_URL` and the client credential, the endpoint answers `503`. Rejected: a request/reply pair
+  the usage type. **The Pricing side exists** (`gap-025-pricing-usage-price-api`, `services/pricing/docs/ARCHITECTURE.md` s.2a; the
+  shared contract is `docs/interfaces/pricing-usage-price.json`, replayed by both services' tests); until the chart and
+  compose carry `PRICING_URL` and the client credential, the endpoint answers `503`. Rejected: a request/reply pair
   of events over the broker (needs shared topology and an outbox on both sides, for a synchronous question),
   and copying the usage price into Rating (a second price source).
 * **A usage charge** is a `charges` row of `type = 'usage'` (migration 000003): no order, no item, the

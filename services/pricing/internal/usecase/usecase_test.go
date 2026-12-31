@@ -25,6 +25,9 @@ type fakeRepo struct {
 	campaigns       map[string]domain.Campaign
 	removedCampaign map[string]time.Time
 	failures        map[string]error
+	usage           map[string][]domain.UsagePrice
+	usageAt         time.Time
+	usageRemoved    string
 }
 
 func newFakeRepo() *fakeRepo {
@@ -58,6 +61,37 @@ func (f *fakeRepo) GetPrices(_ context.Context, ids []string) (map[string]domain
 		}
 	}
 	return out, nil
+}
+
+func (f *fakeRepo) UpsertUsagePrices(_ context.Context, id string, prices []domain.UsagePrice, at time.Time) error {
+	if err := f.failures["UpsertUsagePrices"]; err != nil {
+		return err
+	}
+	if f.usage == nil {
+		f.usage = map[string][]domain.UsagePrice{}
+	}
+	f.usage[id], f.usageAt = prices, at
+	return nil
+}
+
+func (f *fakeRepo) RemoveUsagePrices(_ context.Context, id string, at time.Time) error {
+	if err := f.failures["RemoveUsagePrices"]; err != nil {
+		return err
+	}
+	f.usageRemoved, f.usageAt = id, at
+	return nil
+}
+
+func (f *fakeRepo) GetUsagePrice(_ context.Context, id, usageType string) (domain.UsagePrice, bool, error) {
+	if err := f.failures["GetUsagePrice"]; err != nil {
+		return domain.UsagePrice{}, false, err
+	}
+	for _, p := range f.usage[id] {
+		if p.UsageType == usageType {
+			return p, true, nil
+		}
+	}
+	return domain.UsagePrice{}, false, nil
 }
 
 func (f *fakeRepo) UpsertCustomerTier(_ context.Context, id, tier string, _ time.Time) error {

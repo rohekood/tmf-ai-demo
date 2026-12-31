@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
 	"tmf/pkg/health"
@@ -123,6 +125,16 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	// The usage price endpoint (Rating's question, section 2 of docs/ARCHITECTURE.md) accepts only
+	// the tokens of the configured issuer and audience. Both unset means the endpoint is not
+	// configured and answers 503 (the compose file and the deployments that run no usage rating
+	// need no token issuer); one set without the other is a startup error, so the endpoint can
+	// never be served unauthenticated.
+	authn, err := usageAuth(getEnv)
+	if err != nil {
+		return err
+	}
+
 	// 2. Database connection
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
@@ -219,9 +231,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = sup.Close() }()
 
-	// Probe server: /healthz is liveness (no dependencies), /readyz and /health report the
+	// HTTP server: /healthz is liveness (no dependencies), /readyz and /health report the
 	// database and the supervisor's current broker connection.
-	probes, err := listenProbes(":"+port, health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
+	// The usage price endpoint shares the probe server's port.
+	mux := http.NewServeMux()
+	mux.Handle("/", health.New(sqlDB.PingContext, sup.Conn).WithConsumers(sup.ConsumersHealthy).Handler())
+	handler.NewUsagePriceAPI(usecase.NewUsagePriceUseCase(repo, tax), authn).Register(mux)
+	probes, err := listenProbes(":"+port, mux)
 	if err != nil {
 		return fmt.Errorf("failed to start health server: %w", err)
 	}
@@ -246,4 +262,15 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	<-ctx.Done()
 	slog.Info("Shutting down...")
 	return nil
+}
+
+// usageAuth builds the authenticator of the usage price endpoint from AUTH_ISSUER_URL and
+// AUTH_AUDIENCE (pkg/apiauth). With neither set it returns nil, which mounts the endpoint as a
+// 503.
+func usageAuth(getEnv func(string) string) (apiauth.Authenticator, error) {
+	if getEnv(apiauth.EnvIssuerURL) == "" && getEnv(apiauth.EnvAudience) == "" {
+		slog.Warn("AUTH_ISSUER_URL and AUTH_AUDIENCE are not set: the usage price endpoint answers 503")
+		return nil, nil
+	}
+	return apiauth.FromEnv(getEnv)
 }

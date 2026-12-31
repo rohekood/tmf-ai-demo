@@ -30,6 +30,14 @@ func (u *syncCatalog) RemoveOffering(ctx context.Context, offeringID string, at 
 	return u.repo.RemovePrice(ctx, offeringID, at)
 }
 
+func (u *syncCatalog) SyncUsagePrices(ctx context.Context, offeringID string, prices []domain.UsagePrice, at time.Time) error {
+	return u.repo.UpsertUsagePrices(ctx, offeringID, prices, at)
+}
+
+func (u *syncCatalog) RemoveUsagePrices(ctx context.Context, offeringID string, at time.Time) error {
+	return u.repo.RemoveUsagePrices(ctx, offeringID, at)
+}
+
 type syncCustomer struct {
 	repo      ports.Repository
 	repricing ports.RepriceUseCase

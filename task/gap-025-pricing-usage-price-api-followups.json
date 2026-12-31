@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from gap-025-pricing-usage-price-api",
+  "description": "Work split off gap-025-pricing-usage-price-api (PR #972, Pricing's usagePrice endpoint) that touched shared areas or other services, or is hardening found in review. Usage rating stays 503 in Rating until Rating is wired to this endpoint.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "releases/charts, docker-compose.yml, services/rating, services/pricing",
+  "depends_on": [
+    "gap-025-pricing-usage-price-api"
+  ],
+  "checklist": [
+    {
+      "step": "Bump the pricing chart version (minor: new Service template, new values; docs/KUBERNETES.md s.6 requires a bump for every chart change) and the tmf-platform umbrella with a regenerated Chart.lock; scripts/check-helm-charts.sh must pass (PR #972 left the version unbumped because the umbrella is a shared area)",
+      "done": false
+    },
+    {
+      "step": "Wire PRICING_URL and the client credentials (AUTH_TOKEN_URL, PRICING_CLIENT_ID, PRICING_CLIENT_SECRET) into docker-compose.yml (rating) and releases/charts/rating, and AUTH_ISSUER_URL/AUTH_AUDIENCE into pricing in compose and its chart values; enable pricing service.enabled and networkPolicy.ingress.ratingPods where Rating calls it",
+      "done": false
+    },
+    {
+      "step": "Register the scope usage:price in the token issuer (Auth0 API / dev issuer client for Rating) and add a row to docs/architecture/API_AUTH.md",
+      "done": false
+    },
+    {
+      "step": "Backfill usage prices of existing offerings: usage_prices fills only from evt.catalog.offering.* events after migration 000008, so re-save (or re-publish) every offering that has usage prices, or add a catalog republish; until then Pricing answers 404 'no usage price'",
+      "done": false
+    },
+    {
+      "step": "pricing chart networkPolicy.egress.auth has an empty 'to' by default (any destination on 443); narrow it per environment to the issuer's addresses or document it as accepted",
+      "done": false
+    },
+    {
+      "step": "Rating's contract test (services/rating/internal/adapter/pricing/contract_test.go) stops at the client's decode; extend it to run the fixture's 200 answers through domain.RateUsage so a number-format drift that the client accepts but minorOf rejects is caught",
+      "done": false
+    }
+  ]
+}

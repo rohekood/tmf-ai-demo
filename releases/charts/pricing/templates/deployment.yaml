@@ -50,6 +50,22 @@ spec:
               value: {{ .Values.dbPool.connMaxIdleTime | quote }}
             - name: HTTP_PORT
               value: {{ .Values.health.port | quote }}
+            {{- with .Values.env.authIssuerUrl }}
+            - name: AUTH_ISSUER_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.authAudience }}
+            - name: AUTH_AUDIENCE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.customerIdClaimKey }}
+            - name: CUSTOMER_ID_CLAIM_KEY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.appEnv }}
+            - name: APP_ENV
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.extra }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

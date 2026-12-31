@@ -31,6 +31,12 @@ type fakeUC struct {
 	campaign         domain.Campaign
 	err              error
 	calls            int
+	// usage* record the usage price calls (they do not count in calls).
+	usageOffering string
+	usagePrices   []domain.UsagePrice
+	usageAt       time.Time
+	usageRemoved  string
+	usageErr      error
 }
 
 func (f *fakeUC) PriceCart(_ context.Context, s domain.CartSession) error {
@@ -50,6 +56,16 @@ func (f *fakeUC) RemoveOffering(_ context.Context, id string, at time.Time) erro
 	f.calls++
 	f.removedID, f.removedAt = id, at
 	return f.err
+}
+
+func (f *fakeUC) SyncUsagePrices(_ context.Context, id string, prices []domain.UsagePrice, at time.Time) error {
+	f.usageOffering, f.usagePrices, f.usageAt = id, prices, at
+	return f.usageErr
+}
+
+func (f *fakeUC) RemoveUsagePrices(_ context.Context, id string, at time.Time) error {
+	f.usageRemoved, f.usageAt = id, at
+	return f.usageErr
 }
 
 func (f *fakeUC) SyncCustomerTier(_ context.Context, id, tier string, at time.Time) error {
