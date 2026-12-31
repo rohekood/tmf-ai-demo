@@ -41,5 +41,11 @@
       "rationale": "Rejected asking the owner again (owner rule 2026-12-31: settle from TMF intent first, and TMF plus the owner's 2026-12-26 decision settle it). Rejected editing gap-008-onetime-fee-payment: it is closed and superseded, and the board's rule is not to edit other tasks' checklists."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-008-catalog-cart-offering-payload-followups-followups-followups-followups",
+    "pr_number": 989,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/989",
+    "pushed_at": "2026-12-31T19:28:00Z"
+  }
 }
