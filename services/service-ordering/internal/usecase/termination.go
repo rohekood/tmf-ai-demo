@@ -37,6 +37,10 @@ func (s *Service) resolveTargets(ctx context.Context, order domain.Order) (targe
 		if err != nil {
 			return nil, "", err
 		}
+		original, err = s.liveFulfilment(ctx, original)
+		if err != nil {
+			return nil, "", err
+		}
 		switch original.State {
 		case domain.StateFailed, domain.StateCancelled:
 			continue
@@ -74,6 +78,28 @@ func (s *Service) resolveTargets(ctx context.Context, order domain.Order) (targe
 		targets = append(targets, termTarget{item: it, act: target.act, request: target.request})
 	}
 	return targets, "", nil
+}
+
+// liveFulfilment is the service order that holds the services of the product order the order
+// named by externalId sold. That is the order itself, unless it failed: a failed order is final, but
+// Assurance's retry of it (domain.RetryExternalID, same orderId) is another order that may have
+// completed and created the services. For a failed order it returns the newest order of the product
+// order that did not fail or get cancelled (the retry, completed or still running); with none it
+// returns the failed order itself, which has nothing to take down. ListOrders answers newest first.
+func (s *Service) liveFulfilment(ctx context.Context, original domain.Order) (domain.Order, error) {
+	if original.State != domain.StateFailed {
+		return original, nil
+	}
+	orders, _, err := s.repo.ListOrders(ctx, domain.OrderFilter{OrderID: original.ProductOrderID(), Limit: maxRetriesListed})
+	if err != nil {
+		return domain.Order{}, err
+	}
+	for _, o := range orders {
+		if o.State != domain.StateFailed && o.State != domain.StateCancelled {
+			return o, nil
+		}
+	}
+	return original, nil
 }
 
 // startTermination runs in the transaction that stored a new order of delete items. Each delete

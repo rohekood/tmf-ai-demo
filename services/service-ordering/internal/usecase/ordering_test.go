@@ -25,6 +25,7 @@ type published struct {
 type fakeRepo struct {
 	orders                             map[string]domain.Order
 	createErr, findErr, saveErr, lsErr error
+	listed                             domain.OrderFilter
 	// findErrFrom makes the nth FindOrder call and the later ones fail (0: never).
 	findErrFrom, findCalls int
 	locked                 []bool
@@ -255,6 +256,7 @@ func (r *fakeRepo) ListOrders(_ context.Context, f domain.OrderFilter) ([]domain
 	if r.lsErr != nil {
 		return nil, 0, r.lsErr
 	}
+	r.listed = f
 	var out []domain.Order
 	for _, o := range r.orders {
 		if f.OrderID == "" || o.OrderID == f.OrderID {
@@ -262,6 +264,13 @@ func (r *fakeRepo) ListOrders(_ context.Context, f domain.OrderFilter) ([]domain
 		}
 	}
 	if f.OrderID != "" {
+		// the real repository answers newest first
+		sort.Slice(out, func(i, j int) bool {
+			if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+				return out[i].CreatedAt.After(out[j].CreatedAt)
+			}
+			return out[i].ID < out[j].ID
+		})
 		return out, int64(len(out)), nil
 	}
 	return out, 7, nil
