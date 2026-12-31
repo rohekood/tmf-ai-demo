@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-catalog-cart-offering-payload-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-008-catalog-cart-offering-payload-followups-followups-followups (PR #697, https://github.com/rohekood/tmf-ai-demo/pull/697).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "services/pricing",
   "depends_on": [
@@ -41,11 +41,17 @@
       "rationale": "Rejected asking the owner again (owner rule 2026-12-31: settle from TMF intent first, and TMF plus the owner's 2026-12-26 decision settle it). Rejected editing gap-008-onetime-fee-payment: it is closed and superseded, and the board's rule is not to edit other tasks' checklists."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-008-catalog-cart-offering-payload-followups-followups-followups-followups",
     "pr_number": 989,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/989",
     "pushed_at": "2026-12-31T19:28:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:29:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/989",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Task-files-only change. Owner decision of 2026-12-26 verified in closed gap-008-onetime-fee-payment (fee not taken at checkout, charged on first bill, billing-invoicing bills it; classify() accepts oneTime charges). Only this task's file changed; decisions appended only. Tax-rate shape decision consistent with oneTime entries carrying taxRate in cart/quote. Validator clean. CodeQL checks still pending at review time, none failed."
   }
 }
