@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-resource-inventory-lifecycle-followups review",
   "description": "Non-blocking findings from the review of gap-025-resource-inventory-lifecycle-followups (PR #924), recorded here because they lived only in a PR comment. A duplicate item id within one call was judged not worth a task: the items of one resource order have unique ids, and a duplicate under ON CONFLICT DO NOTHING keeps one row either way.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-inventory",
   "depends_on": [
@@ -32,11 +32,17 @@
       "rationale": "pg_locks.database is NULL for transactionid locks, so a database filter on it would hide row-lock waits (the release/activate test needs them). Joining the backend's datname scopes every lock type. Proved by TestRendezvousProbe_IsScopedToItsDatabase: a blocked advisory lock in a second created database is not seen, one in the probe's own database is."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-inventory-lifecycle-followups-followups",
     "pr_number": 948,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/948",
     "pushed_at": "2026-12-31T03:00:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T03:09:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/948",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (-race, -count=1 full; -count=5 new), 100% coverage gate, golangci-lint, vet, gofmt, standalone modules (exit 0), CI green. Lock order order->activations(sorted) is identical in Create and Release; Activate takes one activation lock only, so no cycle. Release reads external ids under the order lock (rows of the order cannot be added or change external id). Mutation (drop Release activation lock) fails the test with transactionid instead of advisory. Probe scoping via pg_stat_activity datname verified (pg_locks.database is NULL for transactionid). No non-blocking findings."
   }
 }
