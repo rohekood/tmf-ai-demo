@@ -3,9 +3,12 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -101,7 +104,16 @@ type grantRequest struct {
 }
 
 func (h *ExemptionHandler) list(w http.ResponseWriter, r *http.Request, _ string) {
-	got, err := h.uc.List(r.Context(), r.URL.Query().Get("customerId"))
+	q, err := listQuery(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "badRequest", err.Error())
+		return
+	}
+	got, err := h.uc.List(r.Context(), q)
+	if errors.Is(err, domain.ErrInvalidExemption) {
+		writeError(w, http.StatusBadRequest, "badRequest", strings.TrimPrefix(err.Error(), domain.ErrInvalidExemption.Error()+": "))
+		return
+	}
 	if err != nil {
 		h.internal(w, r, err)
 		return
@@ -111,6 +123,33 @@ func (h *ExemptionHandler) list(w http.ResponseWriter, r *http.Request, _ string
 		out = append(out, h.body(e))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// listQuery reads the filters and the page of GET: customerId, status, limit and offset.
+func listQuery(v url.Values) (ports.ExemptionQuery, error) {
+	q := ports.ExemptionQuery{CustomerID: v.Get("customerId"), Status: domain.ExemptionStatus(v.Get("status"))}
+	var err error
+	if q.Limit, err = intParam(v, "limit"); err != nil {
+		return q, err
+	}
+	if v.Has("limit") && q.Limit < 1 {
+		return q, errors.New("limit must be at least 1 (omit it for the default page)")
+	}
+	q.Offset, err = intParam(v, "offset")
+	return q, err
+}
+
+// intParam reads an optional integer query parameter (0 when absent).
+func intParam(v url.Values, name string) (int, error) {
+	raw := v.Get(name)
+	if raw == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be an integer", name)
+	}
+	return n, nil
 }
 
 func (h *ExemptionHandler) grant(w http.ResponseWriter, r *http.Request, actor string) {

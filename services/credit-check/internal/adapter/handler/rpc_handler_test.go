@@ -15,6 +15,7 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/credit-check/internal/adapter/handler"
 	"tmf/services/credit-check/internal/core/domain"
+	"tmf/services/credit-check/internal/core/ports"
 	"tmf/services/credit-check/internal/usecase"
 )
 
@@ -53,7 +54,9 @@ func (f fakeStore) Find(_ context.Context, customerID string) (domain.CreditHist
 type noExemptions struct{}
 
 func (noExemptions) ActiveFor(context.Context, string) ([]domain.Exemption, error) { return nil, nil }
-func (noExemptions) List(context.Context, string, int) ([]domain.Exemption, error) { return nil, nil }
+func (noExemptions) List(context.Context, ports.ExemptionQuery) ([]domain.Exemption, error) {
+	return nil, nil
+}
 func (noExemptions) Create(context.Context, string, domain.Exemption) (domain.Exemption, error) {
 	return domain.Exemption{}, nil
 }

@@ -61,9 +61,9 @@ type ExemptionStore interface {
 	// are in their window and currency: domain.Exemption.Covers). An error means the store could
 	// not be read.
 	ActiveFor(ctx context.Context, customerID string) ([]domain.Exemption, error)
-	// List returns exemptions newest first, revoked and expired ones included, for one customer
-	// when customerID is not blank, at most limit.
-	List(ctx context.Context, customerID string, limit int) ([]domain.Exemption, error)
+	// List returns one page of exemptions, newest first, revoked and expired ones included unless
+	// q filters them out.
+	List(ctx context.Context, q ExemptionQuery) ([]domain.Exemption, error)
 	// Create stores a validated exemption and returns it with its id.
 	Create(ctx context.Context, actor string, e domain.Exemption) (domain.Exemption, error)
 	// Revoke withdraws the exemption, recording actor and the time. Revoking one already revoked
@@ -78,10 +78,24 @@ type ExemptionAdminUseCase interface {
 	Grant(ctx context.Context, actor string, g ExemptionGrant) (domain.Exemption, error)
 	// Revoke withdraws an exemption (domain.ErrExemptionNotFound for an unknown id).
 	Revoke(ctx context.Context, actor, id string) (domain.Exemption, error)
-	// List returns the exemptions, newest first, for one customer when customerID is not blank.
-	List(ctx context.Context, customerID string) ([]domain.Exemption, error)
+	// List returns one page of the exemptions, newest first. An unknown status, a negative
+	// offset or a limit that is not 1..usecase.MaxExemptionList (0 is the default page) fails with
+	// domain.ErrInvalidExemption.
+	List(ctx context.Context, q ExemptionQuery) ([]domain.Exemption, error)
 	// Now is the clock the statuses are read against.
 	Now() time.Time
+}
+
+// ExemptionQuery selects one page of exemptions, newest first (then by id, so the paging is stable).
+type ExemptionQuery struct {
+	// CustomerID limits the page to one customer when not blank.
+	CustomerID string
+	// Status limits it to the exemptions in that status at Now when not blank (domain.Exemption.StatusAt).
+	Status domain.ExemptionStatus
+	// Now is the instant Status is read at; the use case sets it from its clock.
+	Now time.Time
+	// Limit is the page size, Offset the number of exemptions skipped.
+	Limit, Offset int
 }
 
 // ExemptionGrant is the request to exempt a customer.

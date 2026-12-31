@@ -40,14 +40,25 @@ func (r *exemptionRepo) ActiveFor(ctx context.Context, customerID string) ([]dom
 	return toExemptions(rows), nil
 }
 
-// List implements ports.ExemptionStore.
-func (r *exemptionRepo) List(ctx context.Context, customerID string, limit int) ([]domain.Exemption, error) {
-	q := r.db.WithContext(ctx).Order("created_at DESC, id").Limit(limit)
-	if customerID = domain.CanonicalCustomerID(customerID); customerID != "" {
-		q = q.Where("customer_id = ?", customerID)
+// List implements ports.ExemptionStore. The status filter is the SQL form of
+// domain.Exemption.StatusAt, so the page and the status shown agree.
+func (r *exemptionRepo) List(ctx context.Context, q ports.ExemptionQuery) ([]domain.Exemption, error) {
+	tx := r.db.WithContext(ctx).Order("created_at DESC, id").Limit(q.Limit).Offset(q.Offset)
+	if customerID := domain.CanonicalCustomerID(q.CustomerID); customerID != "" {
+		tx = tx.Where("customer_id = ?", customerID)
+	}
+	switch q.Status {
+	case domain.ExemptionRevoked:
+		tx = tx.Where("revoked_at IS NOT NULL")
+	case domain.ExemptionScheduled:
+		tx = tx.Where("revoked_at IS NULL AND valid_from > ?", q.Now)
+	case domain.ExemptionExpired:
+		tx = tx.Where("revoked_at IS NULL AND valid_from <= ? AND valid_until IS NOT NULL AND valid_until <= ?", q.Now, q.Now)
+	case domain.ExemptionActive:
+		tx = tx.Where("revoked_at IS NULL AND valid_from <= ? AND (valid_until IS NULL OR valid_until > ?)", q.Now, q.Now)
 	}
 	var rows []CreditExemptionTable
-	if err := q.Find(&rows).Error; err != nil {
+	if err := tx.Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	return toExemptions(rows), nil

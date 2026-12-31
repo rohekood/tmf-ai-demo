@@ -13,6 +13,7 @@ import (
 
 	"tmf/services/credit-check/internal/adapter/repository"
 	"tmf/services/credit-check/internal/core/domain"
+	"tmf/services/credit-check/internal/core/ports"
 )
 
 func grant(customer, currency string) domain.Exemption {
@@ -126,19 +127,68 @@ func TestExemptions_ListIsNewestFirstFilteredAndBounded(t *testing.T) {
 	_, err := store.Revoke(ctx, "op", ids[0], time.Now())
 	require.NoError(t, err)
 
-	all, err := store.List(ctx, "", 10)
+	all, err := store.List(ctx, ports.ExemptionQuery{Limit: 10})
 	require.NoError(t, err)
 	require.Len(t, all, 3)
 	assert.Equal(t, []string{ids[2], ids[1], ids[0]}, []string{all[0].ID, all[1].ID, all[2].ID})
 	assert.NotNil(t, all[2].RevokedAt, "a revoked exemption is listed")
 	assert.Equal(t, "op", all[2].RevokedBy)
 
-	one, err := store.List(ctx, "c-1", 10)
+	one, err := store.List(ctx, ports.ExemptionQuery{CustomerID: "c-1", Limit: 10})
 	require.NoError(t, err)
 	assert.Len(t, one, 2)
-	bounded, err := store.List(ctx, "", 1)
+	bounded, err := store.List(ctx, ports.ExemptionQuery{Limit: 1})
 	require.NoError(t, err)
 	assert.Len(t, bounded, 1)
+}
+
+func TestExemptions_ListFiltersByStatusAndPages(t *testing.T) {
+	db := migrated(t, "ex_list_status")
+	store := repository.NewExemptionStore(db, testKeys)
+	ctx := context.Background()
+	now := time.Now()
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	mk := func(customer string, from time.Time, until *time.Time) domain.Exemption {
+		e := grant(customer, "ALL")
+		e.ValidFrom, e.ValidUntil = from, until
+		got, err := store.Create(ctx, "op", e)
+		require.NoError(t, err)
+		time.Sleep(5 * time.Millisecond)
+		return got
+	}
+	open := mk("c-1", past, nil)
+	windowed := mk("c-1", past, &future)
+	scheduled := mk("c-1", future, nil)
+	expired := mk("c-2", past.Add(-time.Hour), &past)
+	revoked := mk("c-2", past, nil)
+	_, err := store.Revoke(ctx, "op", revoked.ID, now)
+	require.NoError(t, err)
+
+	ids := func(q ports.ExemptionQuery) []string {
+		q.Now = now
+		if q.Limit == 0 {
+			q.Limit = 10
+		}
+		got, err := store.List(ctx, q)
+		require.NoError(t, err)
+		out := make([]string, 0, len(got))
+		for _, e := range got {
+			assert.True(t, q.Status == "" || e.StatusAt(now) == q.Status, "%s is %s", e.ID, e.StatusAt(now))
+			out = append(out, e.ID)
+		}
+		return out
+	}
+	assert.Equal(t, []string{windowed.ID, open.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionActive, CustomerID: "c-1"}))
+	assert.Equal(t, []string{scheduled.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionScheduled}))
+	assert.Equal(t, []string{expired.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionExpired}))
+	assert.Equal(t, []string{revoked.ID}, ids(ports.ExemptionQuery{Status: domain.ExemptionRevoked}))
+	assert.Len(t, ids(ports.ExemptionQuery{}), 5)
+
+	all := []string{revoked.ID, expired.ID, scheduled.ID, windowed.ID, open.ID}
+	assert.Equal(t, all[:2], ids(ports.ExemptionQuery{Limit: 2}))
+	assert.Equal(t, all[2:4], ids(ports.ExemptionQuery{Limit: 2, Offset: 2}))
+	assert.Equal(t, all[4:], ids(ports.ExemptionQuery{Limit: 2, Offset: 4}))
+	assert.Empty(t, ids(ports.ExemptionQuery{Limit: 2, Offset: 5}))
 }
 
 func TestExemptions_RevokeKeepsTheFirstRevocation(t *testing.T) {
@@ -177,7 +227,7 @@ func TestExemptions_ReportDatabaseFailures(t *testing.T) {
 	ctx := context.Background()
 	_, err := store.ActiveFor(ctx, "c-1")
 	require.Error(t, err)
-	_, err = store.List(ctx, "", 1)
+	_, err = store.List(ctx, ports.ExemptionQuery{Limit: 1})
 	require.Error(t, err)
 	_, err = store.Create(ctx, "op", grant("c-1", "ALL"))
 	require.Error(t, err)
@@ -218,4 +268,68 @@ func TestSchema_RejectsInvalidExemptions(t *testing.T) {
 		assert.Error(t, db.Exec(stmt).Error, name)
 	}
 	require.NoError(t, db.Exec(`INSERT INTO credit_exemptions (customer_id, reason, granted_by) VALUES ('c', 'r', 'op')`).Error)
+}
+
+// TestExemptions_StatusFilterAgreesWithStatusAtAtTheBoundaries pins the SQL status predicates to
+// domain.Exemption.StatusAt where the window edges meet now.
+func TestExemptions_StatusFilterAgreesWithStatusAtAtTheBoundaries(t *testing.T) {
+	db := migrated(t, "ex_boundaries")
+	store := repository.NewExemptionStore(db, testKeys)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	us := time.Microsecond
+	at := func(d time.Duration) *time.Time { v := now.Add(d); return &v }
+	cases := []struct {
+		name    string
+		from    time.Time
+		until   *time.Time
+		revoked bool
+	}{
+		{"from is now, no end", now, nil, false},
+		{"from is now, ends later", now, at(time.Hour), false},
+		{"from just before now, no end", now.Add(-us), nil, false},
+		{"from just after now", now.Add(us), nil, false},
+		{"from in the future", now.Add(time.Hour), nil, false},
+		{"until is now", now.Add(-time.Hour), at(0), false},
+		{"until just before now", now.Add(-time.Hour), at(-us), false},
+		{"until just after now", now.Add(-time.Hour), at(us), false},
+		{"from is now, until a moment later", now, at(us), false},
+		{"revoked with a future window", now.Add(-time.Hour), at(time.Hour), true},
+		{"revoked with a past window", now.Add(-2 * time.Hour), at(-time.Hour), true},
+		{"revoked, not yet started", now.Add(time.Hour), nil, true},
+		{"revoked, no end", now.Add(-time.Hour), nil, true},
+	}
+	var stored []domain.Exemption
+	for _, c := range cases {
+		e := grant("c-1", "ALL")
+		e.ValidFrom, e.ValidUntil = c.from, c.until
+		got, err := store.Create(ctx, "op", e)
+		require.NoError(t, err, c.name)
+		if c.revoked {
+			got, err = store.Revoke(ctx, "op", got.ID, now)
+			require.NoError(t, err, c.name)
+		}
+		stored = append(stored, got)
+	}
+
+	for _, status := range []domain.ExemptionStatus{domain.ExemptionActive, domain.ExemptionScheduled, domain.ExemptionExpired, domain.ExemptionRevoked} {
+		want := map[string]string{}
+		for i, e := range stored {
+			if e.StatusAt(now) == status {
+				want[e.ID] = cases[i].name
+			}
+		}
+		require.NotEmpty(t, want, "the cases cover %s", status)
+		got, err := store.List(ctx, ports.ExemptionQuery{Status: status, Now: now, Limit: 100})
+		require.NoError(t, err)
+		have := map[string]string{}
+		for _, e := range got {
+			have[e.ID] = e.ID
+			assert.Equal(t, status, e.StatusAt(now), "%s listed as %s", e.ID, status)
+		}
+		for id, name := range want {
+			assert.Contains(t, have, id, "%s must be listed as %s", name, status)
+		}
+		assert.Len(t, have, len(want), "only the %s cases are listed", status)
+	}
 }
