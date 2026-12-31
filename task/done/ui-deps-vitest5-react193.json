@@ -75,5 +75,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "yarn.lock diff vs main contains only the vitest family (vitest, @vitest/*, chai, tinybench, obug, magic-string, std-env, why-is-node-running etc.) and react 19.3.1 consolidation (react, react-dom, scheduler, @types/react*), exactly one react/react-dom. Coverage measured on main vs PR: 148 files, 3269 statements, 2367 branches, 2016 tests, identical, 100%; config uses explicit include/exclude so vitest 5 defaults do not change the gate. install --immutable, lint, build, test, test:stories (135, real Chromium), coverage-gate ui and yarn smoke (UI smoke with stubbed Auth0, screenshots home/cart looked at, no console errors) pass. CI green on head 4d05d153. Follow-ups: jest-dom 8 (peer vitest>=5) would remove the shim; stories-in-CI tracked by ui-stories-tests-ci-wiring (stale path)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T01:46:03Z",
+    "verdict": "merge",
+    "notes": "Re-ran yarn install --immutable, lint, build, scripts/coverage-gate.sh ui (100%, 2016 tests). Mutation check: appended an uncovered function to src/lib/format.ts; gate failed at 99.9% under vitest 5, reverted. package.json diff limited to react/react-dom 19.3.1, @types/react(-dom) 19.3, vitest family 5.1.2; storybook 11.1.0, axios 1.23.0, testing-library untouched. yarn why react/react-dom: single 19.3.1. Lockfile drift limited to vitest/react transitive deps. No existing test file changed (only new typing shim src/test/jest-dom-vitest.d.ts), so nothing loosened. merge-tree vs origin/main clean, branch contains origin/main. CI green on head a09553f3 incl. Self-service UI and CI summary."
   }
 }
