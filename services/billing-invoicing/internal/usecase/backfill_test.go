@@ -192,5 +192,48 @@ func TestBackfill_OneRunLooksUpAtMostMaxBackfillOrders(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Len(t, orders.asked, maxBackfill)
-	assert.Contains(t, buf.String(), "the rest wait for the next run")
+	assert.Contains(t, buf.String(), "the rest wait for the next runs")
+}
+
+func TestBackfill_OrdersThatNeverResolveDoNotStarveTheOnesAfterThem(t *testing.T) {
+	var charges []domain.RatedCharge
+	for i := 0; i < maxBackfill+5; i++ {
+		charges = append(charges, oldOrderCharge(fmt.Sprintf("o-%02d", i)))
+	}
+	late := fmt.Sprintf("o-%02d", maxBackfill+3)
+	orders := &fakeOrders{orders: map[string]domain.OrderCompletedEvent{late: {SagaID: "s", OrderID: late, CustomerID: "c1"}}}
+	repo := &fakeRepo{sagas: map[string]string{}}
+	svc := backfillService(orders, repo, charges...)
+
+	_, err := svc.RunBill(context.Background(), "c1", "")
+	require.NoError(t, err)
+	assert.Empty(t, repo.orders, "the first run looked at the first twenty only")
+	orders.asked = nil
+	_, err = svc.RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Len(t, orders.asked, maxBackfill)
+	assert.Equal(t, "o-20", orders.asked[0], "the second run starts where the first stopped")
+	assert.Equal(t, "o-00", orders.asked[5], "and wraps to the first")
+	assert.Equal(t, [][3]string{{"c1", late, "s"}}, repo.orders, "the late good order is recorded by the second run")
+}
+
+func TestBackfill_TheRotationEndsWhenTheOrdersFitOneRun(t *testing.T) {
+	var charges []domain.RatedCharge
+	for i := 0; i < maxBackfill+1; i++ {
+		charges = append(charges, oldOrderCharge(fmt.Sprintf("o-%02d", i)))
+	}
+	orders := &fakeOrders{}
+	svc := backfillService(orders, &fakeRepo{sagas: map[string]string{}}, charges...)
+	_, err := svc.RunBill(context.Background(), "c1", "")
+	require.NoError(t, err)
+	require.NotEmpty(t, svc.backfillAt)
+
+	svc.src = &fakeSource{charges: charges[:3]}
+	orders.asked = nil
+	_, err = svc.RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"o-00", "o-01", "o-02"}, orders.asked)
+	assert.Empty(t, svc.backfillAt)
 }

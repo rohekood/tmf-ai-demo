@@ -64,6 +64,17 @@ spec:
       to:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+    {{- if .Values.env.orderManagementUrl }}
+    - ports:
+        {{- range .Values.networkPolicy.egress.orderManagement.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+      {{- with .Values.networkPolicy.egress.orderManagement.to }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
     - ports:
         {{- range .Values.networkPolicy.egress.auth.ports }}
         - protocol: TCP

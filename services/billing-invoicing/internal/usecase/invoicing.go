@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,7 +24,11 @@ type Service struct {
 	// orders is where a bill run finds the saga of an order completed before it was recorded
 	// (WithOrderSource); nil leaves such an order held back.
 	orders ports.OrderSource
-	now    func() time.Time
+	// backfillAt is, per account with more unrecorded orders than one run looks up, where the next
+	// run starts looking (a rotation, so orders that never resolve cannot starve the others).
+	backfillMu sync.Mutex
+	backfillAt map[string]int
+	now        func() time.Time
 	// col charges the issued bills (WithCollector); lease and batch are the collection worker's claims.
 	col     ports.PaymentCollector
 	lease   time.Duration
@@ -197,18 +202,39 @@ func (s *Service) backfillOrders(ctx context.Context, accountID string, charges 
 		slog.WarnContext(ctx, "order sagas not read: orders are not backfilled", "billingAccountId", accountID, "error", err)
 		return
 	}
-	looked := 0
+	var pending []string
 	for _, id := range orders {
-		if _, ok := known[id]; ok {
-			continue
+		if _, ok := known[id]; !ok {
+			pending = append(pending, id)
 		}
-		if looked == maxBackfill {
-			slog.InfoContext(ctx, "more orders to backfill than one run looks up: the rest wait for the next run", "billingAccountId", accountID)
-			return
-		}
-		looked++
+	}
+	for _, id := range s.backfillBatch(accountID, pending) {
 		s.backfillOrder(ctx, accountID, id)
 	}
+}
+
+// backfillBatch picks the orders this run looks up: all of them up to maxBackfill, else maxBackfill
+// of them from a start that moves on with every run (and wraps), so that orders that never resolve
+// (unknown, not completed, another customer's) do not take every run's lookups and starve the
+// orders after them. The start is remembered per account in memory; a restart begins at the first.
+func (s *Service) backfillBatch(accountID string, pending []string) []string {
+	s.backfillMu.Lock()
+	defer s.backfillMu.Unlock()
+	if len(pending) <= maxBackfill {
+		delete(s.backfillAt, accountID)
+		return pending
+	}
+	slog.Info("more orders to backfill than one run looks up: the rest wait for the next runs", "billingAccountId", accountID, "orders", len(pending))
+	if s.backfillAt == nil {
+		s.backfillAt = map[string]int{}
+	}
+	start := s.backfillAt[accountID] % len(pending)
+	s.backfillAt[accountID] = (start + maxBackfill) % len(pending)
+	batch := make([]string, 0, maxBackfill)
+	for i := 0; i < maxBackfill; i++ {
+		batch = append(batch, pending[(start+i)%len(pending)])
+	}
+	return batch
 }
 
 // backfillOrder looks one order up and records its saga; see backfillOrders.

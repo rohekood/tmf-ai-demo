@@ -592,6 +592,26 @@ for c in */; do
       grep -A3 'name: ACCOUNT_PAYMENT_CLIENT_SECRET$' "$tmp/bi.collect.yaml" | grep -q 'secretKeyRef:' || fail "billing-invoicing ACCOUNT_PAYMENT_CLIENT_SECRET is not a secretKeyRef"
       grep -A5 'name: ACCOUNT_PAYMENT_CLIENT_SECRET$' "$tmp/bi.collect.yaml" | grep -q 'key: K$' || fail "billing-invoicing ACCOUNT_PAYMENT_CLIENT_SECRET does not use env.accountPayment.clientSecretKey"
       grep -A5 'name: ACCOUNT_PAYMENT_CLIENT_SECRET$' "$tmp/bi.collect.yaml" | grep -q 'name: coll-secret$' || fail "billing-invoicing ACCOUNT_PAYMENT_CLIENT_SECRET does not use env.accountPayment.secretName"
+      # Order Management (the saga backfill): optional, URL and client id together with the token URL and audience.
+      for v in ORDER_MANAGEMENT_URL ORDER_MANAGEMENT_CLIENT_ID ORDER_MANAGEMENT_CLIENT_SECRET; do
+        grep -q "name: $v\$" "$tmp/billing-invoicing.default.yaml" && fail "billing-invoicing default renders $v"
+      done
+      bi_om="--set env.orderManagementUrl=http://order-management:8080 --set env.orderManagement.clientId=om --set env.rating.tokenUrl=https://t.example/oauth/token --set env.authAudience=aud"
+      # shellcheck disable=SC2086
+      helm template r billing-invoicing $bi_om --set env.orderManagement.secretName=om-secret --set env.orderManagement.clientSecretKey=K --set networkPolicy.enabled=true >"$tmp/bi.om.yaml" || fail "billing-invoicing env.orderManagement does not render"
+      [ "$(env_value "$tmp/bi.om.yaml" ORDER_MANAGEMENT_URL)" = http://order-management:8080 ] || fail "billing-invoicing env.orderManagementUrl not rendered as ORDER_MANAGEMENT_URL"
+      [ "$(env_value "$tmp/bi.om.yaml" ORDER_MANAGEMENT_CLIENT_ID)" = om ] || fail "billing-invoicing env.orderManagement.clientId not rendered as ORDER_MANAGEMENT_CLIENT_ID"
+      grep -A3 'name: ORDER_MANAGEMENT_CLIENT_SECRET$' "$tmp/bi.om.yaml" | grep -q 'secretKeyRef:' || fail "billing-invoicing ORDER_MANAGEMENT_CLIENT_SECRET is not a secretKeyRef"
+      grep -A5 'name: ORDER_MANAGEMENT_CLIENT_SECRET$' "$tmp/bi.om.yaml" | grep -q 'name: om-secret$' || fail "billing-invoicing ORDER_MANAGEMENT_CLIENT_SECRET does not use env.orderManagement.secretName"
+      grep -A5 'name: ORDER_MANAGEMENT_CLIENT_SECRET$' "$tmp/bi.om.yaml" | grep -q 'key: K$' || fail "billing-invoicing ORDER_MANAGEMENT_CLIENT_SECRET does not use env.orderManagement.clientSecretKey"
+      [ "$(grep -c 'port: 8080$' "$tmp/bi.om.yaml")" -ge 4 ] || fail "billing-invoicing networkPolicy has no egress rule for order management"
+      # shellcheck disable=SC2086
+      helm template r billing-invoicing $bi_om --set networkPolicy.enabled=true >"$tmp/bi.om.np.yaml" || fail "billing-invoicing env.orderManagement does not render with the networkPolicy"
+      [ "$(grep -c 'port: 8080$' "$tmp/bi.om.np.yaml")" -gt "$(grep -c 'port: 8080$' "$tmp/billing-invoicing.all.yaml")" ] || fail "billing-invoicing networkPolicy egress does not grow with env.orderManagementUrl"
+      helm template r billing-invoicing --set env.orderManagementUrl=http://order-management:8080 --set env.rating.tokenUrl=https://t.example/oauth/token --set env.authAudience=aud >/dev/null 2>&1 && fail "billing-invoicing renders env.orderManagementUrl without env.orderManagement.clientId"
+      helm template r billing-invoicing --set env.orderManagement.clientId=om --set env.rating.tokenUrl=https://t.example/oauth/token --set env.authAudience=aud >/dev/null 2>&1 && fail "billing-invoicing renders env.orderManagement.clientId without env.orderManagementUrl"
+      helm template r billing-invoicing --set env.orderManagementUrl=http://order-management:8080 --set env.orderManagement.clientId=om --set env.authAudience=aud >/dev/null 2>&1 && fail "billing-invoicing renders env.orderManagementUrl without env.rating.tokenUrl"
+      helm template r billing-invoicing --set env.orderManagementUrl=http://order-management:8080 --set env.orderManagement.clientId=om --set env.rating.tokenUrl=https://t.example/oauth/token >/dev/null 2>&1 && fail "billing-invoicing renders env.orderManagementUrl without env.authAudience"
       grep -A5 'name: DB_URL$' "$tmp/billing-invoicing.default.yaml" | grep -q 'key: BILLING_INVOICING_DB_URL$' || fail "billing-invoicing DB_URL is not from BILLING_INVOICING_DB_URL"
       grep -A5 'name: RABBITMQ_URL$' "$tmp/billing-invoicing.default.yaml" | grep -q 'key: RABBITMQ_URL$' || fail "billing-invoicing RABBITMQ_URL is not from the RABBITMQ_URL secret key"
       [ "$(env_value "$tmp/billing-invoicing.default.yaml" BILLING_INVOICING_OUTBOX_RETENTION)" = 168h ] || fail "billing-invoicing env.outboxRetention not rendered as BILLING_INVOICING_OUTBOX_RETENTION (168h)"

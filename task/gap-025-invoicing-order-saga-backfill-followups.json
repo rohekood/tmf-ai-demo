@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-invoicing-order-saga-backfill review",
   "description": "Non-blocking findings from the review of gap-025-invoicing-order-saga-backfill (PR https://github.com/rohekood/tmf-ai-demo/pull/984).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,21 +10,41 @@
   "checklist": [
     {
       "step": "Starvation: backfillOrders looks up the first 20 unrecorded orders in charge order each run; orders that never resolve (unknown, not completed, other customer) are retried first on every run, so more than 20 of them on one account would starve later good orders for ever. Rotate or remember failures (e.g. skip orders already looked up as not completed within a window, or pick the 20 by a rotating offset) and test it.",
-      "done": false
+      "done": true
     },
     {
       "step": "Chart: add env.orderManagementUrl (ORDER_MANAGEMENT_URL), ORDER_MANAGEMENT_CLIENT_ID and the ORDER_MANAGEMENT_CLIENT_SECRET secretKeyRef to releases/charts/billing-invoicing, a guard that the URL and client id come together (and the existing AUTH_TOKEN_URL/AUTH_AUDIENCE), and egress to the order-management pods in its networkPolicy; cases in scripts/check-helm-charts.sh.",
-      "done": false
+      "done": true
     },
     {
-      "step": "tmf-gitops (on hold, task only): add an item to raise-gitops-billing-invoicing-chart-items for the ORDER_MANAGEMENT_CLIENT_SECRET Secret through enercon SOPS, the Auth0 machine-to-machine application with only order:read:any on the Order Management API, and billing-invoicing.env.orderManagementUrl in tmf-platform.yaml.",
-      "done": false
+      "step": "tmf-gitops: gitops is no longer on hold, but this repo only records it. New task raise-gitops-billing-invoicing-order-management-secret describes the ORDER_MANAGEMENT_CLIENT_SECRET Secret through enercon SOPS, the Auth0 machine-to-machine application with only order:read:any, and billing-invoicing.env.orderManagementUrl/orderManagement.clientId in tmf-platform.yaml (a new task file, not an edit of raise-gitops-billing-invoicing-chart-items)",
+      "done": true
     },
     {
       "step": "orderclient: a 401 from Order Management does not drop the cached token (apiauth keeps it until expiry), so a revoked or rotated token fails every lookup until it expires; consider invalidating on 401 (same for the rating and collection clients).",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:37:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Starvation: backfillOrders picks the orders to look up by a per-account rotating start kept in memory (backfillBatch), advancing by maxBackfill each run and wrapping; the entry is dropped when the unrecorded orders fit one run.",
+      "rationale": "Stateless and needs no schema change; every unrecorded order is reached within ceil(n/20) runs of the account. Rejected: remembering failures with a time window (needs a clock-keyed map per order and a window value nobody has decided) and a database column (a migration for a retry hint). The cursor is per replica and lost on restart, which only restarts the rotation; the cost is at most the same first twenty again."
+    },
+    {
+      "timestamp": "2026-12-31T21:37:09Z",
+      "recorded_by": "task-worker",
+      "decision": "401 handling is done inside the service, no pkg/apiauth change: a new internal/adapter/tokenrefresh package (Renewing source + Do) replaces the credential with a fresh apiauth.ClientCredentials (empty cache) on a 401 and sends the request once more; used by the order, rating and collection clients, wired in cmd/server/main.go.",
+      "rationale": "apiauth.ClientCredentials has no invalidate, but its fields are exported, so a new instance is an empty cache. A 401 means the request was not processed, so repeating even the collection POST cannot double-charge; the retry happens once only and a second 401 is returned as before. Rejected: a pkg/apiauth Invalidate method (shared area, needs its own task, not needed); retrying on 403 (a scope problem a new token does not fix)."
+    },
+    {
+      "timestamp": "2026-12-31T21:37:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart: env.orderManagementUrl and env.orderManagement.{clientId,secretName,clientSecretKey}; the deployment fails to render when the URL or the client id is set without the other, or the URL without env.rating.tokenUrl (AUTH_TOKEN_URL) and env.authAudience; the networkPolicy order-management egress rule is rendered only while the URL is set. The tmf-platform umbrella is not touched (shared area): the guard lives in the subchart.",
+      "rationale": "Least privilege: no egress to a service the pod does not call. The secret is only a secretKeyRef to an existing Secret, as for rating and collection. Rejected: always rendering the egress rule like the others (opens a port for nothing); an umbrella guard (off-limits here)."
+    }
+  ],
+  "stage": "implementing"
 }

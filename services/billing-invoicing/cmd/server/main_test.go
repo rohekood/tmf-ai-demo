@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -1516,4 +1517,32 @@ func TestRun_OrderManagementConfiguration(t *testing.T) {
 	src, err := orderSource(func(string) string { return "" })
 	assert.NoError(t, err)
 	assert.Nil(t, src, "without the URL there is no backfill")
+}
+
+func TestRenewing_AFreshCredentialWithTheSettingsOfTheOneItWrapsAfterInvalidate(t *testing.T) {
+	var issued int
+	var forms []url.Values
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		forms = append(forms, r.PostForm)
+		issued++
+		_, _ = fmt.Fprintf(w, `{"access_token":"tok-%d","expires_in":3600}`, issued)
+	}))
+	defer issuer.Close()
+	r := renewing(&apiauth.ClientCredentials{TokenURL: issuer.URL, Audience: "aud", Scope: "order:read:any", ClientID: "id", ClientSecret: "sec"})
+
+	a, err := r.Token(context.Background())
+	require.NoError(t, err)
+	again, err := r.Token(context.Background())
+	require.NoError(t, err)
+	r.Invalidate()
+	b, err := r.Token(context.Background())
+	require.NoError(t, err)
+
+	assert.Equal(t, "tok-1", a)
+	assert.Equal(t, "tok-1", again, "cached until invalidated")
+	assert.Equal(t, "tok-2", b)
+	require.Len(t, forms, 2)
+	assert.Equal(t, forms[0], forms[1], "the new credential asks for the same client, audience and scope")
+	assert.Equal(t, "sec", forms[1].Get("client_secret"))
 }

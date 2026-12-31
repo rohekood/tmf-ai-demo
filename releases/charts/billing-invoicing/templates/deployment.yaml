@@ -21,6 +21,20 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if or .Values.env.orderManagementUrl .Values.env.orderManagement.clientId }}
+      {{- if not .Values.env.orderManagementUrl }}
+      {{- fail "env.orderManagement.clientId is set without env.orderManagementUrl: set both or neither" }}
+      {{- end }}
+      {{- if not .Values.env.orderManagement.clientId }}
+      {{- fail "env.orderManagementUrl is set without env.orderManagement.clientId: set both or neither" }}
+      {{- end }}
+      {{- if not .Values.env.rating.tokenUrl }}
+      {{- fail "env.orderManagementUrl needs env.rating.tokenUrl (AUTH_TOKEN_URL): Order Management only answers a bearer token" }}
+      {{- end }}
+      {{- if not .Values.env.authAudience }}
+      {{- fail "env.orderManagementUrl needs env.authAudience (AUTH_AUDIENCE): Order Management only answers a bearer token" }}
+      {{- end }}
+      {{- end }}
       containers:
         - name: {{ .Chart.Name }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
@@ -87,6 +101,19 @@ spec:
                 secretKeyRef:
                   name: {{ default $.Values.env.secretName $.Values.env.accountPayment.secretName }}
                   key: {{ $.Values.env.accountPayment.clientSecretKey }}
+            {{- end }}
+            {{- with .Values.env.orderManagementUrl }}
+            - name: ORDER_MANAGEMENT_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.orderManagement.clientId }}
+            - name: ORDER_MANAGEMENT_CLIENT_ID
+              value: {{ . | quote }}
+            - name: ORDER_MANAGEMENT_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default $.Values.env.secretName $.Values.env.orderManagement.secretName }}
+                  key: {{ $.Values.env.orderManagement.clientSecretKey }}
             {{- end }}
             # Always rendered, so the setting is visible in the manifest: off unless the owner turns it on.
             - name: BILL_COLLECTION_ENABLED
