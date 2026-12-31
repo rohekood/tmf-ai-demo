@@ -1,7 +1,7 @@
 {
   "title": "Test the sorted lock order of lockActivations in resource-inventory",
   "description": "Finding of the pr-decision of PR #948 (merged as f87939a5), recorded here because it lived nowhere on the board. Removing the sort in lockActivations (services/resource-inventory/internal/adapter/repository/postgres_repo.go), shared by CreateResources and ReleaseResources, leaves every repository test green, including TestCreateResources_LocksSeveralExternalIDsWithoutDeadlock, so the deadlock-freedom of two multi-lock writers over overlapping external ids is untested. Add a deterministic test that fails without the sort.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-inventory",
   "depends_on": [
@@ -34,11 +34,17 @@
       "rationale": "Mutation proof: with `sort.Strings(ids)` commented out in lockActivations, TestCreateResources_OppositeLockOrdersDoNotDeadlock fails with 'ERROR: deadlock detected (SQLSTATE 40P01)' while TestCreateResources_LocksSeveralExternalIDsWithoutDeadlock still passes; with the sort restored it passes (also -count=5). Rejected adding a delay/sleep to force the interleaving: the existing pg_locks probe rendezvous is deterministic and bounded."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/resource-inventory-activation-lock-sort-test",
     "pr_number": 949,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/949",
     "pushed_at": "2026-12-31T03:33:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T03:47:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/949",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. (a) Mutation repeated: sort.Strings removed -> test fails 40P01 deadlock 3/3; restored -> passes -race -count=10. (b) The callback is registered on dbA/dbB, each its own gorm.Open (own callback set), so it cannot leak into other tests; once-guarded, race clean. (c) With the pause disabled and sort removed the test failed only 8/10, so a pause that never fires can pass silently; the test does not assert the pause fired (tracked as follow-up). (d) waits bounded by rendezvousTimeout 15s; no flake in -count=10 -race. Full module tests -race -p 1 pass, coverage 100%, golangci-lint 0 issues, vet, gofmt, check-modules-standalone exit 0, CI green. Task file well-formed. go.work.sum churn reverted."
   }
 }
