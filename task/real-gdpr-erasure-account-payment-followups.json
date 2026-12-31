@@ -43,6 +43,18 @@
     {
       "step": "The two items above that ask the owner about the financial year versus the calendar year and propose a configurable year end are met by ACCOUNT_PAYMENT_FINANCIAL_YEAR_END (round 1 rework); what stays open is the owner's actual financial year end for each deployment, to set in the account-payment chart values and docker-compose.yml",
       "done": false
+    },
+    {
+      "step": "Harden the zone handling in services/account-payment/internal/adapter/repository/financial_year.go: purgeCutoffSQL writes FinancialYearEnd.Zone (an exported field) into the SQL text and relies on ParseFinancialYearZone having been called; validate in the constructor (NewEraser) or pass the zone as a bind parameter (AT TIME ZONE ?)",
+      "done": false
+    },
+    {
+      "step": "Add the 84 months in the business zone, not to the UTC cutoff: convert the local cutoff to UTC after adding make_interval, so a year end in the last week of March or October cannot purge up to 1 hour before local midnight when the DST offset differs between the payment year and the purge year; add a test for 03-29 / 10-27",
+      "done": false
+    },
+    {
+      "step": "Expose ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE in the account-payment chart values and docker-compose.yml next to ACCOUNT_PAYMENT_FINANCIAL_YEAR_END (default Europe/Amsterdam); pocv has no time-zone setting to align the name with",
+      "done": false
     }
   ]
 }
