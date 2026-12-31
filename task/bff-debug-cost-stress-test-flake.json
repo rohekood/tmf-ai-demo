@@ -11,7 +11,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T17:12:00Z",
@@ -19,5 +19,11 @@
       "decision": "Fixed the test, not production code. The overlap check counted open fake channels (>2 means overlap), but Reconcile detaches a consumer and closes it outside the mutex, so under CPU load several detached consumers can legitimately be closing at once (documented duplicate window in debug_subscriber.go). Reproduced 4 of 30 runs failing at GOMAXPROCS=2 with 30 parallel processes. The start hook now asserts from the subscriber's own state under s.mu (cur == nil, starting == true) plus an in-flight start counter of 1.",
       "rationale": "Rejected changing production: the subscriber never starts while cur is set or another start is in flight; making close synchronous would hold the mutex across slow broker closes, which the design avoids. After the fix 30 processes x 40 runs (1200) under -race with GOMAXPROCS=2 all passed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-debug-cost-stress-test-flake",
+    "pr_number": 985,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/985",
+    "pushed_at": "2026-12-31T17:25:58Z"
+  }
 }
