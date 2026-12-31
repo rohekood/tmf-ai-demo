@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -182,6 +183,15 @@ func TestExemptionAPI_GrantAnswersAValidationFailureWithItsReason(t *testing.T) 
 	resp, body := e.do(t, "POST", handler.ExemptionsPath, `{"customerId":"c-1"}`, &adminClaims)
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	assert.JSONEq(t, `{"code":"badRequest","reason":"reason is required"}`, body)
+}
+
+// An erased customer cannot be exempted again (PERSONAL_DATA.md 4.5): 409, the id not echoed.
+func TestExemptionAPI_GrantRefusesAnErasedCustomerWith409(t *testing.T) {
+	e := newAdminEnv(t)
+	e.uc.err = fmt.Errorf("store credit exemption: %w", domain.ErrCustomerErased)
+	resp, body := e.do(t, "POST", handler.ExemptionsPath, `{"customerId":"c-1","reason":"x"}`, &adminClaims)
+	assert.Equal(t, http.StatusConflict, resp.StatusCode)
+	assert.JSONEq(t, `{"code":"conflict","reason":"the customer has been erased: no exemption can be granted"}`, body)
 }
 
 func wrap(reason string) error { return &invalid{reason} }

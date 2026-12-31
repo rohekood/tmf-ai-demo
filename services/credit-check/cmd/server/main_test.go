@@ -30,6 +30,9 @@ import (
 	"gorm.io/gorm"
 )
 
+// testRefKey is an ERASURE_REF_KEY for the tests that run with a non-development APP_ENV.
+const testRefKey = "abababababababababababababababababababababababababababababababab"
+
 var testRabbitURL, testDBURL string
 
 func TestMain(m *testing.M) {
@@ -152,6 +155,9 @@ func testEnv(extra map[string]string) func(string) string {
 			return "http://issuer.invalid/"
 		case "AUTH_AUDIENCE":
 			return "http://localhost/api"
+		case "APP_ENV":
+			// Not production, so the erasure keys fall back to the public development key.
+			return "test"
 		}
 		return ""
 	}
@@ -590,6 +596,8 @@ func TestRun_DefaultsTheBrokerURL(t *testing.T) {
 			return "http://issuer.invalid/"
 		case "AUTH_AUDIENCE":
 			return "http://localhost/api"
+		case "APP_ENV":
+			return "test"
 		}
 		return ""
 	}))
@@ -659,8 +667,9 @@ func TestMain_Signal(t *testing.T) {
 	_ = os.Setenv("DB_URL", testDBURL)
 	_ = os.Setenv("AUTH_ISSUER_URL", "http://issuer.invalid/")
 	_ = os.Setenv("AUTH_AUDIENCE", "http://localhost/api")
+	_ = os.Setenv("APP_ENV", "test")
 	t.Cleanup(func() {
-		for _, k := range []string{"RABBITMQ_URL", "DB_URL", "AUTH_ISSUER_URL", "AUTH_AUDIENCE"} {
+		for _, k := range []string{"RABBITMQ_URL", "DB_URL", "AUTH_ISSUER_URL", "AUTH_AUDIENCE", "APP_ENV"} {
 			_ = os.Unsetenv(k)
 		}
 	})

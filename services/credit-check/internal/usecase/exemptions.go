@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"tmf/services/credit-check/internal/core/domain"
@@ -57,5 +56,5 @@ func (u *ManageExemptions) Revoke(ctx context.Context, actor, id string) (domain
 
 // List implements ports.ExemptionAdminUseCase.
 func (u *ManageExemptions) List(ctx context.Context, customerID string) ([]domain.Exemption, error) {
-	return u.store.List(ctx, strings.TrimSpace(customerID), MaxExemptionList)
+	return u.store.List(ctx, domain.CanonicalCustomerID(customerID), MaxExemptionList)
 }

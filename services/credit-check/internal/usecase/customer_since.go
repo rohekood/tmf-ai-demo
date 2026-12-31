@@ -3,7 +3,6 @@ package usecase
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"tmf/services/credit-check/internal/core/domain"
@@ -22,7 +21,8 @@ func NewRecordCustomerSince(store ports.CustomerSinceStore) *RecordCustomerSince
 
 // RecordCustomerSince implements ports.CustomerEventUseCase.
 func (u *RecordCustomerSince) RecordCustomerSince(ctx context.Context, customerID string, since time.Time) error {
-	if strings.TrimSpace(customerID) == "" {
+	customerID = domain.CanonicalCustomerID(customerID)
+	if customerID == "" {
 		return fmt.Errorf("%w: customer id is required", domain.ErrInvalidCustomerEvent)
 	}
 	if since.IsZero() {

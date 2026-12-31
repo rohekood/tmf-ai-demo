@@ -128,6 +128,10 @@ func (h *ExemptionHandler) grant(w http.ResponseWriter, r *http.Request, actor s
 		writeError(w, http.StatusBadRequest, "badRequest", strings.TrimPrefix(err.Error(), domain.ErrInvalidExemption.Error()+": "))
 		return
 	}
+	if errors.Is(err, domain.ErrCustomerErased) {
+		writeError(w, http.StatusConflict, "conflict", "the customer has been erased: no exemption can be granted")
+		return
+	}
 	if err != nil {
 		h.internal(w, r, err)
 		return

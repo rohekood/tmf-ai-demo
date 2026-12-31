@@ -197,3 +197,40 @@ func TestListTrimsTheFilterAndBoundsTheResult(t *testing.T) {
 	assert.Equal(t, []string{"c-1"}, store.listed)
 	assert.Equal(t, usecase.MaxExemptionList, store.limit)
 }
+
+const (
+	ucUpper = "0A1B2C3D-0000-4000-8000-ABCDEF012345"
+	ucLower = "0a1b2c3d-0000-4000-8000-abcdef012345"
+)
+
+// Every lookup and write of a customer id uses its canonical form, so an exemption granted for one
+// form of an id is found and erased through another.
+func TestAssessLooksUpTheCanonicalCustomerID(t *testing.T) {
+	store, bureau := &fakeStore{}, &fakeBureau{}
+	ex := &fakeExemptions{byCustomer: map[string][]domain.Exemption{
+		ucLower: {{CustomerID: ucLower, Currency: domain.AllCurrencies, ValidFrom: now.Add(-time.Hour)}},
+	}}
+	got, err := ucWithExemptions(store, bureau, ex).Assess(context.Background(), domain.Request{CustomerID: ucUpper, MonthlyAmount: 100})
+	require.NoError(t, err)
+	assert.Equal(t, domain.Approved, got.Decision)
+	assert.Equal(t, ucLower, got.CustomerID)
+	assert.Equal(t, []string{ucLower}, ex.reads)
+}
+
+func TestAssessReadsTheHistoryUnderTheCanonicalCustomerID(t *testing.T) {
+	store := &fakeStore{byCustomer: map[string]domain.CreditHistory{ucLower: {DefaultsLast24Months: 5}}}
+	_, err := ucWithExemptions(store, &fakeBureau{}, &fakeExemptions{}).Assess(context.Background(), domain.Request{CustomerID: ucUpper, MonthlyAmount: 100})
+	require.NoError(t, err)
+	assert.Equal(t, []string{ucLower}, store.lookups)
+}
+
+func TestGrantAndListUseTheCanonicalCustomerID(t *testing.T) {
+	store := &adminStore{}
+	uc := usecase.NewManageExemptions(store, discard(), func() time.Time { return now })
+	_, err := uc.Grant(context.Background(), "op", ports.ExemptionGrant{CustomerID: ucUpper, Reason: "VIP"})
+	require.NoError(t, err)
+	assert.Equal(t, ucLower, store.created[0].CustomerID)
+	_, err = uc.List(context.Background(), ucUpper)
+	require.NoError(t, err)
+	assert.Equal(t, []string{ucLower}, store.listed)
+}

@@ -8,17 +8,24 @@ import (
 
 	"gorm.io/gorm"
 
+	"tmf/pkg/erasure"
 	"tmf/services/credit-check/internal/core/domain"
 	"tmf/services/credit-check/internal/core/ports"
 )
 
-type exemptionRepo struct{ db *gorm.DB }
+type exemptionRepo struct {
+	db   *gorm.DB
+	keys *erasure.Keys
+}
 
 // NewExemptionStore returns the PostgreSQL store of the credit exemptions. Every write runs in a
 // transaction that first sets app.current_user to the acting operator, so the audit trigger
 // attributes it (docs/architecture/POSTGRES_STANDARDS.md s.5); a write cannot reach the table
-// without one.
-func NewExemptionStore(db *gorm.DB) ports.ExemptionStore { return &exemptionRepo{db: db} }
+// without one. A grant to a customer in the tombstone ledger is refused (domain.ErrCustomerErased):
+// the erase must not be undone through the admin API (PERSONAL_DATA.md 4.5); keys derive the ledger ref.
+func NewExemptionStore(db *gorm.DB, keys *erasure.Keys) ports.ExemptionStore {
+	return &exemptionRepo{db: db, keys: keys}
+}
 
 // uuidPattern is the text form of an exemption id; anything else is no exemption, so a malformed id
 // in a URL is a not-found rather than a database error.
@@ -27,7 +34,7 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 // ActiveFor implements ports.ExemptionStore.
 func (r *exemptionRepo) ActiveFor(ctx context.Context, customerID string) ([]domain.Exemption, error) {
 	var rows []CreditExemptionTable
-	if err := r.db.WithContext(ctx).Where("customer_id = ? AND revoked_at IS NULL", customerID).Find(&rows).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("customer_id = ? AND revoked_at IS NULL", domain.CanonicalCustomerID(customerID)).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	return toExemptions(rows), nil
@@ -36,7 +43,7 @@ func (r *exemptionRepo) ActiveFor(ctx context.Context, customerID string) ([]dom
 // List implements ports.ExemptionStore.
 func (r *exemptionRepo) List(ctx context.Context, customerID string, limit int) ([]domain.Exemption, error) {
 	q := r.db.WithContext(ctx).Order("created_at DESC, id").Limit(limit)
-	if customerID != "" {
+	if customerID = domain.CanonicalCustomerID(customerID); customerID != "" {
 		q = q.Where("customer_id = ?", customerID)
 	}
 	var rows []CreditExemptionTable
@@ -48,11 +55,23 @@ func (r *exemptionRepo) List(ctx context.Context, customerID string, limit int) 
 
 // Create implements ports.ExemptionStore.
 func (r *exemptionRepo) Create(ctx context.Context, actor string, e domain.Exemption) (domain.Exemption, error) {
+	e.CustomerID = domain.CanonicalCustomerID(e.CustomerID)
 	row := CreditExemptionTable{
 		CustomerID: e.CustomerID, Currency: e.Currency, Reason: e.Reason, GrantedBy: e.GrantedBy,
 		ValidFrom: e.ValidFrom, ValidUntil: e.ValidUntil,
 	}
+	ref := r.keys.CustomerRef(e.CustomerID)
 	err := r.inTx(ctx, actor, func(tx *gorm.DB) error {
+		if err := lockCustomer(tx, ref); err != nil {
+			return err
+		}
+		erased, err := customerErased(tx, ref)
+		if err != nil {
+			return err
+		}
+		if erased {
+			return domain.ErrCustomerErased
+		}
 		// The id comes from the column default; RETURNING hands it and the timestamps back.
 		return tx.Raw(`INSERT INTO credit_exemptions (customer_id, currency, reason, granted_by, valid_from, valid_until)
 			VALUES (?, ?, ?, ?, ?, ?) RETURNING *`,

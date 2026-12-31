@@ -188,7 +188,7 @@ func TestRun_StandInExemptionStillWorksOutsideProduction(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, testEnv(map[string]string{"DB_URL": dbURL, "APP_ENV": "staging", "CREDIT_EXEMPT_CUSTOMER_IDS": "vip"}))
+		done <- run(ctx, testEnv(map[string]string{"DB_URL": dbURL, "APP_ENV": "staging", "CREDIT_EXEMPT_CUSTOMER_IDS": "vip", "ERASURE_REF_KEY": testRefKey}))
 	}()
 	waitProbe(t, probePort(), "/readyz", http.StatusOK)
 	client, err := prabbit.NewRPCClient(testRabbitURL)

@@ -52,3 +52,9 @@ func TestRecordCustomerSinceReturnsAStoreFailure(t *testing.T) {
 	require.ErrorIs(t, err, boom)
 	assert.NotErrorIs(t, err, domain.ErrInvalidCustomerEvent)
 }
+
+func TestRecordCustomerSinceStoresTheCanonicalCustomerID(t *testing.T) {
+	store := &fakeSinceStore{}
+	require.NoError(t, usecase.NewRecordCustomerSince(store).RecordCustomerSince(context.Background(), " 0A1B2C3D-0000-4000-8000-ABCDEF012345 ", time.Now()))
+	assert.Equal(t, "0a1b2c3d-0000-4000-8000-abcdef012345", store.id)
+}

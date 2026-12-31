@@ -21,7 +21,7 @@ func (r *postgresRepo) Find(ctx context.Context, customerID string) (domain.Cred
 	// Find with a limit, not First: a missing row is the normal case and must not be logged as an
 	// error.
 	var rows []CreditHistoryTable
-	if err := r.db.WithContext(ctx).Limit(1).Find(&rows, "customer_id = ?", customerID).Error; err != nil {
+	if err := r.db.WithContext(ctx).Limit(1).Find(&rows, "customer_id = ?", domain.CanonicalCustomerID(customerID)).Error; err != nil {
 		return domain.CreditHistory{}, err
 	}
 	if len(rows) == 0 {

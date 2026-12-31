@@ -115,7 +115,7 @@ func TestSchema_AuditsWrites(t *testing.T) {
 func TestMigrations_RoundTrip(t *testing.T) {
 	db, m := freshDB(t, "migration_roundtrip")
 	require.NoError(t, m.Up())
-	require.NoError(t, m.Steps(-3))
+	require.NoError(t, m.Steps(-7))
 	var exists bool
 	for _, table := range []string{"credit_history", "credit_exemptions"} {
 		require.NoError(t, db.Raw(`SELECT to_regclass(?) IS NOT NULL`, table).Scan(&exists).Error)
@@ -140,7 +140,7 @@ func TestRecordCustomerSince_CreatesTheRow(t *testing.T) {
 	db := migrated(t, "since_create")
 	since := time.Date(2023, 5, 1, 8, 0, 0, 0, time.UTC)
 
-	require.NoError(t, repository.NewCustomerSinceStore(db).RecordCustomerSince(context.Background(), "c-1", since))
+	require.NoError(t, repository.NewCustomerSinceStore(db, testKeys).RecordCustomerSince(context.Background(), "c-1", since))
 
 	got, defaults, arrears := sinceOf(t, db, "c-1")
 	assert.True(t, since.Equal(got), "since %v", got)
@@ -152,7 +152,7 @@ func TestRecordCustomerSince_CreatesTheRow(t *testing.T) {
 // the operator's defaults and arrears are never touched.
 func TestRecordCustomerSince_KeepsTheEarliestDateAndTheOperatorsFacts(t *testing.T) {
 	db := migrated(t, "since_earliest")
-	store := repository.NewCustomerSinceStore(db)
+	store := repository.NewCustomerSinceStore(db, testKeys)
 	ctx := context.Background()
 	early := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	late := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -179,7 +179,7 @@ func TestRecordCustomerSince_KeepsTheEarliestDateAndTheOperatorsFacts(t *testing
 // Idempotent: the same date again writes nothing (no update, no audit row).
 func TestRecordCustomerSince_IsIdempotent(t *testing.T) {
 	db := migrated(t, "since_idem")
-	store := repository.NewCustomerSinceStore(db)
+	store := repository.NewCustomerSinceStore(db, testKeys)
 	since := time.Date(2023, 5, 1, 8, 0, 0, 0, time.UTC)
 	require.NoError(t, store.RecordCustomerSince(context.Background(), "c-1", since))
 	require.NoError(t, store.RecordCustomerSince(context.Background(), "c-1", since))
@@ -192,5 +192,5 @@ func TestRecordCustomerSince_IsIdempotent(t *testing.T) {
 
 func TestRecordCustomerSince_ReportsADatabaseFailure(t *testing.T) {
 	db := openGorm(t, strings.TrimSpace(dbURL)) // no credit_history table here
-	require.Error(t, repository.NewCustomerSinceStore(db).RecordCustomerSince(context.Background(), "c-1", time.Now()))
+	require.Error(t, repository.NewCustomerSinceStore(db, testKeys).RecordCustomerSince(context.Background(), "c-1", time.Now()))
 }

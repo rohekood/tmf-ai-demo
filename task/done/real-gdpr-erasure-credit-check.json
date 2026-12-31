@@ -1,0 +1,138 @@
+{
+  "title": "GDPR erasure: credit-check erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P2. credit-check holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Credit Check owns the credit history (owner decision gap-025-credit-history-source) and consumes only evt.customer.created|updated. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging. Owner decision 2026-12-28 (question 2 of real-gdpr-erasure-contract, 'Keep if arrears/defaults'): on erasure delete the credit history unless there are open arrears (arrears_amount above zero) or a recent default (defaults_last_24_months above zero); those rows are kept on legitimate interest, restricted to debt recovery and fraud checks, for a limited time and then deleted. 'Recent' and 'limited time' have no decided value; the recommendation is a default within 24 months and a hold until settled, at most 24 months after the erasure request.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/credit-check",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "credit-check consumes evt.customer.deleted from its own durable queue q.credit-check.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md sections 4.6 and 4.7: credit_history is deleted unless arrears_amount > 0 or defaults_last_24_months > 0 (owner decision 2026-12-28); a kept row stays under the customer id, is restricted to debt recovery and fraud checks, is no longer updated from evt.customer.created|updated, and is deleted by a retention job when the arrears are settled or 24 months after the erasure request (recommendation, no decided value; make it configuration); outcome is erased, retained (row kept) or nothing_found; a second delivery changes nothing and still confirms",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "customer_event_handler (evt.customer.created|updated) checks the ledger first so a late update cannot recreate the history row",
+      "done": true
+    },
+    {
+      "step": "Tests cover: no arrears and no default (deleted); open arrears (kept, restricted); recent default (kept, restricted); kept row deleted when settled or after the period; late customer.updated does not change a kept row; replay is idempotent",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/credit-check/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the credit-check rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "A kept credit-history row is marked by a new column erasure_requested_at (migration 000005), the tenure date customer_since is cleared, and the retention clock starts at the first request time.",
+      "rationale": "Restriction has to be visible on the row itself so that the upsert, the retention job and audits can rely on it even after the ledger entry is pruned (ledger retention is shorter than 24 months). Rejected: a separate table (needless join) and keeping customer_since (not needed for debt recovery; data minimisation)."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Retention rule: a restricted row is deleted when arrears_amount = 0 and defaults_last_24_months = 0 (nothing justifies it any more), or CREDIT_RESTRICTED_RETENTION_MONTHS (default 24, 1 to 120) after the erasure request; the job runs in the service at start and every CREDIT_RETENTION_INTERVAL (default 1h, min 1m).",
+      "rationale": "Implements the owner's recommendation (hold until settled, at most 24 months). A default alone has nothing to settle, so it is held for the period. Period and interval are configuration since the owner gave no decided value. Rejected: a Kubernetes CronJob (new chart template and a second deployable for one delete statement) and deleting a row as soon as only the arrears are settled while a default is still recent."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "A credit check (Assess/Find) keeps reading a restricted row.",
+      "rationale": "The restricted purposes are debt recovery and fraud checks; refusing credit to a person with open arrears or a recent default is that purpose. Rejected: ignoring restricted rows, which would let an erased debtor score clean."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Late-write guard in two places: the ledger check under a per-customer advisory lock (RecordCustomerSince, exemption Create) and a WHERE erasure_requested_at IS NULL on the upsert. Granting an exemption to an erased customer is refused with ErrCustomerErased (HTTP 409).",
+      "rationale": "PERSONAL_DATA 4.5 requires every handler or command that could recreate data to check the ledger; the admin API is such a command (it stores customer id and free-text reason). Rejected: silently dropping the grant (an operator would believe the customer is exempt). The psql seed script cannot see the HMAC ledger; documented as a limit."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit actor pseudonymisation (PseudonymiseActor) is not adopted; audit rows are redacted with a whitelist that drops customer_since, reason, granted_by and revoked_by.",
+      "rationale": "No credit-check write is ever made under a customer id as actor (events and the erase run as the system or the operator subject), so the opt-in would change nothing; adopting it can be a later migration."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Confirmation counts use credit_history (deleted), credit_history_kept, credit_exemptions and audit.logged_actions; outcome retained when a history row is kept, erased when anything was deleted, nothing_found otherwise; published directly (no outbox) with erasure.ConfirmationPublisher.",
+      "rationale": "docs/interfaces/customer-erasure.json fixes outcomes, not count keys; keeping deleted and kept rows apart lets the operator see what was retained. The service has no outbox, as in product-inventory."
+    },
+    {
+      "timestamp": "2026-12-31T00:35:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart credit-check 0.4.0 to 0.5.0 (new env ERASURE_REF_KEY template, values env.erasure and restrictedRetention), umbrella 0.50.1 to 0.51.0, Chart.lock refreshed via temp copy; compose defaults APP_ENV=local like the other erasing services. Cluster items go to raise-gitops-credit-check-erasure-items.",
+      "rationale": "docs/KUBERNETES.md section 6: a new template and value keys are a minor bump. tmf-gitops is on hold, so no change there."
+    },
+    {
+      "timestamp": "2026-12-31T01:09:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Canonicalise the customer id (trim + erasure.CanonicalCustomerID) in domain.CanonicalCustomerID and apply it at every write and match: NewExemption, Exemption.Covers, the stand-in list and Policy lookups, the use cases (Assess, List, RecordCustomerSince, EraseCustomer) and, as the store boundary, every repository method (Find, ActiveFor, List, Create, RecordCustomerSince, EraseCustomer).",
+      "rationale": "shopping-cart and customer-management canonicalise at the edge because their id columns are uuid; credit-check columns are varchar, so the store itself must hold one form. Doing it in both the use case and the repository keeps either layer safe on its own. Rejected: lower() in SQL (would merge distinct non-uuid ids such as ABC and abc) and changing the columns to uuid (customer ids need not be uuids, 255 chars)."
+    },
+    {
+      "timestamp": "2026-12-31T01:09:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000007 rewrites existing credit_exemptions and credit_history ids and the customer_id inside audit.logged_actions copies to the canonical form, with the two audit triggers disabled during the rewrite. A credit_history collision (rows differing only in the id form) is merged into one row: max defaults, max arrears, earliest customer_since (NULL if any row is restricted), earliest erasure_requested_at, earliest created_at, latest updated_at.",
+      "rationale": "Most restrictive keeps debt-recovery data and never restarts a retention clock; the max of the facts never loses a debt. The audit copies must be rewritten too, otherwise audit.redact_subject (exact match) would miss the old-form copies and the erase would again leave personal data. A trigger left on would copy the old id into a new audit row. Rejected: failing the migration on a collision (would stop the service starting) and deleting the duplicate (loses a debt fact). The collision is handled by the merge itself, covered by a migration test with a restricted and a live pair; a precheck query is unnecessary because the merge is a no-op when there are no collisions."
+    },
+    {
+      "timestamp": "2026-12-31T01:09:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Retention job in every replica is harmless: no advisory lock added. A test runs four concurrent PurgeRestricted calls over 20 rows.",
+      "rationale": "The purge is one DELETE ... RETURNING in a transaction; under READ COMMITTED a concurrent DELETE waits for the row locks and then finds the rows gone, so each row is deleted and redacted by exactly one replica; audit.redact_subject is idempotent. Rejected: pg_try_advisory_lock (adds a failure mode for no gain)."
+    },
+    {
+      "timestamp": "2026-12-31T01:09:59Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart change in this round: the migration ships in the image and the chart already carries the 0.5.0 bump of this PR. A pod of the previous release running during a rolling deploy can still write a non-canonical id after the migration; documented in the service ARCHITECTURE.md (an erase replay after the old pods are gone finds it).",
+      "rationale": "docs/KUBERNETES.md section 6 bumps for chart content only. Rejected: a CHECK constraint forcing canonical uuids, which would make the previous release fail its writes during the rollout."
+    },
+    {
+      "timestamp": "2026-12-31T01:37:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 2: migration 000007 now creates a permanent IMMUTABLE canonical_customer_id(text) and BEFORE INSERT OR UPDATE OF customer_id triggers (a_canonical_customer_id) on credit_history and credit_exemptions. The function matches Go exactly (btrim of the strings.TrimSpace Unicode set; Parse's 36, 36+9 urn, 36+2 any-ASCII-ends and 32 hex forms), proved by a Go/SQL parity test on a shared list plus 400 deterministic mutations. The seed script calls the function and the trigger covers it too. The file sets SET LOCAL lock_timeout = '5s' and documents backup + maintenance window + rollback means restore; the down file drops the triggers/functions and is a documented no-op for the data.",
+      "rationale": "The 'residual' (old pod writing another form during a rolling deploy) is closed at the database. Rejected: a CHECK constraint (the previous release would fail its writes, unsafe in expand/contract); a down file that fails loudly (the safety-net drop is harmless and keeps walk down/up working in dev). 000007 is not on main, so editing it in place is allowed. The audit-rewrite performance note was left: it runs once and the function is cheap; not worth the added risk."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-credit-check",
+    "pr_number": 941,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/941",
+    "pushed_at": "2026-12-31T00:34:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T01:54:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/941",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review, all three round-2 blockers fixed. Verified: tests -race -p 1 pass; credit-check coverage 100%; golangci-lint 0 issues, go vet, gofmt clean; check-modules-standalone exit 0; check-helm-charts OK; seed script test ok; shellcheck v0.10.0 clean on both seed scripts; CI green on head 932a5f8d (only UI and workflow-lint skipped). Scratch run on postgres:15 with en_US.UTF-8: 30010 adversarial inputs (random single/double mutations of dashed, hex32, braced, urn:uuid: any-case, 38-byte forms, with NEL, NBSP, U+2003, U+3000, ZWSP, U+180E, dotted-I, Kelvin sign, long-s, control bytes, trailing newline) compared Go domain.CanonicalCustomerID against SQL canonical_customer_id: 0 mismatches, 9212 non-trivial rewrites. IMMUTABLE is sound: lower() only ever runs on ASCII hex, regex classes are explicit, btrim set equals TrimSpace's. Trigger ordering: a_canonical_customer_id is the only BEFORE trigger (audit trigger is AFTER, sorts after anyway); scratch SQL showed an upper-case upsert merges into the canonical row (defaults 5, one row), the audit copies hold the canonical id, braced ON CONFLICT DO UPDATE SET customer_id, UPDATE of customer_id and COPY all canonicalise. UPDATE OF customer_id fires whenever customer_id is in the SET list, the only way to change it. Migration conforms to MIGRATIONS.md (not on main so editable, lock_timeout, backup/window/rollback-is-restore, down is a stated no-op for data and drops only triggers/functions, walk-down and from-previous-version tests). Own mutations killed: trigger on credit_exemptions reduced to BEFORE INSERT (TestCanonicalTrigger_RawWritesAreCanonicalAndErasedWholly fails), 38-byte branch substr(t,2,36) changed to substr(t,1,36) (TestCanonicalCustomerID_SQLAgreesWithGo fails). Confirmation/no-outbox path and retention unchanged since round 2 and still covered. Non-blocking findings (hard-coded public schema in the trigger function; old-pod reads by non-canonical id during a rolling deploy) added to real-gdpr-erasure-credit-check-followups, whose btrim item is now done."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T01:59:23Z",
+    "verdict": "merge",
+    "notes": "Re-ran credit-check tests (-race -p 1), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone (0), check-helm-charts (OK); merge-tree vs origin/main 589f44d3 clean (branch 2 behind, not rebased); CI failures none (credit-check Go job pass, others pending at check). Skimmed diff; migration 000007 read in full; mutation (arrears max->min in the merge) killed by TestMigration000007_NormalisesExistingRowsAndTheirAuditCopies; upper-case erase end to end (TestCanonical_EraseFindsWhatWasWrittenUnderAnotherForm, TestCanonicalTrigger_RawWritesAreCanonicalAndErasedWholly) and seed script test pass. Rolling-deploy read miss for an old pod using a raw upper-case id is transient, inside the mandated maintenance window, the same case-mismatch miss existed on main between event-written and request ids, and it is tracked in the followups task: non-blocking."
+  }
+}

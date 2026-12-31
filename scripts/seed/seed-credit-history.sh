@@ -17,6 +17,10 @@
 # A customer with no row has a clean record (no defaults, no arrears, tenure 0), so a clean
 # customer needs no row.
 #
+# The customer id is stored in its canonical form (lower case, hyphenated uuid; the database function
+# canonical_customer_id of migration 000007, which a trigger also applies to every write), so a later
+# erase by the canonical id finds the row (PERSONAL_DATA.md 4.13).
+#
 # Environment: CREDIT_PSQL, the command that opens psql on the credit database (default:
 # docker compose exec -T postgres psql -U postgres -d tmf_credit_check_db). The values are passed
 # as psql variables and quoted by psql (:'name'), never spliced into the SQL text.
@@ -49,7 +53,7 @@ psql_cmd=(${CREDIT_PSQL:-docker compose exec -T postgres psql -U postgres -d tmf
 # quiet, unaligned, tuples only, so the one output line is defaults|arrears|since).
 row="$("${psql_cmd[@]}" -qAt -v ON_ERROR_STOP=1 -v customer="$customer" -v defaults="$defaults" -v arrears="$arrears" -v since="$since" <<'SQL'
 INSERT INTO credit_history (customer_id, customer_since, defaults_last_24_months, arrears_amount)
-VALUES (:'customer', NULLIF(:'since', '')::timestamptz,
+VALUES (canonical_customer_id(:'customer'), NULLIF(:'since', '')::timestamptz,
         COALESCE(NULLIF(:'defaults', '')::int, 0), COALESCE(NULLIF(:'arrears', '')::numeric, 0))
 ON CONFLICT (customer_id) DO UPDATE SET
   customer_since = COALESCE(EXCLUDED.customer_since, credit_history.customer_since),

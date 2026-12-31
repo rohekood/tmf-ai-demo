@@ -23,7 +23,10 @@ caller --cmd.credit.check.assess (reply-to, correlation-id)--> ex.domain.sales -
 credit-check --answer on the caller's reply-to queue--> caller
 
 customer-management --evt.customer.created / evt.customer.updated--> customer.events -> q.credit.customer
-credit-check --upsert customer_since (earliest date wins)--> credit_history
+credit-check --upsert customer_since (earliest date wins; nothing for an erased customer)--> credit_history
+
+customer-management --evt.customer.deleted--> customer.events -> q.credit-check.customer.erasure
+credit-check --erase (section 2d)--> credit_history, credit_exemptions, audit; evt.privacy.customer.erased --> privacy.events
 
 credit-check --Bureau.Lookup(customerId, currency), deadline CREDIT_BUREAU_TIMEOUT--> credit bureau (external)
 
@@ -81,7 +84,7 @@ One row per customer, `customer_id` the key:
   date seeded by the operator is never overwritten by an event, and defaults and arrears are never
   touched. An event that can never be applied (not JSON, a bad date, no id) is dead-lettered; one
   with no date is skipped; a storage failure is redelivered. A new customer therefore has a row,
-  with a tenure of 0, from the moment it is created.
+  with a tenure of 0, from the moment it is created. An erased customer is skipped (section 2d).
 * **Customers that existed before this was deployed** have no row until Customer Management
   publishes an event for them. Either wait for their next `evt.customer.updated` (every update
   backfills that customer), or backfill by hand: one-off, with
@@ -100,6 +103,79 @@ One row per customer, `customer_id` the key:
   `gap-010-backend-scope-enforcement`); an owner-only write API is the follow-up
   `gap-025-credit-history-admin-api`. Writes are audited like every table (`audit.logged_actions`,
   migration `000002_add_audit`).
+
+## 2d. Erasure (`evt.customer.deleted`, migrations `000004` to `000007`)
+Credit Check consumes `evt.customer.deleted` (`customer.events`) from its **own durable queue
+`q.credit-check.customer.erasure`** (dead-letter exchange `q.credit-check.customer.erasure.dlx`, DLQ `.dlq`, all in
+`scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`) and erases the customer
+as `docs/architecture/PERSONAL_DATA.md` section 4 says. A malformed body (not `{"id": <string of 1 to 255 characters>}`)
+is dead-lettered without retries; a database or broker failure is retried; the message is acknowledged only after the commit.
+
+**One local transaction** (`repository.erasureRepo.EraseCustomer`, run as `system.credit-check`, under the per-customer
+advisory lock that late writes take too):
+
+1. every `credit_exemptions` row of the customer is deleted, revoked and expired ones too (no legal duty, and the free-text
+   `reason` may name the person);
+2. `credit_history` is **deleted unless there are open arrears (`arrears_amount` above zero) or a recent default
+   (`defaults_last_24_months` above zero)** (owner decision 2026-12-28). A row that is kept stays **under the customer id**,
+   is **restricted to debt recovery and fraud checks**: `erasure_requested_at` is set (migration `000005`), `customer_since`
+   is cleared (the tenure date is not needed), and it is never updated from `evt.customer.created|updated` again. A credit
+   check (section 3) still reads it, since refusing credit to a customer in arrears is exactly the debt-recovery and
+   fraud purpose. A second delivery keeps the first `erasure_requested_at`, so the retention clock is not restarted;
+3. the audit rows of both tables are redacted in place (`audit.redact_subject`, migration `000006`, whitelist in
+   `erase_test.go`: `customer_since`, `reason`, `granted_by` and `revoked_by` are never kept);
+4. the customer is written to the tombstone ledger `erased_customers` (migration `000004`, `customer_ref` = HMAC of the id with
+   `ERASURE_REF_KEY`). The service has no outbox, so there is nothing to scrub.
+
+The confirmation `evt.privacy.customer.erased` (`docs/interfaces/customer-erasure.json`) is published after the commit and on
+every redelivery: outcome **`retained`** when a history row is kept, **`erased`** when something was deleted, **`nothing_found`**
+otherwise; counts `credit_history`, `credit_history_kept`, `credit_exemptions`, `audit.logged_actions`.
+
+**Late writes never recreate data** (PERSONAL_DATA.md 4.5): `RecordCustomerSince` (the `evt.customer.created|updated` handler's
+store) takes the lock and checks the ledger first and writes nothing for an erased customer (the row itself also refuses an
+update once restricted, so a pruned ledger entry cannot reopen it); granting an exemption to an erased customer is refused
+(`domain.ErrCustomerErased`, HTTP 409 on the admin API). The operator script `scripts/seed/seed-credit-history.sh` writes
+with psql and cannot see the ledger (it holds an HMAC, not the id): do not seed an erased customer.
+
+**Canonical customer id** (migration `000007_canonical_customer_id`; PERSONAL_DATA.md 4.13). The ledger ref and the
+confirmation use the canonical form of a uuid id (`erasure.CanonicalCustomerID`: lower case, hyphenated), and the id columns
+here are `varchar`, so the service stores and matches **only that form** (`domain.CanonicalCustomerID`: trimmed, and a uuid
+canonicalised; an id that is not a uuid is only trimmed): exemption grant, list and lookup, `RecordCustomerSince`, the history
+lookup of a credit check, the stand-in exemption list, the erase and the audit redaction. Otherwise an erase by the lower-case
+id would leave the rows written under an upper-case one while the ledger says erased. The migration rewrites the rows and the
+audit copies written before (`credit_exemptions`, `credit_history` and `audit.logged_actions`, with the audit trigger off during
+the rewrite so it does not copy the old id again). Two `credit_history` rows that differ only in the form of the id are **merged**
+into one under the canonical id, keeping the most restrictive facts: the highest `defaults_last_24_months` and `arrears_amount`,
+the earliest `customer_since`, the earliest `erasure_requested_at` (a restricted row stays restricted, without a tenure date, and
+its retention clock is not restarted), the earliest `created_at`. The statements are idempotent.
+
+*Permanent safety net.* The migration also creates the `IMMUTABLE` function `canonical_customer_id(text)` and a `BEFORE INSERT OR
+UPDATE OF customer_id` trigger (`a_canonical_customer_id`) on `credit_history` and `credit_exemptions` that sets `NEW.customer_id` to
+it. So no writer can store another form: not a pod of the previous release during a rolling deploy, not the psql seed script, not
+a person. A `BEFORE` trigger runs before the `ON CONFLICT` arbiter, so an old pod's upsert of an upper-case id merges into the
+canonical row, and the `AFTER` audit trigger copies the canonical id. The SQL function agrees exactly with
+`domain.CanonicalCustomerID` (`strings.TrimSpace` + google/uuid `Parse`: the odd 36+2 byte form that drops the first byte and
+ignores the last, the Unicode white space of `TrimSpace`, a case-insensitive `urn:uuid:`), proved on a shared list of inputs plus
+a deterministic set of mutations (`TestCanonicalCustomerID_SQLAgreesWithGo`); a raw upper-case insert and upsert followed by an
+erase leave nothing (`TestCanonicalTrigger_RawWritesAreCanonicalAndErasedWholly`).
+
+*Deploying 000007 (MIGRATIONS.md s.3).* The file sets `SET LOCAL lock_timeout = '5s'`. The merge of rows is **irreversible**:
+take a backup right before the deploy ([BACKUP_RESTORE.md](../../../docs/BACKUP_RESTORE.md)), deploy in a maintenance window
+agreed with the owner, and note that **rollback means restore** from that backup. The down file is a deliberate no-op for the
+data (the old forms of the ids and the merged rows are not kept; the canonical ids are valid for the previous release); it only
+drops the trigger and the functions so a developer's database can walk down and up again.
+
+**Several replicas run the retention job** (`usecase.PurgeRestricted` runs in every replica). That is harmless without a lock:
+the purge is one `DELETE ... RETURNING` in a transaction, a concurrent `DELETE` waits for the row locks of the first and then
+finds the rows gone, so each row is deleted and its audit rows redacted by exactly one replica and no run fails
+(`TestPurgeRestricted_ConcurrentReplicasDeleteEachRowOnce`); `audit.redact_subject` is idempotent.
+
+**Retention of a kept row.** A job in the service (`usecase.PurgeRestricted`, runs at start and then every
+`CREDIT_RETENTION_INTERVAL`, default 1h, at least 1m) deletes a restricted row when **nothing justifies it any more** (no open arrears
+and no recent default: the operator settled it) **or `CREDIT_RESTRICTED_RETENTION_MONTHS` after the erasure request** (default
+24, 1 to 120). Both are the owner's "recommendation, no decided value", so they are configuration (chart
+`restrictedRetention.months`, `restrictedRetention.interval`). A default alone is held for the period; arrears are held until settled
+but not past it. The delete's own audit rows are redacted in the same transaction.
 
 ## 2b. The credit bureau (`ports.Bureau`, `docs/interfaces/external/credit-bureau.md`)
 The outside credit agency is external, behind the port `Bureau.Lookup(ctx, {customerId, currency})`
@@ -328,7 +404,8 @@ resumes or rejects it (`docs/design/04_order_capture_saga.md` s.7). Credit Check
 
 ## 6. Operations
 * Config: `DB_URL` (required, the credit-history and exemption stores; chart secret key `CREDIT_CHECK_DB_URL`),
-  `RABBITMQ_URL`, `HTTP_PORT` (probe server and admin API, default 8080), `AUTH_ISSUER_URL` and
+  `RABBITMQ_URL`, `ERASURE_REF_KEY` (required unless `APP_ENV` is dev, development, test or local; section 2d; chart `env.erasure`),
+  `CREDIT_RESTRICTED_RETENTION_MONTHS`, `CREDIT_RETENTION_INTERVAL` (section 2d; chart `restrictedRetention`), `HTTP_PORT` (probe server and admin API, default 8080), `AUTH_ISSUER_URL` and
   `AUTH_AUDIENCE` (required, the admin API's tokens; chart `env.authIssuerUrl`, `env.authAudience`), `APP_ENV`, `CREDIT_BUREAU_PROVIDER`,
   `CREDIT_BUREAU_ALLOW_STANDIN`, `CREDIT_BUREAU_TIMEOUT` and the stand-in's test settings (section 2b; chart
   `env.appEnv`, `env.bureauProvider`, `env.bureauAllowStandin`, `env.bureauTimeout`), `CREDIT_EXEMPT_CUSTOMER_IDS`

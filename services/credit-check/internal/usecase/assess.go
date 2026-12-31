@@ -56,6 +56,7 @@ func NewAssessCredit(policy domain.Policy, history ports.HistoryStore, exemption
 // caller giving up (the context is done) is an error. The log line is the audit trail of the
 // decision: what was decided for whom, and by which rules.
 func (u *AssessCredit) Assess(ctx context.Context, req domain.Request) (domain.Assessment, error) {
+	req.CustomerID = domain.CanonicalCustomerID(req.CustomerID)
 	app := domain.Application{
 		CustomerID: req.CustomerID, MonthlyAmount: req.MonthlyAmount, Currency: req.Currency,
 		CartID: req.CartID, OrderID: req.OrderID,

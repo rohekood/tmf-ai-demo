@@ -86,6 +86,7 @@ removes it.
 |---|---|---|
 | `q.account.payment` (`.dlq`) | customer created, updated, stateChange, deleted | `customer.events` |
 | `q.credit.customer` (`.dlq`) | customer created, updated | `customer.events` |
+| `q.credit-check.customer.erasure` (`.dlq`) | customer deleted (the id) | `customer.events` |
 | `q.pricing.customer.sync` (`.dlq`) | customer created, updated | `tmf.events` |
 | `party.events` (`customer.dlq` for commands) | customer created | `tmf.events` |
 | `customer.events` (queue; `tmf.dlx` then `customer.dlq`) | party events (`evt.party.*`), not customer data | `tmf.events` |

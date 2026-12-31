@@ -58,6 +58,22 @@ spec:
             - name: CREDIT_CURRENCY_LIMITS
               value: {{ toJson . | quote }}
             {{- end }}
+            # The key of the customer_ref the erasure ledger and the confirmation hold instead of the id
+            # (docs/PRODUCTION_SECRETS.md): the same value in every service. A missing key stops the pod
+            # unless APP_ENV is a development one.
+            - name: ERASURE_REF_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default .Values.env.secretName .Values.env.erasure.secretName }}
+                  key: {{ .Values.env.erasure.secretKey }}
+            {{- with .Values.restrictedRetention.months }}
+            - name: CREDIT_RESTRICTED_RETENTION_MONTHS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.restrictedRetention.interval }}
+            - name: CREDIT_RETENTION_INTERVAL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.appEnv }}
             - name: APP_ENV
               value: {{ . | quote }}
