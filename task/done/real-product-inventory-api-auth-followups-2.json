@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1: item 3 now honestly describes the counting-stub evidence (exactly one holdings call carrying Bearer svc-token); mutation dropping the Authorization header fails the test. The compose/e2e case stays open in recommendation-holdings-token-e2e with an explicit deliverable. Recommendation and BFF tests, coverage 100%, golangci-lint, modules-standalone pass; BFF code unchanged. One minor non-blocking finding tracked in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T22:44:39Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head 74be9794: BFF tests (-race -p 1, split by package) and recommendation tests pass; coverage gates 100% for both modules; golangci-lint 0 issues; check-modules-standalone and validate-task-board clean; CI green incl. CI summary. Grepped every outbound HTTP call in the BFF (6 sites in transport/http): all go through setBearer. Mutation: setBearer returning nil for a nil source fails 5 NoTokenSource tests; no-op of the Authorization set in inventory.go fails TestRun_ServesRecommendationsEndToEnd (expected Bearer svc-token). Item 3 is worded as service-level evidence; the e2e case is tracked in recommendation-holdings-token-e2e (open, with deliverable). Flaky-test item: decision honestly records not reproduced, no change. Mutations reverted; tree clean."
   }
 }
