@@ -1,0 +1,53 @@
+{
+  "title": "A customer erasure starts the party deletion when the person has no other customer",
+  "description": "Priority P1. Owner decision 2026-12-31: erasing a customer (self-service DELETE /api/customers/{id} or staff cmd.customer.delete) must also erase the person behind it (the party: name, contacts, identification, attachments) when no other customer of that person exists; a person with another customer keeps the party. Until now a customer erasure removes only customer data and the party stays until someone deletes it separately (PERSONAL_DATA.md 4.2 item 3, docs/ERASURE_RUNBOOK.md 8.1 manual steps). The party deletion saga already exists (cmd.party.delete, evt.party.deletion_initiated, customer-management pre-check, cmd.party.finalize_deletion, hard erase in party-management, task real-gdpr-erasure-party-management); this task only starts it after the customer erase. The decision 'no other customer' is made inside the erase transaction under a per-party advisory lock, and the start command is written to the outbox in the same transaction, so it is atomic and race-safe. An erasure that comes from a party deletion (requested_by system) never starts one again (no loop).",
+  "status": "inprogress",
+  "milestone": "M5",
+  "area": "services/customer-management",
+  "depends_on": [
+    "real-gdpr-erasure-party-management"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: a customer erase whose person has no other customer queues the party deletion command in the outbox in the same transaction as the delete",
+      "done": false
+    },
+    {
+      "step": "A person with another non-erased customer keeps the party: no command is queued; the last customer erased of a person with several starts it",
+      "done": false
+    },
+    {
+      "step": "Idempotent and race-safe: two customers of one person erased concurrently start exactly one party deletion, never zero (per-party advisory lock taken in the erase transaction, integration test against Postgres); a redelivered delete command or a retried request starts none twice",
+      "done": false
+    },
+    {
+      "step": "No loop: an erasure of requested_by system (party deletion event, retry worker) never starts a party deletion; a customer without a party starts none",
+      "done": false
+    },
+    {
+      "step": "Works for self-service DELETE and for staff erasure (the same cmd.customer.delete path); the command is sent without a user token and party-management accepts it (bearerRequired exemption) and runs the same pre-check, which refuses when a customer exists again",
+      "done": false
+    },
+    {
+      "step": "Topology: binding customer.events to tmf.party for the new key in scripts/rabbitmq/definitions.json, party.commands binding, party-management listener binds the key; raise-gitops task item for the cluster sync",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md 4.2 item 3 and docs/ERASURE_RUNBOOK.md 8.1 rewritten (automatic start, manual steps only for a failed or refused start, the answer to the data subject waits for the party-management confirmation); the reword item of real-gdpr-erasure-party-management-followups is ticked off there",
+      "done": false
+    },
+    {
+      "step": "100% coverage of services/customer-management and services/party-management (COVERAGE_MODULES scripts/coverage-gate.sh go), run-checks green, mutation test of the other-customer check and of the race guard",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T10:40:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner decision 2026-12-31, answer to the question 'GDPR: when a customer asks to be erased, should that also erase the person behind it (the party: name, contacts, identification, attachments)? Today it doesn't: customer erasure only removes customer data, and the person is erased only when someone separately deletes the party': 'Yes, if no other customer (Recommended)'. Given directly by the user to the orchestrator.",
+      "rationale": "Recorded verbatim as the requirement of this task; it overrides PERSONAL_DATA.md 4.2 item 3 ('a customer deletion does not erase the party')."
+    }
+  ],
+  "stage": "implementing"
+}

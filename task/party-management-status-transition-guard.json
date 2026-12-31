@@ -1,0 +1,32 @@
+{
+  "title": "party-management: guard status transitions on PATCH and PUT of a party",
+  "description": "Priority P2. Finding of the PR #950 pr-decision (real-gdpr-erasure-party-management): HandlePatchParty (handlers.go around 644-652) and HandleUpdateParty (around 475) accept any status with no transition guard, so PATCH /api/parties/{id} can move a Deleted or DeletionPending party back to Active, or set Deleted or DeletionPending directly, bypassing the erasure saga (pre-check by customer-management, finalize, hard erase). Status Deleted and DeletionPending may only be reached through cmd.party.delete and left through cmd.party.finalize_deletion or cmd.party.cancel_deletion.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/party-management",
+  "depends_on": [
+    "real-gdpr-erasure-party-management"
+  ],
+  "checklist": [
+    {
+      "step": "Failing tests first: patch and update of a party in Deleted or DeletionPending that sets any other status is rejected; a patch or update that sets Deleted or DeletionPending on an Active party is rejected; the party is unchanged and no event is written",
+      "done": false
+    },
+    {
+      "step": "Reject with the TMF632 error model (409 Conflict for a status transition that is not allowed, 422 for a status value that is not valid) through the RPC error envelope and the BFF mapping; decide and record which code is used for which case",
+      "done": false
+    },
+    {
+      "step": "A patch or update that leaves the status unchanged, or moves between the ordinary statuses, still works (including a PATCH of other fields of a DeletionPending party)",
+      "done": false
+    },
+    {
+      "step": "services/party-management/docs and the OpenAPI/interface docs describe the rule",
+      "done": false
+    },
+    {
+      "step": "100% coverage of services/party-management (COVERAGE_MODULES=services/party-management scripts/coverage-gate.sh go), run-checks green",
+      "done": false
+    }
+  ]
+}
