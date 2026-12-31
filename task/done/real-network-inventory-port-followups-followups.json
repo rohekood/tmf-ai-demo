@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-network-inventory-port-followups review",
   "description": "Non-blocking findings from the review of PR #964 (https://github.com/rohekood/tmf-ai-demo/pull/964), parent task real-network-inventory-port-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/resource-allocation, docs/interfaces/external, scripts",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T15:46:17Z",
@@ -55,5 +54,12 @@
     "pr_number": 978,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/978",
     "pushed_at": "2026-12-31T15:48:56Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T16:21:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/978",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full resource-allocation tests (-race -p 1, all 10 packages) green, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone rc 0, CI green. Mutations: restoring the recast fails TestCreateOrder_AnInventoryDeadlineThatExpiresWithTheBudgetIsNotContention; marking ErrInventoryUnavailable permanent fails TestEvents_Create and TestEvents_Cancel. AMQP semantics unchanged (both old and new error are non-permanent, retried). Non-blocking findings tracked in real-network-inventory-port-followups-followups-followups."
   }
 }
