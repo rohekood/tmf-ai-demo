@@ -1435,3 +1435,85 @@ func TestRun_ARefundNoticeTakesThePaymentOffItsBillWithoutABillRun(t *testing.T)
 	assert.Equal(t, 12.00, amountOf(t, b, "amountDue"), "taken off once, however many notices and runs")
 	assert.Zero(t, amountOf(t, b, "paidAmount"))
 }
+
+// fakeOrderManagement stands in for Order Management's productOrder read: a valid bearer token with
+// the order:read:any scope, or nothing. orders maps an order id to its answer.
+type fakeOrderManagement struct {
+	orders  map[string]string
+	refused atomic.Int64
+	asked   atomic.Int64
+}
+
+func (f *fakeOrderManagement) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	authn, _ := apiauth.New(testIssuer.Config())
+	p, err := authn.Authenticate(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	if err != nil || !p.HasScope("order:read:any") {
+		f.refused.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	f.asked.Add(1)
+	body, ok := f.orders[strings.TrimPrefix(r.URL.Path, "/tmf-api/productOrderingManagement/v4/productOrder/")]
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	_, _ = fmt.Fprint(w, body)
+}
+
+// An order completed before Billing recorded the link is backfilled from Order Management by the bill
+// run, and only when it is a completed order of the account.
+func TestRun_BackfillsTheSagaOfAnOrderCompletedBeforeItWasRecorded(t *testing.T) {
+	now := time.Now().UTC()
+	rating := &fakeRating{charges: map[string][]map[string]any{"c1": {
+		ratedCharge("recurring", now.Add(-time.Minute), 10.00, 2.00, 0.2, "old", "i1"),     // completed before, c1's
+		ratedCharge("recurring", now.Add(-time.Minute), 10.00, 2.00, 0.2, "foreign", "i1"), // another customer's order
+		ratedCharge("recurring", now.Add(-time.Minute), 10.00, 2.00, 0.2, "pending", "i1"), // not completed
+	}}}
+	rs := httptest.NewServer(rating)
+	defer rs.Close()
+	om := &fakeOrderManagement{orders: map[string]string{
+		"old":     `{"id":"old","externalId":"saga-old","state":"completed","relatedParty":[{"id":"c1","role":"customer"}]}`,
+		"foreign": `{"id":"foreign","externalId":"saga-f","state":"completed","relatedParty":[{"id":"c2","role":"customer"}]}`,
+		"pending": `{"id":"pending","externalId":"saga-p","state":"acknowledged","relatedParty":[{"id":"c1","role":"customer"}]}`,
+	}}
+	oms := httptest.NewServer(om)
+	defer oms.Close()
+	ap := &fakeAccountPayment{}
+	ap.add("c1", payment("saga-old", "done", 12.00, ""))
+	aps := httptest.NewServer(ap)
+	defer aps.Close()
+	dbURL := newDatabase(t, "inv_backfill")
+	a := startServiceWith(t, dbURL, map[string]string{
+		"RATING_URL": rs.URL, "ACCOUNT_PAYMENT_URL": aps.URL,
+		"ORDER_MANAGEMENT_URL": oms.URL, "ORDER_MANAGEMENT_CLIENT_ID": "billing-invoicing-orders", "ORDER_MANAGEMENT_CLIENT_SECRET": "s3cret3",
+	})
+
+	code, out := a.run("c1", "")
+
+	require.Equal(t, http.StatusCreated, code, out)
+	bill := out["customerBill"].([]any)[0].(map[string]any)
+	assert.Len(t, bill["appliedCustomerBillingRate"], 1, "only the backfilled order is billed")
+	assert.Equal(t, 12.00, amountOf(t, bill, "paidAtCheckoutAmount"), "the order's checkout payment prepays it")
+	assert.Len(t, out["heldCharge"], 2, "the other customer's order and the uncompleted one stay held")
+	assert.Zero(t, om.refused.Load(), "Billing presents its own order:read:any token")
+	assert.EqualValues(t, 3, om.asked.Load())
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	var sagas []string
+	require.NoError(t, db.Raw(`SELECT order_id || '=' || saga_id FROM order_sagas ORDER BY order_id`).Scan(&sagas).Error)
+	assert.Equal(t, []string{"old=saga-old"}, sagas)
+}
+
+func TestRun_OrderManagementConfiguration(t *testing.T) {
+	err := run(context.Background(), envWith(map[string]string{"ORDER_MANAGEMENT_URL": "order-management:8080"}))
+	assert.EqualError(t, err, "ORDER_MANAGEMENT_URL must be an http(s) URL")
+	err = run(context.Background(), envWith(map[string]string{"ORDER_MANAGEMENT_URL": "http://om.invalid"}))
+	assert.EqualError(t, err, "ORDER_MANAGEMENT_CLIENT_ID environment variable is required with ORDER_MANAGEMENT_URL: Order Management only answers a bearer token")
+	src, err := orderSource(func(string) string { return "" })
+	assert.NoError(t, err)
+	assert.Nil(t, src, "without the URL there is no backfill")
+}

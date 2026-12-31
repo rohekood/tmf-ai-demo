@@ -1,7 +1,7 @@
 {
   "title": "Billing: backfill the order to checkout saga link of orders completed before payment allocation",
   "description": "Billing records order -> saga from evt.order.management.completed (gap-025-invoicing-payment-allocation). Orders completed before that deployment have no record, so their unbilled recurring charges are held back (orderNotRecorded) for ever. Find a source for the link (Order Management's API, which has the saga id of each order) and backfill it, or document that no order is in that state.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,15 +10,15 @@
   "checklist": [
     {
       "step": "Decide the source of the order -> saga link for old orders (Order Management read API, or a one-off replay of the completed events) and record it",
-      "done": false
+      "done": true
     },
     {
       "step": "Backfill implemented and idempotent (order_sagas keeps the first saga); tests first, 100% coverage",
-      "done": false
+      "done": true
     },
     {
       "step": "ARCHITECTURE.md s.4a known limit 5 updated",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -28,6 +28,25 @@
       "recorded_by": "task-worker",
       "decision": "Own task, created by gap-025-invoicing-payment-allocation.",
       "rationale": "Board rule: another task's checklist is never edited; this follow-up came out of that task's work."
+    },
+    {
+      "timestamp": "2026-12-31T17:24:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Source of the link: Order Management's TMF622 read API (GET productOrder/{id}); its externalId is the checkout saga and relatedParty role customer the customer. Billing calls it as itself with a client-credentials token, scope order:read:any (the operator/BFF scope), through a new ports.OrderSource and internal/adapter/orderclient.",
+      "rationale": "The API already exposes the saga id and needs no change to services/order-management. Rejected: a replay of the completed events (the broker keeps no history, Order Management would need a re-publish job that every consumer, including Billing's other handlers, would see); a new Order Management endpoint (out of scope and unneeded); reading Order Management's database (cross-service coupling)."
+    },
+    {
+      "timestamp": "2026-12-31T17:24:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Backfill runs inside the bill run, lazily: before the run's transaction, for the orders of the unbilled recurring charges that have no order_sagas row, at most 20 per run, recording through the existing idempotent RecordOrder (first saga stands). A failed or empty lookup is logged and leaves the order held; it never fails the run.",
+      "rationale": "A run already knows exactly which orders are missing, so no second entry point is deployed and nothing is backfilled that is not needed. Lookups happen outside the account lock/transaction so no HTTP call is made under the lock; idempotency makes a race with the event or a second run harmless. Rejected: a one-off CLI/admin job (another binary/endpoint to deploy and run by hand, and it would miss orders of customers not yet in a run); a new migration (no schema change, so no lock_timeout migration needed); failing the run when Order Management is down (it would block billing of every other charge for a gap that is only a hold today)."
+    },
+    {
+      "timestamp": "2026-12-31T17:24:27Z",
+      "recorded_by": "task-worker",
+      "decision": "An order is recorded only when Order Management says it is completed, names the account's own customer, and has a saga; otherwise it stays held. ORDER_MANAGEMENT_URL is optional: unset means no backfill (behaviour as before).",
+      "rationale": "The event is published only on completion, so only a completed order has the link; a charge on an account naming another customer's order must not be prepaid by that customer's payment. Optional config keeps existing deployments starting; rejected: making it required (breaks every deployed environment until the chart and secret land). Follow-ups outside this task (releases/ and gitops are off-limits here): add ORDER_MANAGEMENT_URL, ORDER_MANAGEMENT_CLIENT_ID and ORDER_MANAGEMENT_CLIENT_SECRET (Secret via enercon SOPS) to releases/charts/billing-invoicing, and an Auth0 machine-to-machine application with only order:read:any; until then the backfill is off."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

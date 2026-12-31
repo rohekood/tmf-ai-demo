@@ -20,7 +20,10 @@ type Service struct {
 	src  ports.ChargeSource
 	pay  ports.PaymentSource
 	pub  ports.EventPublisher
-	now  func() time.Time
+	// orders is where a bill run finds the saga of an order completed before it was recorded
+	// (WithOrderSource); nil leaves such an order held back.
+	orders ports.OrderSource
+	now    func() time.Time
 	// col charges the issued bills (WithCollector); lease and batch are the collection worker's claims.
 	col     ports.PaymentCollector
 	lease   time.Duration
@@ -38,6 +41,14 @@ func New(repo ports.Repository, tm ports.TransactionManager, src ports.ChargeSou
 // end-to-end test can move the service across billing periods, which a real clock cannot.
 func (s *Service) WithClock(now func() time.Time) *Service {
 	s.now = now
+	return s
+}
+
+// WithOrderSource sets where a bill run looks up the checkout saga of an order that has no recorded
+// saga (an order completed before Billing consumed evt.order.management.completed). Without one the
+// order stays held back until its event is consumed.
+func (s *Service) WithOrderSource(o ports.OrderSource) *Service {
+	s.orders = o
 	return s
 }
 
@@ -68,6 +79,7 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 	if err != nil {
 		return domain.BillRunResult{}, err
 	}
+	s.backfillOrders(ctx, accountID, charges)
 	var result domain.BillRunResult
 	err = s.tm.Run(ctx, func(ctx context.Context) error {
 		if err := s.repo.LockAccount(ctx, accountID); err != nil {
@@ -149,6 +161,75 @@ func (s *Service) RunBill(ctx context.Context, accountID, rawPeriod string) (dom
 	slog.InfoContext(ctx, "bill run", "billingAccountId", accountID, "period", period.Label, "state", result.State,
 		"bills", len(result.Bills), "held", len(result.Held))
 	return result, nil
+}
+
+// maxBackfill bounds how many orders one bill run looks up in Order Management: the lookups run
+// before the run's transaction, one request each, and the rest are looked up by the next run.
+const maxBackfill = 20
+
+// backfillOrders records the checkout saga of the orders of the unbilled recurring charges that have
+// none, read from Order Management, so an order completed before Billing recorded the link from
+// evt.order.management.completed (gap-025-invoicing-payment-allocation) is not held back
+// (orderNotRecorded) for ever. It runs before the run's transaction, so no request to another
+// service is made under the account's lock, and it never fails the run: a lookup that fails or
+// finds no completed order leaves the order held back, as it was, and is tried again by the next
+// run. Recording is the event's own (RecordOrder: the first saga of an order stands), so a race
+// with the event, or with a second run, changes nothing twice. An order that names another customer
+// than the account is never recorded (the account is the customer: a charge on this account naming
+// another customer's order would otherwise be paid by that customer's payment).
+func (s *Service) backfillOrders(ctx context.Context, accountID string, charges []domain.RatedCharge) {
+	if s.orders == nil {
+		return
+	}
+	var orders []string
+	seen := map[string]bool{}
+	for _, c := range charges {
+		if c.Type == domain.TypeRecurring && !c.IsBilled && c.OrderID != "" && !seen[c.OrderID] {
+			seen[c.OrderID] = true
+			orders = append(orders, c.OrderID)
+		}
+	}
+	if len(orders) == 0 {
+		return
+	}
+	known, err := s.repo.OrderSagas(ctx, orders)
+	if err != nil {
+		slog.WarnContext(ctx, "order sagas not read: orders are not backfilled", "billingAccountId", accountID, "error", err)
+		return
+	}
+	looked := 0
+	for _, id := range orders {
+		if _, ok := known[id]; ok {
+			continue
+		}
+		if looked == maxBackfill {
+			slog.InfoContext(ctx, "more orders to backfill than one run looks up: the rest wait for the next run", "billingAccountId", accountID)
+			return
+		}
+		looked++
+		s.backfillOrder(ctx, accountID, id)
+	}
+}
+
+// backfillOrder looks one order up and records its saga; see backfillOrders.
+func (s *Service) backfillOrder(ctx context.Context, accountID, orderID string) {
+	evt, found, err := s.orders.CompletedOrder(ctx, orderID)
+	switch {
+	case err != nil:
+		slog.WarnContext(ctx, "order not read from order management: it stays held back", "billingAccountId", accountID, "orderId", orderID, "error", err)
+		return
+	case !found:
+		slog.InfoContext(ctx, "order is unknown or not completed in order management: it stays held back", "billingAccountId", accountID, "orderId", orderID)
+		return
+	case evt.Validate() != nil || evt.OrderID != orderID || evt.CustomerID != accountID:
+		slog.WarnContext(ctx, "order of order management is not a completed order of this account: it is not recorded", "billingAccountId", accountID, "orderId", orderID)
+		return
+	}
+	if err := s.OrderCompleted(ctx, evt); err != nil {
+		slog.WarnContext(ctx, "order saga not recorded: it stays held back", "billingAccountId", accountID, "orderId", orderID, "error", err)
+		return
+	}
+	slog.InfoContext(ctx, "order saga backfilled from order management", "billingAccountId", accountID, "orderId", orderID, "sagaId", evt.SagaID)
 }
 
 // checkoutPayments is what the run knows of how the orders of the charges were paid at checkout:

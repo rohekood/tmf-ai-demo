@@ -1,0 +1,176 @@
+package usecase
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"tmf/services/billing-invoicing/internal/core/domain"
+)
+
+// fakeOrders answers CompletedOrder from orders (by order id) and fails for the ids in failing.
+type fakeOrders struct {
+	orders  map[string]domain.OrderCompletedEvent
+	missing map[string]bool
+	failing map[string]bool
+	asked   []string
+}
+
+func (f *fakeOrders) CompletedOrder(_ context.Context, id string) (domain.OrderCompletedEvent, bool, error) {
+	f.asked = append(f.asked, id)
+	if f.failing[id] {
+		return domain.OrderCompletedEvent{}, false, errors.New("order management down")
+	}
+	e, ok := f.orders[id]
+	return e, ok && !f.missing[id], nil
+}
+
+func oldOrderCharge(order string) domain.RatedCharge {
+	c := charge()
+	c.OrderID = order
+	return c
+}
+
+func backfillService(orders *fakeOrders, repo *fakeRepo, charges ...domain.RatedCharge) *Service {
+	return newService(&fakeSource{charges: charges}, repo).WithOrderSource(orders)
+}
+
+func logs(t *testing.T) *bytes.Buffer {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
+func TestBackfill_AnOrderWithoutARecordedSagaIsRecordedFromOrderManagementAndBilled(t *testing.T) {
+	buf := logs(t)
+	repo := &fakeRepo{sagas: map[string]string{}}
+	orders := &fakeOrders{orders: map[string]domain.OrderCompletedEvent{"o1": {SagaID: "saga-1", OrderID: "o1", CustomerID: "c1"}}}
+	// The fake repository does not store: it answers the saga the way the real one would after RecordOrder.
+	repo.afterRecord = func() { repo.sagas = map[string]string{"o1": "saga-1"} }
+
+	res, err := backfillService(orders, repo, oldOrderCharge("o1")).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, [][3]string{{"c1", "o1", "saga-1"}}, repo.orders)
+	assert.Equal(t, domain.RunCreated, res.State)
+	assert.Empty(t, res.Held)
+	assert.Contains(t, buf.String(), "order saga backfilled")
+}
+
+func TestBackfill_OnlyTheUnrecordedOrdersOfUnbilledRecurringChargesAreLookedUpOnce(t *testing.T) {
+	repo := &fakeRepo{sagas: map[string]string{"known": "saga-k"}}
+	orders := &fakeOrders{orders: map[string]domain.OrderCompletedEvent{"o2": {SagaID: "s2", OrderID: "o2", CustomerID: "c1"}}}
+	oneTime := oldOrderCharge("ot")
+	oneTime.Type = domain.TypeOneTime
+	billed := oldOrderCharge("b")
+	billed.IsBilled = true
+	noOrder := oldOrderCharge("")
+
+	_, err := backfillService(orders, repo, oldOrderCharge("known"), oldOrderCharge("o2"), oldOrderCharge("o2"), oneTime, billed, noOrder).
+		RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"o2"}, orders.asked)
+	assert.Equal(t, [][3]string{{"c1", "o2", "s2"}}, repo.orders)
+}
+
+func TestBackfill_NothingToLookUpMakesNoRequest(t *testing.T) {
+	orders := &fakeOrders{}
+	repo := &fakeRepo{}
+
+	_, err := backfillService(orders, repo, oldOrderCharge("o1")).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Empty(t, orders.asked)
+	assert.Empty(t, repo.orders)
+}
+
+func TestBackfill_NoRecurringUnbilledChargeMakesNoLookup(t *testing.T) {
+	orders := &fakeOrders{}
+	oneTime := oldOrderCharge("o9")
+	oneTime.Type = domain.TypeOneTime
+
+	_, err := backfillService(orders, &fakeRepo{}, oneTime).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Empty(t, orders.asked)
+}
+
+func TestBackfill_WithoutAnOrderSourceTheOrderStaysHeld(t *testing.T) {
+	repo := &fakeRepo{sagas: map[string]string{}}
+
+	res, err := newService(&fakeSource{charges: []domain.RatedCharge{charge()}}, repo).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	require.Len(t, res.Held, 1)
+	assert.Equal(t, domain.HeldOrderNotRecorded, res.Held[0].Reason)
+	assert.Empty(t, repo.orders)
+}
+
+func TestBackfill_AnOrderThatCannotBeUsedStaysHeldAndNeverFailsTheRun(t *testing.T) {
+	good := domain.OrderCompletedEvent{SagaID: "s", OrderID: "o1", CustomerID: "c1"}
+	cases := map[string]struct {
+		orders *fakeOrders
+		repo   *fakeRepo
+		log    string
+	}{
+		"order management fails": {&fakeOrders{failing: map[string]bool{"o1": true}}, &fakeRepo{sagas: map[string]string{}}, "order not read from order management"},
+		"not completed or unknown": {&fakeOrders{orders: map[string]domain.OrderCompletedEvent{"o1": good}, missing: map[string]bool{"o1": true}},
+			&fakeRepo{sagas: map[string]string{}}, "unknown or not completed"},
+		"another customer's order": {&fakeOrders{orders: map[string]domain.OrderCompletedEvent{"o1": {SagaID: "s", OrderID: "o1", CustomerID: "other"}}},
+			&fakeRepo{sagas: map[string]string{}}, "not a completed order of this account"},
+		"no saga": {&fakeOrders{orders: map[string]domain.OrderCompletedEvent{"o1": {OrderID: "o1", CustomerID: "c1"}}},
+			&fakeRepo{sagas: map[string]string{}}, "not a completed order of this account"},
+		"another order id": {&fakeOrders{orders: map[string]domain.OrderCompletedEvent{"o1": {SagaID: "s", OrderID: "zz", CustomerID: "c1"}}},
+			&fakeRepo{sagas: map[string]string{}}, "not a completed order of this account"},
+		"recording fails": {&fakeOrders{orders: map[string]domain.OrderCompletedEvent{"o1": good}}, &fakeRepo{sagas: map[string]string{}, fail: "record-order"}, "order saga not recorded"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			buf := logs(t)
+
+			res, err := backfillService(tc.orders, tc.repo, oldOrderCharge("o1")).RunBill(context.Background(), "c1", "")
+
+			require.NoError(t, err)
+			assert.Equal(t, domain.RunNothingToBill, res.State)
+			require.Len(t, res.Held, 1)
+			assert.Equal(t, domain.HeldOrderNotRecorded, res.Held[0].Reason)
+			assert.Contains(t, buf.String(), tc.log)
+		})
+	}
+}
+
+func TestBackfill_ReadingTheRecordedSagasFailingSkipsTheBackfillOnly(t *testing.T) {
+	buf := logs(t)
+	orders := &fakeOrders{}
+	repo := &fakeRepo{fail: "sagas"}
+
+	_, err := backfillService(orders, repo, oldOrderCharge("o1")).RunBill(context.Background(), "c1", "")
+
+	assert.Error(t, err, "the run itself reads the sagas again and fails")
+	assert.Empty(t, orders.asked)
+	assert.Contains(t, buf.String(), "orders are not backfilled")
+}
+
+func TestBackfill_OneRunLooksUpAtMostMaxBackfillOrders(t *testing.T) {
+	buf := logs(t)
+	var charges []domain.RatedCharge
+	for i := 0; i < maxBackfill+3; i++ {
+		charges = append(charges, oldOrderCharge(fmt.Sprintf("old-%d", i)))
+	}
+	orders := &fakeOrders{}
+
+	_, err := backfillService(orders, &fakeRepo{sagas: map[string]string{}}, charges...).RunBill(context.Background(), "c1", "")
+
+	require.NoError(t, err)
+	assert.Len(t, orders.asked, maxBackfill)
+	assert.Contains(t, buf.String(), "the rest wait for the next run")
+}
