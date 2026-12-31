@@ -104,6 +104,12 @@
       "recorded_by": "task-worker",
       "decision": "The existing outbox migration test now migrates to version 6 and back up instead of Steps(-1).",
       "rationale": "Steps(-1) steps down the latest migration, which is no longer the outbox; the assertion of the test (down drops outbox_events and its indexes, up restores them) is unchanged and it also checks the ledger is back."
+    },
+    {
+      "timestamp": "2026-12-31T19:56:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Edited docker-compose.yml, account-payment's environment block only: APP_ENV defaults to local (was empty) and ERASURE_REF_KEY is passed through, as product-inventory does.",
+      "rationale": "Orchestrator go-ahead (message during this task) after sibling erasure PRs #990 and #993 restart-looped the stack: the service now refuses to start without the key unless APP_ENV is a development value. local is not production, so the mock gateway default is unchanged. Rejected: leaving compose alone (breaks a working stack) and touching other services' blocks, definitions.json or the chart (follow-ups)."
     }
   ],
   "git": {
