@@ -77,20 +77,14 @@ func TestHandleCustomerCreatedRetriesAStorageFailure(t *testing.T) {
 // syncStub records what the handler asks the use case for.
 type syncStub struct {
 	stub
-	calls                               int
-	gotID, gotName, gotStatus, closedID string
-	changed                             bool
+	calls                     int
+	gotID, gotName, gotStatus string
+	changed                   bool
 }
 
 func (s *syncStub) SyncCustomer(_ context.Context, id, name, status string) (bool, error) {
 	s.calls++
 	s.gotID, s.gotName, s.gotStatus = id, name, status
-	return s.changed, s.err
-}
-
-func (s *syncStub) CloseCustomerAccount(_ context.Context, id string) (bool, error) {
-	s.calls++
-	s.closedID = id
 	return s.changed, s.err
 }
 
@@ -106,18 +100,9 @@ func TestHandleCustomerChangedSyncsTheAccount(t *testing.T) {
 	}
 }
 
-func TestHandleCustomerDeletedClosesTheAccount(t *testing.T) {
-	for _, changed := range []bool{true, false} {
-		s := &syncStub{changed: changed}
-		require.NoError(t, NewEventHandler(s).HandleCustomerDeleted(context.Background(), []byte(`{"id":"cust-1"}`)))
-		assert.Equal(t, "cust-1", s.closedID)
-	}
-}
-
 func TestChangeEventsAreDeadLetteredWhenMalformedOrRefused(t *testing.T) {
 	handlers := map[string]func(*EventHandler) func(context.Context, []byte) error{
 		"changed": func(h *EventHandler) func(context.Context, []byte) error { return h.HandleCustomerChanged },
-		"deleted": func(h *EventHandler) func(context.Context, []byte) error { return h.HandleCustomerDeleted },
 	}
 	for hname, pick := range handlers {
 		for name, payload := range map[string]string{"not json": `{"id":`, "id is not text": `{"id":42}`, "empty": ``} {

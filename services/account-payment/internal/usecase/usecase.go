@@ -82,7 +82,9 @@ func (u *useCase) EnsureAccount(ctx context.Context, customerID, customerName st
 	// Whatever name the event gave, the account's name is the service's: it follows the customer.
 	a.NameDerived = true
 	_, err = u.store(ctx, a)
-	if errors.Is(err, domain.ErrAccountExists) {
+	// An erased customer's late created event is acknowledged without writing: the ledger says the
+	// account must not come back (PERSONAL_DATA.md 4.5).
+	if errors.Is(err, domain.ErrAccountExists) || errors.Is(err, domain.ErrCustomerErased) {
 		return false, nil
 	}
 	return err == nil, err
@@ -95,6 +97,10 @@ func (u *useCase) SyncCustomer(ctx context.Context, customerID, customerName, cu
 	customerID, err := domain.CleanCustomerID(customerID)
 	if err != nil {
 		return false, err
+	}
+	erased, err := u.repo.CustomerErased(ctx, customerID)
+	if err != nil || erased {
+		return false, err // a late event of an erased customer renames and reopens nothing
 	}
 	state := ""
 	if strings.TrimSpace(customerStatus) != "" {
@@ -118,14 +124,6 @@ func (u *useCase) SyncCustomer(ctx context.Context, customerID, customerName, cu
 		changed = changed || moved
 	}
 	return changed, nil
-}
-
-func (u *useCase) CloseCustomerAccount(ctx context.Context, customerID string) (bool, error) {
-	customerID, err := domain.CleanCustomerID(customerID)
-	if err != nil {
-		return false, err
-	}
-	return u.repo.SetAccountState(ctx, customerID, domain.AccountClosed, u.now())
 }
 
 func (u *useCase) GetAccount(ctx context.Context, id string) (domain.Account, error) {

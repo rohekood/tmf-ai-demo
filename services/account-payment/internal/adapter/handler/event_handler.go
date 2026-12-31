@@ -13,13 +13,12 @@ import (
 
 // The routing keys of the events Customer Management publishes on customer.events, which the
 // service consumes. It publishes evt.customer.created, updated (full entity, also on a status
-// change) and deleted ({"id"}); it declares evt.customer.stateChange but publishes none today, the
+// change) and deleted ({"id"}, consumed by ErasureHandler); it declares evt.customer.stateChange but publishes none today, the
 // service consumes it for the day it does (same entity as the body).
 const (
 	CustomerCreatedEvent     = "evt.customer.created"
 	CustomerUpdatedEvent     = "evt.customer.updated"
 	CustomerStateChangeEvent = "evt.customer.stateChange"
-	CustomerDeletedEvent     = "evt.customer.deleted"
 )
 
 // EventHandler consumes the events Account Payment reacts to.
@@ -74,24 +73,6 @@ func (h *EventHandler) HandleCustomerChanged(ctx context.Context, payload []byte
 		return err
 	}
 	slog.InfoContext(ctx, "customer changed event handled", "customerId", evt.ID, "status", evt.Status, "accountChanged", changed)
-	return nil
-}
-
-// HandleCustomerDeleted handles evt.customer.deleted ({"id": "<customer id>"}): the customer's
-// account is closed, never deleted (payments reference it). A customer without an account, or one
-// already closed, is not an error. Malformed bodies are dead-lettered like HandleCustomerChanged.
-func (h *EventHandler) HandleCustomerDeleted(ctx context.Context, payload []byte) error {
-	var evt struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(payload, &evt); err != nil {
-		return rabbitmq.Permanent(err)
-	}
-	closed, err := h.uc.CloseCustomerAccount(ctx, evt.ID)
-	if err := classify(err); err != nil {
-		return err
-	}
-	slog.InfoContext(ctx, "customer deleted event handled", "customerId", evt.ID, "accountClosed", closed)
 	return nil
 }
 

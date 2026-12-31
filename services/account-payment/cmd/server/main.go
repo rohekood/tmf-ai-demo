@@ -13,6 +13,7 @@ import (
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
@@ -37,6 +38,25 @@ const connectionName = "tmf-account-payment"
 const (
 	customerEventsExchange = "customer.events"
 	customerEventsQueue    = "q.account.payment"
+)
+
+// The erasure of a customer (evt.customer.deleted, docs/architecture/PERSONAL_DATA.md 4.3) is consumed
+// from ACCOUNT_PAYMENT_ERASURE_QUEUE. Unset, that is customerEventsQueue: the queue scripts/rabbitmq/
+// definitions.json already binds to evt.customer.deleted, so the service starts on today's topology.
+// The contract wants a queue of its own, so one failing consumer never blocks another's erasure:
+// set the variable to q.account-payment.customer.erasure once definitions.json declares it (with its dead-letter
+// exchange, DLQ and binding to customer.events for evt.customer.deleted); the service then listens on
+// it for evt.customer.deleted and customerEventsQueue no longer handles that key.
+const erasureQueueEnv = "ACCOUNT_PAYMENT_ERASURE_QUEUE"
+
+// The retention of the anonymised payments and billing accounts (PERSONAL_DATA.md 4.7: payment
+// records are kept 7 years, decided by the owner 2026-12-28). The period can be made longer, never
+// shorter than the legal one.
+const (
+	retentionMonthsEnv     = "ACCOUNT_PAYMENT_RETENTION_MONTHS"
+	defaultRetentionMonths = 84
+	retentionIntervalEnv   = "ACCOUNT_PAYMENT_RETENTION_INTERVAL"
+	defaultRetentionEvery  = 24 * time.Hour
 )
 
 // The saga's payment commands arrive on the order saga's exchange, on a queue of their own
@@ -80,6 +100,9 @@ var (
 	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
 	outboxPruneInterval = time.Hour
 )
+
+// runRetention runs the retention job until ctx ends; a seam so a test can observe it.
+var runRetention = func(ctx context.Context, job *usecase.PurgeErased, every time.Duration) { job.RunEvery(ctx, every) }
 
 // defaultHealthPort is the HTTP server's port unless HTTP_PORT says otherwise; a variable so
 // tests can point it at their sentinel port.
@@ -133,6 +156,25 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	// The key of the erasure ledger and of the confirmations: the service does not start without
+	// ERASURE_REF_KEY unless APP_ENV is dev, development, test or local.
+	erasureKeys, err := erasure.LoadConsumerKeys(getEnv)
+	if err != nil {
+		return err
+	}
+	erasureQueue := customerEventsQueue
+	if q := getEnv(erasureQueueEnv); q != "" {
+		erasureQueue = q
+	}
+	retentionMonths, err := envconfig.IntAtLeast(retentionMonthsEnv, getEnv(retentionMonthsEnv), defaultRetentionMonths, defaultRetentionMonths)
+	if err != nil {
+		return err
+	}
+	retentionEvery, err := envconfig.PositiveDuration(retentionIntervalEnv, getEnv(retentionIntervalEnv), defaultRetentionEvery, "24h")
+	if err != nil {
+		return err
+	}
+
 	// 2. Database connection
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
@@ -159,8 +201,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	uc := usecase.New(repository.NewRepository(db), gw, usecase.WithGatewayTimeout(gwTimeout))
+	uc := usecase.New(repository.NewRepository(db, repository.WithErasureKeys(erasureKeys)), gw, usecase.WithGatewayTimeout(gwTimeout))
 	events := handler.NewEventHandler(uc)
+	eraser := repository.NewEraser(db, erasureKeys, retention)
+	erasures := handler.NewErasureHandler(eraser)
 
 	// The publisher relays the outbox (the operator's evt.payment.refunded) and, with the saga's
 	// payment step on, answers its commands: it is needed either way.
@@ -190,7 +234,6 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			{handler.CustomerCreatedEvent, events.HandleCustomerCreated},
 			{handler.CustomerUpdatedEvent, events.HandleCustomerChanged},
 			{handler.CustomerStateChangeEvent, events.HandleCustomerChanged},
-			{handler.CustomerDeletedEvent, events.HandleCustomerDeleted},
 		} {
 			if err := c.Subscribe(s.key, s.handle); err != nil {
 				_ = c.Close()
@@ -198,6 +241,23 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			}
 		}
 		stop := func() { _ = c.Close() }
+		if erasureQueue == customerEventsQueue {
+			if err := erasures.Bind(c); err != nil {
+				stop()
+				return nil, fmt.Errorf("failed to subscribe %s: %w", customerEventsQueue, err)
+			}
+		} else {
+			ec, err := newConsumerFunc(conn, customerEventsExchange, erasureQueue, rabbitmq.WithMessageTimeout(messageTimeout))
+			if err != nil {
+				stop()
+				return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
+			}
+			stop = func() { _ = c.Close(); _ = ec.Close() }
+			if err := erasures.Bind(ec); err != nil {
+				stop()
+				return nil, fmt.Errorf("failed to subscribe %s: %w", erasureQueue, err)
+			}
+		}
 		if !sagaPayments {
 			return stop, nil
 		}
@@ -206,7 +266,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			stop()
 			return nil, fmt.Errorf("failed to create consumer %s: %w", sagaPaymentQueue, err)
 		}
-		stop = func() { _ = c.Close(); _ = sc.Close() }
+		stopErasure := stop
+		stop = func() { stopErasure(); _ = sc.Close() }
 		for key, handle := range map[string]rabbitmq.ConsumerHandler{
 			handler.AuthorizeCommand:    sagaHandler.HandleAuthorize,
 			handler.VoidCommand:         sagaHandler.HandleVoid,
@@ -258,6 +319,13 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
 	}()
 	defer func() { <-outboxDone; <-prunerDone }()
+
+	// The retention job deletes the anonymised payments and accounts after the legal period.
+	jobCtx, stopJob := context.WithCancel(ctx)
+	jobDone := make(chan struct{})
+	retentionJob := usecase.NewPurgeErased(eraser, retentionMonths, logger)
+	go func() { defer close(jobDone); runRetention(jobCtx, retentionJob, retentionEvery) }()
+	defer func() { stopJob(); <-jobDone }()
 
 	slog.Info("Account Payment Service Started")
 	<-ctx.Done()

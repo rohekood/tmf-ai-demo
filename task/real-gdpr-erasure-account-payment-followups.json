@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-account-payment",
+  "description": "Open items left by task real-gdpr-erasure-account-payment, none blocking it. The service erases on evt.customer.deleted from the queue it already had (ACCOUNT_PAYMENT_ERASURE_QUEUE defaults to q.account.payment) because scripts/rabbitmq/definitions.json, charts, compose and docs/architecture/PERSONAL_DATA.md are shared areas the task did not edit.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/account-payment",
+  "depends_on": [
+    "real-gdpr-erasure-account-payment"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/rabbitmq/definitions.json: declare q.account-payment.customer.erasure with its dead-letter exchange q.account-payment.customer.erasure.dlx and DLQ q.account-payment.customer.erasure.dlq (as q.agreement.customer.erasure) and bind it to customer.events for evt.customer.deleted; deploy it; set ACCOUNT_PAYMENT_ERASURE_QUEUE=q.account-payment.customer.erasure in the chart and compose; then remove the evt.customer.deleted binding of q.account.payment and extend cmd/server/topology_test.go (TestDefinitionsBindTheCustomerEventFlow, TestRun_ConsumedQueuesMatchDefinitions) to the new queue. Raise-gitops task: raise-gitops-account-payment-erasure-items",
+      "done": false
+    },
+    {
+      "step": "Deployment values: ERASURE_REF_KEY (the same value in every service, docs/PRODUCTION_SECRETS.md) in the account-payment chart (releases/charts) and docker-compose.yml, and ACCOUNT_PAYMENT_RETENTION_MONTHS / ACCOUNT_PAYMENT_RETENTION_INTERVAL if the defaults are not wanted; without the key the service does not start unless APP_ENV is a development value. Also ERASURE_EXPECTED_SERVICES of customer-management lists account-payment",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md (shared): update section 3.3 (the account-payment rows say the event only closes and that there is no outbox: the erase anonymises, and the outbox exists since migration 000007), the account-payment row of section 5 and the actor pseudonymisation table (adopted, migration 000009), and add account-payment to the retention list of 4.7 with the job (ACCOUNT_PAYMENT_RETENTION_MONTHS, minimum 84, clock = end of the calendar year of the payment date)",
+      "done": false
+    },
+    {
+      "step": "Decide with the owner whether the 7-year clock of a payment should be the financial year of the tenant instead of the calendar year (the job assumes the calendar year), and whether an anonymised account with no payment may be deleted earlier than 7 years after it was created",
+      "done": false
+    },
+    {
+      "step": "The vaulted payment method at the provider is not deleted (PERSONAL_DATA.md 4.6 D4): wire the erase to the payment-gateway port's delete operation when real-gdpr-erasure-external-systems defines it (docs/interfaces/external/payment-gateway.md), with retries and reporting",
+      "done": false
+    },
+    {
+      "step": "An account stored with a braced or unhyphenated uuid customer id is not found by the erase (only upper case is matched besides the canonical form). Either canonicalise customer ids at write (CleanCustomerID) together with a data migration that rewrites the stored ids, or confirm no such row exists in any environment",
+      "done": false
+    }
+  ]
+}

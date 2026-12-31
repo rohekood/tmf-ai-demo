@@ -385,6 +385,8 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "badRequest", err.Error())
 	case errors.Is(err, domain.ErrAccountExists):
 		writeError(w, http.StatusConflict, "accountExists", err.Error())
+	case errors.Is(err, domain.ErrCustomerErased):
+		writeError(w, http.StatusConflict, "customerErased", err.Error())
 	case errors.Is(err, domain.ErrUnknownAccount):
 		writeError(w, http.StatusUnprocessableEntity, "unknownAccount", err.Error())
 	case errors.Is(err, domain.ErrAccountNotActive):

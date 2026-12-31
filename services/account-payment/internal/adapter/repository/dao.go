@@ -15,8 +15,10 @@ type AccountTable struct {
 	Description string `gorm:"not null"`
 	State       string `gorm:"not null"`
 	NameDerived bool   `gorm:"not null"`
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// ErasedAt is when the account was anonymised by its customer's erasure (nil for a live account).
+	ErasedAt  *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // TableName is the billing_accounts table.

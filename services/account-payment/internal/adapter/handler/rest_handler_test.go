@@ -58,8 +58,6 @@ func (s *stub) SyncCustomer(context.Context, string, string, string) (bool, erro
 	return false, s.err
 }
 
-func (s *stub) CloseCustomerAccount(context.Context, string) (bool, error) { return false, s.err }
-
 func (s *stub) GetAccount(context.Context, string) (domain.Account, error) { return s.account, s.err }
 
 func (s *stub) ListAccounts(_ context.Context, customerID string, offset, limit int) ([]domain.Account, error) {
@@ -173,6 +171,7 @@ func TestCreateAccountUseCaseFailures(t *testing.T) {
 	}{
 		"invalid":  {errors.Join(domain.ErrInvalid), http.StatusBadRequest, "badRequest"},
 		"exists":   {domain.ErrAccountExists, http.StatusConflict, "accountExists"},
+		"erased":   {domain.ErrCustomerErased, http.StatusConflict, "customerErased"},
 		"internal": {errors.New("db down"), http.StatusInternalServerError, "internalError"},
 	} {
 		t.Run(name, func(t *testing.T) {

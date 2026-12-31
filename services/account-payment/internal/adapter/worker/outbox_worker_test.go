@@ -15,6 +15,7 @@ import (
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/account-payment/internal/adapter/repository"
 	"tmf/services/account-payment/internal/adapter/worker"
@@ -129,6 +130,23 @@ func TestProcessBatch_PublishesToTheExchangeWithUserAndCorrelationHeaders(t *tes
 	stored := load(t, db, e.ID)
 	assert.Equal(t, repository.StatusPublished, stored.Status)
 	assert.NotNil(t, stored.ProcessedAt)
+}
+
+// The confirmation of an erase goes to privacy.events, where Customer Management listens, whatever
+// the exchange the worker publishes the service's own events to.
+func TestProcessBatch_ConfirmationOfAnEraseGoesToThePrivacyExchange(t *testing.T) {
+	w, pub, db := newWorker(t)
+	add(t, db, erasure.ConfirmationRoutingKey, repository.StatusPending, `{"X-Correlation-ID":"corr-1"}`)
+	add(t, db, "evt.payment.refunded", repository.StatusPending, "")
+
+	w.ProcessBatch(context.Background())
+
+	require.Equal(t, 2, pub.count())
+	got := map[string]string{}
+	for _, c := range pub.calls {
+		got[c.Key] = c.Exchange
+	}
+	assert.Equal(t, map[string]string{erasure.ConfirmationRoutingKey: "privacy.events", "evt.payment.refunded": "ex.domain.billing"}, got)
 }
 
 func TestProcessBatch_RowWithoutOrWithUnparseableHeadersStillPublishes(t *testing.T) {

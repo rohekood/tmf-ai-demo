@@ -146,6 +146,8 @@ func testEnv(k string) string {
 		return testProbePort
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	case "APP_ENV":
+		return "test" // the public development erasure keys
 	case "AUTH_ISSUER_URL":
 		return testIssuer.URL
 	case "AUTH_AUDIENCE":
@@ -296,6 +298,7 @@ func TestMain_FatalErrorExitsWithOne(t *testing.T) {
 func TestMain_StopsOnSignal(t *testing.T) {
 	t.Setenv("DB_URL", newDatabase(t, "signal"))
 	t.Setenv("RABBITMQ_URL", testRabbitURL)
+	t.Setenv("APP_ENV", "test")
 	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
 	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
 	go func() {
@@ -474,6 +477,30 @@ func assertDeadLettered(t *testing.T, queue string) {
 	}, 20*time.Second, 200*time.Millisecond, "a malformed event was not dead-lettered to %s", queue)
 }
 
+// bindPrivacyQueue declares privacy.events (the broker's definitions do in production) and a queue
+// bound to the confirmation key, and returns the bodies that arrive on it.
+func bindPrivacyQueue(t *testing.T) <-chan []byte {
+	t.Helper()
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	require.NoError(t, ch.ExchangeDeclare("privacy.events", "topic", true, false, false, false, nil))
+	q, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(q.Name, "evt.privacy.customer.erased", "privacy.events", false, nil))
+	msgs, err := ch.Consume(q.Name, "", true, true, false, false, nil)
+	require.NoError(t, err)
+	out := make(chan []byte, 16)
+	go func() {
+		for m := range msgs {
+			out <- m.Body
+		}
+	}()
+	return out
+}
+
 // probeStatus is the status of GET path on the probe server, 0 while it does not answer.
 func probeStatus(port, path string) int {
 	resp, err := http.Get("http://127.0.0.1:" + port + path)
@@ -564,8 +591,9 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 // TestRun_FollowsTheCustomerLifecycle drives the real wiring through the customer's events: a
 // derived account name follows evt.customer.updated, a chosen name does not, a status change
 // (updated or stateChange) moves the account between active, inactive and closed, and
-// evt.customer.deleted closes the account, which is kept with its payments. Redelivering a
-// change changes nothing more, and malformed change events are dead-lettered.
+// evt.customer.deleted anonymises the account, which is kept closed with its payments, and
+// confirms the erase. Redelivering a change changes nothing more, and malformed events are
+// dead-lettered.
 func TestRun_FollowsTheCustomerLifecycle(t *testing.T) {
 	port := boundPort(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -619,21 +647,36 @@ func TestRun_FollowsTheCustomerLifecycle(t *testing.T) {
 	eventually("evt.customer.updated", map[string]any{"id": chosen, "name": "Someone", "status": "Closed"}, chosen, "state", "closed")
 	assert.Equal(t, "Chosen", account(chosen)["name"])
 
-	// Deletion closes the account and keeps it, with its payments.
+	// Deletion erases the customer: the account stays, closed and anonymised, with its payments,
+	// and the confirmation reaches privacy.events (declared by the broker's definitions in production).
 	id := account(derived)["id"].(string)
 	code, _, payment := call(t, http.MethodPost, base+"/tmf-api/paymentManagement/v4/payment",
 		`{"amount":{"unit":"EUR","value":10},"account":{"id":"`+id+`"},"paymentMethod":{"id":"pm-1"}}`, "Idempotency-Key", "k-"+derived)
 	require.Equal(t, http.StatusCreated, code)
-	eventually("evt.customer.deleted", map[string]any{"id": derived}, derived, "state", "closed")
-	code, _, kept := call(t, http.MethodGet, base+accounts+"/"+id, "")
-	require.Equal(t, http.StatusOK, code)
-	assert.Equal(t, "closed", kept["state"])
-	code, _, _ = call(t, http.MethodGet, base+"/tmf-api/paymentManagement/v4/payment/"+payment["id"].(string), "")
-	assert.Equal(t, http.StatusOK, code, "the payment stays readable")
+	confirmations := bindPrivacyQueue(t)
+	require.Eventually(t, func() bool {
+		publish("evt.customer.deleted", map[string]any{"id": derived})
+		_, _, a := call(t, http.MethodGet, base+accounts+"/"+id, "")
+		return a["state"] == "closed" && a["name"] == "Erased billing account"
+	}, 30*time.Second, 300*time.Millisecond, "the account was not anonymised after evt.customer.deleted")
+	assert.Nil(t, account(derived), "the account no longer names the customer")
+	code, _, kept := call(t, http.MethodGet, base+"/tmf-api/paymentManagement/v4/payment/"+payment["id"].(string), "")
+	require.Equal(t, http.StatusOK, code, "the payment stays readable")
+	assert.Equal(t, "erased", kept["paymentMethod"].(map[string]any)["id"], "without the payment method token")
+	select {
+	case body := <-confirmations:
+		var c struct{ Service, Outcome, CustomerRef string }
+		require.NoError(t, json.Unmarshal(body, &c))
+		assert.Equal(t, "account-payment", c.Service)
+		assert.Equal(t, "erased", c.Outcome)
+		assert.NotContains(t, string(body), derived)
+	case <-time.After(30 * time.Second):
+		t.Fatal("no evt.privacy.customer.erased arrived")
+	}
 
-	// Closed is terminal: a capture with a new key is refused, the earlier key still replays, and a
-	// late "updated Active" (the queue is in order, so the sentinel's creation proves it was
-	// handled) leaves the account closed.
+	// Closed is terminal: a capture with a new key is refused, and a late "updated Active" and a late
+	// "created" of the erased customer (the queue is in order, so the sentinel's creation proves
+	// they were handled) change and create nothing.
 	capture := func(key string) (int, http.Header, map[string]any) {
 		return call(t, http.MethodPost, base+"/tmf-api/paymentManagement/v4/payment",
 			`{"amount":{"unit":"EUR","value":10},"account":{"id":"`+id+`"},"paymentMethod":{"id":"pm-1"}}`, "Idempotency-Key", key)
@@ -641,13 +684,14 @@ func TestRun_FollowsTheCustomerLifecycle(t *testing.T) {
 	code, _, refused := capture("late-" + derived)
 	assert.Equal(t, http.StatusUnprocessableEntity, code)
 	assert.Equal(t, "accountNotActive", refused["code"])
-	code, _, replay := capture("k-" + derived)
-	assert.Equal(t, http.StatusOK, code, "a replay of a capture made before the close still answers")
-	assert.Equal(t, payment["id"], replay["id"])
 	publish("evt.customer.updated", map[string]any{"id": derived, "name": "Ada King", "status": "Active"})
+	publish("evt.customer.created", map[string]any{"id": derived, "name": "Ada King"})
 	sentinel := "cust-" + uuid.NewString()
 	eventually("evt.customer.created", map[string]any{"id": sentinel}, sentinel, "state", "active")
-	assert.Equal(t, "closed", account(derived)["state"], "a late Active does not reopen a closed account")
+	_, _, after := call(t, http.MethodGet, base+accounts+"/"+id, "")
+	assert.Equal(t, "closed", after["state"], "a late Active does not reopen an erased account")
+	assert.Equal(t, "Erased billing account", after["name"])
+	assert.Nil(t, account(derived), "a late created event does not recreate the account")
 
 	// A change for a customer without an account is acknowledged and ignored; a malformed one is
 	// dead-lettered and the event behind it is still processed.
