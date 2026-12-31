@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from real-product-termination-order-followups review",
+  "description": "Non-blocking findings from the review of real-product-termination-order-followups (PR #966).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/order-management",
+  "depends_on": [
+    "real-product-termination-order-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Index the columns the new operator filters use (orders.kind, fulfilment_state, created_at; ListOrders sorts by created_at DESC and was unindexed already) with a migration up and down, or record the expected table size that makes it unnecessary -- done: migration 000012 adds (kind, created_at DESC) and a partial (fulfilment_state, created_at DESC); created_at was already indexed (000001)",
+      "done": true
+    },
+    {
+      "step": "Owner confirmation of the recorded TMF622 deviation (order state stays completed and does not follow fulfilment, for purchases and terminations): ask whether state should follow fulfilment (acknowledged/inProgress -> completed/failed/partial); if yes, a task across both kinds, the cancel and review rules and every reader of state -- decided (TMF622 settles it, workspace rule: no owner question); implementation is task product-order-state-follows-fulfilment",
+      "done": true
+    },
+    {
+      "step": "createdBefore must carry a time zone (RFC 3339): a '+' offset unencoded in a URL arrives as a space and answers 400; document the %2B or Z form in the interface doc or accept a date-only value -- done: documented Z / %2B in docs/interfaces/order-management.json, a zone-less value answers 400, an unencoded + (arrives as a space) is read as +",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Index orders with migration 000012: (kind, created_at DESC) and a partial (fulfilment_state, created_at DESC) WHERE fulfilment_state IS NOT NULL AND fulfilment_state <> 'completed'. No new created_at index: idx_product_orders_created_at (000001) already exists and serves createdBefore and the ORDER BY. Plain CREATE INDEX with SET LOCAL lock_timeout = '5s', not CONCURRENTLY.",
+      "rationale": "The operator filters look for the minority (terminations, failed/open fulfilment), so the indexes are selective; the partial one excludes the completed majority and the NULLs. CONCURRENTLY cannot run in golang-migrate's multi-statement transaction, and SET LOCAL needs that transaction; MIGRATIONS.md s.3 asks for lock_timeout, and pocv 000009 is the precedent for a plain index. Rejected: three single-column indexes (do not serve the sort); a CONCURRENTLY file without lock_timeout (the doc asks for it); no index on the grounds of table size (one row per checkout, unbounded growth, cheap insurance)."
+    },
+    {
+      "timestamp": "2026-12-31T21:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF622 ProductOrder state follows fulfilment (acknowledged -> inProgress -> completed, or failed / partial), reversing the earlier recorded deviation (order-management ARCHITECTURE s.1.7). Decided by the agent under owner delegation, not by the owner.",
+      "rationale": "TMF622 (Product Ordering, ProductOrder state machine: acknowledged, inProgress, completed, failed, partial, cancelled, held, rejected, pending) moves the order to a final state when the order is fulfilled. The workspace rule in /workspaces/tmf-solution/CLAUDE.md says to follow TMF over an earlier recommended deviation and to ask the owner only when TMF does not settle it. Implementation is not done here: it changes the order's state machine (checkout saga completion, cancel and review rules, installation), the events and every reader of state (BFF me_order handlers and cancel, self-service UI ordering types and confirmation page, assurance, appointment, e2e/smoke), so it is a separate cross-kind task, product-order-state-follows-fulfilment. Rejected: changing only order-management here (BFF/UI would show wrong states in between); keeping the deviation (contradicts the workspace rule)."
+    },
+    {
+      "timestamp": "2026-12-31T21:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "createdBefore stays RFC 3339 date-time and must carry a zone; documented as Z or %2B. Also tolerated: an unencoded + (arrives as a space) is read as +. No date-only form.",
+      "rationale": "TMF630 (REST design guidelines) types date-times as ISO 8601 with a zone and defines no date-only filter; a date-only value would need a server-side zone choice that the operator cannot see. A space cannot occur in a valid value, so reading it as + is unambiguous and removes the 400 trap. A zone-less value stays 400 (message names the zone)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-product-termination-order-followups-followups",
+    "pr_number": 998,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/998",
+    "pushed_at": "2026-12-31T21:04:35Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T21:42:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/998",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (-race, split by package), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone exit 0 all pass; CI Go (services/order-management) and standalone pass, rest of CI queued. Own mutations: removing the space-to-plus replace fails the timezone test (killed); dropping the partial index WHERE survives (migration test checks names only; tracked in followups). EXPLAIN on 200k rows: partial index serves fulfilmentState=failed; kind index serves kind+open; bare open uses created_at index (tracked). Non-blocking findings in real-product-termination-order-followups-followups-followups; missing event/script consumers added to product-order-state-follows-fulfilment."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T22:20:43Z",
+    "verdict": "merge",
+    "notes": "Re-ran order-management tests with -race -p 1 (repository, then the rest; all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone ok, validate-task-board clean, CI all green incl. CI summary. Read the full diff. Own mutation: accepting a zone-less createdBefore is killed by the timezone test; reviewer's surviving mutation (partial index WHERE dropped, migration test checks names only) confirmed by reading the test. Judged non-blocking: the kind index serves the main operator queries (kind=termination with failed/open), the partial index serves failed/acknowledged/inProgress, the bare open filter falls back to the created_at index (works, only slower); an index is an optimisation, not behaviour. Index-definition assertion, predicate/open coverage, table size note (plain CREATE INDEX is forced by SET LOCAL in the multi-statement transaction, precedent pocv 000009) and the interface doc superseded note are all tracked as checklist items in real-product-termination-order-followups-followups-followups. The doc inconsistency is a mild, temporary wording gap (ARCHITECTURE carries the superseded note, behaviour unchanged until product-order-state-follows-fulfilment lands)."
+  }
+}

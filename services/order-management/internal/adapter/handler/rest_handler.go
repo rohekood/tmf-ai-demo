@@ -367,9 +367,9 @@ func (h *RestHandler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	filter := domain.OrderFilter{Kind: q.Get("kind"), Fulfilment: q.Get("fulfilmentState")}
 	if b := q.Get("createdBefore"); b != "" {
-		t, err := time.Parse(time.RFC3339, b)
+		t, err := parseInstant(b)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "badRequest", "createdBefore must be an RFC 3339 date")
+			writeError(w, http.StatusBadRequest, "badRequest", "createdBefore must be an RFC 3339 date-time with a time zone (Z or an offset, a + written as %2B)")
 			return
 		}
 		filter.Before = t
@@ -385,6 +385,14 @@ func (h *RestHandler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Result-Count", strconv.Itoa(len(out)))
 	writeJSON(w, http.StatusOK, out)
+}
+
+// parseInstant reads an RFC 3339 date-time (TMF630 REST design guidelines: date-times are ISO 8601,
+// always with a time zone). A "+" offset that a client left unencoded in the URL arrives as a space
+// ("...T10:00:00 01:00"); a space cannot occur in a valid value, so it is read as the "+" it was. A
+// value without a time zone is refused: it would be read in the server's zone.
+func parseInstant(v string) (time.Time, error) {
+	return time.Parse(time.RFC3339, strings.ReplaceAll(v, " ", "+"))
 }
 
 // paging parses offset (default 0) and limit (default defaultLimit); ok is false for a value that

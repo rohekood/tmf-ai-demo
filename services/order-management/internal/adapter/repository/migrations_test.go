@@ -68,8 +68,8 @@ func TestMigration000004_DownThenUpRoundTrip(t *testing.T) {
 	}
 
 	require.NoError(t, m.Up())
-	require.EqualValues(t, 11, version())
-	require.NoError(t, m.Steps(-7), "000011 to 000005 down")
+	require.EqualValues(t, 12, version())
+	require.NoError(t, m.Steps(-8), "000012 to 000005 down")
 	require.EqualValues(t, 4, version())
 	want := indexDef()
 	assert.Contains(t, want, "(created_at)")
@@ -311,6 +311,35 @@ func TestMigration000011_DownThenUpRoundTrip(t *testing.T) {
 
 	require.NoError(t, m.Steps(-1), "000011 down")
 	assert.Empty(t, columns())
+	var orders int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM product_orders`).Scan(&orders).Error)
+	assert.EqualValues(t, 1, orders)
+}
+
+// TestMigration000012_DownThenUpRoundTrip: the operator-filter indexes are created by the up
+// migration and dropped by the down one, which leaves the orders as they were.
+func TestMigration000012_DownThenUpRoundTrip(t *testing.T) {
+	url := freshDBURL(t, "migration_order_indexes")
+	m, err := migrate.New("file://../../../internal/infrastructure/postgres/migrations", url)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	db := openGorm(t, url)
+	indexes := func() []string {
+		var names []string
+		require.NoError(t, db.Raw(`SELECT indexname FROM pg_indexes WHERE tablename = 'product_orders' AND indexname LIKE 'idx_product_orders_%' ORDER BY 1`).Scan(&names).Error)
+		return names
+	}
+
+	require.NoError(t, m.Migrate(11))
+	assert.Equal(t, []string{"idx_product_orders_created_at"}, indexes())
+	require.NoError(t, db.Exec(`INSERT INTO product_orders (id, saga_id, cart_id, customer_id, state, cart, created_at, updated_at)
+		VALUES (gen_random_uuid(), gen_random_uuid(), 'c', 'u', 'acknowledged', '{}', now(), now())`).Error)
+
+	require.NoError(t, m.Steps(1), "000012 up")
+	assert.Equal(t, []string{"idx_product_orders_created_at", "idx_product_orders_fulfilment_state_created_at", "idx_product_orders_kind_created_at"}, indexes())
+
+	require.NoError(t, m.Steps(-1), "000012 down")
+	assert.Equal(t, []string{"idx_product_orders_created_at"}, indexes())
 	var orders int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM product_orders`).Scan(&orders).Error)
 	assert.EqualValues(t, 1, orders)

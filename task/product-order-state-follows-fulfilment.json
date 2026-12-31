@@ -1,0 +1,36 @@
+{
+  "title": "Product order state follows fulfilment (TMF622 state machine)",
+  "description": "TMF622 ProductOrder state machine (acknowledged -> inProgress -> completed, or failed / partial) says the order state follows its fulfilment. Order Management instead stores the order as completed when the checkout saga completes and keeps fulfilment beside it (fulfilment.state), for purchases and terminations (order-management ARCHITECTURE s.1.7, 'The order's state does not follow its fulfilment'). Under the workspace rule 'settle from TM Forum's intent before asking the owner' (CLAUDE.md), the deviation is withdrawn: decided in real-product-termination-order-followups-followups, recorded by the agent under owner delegation. This task implements it across order-management and every reader of state, so a client reading only state gets the TMF622 outcome.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management, services/self-service, services/assurance, services/appointment, docs/interfaces, services/billing-invoicing, services/product-inventory, services/agreement, services/customer-engagement, scripts",
+  "depends_on": [
+    "real-product-termination-order-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Order Management: the order state follows fulfilment for purchases and terminations (acknowledged/inProgress while fulfilment is open, completed on fulfilment completed, failed on failed, partial where TMF622 applies); the nothing-to-fulfil case, the installation step and held/review (Review) keep working; migration for stored orders (backfill from fulfilment_state) with down; tests to 100%",
+      "done": false
+    },
+    {
+      "step": "Cancel rules (domain.CancelRequest / RequestCancel) re-derived on the new states: which states are cancellable, a termination stays not cancellable; tests",
+      "done": false
+    },
+    {
+      "step": "Events and docs: the state-changed events carry the new state; docs/interfaces/order-management.json and order-management ARCHITECTURE s.1.7 replace the deviation text; the operator filters (kind, fulfilmentState, createdBefore) still behave",
+      "done": false
+    },
+    {
+      "step": "Adapt every consumer of order state: services/self-service/bff me_order_handlers.go, me_order_cancel.go, product_terminate.go, me_appointment_handlers.go; self-service UI features/ordering (types.ts, api.ts, OrderConfirmationPage.tsx, smoke/run.mjs); services/assurance and services/appointment handlers/DTOs that read the order state; the e2e/smoke scripts; each with tests",
+      "done": false
+    },
+    {
+      "step": "Adapt the consumers of the order events and of the held state the plan above does not name: evt.order.management.completed is read by services/billing-invoicing (events.go), services/product-inventory (rabbitmq_handler.go, activates the product), services/agreement and services/customer-engagement; decide whether 'completed' stays 'accepted and published' (rename or add an event) or moves to fulfilment completion, record it as a decision and adapt each handler with tests; scripts/review-held-order.sh and tests/e2e (order state asserts, cf. e2e-order-state-completed-after-saga) read the state too",
+      "done": false
+    },
+    {
+      "step": "Smoke the purchase and termination flows in compose and look at the UI order page for acknowledged, inProgress, completed and failed orders",
+      "done": false
+    }
+  ]
+}
