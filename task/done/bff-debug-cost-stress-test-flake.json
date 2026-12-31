@@ -1,7 +1,7 @@
 {
   "title": "Make the BFF debug subscriber stress test deterministic",
   "description": "TestDebugSubscriber_ConcurrentReconcile_StressNoLeak (services/bff/internal/transport/rabbitmq/debug_cost_test.go:333, '1 starts overlapped a running consumer') failed once under CPU load (parallel mutation runs) and passed on rerun. Found in the review of PR #807 (task real-credit-exemption-and-precheck-config); split out of real-credit-exemption-and-precheck-config-followups because it is outside services/credit-check.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [],
@@ -11,7 +11,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T17:12:00Z",
@@ -25,5 +24,12 @@
     "pr_number": 985,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/985",
     "pushed_at": "2026-12-31T17:25:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:30:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/985",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only change. Mutation (Reconcile ignores starting flag) fails the test with overlap and leak errors; 10 procs x count=20, GOMAXPROCS=2, -race all pass; bff tests, coverage gate 100%, lint, vet, standalone modules pass; CI green. Hook runs with s.mu released (startUnlocked), no deadlock. Leak check (open()==0, each channel closed exactly once) retained."
   }
 }
