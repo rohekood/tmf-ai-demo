@@ -30,7 +30,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T04:08:35Z",
@@ -74,5 +74,11 @@
       "decision": "Gateway contract: CaptureRequest.OffSession (merchant-initiated charge), included in the fingerprint only when true, with contract-test item 11 (Fixture.OffSession).",
       "rationale": "A real provider must be told the customer is absent (and may answer AuthenticationRequired). Including the flag only when true leaves every earlier key and stored result valid. Rejected: a separate Gateway method (a second port to implement for every adapter)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-recurring-bill-collection",
+    "pr_number": 952,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/952",
+    "pushed_at": "2026-12-31T04:12:44Z"
+  }
 }
