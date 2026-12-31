@@ -146,6 +146,11 @@ func TestMigration_RefusesADuplicateRedemptionReference(t *testing.T) {
 		require.NoError(t, db.Exec(`INSERT INTO loyalty_transactions (id, customer_id, type, points, remaining, reference, created_at)
 			VALUES (?, ?, 'redemption', -5, 0, 'ref-1', now())`, uuid.NewString(), form).Error)
 	}
-	assert.ErrorContains(t, repository.Migrate(url), "redemption reference")
+	err := repository.Migrate(url)
+	require.Error(t, err)
+	// golang-migrate echoes the whole SQL file into the error, so match text only the guard's runtime
+	// message can produce (the file has "%" where the count is), and rule out the unique key failing instead.
+	assert.ErrorContains(t, err, "1 redemption reference(s) of loyalty_transactions exist under two spellings")
+	assert.NotContains(t, err.Error(), "duplicate key")
 	assert.EqualValues(t, 1, scalar(t, db, `SELECT count(*) FROM loyalty_transactions WHERE customer_id = ?`, canonUpper), "nothing was rewritten")
 }
