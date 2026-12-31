@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-auth0-customer-id-claim review",
   "description": "Non-blocking findings from the review of PR #953 (task real-auth0-customer-id-claim).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "canonicalCustomerId (identity/auth0/actions/customer-id-claim.js) differs from Go uuid.Parse in 4 inputs: JS accepts urn:uuid:<32 hex> (Go does not); Go accepts upper-case URN:UUID: prefix, [uuid] and mismatched {uuid] / (JS rejects, fail-closed). Align the JS with Go (or change the comment/doc 'exactly the forms ... accepts' to 'a subset, plus urn:uuid:<32hex>'), and add a shared-vector test",
-      "done": false
+      "done": true
     },
     {
       "step": "docs/interfaces/external/identity-provider.md s.2.2 says a token refresh re-runs the Action; Auth0 post-login Actions run on interactive login, not on a refresh-token exchange, so a refreshed token keeps the claims of the original login. Correct the text and state that M2M (client-credentials) tokens never get the claim (post-login does not run for them)",
-      "done": false
+      "done": true
     },
     {
       "step": "Add a test that the Action sets the claim on the access token only (api.idToken.setCustomClaim is never called) so the 'access token only' rule is guarded, not just implied",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T10:17:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared vectors live in pkg/erasure/testdata/customer_id_vectors.json; the JS test reads it by relative path, the Go test from its own module.",
+      "rationale": "A Go test reading identity/auth0/actions/testdata would reach outside the pkg module and break standalone module builds (check-modules-standalone); the JS test already runs from the repo checkout. Rejected: duplicating the vectors in two files (they would drift, the thing the task prevents)."
+    },
+    {
+      "timestamp": "2026-12-31T10:17:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Aligned the JS to Go as a fail-closed SUBSET, not exactly: JS now rejects urn:uuid:<32 hex> and accepts the urn prefix in any case (both match Go), but still rejects [uuid], (uuid), mismatched {uuid] and any other wrapped 38-byte value that Go accepts because uuid.Parse ignores the first and last byte.",
+      "rationale": "Accepting arbitrary wrapper bytes (including NUL) in a claim minted into a token is unsafe-by-looseness for no benefit; Go side is unchanged (task says no behaviour change). Vectors carry an optional go field for those inputs, and the tests enforce that JS never accepts anything Go rejects or canonicalises differently."
+    },
+    {
+      "timestamp": "2026-12-31T10:17:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Did NOT adopt the checklist premise that post-login Actions do not run on a refresh-token exchange. Docs section 2.2 keeps saying a refresh re-runs the Action, now with the cited Auth0 page and consequences, and states M2M tokens never get the claim.",
+      "rationale": "Auth0's current page 'About the Post Login Trigger' (https://auth0.com/docs/customize/actions/explore-triggers/post-login) says the trigger runs 'when a Refresh Token is exchanged'. Writing the opposite would be false. M2M tokens go through the separate credentials-exchange trigger, so post-login does not run for them, as the checklist states."
     }
   ]
 }

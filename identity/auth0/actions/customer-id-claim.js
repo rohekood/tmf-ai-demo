@@ -17,23 +17,39 @@
 const CUSTOMER_ID_CLAIM = 'https://tmf.rohekood.com/customer_id';
 
 const HEX32 = /^[0-9a-f]{32}$/i;
+const HYPHENATED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const URN_PREFIX = /^urn:uuid:/i;
 
-// canonicalCustomerId returns the lowercase hyphenated form of a uuid, whatever form it arrives in
-// (upper case, unhyphenated, {braced}, urn:uuid:), exactly the forms pkg/erasure.CanonicalCustomerID
-// (Go uuid.Parse) accepts. Anything else, including a non-string, returns null.
+// canonicalCustomerId returns the lowercase hyphenated form of a uuid, or null.
+//
+// It accepts exactly these forms (hex digits in either case), each of which Go's uuid.Parse, hence
+// pkg/erasure.CanonicalCustomerID, accepts and canonicalises to the same string:
+//   xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx        hyphenated
+//   xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx            32 hex, no hyphens
+//   {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}      braced, hyphenated
+//   urn:uuid:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx   prefix in any case, hyphenated only
+// This is a deliberate SUBSET of what Go accepts: uuid.Parse ignores the first and last character of a
+// 38 byte value, so it also takes [uuid], (uuid) and the mismatched {uuid]; the Action fails closed on
+// those (no claim). The reverse never holds: nothing this accepts is rejected by Go, and urn:uuid: with
+// 32 unhyphenated digits (which Go rejects) is rejected here too. Shared vectors that pin both sides:
+// pkg/erasure/testdata/customer_id_vectors.json. A non-string returns null.
 function canonicalCustomerId(value) {
   if (typeof value !== 'string') {
     return null;
   }
   let s = value;
-  if (s.startsWith('urn:uuid:')) {
+  if (URN_PREFIX.test(s)) {
     s = s.slice('urn:uuid:'.length);
+    if (!HYPHENATED.test(s)) {
+      return null;
+    }
   } else if (s.length === 38 && s.startsWith('{') && s.endsWith('}')) {
     s = s.slice(1, -1);
+    if (!HYPHENATED.test(s)) {
+      return null;
+    }
   }
-  const hex = s.length === 36 && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)
-    ? s.replaceAll('-', '')
-    : s;
+  const hex = HYPHENATED.test(s) ? s.replaceAll('-', '') : s;
   if (!HEX32.test(hex)) {
     return null;
   }
