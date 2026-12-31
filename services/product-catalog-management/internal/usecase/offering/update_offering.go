@@ -99,11 +99,17 @@ func (uc *UpdateProductOfferingUseCase) Execute(ctx context.Context, input ports
 		}
 	}
 
-	// Attachments are validated only when the request replaces them, and then only the new or
-	// changed ones: an attachment stored before url validation existed must not block an
+	// The fee currency is validated only when the request replaces the prices, so a stored
+	// mismatched offering can still be renamed or retired. Attachments likewise, and then only
+	// the new or changed ones: an attachment stored before url validation existed must not block an
 	// unrelated update (e.g. a rename) or a request that echoes it back unchanged.
 	if err := offering.ValidateFields(); err != nil {
 		return nil, err
+	}
+	if input.Prices != nil {
+		if err := offering.ValidateFeeCurrency(); err != nil {
+			return nil, err
+		}
 	}
 	if input.Attachments != nil {
 		if err := offering.ValidateChangedAttachments(storedAttachments); err != nil {

@@ -1,0 +1,58 @@
+{
+  "title": "Follow-ups from gap-008-onetime-fee-pricing review",
+  "description": "Non-blocking findings from the review of gap-008-onetime-fee-pricing (PR #698).",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/pricing, services/product-catalog-management, docs/interfaces",
+  "depends_on": [
+    "gap-008-onetime-fee-pricing"
+  ],
+  "checklist": [
+    {
+      "step": "Confirm with the owner that the install fee is charged per unit (fee x quantity, e.g. 2 lines of the same broadband offering = 2 installs); the pricing decision assumes yes. If it is once per cart line, change Calculate and the docs.",
+      "done": true
+    },
+    {
+      "step": "Pricing logs one WARN per priced cart item whose one-time fee is dropped (empty or other currency), on every reprice, so a misconfigured offering in an active cart repeats it. Consider fixing it at the source: validate the fee currency when the catalog replica is synced (sync.go) and warn once there, or rate-limit the pricing WARN.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:37:54Z",
+      "recorded_by": "task-worker",
+      "decision": "The one-time install fee is charged per unit: quantity N is N fees (fee x quantity), and two cart lines of the same offering add up. Code already did this; docs and a multi-line test now pin it.",
+      "rationale": "Settled from TM Forum intent under the owner's delegation (workspace rule: settle from TMF before asking), not an owner confirmation. TMF663 Shopping Cart and TMF622 Product Order carry itemPrice per unit and itemTotalPrice reflecting the quantity; a TMF620 ProductOfferingPrice of priceType oneTime is the charge for each instance of the product acquired. Rejected: once per cart line (would make quantity change the recurring total but not the install, contradicting the per-instance semantics)."
+    },
+    {
+      "timestamp": "2026-12-31T21:37:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix the repeated WARN at both ends: product-catalog-management rejects a one_time price whose currency differs from the offering's first recurring price (empty currency was already rejected); pricing's replica sync warns once per catalog change and no longer stores such a fee; the per-reprice guard in Calculate stays but logs at debug.",
+      "rationale": "Validation at write time removes the misconfiguration at source; the sync warning covers offerings written before the validation, once per change rather than per reprice. Rejected: rate-limiting the pricing WARN (stateful, hides the cause) and removing the Calculate guard (rows stored earlier could then fail a cart). Offerings with only a one_time price are not validated against a recurring price (none to total with)."
+    },
+    {
+      "timestamp": "2026-12-31T22:08:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Fee currency is validated on update only when the request replaces prices (input.Prices != nil); creation (Validate) always validates. ValidateFields no longer includes it; it is the exported ValidateFeeCurrency. Follow-ups #2 and #3 removed from the gap-008 followups task as fixed here; #1 (ANALYSIS.md docs) kept.",
+      "rationale": "Follows the attachments precedent in update_offering.go, so a stored offering with a mismatched fee (earlier code allowed it) can still be renamed or retired. Rejected: documenting that prices must be fixed first, which blocks lifecycle retirement of a legacy offering."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-008-onetime-fee-pricing-followups",
+    "pr_number": 999,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/999",
+    "pushed_at": "2026-12-31T21:38:23Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T22:46:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/999",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Fee currency now validated on create (Validate) and on update only when input.Prices != nil; rename and retire of a stored mismatched offering pass; prices replaced with a mismatch are rejected without Update. No other price write path (rabbitmq handler goes through the use cases). Mutations killed: dropping the check in Validate, `if true` and `if false` on the update guard. Tests (all packages, -race), coverage gate 100%, golangci-lint 0 issues, go vet, standalone-modules check (exit 0) pass; CI summary green. No visible surface. Remaining ANALYSIS.md doc item tracked in gap-008-onetime-fee-pricing-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T23:19:12Z",
+    "verdict": "merge",
+    "notes": "Re-ran after rework round 1 on head 17cbe854: product-catalog-management tests (-race -p 1, split by package) pass; coverage gate 100%; golangci-lint 0 issues; check-modules-standalone ok; validate-task-board clean; CI incl. CI summary green. Fee currency validated in Validate on create always and in update only when input.Prices != nil; only two price write paths (create, update), the rabbitmq handler goes through the use cases. Own mutation (guard replaced by true) killed by TestUpdateOffering_FeeCurrencyCheckedOnlyWhenPricesReplaced, reverted. Followups trimming matches the fix; ANALYSIS.md item kept. Earlier parts unchanged."
+  }
+}

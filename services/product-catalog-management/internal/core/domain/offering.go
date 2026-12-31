@@ -72,6 +72,9 @@ func (o *ProductOffering) Validate() error {
 	if err := o.ValidateFields(); err != nil {
 		return err
 	}
+	if err := o.ValidateFeeCurrency(); err != nil {
+		return err
+	}
 	return o.ValidateAttachments()
 }
 
@@ -100,7 +103,7 @@ func (o *ProductOffering) ValidateChangedAttachments(stored []Attachment) error 
 	return nil
 }
 
-// ValidateFields checks everything except the attachments.
+// ValidateFields checks everything except the attachments and the fee currency.
 func (o *ProductOffering) ValidateFields() error {
 	if o.Name == "" {
 		return NewValidationError("name is required")
@@ -129,5 +132,31 @@ func (o *ProductOffering) ValidateFields() error {
 		}
 	}
 
+	return nil
+}
+
+// ValidateFeeCurrency requires every one_time price (an install fee) of an offering that has a
+// recurring price to be in that price's currency: Pricing totals the fee into a cart in the
+// currency of the recurring price and never converts, so a fee in another currency could never
+// be charged. The recurring price Pricing uses is the first one, so it is the reference.
+// Update calls it only when the request replaces the prices, so an offering stored with a
+// mismatched fee (earlier code allowed it) can still be renamed or retired.
+func (o *ProductOffering) ValidateFeeCurrency() error {
+	prices := o.ProductOfferingPrice
+	currency := ""
+	for _, p := range prices {
+		if p.PriceType == "recurring" {
+			currency = p.Price.Unit
+			break
+		}
+	}
+	if currency == "" {
+		return nil
+	}
+	for _, p := range prices {
+		if p.PriceType == "one_time" && p.Price.Unit != currency {
+			return NewValidationError("one_time price currency must be the recurring price currency " + currency)
+		}
+	}
 	return nil
 }

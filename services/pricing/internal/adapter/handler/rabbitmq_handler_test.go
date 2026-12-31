@@ -1,8 +1,11 @@
 package handler_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -436,6 +439,27 @@ func TestHandleCatalogEvent_KeepsTheFirstOneTimePriceAsTheFee(t *testing.T) {
 	assert.InDelta(t, 30, uc.price.Amount, 1e-9)
 	assert.Equal(t, "reduced", uc.price.TaxCategory)
 	assert.Equal(t, &domain.OneTimeFee{Amount: 99, Currency: "EUR", TaxCategory: "install"}, uc.price.OneTime)
+}
+
+// A fee that cannot be totalled with the recurring price (another currency, or none) is not
+// replicated, and the sync warns once, naming the offering, instead of every reprice doing it.
+func TestHandleCatalogEvent_DropsAFeeOutsideTheRecurringCurrencyWithOneWarning(t *testing.T) {
+	for _, unit := range []string{"USD", ""} {
+		out := &bytes.Buffer{}
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(out, nil)))
+		uc := &fakeUC{}
+		payload := `{"productOffering": {"id": "00000000-0000-4000-8000-0000000000a1", "productOfferingPrice": [
+			{"priceType": "one_time", "price": {"unit": "` + unit + `", "value": 99}},
+			{"priceType": "recurring", "price": {"unit": "EUR", "value": 30}}]}}`
+		err := newHandler(uc).HandleCatalogEvent(context.Background(), []byte(payload))
+		slog.SetDefault(prev)
+		require.NoError(t, err)
+		assert.InDelta(t, 30, uc.price.Amount, 1e-9)
+		assert.Nil(t, uc.price.OneTime)
+		assert.Equal(t, 1, strings.Count(out.String(), "level=WARN"), out.String())
+		assert.Contains(t, out.String(), "00000000-0000-4000-8000-0000000000a1")
+	}
 }
 
 func TestHandleCatalogEvent_NoFeeWithoutARecurringPrice(t *testing.T) {
