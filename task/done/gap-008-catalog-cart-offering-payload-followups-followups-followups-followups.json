@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from gap-008-catalog-cart-offering-payload-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-008-catalog-cart-offering-payload-followups-followups-followups (PR #697, https://github.com/rohekood/tmf-ai-demo/pull/697).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "services/pricing",
+  "depends_on": [
+    "gap-008-catalog-cart-offering-payload-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Owner confirms the interpretation 'first bill = first captured payment (first recurring period plus the fee, VAT on both)' until a bill run exists (recorded in the parent's decisions and gap-008-onetime-fee-payment); if the owner wants the fee as a separate payment, adjust gap-008-onetime-fee-payment",
+      "done": true
+    },
+    {
+      "step": "Coordinate gap-008-onetime-fee-cart/-order/-quote with the open item in gap-023-vat-rate-overrides-followups (per-line taxRate carried and shown by cart, order, quote): the fee line has its own tax rate, so the two must agree on one shape; add a depends_on or a decision entry",
+      "done": true
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-31T13:08:20Z",
+      "raised_by": "task-worker",
+      "question": "Is the first bill the first captured payment (first recurring period plus the one-time fee, VAT on both) until a bill run exists, or should the fee be a separate payment?",
+      "context": "Interpretation recorded in the parent's decisions and gap-008-onetime-fee-payment. Only the owner can confirm; if a separate payment is wanted, gap-008-onetime-fee-payment must be adjusted.",
+      "answer": "Settled from the owner's 2026-12-26 decision (fee charged on the first bill, billing-invoicing bills it) and TM Forum intent (TMF622 oneTime plus recurring item prices, TMF678 first CustomerBill aggregates oneTime and recurring billing rates, TMF676 Payment against a bill). See the decision of 2026-12-31T19:26:00Z.",
+      "answered_at": "2026-12-31T19:26:00Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:08:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The fee line's tax rate is already per line in the shipped shape: cart cartTotalPrice[] oneTime entry, cart item price[] oneTime, order orderTotalPrice[]/item price[] and quote Totals.OneTime/Item.OneTime each carry {priceType, amount, netAmount, taxAmount, taxRate, currency}. gap-023-vat-rate-overrides-followups item 'cart, order and quote carry and show the per-line taxRate' must therefore extend these entries (recurring entry gets the same taxRate field, one shape for both) and not add a second structure. No depends_on added: both gap-008-onetime-fee-cart/-order/-quote are closed, so the ordering is already satisfied.",
+      "rationale": "Rejected a separate fee-tax field or a depends_on edge: the data already exists on the oneTime entries and the dependencies are closed; an extra edge would only add noise. Left gap-023 file untouched (outside this task's scope)."
+    },
+    {
+      "timestamp": "2026-12-31T19:26:00Z",
+      "recorded_by": "agent (owner delegated to TMF intent 2026-12-31)",
+      "decision": "The question is settled; no owner input needed. (1) The owner already decided on 2026-12-26 (recorded in closed gap-008-onetime-fee-payment) that the fee is NOT taken at checkout: it is a separate invoice line on the first bill, which billing-invoicing already bills, and collecting the bill is tracked in real-recurring-bill-collection. So the 'first captured payment = first period plus fee' interpretation is superseded and gap-008-onetime-fee-payment needs no change (it is closed and its items are marked superseded). (2) TM Forum intent agrees: TMF622 productOrderItem itemPrice/itemTotalPrice carry oneTime and recurring prices side by side (priceType); TMF678 CustomerBill aggregates appliedCustomerBillingRate entries of both types (oneTime and recurring) on the first bill; TMF676 Payment is made against a bill or order as one amount, not per price component. The fee is therefore a oneTime billing rate on the first CustomerBill, with VAT on it, and the payment collects that bill.",
+      "rationale": "Rejected asking the owner again (owner rule 2026-12-31: settle from TMF intent first, and TMF plus the owner's 2026-12-26 decision settle it). Rejected editing gap-008-onetime-fee-payment: it is closed and superseded, and the board's rule is not to edit other tasks' checklists."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-008-catalog-cart-offering-payload-followups-followups-followups-followups",
+    "pr_number": 989,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/989",
+    "pushed_at": "2026-12-31T19:28:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:29:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/989",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Task-files-only change. Owner decision of 2026-12-26 verified in closed gap-008-onetime-fee-payment (fee not taken at checkout, charged on first bill, billing-invoicing bills it; classify() accepts oneTime charges). Only this task's file changed; decisions appended only. Tax-rate shape decision consistent with oneTime entries carrying taxRate in cart/quote. Validator clean. CodeQL checks still pending at review time, none failed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T19:47:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran validate-task-board (clean); read full diff (only this task's file, moved to done/); verified owner 2026-12-26 decision in gap-008-onetime-fee-payment; answer attributed to agent under owner delegation, not the owner; all checklist items done, no open question; merge-tree vs origin/main clean (0 behind); CI green incl. CodeQL. Task-files-only, no code/tests to run."
+  }
+}
