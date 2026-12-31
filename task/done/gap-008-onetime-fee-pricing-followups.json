@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-onetime-fee-pricing review",
   "description": "Non-blocking findings from the review of gap-008-onetime-fee-pricing (PR #698).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/pricing, services/product-catalog-management, docs/interfaces",
   "depends_on": [
@@ -44,15 +44,10 @@
     "pushed_at": "2026-12-31T21:38:23Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T22:06:06Z",
+    "reviewed_at": "2026-12-31T22:46:09Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/999",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking (missed by review): validateFeeCurrency runs inside ValidateFields (offering.go:132), which update_offering.go:105 runs on every update, so a stored offering with a mismatched one_time currency cannot be renamed or retired by a PATCH that does not fix prices. Earlier code allowed such rows (only an empty currency was rejected; this PR's own rationale relies on them existing). Validate the fee currency only when input.Prices != nil, as attachments are validated only when changed, and add an update-offering use-case test for an unrelated PATCH (rename and retire) on a stored mismatched offering."
-      }
-    ],
-    "notes": "Tests (whole pricing and product-catalog-management modules, -race), coverage gate 100% for both, vet, golangci-lint, gofmt, standalone-modules check all pass; 3 mutations killed. Non-blocking findings tracked in gap-008-onetime-fee-pricing-followups-followups. OVERRIDDEN by pr-decision: reviewer follow-ups #2 and #3 (gap-008-onetime-fee-pricing-followups-followups) are blocking and belong in this PR; trim that follow-up task to the ANALYSIS.md item once fixed."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Fee currency now validated on create (Validate) and on update only when input.Prices != nil; rename and retire of a stored mismatched offering pass; prices replaced with a mismatch are rejected without Update. No other price write path (rabbitmq handler goes through the use cases). Mutations killed: dropping the check in Validate, `if true` and `if false` on the update guard. Tests (all packages, -race), coverage gate 100%, golangci-lint 0 issues, go vet, standalone-modules check (exit 0) pass; CI summary green. No visible surface. Remaining ANALYSIS.md doc item tracked in gap-008-onetime-fee-pricing-followups-followups."
+  }
 }
