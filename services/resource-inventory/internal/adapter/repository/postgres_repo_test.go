@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -621,21 +622,24 @@ func TestCreateResources_LocksSeveralExternalIDsWithoutDeadlock(t *testing.T) {
 
 // meetAfterFirstActivationLock makes the first activation advisory lock taken through db meet the
 // other transaction at r, each holding that lock. The order lock shares the statement text but not
-// its namespace argument, so it is told apart by the bound namespace.
-func meetAfterFirstActivationLock(t *testing.T, db *gorm.DB, r *rendezvous) {
+// its namespace argument, so it is told apart by the bound namespace. The returned counter reports
+// how many times the pause fired, so a test can fail loudly when the match never triggers.
+func meetAfterFirstActivationLock(t *testing.T, db *gorm.DB, r *rendezvous) *atomic.Int32 {
 	t.Helper()
 	var once sync.Once
+	fired := new(atomic.Int32)
 	require.NoError(t, db.Callback().Raw().After("gorm:raw").Register("meet:activation-lock", func(tx *gorm.DB) {
 		if !strings.Contains(tx.Statement.SQL.String(), "pg_advisory_xact_lock") {
 			return
 		}
 		for _, v := range tx.Statement.Vars {
 			if v == "resource-inventory.activation" {
-				once.Do(r.meet)
+				once.Do(func() { fired.Add(1); r.meet() })
 				return
 			}
 		}
 	}))
+	return fired
 }
 
 // Two completions lock overlapping external-id sets given in opposite orders. Each holds its first
@@ -658,13 +662,15 @@ func TestCreateResources_OppositeLockOrdersDoNotDeadlock(t *testing.T) {
 	}
 	dbA, dbB := setupDB(t), setupDB(t)
 	r := newRendezvous(setupDB(t))
-	meetAfterFirstActivationLock(t, dbA, r)
-	meetAfterFirstActivationLock(t, dbB, r)
+	firedA := meetAfterFirstActivationLock(t, dbA, r)
+	firedB := meetAfterFirstActivationLock(t, dbB, r)
 
 	interleave(t,
 		func() error { return repository.NewRepository(dbA).CreateResources(ctx, a) },
 		func() error { return repository.NewRepository(dbB).CreateResources(ctx, b) })
 
+	require.EqualValues(t, 1, firedA.Load(), "activation-lock pause never fired on handle A: the statement or namespace match is stale")
+	require.EqualValues(t, 1, firedB.Load(), "activation-lock pause never fired on handle B: the statement or namespace match is stale")
 	check := repository.NewRepository(setupDB(t))
 	for _, res := range append(a, b...) {
 		assert.Equal(t, "reserved", stateOf(t, check, res))

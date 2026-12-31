@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from resource-inventory-activation-lock-sort-test review",
   "description": "Non-blocking findings from the review of PR #949 (task resource-inventory-activation-lock-sort-test).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/resource-inventory",
   "depends_on": [
@@ -10,9 +10,17 @@
   "checklist": [
     {
       "step": "TestCreateResources_OppositeLockOrdersDoNotDeadlock: assert the meetAfterFirstActivationLock callback actually fired on both handles (e.g. a counter checked after interleave), so a pause that never triggers (changed statement text or namespace argument) fails loudly instead of silently reducing the test to a racy one that can pass without the sort",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:51:40Z",
+      "recorded_by": "task-worker",
+      "decision": "meetAfterFirstActivationLock returns an atomic counter incremented inside the once-guarded meet; the test requires it to equal 1 on each handle after interleave.",
+      "rationale": "Mutation-checked: changing the namespace or the statement text fails with a clear message; removing the sort still fails with a deadlock. Rejected a boolean flag: a counter also shows the pause fired exactly once."
+    }
+  ],
+  "stage": "implementing"
 }
