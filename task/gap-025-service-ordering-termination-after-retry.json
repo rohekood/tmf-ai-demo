@@ -44,5 +44,11 @@
       "rationale": "Inventory matches services by product_order_id (= serviceOrder.orderId, carried by the retry) and the item id, which the retry keeps, so a retried product already terminates correctly."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-ordering-termination-after-retry",
+    "pr_number": 945,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/945",
+    "pushed_at": "2026-12-31T01:59:28Z"
+  }
 }
