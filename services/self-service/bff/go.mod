@@ -9,7 +9,7 @@ require (
 	github.com/rabbitmq/amqp091-go v1.17.0
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/rabbitmq v0.45.0
-	golang.org/x/time v0.12.0
+	golang.org/x/time v0.16.0
 	tmf/pkg v0.0.0-00010101000000-000000000000
 )
 
