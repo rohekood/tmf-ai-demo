@@ -250,7 +250,9 @@ func (s *Service) finishDeactivation(ctx context.Context, d domain.Deactivation)
 
 // Resume finishes the requested activations and deactivations last updated before the time. An
 // item that fails again (the network is still unavailable, inside its retry budget) is logged and
-// left for the next run; only a failure to list them is returned.
+// deferred: its last update moves to now, so it is not picked up again before the staleness period
+// has passed again and a still-failing head of the queue cannot starve newer commands. The retry
+// budget is still measured from when the command was stored. Only a failure to list them is returned.
 func (s *Service) Resume(ctx context.Context, before time.Time, limit int) (int, error) {
 	acts, err := s.repo.ListStaleActivations(ctx, before, limit)
 	if err != nil {
@@ -264,6 +266,7 @@ func (s *Service) Resume(ctx context.Context, before time.Time, limit int) (int,
 	for _, a := range acts {
 		if _, err := s.finishActivation(ctx, a); err != nil {
 			slog.WarnContext(ctx, "resuming the activation failed, it is tried again later", "activationId", a.ID, "externalId", a.ExternalID, "error", err)
+			s.deferAttempt(ctx, func(ctx context.Context) error { return s.repo.DeferActivation(ctx, a.ID, s.now()) }, a.ID)
 			continue
 		}
 		resumed++
@@ -271,11 +274,20 @@ func (s *Service) Resume(ctx context.Context, before time.Time, limit int) (int,
 	for _, d := range deacts {
 		if _, err := s.finishDeactivation(ctx, d); err != nil {
 			slog.WarnContext(ctx, "resuming the deactivation failed, it is tried again later", "deactivationId", d.ID, "externalId", d.ExternalID, "error", err)
+			s.deferAttempt(ctx, func(ctx context.Context) error { return s.repo.DeferDeactivation(ctx, d.ID, s.now()) }, d.ID)
 			continue
 		}
 		resumed++
 	}
 	return resumed, nil
+}
+
+// deferAttempt records the back-off of a failed resume attempt; failing to do so is only logged,
+// the command is then retried on the next run.
+func (s *Service) deferAttempt(ctx context.Context, fn func(context.Context) error, id string) {
+	if err := s.tm.Run(ctx, fn); err != nil {
+		slog.WarnContext(ctx, "could not back off a command that failed to resume", "id", id, "error", err)
+	}
 }
 
 // takeDown runs the take-back and returns what to record on the deactivation.

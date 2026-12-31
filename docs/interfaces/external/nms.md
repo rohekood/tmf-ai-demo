@@ -187,7 +187,7 @@ then rolls the reference back again, so `Rollback` of a reference that is gone m
 
 ## 12. The wire protocol of `nms.HTTP`
 
-Base URL from `SERVICE_ACTIVATION_NMS_URL`, version `v1` in the path (section 8). JSON bodies, bearer token if configured.
+Base URL from `SERVICE_ACTIVATION_NMS_URL`, version `v1` in the path (section 8). JSON bodies, bearer token if configured. A token is only accepted with an `https` base URL, or `http` to a loopback host (`localhost`, `127.0.0.1`, `::1`). An external id or reference that is empty, `.` or `..` is refused (`ErrRejected`) without a call, and an apply answered with such a `ref` is unusable (transient).
 
 | Call | Request | Success | Refusal (`ErrRejected`) | Anything else |
 |---|---|---|---|---|

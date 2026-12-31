@@ -208,3 +208,31 @@ func (r *Repo) ListStaleDeactivations(ctx context.Context, before time.Time, lim
 	}
 	return out, nil
 }
+
+// DeferActivation moves the last update of a still requested activation to at.
+func (r *Repo) DeferActivation(ctx context.Context, id string, at time.Time) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	err = tx.Model(&ActivationModel{}).Where("id = ? AND state = ?", id, domain.StateRequested).
+		Update("updated_at", at).Error
+	if err != nil {
+		return fmt.Errorf("db defer activation failed: %w", err)
+	}
+	return nil
+}
+
+// DeferDeactivation moves the last update of a still requested deactivation to at.
+func (r *Repo) DeferDeactivation(ctx context.Context, id string, at time.Time) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	err = tx.Model(&DeactivationModel{}).Where("id = ? AND state = ?", id, domain.StateRequested).
+		Update("updated_at", at).Error
+	if err != nil {
+		return fmt.Errorf("db defer deactivation failed: %w", err)
+	}
+	return nil
+}

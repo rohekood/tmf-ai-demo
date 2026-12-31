@@ -80,6 +80,12 @@
       "recorded_by": "task-worker",
       "decision": "Chart/env wiring of the new settings (SERVICE_ACTIVATION_NMS_*, RETRY_BUDGET, RESUME_*) and the NMS token Secret is left for gap-025-service-activation-chart-followups; the service chart was not bumped and the umbrella chart needs no bump from this task.",
       "rationale": "The chart and secrets (SOPS via gitops) are a separate concern with its own task; defaults keep the deployed behaviour (mock NMS) working unchanged, with the retry budget and resumer active at their defaults."
+    },
+    {
+      "timestamp": "2026-12-31T14:22:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Resume back-off: new Repository ports DeferActivation/DeferDeactivation set updated_at to now on a still-requested row after a failed resume attempt (in its own transaction; a failure to record it is only logged). Dot and empty path segments of an external id or ref are refused as domain.ErrRejected without a call; a dot ref returned by the NMS on apply is an unusable answer (transient).",
+      "rationale": "Rejected rotating the list order: it needs state and does not stop a failing head from being retried every tick. The retry budget still counts from CreatedAt, so back-off cannot extend it (tested). ErrRejected for the id/ref is a definite refusal, retrying cannot change it; an NMS-returned bad ref may be fixed on a later answer, so it stays transient like other malformed answers. Loopback hosts (localhost, 127.0.0.0/8, ::1) may carry a token over http."
     }
   ],
   "git": {
@@ -120,5 +126,5 @@
     ],
     "notes": "Overridden by pr-decision: tests (-race), coverage gate 100%, golangci-lint, check-modules-standalone all pass and CI core jobs pass, the review's numbers are real; but four findings filed as non-blocking belong in this PR (see comments). Remaining follow-ups: chart wiring and the Resume cross-replica lock (idempotent PUT, harmless duplicates)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

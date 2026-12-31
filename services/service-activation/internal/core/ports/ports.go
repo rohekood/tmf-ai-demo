@@ -38,6 +38,12 @@ type Repository interface {
 	ListStaleActivations(ctx context.Context, before time.Time, limit int) ([]domain.Activation, error)
 	// ListStaleDeactivations is ListStaleActivations for deactivations.
 	ListStaleDeactivations(ctx context.Context, before time.Time, limit int) ([]domain.Deactivation, error)
+	// DeferActivation sets the last update of an activation that is still requested to at, so that
+	// ListStaleActivations does not return it again before the staleness period has passed again:
+	// the back-off of a resume attempt that failed. A finished activation is left alone.
+	DeferActivation(ctx context.Context, id string, at time.Time) error
+	// DeferDeactivation is DeferActivation for deactivations.
+	DeferDeactivation(ctx context.Context, id string, at time.Time) error
 }
 
 // TransactionManager runs fn in one database transaction.

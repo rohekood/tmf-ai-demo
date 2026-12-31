@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"testing"
 	"time"
 
@@ -27,8 +28,8 @@ type fakeRepo struct {
 	deactivations                                       map[string]domain.Deactivation
 	findActErr, createDeacErr, lockDeacErr, saveDeacErr error
 	// beforeLockDeac runs at the start of LockDeactivation.
-	beforeLockDeac         func(id string)
-	staleErr, staleDeacErr error
+	beforeLockDeac                   func(id string)
+	staleErr, staleDeacErr, deferErr error
 }
 
 func (r *fakeRepo) FindActivationByExternalID(_ context.Context, externalID string) (domain.Activation, error) {
@@ -80,9 +81,13 @@ func (r *fakeRepo) ListStaleActivations(_ context.Context, before time.Time, lim
 	}
 	var out []domain.Activation
 	for _, a := range r.byID {
-		if a.State == domain.StateRequested && a.UpdatedAt.Before(before) && len(out) < limit {
+		if a.State == domain.StateRequested && a.UpdatedAt.Before(before) {
 			out = append(out, a)
 		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.Before(out[j].UpdatedAt) })
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	return out, nil
 }
@@ -93,11 +98,37 @@ func (r *fakeRepo) ListStaleDeactivations(_ context.Context, before time.Time, l
 	}
 	var out []domain.Deactivation
 	for _, d := range r.deactivations {
-		if d.State == domain.StateRequested && d.UpdatedAt.Before(before) && len(out) < limit {
+		if d.State == domain.StateRequested && d.UpdatedAt.Before(before) {
 			out = append(out, d)
 		}
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.Before(out[j].UpdatedAt) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
 	return out, nil
+}
+
+func (r *fakeRepo) DeferActivation(_ context.Context, id string, at time.Time) error {
+	if r.deferErr != nil {
+		return r.deferErr
+	}
+	if a, ok := r.byID[id]; ok && a.State == domain.StateRequested {
+		a.UpdatedAt = at
+		r.byID[id] = a
+	}
+	return nil
+}
+
+func (r *fakeRepo) DeferDeactivation(_ context.Context, id string, at time.Time) error {
+	if r.deferErr != nil {
+		return r.deferErr
+	}
+	if d, ok := r.deactivations[id]; ok && d.State == domain.StateRequested {
+		d.UpdatedAt = at
+		r.deactivations[id] = d
+	}
+	return nil
 }
 
 func newRepo() *fakeRepo {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -96,6 +97,9 @@ func NewHTTP(cfg HTTPConfig) (*HTTP, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("the NMS base URL must be an http or https URL")
 	}
+	if cfg.Token != "" && u.Scheme == "http" && !loopback(u.Hostname()) {
+		return nil, errors.New("the NMS base URL must be https when a token is configured: the token would travel in clear text")
+	}
 	for name, d := range map[string]time.Duration{"apply": cfg.ApplyTimeout, "test": cfg.TestTimeout, "rollback": cfg.RollbackTimeout} {
 		if d <= 0 {
 			return nil, fmt.Errorf("the NMS %s timeout must be positive", name)
@@ -108,6 +112,25 @@ func NewHTTP(cfg HTTPConfig) (*HTTP, error) {
 		cfg.Client = &http.Client{}
 	}
 	return &HTTP{cfg: cfg, base: strings.TrimRight(cfg.BaseURL, "/")}, nil
+}
+
+// loopback reports whether the host is this machine, where a token does not cross a network.
+func loopback(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// segment escapes a value for use as one path segment, or says why it cannot be: url.PathEscape
+// keeps "." and "..", which would move the request to another path, and an empty value would
+// address the collection itself. The refusal is definite: retrying cannot change it.
+func segment(what, v string) (string, error) {
+	if v == "" || v == "." || v == ".." {
+		return "", fmt.Errorf("%w: the %s %q cannot be used in a request path", domain.ErrRejected, what, v)
+	}
+	return url.PathEscape(v), nil
 }
 
 type applyBody struct {
@@ -135,7 +158,11 @@ func (h *HTTP) Apply(ctx context.Context, r domain.ActivationRequest) (string, e
 	}
 	body, _ := json.Marshal(applyBody{Profile: t.Profile, Parameters: params, ExternalID: r.ExternalID,
 		ServiceOrderID: r.ServiceOrderID, ItemID: r.ItemID, SagaID: r.SagaID})
-	status, data, err := h.do(ctx, h.cfg.ApplyTimeout, http.MethodPut, "/v1/configurations/"+url.PathEscape(r.ExternalID), body)
+	id, err := segment("external id", r.ExternalID)
+	if err != nil {
+		return "", err
+	}
+	status, data, err := h.do(ctx, h.cfg.ApplyTimeout, http.MethodPut, "/v1/configurations/"+id, body)
 	if err != nil {
 		return "", err
 	}
@@ -144,7 +171,7 @@ func (h *HTTP) Apply(ctx context.Context, r domain.ActivationRequest) (string, e
 		var out struct {
 			Ref string `json:"ref"`
 		}
-		if json.Unmarshal(data, &out) != nil || out.Ref == "" || len(out.Ref) > maxRefLen {
+		if json.Unmarshal(data, &out) != nil || out.Ref == "" || out.Ref == "." || out.Ref == ".." || len(out.Ref) > maxRefLen {
 			return "", errors.New("the NMS answered an apply without a usable configuration reference")
 		}
 		return out.Ref, nil
@@ -156,7 +183,11 @@ func (h *HTTP) Apply(ctx context.Context, r domain.ActivationRequest) (string, e
 
 // Test runs the post-activation test on the configuration ref.
 func (h *HTTP) Test(ctx context.Context, _ domain.ActivationRequest, ref string) (ports.TestResult, error) {
-	status, data, err := h.do(ctx, h.cfg.TestTimeout, http.MethodPost, "/v1/configurations/"+url.PathEscape(ref)+"/tests", nil)
+	seg, err := segment("configuration reference", ref)
+	if err != nil {
+		return ports.TestResult{}, err
+	}
+	status, data, err := h.do(ctx, h.cfg.TestTimeout, http.MethodPost, "/v1/configurations/"+seg+"/tests", nil)
 	if err != nil {
 		return ports.TestResult{}, err
 	}
@@ -175,7 +206,11 @@ func (h *HTTP) Test(ctx context.Context, _ domain.ActivationRequest, ref string)
 
 // Rollback takes the configuration ref back; a reference the network does not know is already gone.
 func (h *HTTP) Rollback(ctx context.Context, ref string) error {
-	status, data, err := h.do(ctx, h.cfg.RollbackTimeout, http.MethodDelete, "/v1/configurations/"+url.PathEscape(ref), nil)
+	seg, err := segment("configuration reference", ref)
+	if err != nil {
+		return err
+	}
+	status, data, err := h.do(ctx, h.cfg.RollbackTimeout, http.MethodDelete, "/v1/configurations/"+seg, nil)
 	if err != nil {
 		return err
 	}

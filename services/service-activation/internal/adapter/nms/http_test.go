@@ -86,6 +86,55 @@ func TestNewHTTP_RejectsAnUnusableConfiguration(t *testing.T) {
 	}
 }
 
+func TestNewHTTP_RefusesATokenOverClearTextUnlessTheHostIsLoopback(t *testing.T) {
+	cfg := func(base, token string) nms.HTTPConfig {
+		return nms.HTTPConfig{BaseURL: base, Token: token, ApplyTimeout: 1, TestTimeout: 1, RollbackTimeout: 1, Attempts: 1}
+	}
+	for _, base := range []string{"http://nms.example", "http://10.0.0.5:8080", "http://nms.example:80/api"} {
+		_, err := nms.NewHTTP(cfg(base, "s3cret"))
+		assert.ErrorContains(t, err, "must be https", base)
+	}
+	for _, c := range []nms.HTTPConfig{
+		cfg("https://nms.example", "s3cret"),
+		cfg("http://127.0.0.1:8080", "s3cret"),
+		cfg("http://[::1]:8080", "s3cret"),
+		cfg("http://localhost:8080", "s3cret"),
+		cfg("http://LocalHost", "s3cret"),
+		cfg("http://nms.example", ""),
+	} {
+		_, err := nms.NewHTTP(c)
+		assert.NoError(t, err, c.BaseURL)
+	}
+}
+
+func TestPathSegments_DotsAndEmptyValuesAreRefusedWithoutAskingTheNetwork(t *testing.T) {
+	srv, calls := stub(t, status(http.StatusOK, `{"ref":"cfg-1","passed":true}`))
+	a := newAdapter(t, srv.URL)
+	ctx := context.Background()
+
+	for _, bad := range []string{"", ".", ".."} {
+		_, err := a.Apply(ctx, gpon(bad))
+		assert.ErrorIs(t, err, domain.ErrRejected, "apply %q", bad)
+		_, err = a.Test(ctx, gpon("so:1"), bad)
+		assert.ErrorIs(t, err, domain.ErrRejected, "test %q", bad)
+		assert.ErrorIs(t, a.Rollback(ctx, bad), domain.ErrRejected, "rollback %q", bad)
+	}
+	assert.Zero(t, calls.Load(), "nothing was sent")
+
+	_, err := a.Apply(ctx, gpon("so:1"))
+	require.NoError(t, err, "an ordinary id still works")
+	assert.EqualValues(t, 1, calls.Load())
+}
+
+func TestApply_AReferenceOfDotsIsUnusable(t *testing.T) {
+	for _, ref := range []string{".", ".."} {
+		srv, _ := stub(t, status(http.StatusOK, `{"ref":"`+ref+`"}`))
+		_, err := newAdapter(t, srv.URL).Apply(context.Background(), gpon("so:1"))
+		assert.ErrorContains(t, err, "without a usable configuration reference", ref)
+		assert.NotErrorIs(t, err, domain.ErrRejected, "the network may answer better next time")
+	}
+}
+
 func TestParseTemplates(t *testing.T) {
 	got, err := nms.ParseTemplates([]byte(`{"RFS_GPON":{"profile":"p","parameters":{"a":"b"}}}`))
 	require.NoError(t, err)

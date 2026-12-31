@@ -186,3 +186,90 @@ func TestResume_ReportsAFailureToList(t *testing.T) {
 	_, err = r.uc.Resume(context.Background(), t0, 1)
 	assert.ErrorIs(t, err, errBoom)
 }
+
+func TestResume_AFailingOldCommandDoesNotBlockANewerOneOnTheNextRun(t *testing.T) {
+	r := newRig()
+	now := clocked(r)
+	r.net.applyErr = errBoom
+	_, err := r.uc.Activate(context.Background(), request())
+	require.Error(t, err)
+	*now = t0.Add(10 * time.Second)
+	newer := request()
+	newer.ExternalID = "so-2:1.1"
+	_, err = r.uc.Activate(context.Background(), newer)
+	require.Error(t, err)
+
+	*now = t0.Add(time.Minute)
+	n, err := r.uc.Resume(context.Background(), now.Add(-30*time.Second), 1)
+	require.NoError(t, err)
+	assert.Zero(t, n, "the oldest command fails again")
+
+	r.net.applyErr = nil
+	*now = t0.Add(time.Minute + 10*time.Second)
+	n, err = r.uc.Resume(context.Background(), now.Add(-30*time.Second), 1)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n, "the failing head was backed off, so the newer command gets its turn")
+	require.Len(t, r.pub.published, 1)
+	assert.Equal(t, "so-2:1.1", r.pub.published[0].ExternalID)
+}
+
+func TestResume_ABackedOffCommandStillFailsWhenTheBudgetFromItsCreationEnds(t *testing.T) {
+	r := newRig()
+	now := clocked(r)
+	r.net.applyErr = errBoom
+	_, err := r.uc.Activate(context.Background(), request())
+	require.Error(t, err)
+
+	for _, at := range []time.Duration{10 * time.Minute, 30 * time.Minute, 50 * time.Minute} {
+		*now = t0.Add(at)
+		n, err := r.uc.Resume(context.Background(), now.Add(-5*time.Minute), 10)
+		require.NoError(t, err)
+		assert.Zero(t, n, "inside the budget: backed off, not failed")
+	}
+
+	*now = t0.Add(budget)
+	n, err := r.uc.Resume(context.Background(), now.Add(-5*time.Minute), 10)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n, "the budget counts from the creation, not from the last attempt")
+	require.Len(t, r.pub.published, 1)
+	assert.Equal(t, domain.StateFailed, r.pub.published[0].State)
+}
+
+func TestResume_ABackedOffDeactivationIsNotPickedUpAgainAtOnce(t *testing.T) {
+	r := newRig()
+	now := clocked(r)
+	r.activated(t)
+	r.net.rollbackErr = errBoom
+	_, err := r.uc.Deactivate(context.Background(), deactivation())
+	require.Error(t, err)
+
+	*now = t0.Add(time.Minute)
+	before := now.Add(-30 * time.Second)
+	_, err = r.uc.Resume(context.Background(), before, 10)
+	require.NoError(t, err)
+	r.net.rolledBack = nil
+
+	_, err = r.uc.Resume(context.Background(), before, 10)
+	require.NoError(t, err)
+	assert.Empty(t, r.net.rolledBack, "the failed attempt moved the deactivation out of the stale window")
+}
+
+func TestResume_ABackOffThatCannotBeRecordedIsOnlyLogged(t *testing.T) {
+	r := newRig()
+	now := clocked(r)
+	r.activated(t)
+	r.net.applyErr, r.net.rollbackErr = errBoom, errBoom
+	second := request()
+	second.ExternalID = "so-2:1.1"
+	_, err := r.uc.Activate(context.Background(), second)
+	require.Error(t, err)
+	_, err = r.uc.Deactivate(context.Background(), deactivation())
+	require.Error(t, err)
+	r.repo.deferErr = errBoom
+
+	*now = t0.Add(time.Minute)
+	n, err := r.uc.Resume(context.Background(), *now, 10)
+
+	require.NoError(t, err)
+	assert.Zero(t, n)
+}
