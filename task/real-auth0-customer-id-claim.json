@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T04:22:27Z",
@@ -35,5 +35,11 @@
       "decision": "The Action is plain JavaScript in identity/auth0/actions with node:test tests (no dependencies); CI wiring is the follow-up real-auth0-customer-id-claim-ci.",
       "rationale": "The task forbids editing .github/ and scripts/ci-*. Rejected: a Go reimplementation (not what Auth0 runs) and a package.json/jest setup (extra dependency tree)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-auth0-customer-id-claim",
+    "pr_number": 953,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/953",
+    "pushed_at": "2026-12-31T04:22:44Z"
+  }
 }
