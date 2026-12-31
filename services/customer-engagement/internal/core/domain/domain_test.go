@@ -417,3 +417,13 @@ func TestRules_DiscountInFourDecimalCurrenciesIsExactAndRoundedDown(t *testing.T
 	assert.Equal(t, int64(810), limit.MaxPoints) // floor(1 / 0.001234)
 	assert.Equal(t, "0.9995", limit.MaxDiscount, "810 x 0.001234 = 0.99954, never rounded up")
 }
+
+func TestCanonicalCustomerID(t *testing.T) {
+	const lower = "0a1b2c3d-0000-4000-8000-abcdef012345"
+	for _, in := range []string{lower, "0A1B2C3D-0000-4000-8000-ABCDEF012345", "{" + lower + "}", "urn:uuid:" + lower, "0a1b2c3d00004000" + "8000abcdef012345", "  " + lower + "\n"} {
+		assert.Equal(t, lower, domain.CanonicalCustomerID(in), in)
+	}
+	for in, want := range map[string]string{"": "", "  ": "", " Cust-1 ": "Cust-1", "x" + lower + "y": "x" + lower + "y"} {
+		assert.Equal(t, want, domain.CanonicalCustomerID(in), in)
+	}
+}

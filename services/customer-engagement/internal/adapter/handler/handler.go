@@ -141,21 +141,10 @@ func access(w http.ResponseWriter, r *http.Request, anyScope, ownScope string) (
 		return reach{all: true}, true
 	}
 	if p.HasScope(ownScope) && p.CustomerID != "" {
-		return reach{owner: canonicalID(p.CustomerID)}, true
+		return reach{owner: domain.CanonicalCustomerID(p.CustomerID)}, true
 	}
 	forbidden(w, ownScope, "the token does not allow this: it needs the "+ownScope+" scope and a customer, or "+anyScope)
 	return reach{}, false
-}
-
-// canonicalID is the form a customer id is stored and compared in: the lowercase hyphenated uuid
-// for any uuid spelling (an issuer may emit it upper case, braced or without hyphens), any other
-// id unchanged. Customer ids are uuids, so the claim and the query filter are brought to this form
-// before they meet the stored id.
-func canonicalID(id string) string {
-	if u, err := uuid.Parse(id); err == nil {
-		return u.String()
-	}
-	return id
 }
 
 // customerFilter resolves the customer a list is about from the query parameter param. An
@@ -176,7 +165,7 @@ func customerFilter(w http.ResponseWriter, q url.Values, rc reach, param, anySco
 		writeError(w, http.StatusBadRequest, "badRequest", param+" must not be empty")
 		return "", false
 	}
-	if value != "" && canonicalID(value) != rc.owner {
+	if value != "" && domain.CanonicalCustomerID(value) != rc.owner {
 		forbidden(w, anyScope, "the token does not allow reading another customer's records")
 		return "", false
 	}
