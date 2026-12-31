@@ -1,0 +1,17 @@
+{
+  "title": "Follow-ups from gap-025-service-activation-followups review",
+  "description": "Non-blocking findings from the review of PR #967 (https://github.com/rohekood/tmf-ai-demo/pull/967) for gap-025-service-activation-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-activation, releases/charts",
+  "depends_on": ["gap-025-service-activation-followups"],
+  "checklist": [
+    {"step": "gap-025-service-activation-chart-followups has no item for the chart/env wiring the parent task's decision leaves to it (SERVICE_ACTIVATION_NMS_URL, _NMS_TEMPLATES_FILE mount, _NMS_TOKEN from a SOPS Secret via gitops, _NMS_*_TIMEOUT, _NMS_ATTEMPTS, _RETRY_BUDGET, _RESUME_INTERVAL, _RESUME_AFTER): add it there with a chart render check, or do it here", "done": false},
+    {"step": "Migration 000005_requested_index.up.sql sets no lock_timeout although docs/architecture/MIGRATIONS.md asks for one on DDL that locks (CREATE INDEX takes a SHARE lock that blocks writes while it builds); add SET LOCAL lock_timeout = '5s' (the tables are small, so CONCURRENTLY in its own file is optional)", "done": false},
+    {"step": "Service.Resume takes no cross-replica lock: two replicas resuming the same stale command both call the NMS (safe: PUT is idempotent on the external id and Service.record reconciles under the row lock, but the calls are duplicated); list with FOR UPDATE SKIP LOCKED in a short claim (or a pg advisory lock per run) so only one replica works on a command, with a test", "done": false},
+    {"step": "A resume attempt that fails again leaves updated_at untouched, so a still-down NMS makes every tick retry the same oldest 50 commands (each up to ~28s) while newer ones wait; bump updated_at on a failed attempt (back-off per command) or rotate the order, with a test", "done": false},
+    {"step": "nms.HTTP sends the bearer token over plain http:// without complaint: refuse (or warn loudly) when Token is set and the base URL scheme is http outside a loopback host; also url.PathEscape leaves '..' unescaped, so an external id or reference of '..' changes the request path: reject '.' and '..' segments in Apply/Test/Rollback", "done": false}
+  ],
+  "questions": [],
+  "decisions": []
+}

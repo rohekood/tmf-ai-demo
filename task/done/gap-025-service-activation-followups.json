@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "questions": [],
   "decisions": [
@@ -82,11 +82,17 @@
       "rationale": "The chart and secrets (SOPS via gitops) are a separate concern with its own task; defaults keep the deployed behaviour (mock NMS) working unchanged, with the retry budget and resumer active at their defaults."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-activation-followups",
     "pr_number": 967,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/967",
     "pushed_at": "2026-12-31T13:45:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T14:09:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/967",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (-race, containers), coverage gate 100%, golangci-lint, go vet, check-modules-standalone (exit 0), CI green. Mutations: budget check disabled -> 5 tests fail; record reconciliation disabled -> 2 tests fail. 5 non-blocking findings in gap-025-service-activation-followups-followups."
   }
 }
