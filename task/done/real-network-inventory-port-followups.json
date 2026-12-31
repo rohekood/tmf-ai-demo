@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-network-inventory-port review",
   "description": "Non-blocking findings from the review of PR #798 (https://github.com/rohekood/tmf-ai-demo/pull/798), parent task real-network-inventory-port. Rework round 1 of the parent folded in the read-timeout and compose seed default items; rework round 2 fixed the docker-compose citation.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/resource-allocation, docs/interfaces/external",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T13:25:25Z",
@@ -41,5 +40,12 @@
     "pr_number": 964,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/964",
     "pushed_at": "2026-12-31T13:25:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T14:02:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/964",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (-race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI green. Mutation (drop the caller-context guard in inventoryCall) is killed by TestCreateOrder_ADeliveryThatEndsFirstIsNotReportedAsContention. Non-blocking findings in real-network-inventory-port-followups-followups."
   }
 }
