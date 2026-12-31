@@ -1,0 +1,43 @@
+{
+  "title": "amqpconn Dial tests flake in CI (TestDial_ChannelLifecycle, TestDialNamed_SetsConnectionName)",
+  "description": "Seen failing intermittently in the qualification CI job while reviewing PR #961 (gap-025-service-ordering-management-followups); the tests live in services/qualification/internal/infrastructure/amqpconn/amqpconn_test.go. Find the cause (broker readiness, timing, connection-name lookup via the management API) and make them deterministic.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "checklist": [
+    {
+      "step": "Reproduce the flake (loop the two tests with -race -count) and record the cause",
+      "done": true
+    },
+    {
+      "step": "Fix the tests (or code) so they pass 50 consecutive runs without sleeps that depend on timing",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T17:06:45Z",
+      "recorded_by": "task-worker",
+      "decision": "Make the shared-broker helper poll a real AMQP handshake with a bounded deadline before use",
+      "rationale": "Cause: the shared RabbitMQ container is started once (sync.Once) and its result cached; testcontainers' log-based wait ('Server startup complete') can return before the AMQP listener completes a handshake on a loaded CI runner, so the first Dial (TestDial_ChannelLifecycle, the first test using the broker) fails, and because the outcome is cached TestDialNamed_SetsConnectionName fails too. The tests never use the management API, so connection-name lookup lag is ruled out. Fix: brokerURL now polls a real amqp.Dial (200ms interval, 1 minute bounded deadline) before caching the URL, with a unit test for the deadline path. The flake did not reproduce locally (6 sequential, 18 six-way-parallel, 30 -count runs all passed), so the cause is inferred from the code path and CI symptoms, not observed. Verification: 50 fresh-process/fresh-container runs all exit 0 under 5-way parallel load, plus 100 in-process passes (-count=50 of both tests). Rejected: fixed sleeps (timing dependent), retrying inside amqpconn.Dial (changes production behaviour for a test problem). Follow-up: the same tcrabbit.Run + once + immediate Dial pattern exists in many other services' tests (e.g. services/order-management/cmd/server/main_test.go, services/pricing, services/appointment); not edited here."
+    }
+  ],
+  "git": {
+    "branch": "task/amqpconn-dial-tests-flake",
+    "pr_number": 982,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/982",
+    "pushed_at": "2026-12-31T17:09:51Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T17:32:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/982",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Fix is sound: brokerURL polls a real amqp.Dial (200ms, 1 min) before caching, each successful dial closed, failed dials return no conn so nothing leaks; a failed await poisons the remaining tests via sync.Once with a clear 'broker not accepting AMQP connections after Xs: <dial error>' message (verified by mutation pointing the poll at a dead port: both broker tests fail, message shown). Timeout test uses an injectable timeout (0), runs in 0.00s. Caveat: the original CI failure log for PR #961 was not findable (no failed CI run on that branch remains; other failed runs are unrelated), and the worker could not reproduce, so the cause is inferred. Qualification tests -race pass per package, coverage gate 100%, vet, golangci-lint (0 issues), standalone modules rc=0, CI green on head. Non-blocking findings tracked in amqpconn-dial-tests-flake-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T19:21:18Z",
+    "verdict": "merge",
+    "notes": "Re-ran qualification tests -race per package (amqpconn, cmd/mock-gis, cmd/server, rest pass; internal/infrastructure/postgres failed once in a package-list run and once under the coverage gate but passed alone and on a full gate re-run; test-only diff does not touch it, so unrelated flake), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone rc=0, validate-task-board clean, merge-tree vs origin/main clean (branch 4 behind), CI 42 pass 4 skipping on head. Skimmed full diff (test-only). Own mutation: skipped the poll entirely and ran 18 fresh-process -race runs 6-way parallel: all passed, so the flake is not reproducible locally even unfixed; the decision entry honestly states the cause is inferred, not observed, and the followups task has an item to capture the log on recurrence. Searched failed ci.yml runs (3 in window) and PR #961 branch runs: no TestDial failure text found. Accepting the inferred cause with that caveat."
+  }
+}

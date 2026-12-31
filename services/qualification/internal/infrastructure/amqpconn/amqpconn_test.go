@@ -2,6 +2,7 @@ package amqpconn_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"sync"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"tmf/services/qualification/internal/infrastructure/amqpconn"
 
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	tcrabbit "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
@@ -30,6 +32,28 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// brokerReadyTimeout bounds how long the shared broker may take to accept its first AMQP
+// handshake after the container reports started.
+const brokerReadyTimeout = time.Minute
+
+// awaitBroker polls a real AMQP handshake until it succeeds or the deadline passes. The
+// container's log-based wait strategy can report ready before the AMQP listener completes a
+// handshake on a loaded CI runner, and the shared start-up result is cached, so one early
+// failed dial would fail every test that uses the broker.
+func awaitBroker(url string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		conn, e := amqp.Dial(url)
+		if e == nil {
+			return conn.Close()
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("broker not accepting AMQP connections after %s: %w", timeout, e)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 func brokerURL(t *testing.T) string {
 	t.Helper()
 	once.Do(func() {
@@ -45,6 +69,9 @@ func brokerURL(t *testing.T) string {
 			return
 		}
 		url, err = c.AmqpURL(ctx)
+		if err == nil {
+			err = awaitBroker(url, brokerReadyTimeout)
+		}
 	})
 	require.NoError(t, err, "cannot start rabbitmq (no container runtime?)")
 	return url
@@ -83,4 +110,10 @@ func TestDialNamed_Unreachable(t *testing.T) {
 	conn, err := amqpconn.DialNamed("amqp://guest:guest@127.0.0.1:1/", "x")
 	require.Error(t, err)
 	assert.Nil(t, conn)
+}
+
+func TestAwaitBroker_TimesOutWhenUnreachable(t *testing.T) {
+	err := awaitBroker("amqp://guest:guest@127.0.0.1:1/", 0)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not accepting AMQP connections")
 }
