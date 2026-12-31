@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: account-payment erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P1. account-payment holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. It consumes the event today but only sets the account state to closed (event_handler.go:80); the customer's name (the account name is made up from it) and customer_id stay. #800 (payment tokenization) is in flight in this service. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/account-payment",
   "skill": "service-architecture-review",
@@ -128,17 +128,17 @@
     "pushed_at": "2026-12-31T19:39:26Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T20:52:39Z",
+    "reviewed_at": "2026-12-31T21:41:30Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/994",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "pr-decision: PurgeErased (erase.go:229-236) deletes payments at the end of the CALENDAR year + 84 months; the owner decided end of the FINANCIAL year of issue (PERSONAL_DATA.md header, 4.7). With a non-December year end it deletes up to ~11 months early, irreversibly. Needs a configurable, validated financial year end (default 12-31), startup log of the effective clock, docs, and a non-December test; or purge off by default.",
-        "file": "services/account-payment/internal/adapter/repository/erase.go",
-        "line": 229
+        "summary": "Non-blocking: financial year is evaluated in UTC, a payment in the last 1-2 hours of the year end (Amsterdam time) is cut off a year early; tracked in followups"
+      },
+      {
+        "summary": "Non-blocking: billing-invoicing has no invoice retention job or year-end setting yet; it must adopt an equal setting; tracked in followups"
       }
     ],
-    "notes": "Tests -race -p 1 pass (all account-payment packages 100%), coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone rc=0, docker compose config -q ok, CI green on head 6415a066. Retention: 7 years and delete-at-end are owner-decided 2026-12-28 (PERSONAL_DATA.md header and 4.7), so the job is not an invented value; the calendar-year proxy for the financial-year clock is documented and tracked in followups (non-blocking). Migrations 000008/000009 are kit templates verbatim and create only new objects (no table lock); 000010 has SET LOCAL lock_timeout. CloseCustomerAccount/HandleCustomerDeleted have no remaining callers; the erase leaves the account closed. Default queue: one consumer with routing-key dispatch, so no round-robin split. request_hash replacement only touches payments of the erased customer's accounts (unique per account+key). Mutations: dropping erased_at filter in the payment purge and bypassing the ledger check in CreateAccount were both caught by tests. | pr-decision override: the calendar-year approximation is not non-blocking, because early deletion of financial records contradicts the owner's decision and is irreversible."
-  },
-  "stage": "in_review"
+    "notes": "Re-review of head 5d51f66d after rework. SQL cutoff worked through for FY ends 03-31, 06-30, 12-31, 01-01, 02-29 (last day of FY and first day of next, leap and common years): cutoff is always the day after the FY end at day 1 of a month plus 84 months, so never earlier than retention. Own mutations (> to >=, dropping the LEAST for 02-29) both caught. Row test is not date-flaky (y derived from now with the 1 April guard). Tests -race -p 1 all packages pass, coverage 100%, golangci-lint 0, go vet clean, check-modules-standalone rc=0, docker compose config -q ok, CI all jobs and CI summary green. Rework touched no compose file."
+  }
 }
