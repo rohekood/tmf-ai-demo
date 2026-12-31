@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"tmf/pkg/audituser"
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pricing/internal/core/domain"
 	"tmf/services/pricing/internal/core/ports"
@@ -21,20 +22,81 @@ import (
 // catalog or customer event has none).
 var systemUser = audituser.SystemUser("pricing")
 
-type postgresRepo struct{ db *gorm.DB }
+type postgresRepo struct {
+	db *gorm.DB
+	// keys derive the customer_ref the tombstone ledger is keyed by; nil: no ledger check (GDPR
+	// erasure is not enabled, see WithErasureKeys).
+	keys *erasure.Keys
+}
+
+// Option configures the repository.
+type Option func(*postgresRepo)
+
+// WithErasureKeys makes every write that could recreate a customer's data check the tombstone
+// ledger first (docs/architecture/PERSONAL_DATA.md s.4.5): a tier or pending cart of an erased
+// customer is dropped, and a write on behalf of an erased customer is audited as the system.
+func WithErasureKeys(keys *erasure.Keys) Option { return func(r *postgresRepo) { r.keys = keys } }
 
 // NewRepository returns the PostgreSQL repository.
-func NewRepository(db *gorm.DB) ports.Repository { return &postgresRepo{db: db} }
+func NewRepository(db *gorm.DB, opts ...Option) ports.Repository {
+	r := &postgresRepo{db: db}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
+}
+
+// lockCustomer serialises, for the transaction, everything that writes data of one customer against
+// that customer's erase: the erase takes the same lock before it writes the ledger, so a write either
+// commits first (and the erase removes it) or sees the ledger and writes nothing.
+func lockCustomer(tx *gorm.DB, ref string) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", ref).Error
+}
+
+// erased reports whether the customer was erased (the tombstone ledger), holding the customer's lock
+// until the end of the transaction. Without keys, or for a blank id, there is nothing to check.
+func (r *postgresRepo) erased(tx *gorm.DB, customerID string) (bool, error) {
+	if r.keys == nil || customerID == "" {
+		return false, nil
+	}
+	ref := r.keys.CustomerRef(erasure.CanonicalCustomerID(customerID))
+	if err := lockCustomer(tx, ref); err != nil {
+		return false, err
+	}
+	var erased bool
+	if err := tx.Raw(erasure.LedgerCheckSQL, ref).Scan(&erased).Error; err != nil {
+		return false, err
+	}
+	return erased, nil
+}
 
 // withUser runs fn in a transaction whose first statement sets app.current_user, so the audit
 // trigger attributes the writes to the acting user (docs/architecture/POSTGRES_STANDARDS.md s.5).
 func (r *postgresRepo) withUser(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	return r.withActor(ctx, func(tx *gorm.DB, _ bool) error { return fn(tx) })
+}
+
+// withActor is withUser that tells fn whether the acting user is an erased customer. A write on
+// behalf of an erased customer (a late cart event of theirs) is audited as the system: the
+// customer's id must not come back as audit.user_name, which no later erase would redact. The
+// ledger check holds the customer's lock, so it cannot race the erase.
+func (r *postgresRepo) withActor(ctx context.Context, fn func(tx *gorm.DB, actorErased bool) error) error {
 	user := audituser.FromContext(ctx, systemUser)
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		actorErased := false
+		if user != systemUser {
+			var err error
+			if actorErased, err = r.erased(tx, user); err != nil {
+				return err
+			}
+			if actorErased {
+				user = systemUser
+			}
+		}
 		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", user).Error; err != nil {
 			return err
 		}
-		return fn(tx)
+		return fn(tx, actorErased)
 	})
 }
 
@@ -152,6 +214,11 @@ func (r *postgresRepo) GetUsagePrice(ctx context.Context, offeringID, usageType 
 func (r *postgresRepo) UpsertCustomerTier(ctx context.Context, customerID, tier string, at time.Time) error {
 	row := CustomerTierTable{ID: customerID, Tier: tier, SourceUpdatedAt: at}
 	return r.withUser(ctx, func(tx *gorm.DB) error {
+		// A tier of an erased customer is not stored: the erase deleted it and this event (late or
+		// redelivered) would bring the customer's id back. The check holds the customer's lock.
+		if erased, err := r.erased(tx, customerID); err != nil || erased {
+			return err
+		}
 		return tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "id"}},
 			DoUpdates: clause.AssignmentColumns([]string{"tier", "updated_at", "source_updated_at"}),
@@ -248,6 +315,10 @@ func (r *postgresRepo) SavePendingCart(ctx context.Context, cart domain.CartSess
 	raw, _ := json.Marshal(items)
 	row := PendingCartTable{CartID: cart.CartID, CustomerID: cart.CustomerID, Version: cart.Version, Items: raw}
 	return r.withUser(ctx, func(tx *gorm.DB) error {
+		// A cart of an erased customer is not remembered (see UpsertCustomerTier).
+		if erased, err := r.erased(tx, cart.CustomerID); err != nil || erased {
+			return err
+		}
 		return tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "cart_id"}},
 			DoUpdates: clause.AssignmentColumns([]string{"customer_id", "version", "items", "updated_at"}),
@@ -303,26 +374,37 @@ func (r *postgresRepo) pendingCarts(q *gorm.DB) ([]domain.CartSession, error) {
 }
 
 func (r *postgresRepo) SaveEvents(ctx context.Context, events []domain.OutboxEvent) error {
-	headers := outboxHeaders(ctx)
-	rows := make([]OutboxTable, len(events))
-	for i, e := range events {
-		rows[i] = OutboxTable{ID: e.ID, Topic: e.Topic, Payload: e.Payload, Status: e.Status, CreatedAt: e.CreatedAt, Headers: headers}
+	return r.withActor(ctx, func(tx *gorm.DB, actorErased bool) error {
+		// The headers of an erased customer's own action carry no user: the id must not come back
+		// in a row no later erase would scrub.
+		headers := outboxHeaders(ctx, !actorErased)
+		rows := make([]OutboxTable, len(events))
+		for i, e := range events {
+			rows[i] = OutboxTable{ID: e.ID, Topic: e.Topic, Payload: e.Payload, Status: e.Status, CreatedAt: e.CreatedAt, Headers: headers}
+		}
+		return tx.Create(&rows).Error
+	})
+}
+
+// actingUser is the identity the messaging layer carried (X-User-ID, else user), in canonical form,
+// or "" when the message carried none.
+func actingUser(ctx context.Context) string {
+	user, _ := ctx.Value(rabbitmq.ContextKeyUserID).(string)
+	if user == "" {
+		user, _ = ctx.Value(rabbitmq.ContextKeyUser).(string)
 	}
-	return r.withUser(ctx, func(tx *gorm.DB) error { return tx.Create(&rows).Error })
+	return erasure.CanonicalCustomerID(user)
 }
 
 // outboxHeaders returns the headers stored on the outbox rows SaveEvents writes, per the GAP-012
 // contract (docs/design/01_architecture_eda.md s.4.2): a JSON object with the keys user,
 // X-User-ID (the acting user) and X-Correlation-ID (of the message being handled). The
 // Authorization bearer token is never stored, because the row sits at rest in the database; the
-// relay re-attaches only these keys. nil when ctx holds none.
-func outboxHeaders(ctx context.Context) []byte {
+// relay re-attaches only these keys. The user is in canonical form (so the erase finds a customer's
+// own rows by an exact match) and left out when withUser is false. nil when ctx holds none.
+func outboxHeaders(ctx context.Context, withUser bool) []byte {
 	headers := map[string]string{}
-	user, _ := ctx.Value(rabbitmq.ContextKeyUserID).(string)
-	if user == "" {
-		user, _ = ctx.Value(rabbitmq.ContextKeyUser).(string)
-	}
-	if user != "" {
+	if user := actingUser(ctx); user != "" && withUser {
 		headers[rabbitmq.HeaderUser] = user
 		headers[rabbitmq.HeaderUserID] = user
 	}

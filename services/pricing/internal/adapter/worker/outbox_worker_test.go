@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"tmf/pkg/erasure"
+	"tmf/pkg/rabbitmq"
 	"tmf/services/pricing/internal/adapter/repository"
 	"tmf/services/pricing/internal/adapter/worker"
 
@@ -306,4 +308,84 @@ func TestOutboxWorker_ProcessEvents_DBFailures(t *testing.T) {
 		require.NoError(t, setupDB(t).Model(&repository.OutboxTable{}).Where("id = ?", evtID).Select("status").Scan(&status).Error)
 		assert.Equal(t, "PENDING", status)
 	})
+}
+
+// pendingConfirmation parks every other pending row (other tests leave some behind) and stores one
+// erasure confirmation and one ordinary event, both PENDING, the ordinary one with the customer's
+// identity in its headers.
+func pendingConfirmation(t *testing.T, db *gorm.DB, customer string) (confirmation, ordinary string) {
+	t.Helper()
+	require.NoError(t, db.Exec(`UPDATE outbox_events SET status = 'PUBLISHED' WHERE status = 'PENDING'`).Error)
+	confirmation, ordinary = uuid.NewString(), uuid.NewString()
+	now := time.Now().UTC()
+	require.NoError(t, db.Create(&repository.OutboxTable{ID: confirmation, Topic: erasure.ConfirmationRoutingKey, Payload: []byte(`{"customerRef":"x"}`), Status: "PENDING", CreatedAt: now}).Error)
+	require.NoError(t, db.Create(&repository.OutboxTable{ID: ordinary, Topic: "cmd.cart.price.update", Payload: []byte(`{"a":1}`), Status: "PENDING", CreatedAt: now.Add(time.Millisecond),
+		Headers: []byte(`{"X-User-ID":"` + customer + `"}`)}).Error)
+	return confirmation, ordinary
+}
+
+// The confirmation of an erase goes to privacy.events, and is published with a context that holds no
+// identity whatever the relay's own context carries (the broker layer copies X-User-ID, user and
+// Authorization from the context into the headers); an ordinary event goes to the service's exchange
+// with its stored identity as before.
+func TestOutboxWorker_TheErasureConfirmationGoesToPrivacyEventsWithoutAnyIdentity(t *testing.T) {
+	db := setupDB(t)
+	customer := "cust-" + uuid.NewString()
+	confirmation, ordinary := pendingConfirmation(t, db, customer)
+	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, customer)
+	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUser, customer)
+	ctx = context.WithValue(ctx, rabbitmq.Key(rabbitmq.HeaderAuthorization), "Bearer "+customer)
+	pub := new(MockPublisher)
+	var bareCtx, ordinaryCtx context.Context
+	pub.On("Publish", mock.Anything, "privacy.events", erasure.ConfirmationRoutingKey, mock.Anything).
+		Run(func(args mock.Arguments) { bareCtx = args.Get(0).(context.Context) }).Return(nil).Once()
+	pub.On("Publish", mock.Anything, "ex", "cmd.cart.price.update", mock.Anything).
+		Run(func(args mock.Arguments) { ordinaryCtx = args.Get(0).(context.Context) }).Return(nil).Once()
+
+	worker.NewOutboxWorker(db, pub, "ex").ProcessEvents(ctx)
+
+	pub.AssertExpectations(t)
+	for _, k := range []any{rabbitmq.ContextKeyUserID, rabbitmq.ContextKeyUser, rabbitmq.Key(rabbitmq.HeaderAuthorization), rabbitmq.Key(rabbitmq.HeaderUserID)} {
+		assert.Nil(t, bareCtx.Value(k), "the confirmation is published without %v", k)
+	}
+	assert.Equal(t, customer, ordinaryCtx.Value(rabbitmq.Key(rabbitmq.HeaderUserID)), "an ordinary event keeps its stored identity")
+	for _, id := range []string{confirmation, ordinary} {
+		var status string
+		require.NoError(t, db.Model(&repository.OutboxTable{}).Where("id = ?", id).Select("status").Scan(&status).Error)
+		assert.Equal(t, "PUBLISHED", status)
+	}
+}
+
+func TestOutboxWorker_AStopOfTheRelayCancelsTheConfirmationPublish(t *testing.T) {
+	db := setupDB(t)
+	pendingConfirmation(t, db, "cust-"+uuid.NewString())
+	ctx, cancel := context.WithCancel(context.Background())
+	pub := new(MockPublisher)
+	var seen error
+	pub.On("Publish", mock.Anything, "privacy.events", erasure.ConfirmationRoutingKey, mock.Anything).
+		Run(func(args mock.Arguments) {
+			cancel()
+			select {
+			case <-args.Get(0).(context.Context).Done():
+			case <-time.After(5 * time.Second):
+				seen = errors.New("the publish context was not cancelled")
+			}
+		}).Return(nil)
+
+	worker.NewOutboxWorker(db, pub, "ex").ProcessEvents(ctx)
+
+	assert.NoError(t, seen)
+}
+
+// A row the erase scrubbed (DEAD) is never selected by the relay.
+func TestOutboxWorker_NeverRelaysADeadRow(t *testing.T) {
+	db := setupDB(t)
+	require.NoError(t, db.Exec(`UPDATE outbox_events SET status = 'PUBLISHED' WHERE status = 'PENDING'`).Error)
+	id := uuid.NewString()
+	require.NoError(t, db.Create(&repository.OutboxTable{ID: id, Topic: "t", Payload: []byte(`{"redacted":true}`), Status: "DEAD", CreatedAt: time.Now().UTC()}).Error)
+	pub := new(MockPublisher)
+
+	worker.NewOutboxWorker(db, pub, "ex").ProcessEvents(context.Background())
+
+	pub.AssertNotCalled(t, "Publish", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }

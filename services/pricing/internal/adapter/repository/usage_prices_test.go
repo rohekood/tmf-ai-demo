@@ -139,11 +139,11 @@ func TestMigration000008_DownAndUpAgain(t *testing.T) {
 	}
 	require.True(t, exists())
 
-	require.NoError(t, m.Steps(-1))
+	require.NoError(t, m.Steps(-3), "000010, 000009 and 000008 down")
 	assert.False(t, exists(), "the down file drops the table")
 	var one int
 	require.NoError(t, db.Raw(`SELECT 1 FROM price_lookup LIMIT 1`).Scan(&one).Error, "the other replicas are untouched")
 
-	require.NoError(t, m.Steps(1))
+	require.NoError(t, m.Steps(3), "000008, 000009 and 000010 up again")
 	assert.True(t, exists(), "and up again")
 }
