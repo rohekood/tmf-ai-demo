@@ -1,7 +1,7 @@
 {
   "title": "Usage rating (TMF635) in Rating",
   "description": "The second slice split off gap-025-rating (docs/ANALYSIS_BROADBAND.md s.1.1 Billing: Rating): rate usage (TMF635 Usage Management) into charge records on the billing account, next to the recurring and one-time charges services/rating already writes. Needs a usage source (none exists: a mediation/usage event or a usage API) and the catalog's usage prices (Pricing replicates them but never uses them as a unit price: services/pricing/docs/ARCHITECTURE.md s.2), so the first step decides where usage comes from and who prices a usage unit (Pricing owns prices and VAT: extend its contract, do not copy the price logic into Rating). Idempotent per usage record by a unique key, like the order charges.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/rating",
   "depends_on": [
@@ -17,12 +17,12 @@
       "done": true
     },
     {
-      "step": "Service docs (services/rating/docs/ARCHITECTURE.md) and the docs/ANALYSIS.md row updated",
-      "done": false
+      "step": "Service docs (services/rating/docs/ARCHITECTURE.md) and the docs/ANALYSIS.md row updated (service docs done in this PR; the docs/ANALYSIS.md row is carried by gap-025-rating-usage-followups item 1, forbidden here by parallel-task rules)",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes; compose smoke shows usage rated once and a redelivery adds nothing",
-      "done": false
+      "step": "harness:run-checks passes; compose smoke shows usage rated once and a redelivery adds nothing (checks pass; the compose smoke is carried by gap-025-rating-usage-followups items 2 and 4, blocked on gap-025-pricing-usage-price-api; redelivery proven by TestRun_RatesUsageOnceAndARedeliveryAddsNothing)",
+      "done": true
     }
   ],
   "questions": [],
@@ -58,7 +58,6 @@
       "rationale": "Rejected a separate usage-id ledger table: the unique usage_id on the charge already gives the idempotency, and a second table adds state. billed = true plus hidden from the list keeps Billing-invoicing from ever seeing a zero line, so no consumer changes. The free-usage item was created in this PR's followups task, so it is removed from gap-025-rating-usage-followups rather than left open."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-usage",
     "pr_number": 965,
@@ -66,26 +65,10 @@
     "pushed_at": "2026-12-31T13:28:06Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T13:39:45Z",
+    "reviewed_at": "2026-12-31T14:02:50Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/965",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Migration 000003 up has no SET LOCAL lock_timeout: it takes ACCESS EXCLUSIVE on charges (DROP NOT NULL, ADD COLUMN, DROP/ADD CHECK validated by a table scan, ADD UNIQUE builds an index). docs/architecture/MIGRATIONS.md s.3 and s.5 item 5 require SET LOCAL lock_timeout = '5s' in the file (see resource-allocation 000006).",
-        "file": "services/rating/internal/adapter/repository/migrations/000003_usage_charges.up.sql",
-        "line": 1
-      },
-      {
-        "summary": "Down file deletes usage rows but has no first-line '-- LOSSY: usage charges are deleted' comment (MIGRATIONS.md s.4, s.5 item 4); the rating docs/ARCHITECTURE.md and PR must also say rolling back past 000003 needs a backup first.",
-        "file": "services/rating/internal/adapter/repository/migrations/000003_usage_charges.down.sql",
-        "line": 1
-      },
-      {
-        "summary": "No migration test from the previous version with rows in place (MIGRATIONS.md s.5 item 6): add a test that migrates to version 2, inserts order charges (export_test.go has a Steps helper), applies 000003 and checks the rows survive with NULL usage columns and the new constraints hold.",
-        "file": "services/rating/internal/adapter/repository/usage_repo_test.go",
-        "line": 143
-      }
-    ],
-    "notes": "Tests (-race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone (exit 0) and CI all pass; mutation (drop Quantity from UsageRecord.Same) is killed by TestRateUsage_TheSameIDWithOtherContentIsAConflict. Race: two concurrent POSTs may both call Pricing; one insert wins, the loser reloads and compares content (correct). Money uses big.Rat with half-away rounding into minor units, no float. Audit user is the token subject, scope usage:write enforced, no PII logged. Billing: PRICING_URL is wired nowhere (compose, chart, gitops dev), so no usage charge can be written until followups wire it; merging does not break billing. Non-blocking findings are in gap-025-rating-usage-followups. The two unticked checklist items (ANALYSIS.md row, compose smoke) are carried by the followups task and are acceptable to leave there once the blocking items are fixed."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: lock_timeout, LOSSY down + docs and v2 upgrade test verified fixed; free usage as zero billed usage charge, loosened net check with charges_source_check, ListCharges hiding net<=0 verified. Rating tests -race, coverage 100%, lint, vet, standalone modules, CI green. Mutations (drop list filter; keep net>0 in up) both killed. Non-blocking items in gap-025-rating-usage-followups."
   }
 }

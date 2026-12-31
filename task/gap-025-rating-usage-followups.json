@@ -39,6 +39,18 @@
     {
       "step": "Usage 502 logs the Pricing failure with the error text: check that the body or status text of Pricing's answer never carries PII before enabling in production",
       "done": false
+    },
+    {
+      "step": "Migration 000003 down test (TestMigration3Down_...) only has a non-free usage row and does not assert the restored charges_net_minor_check (net > 0) or type check: add a free (net 0) usage row and assert an insert of net 0 / type 'usage' fails after the down",
+      "done": false
+    },
+    {
+      "step": "Document that ListCharges hides every net_minor <= 0 row (today only free usage); a future credit/negative charge needs its own visibility rule and the charges_source_check (net > 0 for order charges) revisited. Add to services/rating/docs/ARCHITECTURE.md",
+      "done": false
+    },
+    {
+      "step": "Rolling deploy: old pods' ListCharges has no net filter and would list zero/usage rows once PRICING_URL is set (usage is 503 until then, so none exist during the rollout); note in the rollout step of the wiring task that Pricing wiring must follow full rollout of the new rating image",
+      "done": false
     }
   ],
   "questions": [],
