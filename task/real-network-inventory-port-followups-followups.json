@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-network-inventory-port-followups review",
   "description": "Non-blocking findings from the review of PR #964 (https://github.com/rohekood/tmf-ai-demo/pull/964), parent task real-network-inventory-port-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/resource-allocation, docs/interfaces/external, scripts",
   "depends_on": [
@@ -10,23 +10,44 @@
   "checklist": [
     {
       "step": "Add a test that Events.HandleCreate (and HandleCancel) with an error wrapping domain.ErrInventoryUnavailable is not rabbitmq.IsPermanent: the retry of an inventory timeout on the AMQP path is true by construction (permanentIfInvalid only marks ErrInvalidRequest) but no test pins it, only the generic errBoom case.",
-      "done": false
+      "done": true
     },
     {
       "step": "Fix the wording of the new row in docs/interfaces/external/network-inventory.md section 4: it reads 'domain.ErrInventoryUnavailable (`ErrInventoryUnavailable` (`services/.../domain.go`))', a doubled name; cite the file once.",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide and document what the REST caller sees when the allocation budget and the inventory deadline expire together: the budget branch in CreateOrder wraps the error as ErrAllocationContended first, so writeFailure answers 503 contended although ErrInventoryUnavailable is also in the chain. Add a test for the chosen answer.",
-      "done": false
+      "done": true
     },
     {
       "step": "Retry-After for the 504 reuses the 1 s contention constant, though the inventory already took its whole per-call deadline (default 10 s): consider a longer value, or note in the handler why 1 s is right.",
-      "done": false
+      "done": true
     },
     {
-      "step": "scripts/smoke-pocv-saga-payment.sh is not listed in .claude/harness.json or run in CI, and shellcheck is not installed in the devcontainer, so the repaired script was only syntax-checked (bash -n) in review; add shellcheck to the devcontainer/CI for scripts/*.sh.",
-      "done": false
+      "step": "scripts/smoke-pocv-saga-payment.sh is not listed in .claude/harness.json or run in CI, and shellcheck is not installed in the devcontainer, so the repaired script was only syntax-checked (bash -n) in review; add shellcheck to the devcontainer/CI for scripts/*.sh. Not done here (devcontainer, .claude/harness.json and CI are outside this task's area): owned by task ci-shellcheck-devcontainer-setup (shellcheck v0.10.0 in the devcontainer and a harness check over scripts/*.sh).",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T15:46:17Z",
+      "recorded_by": "task-worker",
+      "decision": "When the allocation budget and the inventory deadline expire together, REST answers 504 inventoryTimeout (domain.ErrInventoryUnavailable stays in the chain); CreateOrder no longer recasts it as ErrAllocationContended.",
+      "rationale": "The hung inventory call spent the budget, so it is the truer cause; 503 contended would tell the caller the pool is busy, which is false. Rejected: keeping 503 contended (misleading, hides the inventory fault from logs and the caller) and a new combined error (no caller action differs from a 504 retry)."
+    },
+    {
+      "timestamp": "2026-12-31T15:46:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Retry-After of the 504 is 10 s (inventoryRetryAfterSeconds), a separate constant from the 1 s contention one.",
+      "rationale": "The inventory already took its whole 10 s deadline, so an immediate retry would meet the same unresponsive provider. Rejected: keeping 1 s (retry storm into a hung provider, each holding a DB transaction); deriving it from the configured timeout (the handler does not know it, and a hint of the default is enough)."
+    },
+    {
+      "timestamp": "2026-12-31T15:46:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Shellcheck item not implemented; ci-shellcheck-devcontainer-setup already owns it.",
+      "rationale": "It touches .devcontainer, .claude/harness.json and CI, outside this task's area; no new task needed."
     }
   ]
 }

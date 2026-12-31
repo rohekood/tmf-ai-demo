@@ -285,6 +285,12 @@ func (h *REST) retirePoolResource(w http.ResponseWriter, r *http.Request) {
 // retryAfterSeconds is the Retry-After of a 503 for a contended allocation.
 const retryAfterSeconds = "1"
 
+// inventoryRetryAfterSeconds is the Retry-After of a 504 for an inventory that did not answer. The
+// inventory already took its whole per-call deadline (10 s by default, usecase.DefaultInventoryTimeout),
+// so an immediate retry would most likely meet the same unresponsive provider and hold another
+// database transaction open for as long: the caller is asked to wait about one deadline.
+const inventoryRetryAfterSeconds = "10"
+
 // writeFailure maps a use case error to its status. Anything unrecognised is a 500 whose cause
 // is logged and never sent to the client.
 func writeFailure(w http.ResponseWriter, err error) {
@@ -307,7 +313,7 @@ func writeFailure(w http.ResponseWriter, err error) {
 		// The network inventory did not answer within its per-call deadline: transient, and no
 		// verdict on the pool. The request is idempotent per externalId, so it can be repeated.
 		slog.Warn("network inventory did not answer", "error", err)
-		w.Header().Set("Retry-After", retryAfterSeconds)
+		w.Header().Set("Retry-After", inventoryRetryAfterSeconds)
 		writeError(w, http.StatusGatewayTimeout, "inventoryTimeout", "the network inventory did not answer in time, retry the request")
 	default:
 		slog.Error("resource allocation request failed", "error", err)

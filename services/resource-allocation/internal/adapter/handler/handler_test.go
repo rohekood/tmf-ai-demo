@@ -229,7 +229,7 @@ func TestCreateOrder_InventoryDeadlineIs504WithRetryAfter(t *testing.T) {
 	rec := call(serve(&fakeSvc{err: err}), http.MethodPost, handler.OrderPath, createBody)
 
 	assert.Equal(t, http.StatusGatewayTimeout, rec.Code)
-	assert.Equal(t, "1", rec.Header().Get("Retry-After"))
+	assert.Equal(t, "10", rec.Header().Get("Retry-After"))
 	assert.Contains(t, rec.Body.String(), `"code":"inventoryTimeout"`)
 	assert.NotContains(t, rec.Body.String(), "10s", "an internal cause is never sent to the client")
 }
@@ -388,6 +388,11 @@ func TestEvents_Create(t *testing.T) {
 	err = ev.HandleCreate(context.Background(), []byte(createBody))
 	assert.ErrorIs(t, err, errBoom)
 	assert.False(t, rabbitmq.IsPermanent(err), "any other failure is retried")
+
+	svc.err = fmt.Errorf("%w: no answer within 10s: %w", domain.ErrInventoryUnavailable, context.DeadlineExceeded)
+	err = ev.HandleCreate(context.Background(), []byte(createBody))
+	require.ErrorIs(t, err, domain.ErrInventoryUnavailable)
+	assert.False(t, rabbitmq.IsPermanent(err), "an inventory timeout is retried")
 }
 
 func TestEvents_Cancel(t *testing.T) {
@@ -407,6 +412,11 @@ func TestEvents_Cancel(t *testing.T) {
 
 	svc.err = errBoom
 	assert.ErrorIs(t, ev.HandleCancel(context.Background(), []byte(`{}`)), errBoom)
+
+	svc.err = fmt.Errorf("%w: no answer within 10s: %w", domain.ErrInventoryUnavailable, context.DeadlineExceeded)
+	err := ev.HandleCancel(context.Background(), []byte(`{}`))
+	require.ErrorIs(t, err, domain.ErrInventoryUnavailable)
+	assert.False(t, rabbitmq.IsPermanent(err), "an inventory timeout is retried")
 }
 
 func TestMiddleware_CarriesTheCorrelationIdAndLogsTheRequest(t *testing.T) {
