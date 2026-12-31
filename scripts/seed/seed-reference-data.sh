@@ -59,7 +59,7 @@ load() {
   deadline=$((SECONDS + timeout))
   until [ "$state" = "ready" ]; do
     state="$("${psql_cmd[@]}" -qAt -v ON_ERROR_STOP=1 \
-      -c "SELECT CASE WHEN version >= $version AND NOT dirty THEN 'ready' ELSE 'version ' || version || CASE WHEN dirty THEN ' (dirty)' ELSE '' END END FROM schema_migrations" 2>&1)" || state="unreachable: $state"
+      -c "SELECT COALESCE((SELECT CASE WHEN version >= $version AND NOT dirty THEN 'ready' ELSE 'version ' || version || CASE WHEN dirty THEN ' (dirty)' ELSE '' END END FROM schema_migrations LIMIT 1), 'no version row')" 2>&1)" || state="unreachable: $state"
     [ "$state" = "ready" ] && break
     [ "$SECONDS" -lt "$deadline" ] || { echo "seed-reference-data: $name: database not migrated to version $version after ${timeout}s (schema_migrations: $state; is the service started, is $var right?)" >&2; return 1; }
     sleep 2

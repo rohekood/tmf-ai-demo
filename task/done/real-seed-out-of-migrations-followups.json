@@ -1,0 +1,66 @@
+{
+  "title": "Follow-ups from real-seed-out-of-migrations review",
+  "description": "Non-blocking findings from the review of PR #969 (https://github.com/rohekood/tmf-ai-demo/pull/969), parent task real-seed-out-of-migrations.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/product-configurator, services/service-catalog, scripts/seed",
+  "depends_on": [
+    "real-seed-out-of-migrations"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/ci-module-inputs.txt: add 'services/service-catalog scripts/seed/' and 'services/product-configurator scripts/seed/' so a seed-only change selects both modules in changed-module CI",
+      "done": true
+    },
+    {
+      "step": "seed-reference-data.sh: when schema_migrations exists but has no row yet the probe prints an empty state, so the timeout message shows 'schema_migrations: ' with nothing; answer 'no version row' (COALESCE over a subselect) and cover it in the shell test",
+      "done": true
+    },
+    {
+      "step": "services/service-catalog cmd/server TestMain/test took 64s and failed once in a full -race -p 1 run (two clean reruns at 9s and 8s); find the timing-sensitive step (container start or readiness wait) and make it deterministic",
+      "done": true
+    },
+    {
+      "step": "Remove the dead 'services/service-catalog scripts/seed/' and 'services/product-configurator scripts/seed/' lines from scripts/ci-module-inputs.txt and the vacuous real_case seed-scripts from scripts/ci-changed-modules.test.sh (scripts/ci-changed-modules.sh:88 already selects every module for any scripts/ change, so checklist item 1 is met by the catch-all); record that in a decision, and drop item 1 of the followups-followups task",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T19:26:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced the Postgres container readiness wait (wait.ForLog 'ready to accept connections' x2, 60s) in the four service-catalog TestMain files (cmd/server, adapter/worker, publisher, repository) with wait.ForSQL over the published port (driver pgx, SELECT 1, 250ms poll, same 60s bound); moby/moby/api became a direct dependency in service-catalog go.mod (needed to name network.Port).",
+      "rationale": "I could not reproduce the 64s failure (runs took 9s and 15s). The 64s matches the 60s log-wait StartupTimeout plus setup, so the inferred cause is that the log line occurrence count was missed or the host port mapping was not yet serving under load (the log wait never checks the port; with host.containers.internal the mapping can lag). ForSQL polls an observable condition, a query succeeding over the real port, which is what the tests need. Rejected: fixed sleeps (non-deterministic), postgres.BasicWaitStrategies (still depends on the 2-occurrence log count), changing only cmd/server (the other three share the identical pattern and risk)."
+    },
+    {
+      "timestamp": "2026-12-31T19:26:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The 'no version row' probe uses COALESCE((SELECT ... FROM schema_migrations LIMIT 1), 'no version row'); the offline shell test checks the SQL text and the timeout message with a shim answering that state.",
+      "rationale": "The psql shim cannot evaluate SQL, so the SQL itself is asserted by pattern (the probe SQL is standard COALESCE/scalar-subselect, not run against a real Postgres here);. Rejected: a real Postgres in the shell test (the file is deliberately offline)."
+    },
+    {
+      "timestamp": "2026-12-31T20:33:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the 'services/service-catalog scripts/seed/' and 'services/product-configurator scripts/seed/' lines from scripts/ci-module-inputs.txt and the seed-scripts real_case from scripts/ci-changed-modules.test.sh. Checklist item 1 (a seed-only change selects both modules) is met by the existing catch-all at scripts/ci-changed-modules.sh:88, which selects every module for any change under scripts/.",
+      "rationale": "The mapping lines were dead config and the real_case could not fail (it passed with the lines deleted). Rejected: keeping the lines as documentation (config that has no effect misleads and lowers the bar, and the script comment/catch-all already documents the behaviour); adding a catch-all real_case (the existing scripts/ cases in ci-changed-modules.test.sh already cover the catch-all). The followups-followups task has no item about these lines, so nothing to drop there."
+    }
+  ],
+  "git": {
+    "branch": "task/real-seed-out-of-migrations-followups",
+    "pr_number": 991,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/991",
+    "pushed_at": "2026-12-31T19:26:15Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T21:22:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/991",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at f58c1f6b. Dead scripts/seed lines and vacuous seed-scripts case are gone. Mutation: removing scripts from the catch-all at scripts/ci-changed-modules.sh:88 makes scripts-change and scripts-nested-change FAIL, so checklist item 1 is covered by a test that can fail. range-diff vs 0c1d1ff1: only the rebase plus task files and the removal. COALESCE probe, wait.ForSQL switch and direct moby/moby/api require intact. Shell tests, shellcheck, check-e2e-module-inputs, service-catalog tests by package (-race -p 1), coverage 100%, golangci-lint 0 issues, check-modules-standalone exit 0, CI green. Non-blocking findings remain in real-seed-out-of-migrations-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T22:03:04Z",
+    "verdict": "merge",
+    "notes": "Re-checked at cca911a4. Earlier finding fixed: dead scripts/seed lines gone from scripts/ci-module-inputs.txt and vacuous seed-scripts real_case removed (diff vs main no longer touches either). Own mutation of scripts/ci-changed-modules.sh:88 (drop scripts from catch-all) makes scripts-change and scripts-nested-change FAIL, so the catch-all claim holds. Fix commit changed only those two files plus task JSON. Re-ran ci-changed-modules, ci-plan, ci-summary, seed-reference-data tests, check-e2e-module-inputs, check-modules-standalone (all pass), service-catalog tests by package with -race -p 1 (pass), coverage gate 100%, golangci-lint 0 issues, validate-task-board clean. COALESCE probe, wait.ForSQL and direct moby/moby/api require intact. CI fully green on head incl. CI summary."
+  }
+}

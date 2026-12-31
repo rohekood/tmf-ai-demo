@@ -87,6 +87,12 @@ reset
 if err="$(STUB_PROBE_STATE='version 7 (dirty)' SEED_TIMEOUT=0 SERVICE_CATALOG_PSQL='psql tag-a' "$script" service-specs 2>&1)"; then fail "dirty schema accepted"; fi
 case "$err" in *"(dirty)"*) ;; *) fail "dirty message: $err" ;; esac
 
+# A schema_migrations table without a row answers 'no version row' (the probe's COALESCE), never an empty state.
+grep -q "COALESCE((SELECT CASE WHEN version >= 7 AND NOT dirty.*FROM schema_migrations LIMIT 1), 'no version row')" "$work/calls" || fail "probe has no no-version-row fallback: $(cat "$work/calls")"
+reset
+if err="$(STUB_PROBE_STATE='no version row' SEED_TIMEOUT=0 SERVICE_CATALOG_PSQL='psql tag-a' "$script" service-specs 2>&1)"; then fail "empty schema_migrations accepted"; fi
+case "$err" in *"schema_migrations: no version row;"*) ;; *) fail "no-row message: $err" ;; esac
+
 # The version constants cannot drift from the migrations: each equals the newest migration file.
 newest() {
   local f n best=0
