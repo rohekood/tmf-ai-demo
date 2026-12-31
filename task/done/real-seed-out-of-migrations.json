@@ -1,7 +1,7 @@
 {
   "title": "Move seed data out of migrations into operator seed scripts",
   "description": "Priority: P2. Migrations must be schema-only; catalog/policy data belongs to operators. Evidence: services/product-configurator/internal/infrastructure/postgres/migrations/000003_demo_policies.up.sql, services/service-catalog/internal/adapter/repository/migrations/000002_seed_broadband_specs.up.sql and 000006_seed_rfs_cpe.up.sql. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/product-configurator, services/service-catalog, scripts/seed",
   "depends_on": [],
@@ -76,25 +76,10 @@
     "pushed_at": "2026-12-31T14:32:41Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T15:24:59Z",
+    "reviewed_at": "2026-12-31T16:29:03Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/969",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking: seed readiness probe waits only for the first table, so in compose (catalog-seed depends_on service_started) the seed can run between migration 000001 and the audit-trigger migration; rows then miss audit.logged_actions and a later column/constraint could break the seed. The PR introduced this race. Wait for schema_migrations.version >= newest AND NOT dirty (service-catalog 7, product-configurator 3) and test that the constant tracks the newest migration file.",
-        "file": "scripts/seed/seed-reference-data.sh",
-        "line": 46
-      },
-      {
-        "summary": "Blocking: one-device-per-order description in the seed ('At most one device is shipped per order.') differs from the old migration ('The demo ships one device per order.'): fresh and upgraded DBs drift. Restore the old text. No test fails when it changes.",
-        "file": "scripts/seed/product-configurator-policies.sql"
-      },
-      {
-        "summary": "Blocking: seed tests do not prove seed == old migrations (relationship role, QoS description and policy description mutations survive). Assert full characteristics JSON, the full relationship row and every policy column; make the configurator upgrade test use the real old rows.",
-        "file": "services/service-catalog/internal/adapter/repository/migrations_seed_test.go"
-      }
-    ],
-    "notes": "Both modules pass -race tests at 100% coverage, golangci-lint 0 issues, go vet, check-modules-standalone rc=0, seed shell tests ok, CI green. Edited migration files are DML-only; no later migration (000007 is an index on outbox_events) depends on seeded rows; downs leave rows but the re-up is a no-op so no duplicate key. Seed SQL matches old INSERTs column by column, with the 000005 QoS/SiteID UPDATE folded into CFS_HSI characteristics. Mutation: renaming RFS_CPE in service-specs.sql fails the seed tests; changing the relationship role or the QoS description survived (follow-up). Non-blocking findings in real-seed-out-of-migrations-followups. OVERRIDE by pr-decision (2026-12-31): the three items the review called non-blocking (readiness race, policy description drift, seed-equals-migrations test gaps) are blocking; see PR #969 comment 8258158790. Re-run results otherwise confirmed: both modules -race tests and 100% coverage, golangci-lint 0 issues, check-modules-standalone rc 0, seed shell tests ok; own mutation of the policy max (1 to 2) is killed, of the policy description survives. Accepted: 000005 down leaves QoS/SiteID; ci-module-inputs.txt follow-up stays."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 verified. (a) readiness waits for schema_migrations version >= newest AND NOT dirty (7 / 3); drift test fails on a fake 000008 file; mutations (AND true, constants off by one) fail the shell test. (b) fixtures byte-identical in SQL to the old migrations at merge-base adad0f31 (configurator file identical after a 4-line header comment; service-catalog 000002 and 000006 identical, 000005 only comments differ); mutation of a CFS_HSI characteristic description and of a policy description killed by the equality tests. (c) 'The demo ships one device per order.' restored verbatim. Both modules -race tests pass with 100% coverage gate, go vet, golangci-lint 0 issues, gofmt, check-modules-standalone rc 0, 4 seed shell tests ok, shellcheck clean via docker (stdin), CI green on head 7bb89d37. Non-blocking findings in real-seed-out-of-migrations-followups."
+  }
 }
