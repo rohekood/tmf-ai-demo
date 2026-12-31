@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-debug-cost-stress-test-flake review",
   "description": "Non-blocking findings from the review of PR #985 (task bff-debug-cost-stress-test-flake).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T21:03:00Z",
@@ -27,5 +26,12 @@
     "pr_number": 997,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/997",
     "pushed_at": "2026-12-31T21:05:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T21:32:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/997",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Mutation 'case want && s.cur == nil' -> 'case want': stress test and new unit test both fail in under 20s (the package run incl. container start) with clear messages, no hang. Second mutation (drop the 'if s.starting' early return) is caught by the stress test. In the non-mutated case overlap stays 0, so the hook's error return never fires and leak/close assertions are unchanged. -race -count=50 of both tests passes (20s). bff tests (10 pkgs, -race -p 1), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone exit 0, CI green (Go jobs + CI summary). Follow-up filed for deferring Stop in the new test."
   }
 }
