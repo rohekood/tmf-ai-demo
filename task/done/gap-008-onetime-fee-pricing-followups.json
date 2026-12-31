@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Fee currency now validated on create (Validate) and on update only when input.Prices != nil; rename and retire of a stored mismatched offering pass; prices replaced with a mismatch are rejected without Update. No other price write path (rabbitmq handler goes through the use cases). Mutations killed: dropping the check in Validate, `if true` and `if false` on the update guard. Tests (all packages, -race), coverage gate 100%, golangci-lint 0 issues, go vet, standalone-modules check (exit 0) pass; CI summary green. No visible surface. Remaining ANALYSIS.md doc item tracked in gap-008-onetime-fee-pricing-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T23:19:12Z",
+    "verdict": "merge",
+    "notes": "Re-ran after rework round 1 on head 17cbe854: product-catalog-management tests (-race -p 1, split by package) pass; coverage gate 100%; golangci-lint 0 issues; check-modules-standalone ok; validate-task-board clean; CI incl. CI summary green. Fee currency validated in Validate on create always and in update only when input.Prices != nil; only two price write paths (create, update), the rabbitmq handler goes through the use cases. Own mutation (guard replaced by true) killed by TestUpdateOffering_FeeCurrencyCheckedOnlyWhenPricesReplaced, reverted. Followups trimming matches the fix; ANALYSIS.md item kept. Earlier parts unchanged."
   }
 }
