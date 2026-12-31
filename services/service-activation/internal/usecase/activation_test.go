@@ -27,7 +27,8 @@ type fakeRepo struct {
 	deactivations                                       map[string]domain.Deactivation
 	findActErr, createDeacErr, lockDeacErr, saveDeacErr error
 	// beforeLockDeac runs at the start of LockDeactivation.
-	beforeLockDeac func(id string)
+	beforeLockDeac         func(id string)
+	staleErr, staleDeacErr error
 }
 
 func (r *fakeRepo) FindActivationByExternalID(_ context.Context, externalID string) (domain.Activation, error) {
@@ -71,6 +72,32 @@ func (r *fakeRepo) SaveDeactivation(_ context.Context, d domain.Deactivation) er
 	}
 	r.deactivations[d.ID] = d
 	return nil
+}
+
+func (r *fakeRepo) ListStaleActivations(_ context.Context, before time.Time, limit int) ([]domain.Activation, error) {
+	if r.staleErr != nil {
+		return nil, r.staleErr
+	}
+	var out []domain.Activation
+	for _, a := range r.byID {
+		if a.State == domain.StateRequested && a.UpdatedAt.Before(before) && len(out) < limit {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) ListStaleDeactivations(_ context.Context, before time.Time, limit int) ([]domain.Deactivation, error) {
+	if r.staleDeacErr != nil {
+		return nil, r.staleDeacErr
+	}
+	var out []domain.Deactivation
+	for _, d := range r.deactivations {
+		if d.State == domain.StateRequested && d.UpdatedAt.Before(before) && len(out) < limit {
+			out = append(out, d)
+		}
+	}
+	return out, nil
 }
 
 func newRepo() *fakeRepo {
@@ -329,6 +356,57 @@ func TestActivate_AReplicaThatFinishesSecondAnnouncesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ref-other", a.ConfigurationRef, "the recorded result wins")
 	assert.Empty(t, r.pub.published, "and was announced by the replica that recorded it")
+	assert.Equal(t, []string{"ref-1"}, r.net.rolledBack, "a configuration the recorded result does not keep is taken back")
+}
+
+// The rollback-versus-second-apply race of ports.Network: one replica fails the test and rolls the
+// configuration back while another is still applying, which re-creates it under the same reference.
+func TestActivate_ASecondApplyThatOutlivesARollbackIsTakenBackAgain(t *testing.T) {
+	r := newRig()
+	r.repo.beforeLock = func(id string) {
+		a := r.repo.byID[id]
+		a.FailTest("ref-1", "no sync", true, time.Now())
+		r.repo.byID[id] = a
+		r.repo.beforeLock = nil
+	}
+
+	a, err := r.uc.Activate(context.Background(), request())
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, a.State)
+	assert.Empty(t, r.pub.published)
+	assert.Equal(t, []string{"ref-1"}, r.net.rolledBack, "the configuration this replica applied is rolled back again, idempotently")
+}
+
+func TestActivate_AReplicaThatAppliedTheSameConfigurationKeepsIt(t *testing.T) {
+	r := newRig()
+	r.repo.beforeLock = func(id string) {
+		a := r.repo.byID[id]
+		a.Complete("ref-1", "other replica", time.Now())
+		r.repo.byID[id] = a
+		r.repo.beforeLock = nil
+	}
+
+	_, err := r.uc.Activate(context.Background(), request())
+
+	require.NoError(t, err)
+	assert.Empty(t, r.net.rolledBack, "the recorded result keeps the configuration")
+}
+
+func TestActivate_AReplicaThatAppliedNothingTakesNothingBack(t *testing.T) {
+	r := newRig()
+	r.net.applyErr = joined("no capacity")
+	r.repo.beforeLock = func(id string) {
+		a := r.repo.byID[id]
+		a.FailRejected("no capacity", time.Now())
+		r.repo.byID[id] = a
+		r.repo.beforeLock = nil
+	}
+
+	_, err := r.uc.Activate(context.Background(), request())
+
+	require.NoError(t, err)
+	assert.Empty(t, r.net.rolledBack)
 }
 
 func TestActivate_StorageFailures(t *testing.T) {

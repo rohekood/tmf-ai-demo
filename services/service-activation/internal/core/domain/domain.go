@@ -167,6 +167,16 @@ func (a *Activation) FailTest(ref, detail string, rolledBack bool, now time.Time
 	a.finish(now)
 }
 
+// FailUnavailable records that the network could not be asked for longer than the retry budget:
+// the command is given up on. ref is the configuration that was applied before the test could not
+// run, empty when the configuration itself could not be applied; rolledBack says whether it was
+// taken back.
+func (a *Activation) FailUnavailable(ref, detail string, rolledBack bool, now time.Time) {
+	a.State, a.ConfigurationRef, a.RolledBack = StateFailed, ref, rolledBack
+	a.Reason = Truncate("network unavailable, gave up retrying: "+detail, MaxReasonLen)
+	a.finish(now)
+}
+
 func (a *Activation) finish(now time.Time) {
 	a.CompletedAt, a.UpdatedAt = &now, now
 }

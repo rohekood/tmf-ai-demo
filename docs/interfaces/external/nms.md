@@ -3,7 +3,10 @@
 Port: `Network` at `services/service-activation/internal/core/ports/ports.go:53` and
 `ServiceTester` at `ports.go:72`. Mock: `services/service-activation/internal/adapter/nms/mock.go:18`
 (`Mock`, implementing both, asserted at `mock.go:25-28`).
-Status: the mock is for test and staging only.
+Status: the mock is for test and staging only. The HTTP adapter `nms.HTTP`
+(`services/service-activation/internal/adapter/nms/http.go`) implements the contract against a REST NMS (wire protocol in
+section 12); it is selected by `SERVICE_ACTIVATION_NMS_URL`. A vendor with another protocol writes its own adapter and has to
+pass the contract test (section 10).
 
 ## 1. Purpose and caller
 
@@ -107,11 +110,15 @@ customer's activation for good.
   dead-lettered at once, `handler/commands.go:35-48`). An adapter may retry inside a call only
   within its deadline and only on safe, idempotent operations.
 - The ceiling and the dead-letter handling are those of `pkg/rabbitmq`; the contract does not
-  restate them.
+  restate them. Beyond the consumer's few retries, the service's **retry budget** (`SERVICE_ACTIVATION_RETRY_BUDGET`, 6h) and
+  its resumer keep retrying a command that stays `requested` and then fail the activation or deactivation
+  (`network unavailable, gave up retrying`); see the service's ARCHITECTURE.md s.10.
 
 ## 6. Authentication and authorization
 
-Not implemented today (the mock has none). A real adapter authenticates to the provider with the
+`nms.HTTP` sends `Authorization: Bearer <SERVICE_ACTIVATION_NMS_TOKEN>` when the token is set (mutual TLS or client credentials
+are a deployment choice of the provider; a refused credential, 401/403, is a transient error, never a refusal of the customer's
+order). The mock has none. A real adapter authenticates to the provider with the
 provider's scheme (mutual TLS or OAuth 2.0 client credentials recommended), with credentials from
 configuration and the secret store (`docs/PRODUCTION_SECRETS.md`). The platform is one client
 identity per environment, authorised only for activation of the services in scope.
@@ -147,7 +154,8 @@ the same `ref`. `Rollback` succeeds, except for a `ref` containing a pattern of 
 (`cmd/server/main.go:140`), which it refuses with `ErrRejected` (`mock.go:74-81`). Use only in tests and staging.
 
 A real adapter must pass a contract test, run against the mock and, in staging, against the
-provider's sandbox:
+provider's sandbox. It is `TestNetworkContract` in `services/service-activation/internal/adapter/nms/contract_test.go`, run today
+against the mock and against `nms.HTTP` over an in-memory fake NMS; a new adapter adds itself there:
 
 1. `Apply` twice with the same `externalId` returns the same `ref`, and the provider holds one
    configuration.
@@ -159,6 +167,10 @@ provider's sandbox:
    configuration it returns `Passed=false` and no error.
 5. `Rollback` of a configured `ref` succeeds; a second `Rollback` of the same `ref` succeeds.
 6. A cancelled context makes every call return promptly.
+
+Rule 5 matters beyond tidiness: the apply runs outside the database transaction, so a replica that rolls a configuration back after
+a failed test may be overtaken by another that is still applying it, which re-creates it under the same reference. The use case
+then rolls the reference back again, so `Rollback` of a reference that is gone must succeed (`ports.Network`).
 
 ## 11. Not implemented by the current mock
 
@@ -172,3 +184,21 @@ provider's sandbox:
 - Refusal to run in production: nothing stops `SERVICE_ACTIVATION_MOCK_*` configuration or the
   mock itself from being deployed to production. The adapter is chosen in code
   (`cmd/server/main.go:139`), not by configuration.
+
+## 12. The wire protocol of `nms.HTTP`
+
+Base URL from `SERVICE_ACTIVATION_NMS_URL`, version `v1` in the path (section 8). JSON bodies, bearer token if configured.
+
+| Call | Request | Success | Refusal (`ErrRejected`) | Anything else |
+|---|---|---|---|---|
+| Apply | `PUT /v1/configurations/{externalId}` `{profile, parameters{name: value}, externalId, serviceOrderId, itemId, sagaId?}` | 200 or 201 `{"ref": "<1-256 chars>"}` | 400, 409, 422 with `{"detail": "<reason>"}` (one line, cut at 200 characters) | transient |
+| Test | `POST /v1/configurations/{ref}/tests` | 200 `{"passed": bool, "detail": "..."}` | none: a failed test is `passed:false` | transient |
+| Rollback | `DELETE /v1/configurations/{ref}` | 200, 202, 204, or 404 (already gone) | 400, 409, 422 | transient |
+
+The apply is keyed by the external id in the URL, so a repeat is the same resource (idempotent, section 3). `profile` and the
+parameter names come from the specification's template (`SERVICE_ACTIVATION_NMS_TEMPLATES_FILE`); a characteristic the template does
+not rename is sent under its own name; a specification with no template is refused without a call. Transient means a connection
+error, a timeout, 408, 429, any 5xx, 401/403 (a credential to fix, not a refusal of the order), any other unexpected status and a
+malformed or oversized-reference answer: the call is retried inside its deadline (`SERVICE_ACTIVATION_NMS_ATTEMPTS`, backoff
+doubling from 200ms) and then returned as an error for the command to be retried. Transport errors are reduced to their cause so
+a log line or failure reason never repeats the URL.

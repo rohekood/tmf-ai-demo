@@ -3,6 +3,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"tmf/services/service-activation/internal/core/domain"
 )
@@ -31,6 +32,12 @@ type Repository interface {
 	LockDeactivation(ctx context.Context, id string) (domain.Deactivation, error)
 	// SaveDeactivation stores the outcome fields of d.
 	SaveDeactivation(ctx context.Context, d domain.Deactivation) error
+	// ListStaleActivations returns up to limit activations still requested whose last update is
+	// before the time, oldest first: commands the consumer gave up on while the network was
+	// unavailable.
+	ListStaleActivations(ctx context.Context, before time.Time, limit int) ([]domain.Activation, error)
+	// ListStaleDeactivations is ListStaleActivations for deactivations.
+	ListStaleDeactivations(ctx context.Context, before time.Time, limit int) ([]domain.Deactivation, error)
 }
 
 // TransactionManager runs fn in one database transaction.
@@ -49,7 +56,16 @@ type EventPublisher interface {
 
 // Network is the secondary port to the network management system (NMS) that configures the
 // service. Both calls are idempotent on the activation's external id: the command is retried after
-// a transient failure, and a second replica may apply it again.
+// a transient failure, and a second replica may apply it again. An adapter must pass the contract
+// test of internal/adapter/nms (TestNetworkContract, docs/interfaces/external/nms.md s.10).
+//
+// Rollback against a second Apply: the apply runs outside the transaction, so a replica may take a
+// configuration back (after a failed test) while another replica, handling a redelivery of the same
+// command, is still applying it, and re-create it under the same reference. The use case
+// reconciles this (Service.record): a replica that finds another's result recorded and that
+// applied a configuration the result does not keep calls Rollback again. That only works because
+// Rollback of a reference that is gone or never existed succeeds; an adapter that fails on it
+// breaks the reconciliation.
 type Network interface {
 	// Apply configures the service and returns the network's reference to the configuration. It
 	// returns an error wrapping domain.ErrRejected when the network refuses; any other error means
@@ -86,4 +102,14 @@ type Activation interface {
 	// the activation back from the network and records and announces the result, once per external
 	// id (a redelivery returns the stored deactivation).
 	Deactivate(ctx context.Context, r domain.DeactivationRequest) (domain.Deactivation, error)
+}
+
+// Resumer finishes the commands the consumer gave up on while the network was unavailable.
+type Resumer interface {
+	// Resume finishes the activations and deactivations that are still requested although they were
+	// last updated before the time (the consumer retries a command a few times, then dead-letters
+	// it; the network may be back by now), up to limit of each kind. It returns how many it brought
+	// to a result. Each is handled exactly like its command's redelivery would be: retried until the
+	// retry budget is used up, then failed.
+	Resume(ctx context.Context, before time.Time, limit int) (resumed int, err error)
 }

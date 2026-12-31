@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -176,4 +177,34 @@ func (r *Repo) SaveDeactivation(ctx context.Context, d domain.Deactivation) erro
 		return fmt.Errorf("db save deactivation result failed: %w", err)
 	}
 	return nil
+}
+
+// ListStaleActivations lists the activations still requested whose last update is before the time.
+func (r *Repo) ListStaleActivations(ctx context.Context, before time.Time, limit int) ([]domain.Activation, error) {
+	var rows []ActivationModel
+	err := GetTx(ctx, r.db).Where("state = ? AND updated_at < ?", domain.StateRequested, before).
+		Order("updated_at, id").Limit(limit).Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("db list stale activations failed: %w", err)
+	}
+	out := make([]domain.Activation, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out, nil
+}
+
+// ListStaleDeactivations lists the deactivations still requested whose last update is before the time.
+func (r *Repo) ListStaleDeactivations(ctx context.Context, before time.Time, limit int) ([]domain.Deactivation, error) {
+	var rows []DeactivationModel
+	err := GetTx(ctx, r.db).Where("state = ? AND updated_at < ?", domain.StateRequested, before).
+		Order("updated_at, id").Limit(limit).Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("db list stale deactivations failed: %w", err)
+	}
+	out := make([]domain.Deactivation, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out, nil
 }
