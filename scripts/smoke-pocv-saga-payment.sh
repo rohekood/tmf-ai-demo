@@ -13,9 +13,11 @@
 #
 # Unlike smoke-mock-billing.sh (which feeds mock-billing synthetic sagaIds), every step here is
 # the real service: shopping-cart + pricing price a cart, pocv runs the saga, Order Management
-# stores the order. The script plays only the BFF and the catalog and customer services: it
-# announces an offering and a customer, adds the offering to a cart,
-# and publishes cmd.order.checkout.submit with a saga id it generated. It observes the saga
+# stores the order. The script plays only the BFF and the customer service: it creates an
+# offering through the product catalog's command (cmd.catalog.offering.create, so the catalog
+# holds it and the Product Configurator accepts it), announces a customer, adds the offering to a cart,
+# and publishes cmd.order.checkout.submit with a saga id it generated and a mock payment method
+# token (tok_mock_*; the PAYMENT step fails PaymentMethodMissing without one). It observes the saga
 # through the events on ex.domain.order (evt.order.saga.status.changed and the provider replies)
 # collected in a throwaway queue.
 #
@@ -24,7 +26,7 @@
 #     beyond bash and coreutils).
 #   - A running stack with the services of the saga:
 #       docker compose up -d --build rabbitmq postgres pocv resource-allocation account-payment \
-#         order-management shopping-cart pricing
+#         order-management shopping-cart pricing product-catalog-management product-configurator
 #     (a fresh postgres volume, so scripts/db-init.sql created every database). To run it against the
 #     mock-billing stand-in instead: SAGA_PAYMENT_CONSUMER=false docker compose --profile mock-billing
 #     up -d --build ... mock-billing (account-payment's saga consumer off, or every command gets two
@@ -110,6 +112,21 @@ bind ex.domain.order 'evt.inventory.resource.#'
 bind ex.domain.order 'evt.order.management.#'
 bind ex.domain.commerce evt.cart.session.priced
 
+# create_offering <name> <price>: creates an Active, sellable offering with one recurring price
+# through cmd.catalog.offering.create (the reply, on the throwaway queue, carries its id) and prints the id.
+create_offering() {
+  local corr body
+  corr="$(new_uuid)"
+  body="$(jq -nc --arg n "$1" --argjson p "$2" \
+    '{name:$n,description:"Saga smoke offering",isBundle:false,isSellable:true,lifecycleStatus:"Active",productOfferingPrice:[{id:"p1",priceType:"recurring",unitOfMeasure:"month",price:{unit:"EUR",value:$p}}]}')"
+  api -X POST "$mgmt/api/exchanges/%2F/catalog_events/publish" -d "$(jq -nc --arg q "$queue" --arg c "$corr" --arg p "$body" \
+    '{properties:{content_type:"application/json",reply_to:$q,correlation_id:$c},routing_key:"cmd.catalog.offering.create",payload:$p,payload_encoding:"string"}')" |
+    jq -e '.routed == true' >/dev/null || fail "cmd.catalog.offering.create was not routed (is product-catalog-management up?)"
+  await "any(.[]; .properties.correlation_id == \"$corr\")" "the catalog to answer the creation of $1" >&2
+  jq -r --arg c "$corr" '[.[] | select(.properties.correlation_id == $c)][0].payload | fromjson | .id // empty' <<<"$msgs" | grep . ||
+    fail "the catalog did not create the offering $1: $(jq -c --arg c "$corr" '[.[] | select(.properties.correlation_id == $c)][0].payload' <<<"$msgs")"
+}
+
 # checkout <name> <list price>: prices a one-item cart through shopping-cart and pricing, submits
 # the checkout and sets saga_id and cart_id. The unit price gets the pricing service's VAT on top
 # (24% in compose), which is what the payment command carries.
@@ -119,9 +136,10 @@ checkout() {
   customer="$(new_uuid)"
   cart_id="$(new_uuid)"
   saga_id="$(new_uuid)"
-  # Pricing and the cart replicate the price from the catalog event; announce it as the catalog would.
-  publish catalog_events evt.catalog.offering.created "$(jq -nc --arg id "$offering" --arg n "Smoke $name" --argjson p "$price" \
-    '{productOffering:{id:$id,name:$n,lifecycleStatus:"Active",productOfferingPrice:[{id:"p1",priceType:"recurring",price:{unit:"EUR",value:$p}}]}}')"
+  # The Product Configurator (asked by the cart since #779) reads the offering from the product catalog,
+  # so an offering announced only by an event is refused: create it through the catalog's command, which
+  # stores it and announces it (evt.catalog.offering.created) for pricing and the cart to replicate.
+  offering="$(create_offering "Smoke $name" "$price")"
   # Pricing prices only carts of a customer whose tier it replicated (no tier characteristic = Standard).
   # customer.events is what Customer Management publishes to: account-payment binds it to create the
   # billing account the payment is booked on, and it forwards evt.customer.# to tmf.events (pricing).
@@ -130,7 +148,7 @@ checkout() {
   # Pricing answers asynchronously; a cart still "Pricing" is never charged by the saga.
   await "any(.[]; .routing_key == \"evt.cart.session.priced\" and (.payload | fromjson | .id == \"$cart_id\" and .status != \"Pricing\" and .totalPriceAmount > 0))" "the cart $cart_id to be priced"
   echo "info: $name cart $cart_id priced $(jq -r --arg c "$cart_id" '[.[] | select(.routing_key == "evt.cart.session.priced") | .payload | fromjson | select(.id == $c)][0] | "\(.totalPriceAmount) \(.totalPriceCurrency)"' <<<"$msgs")"
-  publish ex.domain.order cmd.order.checkout.submit "$(jq -nc --arg c "$cart_id" --arg s "$saga_id" '{cartId:$c,sagaId:$s}')"
+  publish ex.domain.order cmd.order.checkout.submit "$(jq -nc --arg c "$cart_id" --arg s "$saga_id" '{cartId:$c,sagaId:$s,paymentMethodToken:"tok_mock_smoke"}')"
 }
 
 cart_id="" saga_id=""

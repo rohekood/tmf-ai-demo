@@ -455,6 +455,7 @@ func TestCreateOrder_ADeliveryThatEndsFirstIsNotReportedAsContention(t *testing.
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.NotErrorIs(t, err, domain.ErrAllocationContended)
+	assert.NotErrorIs(t, err, domain.ErrInventoryUnavailable, "the caller's own deadline is not the inventory's")
 }
 
 // failingSecond fails the second CreateOrder, the one that stores the failed order.
@@ -927,6 +928,7 @@ func TestCreateOrder_AnInventoryThatDoesNotAnswerInTimeIsAnErrorNeverAFailedOrde
 	_, _, err := svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.ErrorIs(t, err, domain.ErrInventoryUnavailable, "the per-call deadline is named")
 	assert.NotErrorIs(t, err, domain.ErrAllocationContended)
 	assert.Less(t, time.Since(start), 5*time.Second)
 	assert.Empty(t, r.pub.events)
@@ -1045,5 +1047,18 @@ func TestAHungInventoryReadEndsAtTheDeadline(t *testing.T) {
 	_, err := svc.CheckCapacity(context.Background())
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.ErrorIs(t, err, domain.ErrInventoryUnavailable)
 	assert.Less(t, time.Since(start), 5*time.Second)
+}
+
+func TestAHungInventoryReadIsNotNamedWhenTheCallerCancelled(t *testing.T) {
+	r := newRig()
+	svc := usecase.New(r.repo, r.tm, r.pub, &pausedReads{r.inv}, usecase.WithInventoryTimeout(time.Hour))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := svc.CheckCapacity(ctx)
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.NotErrorIs(t, err, domain.ErrInventoryUnavailable)
 }

@@ -1,0 +1,56 @@
+{
+  "title": "Follow-ups from real-network-inventory-port review",
+  "description": "Non-blocking findings from the review of PR #798 (https://github.com/rohekood/tmf-ai-demo/pull/798), parent task real-network-inventory-port. Rework round 1 of the parent folded in the read-timeout and compose seed default items; rework round 2 fixed the docker-compose citation.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/resource-allocation, docs/interfaces/external",
+  "depends_on": [
+    "real-network-inventory-port"
+  ],
+  "checklist": [
+    {
+      "step": "Distinguish a per-call inventory deadline from a caller cancel: today both surface as the context error (and a deadline logs no inventory-specific cause); wrap a deadline as a named transient error (e.g. ErrInventoryUnavailable) so logs, REST (503/504) and the contract doc section 4 can tell them apart, with tests.",
+      "done": true
+    },
+    {
+      "step": "Run the full order-management -> service-ordering -> resource-allocation saga in an isolated compose project (tests/e2e does not start service-ordering) and record the result in the contract doc or task. (Round 3 review ran it with the PR's compose defaults: pocv saga authorized and declined, and Service Ordering to resource-allocation; record it in the contract doc.)",
+      "done": true
+    },
+    {
+      "step": "Repair scripts/smoke-pocv-saga-payment.sh, stale on main: it announces the offering by event only, so the Product Configurator (since #779) refuses the cart item and the script times out waiting for the cart to be priced; create the offering through cmd.catalog.offering.create and use an Order Management token (#794).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:25:25Z",
+      "recorded_by": "task-worker",
+      "decision": "A per-call inventory deadline is wrapped by the use case as domain.ErrInventoryUnavailable (keeping context.DeadlineExceeded in the chain) and answered 504 inventoryTimeout with Retry-After; a caller's own cancel or deadline stays the bare context error.",
+      "rationale": "Wrapping in the use case (one generic helper for Reserve, Release, Pools, Pool) covers every adapter without each repeating it. 504 chosen over 503: 503 is the contention answer, 504 says the upstream inventory did not answer. Rejected: wrapping in the adapter (every future adapter would have to), and treating a caller cancel the same (it is not the inventory's fault)."
+    },
+    {
+      "timestamp": "2026-12-31T13:25:25Z",
+      "recorded_by": "task-worker",
+      "decision": "The saga smoke script now sends paymentMethodToken tok_mock_smoke in cmd.order.checkout.submit, in addition to creating the offering through cmd.catalog.offering.create.",
+      "rationale": "After the offering fix the saga failed PAYMENT_NOT_ATTEMPTED/PaymentMethodMissing (no placeholder token since real-payment-method-tokenization); the mock token tok_mock_* is the documented test token. The script already requires an Order Management token (ORDER_MANAGEMENT_TOKEN) for its optional read-back, so no further token change was made."
+    }
+  ],
+  "git": {
+    "branch": "task/real-network-inventory-port-followups",
+    "pr_number": 964,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/964",
+    "pushed_at": "2026-12-31T13:25:45Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T14:02:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/964",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (-race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI green. Mutation (drop the caller-context guard in inventoryCall) is killed by TestCreateOrder_ADeliveryThatEndsFirstIsNotReportedAsContention. Non-blocking findings in real-network-inventory-port-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T14:09:11Z",
+    "verdict": "merge",
+    "notes": "Re-ran resource-allocation tests (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (branch 3 behind). Skimmed full diff. Mutation: marking ErrInventoryUnavailable permanent in permanentIfInvalid survives (no test pins AMQP retry); tracked as first item of real-network-inventory-port-followups-followups, accepted as non-blocking because retry is the pre-existing default pinned by the errBoom case. 504-vs-503 when budget and inventory deadline expire together: both retryable with Retry-After, accepted; follow-up item tracks it."
+  }
+}

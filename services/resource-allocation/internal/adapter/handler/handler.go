@@ -303,6 +303,12 @@ func writeFailure(w http.ResponseWriter, err error) {
 		slog.Warn("resource allocation contended", "error", err)
 		w.Header().Set("Retry-After", retryAfterSeconds)
 		writeError(w, http.StatusServiceUnavailable, "contended", "the resource pool is busy, retry the request")
+	case errors.Is(err, domain.ErrInventoryUnavailable):
+		// The network inventory did not answer within its per-call deadline: transient, and no
+		// verdict on the pool. The request is idempotent per externalId, so it can be repeated.
+		slog.Warn("network inventory did not answer", "error", err)
+		w.Header().Set("Retry-After", retryAfterSeconds)
+		writeError(w, http.StatusGatewayTimeout, "inventoryTimeout", "the network inventory did not answer in time, retry the request")
 	default:
 		slog.Error("resource allocation request failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internalError", "internal error")
