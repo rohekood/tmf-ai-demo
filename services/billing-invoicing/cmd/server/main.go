@@ -30,12 +30,14 @@ import (
 	"tmf/pkg/rabbitmq"
 	"tmf/services/billing-invoicing/internal/adapter/collectionclient"
 	"tmf/services/billing-invoicing/internal/adapter/handler"
+	"tmf/services/billing-invoicing/internal/adapter/orderclient"
 	"tmf/services/billing-invoicing/internal/adapter/paymentclient"
 	"tmf/services/billing-invoicing/internal/adapter/publisher"
 	"tmf/services/billing-invoicing/internal/adapter/ratingclient"
 	"tmf/services/billing-invoicing/internal/adapter/repository"
 	"tmf/services/billing-invoicing/internal/adapter/worker"
 	"tmf/services/billing-invoicing/internal/core/domain"
+	"tmf/services/billing-invoicing/internal/core/ports"
 	"tmf/services/billing-invoicing/internal/usecase"
 )
 
@@ -43,6 +45,9 @@ const (
 	// ratingTimeout bounds each request to Rating, paymentTimeout each one to Account Payment.
 	ratingTimeout  = 15 * time.Second
 	paymentTimeout = 15 * time.Second
+	// orderTimeout bounds each lookup of an order in Order Management (a bill run makes at most a
+	// few, before its transaction).
+	orderTimeout = 5 * time.Second
 	// eventsExchange is the topic exchange the events are published to (declared in
 	// scripts/rabbitmq/definitions.json, with the queue the bill event is bound to).
 	eventsExchange = "ex.domain.billing"
@@ -124,6 +129,33 @@ func ratingCredential(getEnv func(string) string) (*apiauth.ClientCredentials, e
 		TokenURL: getEnv("AUTH_TOKEN_URL"), Audience: getEnv("AUTH_AUDIENCE"), Scope: ratingScope,
 		ClientID: getEnv("RATING_CLIENT_ID"), ClientSecret: getEnv("RATING_CLIENT_SECRET"),
 	}, nil
+}
+
+// orderScope is the scope Order Management's productOrder read needs for an order of any customer.
+const orderScope = "order:read:any"
+
+// orderSource builds the client that looks up the checkout saga of an order completed before Billing
+// recorded it from the event (usecase.backfillOrders), from ORDER_MANAGEMENT_URL. It is optional:
+// without the URL there is no backfill and such an order stays held back. With it,
+// ORDER_MANAGEMENT_CLIENT_ID (and _SECRET) is required, as are the token URL and audience Rating's
+// credential needs: Order Management answers a bearer token only. The result is nil without a URL.
+func orderSource(getEnv func(string) string) (ports.OrderSource, error) {
+	base := getEnv("ORDER_MANAGEMENT_URL")
+	if base == "" {
+		return nil, nil
+	}
+	if !httpURL(base) {
+		return nil, errors.New("ORDER_MANAGEMENT_URL must be an http(s) URL")
+	}
+	for _, k := range []string{"AUTH_TOKEN_URL", "AUTH_AUDIENCE", "ORDER_MANAGEMENT_CLIENT_ID"} {
+		if getEnv(k) == "" {
+			return nil, fmt.Errorf("%s environment variable is required with ORDER_MANAGEMENT_URL: Order Management only answers a bearer token", k)
+		}
+	}
+	return orderclient.New(base, orderTimeout, &apiauth.ClientCredentials{
+		TokenURL: getEnv("AUTH_TOKEN_URL"), Audience: getEnv("AUTH_AUDIENCE"), Scope: orderScope,
+		ClientID: getEnv("ORDER_MANAGEMENT_CLIENT_ID"), ClientSecret: getEnv("ORDER_MANAGEMENT_CLIENT_SECRET"),
+	}), nil
 }
 
 // collectionScope is the scope Account Payment's billCollection operation needs: it charges the
@@ -219,6 +251,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	orders, err := orderSource(getEnv)
+	if err != nil {
+		return err
+	}
 	collectionEvery, err := envconfig.PositiveDuration("BILL_COLLECTION_INTERVAL", getEnv("BILL_COLLECTION_INTERVAL"), defaultCollectionInterval, "15s")
 	if err != nil {
 		return err
@@ -267,6 +303,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout, ratingTokens),
 		paymentclient.New(paymentURL, paymentTimeout), publisher.NewOutboxPublisher()).WithClock(clock).
+		WithOrderSource(orders).
 		WithCollector(collectionclient.New(paymentURL, paymentTimeout, collectionTokens)).
 		WithCollectionClaims(collectionLease, usecase.DefaultCollectionBatch).WithCollectionBackoff(collectionBackoff)
 

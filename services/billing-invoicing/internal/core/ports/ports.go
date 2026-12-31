@@ -24,6 +24,15 @@ type PaymentSource interface {
 	Payments(ctx context.Context, billingAccountID string) ([]domain.Payment, error)
 }
 
+// OrderSource reads an order from Order Management: where Billing finds the checkout saga of an
+// order completed before it recorded the link from evt.order.management.completed.
+type OrderSource interface {
+	// CompletedOrder returns the saga and customer of the order, as the completed event would have
+	// carried them. It answers false, with no error, for an order that is unknown or not completed
+	// (it has no link to record); any other failure is an error.
+	CompletedOrder(ctx context.Context, orderID string) (domain.OrderCompletedEvent, bool, error)
+}
+
 // PaymentCollector charges an issued bill through Account Payment, to the payment method the
 // customer has on file there. Billing never sees the method.
 type PaymentCollector interface {
