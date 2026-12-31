@@ -1,19 +1,8 @@
--- Demo policies over the demo catalog seed (scripts/seed/seed-catalog.sh). The seed's offering
--- ids are generated, so the rules name the offerings and the categories the seed creates
--- ("Wifi 6 Router" in Devices; "Fiber Internet 1000" and "Fiber Internet 500 Installed" in
--- Internet and Fiber). They are ordinary policies: edit, deactivate or delete them through the
--- API. A catalog without these names is simply never matched by them.
-INSERT INTO policies (id, name, description, lifecycle_status, rules) VALUES
-('router-requires-access', 'Router needs an access line',
- 'A Wifi 6 Router is customer premises equipment: it is sold with an internet access offering.',
- 'Active',
- '[{"ruleType":"requires","subject":{"offering":"Wifi 6 Router"},"target":{"category":"Internet"}}]'),
-('single-access-line', 'One fiber access line per configuration',
- 'Fiber Internet 1000 and Fiber Internet 500 Installed are alternative access lines, never both.',
- 'Active',
- '[{"ruleType":"excludes","subject":{"offering":"Fiber Internet 1000"},"target":{"offering":"Fiber Internet 500 Installed"}}]'),
-('one-device-per-order', 'At most one device per configuration',
- 'The demo ships one device per order.',
- 'Active',
- '[{"ruleType":"maxQuantity","subject":{"category":"Devices"},"max":1}]')
-ON CONFLICT (id) DO NOTHING;
+-- No-op since the seed content moved out of the migrations (task real-seed-out-of-migrations):
+-- this file used to insert the three demo policies router-requires-access, single-access-line and
+-- one-device-per-order. It is kept, not deleted or renumbered, because databases that applied it
+-- store version 3 and golang-migrate fails on a missing version. Databases that already ran the
+-- INSERT keep the rows (they are ordinary policies: edit, deactivate or delete them through the
+-- API); a new database starts with no policy. The same rows, idempotently, are loaded by
+-- scripts/seed/seed-reference-data.sh policies (docs/architecture/MIGRATIONS.md s.2).
+SELECT 1;

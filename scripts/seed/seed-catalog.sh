@@ -18,12 +18,15 @@
 # an order for the router then decomposes to an RFS_CPE service order item (order
 # decomposition reads the offering to service link from the service catalog). The PATCH
 # replaces the whole productOffering list, so the seed reads it, adds the id and writes the
-# union back: the migration's PO_WIFI6_ROUTER link is kept. A re-run finds the id linked and
+# union back: links it already has are kept. A re-run finds the id linked and
 # does nothing (the one-spec-per-offering rule would answer 409 to a second link).
-# The two Fiber offerings are linked to CFS_HSI the same way (the migration's PO_FIBER_1G_BUNDLE
-# and PO_FIBER_SERVICE links are kept), so order decomposition (which follows the service
+# The two Fiber offerings are linked to CFS_HSI the same way (links it already has, such as the
+# PO_FIBER_1G_BUNDLE and PO_FIBER_SERVICE of a database that ran the old seed migration, are kept), so order decomposition (which follows the service
 # catalog's evt.service.specification.updated) decomposes Fiber orders to CFS_HSI + RFS_GPON
 # without an id copied into an environment variable.
+#
+# Needs the service catalog specifications CFS_HSI and RFS_CPE, which no migration creates any
+# more: load them first with scripts/seed/seed-reference-data.sh service-specs (compose does).
 #
 # Idempotent: every entity is looked up by exact name first and created only when missing.
 # Opt out with SEED_CATALOG=false (the compose service then exits 0 at once).

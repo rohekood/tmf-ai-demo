@@ -307,14 +307,20 @@ services:
   # sellable, priced offerings (incl. a Wifi 6 router linked to the service catalog RFS_CPE) through the catalog RPC API (scripts/seed/seed-catalog.sh).
   # Without it the catalog is empty and every address qualifies as "Service Not Available".
   # Idempotent (looks entities up by name); opt out with SEED_CATALOG=false.
+  # It first loads the reference data the migrations no longer seed (service catalog specifications
+  # CFS_HSI, RFS_GPON, RFS_CPE and the three configurator policies) with seed-reference-data.sh.
   catalog-seed:
     build:
       context: ./scripts/seed
     image: tmf-catalog-seed:local
     container_name: tmf-catalog-seed
     restart: "no"
+    entrypoint: ["/bin/bash", "-c", "/usr/local/bin/seed-reference-data.sh all && exec /usr/local/bin/seed-catalog.sh"]
     environment:
       - SEED_CATALOG=${SEED_CATALOG:-true}
+      - SEED_REFERENCE_DATA=${SEED_CATALOG:-true}
+      - SERVICE_CATALOG_PSQL=psql postgres://postgres:password@postgres:5432/tmf_service_catalog_db?sslmode=disable
+      - CONFIGURATOR_PSQL=psql postgres://postgres:password@postgres:5432/tmf_configurator_db?sslmode=disable
       - MGMT_URL=http://rabbitmq:15672
       - MGMT_AUTH=${MGMT_AUTH:-guest:guest}
       - SERVICE_CATALOG_URL=http://service-catalog:8080
@@ -325,6 +331,10 @@ services:
         condition: service_started
       service-catalog:
         condition: service_started
+      product-configurator:
+        condition: service_started
+      postgres:
+        condition: service_healthy
 
   pocv:
     build:
@@ -450,7 +460,7 @@ services:
 
   # Product Configurator (TMF C027) with its policy repository (TMF644 subset): validates a bundle
   # configuration against compatibility and dependency rules kept as policies in PostgreSQL
-  # (tmf_configurator_db, migrations at start, three seed policies over the catalog seed). It
+  # (tmf_configurator_db, migrations at start; the three reference policies over the catalog seed are loaded by scripts/seed/seed-reference-data.sh policies). It
   # reads the offerings over RabbitMQ request-reply (query.catalog.offering.list,
   # query.catalog.category.list); no queue of its own, no events published.
   #   POST http://localhost:${PRODUCT_CONFIGURATOR_PORT:-8099}/tmf-api/productConfigurationManagement/v4/checkProductConfiguration
@@ -577,8 +587,8 @@ services:
   service-catalog:
     # TMF633 Service Catalog Management: ServiceSpecification (CFS/RFS) REST API over PostgreSQL,
     #   GET/POST http://localhost:${SERVICE_CATALOG_PORT:-8083}/tmf-api/serviceCatalogManagement/v4/serviceSpecification
-    # Seeds CFS_HSI, RFS_GPON and RFS_CPE and the product offering links (PO_FIBER_1G_BUNDLE,
-    # PO_FIBER_SERVICE -> CFS_HSI, PO_WIFI6_ROUTER -> RFS_CPE). Publishes evt.service.specification.created|updated|deleted to
+    # The migrations create the schema only; CFS_HSI, RFS_GPON and RFS_CPE are loaded by the catalog-seed
+    # service (scripts/seed/seed-reference-data.sh service-specs) and the offering links by seed-catalog.sh. Publishes evt.service.specification.created|updated|deleted to
     # ex.domain.service through its transactional outbox (order-decomposition binds a queue).
     # The database comes from scripts/db-init.sql, which only runs on a fresh postgres
     # volume (docker compose down -v, or CREATE DATABASE tmf_service_catalog_db by hand on an

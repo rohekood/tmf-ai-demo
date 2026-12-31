@@ -85,10 +85,35 @@ func openDB(t *testing.T, url string) *gorm.DB {
 	return db
 }
 
-// newDB returns a migrated database of the test's own.
-func newDB(t *testing.T) *gorm.DB {
+// referenceSpecs is the operator seed (scripts/seed/seed-reference-data.sh service-specs).
+const referenceSpecs = "../../../../../scripts/seed/service-specs.sql"
+
+// loadReferenceSpecs runs the operator seed on db, as seed-reference-data.sh does.
+func loadReferenceSpecs(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	sql, err := os.ReadFile(referenceSpecs)
+	require.NoError(t, err)
+	require.NoError(t, db.Exec(string(sql)).Error)
+}
+
+// newEmptyDB returns a database migrated to the newest version: the schema alone, no row.
+func newEmptyDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
 	return openDB(t, url)
+}
+
+// newDB returns a migrated database with the reference data an operator loads (the three
+// specifications) and the offering links scripts/seed/seed-catalog.sh makes (the offering ids of
+// the fixture stand in for the generated ones). The audit log is emptied afterwards, so a test
+// sees only its own writes.
+func newDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db := newEmptyDB(t)
+	loadReferenceSpecs(t, db)
+	require.NoError(t, db.Exec(`INSERT INTO service_specification_offerings (offering_id, spec_id, position)
+		VALUES ('PO_FIBER_1G_BUNDLE', 'CFS_HSI', 0), ('PO_FIBER_SERVICE', 'CFS_HSI', 1), ('PO_WIFI6_ROUTER', 'RFS_CPE', 0)`).Error)
+	require.NoError(t, db.Exec(`DELETE FROM audit.logged_actions`).Error)
+	return db
 }

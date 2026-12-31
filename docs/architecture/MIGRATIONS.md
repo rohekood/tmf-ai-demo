@@ -45,7 +45,7 @@ appointment (#796) removed the seeded technicians `TECH-001`/`TECH-002` from
 (its backfill `INSERT` is kept: it still fills the availability of technicians that already exist
 on an upgraded database and inserts nothing on a new one, so it is a backfill, not a seed, and is
 left alone); resource-allocation (#798) removed the seeded port, VLAN and ONT pools from
-`000001_init_schema.up.sql` only. Neither PR description said that a file was edited in place, so
+`000001_init_schema.up.sql` only. A third change, `real-seed-out-of-migrations`, applied the same exception to the seed rows of service-catalog `000002`, `000005` and `000006` and product-configurator `000003` (files kept as `SELECT 1` no-ops or without the seed statements, rows loaded by `scripts/seed/seed-reference-data.sh`), and states it in its PR. Neither of the first two PR descriptions said that a file was edited in place, so
 neither meets condition 5 as worded: they are precedents for conditions 1 to 4, and condition 5
 applies from now on. Editing is acceptable only when **all** of these hold:
 

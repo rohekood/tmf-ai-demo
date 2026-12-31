@@ -1,22 +1,55 @@
 {
   "title": "Move seed data out of migrations into operator seed scripts",
   "description": "Priority: P2. Migrations must be schema-only; catalog/policy data belongs to operators. Evidence: services/product-configurator/internal/infrastructure/postgres/migrations/000003_demo_policies.up.sql, services/service-catalog/internal/adapter/repository/migrations/000002_seed_broadband_specs.up.sql and 000006_seed_rfs_cpe.up.sql. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/product-configurator, services/service-catalog, scripts/seed",
   "depends_on": [],
   "checklist": [
     {
       "step": "Seed content moved to scripts/seed (idempotent, documented); migrations schema-only; compose still seeds through the scripts",
-      "done": false
+      "done": true
     },
     {
       "step": "Fresh DB migrates to an empty catalog; tests and docs updated",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T14:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep the applied seed migrations as no-ops (000002 and 000006 of service-catalog, 000003 of product-configurator) and strip the seed statements from service-catalog 000005 (an in-place edit under docs/architecture/MIGRATIONS.md s.2); downs of the seeding migrations become no-ops; seeds move to scripts/seed/*.sql run by seed-reference-data.sh.",
+      "rationale": "golang-migrate stores one version and fails on a stored version with no file, so deleting or renumbering is out; it keeps no checksum, so an edit changes nothing on migrated databases (verified by an upgrade test with a version-7 database holding edited/deleted rows). The edit is DML only, the schema is identical, and the rows are fixture data: the s.2 exception. Rejected: a new migration deleting the seeded rows (would delete operator-edited data on every existing database, rows are indistinguishable from an operator's own); leaving the seed in place (new production databases would start with demo data); making the downs keep deleting (a down would delete operator data)."
+    },
+    {
+      "timestamp": "2026-12-31T14:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Reference data is loaded with SQL through psql (seed-reference-data.sh), not through the REST API.",
+      "rationale": "The service catalog API always generates the specification id, but order decomposition and service ordering address CFS_HSI, RFS_GPON and RFS_CPE by those literal ids (service-ordering resourcePlan keys on RFS_GPON). Policies use SQL too, for the same ids as before and an exact no-op on databases that already hold them. Rejected: REST seeding (ids would differ and break the resource plan). The audit trigger stays on for the seed (rows are attributed to the login) instead of being toggled off as the migrations did: no ACCESS EXCLUSIVE lock on a live table."
+    },
+    {
+      "timestamp": "2026-12-31T14:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The PO_FIBER_1G_BUNDLE, PO_FIBER_SERVICE and PO_WIFI6_ROUTER links are not part of the new seed; seed-catalog.sh already links the real generated offering ids.",
+      "rationale": "Those ids name offerings that do not exist in a catalog built by seed-catalog.sh. Databases that already hold the links keep them. Rejected: seeding dangling links."
+    },
+    {
+      "timestamp": "2026-12-31T14:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Go tests read the seed SQL from ../../../../../scripts/seed; scripts/ci-module-inputs.txt is not updated here.",
+      "rationale": "scripts/ci-* is out of this task's allowed areas. Follow-up for the owner: add 'services/service-catalog scripts/seed/' and 'services/product-configurator scripts/seed/' so a seed-only change selects the two modules in changed-module CI. Rejected: copying the SQL into the modules (it would drift from what operators run)."
+    },
+    {
+      "timestamp": "2026-12-31T14:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart bump and no umbrella bump.",
+      "rationale": "No service chart, image or runtime code changed; only migrations text, tests, scripts/seed and docker-compose.yml. service-catalog and product-configurator are not enabled in the dev cluster (tmf-gitops clusters/dev/release/apps/tmf-platform.yaml has neither; chart defaults are enabled: false), so there is no deploy impact there; the next image build of those services only carries the edited no-op migrations."
     }
   ]
 }

@@ -11,25 +11,13 @@ CREATE TABLE service_specification_offerings (
 -- Deleting a specification looks for its links (the cascade).
 CREATE INDEX service_spec_offerings_spec_idx ON service_specification_offerings (spec_id);
 
--- Seed: the Fiber 1G bundle and its connectivity part are delivered by CFS_HSI.
-INSERT INTO service_specification_offerings (offering_id, spec_id, position)
-VALUES ('PO_FIBER_1G_BUNDLE', 'CFS_HSI', 0), ('PO_FIBER_SERVICE', 'CFS_HSI', 1)
-ON CONFLICT DO NOTHING;
+-- The links that used to be seeded here (PO_FIBER_1G_BUNDLE and PO_FIBER_SERVICE to CFS_HSI) and the
+-- QoS and SiteID characteristics this file added to CFS_HSI are no longer written by the migration
+-- (task real-seed-out-of-migrations): migrations are schema only. Databases that ran them keep the
+-- rows; scripts/seed/seed-reference-data.sh service-specs loads CFS_HSI with all four characteristics,
+-- and scripts/seed/seed-catalog.sh links the real offerings.
 
--- The matrix of docs/ANALYSIS_BROADBAND.md s.5.2 sets ProfileID, QoS and SiteID on CFS_HSI; the
--- seed (000002) declared ProfileID and VlanID only. Idempotent: a name already there is kept. Like
--- the seed it is not audited (the trigger is off for the statement).
-ALTER TABLE service_specifications DISABLE TRIGGER audit_trigger;
-UPDATE service_specifications
-SET characteristics = characteristics || (
-    SELECT COALESCE(jsonb_agg(c), '[]'::jsonb) FROM jsonb_array_elements(
-        '[{"name":"QoS","description":"Quality of service class: BE","valueType":"string","configurable":true},
-          {"name":"SiteID","description":"Installation site","valueType":"string","configurable":true}]'::jsonb) c
-    WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(characteristics) e WHERE e->>'name' = c->>'name'))
-WHERE id = 'CFS_HSI';
-ALTER TABLE service_specifications ENABLE TRIGGER audit_trigger;
-
--- Audited from here on; the seed above is not (as in 000002).
+-- Audited from the start: every link written later, by the API or by a seed, is in the audit log.
 CREATE TRIGGER audit_trigger
     AFTER INSERT OR UPDATE OR DELETE ON service_specification_offerings
     FOR EACH ROW EXECUTE PROCEDURE audit.if_modified_func();

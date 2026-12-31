@@ -1,2 +1,3 @@
-DELETE FROM service_specification_relationships WHERE source_id = 'CFS_HSI' AND target_id = 'RFS_GPON';
-DELETE FROM service_specifications WHERE id IN ('CFS_HSI', 'RFS_GPON');
+-- No-op: the up no longer inserts anything, and a down must not delete a specification an
+-- operator has loaded or edited (CFS_HSI and RFS_GPON are ordinary catalog data now).
+SELECT 1;

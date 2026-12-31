@@ -43,15 +43,24 @@ reported twice). Lines naming the same offering are merged (quantities add up) a
 Order of the violations: catalog reasons in the order the offerings are first mentioned, then the
 rule violations by policy (name, then id) and rule index. **Any violation means `invalid`.**
 
-### Demo policies (migration `000003`, over `scripts/seed/seed-catalog.sh`)
+### Reference policies (`scripts/seed/product-configurator-policies.sql`, over `scripts/seed/seed-catalog.sh`)
 | Policy id | Rule |
 |-----------|------|
 | `router-requires-access` | `Wifi 6 Router` requires an offering in category `Internet` (a missing dependency) |
 | `single-access-line` | `Fiber Internet 1000` excludes `Fiber Internet 500 Installed` (an incompatibility) |
 | `one-device-per-order` | at most 1 offering quantity in category `Devices` |
 
-They are ordinary rows: edit, deactivate or delete them through the API (a deleted one is not
-re-created, the migration runs once). A catalog without those names never matches them.
+They are ordinary rows: edit, deactivate or delete them through the API. A catalog without those
+names never matches them. **No migration inserts them any more**: a new database has no policy, and
+an operator loads these with `scripts/seed/seed-reference-data.sh policies` (`CONFIGURATOR_PSQL` names
+the psql command; see `scripts/seed/README.md`). The seed is idempotent (`ON CONFLICT (id) DO
+NOTHING`: an edited policy is kept), audited, and a policy deleted through the API **comes back on the
+next run**, so it is run once at install, never on a schedule. Compose runs it through the
+`catalog-seed` service. Migration `000003_demo_policies` is a no-op (`SELECT 1`) kept only because
+databases that applied it store version 3 and golang-migrate fails on a missing version; on those
+databases the three rows stay (docs/architecture/MIGRATIONS.md s.2, removal of fixture rows from an
+applied file). No operator step is needed on an existing database; an operator who does not want
+the policies deletes them through the API.
 
 ## 2. REST APIs (`internal/adapter/handler`)
 Errors are the TMF error body `{code, reason, message, status}`.
@@ -142,21 +151,24 @@ the database pool are closed.
   and categories still need the list).
 * **Rules are data, evaluated per request.** Policies are read per check (`Active` only), so a
   PATCH takes effect on the next check, with no reload and no cache to invalidate.
-* **Rules name offerings and categories, not ids**, because the seed's ids are generated. A rule on
-  an offering id works too. Rejected: rules keyed on ids only (the demo rules could not ship in a
-  migration).
+* **Rules name offerings and categories, not ids**, because the catalog's ids are generated. A rule on
+  an offering id works too. Rejected: rules keyed on ids only (the reference rules could not ship in a
+  seed script that runs before the catalog exists).
 * **Unknown rule references are warnings, not a 422.** The use case reads the catalog (`ports.Catalog`)
   after a create or patch and `domain.UnknownReferences` (pure) lists what matches nothing. Rejected:
-  a 422, because the catalog gains offerings after policies are written (the seeding migration runs
-  before the demo catalog exists) and a policy write must not depend on a catalog round trip being up.
+  a 422, because the catalog gains offerings after policies are written (the policy seed can run
+  before the catalog seed) and a policy write must not depend on a catalog round trip being up.
   The write is stored first; the catalog read after it only adds warnings, and it has its own
   2-second deadline (`usecase.WarningDeadline`): on expiry the answer is the "did not answer in time"
   warning. Rejected: waiting for the two RPC timeouts (up to 10 seconds) or a setting for the deadline
   (the repo's catalog timeout, `rpc.Timeout`, is a constant too).
 * **A self-referencing offering rule is a 400, not a warning**: it is wrong whatever the catalog holds
   (see section 1), unlike a missing name which can become right.
-* **Policies are seeded by a migration**, not by a seed script or an env switch: they work in any
-  environment that has the demo catalog and need no extra compose service. They are editable data.
+* **Policies are seeded by an operator script, not by a migration** (task
+  `real-seed-out-of-migrations`: migrations are schema only, catalog and policy data belong to the
+  operator). Rejected: keeping the migration (a new production database would start with demo
+  policies) and a new migration deleting the rows (it would delete an operator's own edited policy on
+  every existing database). They are editable data.
 * **No outbox event on policy changes.** Nothing consumes one; a consumer (a cart replica of the
   rules) would need the event and is not in this slice.
 * **TMF644 subset**: no `validFor`, `policyRule` conditions/actions grammar, `policyType`,

@@ -50,7 +50,7 @@ func freshDB(t *testing.T, name string) string {
 }
 
 // setup migrates a database of its own and returns a handle on it, so tests never see each
-// other's rows (the migration seeds the demo policies in every one).
+// other's rows (the migrations seed nothing).
 func setup(t *testing.T, name string) *gorm.DB {
 	t.Helper()
 	url := freshDB(t, name)

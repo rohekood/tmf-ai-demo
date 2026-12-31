@@ -45,59 +45,6 @@ func mustCreate(t *testing.T, db *gorm.DB, repo *repository.SpecificationRepo, s
 	}))
 }
 
-func TestMigrations_SeedTheBroadbandSpecifications(t *testing.T) {
-	db := newDB(t)
-	repo := repository.NewSpecificationRepo(db)
-
-	cfs, err := repo.Get(context.Background(), "CFS_HSI")
-	require.NoError(t, err)
-	assert.Equal(t, "High Speed Internet CFS", cfs.Name)
-	assert.Equal(t, domain.TypeCFS, cfs.Type)
-	assert.Equal(t, domain.StatusActive, cfs.LifecycleStatus)
-	assert.Equal(t, "1.0", cfs.Version)
-	names := []string{}
-	for _, c := range cfs.Characteristics {
-		names = append(names, c.Name)
-		assert.NotEmpty(t, c.Description)
-		assert.Equal(t, "string", c.ValueType)
-	}
-	assert.Equal(t, []string{"ProfileID", "VlanID", "QoS", "SiteID"}, names)
-	assert.Equal(t, []string{"PO_FIBER_1G_BUNDLE", "PO_FIBER_SERVICE"}, cfs.ProductOfferings, "the seeded offering to CFS link")
-	require.Len(t, cfs.Relationships, 1)
-	assert.Equal(t, "RFS_GPON", cfs.Relationships[0].ID)
-	assert.Equal(t, domain.RelDependency, cfs.Relationships[0].RelationshipType)
-
-	rfs, err := repo.Get(context.Background(), "RFS_GPON")
-	require.NoError(t, err)
-	assert.Equal(t, "GPON Port Service", rfs.Name)
-	assert.Equal(t, domain.TypeRFS, rfs.Type)
-	assert.Equal(t, "OltID", rfs.Characteristics[0].Name)
-	assert.Equal(t, "SlotPort", rfs.Characteristics[1].Name)
-	assert.Empty(t, rfs.Relationships)
-}
-
-// A Device offering (the Wifi 6 router) is delivered by RFS_CPE, linked straight to the offering
-// (docs/ANALYSIS_BROADBAND.md s.5.2 step 4): order decomposition turns it into one RFS item.
-func TestMigrations_SeedTheCPESpecificationLinkedToTheRouterOffering(t *testing.T) {
-	db := newDB(t)
-	repo := repository.NewSpecificationRepo(db)
-
-	cpe, err := repo.Get(context.Background(), "RFS_CPE")
-	require.NoError(t, err)
-	assert.Equal(t, "Customer Premises Equipment Service", cpe.Name)
-	assert.Equal(t, domain.TypeRFS, cpe.Type)
-	assert.Equal(t, domain.StatusActive, cpe.LifecycleStatus)
-	assert.Equal(t, "1.0", cpe.Version)
-	assert.Equal(t, []string{"PO_WIFI6_ROUTER"}, cpe.ProductOfferings)
-	assert.Empty(t, cpe.Relationships)
-	require.Len(t, cpe.Characteristics, 1)
-	assert.Equal(t, "DeviceModel", cpe.Characteristics[0].Name)
-
-	cfs, err := repo.Get(context.Background(), "CFS_HSI")
-	require.NoError(t, err)
-	assert.Equal(t, []string{"PO_FIBER_1G_BUNDLE", "PO_FIBER_SERVICE"}, cfs.ProductOfferings, "the router link does not touch the Fiber links")
-}
-
 func TestMigrate_IsIdempotentAndReportsFailures(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))

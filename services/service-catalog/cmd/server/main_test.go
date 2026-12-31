@@ -198,18 +198,20 @@ func TestRun_ServesTheAPIAndTheProbesOverTheMigratedDatabase(t *testing.T) {
 	code, _ = call(t, http.MethodGet, base+"/readyz", "")
 	assert.Equal(t, http.StatusOK, code)
 
-	// The seeded broadband specifications are there: CFS_HSI depends on RFS_GPON.
-	code, body := call(t, http.MethodGet, base+api+"/CFS_HSI", "")
+	// The migrations seed nothing: a new service starts with an empty catalog.
+	code, body := call(t, http.MethodGet, base+api, "")
 	require.Equal(t, http.StatusOK, code, body)
-	var cfs struct {
-		Relationships []struct{ ID, RelationshipType string } `json:"serviceSpecRelationship"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(body), &cfs))
-	require.Len(t, cfs.Relationships, 1)
-	assert.Equal(t, "RFS_GPON", cfs.Relationships[0].ID)
+	assert.JSONEq(t, `[]`, body)
+	code, _ = call(t, http.MethodGet, base+api+"/CFS_HSI", "")
+	assert.Equal(t, http.StatusNotFound, code, "the broadband specifications are loaded by the operator seed")
 
+	// The API creates a specification and one that depends on it (the ids are generated).
+	code, body = call(t, http.MethodPost, base+api, `{"name":"GPON CFS","@type":"ResourceFacingServiceSpecification"}`)
+	require.Equal(t, http.StatusCreated, code, body)
+	var rfs struct{ ID string }
+	require.NoError(t, json.Unmarshal([]byte(body), &rfs))
 	code, body = call(t, http.MethodPost, base+api,
-		`{"name":"Voice CFS","@type":"CustomerFacingServiceSpecification","serviceSpecRelationship":[{"id":"RFS_GPON","relationshipType":"dependency"}]}`)
+		`{"name":"Voice CFS","@type":"CustomerFacingServiceSpecification","serviceSpecRelationship":[{"id":"`+rfs.ID+`","relationshipType":"dependency"}]}`)
 	assert.Equal(t, http.StatusCreated, code, body)
 
 	stop()

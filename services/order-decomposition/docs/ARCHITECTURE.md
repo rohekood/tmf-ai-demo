@@ -79,7 +79,7 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   `gap-025-order-decomposition-catalog-rules`). The catalog links a product offering to the
   specification that is its service (`productOffering` on a `ServiceSpecification`, see
   `services/service-catalog/docs/ARCHITECTURE.md`); the RFS side is that specification's `dependency`
-  relationships, in the catalog's order. The seed links `PO_FIBER_1G_BUNDLE` and `PO_FIBER_SERVICE`
+  relationships, in the catalog's order. The operator seed (`scripts/seed/`) loads `CFS_HSI` and links the Fiber offerings; databases that ran the old migration also hold `PO_FIBER_1G_BUNDLE` and `PO_FIBER_SERVICE`
   to `CFS_HSI` (realised by `RFS_GPON`) and the Wifi 6 router `PO_WIFI6_ROUTER` to `RFS_CPE`. Per matching product item: a service item `<id>.1`
   (`action: add`, `reliesOn` the RFS items) and an RFS item per dependency (`<id>.2`, ...). A rule
   holds only while the specification, and every RFS it depends on, is `Active` or `Launched`: an
@@ -198,7 +198,7 @@ outbox relay       -> ex.domain.service  cmd.service.order.create {externalId, o
   `RuleFor` does not care whether the linked specification is a CFS or an RFS: an RFS linked straight
   to an offering is a rule with no dependents and decomposes to one item with no relationships
   (`domain` test `TestDecompose_AnOfferingLinkedToAnRFSYieldsAnRFSItem`). The service catalog
-  migration `000006_seed_rfs_cpe` therefore seeds `RFS_CPE` (`Active`) and links `PO_WIFI6_ROUTER` to
+  operator seed (`scripts/seed/service-specs.sql`; formerly migration `000006_seed_rfs_cpe`) therefore loads `RFS_CPE` (`Active`) and `scripts/seed/seed-catalog.sh` links the router offering to
   it, and the Wifi 6 router of the Fiber 1G bundle yields an `RFS_CPE` service order item
   (`<id>.1`, `action: add`, no `reliesOn`) instead of being unmapped. Rejected: a static
   `offering type == Device` rule in code (the product item does not carry the offering type, and the
