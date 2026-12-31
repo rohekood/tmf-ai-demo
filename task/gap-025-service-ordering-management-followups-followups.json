@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-management-followups review",
+  "description": "Non-blocking findings of the review of gap-025-service-ordering-management-followups (PR #961, services/service-ordering).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "PATCH serviceOrder/{id}: ARCHITECTURE.md says it 'accepts only state, reason and cancellationReason', but a body with state plus other fields (description, note, ...) is accepted and the extras silently dropped (decodeBody does not disallow unknown fields). Either reject unknown fields with a 400 or reword the doc to say only the missing-state case is rejected; record the decision",
+      "done": false
+    },
+    {
+      "step": "docs/interfaces/service-ordering.json PATCH payload line does not say state is required (now a 400 'state is required'); add it to the payload description and the PATCH summary",
+      "done": false
+    }
+  ]
+}

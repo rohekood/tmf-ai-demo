@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-management review",
   "description": "Non-blocking findings of the review of gap-025-service-ordering-management (PR #744, services/service-ordering).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/service-ordering",
   "depends_on": [
@@ -32,11 +32,17 @@
       "rationale": "Without ON CONFLICT DO NOTHING a racer finishes early and the lock count never reaches racers-1, so the wait ran to its 30s bound; now the assertions report it at once. Kept the 30s bound for genuine hangs."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-ordering-management-followups",
     "pr_number": 961,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/961",
     "pushed_at": "2026-12-31T13:14:08Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T13:26:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/961",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (-race, -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI green. Mutation check: dropping ON CONFLICT DO NOTHING in order_repo.go makes the race test fail in 0.35s with the duplicate-key error. No caller PATCHes without state. Error body matches writeError format. Non-blocking findings tracked in gap-025-service-ordering-management-followups-followups."
   }
 }
