@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-party-management",
+  "description": "Open items left by task real-gdpr-erasure-party-management, none blocking it.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/party-management",
+  "depends_on": [
+    "real-gdpr-erasure-party-management"
+  ],
+  "checklist": [
+    {
+      "step": "Attachments of ref_type S3 are URL-only rows: the erase removes the row but not the object in the external bucket. Add the deletion of the external object (with real-gdpr-erasure-external-systems: credentials, bucket contract, retries and reporting) and report it in the confirmation counts or outcome",
+      "done": false
+    },
+    {
+      "step": "A redelivery after a lost confirmation reports nothing_found for an erase the first delivery performed (the same limitation as product-inventory, credit-check and agreement). Derive the outcome from the ledger or accept it for all services in PERSONAL_DATA.md 4.10",
+      "done": false
+    },
+    {
+      "step": "Audit gap: contact mediums, identifications and the other child tables have no audit trigger (a standards gap, not a privacy risk). Decide whether to audit them and, if so, add them to the audit redaction whitelist in the same migration",
+      "done": false
+    },
+    {
+      "step": "The saga commands cmd.party.finalize_deletion and cmd.party.cancel_deletion are authorised by broker access control only, and finalize is now an irreversible erase: gap-010-backend-scope-enforcement should authorise them by origin before this is exposed to untrusted publishers",
+      "done": false
+    }
+  ]
+}

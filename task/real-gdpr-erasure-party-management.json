@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: party-management hard-erases a deleted person",
   "description": "Priority: P1. A party is the person. Party deletion is a soft delete (HandleFinalizeDeletion sets status Deleted; every name, contact, identification and attachment stays) and the hard purge (HandlePurgeParty) is a manual command with no event, no audit redaction and no confirmation. Evidence: services/party-management/internal/transport/rabbitmq/handlers.go:835 and :1039; docs/architecture/PERSONAL_DATA.md sections 3.2 and 4.2. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/party-management",
   "skill": "service-architecture-review",
@@ -12,27 +12,90 @@
   "checklist": [
     {
       "step": "Finalising a party deletion erases the person (individuals, organizations, contact mediums, identifications, related parties, characteristics, external references, tax exemptions, attachments and their bytes) in the same transaction; the unique e-mail index is freed; no soft-deleted personal data remains",
-      "done": false
+      "done": true
     },
     {
       "step": "Audit rows of parties, individuals and organizations redacted; outbox payloads of the party scrubbed; evt.privacy.customer.erased style confirmation published for the party (key to be agreed with the kit)",
-      "done": false
+      "done": true
     },
     {
       "step": "evt.customer.created consumer checks the tombstone ledger so a late event cannot relink an erased party",
-      "done": false
+      "done": true
     },
     {
       "step": "HandlePurgeParty either removed or made idempotent and confirmed through the same path",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated in the same PR: service ARCHITECTURE.md and docs/architecture/PERSONAL_DATA.md section 3.2",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T03:52:35Z",
+      "recorded_by": "task-worker",
+      "decision": "The party deletion (HandleFinalizeDeletion) hard-erases the person in one transaction; the soft delete is gone. The manual purge (HandlePurgeParty) calls the same ErasePerson (status Deleted only) and is idempotent: an already erased id answers 'purged', an id that never existed answers NOT_FOUND and writes no tombstone. A start-up sweep erases the parties earlier releases soft-deleted.",
+      "rationale": "No path may leave personal data behind after a confirmed erase. Rejected: keeping the soft delete and erasing later in a job (leaves soft-deleted personal data and a window with no confirmation); removing purge (operators and runbooks use it, and removing it would leave legacy Deleted rows to the sweep only); a separate purge implementation (two code paths to keep in step)."
+    },
+    {
+      "timestamp": "2026-12-31T03:52:35Z",
+      "recorded_by": "task-worker",
+      "decision": "No new consumer queue, DLX or definitions.json entry: party-management consumes no evt.customer.deleted, because the party is the person, not the customer (PERSONAL_DATA.md 4.2 item 3). The erase is triggered by cmd.party.finalize_deletion. The confirmation goes through the existing privacy.events exchange to customer-management's confirmation queue.",
+      "rationale": "Making a customer deletion erase the party would erase a person who may have another customer. Rejected: a q.party.customer.erasure queue (would contradict the contract). Customer-management acks and logs a ref it does not know."
+    },
+    {
+      "timestamp": "2026-12-31T03:52:35Z",
+      "recorded_by": "task-worker",
+      "decision": "The tombstone ledger is the kit's erased_customers table keyed by the HMAC of the canonical party id (migration 000017); canonicalisation lives in internal/partyid (trim plus erasure.CanonicalCustomerID), with an IMMUTABLE SQL canonical_party_id (migration 000018) pinned to pg_catalog, pg_temp, and two BEFORE INSERT OR UPDATE OF triggers on parties.id and related_parties.related_party_id whose functions use SET search_path FROM CURRENT.",
+      "rationale": "Review defects of earlier tasks: ids must be canonical on every write and match, with a shared-input test of Go against SQL, and a pinned search_path that is neither unpinned nor a hard-coded public. Rejected: the domain package for the helper (the domain purity test forbids the packages the kit pulls in); triggers on every id column (the other columns are foreign keys to the canonical parent, so a non-canonical child insert fails the FK, tested)."
+    },
+    {
+      "timestamp": "2026-12-31T03:52:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000018 rewrites non-canonical party ids by copy, repoint and delete (no FK alteration), also in outbox payloads and audit copies, and stops with an error naming the number of colliding pairs and no id when two rows are one id in two forms; resolution steps are in ARCHITECTURE.md section 9. It carries the maintenance-window, backup and rollback-means-restore note and lock_timeout; the down file is documented as not restoring old forms.",
+      "rationale": "MIGRATIONS.md requires this for irreversible data changes. Rejected: merging colliding rows automatically (two records of one person cannot be merged by SQL without losing data) and silently dropping one."
+    },
+    {
+      "timestamp": "2026-12-31T03:52:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Late-write guard: every create and update of an Individual or Organization (patch, delete initiation, cancel, finalize and the evt.customer.created consumer go through the update path) runs through writeParty, which takes the person's advisory lock and checks the ledger; a hit returns ErrPartyErased, classified as CONFLICT (permanent, not retried). The evt.customer.created consumer also checks IsErased first and acks without a write.",
+      "rationale": "A late or redelivered message must not recreate an erased person (PERSONAL_DATA.md 4.5), and an erase racing a write must serialise. Rejected: a check without the lock (races), and a retried error (a redelivery would end in the DLQ forever)."
+    },
+    {
+      "timestamp": "2026-12-31T03:52:35Z",
+      "recorded_by": "task-worker",
+      "decision": "The confirmation is written as a PENDING outbox row in the erase transaction (headers {}, no id, no user) and relayed by the existing outbox worker to privacy.events as a mandatory publish; the same transaction scrubs the party's outbox payloads (id or relatedParties[].relatedPartyId; PENDING and FAILED rows become DEAD so they are never relayed; the saga's evt.party.deleted and evt.party.stateChange, which carry the id only, are kept).",
+      "rationale": "The service has an outbox, so the confirmation survives a crash after the commit and a missing queue (the row stays PENDING and is retried). Rejected: publishing directly after the commit (lost on a crash); sending the confirmation on tmf.events (customer-management listens on privacy.events)."
+    },
+    {
+      "timestamp": "2026-12-31T03:52:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit: the kit's redaction with PseudonymiseActor on (owner decision 2026-12-29), whitelist parties keeps type, status and timestamps, individuals nothing, organizations is_legal_entity and organization_type; the erase runs as system.party-management; withUser canonicalises the actor so an exact match finds the person's own writes.",
+      "rationale": "Names, birth date, gender and href must not survive in audit copies; staff names stay for the trail. Rejected: keeping href (it holds the id) and keeping the command user as the actor of the erase (it can be the person)."
+    },
+    {
+      "timestamp": "2026-12-31T03:52:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Attachments of ref_type S3 are URL-only rows: nothing is stored in this service for the object, and the service cannot delete the object in the external bucket. Documented in ARCHITECTURE.md section 8 and tracked in real-gdpr-erasure-party-management-followups. The bytes of Internal attachments (attachment_contents) are deleted explicitly, counted, and also cascade.",
+      "rationale": "Deleting external objects needs credentials and a bucket contract that do not exist yet (real-gdpr-erasure-external-systems). Rejected: pretending the erase is complete for S3 attachments."
+    },
+    {
+      "timestamp": "2026-12-31T03:52:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Mutation tests run before opening the PR: each of the ledger insert, audit redaction, pseudonymisation, outbox scrub, confirmation row, attachment delete, status re-check, write guard, canonical call in ErasePerson, inbound reference anonymisation, the advisory lock, both canonical triggers, the search_path pin, the mandatory flag, the privacy.events routing, the evt.customer.created guard and the start-up sweep was removed in turn and at least one test failed each time.",
+      "rationale": "Task requirement from earlier reviews that found protections no test would have noticed. Note: attachment_contents also cascades from parties, so the bytes go even without the explicit delete; that mutation is killed by the per-table count assertions, not by a leftover row."
+    },
+    {
+      "timestamp": "2026-12-31T03:52:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart party-management 0.5.0 and umbrella tmf-platform 0.53.0 (minor: new template env and values), Chart.lock refreshed on a temp copy; docker-compose sets APP_ENV default local and ERASURE_REF_KEY. The cluster items are raised as raise-gitops-party-management-erasure-items; tmf-gitops is not edited (on hold).",
+      "rationale": "docs/KUBERNETES.md section 6 and the paused tmf-gitops work. Rejected: editing tmf-gitops or creating the Secret with kubectl (secrets go through SOPS in enercon-gitops)."
     }
   ]
 }
