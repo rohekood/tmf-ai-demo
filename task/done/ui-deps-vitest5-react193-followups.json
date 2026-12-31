@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ui-deps-vitest5-react193 review",
   "description": "Non-blocking findings from the review of PR #942 (https://github.com/rohekood/tmf-ai-demo/pull/942), parent task ui-deps-vitest5-react193.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/self-service/ui",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T23:21:30Z",
@@ -37,5 +36,12 @@
     "pr_number": 1008,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1008",
     "pushed_at": "2026-12-31T23:21:53Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:46:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1008",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "jest-dom 8.0.0 verified (testing-library repo, published by GitHub Actions, npmjs tarball, peers vitest >=5 <6 optional, dom >=10 <11). Lockfile diff only jest-dom. yarn test 2018/2018, UI coverage gate 100%, lint, build green; removing the setup.ts import fails 949 tests. CI incl. UI and UI stories green."
   }
 }
