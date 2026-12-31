@@ -223,6 +223,24 @@ else
         if [ "$3" = zero ]; then [ "$n" = 0 ]; else [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ]; fi
         check "real object_count of a $1 database is $3 (got $n)" $?
       }
+      # a custom extension that owns its own schema and one object of every kind object_count counts
+      ext_dir="$(docker exec "$cid" sh -c 'echo "$(pg_config --sharedir)/extension"')"
+      docker exec -i "$cid" sh -c "cat > $ext_dir/tmfext.control" <<'CTL'
+comment = 'object_count test extension'
+default_version = '1.0'
+relocatable = false
+CTL
+      docker exec -i "$cid" sh -c "cat > $ext_dir/tmfext--1.0.sql" <<'SQL'
+CREATE SCHEMA tmfext_schema;
+CREATE TABLE tmfext_schema.t (id int);
+CREATE VIEW tmfext_schema.v AS SELECT 1;
+CREATE SEQUENCE tmfext_schema.s;
+CREATE FUNCTION tmfext_schema.f() RETURNS int LANGUAGE sql AS 'SELECT 1';
+CREATE TYPE tmfext_schema.e AS ENUM ('a');
+CREATE TYPE tmfext_schema.c AS (a int);
+CREATE DOMAIN tmfext_schema.d AS int;
+CREATE TYPE tmfext_schema.r AS RANGE (subtype = int);
+SQL
       expect empty_db "" zero
       expect view_only "CREATE VIEW v AS SELECT 1" positive
       expect matview_only "CREATE MATERIALIZED VIEW m AS SELECT 1" positive
@@ -234,7 +252,8 @@ else
       expect range_only "CREATE TYPE r AS RANGE (subtype = int)" positive
       expect schema_only "CREATE SCHEMA extra" positive
       expect table_only "CREATE TABLE t (id int)" positive
-      expect extension_only "CREATE EXTENSION pgcrypto; CREATE EXTENSION hstore" zero
+      expect extension_only "CREATE EXTENSION pgcrypto; CREATE EXTENSION hstore; CREATE EXTENSION cube; CREATE EXTENSION earthdistance" zero
+      expect extension_own_schema "CREATE EXTENSION tmfext" zero
     fi
     docker rm -f "$cid" >/dev/null 2>&1
   fi
