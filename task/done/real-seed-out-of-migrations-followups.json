@@ -57,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review at f58c1f6b. Dead scripts/seed lines and vacuous seed-scripts case are gone. Mutation: removing scripts from the catch-all at scripts/ci-changed-modules.sh:88 makes scripts-change and scripts-nested-change FAIL, so checklist item 1 is covered by a test that can fail. range-diff vs 0c1d1ff1: only the rebase plus task files and the removal. COALESCE probe, wait.ForSQL switch and direct moby/moby/api require intact. Shell tests, shellcheck, check-e2e-module-inputs, service-catalog tests by package (-race -p 1), coverage 100%, golangci-lint 0 issues, check-modules-standalone exit 0, CI green. Non-blocking findings remain in real-seed-out-of-migrations-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T22:03:04Z",
+    "verdict": "merge",
+    "notes": "Re-checked at cca911a4. Earlier finding fixed: dead scripts/seed lines gone from scripts/ci-module-inputs.txt and vacuous seed-scripts real_case removed (diff vs main no longer touches either). Own mutation of scripts/ci-changed-modules.sh:88 (drop scripts from catch-all) makes scripts-change and scripts-nested-change FAIL, so the catch-all claim holds. Fix commit changed only those two files plus task JSON. Re-ran ci-changed-modules, ci-plan, ci-summary, seed-reference-data tests, check-e2e-module-inputs, check-modules-standalone (all pass), service-catalog tests by package with -race -p 1 (pass), coverage gate 100%, golangci-lint 0 issues, validate-task-board clean. COALESCE probe, wait.ForSQL and direct moby/moby/api require intact. CI fully green on head incl. CI summary."
   }
 }
