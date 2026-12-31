@@ -151,6 +151,11 @@ On form submit:
     api.accessToken.setCustomClaim('https://tmf-demo/email', event.user.email);
   };
   ```
+  *Customer id claim (`real-auth0-customer-id-claim`).* The Action
+  [`identity/auth0/actions/customer-id-claim.js`](../../identity/auth0/actions/customer-id-claim.js) is
+  versioned in the repo and adds `https://tmf.rohekood.com/customer_id` (from `app_metadata.customer_id`,
+  written by the backend after provisioning; never `user_metadata`) for a provisioned customer and omits it
+  otherwise; contract and tenant setup in [identity-provider.md](../interfaces/external/identity-provider.md).
 - [x] **A2.** In the BFF auth middleware
   ([middleware.go](../../services/self-service/bff/internal/auth/middleware.go)), extract
   the email claim from validated claims and inject it into context. — **Done**
