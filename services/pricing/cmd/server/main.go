@@ -13,6 +13,7 @@ import (
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
@@ -41,6 +42,19 @@ const (
 	commerceExchange = "ex.domain.commerce"
 	catalogExchange  = "catalog_events"
 	customerExchange = "tmf.events" // also carries the campaign events
+)
+
+// The GDPR erasure consumer (docs/architecture/PERSONAL_DATA.md s.4.3): evt.customer.deleted on
+// the exchange customer.events, on the service's own durable queue (a queue per service, so one
+// service's failure never blocks another's erasure) named by PRICING_ERASURE_QUEUE, normally
+// q.pricing.customer.erasure with its dead-letter exchange and DLQ. It is off while the variable is
+// unset: the queue and its binding live in scripts/rabbitmq/definitions.json and the chart, which
+// must provision them first (docs/ARCHITECTURE.md of this service, section "GDPR erasure"), because
+// the broker declares queues passively and a queue missing there would stop the consumers.
+const (
+	erasureQueueEnv    = "PRICING_ERASURE_QUEUE"
+	erasureExchange    = "customer.events"
+	evtCustomerDeleted = "evt.customer.deleted"
 )
 
 // Seams for tests: the process exit and the RabbitMQ constructors, so run's error paths
@@ -135,6 +149,19 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	// With the erasure consumer on, the erasure keys are required: without ERASURE_REF_KEY the
+	// service does not start, unless APP_ENV is one of dev, development, test or local (then the
+	// public development key is used and a warning logged).
+	erasureQueue := getEnv(erasureQueueEnv)
+	var erasureKeys *erasure.Keys
+	if erasureQueue != "" {
+		if erasureKeys, err = erasure.LoadConsumerKeys(getEnv); err != nil {
+			return err
+		}
+	} else {
+		slog.Warn(erasureQueueEnv + " is not set: evt.customer.deleted is not consumed, a deleted customer's tier and pending carts are not erased")
+	}
+
 	// 2. Database connection
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv)
 	if err != nil {
@@ -164,7 +191,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = pub.Close() }()
 
 	// 5. Layers
-	repo := repository.NewRepository(db)
+	var repoOpts []repository.Option
+	if erasureKeys != nil {
+		repoOpts = append(repoOpts, repository.WithErasureKeys(erasureKeys))
+	}
+	repo := repository.NewRepository(db, repoOpts...)
 	repricing := usecase.NewRepriceUseCase(repo, tax)
 	h := handler.NewPricingHandler(
 		usecase.NewPriceCartUseCase(repo, tax),
@@ -216,6 +247,15 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		}
 		if err := listen(customerExchange, "q.pricing.campaign.sync", h.HandleCampaignEvent, "evt.campaign.created", "evt.campaign.updated", "evt.campaign.deleted"); err != nil {
 			return nil, err
+		}
+		if erasureKeys != nil {
+			// evt.customer.deleted: erase the customer's tier, pending carts, audit rows and outbox rows
+			// in one transaction. A malformed body is dead-lettered without retries, a database
+			// failure is retried.
+			eraser := repository.NewEraser(db, erasureKeys)
+			if err := listen(erasureExchange, erasureQueue, erasure.Handler(eraser.EraseCustomer), evtCustomerDeleted); err != nil {
+				return nil, err
+			}
 		}
 		return stop, nil
 	}

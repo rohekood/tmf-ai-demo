@@ -33,7 +33,7 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `evt.inventory.resource.released` | `{"sagaId"}` | Inventory | Compensation confirmed: the reserved resource is free again. Ends the saga `FAILED`. |
 | `evt.quote.accepted` | `AcceptedQuote` (docs/interfaces/quote.json) | Quote | Start the checkout saga from an accepted quote (section 2.2). |
 | `evt.order.management.held` | `{"sagaId", "orderId", "customerId", "reasons"}` | ProductOrdering | The order of a referred checkout was stored held (section 2.3). The saga becomes `HELD` and records `orderId`. For a `TIMED_OUT` saga it queues `cmd.order.management.cancel` instead. |
-| `evt.order.management.reviewed` | `{"sagaId", "orderId", "customerId", "decision", "result", "reason"?}` | ProductOrdering | The operator's decision on a held order (section 2.3): `approved` (`applied` / `already_applied`) resumes a `HELD` saga, `rejected` fails it; a `conflict` is only logged. |
+| `evt.order.management.reviewed` | `{"sagaId", "orderId", "customerId", "decision", "result", "reason"?}` | ProductOrdering | The operator's decision on a held order (section 2.3): `approved` (`applied` / `already_applied`) resumes a `HELD` saga, `rejected` fails it (`CREDIT_REVIEW_EXPIRED` when `reason` is `review expired`, the monitor's automatic rejection); a `conflict` ends it `CREDIT_REVIEW_CONFLICT`. |
 | `evt.order.management.created` | `{"sagaId", "orderId", "customerId"}` | ProductOrdering | Final order persisted. Completes the saga; `orderId` is stored on it (`saga_instances.order_id`) and returned by `query.pocv.saga.get`. For a `TIMED_OUT` saga it queues `cmd.order.management.cancel` instead (section 6.2). |
 
 #### Egress (Commands to Domains)
@@ -119,7 +119,7 @@ payload for the saga query); nothing is reserved or charged yet.
 
 * `evt.order.management.held` -> status `HELD` (step stays `ORDER_HOLD`), `order_id` recorded, history entry
   `credit-review-held`, status event with `orderId`. `HELD` is not terminal (the cart's slot stays taken; a repeat checkout
-  is aliased to the held saga), not pending and not in the monitor's statuses: the timeout monitor never touches it.
+  is aliased to the held saga), not pending and not in the monitor's statuses: the timeout never touches it, but the monitor applies the review SLA to it (below).
 * `evt.order.management.reviewed` for a `HELD` saga on that order, `result` `applied` or `already_applied`:
   `approved` -> `IN_PROGRESS` at `INVENTORY` with `cmd.inventory.resource.reserve` (history `credit-review-approved`), and the
   saga then runs payment as usual; the authorisation completes it directly (the order exists, no `create`).
@@ -128,13 +128,25 @@ payload for the saga query); nothing is reserved or charged yet.
   `FAILED` (history `credit-review-conflict`, `reason` `CREDIT_REVIEW_CONFLICT`, no compensation), so it does not hold the
   cart's active slot forever. Any other combination (a saga that is no longer `HELD`, another order, an unknown decision or
   result) is logged and ignored.
+* **Review SLA.** `TimeoutMonitor.ReviewTick` (`internal/usecase/review_sla.go`, called by the monitor's loop after `Tick`; enabled by
+  `app.Config.ReviewSLA`, on by default) pages through the `HELD` sagas (`ListHeld`, keyset by id, partial index
+  `idx_saga_instances_held`, migration 000013) and, under `GetForUpdate`, (1) logs one WARN `Credit referral: order held, review overdue`
+  once `CREDIT_REVIEW_REMINDER_AFTER` (default `4h`) of working time (Mon-Fri 09:00-17:00 `CREDIT_REVIEW_TIMEZONE` default
+  `Europe/Amsterdam`, `CREDIT_REVIEW_WORKDAY_START` / `_END`) has passed since the hold (history `credit-review-reminded`), and (2) once
+  `CREDIT_REVIEW_EXPIRE_AFTER` (default `72h`, wall clock) has passed queues `cmd.order.management.review {orderId, decision: rejected,
+  reason: "review expired"}` (history `credit-review-expiry-requested`, no user header). The saga stays `HELD` until Order Management's
+  `evt.order.management.reviewed` answer: a rejection with `reason` `review expired` ends it `FAILED` with history `credit-review-expired`
+  and `reason` `CREDIT_REVIEW_EXPIRED`; any other answer is handled as before, which is how a person's decision that races the expiry is
+  settled (Order Management's row lock decides; the loser is `already_applied` or `conflict` and the saga ignores it). Each action is
+  marked in the history inside its transaction, so two replicas act once. The time zone data is embedded in the binary
+  (`time/tzdata`, the image is distroless). Design: `docs/design/04_order_capture_saga.md` section 7.
 * A resumed saga that fails (inventory failed, payment declined) or times out also queues `cmd.order.management.cancel` for its order.
 * **Operator notification.** When a saga becomes `HELD`, pocv writes one WARN log record with the message
   `Credit referral: order held, operator review needed` (`domain.OperatorReviewLogMessage`) and the attributes `sagaId`,
   `orderId`, `customerId` and `reasons`. An alert or a log search matches that message; the `orderId` is what
   `scripts/review-held-order.sh` takes.
 * **Failure reason.** `query.pocv.saga.get` returns `failureReason` for a `FAILED` saga: the reason of the newest history entry
-  that has one (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_CONFLICT`, `INVENTORY_UNAVAILABLE` from history `inventory-failed`, `PAYMENT_FAILED` (a decline) or `PAYMENT_NOT_ATTEMPTED` (an unusable cart total, nothing sent) from history `payment-failed`, a refused quote handover's reason; a timed-out saga is `TIMED_OUT` and has none). It is derived on
+  that has one (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_EXPIRED`, `CREDIT_REVIEW_CONFLICT`, `INVENTORY_UNAVAILABLE` from history `inventory-failed`, `PAYMENT_FAILED` (a decline) or `PAYMENT_NOT_ATTEMPTED` (an unusable cart total, nothing sent) from history `payment-failed`, a refused quote handover's reason; a timed-out saga is `TIMED_OUT` and has none). It is derived on
   read (`SagaInstance.MarshalJSON`), not stored, and omitted for any other status or when no entry names a reason.
 * **Payment method token.** `cmd.order.checkout.submit` carries `paymentMethodToken` (the provider's token, see `docs/interfaces/external/payment-gateway.md` s.9). The handler validates a present one (`tmf/pkg/paymenttoken`) and dead-letters a malformed one; `StartSaga` stores it in `saga_instances.payment_method_token` (migration 000012), outside the cart payload and never in the saga's JSON. The PAYMENT step sends it as the payment command's `paymentMethodToken` for every amount above 0, then clears it; a missing or malformed one fails the step `PAYMENT_NOT_ATTEMPTED` with `declineReason` `PaymentMethodMissing` or `PaymentMethodInvalid` (compensation releases the inventory). The column is cleared on compensation and by the repository whenever the saga is terminal, and the audit trigger leaves it out. A quote handover has none. Logs show it masked (`paymenttoken.Mask`).
 * **Decline reason.** `HandlePaymentDeclined` reads `reason` of `evt.payment.transaction.declined` (`domain.NormalizeDeclineReason`: a

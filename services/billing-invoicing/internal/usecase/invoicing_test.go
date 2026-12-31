@@ -74,8 +74,10 @@ type fakeRepo struct {
 	// sagas is what OrderSagas returns (the two orders of the tests by default); orders keeps what
 	// RecordOrder was given. allocations is what AllocatedPayments returns, allocated what
 	// AllocateToBill was given, and notApplied makes it answer "already allocated".
-	sagas       map[string]string
-	orders      [][3]string
+	sagas  map[string]string
+	orders [][3]string
+	// afterRecord runs after RecordOrder stored an order (it lets a test make OrderSagas answer it).
+	afterRecord func()
 	allocations []domain.Allocation
 	allocated   []domain.Allocation
 	notApplied  bool
@@ -103,6 +105,9 @@ func (f *fakeRepo) ReverseAllocation(_ context.Context, account, id, status stri
 
 func (f *fakeRepo) RecordOrder(_ context.Context, account, order, saga string) error {
 	f.orders = append(f.orders, [3]string{account, order, saga})
+	if f.afterRecord != nil {
+		f.afterRecord()
+	}
 	return f.step("record-order")
 }
 func (f *fakeRepo) OrderSagas(context.Context, []string) (map[string]string, error) {

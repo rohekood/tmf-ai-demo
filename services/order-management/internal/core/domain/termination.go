@@ -117,7 +117,8 @@ func (r TerminationRequest) Terminable(products []OwnedProduct) (Termination, er
 // there is nothing still being fulfilled that a termination would race (a service order that is
 // created or activated after the termination ran would leave a service nobody owns). A completed
 // order is terminable once its fulfilment is completed, failed or cancelled (a failed or cancelled
-// service order holds no resources, so there is nothing to undo downstream); a cancelled order is
+// service order holds no resources, so there is nothing to undo downstream) or when the service order
+// reported that it has nothing to fulfil (Fulfilment.NothingToFulfil); a cancelled order is
 // terminable (its products were never withdrawn from the inventory, s.1.5); anything else is not.
 // ok is false for an order that does not exist here.
 func CheckOriginal(original ProductOrder, ok bool, product OwnedProduct) error {
@@ -132,6 +133,9 @@ func CheckOriginal(original ProductOrder, ok bool, product OwnedProduct) error {
 		return fmt.Errorf("%w: the order %s that sold product %s is %s", ErrNotTerminable, original.ID, product.ID, original.State)
 	case original.Fulfilment == nil:
 		return fmt.Errorf("%w: the service order of the order %s has not reported yet, try again when its fulfilment is final", ErrNotTerminable, original.ID)
+	case original.Fulfilment.NothingToFulfil:
+		// Nothing is being fulfilled and nothing will be: there is no service to race and none to take down.
+		return nil
 	}
 	switch original.Fulfilment.State {
 	case FulfilmentCompleted, FulfilmentFailed, FulfilmentCancelled:

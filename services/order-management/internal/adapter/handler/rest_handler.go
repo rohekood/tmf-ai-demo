@@ -262,11 +262,14 @@ type note struct {
 // fulfilment is the product order's fulfilment: the service order's state and, for a failed one,
 // the fallout flag (recorded only; handled by gap-025-assurance-sla-and-fallout).
 type fulfilment struct {
-	ServiceOrderID string    `json:"serviceOrderId"`
-	State          string    `json:"state"`
-	Reason         string    `json:"reason,omitempty"`
-	Fallout        bool      `json:"fallout"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	ServiceOrderID string `json:"serviceOrderId"`
+	State          string `json:"state"`
+	Reason         string `json:"reason,omitempty"`
+	// NothingToFulfil: the service order has nothing that will be fulfilled, so the product can be
+	// terminated without waiting for a final state.
+	NothingToFulfil bool      `json:"nothingToFulfil,omitempty"`
+	Fallout         bool      `json:"fallout"`
+	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
 // installation is the product order's installation: the completed work order.
@@ -310,7 +313,7 @@ func fromDomain(o domain.ProductOrder) productOrder {
 		out.Notes = []note{{Author: "credit-check", Text: text}}
 	}
 	if f := o.Fulfilment; f != nil {
-		out.Fulfilment = &fulfilment{ServiceOrderID: f.ServiceOrderID, State: f.State, Reason: f.Reason, Fallout: f.Fallout(), UpdatedAt: f.At}
+		out.Fulfilment = &fulfilment{ServiceOrderID: f.ServiceOrderID, State: f.State, Reason: f.Reason, NothingToFulfil: f.NothingToFulfil, Fallout: f.Fallout(), UpdatedAt: f.At}
 		if o.TerminationFailed() {
 			text := "Termination failed: the product has ended in inventory and billing, but its service is still configured and its resources are kept; an operator must finish the take-down"
 			if f.Reason != "" {

@@ -95,6 +95,9 @@ type Config struct {
 	// CompensationMaxAttempts is how many times the monitor re-sends the inventory
 	// release of a COMPENSATING saga before it marks the saga FAILED.
 	CompensationMaxAttempts int
+	// ReviewSLA is the review SLA of held credit-referral orders the monitor enforces (a reminder,
+	// then an automatic rejection). The zero value enforces nothing.
+	ReviewSLA usecase.ReviewSLA
 	// OutboxRetention is how long a PUBLISHED outbox row is kept before the pruner deletes it.
 	// Zero or negative means DefaultOutboxRetention, never "delete at once": cmd/server rejects a
 	// non-positive POCV_OUTBOX_RETENTION, and the zero Config of a test must not wipe the table.
@@ -117,6 +120,8 @@ func DefaultConfig() Config {
 		TimeoutInterval: usecase.DefaultTimeoutInterval,
 
 		CompensationMaxAttempts: usecase.DefaultCompensationMaxAttempts,
+
+		ReviewSLA: usecase.DefaultReviewSLA(),
 
 		OutboxRetention: DefaultOutboxRetention,
 
@@ -212,8 +217,11 @@ func Run(ctx context.Context, cfg Config) error {
 	}()
 
 	// Saga timeout monitor: stops with workCtx.
-	monitor := usecase.NewTimeoutMonitor(repo, tm, cfg.SagaTimeout, cfg.TimeoutInterval, time.Now,
-		usecase.WithCompensationMaxAttempts(cfg.CompensationMaxAttempts))
+	monitorOpts := []usecase.TimeoutOption{usecase.WithCompensationMaxAttempts(cfg.CompensationMaxAttempts)}
+	if cfg.ReviewSLA.Enabled() {
+		monitorOpts = append(monitorOpts, usecase.WithReviewSLA(cfg.ReviewSLA))
+	}
+	monitor := usecase.NewTimeoutMonitor(repo, tm, cfg.SagaTimeout, cfg.TimeoutInterval, time.Now, monitorOpts...)
 	monitorDone := make(chan struct{})
 	go func() {
 		defer close(monitorDone)

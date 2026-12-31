@@ -1,0 +1,25 @@
+{
+  "title": "Retention and outcome follow-ups of the agreement erasure",
+  "description": "Items split off from real-gdpr-erasure-agreement-followups because they need decisions or shared files (PERSONAL_DATA.md, customer-erasure.json) outside services/agreement.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/agreement",
+  "depends_on": [
+    "real-gdpr-erasure-agreement-followups",
+    "real-data-retention-policy"
+  ],
+  "checklist": [
+    {
+      "step": "Retention: anonymised agreements are kept for 7 years after the end of the agreement (PERSONAL_DATA.md 4.7, decided) and nothing deletes them yet. The service records no end-of-agreement date (valid_until is the signing deadline, not the end of the contract), so the job needs that date first. Coordinate with real-data-retention-policy: add the date, a configurable prune of agreements past the period (redacting the audit rows of the deleted rows, as credit-check's PurgeRestricted does), and a test",
+      "done": false
+    },
+    {
+      "step": "A redelivery after a lost confirmation reports nothing_found for an erase the first delivery performed (same as product-inventory and credit-check). Derive the outcome from the ledger or accept it for all services in PERSONAL_DATA.md 4.10 and customer-erasure.json (shared docs)",
+      "done": false
+    },
+    {
+      "step": "Decide and document the retention clock for agreements that were never signed (awaiting, declined): they are anonymised and kept like a signed agreement, but PERSONAL_DATA.md 4.7 only gives a period for signed agreements. Settle with real-data-retention-policy whether they are deleted at erasure (no contract exists) or after a shorter period",
+      "done": false
+    }
+  ]
+}

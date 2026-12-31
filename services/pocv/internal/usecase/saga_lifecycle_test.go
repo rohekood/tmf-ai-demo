@@ -26,6 +26,7 @@ type mockSagaRepository struct {
 	get         func(ctx context.Context, id string) (*domain.SagaInstance, error)
 	update      func(ctx context.Context, saga *domain.SagaInstance, events []domain.OutboxEvent) error
 	inTx        func(ctx context.Context, fn func(ctx context.Context) error) error
+	listHeld    func(ctx context.Context, afterID string, limit int) ([]*domain.SagaInstance, error)
 	listStale   func(ctx context.Context, statuses []domain.SagaStatus, cutoff time.Time, limit int) ([]string, error)
 	locked      int // GetForUpdate calls
 	inTxDepth   int
@@ -54,6 +55,13 @@ func (m *mockSagaRepository) Run(ctx context.Context, fn func(ctx context.Contex
 func (m *mockSagaRepository) ListStalePendingIDs(ctx context.Context, statuses []domain.SagaStatus, cutoff time.Time, limit int) ([]string, error) {
 	if m.listStale != nil {
 		return m.listStale(ctx, statuses, cutoff, limit)
+	}
+	return nil, nil
+}
+
+func (m *mockSagaRepository) ListHeld(ctx context.Context, afterID string, limit int) ([]*domain.SagaInstance, error) {
+	if m.listHeld != nil {
+		return m.listHeld(ctx, afterID, limit)
 	}
 	return nil, nil
 }

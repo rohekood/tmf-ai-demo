@@ -15,6 +15,13 @@ import (
 // decomposed service order, TMF641 ServiceOrder as a command (docs/interfaces/order-decomposition.json).
 const TopicServiceOrderCreate = "cmd.service.order.create"
 
+// TopicServiceOrderStateChanged is the routing key (on ex.domain.service) of the event Service
+// Ordering publishes for every state of a service order and Order Decomposition publishes once for
+// an order that decomposed to no service item, completed and with nothingToFulfil: there will never
+// be a service order to report that order's fulfilment, and Order Management waits for one before it
+// lets the product be terminated.
+const TopicServiceOrderStateChanged = "evt.service.order.state.changed"
+
 // Service specification kinds (TMF633 @type of the referred ServiceSpecification).
 const (
 	TypeCFS = "CustomerFacingServiceSpecification"

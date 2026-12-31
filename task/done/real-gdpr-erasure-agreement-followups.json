@@ -1,0 +1,68 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-agreement",
+  "description": "Open items left by task real-gdpr-erasure-agreement, none blocking it.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/agreement",
+  "depends_on": [
+    "real-gdpr-erasure-agreement"
+  ],
+  "checklist": [
+    {
+      "step": "Harden migration 000006: canonicalise_customer_id() trigger function has no pinned search_path and calls canonical_customer_id unqualified, so in a session whose search_path puts another writable schema first a same-named function could be called instead. Invoker rights and no SECURITY DEFINER, so no escalation by the app role, but a DBA or migration session is exposed. Pin the path to pg_catalog plus the schema the function was created in (SET search_path FROM CURRENT at create time, or inline the expression into the trigger), keep it schema-independent, and add a test that runs the trigger with a hostile search_path",
+      "done": true
+    },
+    {
+      "step": "SignAgreement reads the agreement, checks IsTombstone, then SaveSignature updates by id and state: an erase committing between the two lets a signature land on an already anonymised record (harmless to privacy, contradicts the 409 customerErased rule). Make SaveSignature refuse a row whose customer_id is a tombstone (add the condition to the UPDATE) and test it",
+      "done": true
+    },
+    {
+      "step": "cmd/server erasure consumer: the closer returned by the supervisor builder closes both consumers but no test asserts the erasure consumer's Close is called (dropping it survives the suite); assert it in TestRun_ErasureConsumerFailures or the supervisor test",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T19:16:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1, 2 and 4 (retention prune with an end-of-agreement date, the redelivery outcome, the retention clock of never-signed agreements) were removed from this task and moved to the new task real-gdpr-erasure-agreement-retention.",
+      "rationale": "Item 2 needs edits to PERSONAL_DATA.md and customer-erasure.json (shared areas, off-limits here) or a cross-service ledger change; items 1 and 4 depend on a retention period decided in PERSONAL_DATA.md with real-data-retention-policy and on a product decision (new end date column). Rejected: inventing a retention period or a new date column without the owner decision, because the task says to settle it with real-data-retention-policy."
+    },
+    {
+      "timestamp": "2026-12-31T19:16:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000009 re-creates canonicalise_customer_id() with search_path = pg_catalog, <schema of canonical_customer_id>, pg_temp, the schema read from the catalog at migration time via a DO block and format(%I).",
+      "rationale": "Keeps the function schema-independent as 000006 required. Rejected: SET search_path FROM CURRENT (captures whatever the migrating session had, possibly a hostile path), hardcoding public (breaks non-public deployments), editing 000006 (merged migrations are immutable, MIGRATIONS.md s.2), inlining the regex expression (duplicates the canonical form in two places)."
+    },
+    {
+      "timestamp": "2026-12-31T19:16:56Z",
+      "recorded_by": "task-worker",
+      "decision": "SaveSignature adds customer_id NOT LIKE 'erased-%' to its UPDATE and, when no row matched, looks the row up and returns domain.ErrCustomerErased for a tombstone, ErrInvalidTransition otherwise.",
+      "rationale": "Gives the racing signer the same 409 customerErased as one who read after the erase. Rejected: returning ErrInvalidTransition for both (contradicts the customerErased rule), and a SELECT FOR UPDATE in the use case (wider change, still two round trips)."
+    },
+    {
+      "timestamp": "2026-12-31T19:16:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure consumer Close is asserted in a new test TestRun_ShutdownClosesTheErasureConsumer with a counting fake consumer.",
+      "rationale": "The failure-path test cannot reach the closer, which only runs on shutdown. Rejected: asserting it in the supervisor test of pkg (off-limits)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-agreement-followups",
+    "pr_number": 988,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/988",
+    "pushed_at": "2026-12-31T19:17:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:35:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/988",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (race, per package), coverage gate 100%, golangci-lint, go vet, standalone modules check, CI all green. Mutations (drop tombstone condition from SaveSignature UPDATE; put the schema before pg_catalog in the pinned path) each fail a test. Deferred items moved to real-gdpr-erasure-agreement-retention."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T20:24:41Z",
+    "verdict": "merge",
+    "notes": "Re-ran agreement tests per package with -race (all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone rc=0, validate-task-board clean, merge-tree vs origin/main clean (2 commits behind), CI all green on head 8f0bd983 incl. CodeQL. Read migration 000009: lock_timeout in up and down, down body identical to 000006 function (CREATE OR REPLACE without SET clears the pin), schema read from catalog. Tombstone prefix erased- matches pkg/erasure NewTombstoneID and domain.IsTombstone; LIKE pattern is a constant with no wildcard chars beyond the trailing %. Own mutations: SaveSignature erased->ErrInvalidTransition fails TestSaveSignature_RefusesAnAnonymisedAgreement; dropping pg_temp from the pinned path fails TestMigration000009_TriggerIgnoresAHostileSearchPath. Moved items are recorded in a decision and carried in real-gdpr-erasure-agreement-retention (item 2 gained a '(shared docs)' note); only the 3 task files changed."
+  }
+}

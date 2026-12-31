@@ -20,6 +20,7 @@ import (
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
@@ -47,6 +48,15 @@ const (
 	// a cancelled product order releases the technician slot booked for it.
 	orderExchange    = "ex.domain.order"
 	orderCancelQueue = "q.appointment.order.cancel"
+
+	// customerExchange is where Customer Management publishes evt.customer.deleted, and
+	// defaultErasureQueue the service's own durable queue for it (a queue per service, so one
+	// service's failure never blocks another's erasure; docs/architecture/PERSONAL_DATA.md 4.3).
+	// The queue, its dead-letter exchange and DLQ and the binding are provisioned in
+	// scripts/rabbitmq/definitions.json; APPOINTMENT_ERASURE_QUEUE overrides the name.
+	customerExchange    = "customer.events"
+	evtCustomerDeleted  = "evt.customer.deleted"
+	defaultErasureQueue = "q.appointment.customer.erasure"
 )
 
 // Seams for tests: the process exit, the migration run, the listener and the broker publisher, so
@@ -121,6 +131,16 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	// The erasure keys: without ERASURE_REF_KEY the service does not start, unless APP_ENV is one of
+	// dev, development, test or local (then the public development key is used and a warning logged).
+	erasureKeys, err := erasure.LoadConsumerKeys(getEnv)
+	if err != nil {
+		return err
+	}
+	erasureQueue := defaultErasureQueue
+	if q := getEnv("APPOINTMENT_ERASURE_QUEUE"); q != "" {
+		erasureQueue = q
+	}
 	// The port must be an integer in 1-65535: 0 would let the kernel pick a port nothing can
 	// reach. Tests that need a kernel-assigned port rewrite the address in the listen seam.
 	port, err := httpport.Resolve(getEnv("HTTP_PORT"), defaultPort)
@@ -163,8 +183,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if offset != 0 {
 		slog.Warn("the clock of the stand-in is moved forward: for smoke runs only", "offset", offset.String())
 	}
-	opts := []usecase.Option{usecase.WithLocalCrew(), usecase.WithWorkforceTimeout(wfm.timeout), usecase.WithClock(func() time.Time { return clock().Add(offset) })}
-	uc := usecase.New(repo, repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), standin.New(repo), opts...)
+	erasureRepo := repository.NewErasureRepo(db, erasureKeys, retention)
+	tm := repository.NewTransactionManager(db)
+	opts := []usecase.Option{usecase.WithLocalCrew(), usecase.WithWorkforceTimeout(wfm.timeout), usecase.WithErasureGuard(erasureRepo),
+		usecase.WithClock(func() time.Time { return clock().Add(offset) })}
+	uc := usecase.New(repo, tm, publisher.NewOutboxPublisher(), standin.New(repo), opts...)
+	eraser := usecase.NewEraseCustomer(erasureRepo, tm, uc, erasureKeys, clock)
 	if wfm.seedCrew {
 		if err := seedFixtureCrew(ctx, uc); err != nil {
 			return err
@@ -174,16 +198,37 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
 	orders := consumer.NewOrderEvents(uc)
-	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
-		c, err := newConsumerFunc(conn, orderExchange, orderCancelQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+	// subscribe creates one consumer and binds the handler to its routing key; a failure closes the
+	// consumers made before it (closers), so a half-built set never lives on.
+	subscribe := func(closers *[]func(), conn *amqp.Connection, exchange, queue, key string, h rabbitmq.ConsumerHandler) error {
+		c, err := newConsumerFunc(conn, exchange, queue, rabbitmq.WithMessageTimeout(30*time.Second))
 		if err != nil {
-			return nil, fmt.Errorf("failed to create consumer %s: %w", orderCancelQueue, err)
+			return fmt.Errorf("failed to create consumer %s: %w", queue, err)
 		}
-		if err := c.Subscribe(consumer.EvtOrderManagementCancelled, orders.HandleOrderCancelled); err != nil {
-			_ = c.Close()
-			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", orderCancelQueue, consumer.EvtOrderManagementCancelled, err)
+		*closers = append(*closers, func() { _ = c.Close() })
+		if err := c.Subscribe(key, h); err != nil {
+			return fmt.Errorf("failed to subscribe %s to %s: %w", queue, key, err)
 		}
-		return func() { _ = c.Close() }, nil
+		return nil
+	}
+	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
+		var closers []func()
+		stop := func() {
+			for _, c := range closers {
+				c()
+			}
+		}
+		if err := subscribe(&closers, conn, orderExchange, orderCancelQueue, consumer.EvtOrderManagementCancelled, orders.HandleOrderCancelled); err != nil {
+			stop()
+			return nil, err
+		}
+		// evt.customer.deleted: erase the customer's appointments (anonymise), audit rows and outbox rows
+		// in one transaction. A malformed body is dead-lettered without retries, a database failure is retried.
+		if err := subscribe(&closers, conn, customerExchange, erasureQueue, evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)); err != nil {
+			stop()
+			return nil, err
+		}
+		return stop, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

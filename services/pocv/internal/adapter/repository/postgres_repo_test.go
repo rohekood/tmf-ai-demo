@@ -447,6 +447,38 @@ func TestSagaRepository_ListStalePendingIDs(t *testing.T) {
 	}
 }
 
+func TestSagaRepository_ListHeld(t *testing.T) {
+	db := setupTestDB(t)
+	repo := NewSagaRepository(db)
+	ctx := context.Background()
+	for _, r := range []struct{ id, status string }{
+		{"h-3", "HELD"}, {"h-1", "HELD"}, {"h-2", "HELD"}, {"i-1", "IN_PROGRESS"}, {"f-1", "FAILED"},
+	} {
+		db.Create(&SagaTable{ID: r.id, CartID: "cart-" + r.id, CurrentStep: "ORDER_HOLD", Status: r.status, History: []byte(`[{"event":"credit-review-held"}]`)})
+	}
+
+	page, err := repo.ListHeld(ctx, "", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 2 || page[0].ID != "h-1" || page[1].ID != "h-2" || string(page[0].History) != `[{"event":"credit-review-held"}]` {
+		t.Fatalf("first page = %v, want h-1 and h-2 (HELD only, in id order, with history)", page)
+	}
+	page, err = repo.ListHeld(ctx, "h-2", 2)
+	if err != nil || len(page) != 1 || page[0].ID != "h-3" {
+		t.Fatalf("second page = %v, %v, want h-3", page, err)
+	}
+	if page, err = repo.ListHeld(ctx, "h-3", 2); err != nil || len(page) != 0 {
+		t.Fatalf("last page = %v, %v, want empty", page, err)
+	}
+
+	sqlDB, _ := db.DB()
+	_ = sqlDB.Close()
+	if _, err := repo.ListHeld(ctx, "", 1); err == nil {
+		t.Error("expected an error on a closed database")
+	}
+}
+
 // inRun runs fn the way every production write path does: in one TransactionManager.Run
 // transaction, which is also what sets the audit user. A repository write on a bare context is
 // refused (see write_guard_test.go).

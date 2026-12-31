@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -86,6 +87,38 @@ func TestRun_ErasureConsumerFailures(t *testing.T) {
 		})
 	}
 }
+
+// Shutting down closes both consumers the supervisor builder returned, the erasure one included.
+func TestRun_ShutdownClosesTheErasureConsumer(t *testing.T) {
+	closed := map[string]*atomic.Int32{agreementQueue: {}, erasureQueue: {}}
+	built := make(chan struct{}, 2)
+	orig := newConsumerFunc
+	newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+		built <- struct{}{}
+		return closeCounter{closed: closed[queue]}, nil
+	}
+	defer func() { newConsumerFunc = orig }()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv) }()
+	for range 2 {
+		select {
+		case <-built:
+		case <-time.After(60 * time.Second):
+			t.Fatal("consumers were not built")
+		}
+	}
+	cancel()
+	require.NoError(t, <-done)
+
+	assert.EqualValues(t, 1, closed[erasureQueue].Load(), "the erasure consumer is closed")
+	assert.EqualValues(t, 1, closed[agreementQueue].Load(), "the order consumer is closed")
+}
+
+type closeCounter struct{ closed *atomic.Int32 }
+
+func (closeCounter) Subscribe(string, prabbit.ConsumerHandler) error { return nil }
+func (c closeCounter) Close() error                                  { c.closed.Add(1); return nil }
 
 type erasureFake struct{ err error }
 

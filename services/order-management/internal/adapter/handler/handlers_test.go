@@ -625,6 +625,20 @@ func TestHandleServiceOrderStateChanged_RecordsTheStateWithTheEventsLatestDate(t
 	}
 }
 
+// An event whose service order has nothing to fulfil (Service Ordering: no resource item; Order
+// Decomposition: no service item) says so, and the command carries it.
+func TestHandleServiceOrderStateChanged_CarriesNothingToFulfil(t *testing.T) {
+	order := "11111111-1111-1111-1111-111111111111"
+	so := "22222222-2222-2222-2222-222222222222"
+	uc := &fakeUC{}
+	body := `{"serviceOrder":{"id":"` + so + `","externalId":"` + order + `","state":"acknowledged","nothingToFulfil":true,"orderDate":"2026-12-02T09:00:00Z"}}`
+
+	require.NoError(t, handler.NewOrderHandler(uc).HandleServiceOrderStateChanged(context.Background(), []byte(body)))
+
+	require.Len(t, uc.fulfils, 1)
+	assert.True(t, uc.fulfils[0].NothingToFulfil)
+}
+
 // A retry of a failed service order has its own externalId (<orderId>:retry:<ticketId>); the product
 // order is the event's orderId, which wins over the externalId (docs/interfaces/service-ordering.json).
 func TestHandleServiceOrderStateChanged_TheProductOrderIsTheOrderIDWhenTheEventHasOne(t *testing.T) {
@@ -675,6 +689,18 @@ func TestRest_AnOrderShowsItsFulfilmentBesideItsOwnState(t *testing.T) {
 	assert.Equal(t, "completed", got["state"], "the order's own state is untouched")
 	assert.Equal(t, map[string]any{"serviceOrderId": "so1", "state": "inProgress", "fallout": false, "updatedAt": "2026-12-02T09:10:00Z"}, got["fulfilment"])
 	assert.NotContains(t, got, "note")
+}
+
+func TestRest_AFulfilmentWithNothingToFulfilSaysSo(t *testing.T) {
+	at := time.Date(2026, 12, 2, 9, 10, 0, 0, time.UTC)
+	uc := &fakeUC{order: domain.ProductOrder{ID: "o1", State: domain.StateCompleted, CreatedAt: t0(),
+		Fulfilment: &domain.Fulfilment{ServiceOrderID: "so1", State: domain.FulfilmentAcknowledged, NothingToFulfil: true, At: at}}}
+
+	_, body := get(t, rest(uc), handler.BasePath+"/o1")
+
+	var got map[string]any
+	require.NoError(t, json.Unmarshal([]byte(body), &got))
+	assert.Equal(t, map[string]any{"serviceOrderId": "so1", "state": "acknowledged", "nothingToFulfil": true, "fallout": false, "updatedAt": "2026-12-02T09:10:00Z"}, got["fulfilment"])
 }
 
 func TestRest_AFailedFulfilmentIsFalloutWithANote(t *testing.T) {

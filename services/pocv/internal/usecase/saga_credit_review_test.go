@@ -305,7 +305,7 @@ func TestHandleOrderReviewed_ApprovalResumesTheSagaAtInventoryWithoutCreatingThe
 		t.Run(result, func(t *testing.T) {
 			repo, updated, events := reviewRepo(reviewed(domain.SagaStatusHeld, heldOrderID))
 
-			if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID, "approved", result); err != nil {
+			if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID, "approved", result, ""); err != nil {
 				t.Fatal(err)
 			}
 
@@ -335,7 +335,7 @@ func TestHandleOrderReviewed_ApprovalResumesTheSagaAtInventoryWithoutCreatingThe
 func TestHandleOrderReviewed_RejectionFailsTheSagaWithTheReason(t *testing.T) {
 	repo, updated, events := reviewRepo(reviewed(domain.SagaStatusHeld, heldOrderID))
 
-	if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID, "rejected", "applied"); err != nil {
+	if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID, "rejected", "applied", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -363,7 +363,7 @@ func TestHandleOrderReviewed_AConflictFailsTheHeldSagaAndFreesTheCart(t *testing
 		t.Run(decision, func(t *testing.T) {
 			repo, updated, events := reviewRepo(reviewed(domain.SagaStatusHeld, heldOrderID))
 
-			if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID, decision, "conflict"); err != nil {
+			if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID, decision, "conflict", ""); err != nil {
 				t.Fatal(err)
 			}
 
@@ -407,7 +407,7 @@ func TestHandleOrderReviewed_IgnoresWhatDoesNotFitTheSaga(t *testing.T) {
 				t.Error("saga written")
 				return nil
 			}
-			if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", tc.order, tc.decision, tc.result); err != nil {
+			if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", tc.order, tc.decision, tc.result, ""); err != nil {
 				t.Fatal(err)
 			}
 			if recs := logs(); len(recs) != 1 || recs[0]["level"] != tc.level {
@@ -419,12 +419,12 @@ func TestHandleOrderReviewed_IgnoresWhatDoesNotFitTheSaga(t *testing.T) {
 
 func TestHandleOrderReviewed_UnknownSagaTimedOutSagaAndStoreFailures(t *testing.T) {
 	repo, _, _ := reviewRepo(nil)
-	if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "nope", heldOrderID, "approved", "applied"); err != nil {
+	if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "nope", heldOrderID, "approved", "applied", ""); err != nil {
 		t.Errorf("unknown saga: %v", err)
 	}
 	timedOut := reviewed(domain.SagaStatusTimedOut, heldOrderID)
 	repo, updated, _ := reviewRepo(timedOut)
-	if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID, "approved", "applied"); err != nil {
+	if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID, "approved", "applied", ""); err != nil {
 		t.Fatal(err)
 	}
 	if updated.ID != "" {
@@ -433,7 +433,7 @@ func TestHandleOrderReviewed_UnknownSagaTimedOutSagaAndStoreFailures(t *testing.
 	for _, decision := range []string{"approved", "rejected"} {
 		repo, _, _ = reviewRepo(reviewed(domain.SagaStatusHeld, heldOrderID))
 		repo.update = func(context.Context, *domain.SagaInstance, []domain.OutboxEvent) error { return errors.New("db") }
-		if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID, decision, "applied"); err == nil {
+		if err := NewSagaUseCase(repo, repo, nil).HandleOrderReviewed(context.Background(), "saga-1", heldOrderID, decision, "applied", ""); err == nil {
 			t.Errorf("%s: update error swallowed", decision)
 		}
 	}

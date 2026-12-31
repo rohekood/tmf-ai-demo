@@ -15,20 +15,23 @@ type orderEvent struct {
 }
 
 type orderPayload struct {
-	ID                 string        `json:"id"`
-	ExternalID         string        `json:"externalId"`
-	OrderID            string        `json:"orderId,omitempty"`
-	SagaID             string        `json:"sagaId,omitempty"`
-	CustomerID         string        `json:"customerId,omitempty"`
-	State              string        `json:"state"`
-	PreviousState      string        `json:"previousState,omitempty"`
-	Reason             string        `json:"reason,omitempty"`
-	CancellationReason string        `json:"cancellationReason,omitempty"`
-	OrderDate          time.Time     `json:"orderDate"`
-	StartDate          *time.Time    `json:"startDate,omitempty"`
-	CompletionDate     *time.Time    `json:"completionDate,omitempty"`
-	CancellationDate   *time.Time    `json:"cancellationDate,omitempty"`
-	ServiceOrderItem   []itemPayload `json:"serviceOrderItem"`
+	ID                 string     `json:"id"`
+	ExternalID         string     `json:"externalId"`
+	OrderID            string     `json:"orderId,omitempty"`
+	SagaID             string     `json:"sagaId,omitempty"`
+	CustomerID         string     `json:"customerId,omitempty"`
+	State              string     `json:"state"`
+	PreviousState      string     `json:"previousState,omitempty"`
+	Reason             string     `json:"reason,omitempty"`
+	CancellationReason string     `json:"cancellationReason,omitempty"`
+	OrderDate          time.Time  `json:"orderDate"`
+	StartDate          *time.Time `json:"startDate,omitempty"`
+	CompletionDate     *time.Time `json:"completionDate,omitempty"`
+	CancellationDate   *time.Time `json:"cancellationDate,omitempty"`
+	// NothingToFulfil is set on the acknowledged event of an order no item of which needs a pool
+	// resource, so nothing will take it (Order Management lets its product be terminated).
+	NothingToFulfil  bool          `json:"nothingToFulfil,omitempty"`
+	ServiceOrderItem []itemPayload `json:"serviceOrderItem"`
 }
 
 type itemPayload struct {
@@ -60,7 +63,7 @@ func toEvent(o domain.Order, previous string) orderEvent {
 		ID: o.ID, ExternalID: o.ExternalID, OrderID: o.OrderID, SagaID: o.SagaID, CustomerID: o.CustomerID,
 		State: o.State, PreviousState: previous, Reason: o.Reason, CancellationReason: o.CancellationReason,
 		OrderDate: o.CreatedAt, StartDate: o.StartedAt, CompletionDate: o.CompletedAt, CancellationDate: o.CancelledAt,
-		ServiceOrderItem: make([]itemPayload, len(o.Items)),
+		NothingToFulfil: o.NothingToFulfil, ServiceOrderItem: make([]itemPayload, len(o.Items)),
 	}
 	for i, it := range o.Items {
 		p.ServiceOrderItem[i] = itemPayload{

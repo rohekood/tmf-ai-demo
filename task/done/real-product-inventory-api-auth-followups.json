@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from real-product-inventory-api-auth review",
+  "description": "Non-blocking findings from the review of real-product-inventory-api-auth (PR #797, https://github.com/rohekood/tmf-ai-demo/pull/797).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/product-inventory",
+  "depends_on": [
+    "real-product-inventory-api-auth"
+  ],
+  "checklist": [
+    {
+      "step": "services/product-inventory/cmd/server/main_test.go: add a startup test that AUTH_ISSUER_URL=http://... with APP_ENV=production makes run() return the apiauth refusal (only the missing-variable refusal is tested at service level; the plain-http refusal is tested in pkg/apiauth only), as the PR description claims the service refuses it",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T19:12:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Only the product-inventory startup test (plain-http issuer with APP_ENV=production) is done here. The other three items (flaky self-service/bff transport test, BFF fail-closed token source, e2e/smoke holdings-with-service-token case) are moved to task real-product-inventory-api-auth-followups-2 and removed from this checklist.",
+      "rationale": "They touch services/self-service/bff and tests/e2e or compose smoke, outside this task's area (services/product-inventory); editing other services was rejected as off-limits for this worker."
+    }
+  ],
+  "git": {
+    "branch": "task/real-product-inventory-api-auth-followups",
+    "pr_number": 987,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/987",
+    "pushed_at": "2026-12-31T19:15:37Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:55:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/987",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "TestRun_RefusesAPlainHttpIssuerInProduction pins the refusal: disabling the production check in pkg/apiauth makes it fail, and dropping the FromEnv error return in main.go fails it on the reason assertions (plain-http, APP_ENV=production, not database). Moved items carried verbatim to real-product-inventory-api-auth-followups-2. Tests, 100% coverage gate, lint, vet, standalone modules, CI green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T20:40:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran product-inventory cmd/server tests with -race (pass), coverage gate services/product-inventory 100%, golangci-lint 0 issues, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (branch 2 behind). Own mutation: turned the APP_ENV=production plain-http refusal in pkg/apiauth into a no-op; TestRun_RefusesAPlainHttpIssuerInProduction failed, reverted. Diff read: moved items verbatim in followups-2 (new file via rename, no other task edited), decision recorded, followups task filed. CI: all jobs green, only the CI summary aggregate still queued at confirmation. Note: go.work.sum has a one-line go-internal addition in the diff (harmless tidy)."
+  }
+}

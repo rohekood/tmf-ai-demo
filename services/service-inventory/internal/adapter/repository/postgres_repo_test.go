@@ -57,6 +57,10 @@ func failWhen(t *testing.T, db *gorm.DB, kind, needle string) {
 		err = db.Callback().Create().Before("gorm:create").Register("fail:create:"+needle, fn)
 	case "query":
 		err = db.Callback().Query().Before("gorm:query").Register("fail:query:"+needle, fn)
+	case "update":
+		err = db.Callback().Update().Before("gorm:update").Register("fail:update:"+needle, fn)
+	case "row": // Raw(...).Scan(...)
+		err = db.Callback().Row().Before("gorm:row").Register("fail:row:"+needle, fn)
 	case "raw":
 		err = db.Callback().Raw().Before("gorm:raw").Register("fail:raw:"+needle, fn)
 	default:
@@ -75,7 +79,7 @@ func newService(orderID, itemID, customer, state string, at time.Time) domain.Se
 }
 
 func TestCreateServices_StoresAndReadsBack(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	s := newService(uuid.NewString(), "i1", "cust-"+uuid.NewString(), domain.StateActive, t0)
 	require.NoError(t, repo.CreateServices(context.Background(), []domain.Service{s}))
 
@@ -87,13 +91,13 @@ func TestCreateServices_StoresAndReadsBack(t *testing.T) {
 }
 
 func TestCreateServices_NothingToStore(t *testing.T) {
-	assert.NoError(t, repository.NewRepository(setupDB(t)).CreateServices(context.Background(), nil))
+	assert.NoError(t, repository.NewRepository(setupDB(t), testKeys).CreateServices(context.Background(), nil))
 }
 
 // A redelivered event builds new service ids for the same service order items: nothing may be
 // stored twice, and another service order's item with the same id is a different service.
 func TestCreateServices_IsIdempotentPerServiceOrderItem(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	orderID, customer := uuid.NewString(), "cust-"+uuid.NewString()
 	first := []domain.Service{newService(orderID, "i1", customer, "active", t0), newService(orderID, "i2", customer, "active", t0)}
 	again := []domain.Service{newService(orderID, "i1", customer, "active", t0), newService(orderID, "i2", customer, "active", t0)}
@@ -115,7 +119,7 @@ func TestCreateServices_IsIdempotentPerServiceOrderItem(t *testing.T) {
 
 func TestCreateServices_AuditsTheActingUser(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 	s := newService(uuid.NewString(), "i1", "c", "active", t0)
 
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "alice")
@@ -134,20 +138,20 @@ func TestCreateServices_Failures(t *testing.T) {
 	t.Run("set_config", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "raw", "set_config")
-		err := repository.NewRepository(db).CreateServices(context.Background(), []domain.Service{newService(uuid.NewString(), "i", "c", "active", t0)})
+		err := repository.NewRepository(db, testKeys).CreateServices(context.Background(), []domain.Service{newService(uuid.NewString(), "i", "c", "active", t0)})
 		assert.ErrorIs(t, err, errInjected)
 	})
 	t.Run("insert", func(t *testing.T) {
 		db := setupDB(t)
 		failWhen(t, db, "create", "services")
-		err := repository.NewRepository(db).CreateServices(context.Background(), []domain.Service{newService(uuid.NewString(), "i", "c", "active", t0)})
+		err := repository.NewRepository(db, testKeys).CreateServices(context.Background(), []domain.Service{newService(uuid.NewString(), "i", "c", "active", t0)})
 		assert.ErrorIs(t, err, errInjected)
 	})
 }
 
 func TestGetService(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 
 	_, err := repo.GetService(context.Background(), uuid.NewString())
 	assert.ErrorIs(t, err, domain.ErrNotFound)
@@ -167,7 +171,7 @@ func ids(services []domain.Service) []string {
 }
 
 func TestListServices_FiltersByCustomerNewestFirstAndPages(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	mine, other := "cust-"+uuid.NewString(), "cust-"+uuid.NewString()
 	order := uuid.NewString()
 	old, mid, recent := newService(order, "a", mine, "active", t0), newService(order, "b", mine, "active", t0.Add(time.Hour)), newService(order, "c", mine, "active", t0.Add(2*time.Hour))
@@ -192,7 +196,7 @@ func TestListServices_FiltersByCustomerNewestFirstAndPages(t *testing.T) {
 
 // The state filter narrows on its own and together with the customer; an empty field is no filter.
 func TestListServices_FiltersByState(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	mine, other := "cust-"+uuid.NewString(), "cust-"+uuid.NewString()
 	order := uuid.NewString()
 	active := newService(order, "a", mine, domain.StateActive, t0)
@@ -233,7 +237,7 @@ func TestListServices_FiltersByState(t *testing.T) {
 func TestListServices_Failure(t *testing.T) {
 	db := setupDB(t)
 	failWhen(t, db, "query", "services")
-	_, _, err := repository.NewRepository(db).ListServices(context.Background(), domain.Filter{}, 0, 10)
+	_, _, err := repository.NewRepository(db, testKeys).ListServices(context.Background(), domain.Filter{}, 0, 10)
 	assert.ErrorIs(t, err, errInjected)
 }
 
@@ -245,7 +249,7 @@ func TestListServices_PageQueryFailure(t *testing.T) {
 			_ = tx.AddError(errInjected)
 		}
 	}))
-	_, _, err := repository.NewRepository(db).ListServices(context.Background(), domain.Filter{}, 0, 10)
+	_, _, err := repository.NewRepository(db, testKeys).ListServices(context.Background(), domain.Filter{}, 0, 10)
 	assert.ErrorIs(t, err, errInjected)
 	assert.Contains(t, err.Error(), "list services")
 }
@@ -263,7 +267,7 @@ func stateOf(t *testing.T, repo interface {
 // redelivery moves nothing, the update is audited and the state filter finds the result.
 func TestTerminateForProductOrder_TerminatesOnlyThatOrdersServices(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 	customer := "cust-" + uuid.NewString()
 	po := uuid.NewString()
 	a, b, other := newService(uuid.NewString(), "1", customer, domain.StateActive, t0), newService(uuid.NewString(), "1", customer, domain.StateInactive, t0), newService(uuid.NewString(), "1", customer, domain.StateActive, t0)
@@ -310,7 +314,7 @@ func TestTerminateForProductOrder_TerminatesOnlyThatOrdersServices(t *testing.T)
 // (the completed event overtook by the cancel) are created terminated, never active. A service
 // of another order, or of none, created at the same time stays active.
 func TestCreateServices_AfterTheCancelIsBornTerminated(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	po := uuid.NewString()
 	n, err := repo.TerminateForProductOrder(context.Background(), po, t0)
 	require.NoError(t, err)
@@ -333,7 +337,7 @@ func TestCreateServices_AfterTheCancelIsBornTerminated(t *testing.T) {
 // An empty product order id (a service order created over REST) is not a cancel's business: its
 // service is never matched by a cancel of the empty id either.
 func TestCreateServices_WithoutProductOrdersTakesNoLockAndTerminatesNothing(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	s := newService(uuid.NewString(), "1", "c", domain.StateActive, t0)
 	s.ProductOrderID = ""
 	require.NoError(t, repo.CreateServices(context.Background(), []domain.Service{s}))
@@ -343,7 +347,7 @@ func TestCreateServices_WithoutProductOrdersTakesNoLockAndTerminatesNothing(t *t
 // The cancel and the creation of the same order's services run together: whatever the
 // interleaving, no service of the cancelled order stays active.
 func TestCreateAndTerminate_ConcurrentlyLeaveNothingActive(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	for i := 0; i < 20; i++ {
 		po := uuid.NewString()
 		s := newService(uuid.NewString(), "1", "c", domain.StateActive, t0)
@@ -367,7 +371,7 @@ func TestTerminateForProductOrder_Failures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupDB(t)
 			failWhen(t, db, tc.kind, tc.needle)
-			_, err := repository.NewRepository(db).TerminateForProductOrder(context.Background(), uuid.NewString(), t0)
+			_, err := repository.NewRepository(db, testKeys).TerminateForProductOrder(context.Background(), uuid.NewString(), t0)
 			assert.ErrorIs(t, err, errInjected)
 			assert.Contains(t, err.Error(), "terminate services")
 		})
@@ -376,13 +380,13 @@ func TestTerminateForProductOrder_Failures(t *testing.T) {
 
 func TestCreateServices_FailuresAroundTheCancelCheck(t *testing.T) {
 	for _, tc := range []struct{ name, needle string }{
-		{"lock", "pg_advisory_xact_lock"},
+		{"product order lock", "pg_advisory_xact_lock(hashtext("},
 		{"terminate the late services", "cancelled_product_orders"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupDB(t)
 			failWhen(t, db, "raw", tc.needle)
-			err := repository.NewRepository(db).CreateServices(context.Background(), []domain.Service{newService(uuid.NewString(), "i", "c", "active", t0)})
+			err := repository.NewRepository(db, testKeys).CreateServices(context.Background(), []domain.Service{newService(uuid.NewString(), "i", "c", "active", t0)})
 			assert.ErrorIs(t, err, errInjected)
 		})
 	}
@@ -392,7 +396,7 @@ func TestCreateServices_FailuresAroundTheCancelCheck(t *testing.T) {
 // moves nothing, and it is audited with the acting user.
 func TestTerminateServices_EndsOnlyTheNamedItemsOnce(t *testing.T) {
 	db := setupDB(t)
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, testKeys)
 	po, other := uuid.NewString(), uuid.NewString()
 	cfs, rfs, keep := newService(uuid.NewString(), "i1.1", "c", domain.StateActive, t0), newService(uuid.NewString(), "i1.2", "c", domain.StateActive, t0), newService(uuid.NewString(), "i2.1", "c", domain.StateActive, t0)
 	cfs.ProductOrderID, rfs.ProductOrderID, keep.ProductOrderID = po, po, po
@@ -422,7 +426,7 @@ func TestTerminateServices_EndsOnlyTheNamedItemsOnce(t *testing.T) {
 // The termination of an item whose service does not exist yet (the completed event of its service
 // order is handled afterwards) is remembered: the service is created terminated.
 func TestCreateServices_AfterTheTerminationIsBornTerminated(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	po := uuid.NewString()
 	n, err := repo.TerminateServices(context.Background(), []domain.Target{{ProductOrderID: po, ServiceOrderItemID: "i1.1"}}, t0)
 	require.NoError(t, err)
@@ -440,14 +444,14 @@ func TestCreateServices_AfterTheTerminationIsBornTerminated(t *testing.T) {
 func TestTerminateServices_Failures(t *testing.T) {
 	for _, tc := range []struct{ name, needle string }{
 		{"set_config", "set_config"},
-		{"lock", "pg_advisory_xact_lock"},
+		{"product order lock", "pg_advisory_xact_lock(hashtext("},
 		{"remember", "terminated_service_items"},
 		{"update", "UPDATE services"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupDB(t)
 			failWhen(t, db, "raw", tc.needle)
-			_, err := repository.NewRepository(db).TerminateServices(context.Background(),
+			_, err := repository.NewRepository(db, testKeys).TerminateServices(context.Background(),
 				[]domain.Target{{ProductOrderID: uuid.NewString(), ServiceOrderItemID: "i"}}, t0)
 			assert.ErrorIs(t, err, errInjected)
 			assert.Contains(t, err.Error(), "terminate services")
@@ -456,7 +460,7 @@ func TestTerminateServices_Failures(t *testing.T) {
 }
 
 func TestTerminateServices_TakesTheLocksOfSeveralProductOrdersInOrder(t *testing.T) {
-	repo := repository.NewRepository(setupDB(t))
+	repo := repository.NewRepository(setupDB(t), testKeys)
 	a, b := uuid.NewString(), uuid.NewString()
 
 	_, err := repo.TerminateServices(context.Background(), []domain.Target{

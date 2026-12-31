@@ -1,0 +1,106 @@
+{
+  "title": "GDPR erasure: pricing erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P2. pricing holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. The customer tier replica and pending carts are keyed by customer id; a late evt.customer.updated would recreate the tier. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/pricing",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "pricing consumes evt.customer.deleted from its own durable queue named by PRICING_ERASURE_QUEUE (normally q.pricing.customer.erasure; opt-in, off while unset); a malformed body is dead-lettered without retries, a database failure is retried. The binding, dead-letter exchange and DLQ in scripts/rabbitmq/definitions.json moved to real-gdpr-erasure-pricing-followups item 1 (decision 2026-12-31 reviewer)",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: customer_tiers row deleted and ledgered; pending_carts of the customer deleted; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/pricing/docs/ARCHITECTURE.md (events consumed, erase behaviour). The pricing rows of docs/architecture/PERSONAL_DATA.md moved to real-gdpr-erasure-pricing-followups item 3 (decision 2026-12-31 reviewer); section 5 keeps pricing as 'no' until the consumer is on",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T19:28:28Z",
+      "recorded_by": "task-worker",
+      "decision": "The customer_tiers row and the pending_carts are deleted (class D2), not anonymised; no row of pricing is kept for a legal period.",
+      "rationale": "PERSONAL_DATA.md 3.11/4.6: both are operational replicas with no retention duty, and pricing stores no invoice or price record (the cart and the quote keep their own copies). Rejected: anonymising the tier under a tombstone id (nothing to keep; it would only leave a row to prune) and keeping pending carts until their TTL (they hold the customer id and the items, and 'delete now' is the contract)."
+    },
+    {
+      "timestamp": "2026-12-31T19:28:28Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure consumer is enabled by PRICING_ERASURE_QUEUE (unset = off, with a startup warning), and ERASURE_REF_KEY is loaded (fail closed outside dev/test/local) only when it is set. The repository checks the ledger only when the keys are loaded.",
+      "rationale": "The task asks for q.pricing.customer.erasure in scripts/rabbitmq/definitions.json, but that file, the chart and tmf-gitops are shared or on hold and off-limits for this task. Production declares queues passively (RABBITMQ_PASSIVE_DECLARE), so an always-on consumer on a queue missing from the definitions would stop all consumers of the service, and an always-required ERASURE_REF_KEY would crash-loop every deployed pricing pod. Rejected: default-on with the queue name constant (breaks deployments and the topology test's AssertConsumes until definitions.json changes), and adding the queue to definitions.json here (out of scope, shared). The wiring and the flip are the follow-up real-gdpr-erasure-pricing-followups."
+    },
+    {
+      "timestamp": "2026-12-31T19:28:28Z",
+      "recorded_by": "task-worker",
+      "decision": "The outbox rows are matched by the user in their headers (X-User-ID or user equal to the customer id), not by payload: payloads are scrubbed to {\"redacted\": true} and a pending one becomes DEAD, and the user is removed from the headers of every matching row (a second UPDATE, because the kit's scrub statement leaves the headers column alone).",
+      "rationale": "The payload of cmd.cart.price.update names a cart id, never a customer, so the kit's payload match would find nothing; the customer's id is in the headers column written from the acting user. Rejected: matching payload->>'customerId' (no such field), and scrubbing every row of the carts of the customer (needs a cart-to-customer join the outbox does not have). The PUBLISHED horizon passed to the kit is a century because pricing has no outbox pruner (PERSONAL_DATA.md 3.11), so all published rows are still there."
+    },
+    {
+      "timestamp": "2026-12-31T19:28:28Z",
+      "recorded_by": "task-worker",
+      "decision": "A write on behalf of an erased customer (late cart event of theirs) is audited as system.pricing and stores outbox headers without the user (withActor), in addition to the tier/pending-cart ledger checks; the actor is canonicalised in the stored headers.",
+      "rationale": "With the actor pseudonymisation on (PERSONAL_DATA.md 4.8), a late audit row or header carrying the erased customer's id would sit where no later erase redacts it. Rejected: checking only the entity's customer id (leaves the actor id), and a per-table audit trigger change (a migration for an edge case a check handles). The ledger check takes the per-customer advisory lock except for the system user, so catalogue writes are not serialised."
+    },
+    {
+      "timestamp": "2026-12-31T19:28:28Z",
+      "recorded_by": "task-worker",
+      "decision": "audit.redact_subject (migration 000010) is rendered with PseudonymiseActor on from the start and keeps only tier and timestamps of customer_tiers and cart_id, version and updated_at of pending_carts (items dropped).",
+      "rationale": "Owner decision 2026-12-29 (4.8): customer self-service writes carry the customer id as user_name. Pending-cart items are shopping behaviour; once the link is gone they are not needed for the trail of who did what and when. Rejected: keeping items like quote does (quote's items are a legal record; these are D2) and rendering without the opt-in then adding a second migration."
+    },
+    {
+      "timestamp": "2026-12-31T19:28:28Z",
+      "recorded_by": "task-worker",
+      "decision": "The id is canonicalised (erasure.CanonicalCustomerID) before every statement, a non-uuid id skips the uuid-column deletes but still ledgers, redacts, scrubs and confirms, and a blank or over-long id is refused before the transaction.",
+      "rationale": "customer_tiers.id and pending_carts.customer_id are uuid columns: comparing a non-uuid text would raise 22P02 and be retried until dead-lettered, never confirming. Rejected: casting the column to text (loses the index) and dead-lettering a non-uuid id (the other services confirm nothing_found)."
+    },
+    {
+      "timestamp": "2026-12-31T19:28:28Z",
+      "recorded_by": "task-worker",
+      "decision": "The migrations carry SET LOCAL lock_timeout = '5s' (docs/architecture/MIGRATIONS.md s.3) in front of the kit's rendered text, and the ledger's down file is marked LOSSY; the migration test compares the files with the kit's templates plus that line.",
+      "rationale": "The rule asks for lock_timeout on every new migration; the kit's templates do not have it. Rejected: changing the kit (pkg/ is off-limits and shared) and dropping the line (breaks the rule)."
+    },
+    {
+      "timestamp": "2026-12-31T20:01:21Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "The definitions.json binding (checklist item 1) and the PERSONAL_DATA.md pricing rows (item 5) move to real-gdpr-erasure-pricing-followups items 1 and 3; the parent is closed for the delivered, tested erase code. Pricing counts as NOT erasing in any deployment until followups item 1 lands, and customer-management's ERASURE_EXPECTED_SERVICES must not list pricing before then.",
+      "rationale": "Opt-in is acceptable: production declares queues passively and the shared definitions.json, chart and gitops are off-limits to this task, so an always-on consumer would stop the service's consumers. PERSONAL_DATA.md section 5 still says 'no' for pricing, which is the true status, so closing misstates nothing; the followups task states the not-yet-wired state and the flip. Rejected: sending back (the remaining work is in shared files outside this task's area) and leaving items unchecked on a closed task (breaks the closed-task rule)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-pricing",
+    "pr_number": 992,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/992",
+    "pushed_at": "2026-12-31T19:29:05Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T20:01:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/992",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race pass, pricing coverage 100%, golangci-lint 0 issues, go vet clean, standalone-module check exit 0, CI green on head except summary pending at review time. Mutations killed: header scrub with wrong id; ledger check disabled. Pricing erasure is off in every deployment until followups item 1 lands."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T20:42:48Z",
+    "verdict": "merge",
+    "notes": "Re-ran pricing tests -race by package (pass), coverage gate services/pricing 100%, golangci-lint 0 issues, check-modules-standalone exit 0, merge-tree vs origin/main clean, CI green on head 623671c4 incl. summary. Read the diff. Verified opt-in: startup unchanged with PRICING_ERASURE_QUEUE unset (warning only), PERSONAL_DATA.md s.5 pricing 'no', ERASURE_EXPECTED_SERVICES excludes pricing, followups item 1 turns it on; no other task checklist edited; migrations 000009/000010 carry lock_timeout up and down. Own mutations killed: delete all customers' pending_carts; skip audit redaction."
+  }
+}

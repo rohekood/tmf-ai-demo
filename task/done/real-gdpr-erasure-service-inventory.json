@@ -1,0 +1,106 @@
+{
+  "title": "GDPR erasure: service-inventory erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P3. service-inventory holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. The service inventory is keyed by customer id. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/service-inventory",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "service-inventory consumes evt.customer.deleted from its own durable queue q.service-inventory.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried [binding not in definitions.json: shared file, see decisions and the followups task; queue name configurable]",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: services: customer_id tombstoned; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/service-inventory/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the service-inventory rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T19:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Services are anonymised (customer_id -> erased-<uuid>), never deleted, in every state including active.",
+      "rationale": "A service describes a network resource that may still be live; docs 3.12 says anonymise. Rejected: deleting active rows (loses the inventory of a live resource) and deleting only terminated ones (inconsistent, and terminated rows are the history behind invoices)."
+    },
+    {
+      "timestamp": "2026-12-31T19:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "saga_id, customer_id are not in the audit whitelist; ids, specification, state and dates are.",
+      "rationale": "saga_id links to the checkout saga of the person (as product-inventory decided); a test fails when a new column is neither kept nor deliberately dropped."
+    },
+    {
+      "timestamp": "2026-12-31T19:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "One audit migration rendered with PseudonymiseActor true from the start (000006), behind SET LOCAL lock_timeout in both new migrations.",
+      "rationale": "A new service has no applied 000007 to supersede, so product-inventory's two-step (000007, 000008) is unnecessary; the owner decision 2026-12-29 wants the customer's own user_name pseudonymised. lock_timeout per MIGRATIONS.md; the template test compares prefix+template. Rejected: hand-editing the SQL."
+    },
+    {
+      "timestamp": "2026-12-31T19:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Late creations of an erased customer are stored under a tombstone owner, audited as system.service-inventory, under a per-customer advisory lock taken before the product order locks; terminations and cancels get no ledger check.",
+      "rationale": "The service exists even if its customer is gone (4.5 point 3, D2 operational). Terminations carry a product order id and no customer, so nothing can recreate customer data there. Rejected: dropping the late service (loses a real resource)."
+    },
+    {
+      "timestamp": "2026-12-31T19:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The erase queue is consumed under a configurable name (ERASURE_QUEUE, default q.service-inventory.customer.erasure) and is NOT added to scripts/rabbitmq/definitions.json or tmf-gitops.",
+      "rationale": "Both are shared/on hold for this task by instruction. In non-passive mode the consumer declares queue, DLX and DLQ itself and Subscribe binds it; with RABBITMQ_PASSIVE_DECLARE the service fails to start until the topology exists (documented, follow-up task). Rejected: making the consumer optional, which would silently skip erasure."
+    },
+    {
+      "timestamp": "2026-12-31T19:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer ids are matched as stored (no canonicalising trigger as agreement has); the ledger ref and audit actor are canonicalised by the kit.",
+      "rationale": "Same as product-inventory. ids reaching services.customer_id come from the platform's uuid-based service orders. Rejected: a rewriting migration plus trigger, which is irreversible data change needing a window; follow-up item records the gap."
+    },
+    {
+      "timestamp": "2026-12-31T19:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The topology test records the erasure queue apart from topologytest.AssertConsumes.",
+      "rationale": "AssertConsumes requires every consumed queue to exist in definitions.json, which this task must not edit; the erasure queue name is asserted separately and the other two stay checked against the file."
+    },
+    {
+      "timestamp": "2026-12-31T20:00:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Added APP_ENV=${APP_ENV:-local} and ERASURE_REF_KEY=${ERASURE_REF_KEY:-} to the service-inventory environment block of docker-compose.yml, list style, copied from product-inventory.",
+      "rationale": "Review round 1 blocker: LoadConsumerKeys refused to start the container (restart loop). Editing the shared docker-compose.yml was authorised by the orchestrator go-ahead, limited to this block. Rejected: defaulting APP_ENV to empty (still fails) and touching other services, definitions.json or the chart (followups task). Verified: docker compose config -q passes; the built binary against a throwaway postgres passes key loading with these env values and fails with 'erasure keys missing' without them."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-service-inventory",
+    "pr_number": 990,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/990",
+    "pushed_at": "2026-12-31T19:26:04Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T20:39:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/990",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head 2d59ecd7). Compose diff vs main is one hunk in the service-inventory block (APP_ENV=${APP_ENV:-local}, ERASURE_REF_KEY=${ERASURE_REF_KEY:-}), same form as product-inventory; docker compose config -q passes and renders APP_ENV local for service-inventory. Since the last reviewed head only docker-compose.yml and task files changed. Tests -race -p 1 pass (split by package), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone exit 0, CI green. Mutation: the binary against a throwaway postgres without APP_ENV fails with \"erasure keys missing: ERASURE_REF_KEY is required unless APP_ENV is one of dev, development, test, local\"; with APP_ENV=local key loading passes with the dev-key warning. Followups task no longer carries the compose item (title/area cleaned)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T20:59:25Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-inventory tests with -race per package (all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone exit 0, docker compose config -q ok, validate-task-board clean, merge-tree vs origin/main clean (branch 2 behind), CI green incl. CI summary. Read the diff: compose change is the service-inventory block only; migrations 000005/000006 up and down have SET LOCAL lock_timeout; definitions.json and charts untouched and carried by the followups task; no other task file edited. Erase handler returns errors so the consumer retries with backoff and publish failure after commit is redelivered (idempotent, nothing_found confirmation); customer-management records the outcome without using it for completion. Own mutations: dropping audit redaction fails 7 repository tests; disabling the late-write ledger check fails 4."
+  }
+}

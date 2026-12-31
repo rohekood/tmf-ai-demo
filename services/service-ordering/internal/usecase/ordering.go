@@ -61,6 +61,8 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 		if err != nil || !created {
 			return err
 		}
+		// Announced with the order: a new add order that needs no pool resource is never started.
+		order.NothingToFulfil = s.allocate && !order.IsTermination() && len(domain.PlanResourceRequests(order, s.now())) == 0
 		if err := s.pub.PublishStateChanged(ctx, order, ""); err != nil {
 			return err
 		}

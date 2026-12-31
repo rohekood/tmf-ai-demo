@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review-sla review",
+  "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla (PR #975, https://github.com/rohekood/tmf-ai-demo/pull/975).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pocv, docs",
+  "depends_on": [
+    "gap-025-credit-referral-review-sla"
+  ],
+  "checklist": [
+    {
+      "step": "An operator's own rejection that carries the reason 'review expired' (scripts/review-held-order.sh takes a free-text reason) is indistinguishable from the monitor's and ends the saga CREDIT_REVIEW_EXPIRED. Either let handleOrderReviewed require the history mark credit-review-expiry-requested for that reason, or document that the reason is reserved.",
+      "done": false
+    },
+    {
+      "step": "After the monitor writes credit-review-expiry-requested and queues the rejection, nothing re-checks a saga that stays HELD because Order Management never answers (command dead-lettered, e.g. an orderId no order has). Add a WARN log or a metric for a HELD saga with the mark older than a grace period, and document the manual recovery in docs/design/04_order_capture_saga.md s.7.",
+      "done": false
+    },
+    {
+      "step": "No test asserts that migration 000013 carries lock_timeout (migrate_test.go only applies the files): add a check that every pocv migration that runs CREATE INDEX or ALTER TABLE sets lock_timeout, or at least 000013.",
+      "done": false
+    }
+  ]
+}

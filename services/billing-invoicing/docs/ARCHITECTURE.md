@@ -270,8 +270,18 @@ resource). The body is strict: an unknown field is a 400.
   triggered by a run or an operator call; a scheduler (`gap-025-invoicing-periodic-run`) makes it periodic, and the allocation publishes no
   event of its own (`evt.bill.issued` is about a new bill, and no consumer needs to be told a payment arrived). (4) With the opt-in `mock-billing` stand-in
   (`SAGA_PAYMENT_CONSUMER=false`) no checkout payment is in Account Payment, so a bill run holds the recurring charges (`checkoutPaymentNotFound`).
-  (5) Orders completed before this change have no recorded saga: their unbilled recurring charges are held (`orderNotRecorded`) until the
-  order is recorded (nothing replays the old events).
+  (5) Orders completed before the completed event was consumed have no recorded saga. With `ORDER_MANAGEMENT_URL` set, a bill run
+  backfills them (`gap-025-invoicing-order-saga-backfill`): for the order of each unbilled recurring charge with no row in `order_sagas`
+  it reads the order from Order Management (`GET .../productOrder/{id}`, `internal/adapter/orderclient`; the order's `externalId` is its
+  checkout saga, `relatedParty` role `customer` its customer) with Billing's own client-credentials token (scope `order:read:any`,
+  `ORDER_MANAGEMENT_CLIENT_ID`/`_SECRET`), before the run's transaction (no request under the account's lock), at most 20 orders per run,
+  and records it as the event would (`RecordOrder`, idempotent: the first saga stands, so a race with the event or another run changes
+  nothing). Only an order that is `completed`, names the account's customer and has a saga is recorded; an unknown, uncompleted or
+  foreign order, a failed lookup or a failed record is logged and leaves the order held (`orderNotRecorded`): a lookup never fails the
+  run, and the next run tries again. Without `ORDER_MANAGEMENT_URL` there is no backfill and such orders stay held until recorded
+  by hand. Rejected: a one-off replay of the old events (the broker keeps no history, and Order Management would have to re-publish,
+  which every consumer sees), and a CLI/admin job (a second entry point to deploy; a bill run already knows exactly which orders are
+  missing).
 
 ## 4b. Collecting a bill (decision, `real-recurring-bill-collection`)
 A bill nobody charges is only a document, so each issued bill is charged through Account Payment, once.
@@ -406,7 +416,7 @@ table without the audit trigger, on purpose (transient relay bookkeeping, the bi
 audited on its own table).
 
 ## 7. Operation
-Environment: `ACCOUNT_PAYMENT_CLIENT_ID` (required; `ACCOUNT_PAYMENT_CLIENT_SECRET` may be empty with the dev-auth issuer) is the credential the collection worker charges bills with (section 4b) and `BILL_COLLECTION_ENABLED` (default `false`: the worker does not start and nothing is charged until it is `true`, section 4b) and `BILL_COLLECTION_INTERVAL` (default 15s) how often each replica looks for bills to charge; `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the base URL of Account Payment, section 2), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
+Environment: optional `ORDER_MANAGEMENT_URL` (an http(s) URL: with it a bill run backfills the saga of orders completed before they were recorded, section 4a; `ORDER_MANAGEMENT_CLIENT_ID` is then required, with `AUTH_TOKEN_URL` and `AUTH_AUDIENCE`, and `ORDER_MANAGEMENT_CLIENT_SECRET` may be empty with the dev-auth issuer; the application needs the `order:read:any` scope only); `ACCOUNT_PAYMENT_CLIENT_ID` (required; `ACCOUNT_PAYMENT_CLIENT_SECRET` may be empty with the dev-auth issuer) is the credential the collection worker charges bills with (section 4b) and `BILL_COLLECTION_ENABLED` (default `false`: the worker does not start and nothing is charged until it is `true`, section 4b) and `BILL_COLLECTION_INTERVAL` (default 15s) how often each replica looks for bills to charge; `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the base URL of Account Payment, section 2), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
 (default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
 `pkg/dbpool`. Compose: service `billing-invoicing`, port
 8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).

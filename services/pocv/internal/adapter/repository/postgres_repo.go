@@ -154,6 +154,23 @@ func stalePendingQuery(db *gorm.DB, statuses []domain.SagaStatus, cutoff time.Ti
 		Order("updated_at ASC").Limit(limit)
 }
 
+// ListHeld lists the HELD sagas with an id above afterID in id order, at most limit (one keyset
+// page for the saga monitor's review SLA). The read is lock-free: the monitor re-reads and
+// re-checks each saga under SELECT ... FOR UPDATE before it acts.
+func (r *SagaRepository) ListHeld(ctx context.Context, afterID string, limit int) ([]*domain.SagaInstance, error) {
+	var rows []SagaTable
+	err := r.getDB(ctx).Where("status = ? AND id > ?", string(domain.SagaStatusHeld), afterID).
+		Order("id ASC").Limit(limit).Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	sagas := make([]*domain.SagaInstance, len(rows))
+	for i := range rows {
+		sagas[i] = toDomainSaga(&rows[i])
+	}
+	return sagas, nil
+}
+
 func (r *SagaRepository) CreateAlias(ctx context.Context, aliasID, sagaID string) error {
 	tx, err := WriteTx(ctx)
 	if err != nil {

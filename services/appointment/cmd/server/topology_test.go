@@ -7,9 +7,11 @@ import (
 	"testing"
 	"time"
 
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/topologytest"
 )
 
@@ -89,18 +91,28 @@ func TestDefinitionsDeclareTheEventsExchangeAndTheCompletionQueue(t *testing.T) 
 // queue it consumes must be the expected one and be provisioned in scripts/rabbitmq/definitions.json
 // with the exact arguments the consumer declares.
 func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
-	var rec topologytest.Recorder
+	var rec, erasureRec topologytest.Recorder
 	orig := newConsumerFunc
-	newConsumerFunc = rec.NewConsumerWithConnection
+	// The erasure queue (q.appointment.customer.erasure) is recorded apart: its provisioning in
+	// scripts/rabbitmq/definitions.json is a follow-up of this task (the file is shared with the
+	// gitops charts), so AssertConsumes, which checks definitions.json, cannot name it yet.
+	newConsumerFunc = func(conn *amqp.Connection, exchange, queue string, opts ...rabbitmq.ConsumerOption) (rabbitmq.Consumer, error) {
+		if queue == defaultErasureQueue {
+			return erasureRec.NewConsumerWithConnection(conn, exchange, queue, opts...)
+		}
+		return rec.NewConsumerWithConnection(conn, exchange, queue, opts...)
+	}
 	defer func() { newConsumerFunc = orig }()
 
 	_, stop, done, _ := startRun(t)
 	require.True(t, rec.Await(1, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, erasureRec.Await(1, 60*time.Second), "consumers recorded: %v", erasureRec.Queues())
 	stop()
 	require.NoError(t, <-done)
 
 	topologytest.AssertConsumes(t, &rec, "q.appointment.order.cancel")
 	assert.Contains(t, topologytest.Routes(t, orderExchange, "evt.order.management.cancelled"), "q.appointment.order.cancel")
+	assert.Equal(t, []string{"q.appointment.customer.erasure"}, erasureRec.Queues())
 }
 
 // The queue of cancelled product orders is provisioned by definitions.json alone: bound to the

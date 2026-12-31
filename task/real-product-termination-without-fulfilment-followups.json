@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from real-product-termination-without-fulfilment review",
+  "description": "Non-blocking findings from the review of PR #981 (https://github.com/rohekood/tmf-ai-demo/pull/981), task real-product-termination-without-fulfilment. Severity of the first item (judged in review round 1 rework): low and latent today. Assurance runs an order SLA clock only for B2B orders; a breach only publishes evt.order.sla.breached (no status change, no notification, no escalation; no consumer in this repository) and order-management, order-decomposition and service-ordering are not enabled in tmf-gitops dev. Once deployed, every B2B sale whose service order has no resource item (acknowledged with nothingToFulfil) produces a false breach event after the due date (default 120h). Fix it before any consumer acts on evt.order.sla.breached.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management, services/order-decomposition, services/service-ordering",
+  "depends_on": [
+    "real-product-termination-without-fulfilment"
+  ],
+  "checklist": [
+    {
+      "step": "Assurance false SLA breach for a B2B sale with nothingToFulfil: services/assurance ends an order clock only on evt.order.management.fulfilment.changed completed/cancelled (or evt.order.management.cancelled), and that event does not carry nothingToFulfil, so the clock of an order Service Ordering leaves acknowledged with nothingToFulfil stays open and breaches. (1) Add an optional nothingToFulfil boolean to evt.order.management.fulfilment.changed in order-management (publisher, docs/interfaces/order-management.json). (2) In services/assurance HandleFulfilmentChanged end the clock as fulfilled when the flag is set, with a failing test first and 100% coverage. (3) Update assurance docs/ARCHITECTURE.md s.8, docs/interfaces/assurance.json and the order-management ARCHITECTURE s.1.7 known limitation. Do not publish a fake completed fulfilmentState.",
+      "done": false
+    }
+  ]
+}

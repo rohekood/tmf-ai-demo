@@ -1,0 +1,48 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-appointment",
+  "description": "Open items left by task real-gdpr-erasure-appointment. The definitions.json and chart items are needed before the new appointment version can start in a deployment that provisions the broker from definitions.json (RABBITMQ_PASSIVE_DECLARE=true) or in a chart deployment; they are outside the task's area (shared files) and were not edited by it.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/appointment",
+  "depends_on": [
+    "real-gdpr-erasure-appointment"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/rabbitmq/definitions.json: add q.appointment.customer.erasure (durable, x-dead-letter-exchange q.appointment.customer.erasure.dlx), its fanout dead-letter exchange and DLQ q.appointment.customer.erasure.dlq with the binding, and the binding customer.events -> q.appointment.customer.erasure with key evt.customer.deleted (as q.order-management.customer.erasure); then pass the queue to topologytest.AssertConsumes in services/appointment/cmd/server/topology_test.go (today recorded apart) and run scripts/check-rabbitmq-gitops-sync.sh",
+      "done": false
+    },
+    {
+      "step": "releases/charts/appointment: env.erasure (ERASURE_REF_KEY from tmf-secrets through SOPS, the same value in every service) and env.appEnv, as in the credit-check and agreement charts; bump the chart version; scripts/check-helm-charts.sh passes",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md (off-limits to the task): section 3.6 appointment says 'Does not consume the event' and section 5 lists appointment as 'no': update both to what services/appointment/docs/ARCHITECTURE.md section 9 says (live visits cancelled and withdrawn from the WFM, links set to empty, work order audit by order id, ledger, confirmation through the outbox, late booking refused); add appointment to the section 4.13 list of canonical-id adopters",
+      "done": false
+    },
+    {
+      "step": "WFM port: the contract has no operation that erases or anonymises a job the provider already completed or had withdrawn (it keeps the ids at most 90 days after completion, wfm.md section 9). When the first real provider adapter is agreed, add an erase operation to the Workforce port and the contract test, and call it from usecase.EraseCustomer for the customer's finished work orders",
+      "done": false
+    },
+    {
+      "step": "Retention: the anonymous bookings (appointments and work orders without a customer) are kept 'until the work order's retention ends' (PERSONAL_DATA.md 3.6) and nothing deletes them yet. Coordinate with real-data-retention-policy: a configurable prune of finished appointments and work orders past the period (redacting their audit rows), and a prune of erased_customers past the ledger retention (erasure.LedgerPruneSQL, PERSONAL_DATA.md 4.5.4; no adopter runs it yet)",
+      "done": false
+    },
+    {
+      "step": "A redelivery after a lost confirmation reports nothing_found for an erase the first delivery performed (same as the other adopters): derive the outcome from the ledger or accept it for all services in PERSONAL_DATA.md 4.10 and customer-erasure.json",
+      "done": false
+    },
+    {
+      "step": "The evt.appointment.cancelled and evt.workorder.cancelled events of a live visit cancelled by an erase are scrubbed with the rest of the customer's outbox rows and never relayed. If a consumer of those events appears (the BFF view, order management), decide whether the erase should relay anonymised cancel events instead",
+      "done": false
+    },
+    {
+      "step": "Review PR #993: EraseCustomer calls Workforce.CancelDispatch inside the erase transaction for every live appointment (up to 5s each, WFM_TIMEOUT), while the consumer's message timeout is 30s (main.go WithMessageTimeout). A customer with 6+ slow live appointments, or a WFM outage, rolls the whole erase back and it is retried (safe: CancelDispatch is idempotent by workOrderId, wfm.md s.3) but could loop until the DLQ. Decide: a per-erase deadline sized to the appointment count, or cancel the dispatches in batches / after commit with a retry, and add an alert on the erasure DLQ depth",
+      "done": false
+    },
+    {
+      "step": "Review PR #993: add a test or doc note for the rollback-after-WFM-success window (CancelDispatch succeeded, commit failed): the appointment stays confirmed in the DB with its job withdrawn until redelivery; assert the redelivery re-cancels and completes (idempotent) so the behaviour is pinned",
+      "done": false
+    }
+  ]
+}

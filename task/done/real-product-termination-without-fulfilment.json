@@ -1,0 +1,68 @@
+{
+  "title": "Terminate products whose sale has no fulfilment to finish (no decomposition rule, or a service order that never leaves acknowledged)",
+  "description": "Priority: P3. Known limitation of real-product-termination-order: the API refuses a termination (409, \"has not reported yet\") while the order that sold the product has no final fulfilment, and an offering with no decomposition rule produces no service order, and a service order with no resource items stays acknowledged for good, so a product bought either way cannot be ended through the API although there is nothing (or nothing real) to take down. Decide how such a sale is recognised as having no fulfilment to wait for (decomposition records unmapped items; Service Ordering knows an order with no resource items), let Order Management accept the termination for it, and still end it in Product Inventory and Billing.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/order-management, services/order-decomposition, services/service-ordering",
+  "depends_on": [
+    "real-product-termination-order"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record how Order Management learns that a sale has no fulfilment (an event from Order Decomposition for an order with no service items, or Service Ordering completing an order that has no resource items), with the rejected alternatives",
+      "done": true
+    },
+    {
+      "step": "Order Management CheckOriginal accepts such a sale; the delete flow ends the product in Product Inventory and Billing and takes nothing down; failing test first, tests to 100%",
+      "done": true
+    },
+    {
+      "step": "Docs: order-management ARCHITECTURE s.1.7 known limitations, order-decomposition and service-ordering ARCHITECTURE, interface docs",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks and scripts/coverage-gate.sh go pass",
+      "done": true
+    },
+    {
+      "step": "Migration 000011 sets lock_timeout (up and down), per MIGRATIONS.md s.3 (review round 1)",
+      "done": true
+    },
+    {
+      "step": "A termination order that decomposes to no item (no termination rule) gets a completed fulfilment with nothingToFulfil recorded on the termination order itself; add a test and a sentence to order-management ARCHITECTURE s.1.7 stating what the termination order's fulfilment means then (taken from the followups, review round 1)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T16:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Order Management learns a sale has no fulfilment to wait for from evt.service.order.state.changed with an additive boolean serviceOrder.nothingToFulfil. Order Decomposition publishes it itself (completed, no items, id = the decomposition id) for an order that decomposed to no service item (no decomposition rule, or no termination rule, or no items); Service Ordering sets it on the acknowledged event of a new add order with no item needing a pool resource (fulfilment on). Order Management stores the flag of the latest recorded event (migration 000011, boolean default false), CheckOriginal accepts a sale whose fulfilment has it, and the REST read shows fulfilment.nothingToFulfil. Service Ordering skips an original that is acknowledged with no resource order when it resolves a delete order's targets, so the delete order completes at once.",
+      "rationale": "Reuses an event and a binding that already exist (q.order.management.fulfilment on ex.domain.service), so no new routing key, queue or binding and no change to scripts/rabbitmq/definitions.json or the gitops topology; additive, so any rollout order works and old consumers ignore the field (Service Inventory creates nothing from an order with no add item, Assurance acts on failed only). Rejected: a new Decomposition event (new topology in a shared area for one boolean); Service Ordering completing or cancelling the order with no resource items (Service Inventory would create active services with nothing provisioned, completed would claim a fulfilment that never ran, cancelled says the customer cancelled; its documented meaning is that a component takes it); Order Management deciding from the order's items (the rules live in Decomposition's catalog replica); one signal for both cases (Service Ordering never sees an order with no service item, Decomposition does not know which specifications need pool resources); encoding the flag in fulfilment.reason (a string match instead of a field). Deploy impact: order-management, order-decomposition and service-ordering are not enabled in tmf-gitops clusters/dev (chart default false), so nothing is deployed; the migration is an expand."
+    },
+    {
+      "timestamp": "2026-12-31T17:03:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The Assurance SLA clock gap for an acknowledged order with nothingToFulfil stays in the followups file and is documented in ARCHITECTURE s.1.7 known limitations; not fixed here.",
+      "rationale": "Assurance ends the clock only on fulfilment.changed completed or cancelled. Order Management could only close it by publishing a fulfilmentState it does not hold (completed for an order that is acknowledged), which misreports the fulfilment to every consumer, or by adding a field that only a change in services/assurance (off-limits here) would read. Rejected: faking completed in the event."
+    }
+  ],
+  "git": {
+    "branch": "task/real-product-termination-without-fulfilment",
+    "pr_number": 981,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/981",
+    "pushed_at": "2026-12-31T16:26:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:21:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/981",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 rework verified. Migration 000011 up and down now start with SET LOCAL lock_timeout = '5s' (MIGRATIONS.md s.3; same form as agreement 000006/000008); golang-migrate's postgres driver runs a file as one multi-statement Exec (one implicit transaction), so SET LOCAL applies to the ALTER. New test TestRecordFulfilment_ATerminationWithNothingToTakeDownIsCompletedWithTheFlag: mutation (RecordFulfilment writes fulfilment_nothing_to_fulfil=false) makes it fail, reverted. ARCHITECTURE s.1.7 text checked against code (CheckOriginal, REST read, event flows, migration 11, deploy status) and is accurate. order-management all packages 100% with -race; order-decomposition and service-ordering pass with -race, all 100%; go vet and golangci-lint 0 issues on the three modules; check-modules-standalone.sh exit 0; CI green on head 979c4e24. Follow-up 1 (Assurance SLA clock) severity: low and latent. Assurance order clocks exist only for B2B orders; a breach only publishes evt.order.sla.breached to ex.domain.assurance (no status change, no notification, no escalation, per assurance docs; no in-repo consumer), and order-management, order-decomposition and service-ordering are not enabled in tmf-gitops dev. It is a false breach event for every B2B no-resource-item sale once the three are deployed and a consumer exists, so it must be fixed before anything acts on the breach event; it stays tracked in real-product-termination-without-fulfilment-followups with explicit steps."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T20:13:03Z",
+    "verdict": "merge",
+    "notes": "Re-ran with -race -p 1 -count=1: order-decomposition, service-ordering, order-management (all packages 100%), plus qualification after a CI flake; golangci-lint 0 issues on the three modules; check-modules-standalone.sh exit 0; validate-task-board clean; merge-tree vs origin/main clean (branch 6 behind, not rebased). Read the full diff of all three modules: decomposition event id is the decomposition id and a product order decomposes once (idempotent), so it cannot coexist with a real service order; the modification/termination order is a distinct product order; service-inventory creates nothing from an empty-item completed event; assurance acts on failed only; requests are created in the order's transaction so the acknowledged-with-no-request skip in resolveTargets does not race. Own mutations, both caught and reverted: resolveTargets skip always taken (TestCreateOrder_ATerminationOfAnAcknowledgedOrderWithAResourceRequestFailsAndLookupFailuresPropagate fails); decomposition event nothingToFulfil=false (two decomposition tests fail). SLA severity verified: no consumer of evt.order.sla.breached in services/ or self-service (only assurance publishes it; docs/compose/values mention it); follow-up with explicit steps exists. CI on head: all jobs pass; Go (services/qualification), a module this PR does not touch, failed once and passed on rerun (also passes locally)."
+  }
+}
