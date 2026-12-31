@@ -45,17 +45,22 @@
     "pushed_at": "2026-12-31T13:14:08Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T13:26:20Z",
+    "reviewed_at": "2026-12-31T14:07:16Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/961",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "pr-decision override: the PR's own decision and docs promise that PATCH accepts only state, reason and cancellationReason and that accepting other attributes would silently drop data, but decodeBody (services/service-ordering/internal/adapter/handler/handler.go:489) ignores unknown fields, so PATCH {state, description} still returns 200 and silently drops description. Required: (1) reject unknown/unsupported fields on PATCH with 400 (strict decode for patchOrder only, e.g. DisallowUnknownFields via a decodeBody option; keep create tolerant) with a handler test for state+description; (2) mark state as required in docs/interfaces/service-ordering.json (PATCH payload line and summary); (3) the follow-up task gap-025-service-ordering-management-followups-followups then loses both items: delete or close it.",
+        "summary": "PATCH strict decode rejects TMF meta fields (@type, @baseType, @schemaLocation, href, id) that TMF630/TMF641 clients commonly send on PATCH (TMF630 asks for @type on PATCH of polymorphic resources). DisallowUnknownFields on patchDTO (dto.go:137) makes PATCH {state, @type} a 400. Required: tolerate the TMF meta fields (@type, @baseType, @schemaLocation, href, id equal to the path id if you wish) on PATCH while still rejecting real attributes (description, requestedStartDate, ...) with 400; add tests: state+@type OK, state+description 400; update the interface doc and ARCHITECTURE.md accordingly and the 400 message.",
         "file": "services/service-ordering/internal/adapter/handler/handler.go",
-        "line": 489
+        "line": 502
+      },
+      {
+        "summary": "Test gap: no handler test for state+reason / state+cancellationReason accepted together with strict decode is missing a dedicated case only partly (line 244 covers cancelled+cancellationReason+reason); acceptable, but add trailing-data PATCH case ({\"state\":\"inProgress\"}{\"x\":1} -> 400) to prove strict path keeps the second-document check.",
+        "file": "services/service-ordering/internal/adapter/handler/handler_test.go",
+        "line": 250
       }
     ],
-    "notes": "Tests (-race, -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI green. Mutation check: dropping ON CONFLICT DO NOTHING in order_repo.go makes the race test fail in 0.35s with the duplicate-key error. No caller PATCHes without state. Error body matches writeError format. Non-blocking findings tracked in gap-025-service-ordering-management-followups-followups. OVERRIDDEN by pr-decision: see comments."
+    "notes": "Tests -race -p 1 pass for services/service-ordering, CI all green. Verified: strict PATCH only, create tolerant, state required in interface doc, ARCHITECTURE.md accurate, PR-only followups task removed with decision. Blocking: strict decode rejects TMF meta fields. Flaky amqpconn test had no tracking task; created amqpconn-dial-tests-flake."
   },
-  "stage": "in_review"
+  "stage": "needs_work"
 }
