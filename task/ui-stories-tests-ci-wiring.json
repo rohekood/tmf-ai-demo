@@ -17,7 +17,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T02:39:04Z",
@@ -31,5 +31,11 @@
       "decision": "Install the browser with `yarn playwright install --with-deps chromium` and do not add a browser cache.",
       "rationale": "yarn runs the Playwright CLI locked in yarn.lock (1.59.1), so the browser matches the lockfile without a separate pin. The repo uses no actions/cache today and a new pinned third-party action is not worth the saving. The ui trigger in ci-plan.sh already covers services/self-service/ui/ (stories, .storybook, vitest.stories.config.ts) and ci.yml itself."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ui-stories-tests-ci-wiring",
+    "pr_number": 947,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/947",
+    "pushed_at": "2026-12-31T02:39:30Z"
+  }
 }
