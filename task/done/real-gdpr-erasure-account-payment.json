@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: account-payment erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P1. account-payment holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. It consumes the event today but only sets the account state to closed (event_handler.go:80); the customer's name (the account name is made up from it) and customer_id stay. #800 (payment tokenization) is in flight in this service. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/account-payment",
   "skill": "service-architecture-review",
@@ -43,7 +43,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:38:56Z",
@@ -117,5 +116,12 @@
     "pr_number": 994,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/994",
     "pushed_at": "2026-12-31T19:39:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T20:52:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/994",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race -p 1 pass (all account-payment packages 100%), coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone rc=0, docker compose config -q ok, CI green on head 6415a066. Retention: 7 years and delete-at-end are owner-decided 2026-12-28 (PERSONAL_DATA.md header and 4.7), so the job is not an invented value; the calendar-year proxy for the financial-year clock is documented and tracked in followups (non-blocking). Migrations 000008/000009 are kit templates verbatim and create only new objects (no table lock); 000010 has SET LOCAL lock_timeout. CloseCustomerAccount/HandleCustomerDeleted have no remaining callers; the erase leaves the account closed. Default queue: one consumer with routing-key dispatch, so no round-robin split. request_hash replacement only touches payments of the erased customer's accounts (unique per account+key). Mutations: dropping erased_at filter in the payment purge and bypassing the ledger check in CreateAccount were both caught by tests."
   }
 }

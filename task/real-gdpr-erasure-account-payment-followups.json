@@ -31,6 +31,10 @@
     {
       "step": "An account stored with a braced or unhyphenated uuid customer id is not found by the erase (only upper case is matched besides the canonical form). Either canonicalise customer ids at write (CleanCustomerID) together with a data migration that rewrites the stored ids, or confirm no such row exists in any environment",
       "done": false
+    },
+    {
+      "step": "Review finding (pr-reviewer, PR 994): the retention job (PurgeErased) deletes payment records and has no off switch, and the calendar-year clock can delete a payment up to about 11 months before the end of a financial year that does not follow the calendar (owner decided 7 years on 2026-12-28, clock 'end of the financial year of issue'). Until the owner answers the financial-year item above, consider an ACCOUNT_PAYMENT_RETENTION_ENABLED switch or a configurable financial-year end month, and have the billing-invoicing retention job use the same clock",
+      "done": false
     }
   ]
 }
