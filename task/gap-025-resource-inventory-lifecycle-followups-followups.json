@@ -32,5 +32,11 @@
       "rationale": "pg_locks.database is NULL for transactionid locks, so a database filter on it would hide row-lock waits (the release/activate test needs them). Joining the backend's datname scopes every lock type. Proved by TestRendezvousProbe_IsScopedToItsDatabase: a blocked advisory lock in a second created database is not seen, one in the probe's own database is."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-inventory-lifecycle-followups-followups",
+    "pr_number": 948,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/948",
+    "pushed_at": "2026-12-31T03:00:00Z"
+  }
 }
