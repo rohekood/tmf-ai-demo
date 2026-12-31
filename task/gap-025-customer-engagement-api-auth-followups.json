@@ -52,5 +52,11 @@
       "rationale": "releases/charts is out of this task's area, and the existing chart task checklists must not be edited."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth-followups",
+    "pr_number": 973,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/973",
+    "pushed_at": "2026-12-31T14:48:36Z"
+  }
 }
