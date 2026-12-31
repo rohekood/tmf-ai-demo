@@ -1,0 +1,20 @@
+{
+  "title": "Chart, compose service and database init for the promotion service",
+  "description": "Deploy promotion like its siblings. Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "releases/charts/promotion, docker-compose.yml, scripts/db-init.sql (shared areas: touch only the promotion entries)",
+  "depends_on": [
+    "promotion-service-scaffold"
+  ],
+  "checklist": [
+    {
+      "step": "Chart releases/charts/promotion (helm lint and template pass, values for DB_URL, RABBITMQ_URL, auth); gitops follow-up raised as a task if the cluster needs values",
+      "done": false
+    },
+    {
+      "step": "Compose service and CREATE DATABASE tmf_promotion_db; service starts healthy",
+      "done": false
+    }
+  ]
+}

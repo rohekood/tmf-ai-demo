@@ -1,0 +1,20 @@
+{
+  "title": "Broker permissions and end-to-end proof that Pricing applies a published campaign",
+  "description": "tmf.events and the evt.campaign.* bindings to q.pricing.campaign.sync already exist; the promotion service's broker user needs publish rights and the whole path needs one proof. Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "scripts/rabbitmq/definitions.json, services/promotion",
+  "depends_on": [
+    "promotion-campaign-event-producer"
+  ],
+  "checklist": [
+    {
+      "step": "definitions.json gives the promotion user publish permission on tmf.events (pinned by a topology test like cmd/server/topology_test.go)",
+      "done": false
+    },
+    {
+      "step": "Compose smoke: create a release promotion for a seeded offering, price a cart, and the cart price shows a discounts[] entry named like the promotion; suspend it and a new cart version prices without it (output looked at)",
+      "done": false
+    }
+  ]
+}

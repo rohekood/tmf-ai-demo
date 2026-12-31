@@ -1,0 +1,32 @@
+{
+  "title": "Promotion service publishes evt.campaign.created|updated|deleted from the outbox",
+  "description": "Implement section 5 of the design: lifecycle-to-event mapping and strictly increasing per-promotion timestamps, written to the transactional outbox in the same transaction as the change. Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/promotion",
+  "depends_on": [
+    "promotion-service-scaffold"
+  ],
+  "checklist": [
+    {
+      "step": "Mapping table of the design implemented and tested: first release -> created; change in release or return to release -> updated; leaving release or deleting a released promotion -> deleted; nothing for non-release promotions",
+      "done": false
+    },
+    {
+      "step": "updatedAt/deletedAt strictly greater than the previous one for the id (test with a frozen clock), equal to the resource's lastUpdate",
+      "done": false
+    },
+    {
+      "step": "Payload equals docs/interfaces/promotion.json; a contract test feeds the produced JSON through services/pricing's HandleCampaignEvent decoding rules (field names, UUID id, percent range) without importing Pricing code (golden JSON in both repos' tests)",
+      "done": false
+    },
+    {
+      "step": "Outbox relay to tmf.events at-least-once with X-Correlation-ID, never an Authorization token; PROMOTION_REPUBLISH_ON_START (default off) queues one updated per release promotion",
+      "done": false
+    },
+    {
+      "step": "Checks and coverage pass",
+      "done": false
+    }
+  ]
+}

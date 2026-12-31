@@ -1,0 +1,28 @@
+{
+  "title": "Build services/promotion: TMF671 Promotion CRUD for the agreed subset",
+  "description": "New Go service owning promotions (TMF671 v4, /tmf-api/promotionManagement/v4/promotion), own database tmf_promotion_db. Supports only the owner-agreed subset: one unconditional percentage action, validFor start inclusive/end exclusive, no coupons/fixed amounts/targeting. Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "services/promotion (new service)",
+  "depends_on": [
+    "design-tmf677-promotion-campaign-producer"
+  ],
+  "checklist": [
+    {
+      "step": "Hexagonal layout like the sibling services; migrations (audited tables, no AutoMigrate) for promotion, pattern and action; probes /healthz /readyz /health",
+      "done": false
+    },
+    {
+      "step": "POST/GET/GET{id}/PATCH/DELETE /promotion per TMF671 with id, href, lastUpdate; list filter by lifecycleStatus and paging; tests prove each",
+      "done": false
+    },
+    {
+      "step": "Domain validation per section 4 of the design, one test each: promotionType other than Discount 422; actionType other than percentage 422; actionValue outside (0,100] 422; mixed actionValues 422; any criterion 422; more than one pattern or pattern validFor 422; validFor end not after start 422; retirement terminal; scoped plus global action mix 422",
+      "done": false
+    },
+    {
+      "step": "Coverage stays at the repo threshold and the checks pass",
+      "done": false
+    }
+  ]
+}
