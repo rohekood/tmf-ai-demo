@@ -647,6 +647,22 @@ const scenarios = [
     { name: 'api-status-online', path: '/parties', expect: 'API online', alsoExpect: 'Ada' },
     { name: 'api-status-offline', path: '/parties', expect: 'API offline', alsoExpect: 'Ada', apiDown: true },
     { name: 'home-narrow', path: '/', expectUrl: /\/parties$/, expect: 'Ada', viewport: { width: 390, height: 800 } },
+    // End product: the confirmation states the credit rule (pro-rata credit on the next bill, any excess kept as account credit).
+    { name: 'end-product-confirm', path: '/my-products', expect: 'Fibre 500',
+        routes: {
+            '/api/me/products': [{ id: 'prod-1', status: 'active', creationDate: '2026-12-01T09:00:00Z', productOffering: { id: 'off-1' } }],
+            '/api/offerings': [apiRoutes['/api/offerings/off-1']],
+        },
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'End product Fibre 500' }).click();
+            const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+            await dialog.first().waitFor({ timeout: 5_000 });
+            const text = plainSpaces(await dialog.first().innerText());
+            for (const part of ['credit for the unused days of the billing period already started', 'The credit appears on your next bill', 'the rest stays on your account as credit and offsets your future bills']) {
+                if (!text.includes(part)) problems.push(`end-product confirmation lacks "${part}"`);
+            }
+            await shot('end-product-confirm-open');
+        } },
     { name: 'catalog-list', path: '/catalog/catalogs', expect: 'Broadband Catalog',
         check: (page, problems, requests, shot) => checkInputFocus(page, problems, shot, 'catalog-list-search') },
     { name: 'party-detail', path: '/parties/p-1', expect: 'ada@example.com',

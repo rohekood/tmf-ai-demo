@@ -1305,8 +1305,8 @@ side: `services/order-management/docs/ARCHITECTURE.md` s.1.7.
 trapped, Escape and "Keep product" leave the product alone, focus returns to the button). The dialog states the commercial rule the owner
 decided (2026-12-28), exactly as Billing and Invoicing implements it (`services/billing-invoicing` credit notes, s.9):
 the product is taken out of service now and cannot be restarted; the customer is **credited pro-rata for the unused days of the billing
-month already charged** (the day the product is ended counts as used); the credit is **taken off the next bill**; a credit larger than
-that bill **stays on the account as credit and reduces later bills**; it is **not paid back to the card automatically**, a refund of any
+period already started** (the day the product is ended counts as used); the credit **appears on the next bill**; a credit larger than
+what is due on that bill **stays on the account as credit and offsets future bills**; it is **not paid back to the card automatically**, a refund of any
 credit left is made **on request**. The text names no amount. On success the row reads "Ending...", a status notice
 ("<offering> is being ended. Any credit for its unused days will appear on your next bill.") takes focus, and the list is polled every
 2 s until Product Inventory shows the product terminated. A refusal (409 and the rest) shows the server's reason in an alert and focuses it.
