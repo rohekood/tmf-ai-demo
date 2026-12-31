@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from design-tmf677-promotion-campaign-producer review",
+  "description": "Non-blocking findings from the review of PR #1007 (https://github.com/rohekood/tmf-ai-demo/pull/1007), parent task design-tmf677-promotion-campaign-producer.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "docs/design (promotion service TMF671)",
+  "depends_on": [
+    "design-tmf677-promotion-campaign-producer"
+  ],
+  "checklist": [
+    {
+      "step": "Design doc section 6: say what timestamp PROMOTION_REPUBLISH_ON_START puts on the republished evt.campaign.updated. Reusing the stored lastUpdate is a no-op for Pricing rows that exist and fills an empty replica; a bumped timestamp would need lastUpdate to change too. Fix the wording in docs/design/05_promotion_campaign_flow.md and make promotion-campaign-event-producer test it",
+      "done": false
+    },
+    {
+      "step": "Name the outbox_events migration (transactional outbox table) in the checklist of promotion-service-scaffold or promotion-campaign-event-producer; today the scaffold lists migrations only for promotion, pattern and action",
+      "done": false
+    },
+    {
+      "step": "promotion-tmf-hub says the hub pushes four event types; TMF671 v4.0.0 defines five (PromotionCreate, Delete, AttributeValueChange, StateChange, InformationRequired). Correct the task and say which are delivered",
+      "done": false
+    },
+    {
+      "step": "promotion-campaign-event-producer checklist says golden JSON 'in both repos' tests'; the services live in one repository, so say 'in both services' tests'",
+      "done": false
+    },
+    {
+      "step": "Design doc section 4: 'percentage' is not among the actionType examples TMF671 lists (voice, data, SMS, bonus point, voucher, promotion code, an existing offering, currency). Record it explicitly as a TMF extension of the open string, and check the published v4.1.0 swagger in the same TMF repo for differences from the v4.0.0 one cited",
+      "done": false
+    },
+    {
+      "step": "promotion-fix-tmf-number-in-analysis: extend the grep check to cover the 'area' and title of design-tmf677-promotion-campaign-producer, which still says 'promotion service TMF677' in its area field (the id stays)",
+      "done": false
+    }
+  ]
+}

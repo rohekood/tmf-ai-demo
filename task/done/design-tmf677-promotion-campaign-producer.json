@@ -1,7 +1,7 @@
 {
   "title": "Design the TMF671 promotion/campaign producer of evt.campaign.* (id keeps the old TMF677 number)",
   "description": "Pricing (gap-023-pricing-campaigns) consumes evt.campaign.created|updated|deleted from tmf.events, but no service publishes them: the payload contract is defined only by services/pricing/docs/ARCHITECTURE.md. Design the promotion service (TMF671 Promotion Management; TMF677 is Usage Consumption) that owns campaigns and produces these events. Moved here from gap-023-pricing-campaigns-followups, whose two items only make sense once a producer is designed.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/design (promotion service TMF677)",
   "depends_on": [
@@ -69,11 +69,17 @@
       "rationale": "The tmforum.org page returned 403 to the tool; the swagger holds the normative resource model and field descriptions used here."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/design-tmf677-promotion-campaign-producer",
     "pr_number": 1007,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1007",
     "pushed_at": "2026-12-31T23:21:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:47:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1007",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Design-only PR, no visible surface (smoke not applicable), no code (coverage/checks N/A beyond validate-task-board and JSON parse, both clean). Event contract verified field by field against HandleCampaignEvent, campaignEvent, Campaign.Validate, newerThan and RemoveCampaign. TMF671 mapping verified against the v4.0.0 swagger. Owner statement of 2026-12-24 exists as the answered question on this task. Six non-blocking findings tracked in design-tmf677-promotion-campaign-producer-followups. CI: Go matrix still queued when reviewed (docs-only change)."
   }
 }
