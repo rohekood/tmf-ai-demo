@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "node --test identity/auth0/actions 9/9 pass. Shared-input comparison with Go CanonicalCustomerID on 28 adversarial inputs: 25 agree, 3 differ in the fail-closed direction (JS stricter) and 1 (urn:uuid:<32hex>) JS accepts where Go does not (emits a valid canonical uuid, harmless); tracked in real-auth0-customer-id-claim-followups. Claim key matches pkg/apiauth. Backend app_metadata write is an honest, tracked follow-up; the BFF keeps its service credential. CI green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T10:07:22Z",
+    "verdict": "merge",
+    "notes": "Re-ran node --test identity/auth0/actions (9/9). Mutation: reading user_metadata.customer_id as fallback fails 'user_metadata is never a source'. Read Action and docs diff; claim key matches pkg/apiauth. urn:uuid:<32hex> divergence: Go uuid.Parse rejects it and CanonicalCustomerID returns it unchanged; JS emits the canonical uuid of the same 128 bits, never a different customer, and the backend writes canonical ids so the input never occurs; harmless. Doc 2.2 refresh wording is conditional ('a token refresh that re-runs the Action'); erasure does not rely on it (records carry tombstone ids, customer_erased guard, 2.3); wording tracked in follow-ups. merge-tree vs origin/main clean; 0 behind. CI on head: all checks pass."
   }
 }
