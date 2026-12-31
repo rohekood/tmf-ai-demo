@@ -118,7 +118,7 @@ func TestACustomerScopeNeedsTheCustomerClaim(t *testing.T) {
 
 func TestOnlyTheOperatorAndFieldRolesPatchAWorkOrder(t *testing.T) {
 	patch := []string{"Content-Type", "application/merge-patch+json"}
-	for _, tok := range []string{"customer", "customer-2", "customer-read", "booking-svc", "no-scope", "no-customer", "wo-reader", "empty-scope"} {
+	for _, tok := range []string{"customer", "customer-upper", "customer-2", "customer-read", "booking-svc", "no-scope", "no-customer", "wo-reader", "empty-scope"} {
 		for _, body := range []string{`{"state":"completed"}`, `{"relatedParty":[{"id":"TECH-002","role":"technician"}]}`, `{`} {
 			svc := newSvc()
 			rec := serveAs(t, svc, tok, http.MethodPatch, woPath+"/"+woID, body, patch...)
@@ -163,6 +163,26 @@ func TestACustomerSeesOnlyItsOwnAppointments(t *testing.T) {
 	assertError(t, serveAs(t, &fakeService{err: assert.AnError}, "customer", http.MethodGet, apptPath+"/"+apptID, ""), 500, "internalError")
 	// The operator reads any.
 	require.Equal(t, http.StatusOK, serveAs(t, &fakeService{appt: foreign}, "operator", http.MethodGet, apptPath+"/"+apptID, "").Code)
+}
+
+// The owner of an appointment is matched in the canonical form of the customer id, the form it is
+// stored in (PERSONAL_DATA.md 4.13): a token that spells the id another way still owns it, and
+// lists by it.
+func TestTheCustomerIsMatchedByItsCanonicalId(t *testing.T) {
+	const lower, upper = "0a1b2c3d-0000-4000-8000-abcdef012345", "0A1B2C3D-0000-4000-8000-ABCDEF012345"
+	own := sampleAppt()
+	own.CustomerID = lower
+	rec := serveAs(t, &fakeService{appt: own}, "customer-upper", http.MethodGet, apptPath+"/"+apptID, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	svc := newSvc()
+	require.Equal(t, http.StatusOK, serveAs(t, svc, "customer-upper", http.MethodGet, apptPath, "").Code)
+	assert.Equal(t, lower, svc.gotAppts.CustomerID)
+	svc = newSvc()
+	require.Equal(t, http.StatusOK, serveAs(t, svc, "customer-upper", http.MethodGet, apptPath+"?relatedParty.id="+upper, "").Code)
+	assert.Equal(t, lower, svc.gotAppts.CustomerID)
+	svc = newSvc()
+	assertError(t, serveAs(t, svc, "customer", http.MethodGet, apptPath+"?relatedParty.id="+upper, ""), 403, "forbidden")
 }
 
 func TestTheAppointmentListIsLimitedToTheCustomer(t *testing.T) {

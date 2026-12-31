@@ -34,9 +34,12 @@ type Scheduling struct {
 	localCrew bool
 	// wfmTimeout bounds each Dispatch and CancelDispatch made inside a transaction.
 	wfmTimeout time.Duration
-	cal        domain.Calendar
-	now        func() time.Time
-	newID      func() string
+	// guard answers whether a customer was erased (nil: no guard). Book checks it before it stores
+	// an appointment for a customer.
+	guard ports.ErasureGuard
+	cal   domain.Calendar
+	now   func() time.Time
+	newID func() string
 	// afterLock, when set, runs inside each reschedule attempt's transaction right after the work
 	// order is locked. It is nil in production; tests use it to hold a transaction open.
 	afterLock func(ctx context.Context, appointmentID string)
@@ -63,6 +66,10 @@ const DefaultWorkforceTimeout = 5 * time.Second
 // out of time fails the write with domain.ErrWorkforceUnavailable (503) and the transaction
 // rolls back.
 func WithWorkforceTimeout(d time.Duration) Option { return func(s *Scheduling) { s.wfmTimeout = d } }
+
+// WithErasureGuard makes Book refuse a booking for a customer whose erase has run
+// (domain.ErrCustomerErased, PERSONAL_DATA.md 4.5): the booking would recreate what the erase removed.
+func WithErasureGuard(g ports.ErasureGuard) Option { return func(s *Scheduling) { s.guard = g } }
 
 // WithClock replaces the clock.
 func WithClock(now func() time.Time) Option { return func(s *Scheduling) { s.now = now } }
@@ -194,6 +201,8 @@ func (s *Scheduling) Book(ctx context.Context, r ports.BookingRequest) (*domain.
 	if err := r.Place.Validate(); err != nil {
 		return nil, nil, err
 	}
+	// One form of the id in every row, so the erase by the canonical id finds it (4.13).
+	r.CustomerID = domain.CanonicalCustomerID(r.CustomerID)
 	candidates, err := s.candidates(ctx, domain.Slot{Start: start, End: end}, r.Place, r.TechnicianID)
 	if err != nil {
 		return nil, nil, err
@@ -209,6 +218,9 @@ func (s *Scheduling) Book(ctx context.Context, r ports.BookingRequest) (*domain.
 			CreatedAt: now, UpdatedAt: now,
 		}
 		err := s.tm.Run(ctx, func(ctx context.Context) error {
+			if err := s.refuseErased(ctx, r.CustomerID); err != nil {
+				return err
+			}
 			if err := s.lockTechnician(ctx, tech, domain.Slot{Start: start, End: end}, r.Place); err != nil {
 				return err
 			}
@@ -595,7 +607,24 @@ func (s *Scheduling) GetAppointment(ctx context.Context, id string) (*domain.App
 
 // ListAppointments returns a page of appointments and the number of matches.
 func (s *Scheduling) ListAppointments(ctx context.Context, f ports.AppointmentFilter) ([]*domain.Appointment, int, error) {
+	f.CustomerID = domain.CanonicalCustomerID(f.CustomerID)
 	return s.repo.ListAppointments(ctx, f)
+}
+
+// refuseErased is domain.ErrCustomerErased when the customer was erased (a booking without a
+// customer has nothing to check). It holds the customer's lock until the transaction ends.
+func (s *Scheduling) refuseErased(ctx context.Context, customerID string) error {
+	if s.guard == nil || customerID == "" {
+		return nil
+	}
+	erased, err := s.guard.IsErased(ctx, customerID)
+	if err != nil {
+		return err
+	}
+	if erased {
+		return domain.ErrCustomerErased
+	}
+	return nil
 }
 
 // GetWorkOrder returns one work order.

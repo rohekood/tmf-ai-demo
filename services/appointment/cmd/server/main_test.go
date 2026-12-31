@@ -179,6 +179,9 @@ func newDatabase(t *testing.T) string {
 
 // envOf is the environment of a run: vars, with the test issuer and audience unless vars sets
 // them (an empty value included, to start a run without auth configuration).
+// testRefKey is the ERASURE_REF_KEY of the tests that start the service (64 hex characters).
+const testRefKey = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+
 func envOf(vars map[string]string) func(string) string {
 	return func(k string) string {
 		if v, ok := vars[k]; ok {
@@ -189,6 +192,11 @@ func envOf(vars map[string]string) func(string) string {
 			return testIssuer.URL
 		case "AUTH_AUDIENCE":
 			return apiauthtest.Audience
+		case "APP_ENV":
+			// A dev environment: the erasure key falls back to the public development key.
+			return "test"
+		case "ERASURE_REF_KEY":
+			return testRefKey
 		}
 		return ""
 	}
@@ -530,6 +538,7 @@ func TestMain_StopsOnSIGINT(t *testing.T) {
 	t.Setenv("RABBITMQ_URL", brokerURL)
 	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
 	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
+	t.Setenv("APP_ENV", "test")
 	// Interrupt once the server is listening: main has installed its signal handler by then, so
 	// the signal cancels its context instead of killing the test process.
 	orig := listen

@@ -135,7 +135,7 @@ func access(w http.ResponseWriter, r *http.Request, anyScope, ownScope string) (
 		return reach{all: true}, true
 	}
 	if ownScope != "" && p.HasScope(ownScope) && p.CustomerID != "" {
-		return reach{owner: p.CustomerID}, true
+		return reach{owner: domain.CanonicalCustomerID(p.CustomerID)}, true
 	}
 	need, msg := anyScope, "the token does not allow this: it needs the "+anyScope+" scope"
 	if ownScope != "" {
@@ -301,7 +301,7 @@ func (h *Handler) listAppointments(w http.ResponseWriter, r *http.Request) {
 	if !rc.all {
 		// A customer lists its own appointments, the filter may be left out; naming another
 		// customer is refused (whether or not that customer has any), not an empty page.
-		if customer != "" && customer != rc.owner {
+		if customer != "" && domain.CanonicalCustomerID(customer) != rc.owner {
 			forbidden(w, ScopeReadAny, "the token does not allow listing another customer's appointments")
 			return
 		}
@@ -545,6 +545,9 @@ func writeFailure(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrOrderAlreadyBooked):
 		// Its own code: a client can tell this from a lost slot (the BFF answers the customer differently).
 		writeError(w, http.StatusConflict, "orderAlreadyBooked", err.Error())
+	case errors.Is(err, domain.ErrCustomerErased):
+		// Its own code: nobody can be booked for an erased customer, and trying another slot would not help.
+		writeError(w, http.StatusConflict, "customerErased", err.Error())
 	case errors.Is(err, domain.ErrSlotUnavailable), errors.Is(err, domain.ErrInvalidTransition), errors.Is(err, domain.ErrAlreadyExists):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, domain.ErrWorkforceUnavailable):
