@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T02:28:00Z",
@@ -73,5 +73,11 @@
       "decision": "Migration 000006 canonical trigger function has no pinned search_path and no schema prefix, unlike credit-check's.",
       "rationale": "Credit-check's review found the hard-coded public. prefix breaks a deployment in another schema; the trigger function only touches NEW so pinning is not needed. Rejected: copying credit-check's text unchanged."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-agreement",
+    "pr_number": 946,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/946",
+    "pushed_at": "2026-12-31T02:30:40Z"
+  }
 }
