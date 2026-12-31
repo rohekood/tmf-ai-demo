@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-seed-out-of-migrations review",
   "description": "Non-blocking findings from the review of PR #969 (https://github.com/rohekood/tmf-ai-demo/pull/969), parent task real-seed-out-of-migrations.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/product-configurator, services/service-catalog, scripts/seed",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:26:00Z",
@@ -41,5 +40,12 @@
     "pr_number": 991,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/991",
     "pushed_at": "2026-12-31T19:26:15Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T20:28:32Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/991",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran shell tests, shellcheck, service-catalog tests (-race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone (exit 0), CI green on head. COALESCE probe verified against real postgres:16. Two mutations killed/found: removing COALESCE fails the shell test; removing the scripts/seed mapping does NOT fail anything (dead config, see followups). Non-blocking findings in real-seed-out-of-migrations-followups-followups."
   }
 }
