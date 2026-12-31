@@ -1,7 +1,7 @@
 {
   "title": "Service Ordering: terminate a product whose failed service order was retried",
   "description": "gap-025-assurance-resume-failed-service-order places a retry of a failed service order under externalId <orderId>:retry:<ticketId> (orderId = the product order id). The termination of a product (a service order of delete items, 'Termination' in services/service-ordering/docs/ARCHITECTURE.md) resolves its targets against the service order whose externalId is terminates.orderId, which is the failed original, not its (possibly completed) retry: it treats the original as 'failed: nothing to undo' and skips the items, so the services the retry created are not deactivated and their resources are not released. Resolve the target to the product order's live fulfilment: the newest non-failed service order with that orderId (the retry), falling back to the original.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -44,11 +44,17 @@
       "rationale": "Inventory matches services by product_order_id (= serviceOrder.orderId, carried by the retry) and the item id, which the retry keeps, so a retried product already terminates correctly."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-ordering-termination-after-retry",
     "pr_number": 945,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/945",
     "pushed_at": "2026-12-31T01:59:28Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T02:16:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/945",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests pass with -race (all service-ordering packages), coverage gate 100%, lint/vet/gofmt clean, check-modules-standalone exit 0, CI green. Mutation: liveFulfilment disabled -> 6 new tests fail (verified independently). Real ListOrders sorts created_at DESC, id (order_repo_test proves newest first against Postgres). Non-blocking findings in gap-025-service-ordering-termination-after-retry-followups."
   }
 }
