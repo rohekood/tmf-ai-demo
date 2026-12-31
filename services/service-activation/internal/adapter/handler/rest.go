@@ -119,8 +119,10 @@ func monitorOf(a domain.Activation) any {
 }
 
 // serviceTest is the TMF653 ServiceTest of an activation: it exists once the test ran (the activation
-// has a configuration to test). Its id is the activation's. state is completed when the test passed
-// and terminatedWithError when it failed.
+// has a configuration to test). Its id is the activation's. state is planned until the test ran,
+// completed when it passed and terminatedWithError when it failed; cancelled when the activation
+// failed before a test could run (the network refused the configuration, or stayed unreachable until
+// the retry budget ran out), because no test will ever run and planned would be a promise nobody keeps.
 type serviceTest struct {
 	ID             string        `json:"id"`
 	Href           string        `json:"href"`
@@ -147,11 +149,18 @@ func testOf(a domain.Activation) any {
 		state = "completed"
 	case domain.TestFailed:
 		state = "terminatedWithError"
+	default:
+		if a.State == domain.StateFailed {
+			state = "cancelled"
+		}
 	}
 	t := serviceTest{
 		ID: a.ID, Href: ServiceTestPath + "/" + a.ID, Name: "post-activation test of " + a.ExternalID, State: state,
 		Mode: "SYSTEM", RelatedService: serviceRef{ID: a.SpecificationID}, TestMeasure: []testMeasure{},
 		StartDateTime: a.CreatedAt, Type: "ServiceTest",
+	}
+	if state == "cancelled" {
+		t.EndDateTime = a.CompletedAt
 	}
 	if a.TestResult != "" {
 		t.EndDateTime = a.CompletedAt

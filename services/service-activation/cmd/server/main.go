@@ -31,6 +31,7 @@ import (
 	"tmf/services/service-activation/internal/adapter/repository"
 	"tmf/services/service-activation/internal/adapter/worker"
 	"tmf/services/service-activation/internal/core/domain"
+	"tmf/services/service-activation/internal/core/ports"
 	"tmf/services/service-activation/internal/usecase"
 )
 
@@ -43,6 +44,8 @@ const (
 	// and activationQueue the queue bound to the command (scripts/rabbitmq/definitions.json).
 	serviceExchange = "ex.domain.service"
 	activationQueue = "q.service.activation"
+	// messageTimeout bounds the handling of one command; the network calls must fit inside it.
+	messageTimeout = 30 * time.Second
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -71,6 +74,13 @@ var (
 // defaultOutboxRetention is how long a published outbox row is kept, unless
 // SERVICE_ACTIVATION_OUTBOX_RETENTION says otherwise.
 const defaultOutboxRetention = 7 * 24 * time.Hour
+
+// Defaults of the retry budget and of the resumer that enforces it (see run).
+const (
+	defaultRetryBudget    = 6 * time.Hour
+	defaultResumeInterval = time.Minute
+	defaultResumeAfter    = 2 * time.Minute
+)
 
 // defaultPort is the HTTP port unless HTTP_PORT says otherwise; a variable so tests can point it
 // at their sentinel port.
@@ -114,6 +124,18 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	retryBudget, err := envconfig.PositiveDuration("SERVICE_ACTIVATION_RETRY_BUDGET", getEnv("SERVICE_ACTIVATION_RETRY_BUDGET"), defaultRetryBudget, "6h")
+	if err != nil {
+		return err
+	}
+	resumeInterval, err := envconfig.PositiveDuration("SERVICE_ACTIVATION_RESUME_INTERVAL", getEnv("SERVICE_ACTIVATION_RESUME_INTERVAL"), defaultResumeInterval, "1m")
+	if err != nil {
+		return err
+	}
+	resumeAfter, err := envconfig.PositiveDuration("SERVICE_ACTIVATION_RESUME_AFTER", getEnv("SERVICE_ACTIVATION_RESUME_AFTER"), defaultResumeAfter, "2m")
+	if err != nil {
+		return err
+	}
 	// The port must be an integer in 1-65535: 0 would let the kernel pick a port nothing can
 	// reach. Tests that need a kernel-assigned port rewrite the address in the listen seam.
 	port, err := httpport.Resolve(getEnv("HTTP_PORT"), defaultPort)
@@ -142,20 +164,18 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
-	// The only network adapter of the first slice is the mock: deterministic, with configurable
-	// failures for tests and smoke runs.
-	mock := nms.NewMock(getEnv("SERVICE_ACTIVATION_MOCK_FAIL_APPLY"), getEnv("SERVICE_ACTIVATION_MOCK_FAIL_TEST")).
-		RefusingRollbackOf(getEnv("SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK"))
-	slog.Warn("using the mock NMS: no network is configured",
-		"failApply", getEnv("SERVICE_ACTIVATION_MOCK_FAIL_APPLY"), "failTest", getEnv("SERVICE_ACTIVATION_MOCK_FAIL_TEST"),
-		"failRollback", getEnv("SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK"))
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), mock, mock)
+	network, tester, err := newNetwork(getEnv)
+	if err != nil {
+		return err
+	}
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(), network, tester).
+		WithRetryBudget(retryBudget)
 	events := handler.NewEvents(uc)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
 	setup := func(_ context.Context, conn *amqp.Connection, _ func(error)) (func(), error) {
-		c, err := newConsumerFunc(conn, serviceExchange, activationQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		c, err := newConsumerFunc(conn, serviceExchange, activationQueue, rabbitmq.WithMessageTimeout(messageTimeout))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create consumer %s: %w", activationQueue, err)
 		}
@@ -203,7 +223,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Run waits for the relay before returning, so no tick is left running against the pool or the
 	// publisher closed by the defers above (deferred last, run first).
-	outboxDone, prunerDone := make(chan struct{}), make(chan struct{})
+	outboxDone, prunerDone, resumerDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	outboxWorker := worker.NewOutboxWorker(db, pub, serviceExchange)
 	go func() {
 		defer close(outboxDone)
@@ -213,10 +233,70 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		defer close(prunerDone)
 		runOutboxPruner(ctx, outbox.NewPruner(outboxWorker, retention, outboxPruneInterval))
 	}()
-	defer func() { <-outboxDone; <-prunerDone }()
+	go func() {
+		defer close(resumerDone)
+		worker.RunResumer(ctx, uc, resumeInterval, resumeAfter)
+	}()
+	defer func() { <-outboxDone; <-prunerDone; <-resumerDone }()
 
 	slog.Info("Service Activation Service Started", "addr", srv.Addr())
 	<-ctx.Done()
 	slog.Info("Shutting down...")
 	return nil
+}
+
+// newNetwork returns the network and service test adapters: the HTTP adapter when
+// SERVICE_ACTIVATION_NMS_URL is set, else the mock. The HTTP adapter reads its configuration
+// templates from the JSON file SERVICE_ACTIVATION_NMS_TEMPLATES_FILE (required), authenticates with
+// SERVICE_ACTIVATION_NMS_TOKEN if set, and takes the per-call deadlines
+// SERVICE_ACTIVATION_NMS_APPLY_TIMEOUT (10s), _TEST_TIMEOUT (10s) and _ROLLBACK_TIMEOUT (8s), which
+// together must fit the message timeout, and SERVICE_ACTIVATION_NMS_ATTEMPTS (3) tries per call.
+func newNetwork(getEnv func(string) string) (ports.Network, ports.ServiceTester, error) {
+	nmsURL := getEnv("SERVICE_ACTIVATION_NMS_URL")
+	if nmsURL == "" {
+		mock := nms.NewMock(getEnv("SERVICE_ACTIVATION_MOCK_FAIL_APPLY"), getEnv("SERVICE_ACTIVATION_MOCK_FAIL_TEST")).
+			RefusingRollbackOf(getEnv("SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK"))
+		slog.Warn("using the mock NMS: no network is configured (SERVICE_ACTIVATION_NMS_URL is unset)",
+			"failApply", getEnv("SERVICE_ACTIVATION_MOCK_FAIL_APPLY"), "failTest", getEnv("SERVICE_ACTIVATION_MOCK_FAIL_TEST"),
+			"failRollback", getEnv("SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK"))
+		return mock, mock, nil
+	}
+	cfg := nms.HTTPConfig{BaseURL: nmsURL, Token: getEnv("SERVICE_ACTIVATION_NMS_TOKEN"), Backoff: 200 * time.Millisecond}
+	file := getEnv("SERVICE_ACTIVATION_NMS_TEMPLATES_FILE")
+	if file == "" {
+		return nil, nil, errors.New("SERVICE_ACTIVATION_NMS_TEMPLATES_FILE environment variable is required with SERVICE_ACTIVATION_NMS_URL")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to read the NMS templates: %w", err)
+	}
+	if cfg.Templates, err = nms.ParseTemplates(data); err != nil {
+		return nil, nil, err
+	}
+	for _, t := range []struct {
+		name, def string
+		into      *time.Duration
+		value     time.Duration
+	}{
+		{"SERVICE_ACTIVATION_NMS_APPLY_TIMEOUT", "10s", &cfg.ApplyTimeout, 10 * time.Second},
+		{"SERVICE_ACTIVATION_NMS_TEST_TIMEOUT", "10s", &cfg.TestTimeout, 10 * time.Second},
+		{"SERVICE_ACTIVATION_NMS_ROLLBACK_TIMEOUT", "8s", &cfg.RollbackTimeout, 8 * time.Second},
+	} {
+		if *t.into, err = envconfig.PositiveDuration(t.name, getEnv(t.name), t.value, t.def); err != nil {
+			return nil, nil, err
+		}
+	}
+	if total := cfg.ApplyTimeout + cfg.TestTimeout + cfg.RollbackTimeout; total > messageTimeout {
+		return nil, nil, fmt.Errorf("the NMS timeouts add up to %s, more than the %s a command may take", total, messageTimeout)
+	}
+	if cfg.Attempts, err = envconfig.IntAtLeast("SERVICE_ACTIVATION_NMS_ATTEMPTS", getEnv("SERVICE_ACTIVATION_NMS_ATTEMPTS"), 3, 1); err != nil {
+		return nil, nil, err
+	}
+	h, err := nms.NewHTTP(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	slog.Info("using the HTTP NMS adapter", "templates", len(cfg.Templates), "attempts", cfg.Attempts,
+		"applyTimeout", cfg.ApplyTimeout, "testTimeout", cfg.TestTimeout, "rollbackTimeout", cfg.RollbackTimeout)
+	return h, h, nil
 }

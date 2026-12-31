@@ -93,6 +93,18 @@ func TestOutcomes(t *testing.T) {
 		assert.Equal(t, domain.EvtServiceActivationFailed, a.EventKey())
 	})
 
+	t.Run("giving up on an unavailable network fails without a test", func(t *testing.T) {
+		a := domain.New("id", validRequest(), t0)
+		a.FailUnavailable("ref-1", "connection refused", true, later)
+		assert.Equal(t, domain.StateFailed, a.State)
+		assert.Equal(t, "network unavailable, gave up retrying: connection refused", a.Reason)
+		assert.Equal(t, "ref-1", a.ConfigurationRef)
+		assert.True(t, a.RolledBack)
+		assert.Empty(t, a.TestResult, "the test never ran")
+		assert.Equal(t, &later, a.CompletedAt)
+		assert.Equal(t, domain.EvtServiceActivationFailed, a.EventKey())
+	})
+
 	t.Run("a failed test fails with the configuration it tested", func(t *testing.T) {
 		a := domain.New("id", validRequest(), t0)
 		a.FailTest("ref-1", "no sync", true, later)

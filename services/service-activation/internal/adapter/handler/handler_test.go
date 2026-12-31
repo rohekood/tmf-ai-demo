@@ -119,7 +119,7 @@ func TestGet_RepresentsTheActivationAsMonitorAndServiceTest(t *testing.T) {
 	}{
 		"requested": {domain.Activation{ID: id1, State: domain.StateRequested}, "inProgress", "planned", 0},
 		"completed": {domain.Activation{ID: id1, State: domain.StateCompleted, TestResult: domain.TestPassed, TestDetail: "ok", CompletedAt: &done}, "done", "completed", 1},
-		"rejected":  {domain.Activation{ID: id1, State: domain.StateFailed, Reason: "refused", CompletedAt: &done}, "failed", "planned", 0},
+		"rejected":  {domain.Activation{ID: id1, State: domain.StateFailed, Reason: "refused", CompletedAt: &done}, "failed", "cancelled", 0},
 		"test failed": {domain.Activation{ID: id1, State: domain.StateFailed, TestResult: domain.TestFailed, RolledBack: true, CompletedAt: &done},
 			"failed", "terminatedWithError", 1},
 	} {
@@ -151,7 +151,7 @@ func TestGet_RepresentsTheActivationAsMonitorAndServiceTest(t *testing.T) {
 			assert.Equal(t, "ServiceTest", st.Type)
 			assert.Len(t, st.TestMeasure, tc.measures)
 			assert.Equal(t, "RFS_GPON", st.RelatedService.ID)
-			assert.Equal(t, tc.measures == 1, st.EndDateTime != nil)
+			assert.Equal(t, tc.measures == 1 || tc.testState == "cancelled", st.EndDateTime != nil, "a test that ended has an end time")
 		})
 	}
 }

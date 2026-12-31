@@ -1,0 +1,109 @@
+{
+  "title": "Service Activation: real NMS adapter, deactivation and TMF640 POST service",
+  "description": "Follow-ups of gap-025-service-activation-and-test, whose first slice has only a mock NMS and a read API: (1) a real NMS adapter behind ports.Network/ServiceTester (per-spec configuration templates, real test probes, timeouts and a retry budget so a permanently unreachable NMS fails the activation instead of retrying forever); (2) deactivation (cmd.service.activation.cancel or delete) for a cancelled or terminated service, with a result event, to be driven by service-ordering and service-inventory (gap-025-service-inventory-terminate-on-cancel); (3) the TMF640 POST service/modify for operators, once the API is authenticated (gap-025-service-activation-api-auth); (4) pruning of old activation rows if retention is needed; (5) a consumer-side decision on whether Assurance should also react to evt.service.activation.failed directly.",
+  "area": "services/service-activation",
+  "depends_on": [
+    "gap-025-service-activation-and-test"
+  ],
+  "checklist": [
+    {
+      "step": "Real NMS adapter with retry budget and timeouts, selected by configuration; the mock stays the default for tests",
+      "done": true
+    },
+    {
+      "step": "Deactivation command and result event, idempotent, with docs/interfaces update",
+      "done": true
+    },
+    {
+      "step": "Operator POST/modify after api-auth, if still wanted: decided not wanted for now (see decisions)",
+      "done": true
+    },
+    {
+      "step": "100% coverage of touched files; harness:run-checks passes",
+      "done": true
+    },
+    {
+      "step": "TMF653 serviceTest of an activation the network refused stays state planned forever although the activation is failed and no test will ever run (smoke: REFUSEME-1); map it to a terminal state (for example cancelled) or document it, with a test",
+      "done": true
+    },
+    {
+      "step": "usecase.Service.Activate doc comment says 'Service Ordering completes its order only on the completed result: the test gates completion' as if built; reword to the future tense (gap-025-service-ordering-activation)",
+      "done": true
+    },
+    {
+      "step": "A real NMS adapter must honour the ports.Network idempotency contract because the apply runs outside the transaction and two replicas can both apply; add a contract test the adapter has to pass, and a rollback-vs-second-apply note (a replica that rolls back a failed test while another still applies)",
+      "done": true
+    }
+  ],
+  "status": "closed",
+  "milestone": "M6",
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T13:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Deactivation (checklist item 2) was already built by real-product-termination-order (cmd.service.deactivation.create, deactivations table, result events, idempotent); this task only ticks it and makes it respect the retry budget.",
+      "rationale": "Rebuilding it would duplicate working, tested code; docs/ARCHITECTURE.md s.9 and the interface doc already describe it."
+    },
+    {
+      "timestamp": "2026-12-31T13:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The retry budget is time based (SERVICE_ACTIVATION_RETRY_BUDGET, default 6h since the command was stored) and enforced by a new resumer (worker.RunResumer, Service.Resume) that re-handles activations/deactivations still requested; no attempt counter column.",
+      "rationale": "pkg/rabbitmq retries a command only 3 times within ~3.5s and then dead-letters it, so a budget checked only on delivery would never trigger and the activation would stay requested for ever (the real bug). A resumer over a partial index (migration 000005) is the smallest thing that makes the budget effective. Rejected: a dead-letter hook that fails the activation (turns a 4 second outage into failed customer orders); an attempts column (schema change and counts resumer runs, not time); in-process retries for hours (blocks the consumer)."
+    },
+    {
+      "timestamp": "2026-12-31T13:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Real NMS adapter is a generic REST adapter (nms.HTTP: PUT apply keyed by external id, POST test, DELETE rollback) with per-specification templates from a JSON file, bearer token, per-call timeouts and in-call attempts; selected by SERVICE_ACTIVATION_NMS_URL, the mock stays the default.",
+      "rationale": "No vendor is chosen, so a vendor-specific adapter would be invented. The generic adapter defines the wire contract (docs/interfaces/external/nms.md s.12) a provider or a thin gateway implements, and nms.md s.10's contract test now runs against it. 400/409/422 are refusals; 401/403, 429, 5xx, timeouts and malformed answers are transient so a misconfigured credential never fails a customer's order for good."
+    },
+    {
+      "timestamp": "2026-12-31T13:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "TMF653 serviceTest of an activation that failed before a test could run maps to cancelled (with endDateTime); planned remains only for requested activations.",
+      "rationale": "cancelled is a terminal TMF653 state and says no test will ever run; terminatedWithError is reserved for a test that ran and failed. Rejected: documenting planned-for-ever (a promise nobody keeps)."
+    },
+    {
+      "timestamp": "2026-12-31T13:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rollback-versus-second-apply: documented on ports.Network and handled in Service.record: a replica overtaken by another's recorded result rolls back a configuration it applied that the result does not keep (idempotent Rollback).",
+      "rationale": "A note alone would leave the race open; the reconciliation is a few lines, relies on the already required idempotent rollback and is covered by tests. Rejected: holding a lock across the NMS call (pins a connection and a row lock for a slow call, the reason the apply is outside the transaction)."
+    },
+    {
+      "timestamp": "2026-12-31T13:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Operator POST/modify of TMF640 (item 3) is not built: recorded as not wanted for now.",
+      "rationale": "api-auth is done but nothing needs an operator to push configuration to a network, a POST would be a way to bypass the order flow, and the docs already state activations are created only by the command. Reopen with a concrete operator use case (it would need its own scope and an audit story). Also not done: pruning of old activation rows (they are the configuration history and audit trail; outbox is pruned already) and Assurance reacting to evt.service.activation.failed directly (it already gets a ticket through the failed service order)."
+    },
+    {
+      "timestamp": "2026-12-31T13:32:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart/env wiring of the new settings (SERVICE_ACTIVATION_NMS_*, RETRY_BUDGET, RESUME_*) and the NMS token Secret is left for gap-025-service-activation-chart-followups; the service chart was not bumped and the umbrella chart needs no bump from this task.",
+      "rationale": "The chart and secrets (SOPS via gitops) are a separate concern with its own task; defaults keep the deployed behaviour (mock NMS) working unchanged, with the retry budget and resumer active at their defaults."
+    },
+    {
+      "timestamp": "2026-12-31T14:22:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Resume back-off: new Repository ports DeferActivation/DeferDeactivation set updated_at to now on a still-requested row after a failed resume attempt (in its own transaction; a failure to record it is only logged). Dot and empty path segments of an external id or ref are refused as domain.ErrRejected without a call; a dot ref returned by the NMS on apply is an unusable answer (transient).",
+      "rationale": "Rejected rotating the list order: it needs state and does not stop a failing head from being retried every tick. The retry budget still counts from CreatedAt, so back-off cannot extend it (tested). ErrRejected for the id/ref is a definite refusal, retrying cannot change it; an NMS-returned bad ref may be fixed on a later answer, so it stays transient like other malformed answers. Loopback hosts (localhost, 127.0.0.0/8, ::1) may carry a token over http."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-activation-followups",
+    "pr_number": 967,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/967",
+    "pushed_at": "2026-12-31T13:45:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T14:48:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/967",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1: lock_timeout in 000005 up+down, per-command back-off (state-guarded defer, budget from CreatedAt), https-only bearer token except loopback, empty/./.. segments refused. Verified with own mutations (state guard dropped, defer dropped, dot check dropped: each caught). Tests -race, coverage 100%, lint, vet, standalone modules, CI green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T15:08:24Z",
+    "verdict": "merge",
+    "notes": "Round 1 re-check. Re-ran service-activation tests (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (branch 5 behind). Verified lock_timeout in migration 000005 up/down (matches resource-allocation 000006 convention), back-off in Resume with deferAttempt only logging, budget measured from CreatedAt, token refused over non-loopback http, empty/./.. segments and refs refused. Own mutations all caught: https check disabled, segment guard reduced to '..', DeferDeactivation removed, exhausted() forced false. CI: no failures, 27 pass at check time, remaining queued."
+  }
+}

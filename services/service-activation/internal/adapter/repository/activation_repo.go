@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -174,6 +175,64 @@ func (r *Repo) SaveDeactivation(ctx context.Context, d domain.Deactivation) erro
 	}).Error
 	if err != nil {
 		return fmt.Errorf("db save deactivation result failed: %w", err)
+	}
+	return nil
+}
+
+// ListStaleActivations lists the activations still requested whose last update is before the time.
+func (r *Repo) ListStaleActivations(ctx context.Context, before time.Time, limit int) ([]domain.Activation, error) {
+	var rows []ActivationModel
+	err := GetTx(ctx, r.db).Where("state = ? AND updated_at < ?", domain.StateRequested, before).
+		Order("updated_at, id").Limit(limit).Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("db list stale activations failed: %w", err)
+	}
+	out := make([]domain.Activation, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out, nil
+}
+
+// ListStaleDeactivations lists the deactivations still requested whose last update is before the time.
+func (r *Repo) ListStaleDeactivations(ctx context.Context, before time.Time, limit int) ([]domain.Deactivation, error) {
+	var rows []DeactivationModel
+	err := GetTx(ctx, r.db).Where("state = ? AND updated_at < ?", domain.StateRequested, before).
+		Order("updated_at, id").Limit(limit).Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("db list stale deactivations failed: %w", err)
+	}
+	out := make([]domain.Deactivation, len(rows))
+	for i, m := range rows {
+		out[i] = m.toDomain()
+	}
+	return out, nil
+}
+
+// DeferActivation moves the last update of a still requested activation to at.
+func (r *Repo) DeferActivation(ctx context.Context, id string, at time.Time) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	err = tx.Model(&ActivationModel{}).Where("id = ? AND state = ?", id, domain.StateRequested).
+		Update("updated_at", at).Error
+	if err != nil {
+		return fmt.Errorf("db defer activation failed: %w", err)
+	}
+	return nil
+}
+
+// DeferDeactivation moves the last update of a still requested deactivation to at.
+func (r *Repo) DeferDeactivation(ctx context.Context, id string, at time.Time) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	err = tx.Model(&DeactivationModel{}).Where("id = ? AND state = ?", id, domain.StateRequested).
+		Update("updated_at", at).Error
+	if err != nil {
+		return fmt.Errorf("db defer deactivation failed: %w", err)
 	}
 	return nil
 }

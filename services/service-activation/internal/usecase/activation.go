@@ -24,9 +24,14 @@ type Service struct {
 	tester ports.ServiceTester
 	now    func() time.Time
 	newID  func() string
+	// budget is how long a command is retried while the network cannot be asked; 0 retries for ever.
+	budget time.Duration
 }
 
-var _ ports.Activation = (*Service)(nil)
+var (
+	_ ports.Activation = (*Service)(nil)
+	_ ports.Resumer    = (*Service)(nil)
+)
 
 // New returns the use case over its ports.
 func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, net ports.Network, tester ports.ServiceTester) *Service {
@@ -35,6 +40,20 @@ func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPubl
 		now:   func() time.Time { return time.Now().UTC() },
 		newID: uuid.NewString,
 	}
+}
+
+// WithRetryBudget makes the use case give up on a command whose network calls have kept failing
+// transiently for budget since the command was first stored: the activation or deactivation is then
+// recorded as failed (and announced) instead of being retried until the dead-letter queue leaves it
+// requested for good. A budget of 0 (the default) retries for ever. It returns the service.
+func (s *Service) WithRetryBudget(budget time.Duration) *Service {
+	s.budget = budget
+	return s
+}
+
+// exhausted reports whether a command stored at created has used up its retry budget.
+func (s *Service) exhausted(created time.Time) bool {
+	return s.budget > 0 && s.now().Sub(created) >= s.budget
 }
 
 // Activate handles the activation command of one RFS item:
@@ -70,60 +89,106 @@ func (s *Service) Activate(ctx context.Context, r domain.ActivationRequest) (dom
 		return a, nil
 	}
 
+	return s.finishActivation(ctx, a)
+}
+
+// finishActivation runs the network work of a requested activation and records the result.
+func (s *Service) finishActivation(ctx context.Context, a domain.Activation) (domain.Activation, error) {
 	outcome, err := s.execute(ctx, a)
 	if err != nil {
 		return domain.Activation{}, err
 	}
-	return s.record(ctx, a.ID, outcome)
+	return s.record(ctx, a, outcome)
+}
+
+// outcome is what to record on an activation, and the configuration this replica applied for it
+// (empty when it applied none).
+type outcome struct {
+	apply func(*domain.Activation, time.Time)
+	ref   string
 }
 
 // execute runs the network configuration and the test and returns what to record on the activation.
-func (s *Service) execute(ctx context.Context, a domain.Activation) (func(*domain.Activation, time.Time), error) {
+func (s *Service) execute(ctx context.Context, a domain.Activation) (outcome, error) {
 	req := a.Request()
 	ref, err := s.net.Apply(ctx, req)
 	if errors.Is(err, domain.ErrRejected) {
 		detail := strings.TrimPrefix(err.Error(), domain.ErrRejected.Error()+": ")
-		return func(a *domain.Activation, now time.Time) { a.FailRejected(detail, now) }, nil
+		return outcome{apply: func(a *domain.Activation, now time.Time) { a.FailRejected(detail, now) }}, nil
 	}
 	if err != nil {
-		return nil, err
+		return s.retryOrGiveUp(ctx, a, "", err)
 	}
 	res, err := s.tester.Test(ctx, req, ref)
 	if err != nil {
-		return nil, err
+		return s.retryOrGiveUp(ctx, a, ref, err)
 	}
 	if res.Passed {
-		return func(a *domain.Activation, now time.Time) { a.Complete(ref, res.Detail, now) }, nil
+		return outcome{ref: ref, apply: func(a *domain.Activation, now time.Time) { a.Complete(ref, res.Detail, now) }}, nil
 	}
-	rolledBack := true
+	rolledBack := s.rollback(ctx, a, ref)
+	return outcome{ref: ref, apply: func(a *domain.Activation, now time.Time) { a.FailTest(ref, res.Detail, rolledBack, now) }}, nil
+}
+
+// retryOrGiveUp handles a network call that could not be answered: the command is retried (the
+// error is returned) until its retry budget is used up, then the activation fails. ref is the
+// configuration applied before the test could not run, empty when nothing was applied; it is taken
+// back (best effort) when giving up.
+func (s *Service) retryOrGiveUp(ctx context.Context, a domain.Activation, ref string, cause error) (outcome, error) {
+	if !s.exhausted(a.CreatedAt) {
+		return outcome{}, cause
+	}
+	slog.ErrorContext(ctx, "the network stayed unavailable for the whole retry budget: giving up on the activation",
+		"activationId", a.ID, "externalId", a.ExternalID, "budget", s.budget, "error", cause)
+	rolledBack := false
+	if ref != "" {
+		rolledBack = s.rollback(ctx, a, ref)
+	}
+	detail := cause.Error()
+	return outcome{ref: ref, apply: func(a *domain.Activation, now time.Time) { a.FailUnavailable(ref, detail, rolledBack, now) }}, nil
+}
+
+// rollback takes the configuration ref of a failed activation back, best effort: a failure is
+// logged and reported as false, and the configuration stays on the network.
+func (s *Service) rollback(ctx context.Context, a domain.Activation, ref string) bool {
 	if err := s.net.Rollback(ctx, ref); err != nil {
-		rolledBack = false
 		slog.ErrorContext(ctx, "failed to roll back the configuration of a failed activation; it stays on the network",
 			"activationId", a.ID, "externalId", a.ExternalID, "configurationRef", ref, "error", err)
+		return false
 	}
-	return func(a *domain.Activation, now time.Time) { a.FailTest(ref, res.Detail, rolledBack, now) }, nil
+	return true
 }
 
 // record stores the result under the activation's row lock and queues the result event, unless
-// the activation has its result already.
-func (s *Service) record(ctx context.Context, id string, apply func(*domain.Activation, time.Time)) (domain.Activation, error) {
+// the activation has its result already (another replica recorded it first). In that case a
+// configuration this replica applied is reconciled with the recorded result: a replica that rolled
+// the configuration back after a failed test, or gave up, may have been overtaken by another that
+// was still applying, which re-created it; taking it back again is idempotent (ports.Network).
+func (s *Service) record(ctx context.Context, activation domain.Activation, o outcome) (domain.Activation, error) {
 	var a domain.Activation
+	recorded := false
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
 		var err error
-		if a, err = s.repo.LockActivation(ctx, id); err != nil {
+		if a, err = s.repo.LockActivation(ctx, activation.ID); err != nil {
 			return err
 		}
 		if a.Final() {
 			return nil
 		}
-		apply(&a, s.now())
+		o.apply(&a, s.now())
 		if err := s.repo.SaveResult(ctx, a); err != nil {
 			return err
 		}
+		recorded = true
 		return s.pub.PublishResult(ctx, a)
 	})
 	if err != nil {
 		return domain.Activation{}, err
+	}
+	if !recorded && o.ref != "" && (a.State != domain.StateCompleted || a.ConfigurationRef != o.ref) {
+		slog.WarnContext(ctx, "another replica recorded a result that does not keep the configuration this one applied: taking it back",
+			"activationId", a.ID, "externalId", a.ExternalID, "state", a.State, "configurationRef", o.ref)
+		s.rollback(ctx, a, o.ref)
 	}
 	slog.InfoContext(ctx, "activation finished", "activationId", a.ID, "externalId", a.ExternalID, "serviceOrderId", a.ServiceOrderID,
 		"itemId", a.ItemID, "state", a.State, "reason", a.Reason)
@@ -171,11 +236,58 @@ func (s *Service) Deactivate(ctx context.Context, r domain.DeactivationRequest) 
 		return d, nil
 	}
 
+	return s.finishDeactivation(ctx, d)
+}
+
+// finishDeactivation takes the configuration of a requested deactivation back and records the result.
+func (s *Service) finishDeactivation(ctx context.Context, d domain.Deactivation) (domain.Deactivation, error) {
 	apply, err := s.takeDown(ctx, d)
 	if err != nil {
 		return domain.Deactivation{}, err
 	}
 	return s.recordDeactivation(ctx, d.ID, apply)
+}
+
+// Resume finishes the requested activations and deactivations last updated before the time. An
+// item that fails again (the network is still unavailable, inside its retry budget) is logged and
+// deferred: its last update moves to now, so it is not picked up again before the staleness period
+// has passed again and a still-failing head of the queue cannot starve newer commands. The retry
+// budget is still measured from when the command was stored. Only a failure to list them is returned.
+func (s *Service) Resume(ctx context.Context, before time.Time, limit int) (int, error) {
+	acts, err := s.repo.ListStaleActivations(ctx, before, limit)
+	if err != nil {
+		return 0, err
+	}
+	deacts, err := s.repo.ListStaleDeactivations(ctx, before, limit)
+	if err != nil {
+		return 0, err
+	}
+	resumed := 0
+	for _, a := range acts {
+		if _, err := s.finishActivation(ctx, a); err != nil {
+			slog.WarnContext(ctx, "resuming the activation failed, it is tried again later", "activationId", a.ID, "externalId", a.ExternalID, "error", err)
+			s.deferAttempt(ctx, func(ctx context.Context) error { return s.repo.DeferActivation(ctx, a.ID, s.now()) }, a.ID)
+			continue
+		}
+		resumed++
+	}
+	for _, d := range deacts {
+		if _, err := s.finishDeactivation(ctx, d); err != nil {
+			slog.WarnContext(ctx, "resuming the deactivation failed, it is tried again later", "deactivationId", d.ID, "externalId", d.ExternalID, "error", err)
+			s.deferAttempt(ctx, func(ctx context.Context) error { return s.repo.DeferDeactivation(ctx, d.ID, s.now()) }, d.ID)
+			continue
+		}
+		resumed++
+	}
+	return resumed, nil
+}
+
+// deferAttempt records the back-off of a failed resume attempt; failing to do so is only logged,
+// the command is then retried on the next run.
+func (s *Service) deferAttempt(ctx context.Context, fn func(context.Context) error, id string) {
+	if err := s.tm.Run(ctx, fn); err != nil {
+		slog.WarnContext(ctx, "could not back off a command that failed to resume", "id", id, "error", err)
+	}
 }
 
 // takeDown runs the take-back and returns what to record on the deactivation.
@@ -196,7 +308,12 @@ func (s *Service) takeDown(ctx context.Context, d domain.Deactivation) (func(*do
 		return failDeactivation("deactivation rejected by the network: " + detail), nil
 	}
 	if err != nil {
-		return nil, err
+		if !s.exhausted(d.CreatedAt) {
+			return nil, err
+		}
+		slog.ErrorContext(ctx, "the network stayed unavailable for the whole retry budget: giving up on the deactivation",
+			"deactivationId", d.ID, "externalId", d.ExternalID, "budget", s.budget, "error", err)
+		return failDeactivation("network unavailable, gave up retrying: " + err.Error()), nil
 	}
 	return func(d *domain.Deactivation, now time.Time) { d.Complete(act.ConfigurationRef, now) }, nil
 }

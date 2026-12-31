@@ -413,3 +413,124 @@ func TestCreateDeactivation_ReportsAFailedReadAfterAConflict(t *testing.T) {
 
 	assert.ErrorContains(t, err, "db read deactivation failed")
 }
+
+func TestListStale_ReturnsOnlyOldRequestedCommandsOldestFirst(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	old1, old2, fresh, done := newActivation(1, "so"), newActivation(2, "so"), newActivation(30, "so"), newActivation(4, "so")
+	oldD, doneD := newDeactivation(1), newDeactivation(2)
+	freshD := newDeactivation(3)
+	freshD.UpdatedAt = t0.Add(time.Hour)
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		for _, a := range []domain.Activation{old2, old1, fresh, done} {
+			if _, _, err := repo.CreateActivation(ctx, a); err != nil {
+				return err
+			}
+		}
+		for _, d := range []domain.Deactivation{oldD, doneD, freshD} {
+			if _, _, err := repo.CreateDeactivation(ctx, d); err != nil {
+				return err
+			}
+		}
+		done.Complete("ref", "ok", t0.Add(time.Second))
+		doneD.Complete("ref", t0.Add(time.Second))
+		if err := repo.SaveResult(ctx, done); err != nil {
+			return err
+		}
+		return repo.SaveDeactivation(ctx, doneD)
+	}))
+	before := t0.Add(10 * time.Second)
+
+	acts, err := repo.ListStaleActivations(context.Background(), before, 10)
+	require.NoError(t, err)
+	require.Len(t, acts, 2, "a finished or a recently handled activation is left alone")
+	assert.Equal(t, []string{old1.ID, old2.ID}, []string{acts[0].ID, acts[1].ID}, "oldest first")
+
+	acts, err = repo.ListStaleActivations(context.Background(), before, 1)
+	require.NoError(t, err)
+	assert.Len(t, acts, 1, "the limit applies")
+
+	deacts, err := repo.ListStaleDeactivations(context.Background(), before, 10)
+	require.NoError(t, err)
+	require.Len(t, deacts, 1)
+	assert.Equal(t, oldD.ID, deacts[0].ID)
+}
+
+func TestListStale_ReportFailedQueries(t *testing.T) {
+	db := newDB(t)
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail-stale", func(tx *gorm.DB) {
+		_ = tx.AddError(fmt.Errorf("query refused"))
+	}))
+	repo := repository.NewRepo(db)
+	_, err := repo.ListStaleActivations(context.Background(), t0, 1)
+	assert.ErrorContains(t, err, "db list stale activations failed")
+	_, err = repo.ListStaleDeactivations(context.Background(), t0, 1)
+	assert.ErrorContains(t, err, "db list stale deactivations failed")
+}
+
+func TestDefer_MovesOnlyAStillRequestedCommandOutOfTheStaleWindow(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	pending, done := newActivation(1, "so"), newActivation(2, "so")
+	pendingD, doneD := newDeactivation(1), newDeactivation(2)
+	at := t0.Add(time.Hour)
+	require.NoError(t, run(t, db, func(ctx context.Context) error {
+		for _, a := range []domain.Activation{pending, done} {
+			if _, _, err := repo.CreateActivation(ctx, a); err != nil {
+				return err
+			}
+		}
+		for _, d := range []domain.Deactivation{pendingD, doneD} {
+			if _, _, err := repo.CreateDeactivation(ctx, d); err != nil {
+				return err
+			}
+		}
+		done.Complete("ref", "ok", t0.Add(time.Second))
+		doneD.Complete("ref", t0.Add(time.Second))
+		if err := repo.SaveResult(ctx, done); err != nil {
+			return err
+		}
+		if err := repo.SaveDeactivation(ctx, doneD); err != nil {
+			return err
+		}
+		for _, id := range []string{pending.ID, done.ID} {
+			if err := repo.DeferActivation(ctx, id, at); err != nil {
+				return err
+			}
+		}
+		for _, id := range []string{pendingD.ID, doneD.ID} {
+			if err := repo.DeferDeactivation(ctx, id, at); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+
+	acts, err := repo.ListStaleActivations(context.Background(), t0.Add(30*time.Minute), 10)
+	require.NoError(t, err)
+	assert.Empty(t, acts, "the deferred activation is no longer stale")
+	got, err := repo.GetActivation(context.Background(), pending.ID)
+	require.NoError(t, err)
+	assert.True(t, at.Equal(got.UpdatedAt))
+	got, err = repo.GetActivation(context.Background(), done.ID)
+	require.NoError(t, err)
+	assert.True(t, t0.Add(time.Second).Equal(got.UpdatedAt), "a finished activation keeps its last update")
+	deacts, err := repo.ListStaleDeactivations(context.Background(), t0.Add(30*time.Minute), 10)
+	require.NoError(t, err)
+	assert.Empty(t, deacts)
+}
+
+func TestDefer_ReportsFailures(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	assert.Error(t, repo.DeferActivation(context.Background(), "x", t0), "outside a transaction")
+	assert.Error(t, repo.DeferDeactivation(context.Background(), "x", t0), "outside a transaction")
+
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("fail-defer", func(tx *gorm.DB) {
+		_ = tx.AddError(fmt.Errorf("update refused"))
+	}))
+	err := run(t, db, func(ctx context.Context) error { return repo.DeferActivation(ctx, "x", t0) })
+	assert.ErrorContains(t, err, "db defer activation failed")
+	err = run(t, db, func(ctx context.Context) error { return repo.DeferDeactivation(ctx, "x", t0) })
+	assert.ErrorContains(t, err, "db defer deactivation failed")
+}

@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-service-activation-followups review",
+  "description": "Non-blocking findings from the review of PR #967 (https://github.com/rohekood/tmf-ai-demo/pull/967) for gap-025-service-activation-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-activation, releases/charts",
+  "depends_on": [
+    "gap-025-service-activation-followups"
+  ],
+  "checklist": [
+    {
+      "step": "gap-025-service-activation-chart-followups has no item for the chart/env wiring the parent task's decision leaves to it (SERVICE_ACTIVATION_NMS_URL, _NMS_TEMPLATES_FILE mount, _NMS_TOKEN from a SOPS Secret via gitops, _NMS_*_TIMEOUT, _NMS_ATTEMPTS, _RETRY_BUDGET, _RESUME_INTERVAL, _RESUME_AFTER): add it there with a chart render check, or do it here",
+      "done": false
+    },
+    {
+      "step": "Service.Resume takes no cross-replica lock: two replicas resuming the same stale command both call the NMS (safe: PUT is idempotent on the external id and Service.record reconciles under the row lock, but the calls are duplicated); list with FOR UPDATE SKIP LOCKED in a short claim (or a pg advisory lock per run) so only one replica works on a command, with a test",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

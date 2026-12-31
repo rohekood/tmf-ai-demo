@@ -7,7 +7,7 @@ the order-to-cash scope (`docs/ANALYSIS.md` s.2.4, s.4.2; owner answer D to Q1 o
 facing service (RFS) is **configured on the network** and **tested**; only a passing test means the
 service works.
 
-This is the **first slice**: one command per RFS item, a **mock NMS** behind a port, the post-activation
+This is the **first slice**: one command per RFS item, a **mock NMS** (or the real adapter of section 10) behind a port, the post-activation
 test, the result published through the transactional outbox, and a read-only API. It is **wired into
 fulfilment** (section 6): Service Ordering sends the command after resource allocation and completes the
 service order only on a passing result. Hexagonal layout like the other Postgres services (`internal/core`,
@@ -56,7 +56,10 @@ from `q.service.activation` (dead-letter exchange `q.service.activation.dlx`, qu
 4. Record the result and the outbox row in **one transaction under the activation's row lock**
    (`FOR UPDATE`, re-checked). Two replicas that handled the same command (a redelivery while the first
    delivery runs) both configure and test (the network calls are idempotent on the external id) but
-   exactly one records and announces; the other finds the result recorded and returns it.
+   exactly one records and announces; the other finds the result recorded and returns it. A replica that was
+  overtaken and had applied a configuration the recorded result does not keep (the winner failed the test and
+  rolled it back while this one was still applying and re-created it, same reference) **rolls it back again**: the
+  rollback-versus-second-apply race. It relies on `Rollback` being idempotent (`ports.Network`).
    `internal/adapter/publisher/race_test.go` holds the first replica after its test, lets the second
    finish, and asserts one event and one activation.
 
@@ -74,8 +77,8 @@ retry gets the same one) and passes every test, except those it is told to fail:
 specification id contains one. Empty (the default) fails nothing. That is how tests and the smoke run
 produce a failure on demand without a code path that exists only for tests.
 
-A real NMS adapter, per-vendor configuration templates and real test probes are not in this slice
-(`gap-025-service-activation-followups`).
+The mock stays the default (and what the tests use). `SERVICE_ACTIVATION_NMS_URL` selects the real adapter
+(section 10).
 
 ## 4. The result event
 `evt.service.activation.completed` (configured and the test passed) or `evt.service.activation.failed`
@@ -128,7 +131,7 @@ that arrives after the order gave up on it is ignored (Service Ordering's ARCHIT
 Two consequences for this service:
 * **There is no cancel command**: an activation that is under way when its order is cancelled or times out still
   finishes and publishes its result; Service Ordering ignores it. A configuration that was applied and tested
-  stays on the network (deactivation is `gap-025-service-activation-followups`); Service Ordering logs that case at Warn.
+  stays on the network until its product is terminated (section 9); Service Ordering logs that case at Warn.
 * The command's `externalId` is the same `<service order id>:<item id>` as the item's resource order; its
   characteristics are the item's (names over 128 characters are left out by the sender, so the command is never
   dead-lettered for them).
@@ -151,14 +154,47 @@ When a product is terminated, Service Ordering takes each of its resource facing
   sagaId?, activationExternalId, state, reason?, configurationRef?, startDate, completionDate}}`, on `ex.domain.service` through the outbox.
 * **Mock NMS.** `SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK` is a comma-separated list of configuration-reference fragments whose rollback the mock
   refuses (a failed deactivation, for tests and smoke runs); empty by default.
-* Not here: a real NMS adapter (`docs/interfaces/external/nms.md` describes the port).
+* The take-back uses the same retry budget as an activation (section 10): a network that stays unreachable past it fails the
+  deactivation (`network unavailable, gave up retrying: ...`) instead of leaving it requested.
+
+## 10. The real NMS adapter, the retry budget and the resumer (`gap-025-service-activation-followups`)
+* **`nms.HTTP`** (`internal/adapter/nms/http.go`) implements `Network` and `ServiceTester` over a REST API
+  (wire protocol and status mapping: `docs/interfaces/external/nms.md` s.12). `SERVICE_ACTIVATION_NMS_URL` selects it,
+  unset keeps the mock (the startup log says which). **Per-specification templates**: the JSON file at
+  `SERVICE_ACTIVATION_NMS_TEMPLATES_FILE` maps a service specification id to the network's `profile` and renames
+  characteristics to the network's parameter names (`{"RFS_GPON": {"profile": "gpon-residential", "parameters": {"vlan": "vlanId"}}}`).
+  A specification without a template is refused (`ErrRejected`, no network call). Credential: `SERVICE_ACTIVATION_NMS_TOKEN`
+  (bearer; a secret, delivered through gitops like every Secret, never logged).
+* **Timeouts and attempts**: `SERVICE_ACTIVATION_NMS_APPLY_TIMEOUT` (10s), `_TEST_TIMEOUT` (10s), `_ROLLBACK_TIMEOUT` (8s) are
+  per-call deadlines, retries included, and must add up to at most the 30s message timeout (startup fails otherwise);
+  `SERVICE_ACTIVATION_NMS_ATTEMPTS` (3) tries per call on a connection error, 408, 429 or 5xx, with a doubling 200ms backoff
+  inside the deadline. Every call is idempotent, so retrying inside it is safe.
+* **Retry budget**: the consumer retries a command three times within seconds and then dead-letters it, which used to leave
+  the activation `requested` for ever when the network stayed down. Now `SERVICE_ACTIVATION_RETRY_BUDGET` (default 6h) is how long
+  a command is retried since it was stored: past it the activation **fails** (`network unavailable, gave up retrying: <cause>`,
+  `evt.service.activation.failed`; a configuration applied before the test could not run is taken back, best effort) and a
+  deactivation fails the same way. **The resumer** (`worker.RunResumer`, every `SERVICE_ACTIVATION_RESUME_INTERVAL`, 1m)
+  handles the activations and deactivations still `requested` after `SERVICE_ACTIVATION_RESUME_AFTER` (2m) as a redelivery would
+  (`Service.Resume`; a partial index, migration `000005`, keeps the scan small). Replicas may resume the same row: the row lock
+  records one result. The budget applies to a network that cannot be asked; a database failure is retried by the consumer and
+  the resumer without a limit.
+* **Contract test**: `internal/adapter/nms/contract_test.go` runs `docs/interfaces/external/nms.md` s.10 against every adapter (the
+  mock and `nms.HTTP` over an in-memory fake NMS): idempotent apply, refusal wraps `ErrRejected`, unreachable is transient within the
+  deadline, a failed test is a result, rollback is idempotent, a cancelled context returns promptly. A vendor adapter adds itself there.
+* **TMF653 serviceTest of an activation that failed before a test could run** (the network refused it, or stayed unreachable past the
+  budget) is `cancelled` with an `endDateTime`, not `planned` for ever.
+* **Not done** (decisions on the task): operator `POST`/modify of TMF640 stays rejected (an operator command is a way to push
+  configuration to a network, and nothing asks for it); no pruning of old activation rows (they are the history of the network
+  configuration and the audit trail; `outbox_events` is pruned); Assurance does not react to `evt.service.activation.failed`
+  directly (it opens the ticket from the failed service order, section 4); chart wiring of the new settings and the `NMS` secret is a
+  separate task (`gap-025-service-activation-chart-followups`).
 
 ## 7. Persistence and operations
 * Table `activations` (audit trigger `audit.logged_actions`) and `outbox_events` (not audited); migrations
   are embedded and applied at startup.
 * Configuration: `DB_URL`, `RABBITMQ_URL` (required), `HTTP_PORT` (8080), the `DB_*` pool settings of
   `pkg/dbpool`, `SERVICE_ACTIVATION_OUTBOX_RETENTION`, `SERVICE_ACTIVATION_MOCK_FAIL_APPLY`,
-  `SERVICE_ACTIVATION_MOCK_FAIL_TEST`.
+  `SERVICE_ACTIVATION_MOCK_FAIL_TEST`, and the settings of section 10.
 * Probes on the HTTP port: `/healthz` (liveness), `/readyz` and `/health` (database, broker connection,
   consumer). Shutdown on SIGTERM stops the consumer's reconnection supervisor, the HTTP server and waits for the
   relay and pruner before the pool and publisher close.
@@ -175,7 +211,7 @@ When a product is terminated, Service Ordering takes each of its resource facing
 ## 8. Tests
 `internal/core/domain` (validation limits, outcomes, truncation), `internal/usecase` (pass, refusal, failed
 test and rollback, a failed rollback, redelivery, retry after an unanswered network, a replica that finishes
-second, every storage failure), `internal/adapter/nms` (the mock's patterns), `internal/adapter/repository`
+second, every storage failure), `internal/adapter/nms` (the mock's patterns, the HTTP adapter against stub servers, and the contract test both pass), `internal/adapter/repository`
 and `internal/adapter/publisher` (against PostgreSQL: idempotent create, audit user, locking, the events'
 bodies and identity-only headers, and the deterministic two-replica race), `internal/adapter/worker`
 (the relay), `internal/adapter/handler` (command handler, REST, contract against the interface doc),
