@@ -230,8 +230,11 @@ real_case bff-reads-saga-fixtures services/self-service/docs/contracts/saga-stat
 real_case order-management-reads-pocv-doc services/pocv/docs/ARCHITECTURE.md services/order-management
 real_case quote-reads-shopping-cart services/shopping-cart/internal/core/domain/cart.go services/quote,services/shopping-cart
 real_case import-guards-walk-services services/rating/internal/x.go pkg,services/pocv,services/rating
-real_case e2e-builds-order-management services/order-management/internal/x.go services/order-management,tests/e2e
-real_case e2e-builds-resource-allocation services/resource-allocation/cmd/server/main.go services/resource-allocation,tests/e2e
+# Every tests/e2e service of the rules selects tests/e2e. The list is spelled out (not read from the rules file)
+# so that dropping any one line fails here; scripts/check-e2e-module-inputs.sh keeps it in step with the e2e build.
+for svc in customer-management party-management product-catalog-management shopping-cart pocv qualification pricing order-management resource-allocation; do
+  real_case "e2e-builds-$svc" "services/$svc/x.go" "services/$svc,tests/e2e"
+done
 real_case import-guards-walk-tests tests/e2e/x.go pkg,services/pocv
 real_case pkg-erasure-docs-personal-data docs/architecture/PERSONAL_DATA.md pkg
 real_case pkg-erasure-docs-secrets docs/PRODUCTION_SECRETS.md pkg
@@ -264,6 +267,59 @@ while read -r mod prefix _; do
   fi
 done <"$here/ci-module-inputs.txt"
 echo "ok: rules paths exist"
+
+# The tests/e2e lines must also match what tests/e2e builds, both ways (scripts/check-e2e-module-inputs.sh).
+"$here/check-e2e-module-inputs.sh" || failures=$((failures + 1))
+# The guard itself: a missing line and a stale line both fail.
+mkdir "$tmp/e2e-guard"
+grep -v 'services/pricing/' "$here/ci-module-inputs.txt" >"$tmp/no-pricing.txt"
+if "$here/check-e2e-module-inputs.sh" "$here/../tests/e2e" "$tmp/no-pricing.txt" >/dev/null 2>&1; then
+  echo "FAIL: e2e guard must fail on a missing line"; failures=$((failures + 1))
+else
+  echo "ok: e2e guard missing line"
+fi
+{ cat "$here/ci-module-inputs.txt"; echo 'tests/e2e services/gone/'; } >"$tmp/stale.txt"
+if "$here/check-e2e-module-inputs.sh" "$here/../tests/e2e" "$tmp/stale.txt" >/dev/null 2>&1; then
+  echo "FAIL: e2e guard must fail on a stale line"; failures=$((failures + 1))
+else
+  echo "ok: e2e guard stale line"
+fi
+
+# Parser robustness (scratch e2e dirs): a wrapped call is parsed, a commented-out call is not counted, no calls fails.
+e2e_case() { # <name> <want: pass|fail> <inputs file> <go source>
+  mkdir "$tmp/e2e-$1"
+  printf '%s\n' "$4" >"$tmp/e2e-$1/x_test.go"
+  if "$here/check-e2e-module-inputs.sh" "$tmp/e2e-$1" "$3" >/dev/null 2>&1; then got=pass; else got=fail; fi
+  if [ "$got" = "$2" ]; then echo "ok: e2e guard $1"; else echo "FAIL: e2e guard $1 (want $2, got $got)"; failures=$((failures + 1)); fi
+}
+printf 'tests/e2e services/a/\n' >"$tmp/in-a.txt"
+printf 'tests/e2e services/a/\ntests/e2e services/b/\n' >"$tmp/in-ab.txt"
+call_a='s.buildService("a", "../../services/a/cmd/server", "../../services/a")'
+e2e_case single-call pass "$tmp/in-a.txt" "$call_a"
+wrapped_b='s.buildService(
+	"b",
+	"../../services/b/cmd/server",
+	"../../services/b",
+)'
+one_b='s.buildService("b", "../../services/b/cmd/server", "../../services/b")'
+e2e_case wrapped-new-service fail "$tmp/in-a.txt" "$call_a
+$wrapped_b"
+e2e_case wrapped-listed-service pass "$tmp/in-ab.txt" "$call_a
+$wrapped_b"
+e2e_case commented-call-not-counted fail "$tmp/in-ab.txt" "$call_a
+// $one_b"
+e2e_case block-commented-call-not-counted fail "$tmp/in-ab.txt" "$call_a
+/* $one_b
+*/"
+e2e_case unparsable-call-shape fail "$tmp/in-a.txt" "$call_a
+s.buildService(name, svcPath, srcDir)"
+e2e_case zero-calls fail "$tmp/in-a.txt" "package e2e"
+mkdir "$tmp/e2e-empty"
+if "$here/check-e2e-module-inputs.sh" "$tmp/e2e-empty" "$tmp/in-a.txt" >/dev/null 2>&1; then
+  echo "FAIL: e2e guard must fail on an empty dir"; failures=$((failures + 1))
+else
+  echo "ok: e2e guard empty dir"
+fi
 
 [ "$failures" -eq 0 ] && echo "all cases passed"
 exit "$failures"

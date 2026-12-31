@@ -1,0 +1,58 @@
+{
+  "title": "Follow-ups from e2e-order-state-completed-after-saga-followups review",
+  "description": "Non-blocking findings from the review of PR #971 (https://github.com/rohekood/tmf-ai-demo/pull/971) for task e2e-order-state-completed-after-saga-followups.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "tests/e2e",
+  "depends_on": [
+    "e2e-order-state-completed-after-saga-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Test every tests/e2e line of scripts/ci-module-inputs.txt: only order-management and resource-allocation have a real_case, so dropping the customer-management/party-management/product-catalog-management/shopping-cart/pocv/qualification/pricing lines is not caught (verified: removing the pricing line leaves ci-changed-modules.test.sh green)",
+      "done": true
+    },
+    {
+      "step": "Add a guard that the tests/e2e lines match the buildService calls in tests/e2e/e2e_test.go (a test that parses buildService source dirs and compares with the input list), so a new service built by e2e cannot drift out of the trigger list",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T15:47:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The guard is scripts/check-e2e-module-inputs.sh, invoked from scripts/ci-changed-modules.test.sh; the owning service is parsed from the buildService build path, and the per-service table in ci-changed-modules.test.sh is spelled out.",
+      "rationale": "The Script self-tests CI step lists tests explicitly and .github/workflows is off limits, so the guard is wired into an already-listed script. Rejected: reading the table from ci-module-inputs.txt (dropping a line would then also drop its test); hardcoding mock-to-service mappings (the path ../../services/<svc>/cmd/mock-* already names the owner)."
+    },
+    {
+      "timestamp": "2026-12-31T15:56:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Renamed the guard from e2e-module-inputs.test.sh to check-e2e-module-inputs.sh.",
+      "rationale": "scripts/ci-summary.test.sh requires every scripts/*.test.sh to be named literally in ci.yml, which this task may not edit; a check-*.sh script is not subject to that rule, is still shellchecked (scripts/*.sh) and runs from ci-changed-modules.test.sh. Rejected: editing ci.yml (out of scope)."
+    },
+    {
+      "timestamp": "2026-12-31T16:24:43Z",
+      "recorded_by": "task-worker",
+      "decision": "check-e2e-module-inputs.sh strips comments, joins the source into one line, and fails when the buildService( call count (excluding the func definition) differs from the number of calls with a parsable ../../services/<name>/ path.",
+      "rationale": "Rejected keeping the one-line sed: it ignored gofmt-wrapped calls and counted commented-out ones (pr-decision round 1). Rejected a Go AST parser: a shell guard run by the existing Script self-tests step is enough, and the count cross-check catches any call shape the regex cannot read."
+    }
+  ],
+  "git": {
+    "branch": "task/e2e-order-state-completed-after-saga-followups-followups",
+    "pr_number": 977,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/977",
+    "pushed_at": "2026-12-31T15:47:38Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T17:10:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/977",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework round 1 on head e71a1be1. Scratch-dir mutations of scripts/check-e2e-module-inputs.sh: gofmt-wrapped call with path on own line and trailing comma parsed (fails when unlisted, passes when listed); a call after a \"http://\" string and after a \"a // b\" string on the same line is still parsed; s.buildService method value and func (s *suite) buildService definition are not counted as calls; a call inside a string literal fails loud (unparsable count); commented, block-commented, zero-calls and empty-dir cases fail. Real tests/e2e: ok 9 services. ci-changed-modules, ci-plan, ci-summary self-tests green; shellcheck v0.10.0 clean on both scripts; CI green on head with Scripts job logging the guard ok lines. One non-blocking finding (trailing comment containing a quote is not stripped) tracked in e2e-order-state-completed-after-saga-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T19:10:15Z",
+    "verdict": "merge",
+    "notes": "Head b2a28c29, all CI checks green (Scripts, Go matrix, CodeQL). Re-ran ci-changed-modules, ci-plan, ci-summary self-tests and check-e2e-module-inputs.sh (9 services): green. Scratch mutations: two buildService calls on one line parsed; raw-string (backtick) path fails loudly via call-count check; trailing comment with quote still parses. Mutated the guard (count check disabled) in a scratch copy: ci-changed-modules.test.sh fails 'unparsable-call-shape'. Skimmed full diff. Quote-in-trailing-comment follow-up fails toward spurious report, tracked in followups-followups task. validate-task-board clean; merge-tree vs origin/main clean."
+  }
+}
