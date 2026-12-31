@@ -58,7 +58,10 @@ const (
 // up after 10 s (check_eligibility), so an older query is answered to nobody. Without the bound,
 // while the service is down (the peer guard restart loop next to mock-gis, a deploy, an outage) the
 // queue collects every query.gis.geography.check and the replicas answer the stale ones in a burst
-// when they return. 15 s is the caller's 10 s plus slack for a slow consumer. Expired queries are
+// when they return. 15 s is the caller's 10 s plus slack for a slow consumer. The 10 s is the
+// context timeout in services/qualification/internal/usecase/check_eligibility.go; the TTL must
+// stay above it, or a query the caller still waits for is expired and dead-lettered (a spurious
+// timeout), and no constant ties the two together: change one, check the other. Expired queries are
 // dead-lettered, so the dead-letter queue keeps only the newest rpcDLQMaxLength. Both are queue
 // arguments the broker definitions must carry too (the topology test compares them); changing them
 // on an existing queue needs the queue deleted and recreated (docs/ARCHITECTURE.md).
@@ -276,6 +279,7 @@ func parseStrict(v string) (bool, error) {
 // the configured secret; without one there is none and those ids are unknown.
 func newLegacyCodec(key string) (*domain.IDCodec, error) {
 	if key == "" {
+		slog.Warn("GEO_ADDRESS_ID_KEY is not set: sealed address ids issued by the first version of the service will answer 404 (not found); new ids are unaffected")
 		return nil, nil
 	}
 	c, err := domain.NewIDCodec([]byte(key))

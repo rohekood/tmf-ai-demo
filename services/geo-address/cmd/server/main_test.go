@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"regexp"
@@ -383,12 +385,21 @@ func TestRun_RejectsAWeakIDKey(t *testing.T) {
 }
 
 func TestNewLegacyCodec(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
 	none, err := newLegacyCodec("")
 	require.NoError(t, err)
+	assert.Contains(t, buf.String(), "GEO_ADDRESS_ID_KEY is not set")
+	assert.Contains(t, buf.String(), "404")
+	buf.Reset()
 	assert.Nil(t, none, "without a key the sealed ids of the first version are not opened")
 
 	configured, err := newLegacyCodec("a-configured-secret-key")
 	require.NoError(t, err)
+	assert.Empty(t, buf.String(), "a configured key logs nothing, and never the key")
 	again, err := newLegacyCodec("a-configured-secret-key")
 	require.NoError(t, err)
 	a := domain.Address{Street: "Main St", City: "Berlin"}

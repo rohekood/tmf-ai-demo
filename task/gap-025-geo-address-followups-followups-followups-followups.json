@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-followups-followups-followups: chart comment and qualification timeout comment",
+  "description": "Items deferred by gap-025-geo-address-followups-followups-followups because they touch shared areas or another task's service.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts/geo-address, releases/charts/tmf-platform, services/qualification",
+  "depends_on": [
+    "gap-025-geo-address-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Chart comment in releases/charts/geo-address/values.yaml: RABBITMQ_PASSIVE_DECLARE=true under env.extra and 'queues with the arguments first, then the image' (text is in services/geo-address/docs/ARCHITECTURE.md, Kubernetes rollout). Bump the chart version (docs/KUBERNETES.md section 6) and refresh releases/charts/tmf-platform/Chart.lock with 'helm dependency update releases/charts/tmf-platform' (Chart.lock only), so scripts/check-helm-charts.sh passes.",
+      "done": false
+    },
+    {
+      "step": "Comment next to the 10 s timeout in services/qualification/internal/usecase/check_eligibility.go naming geo-address rpcQueueTTL (15 s, services/geo-address/cmd/server/main.go), which must stay above it. Do it once the task working in services/qualification is merged.",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

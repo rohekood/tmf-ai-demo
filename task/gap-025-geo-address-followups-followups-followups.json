@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-geo-address-followups-followups review",
   "description": "Non-blocking findings from the review of PR #930 (gap-025-geo-address-followups-followups): rollout safety of the new queue arguments and the silent start without GEO_ADDRESS_ID_KEY.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -9,18 +9,38 @@
   ],
   "checklist": [
     {
-      "step": "Rollout order for the queue TTL: the geo-address chart (releases/charts/geo-address/values.yaml) never mentions RABBITMQ_PASSIVE_DECLARE, so on k8s a replica of the new image declares the queue non-passively and gets 406 PRECONDITION_FAILED (crash loop) on a queue created without x-message-ttl. Document in the chart values and in raise-gitops-geo-address-rpc-queue-ttl that GitOps must set env.extra RABBITMQ_PASSIVE_DECLARE=true (as the other service charts do) and that the queues with the arguments must exist before the new image rolls out (queue migration first, then the image; scale-to-zero around it). No cluster runs geo-address yet, so no live impact today.",
-      "done": false
+      "step": "Rollout order for the queue TTL: the geo-address chart (releases/charts/geo-address/values.yaml) never mentions RABBITMQ_PASSIVE_DECLARE, so on k8s a replica of the new image declares the queue non-passively and gets 406 PRECONDITION_FAILED (crash loop) on a queue created without x-message-ttl. Document in the chart values and in raise-gitops-geo-address-rpc-queue-ttl that GitOps must set env.extra RABBITMQ_PASSIVE_DECLARE=true (as the other service charts do) and that the queues with the arguments must exist before the new image rolls out (queue migration first, then the image; scale-to-zero around it). No cluster runs geo-address yet, so no live impact today. Done in services/geo-address/docs/ARCHITECTURE.md and raise-gitops-geo-address-rpc-queue-ttl; the chart comment moves to the follow-up (see decisions).",
+      "done": true
     },
     {
       "step": "geo-address starts silently without GEO_ADDRESS_ID_KEY (newLegacyCodec returns nil, nil with no log): log one warning at start (no key value) saying legacy sealed ids will answer 404, so a missing Secret in a deployed environment is visible. Keeps the decision not to fail closed.",
-      "done": false
+      "done": true
     },
     {
-      "step": "The RPC TTL (15 s) is derived from qualification's 10 s timeout in usecase/check_eligibility.go, the only caller of query.gis.geography.check; nothing ties the two constants together. Add a comment next to the 10 s timeout in qualification (or a shared constant in pkg) naming geo-address rpcQueueTTL, so a change of one is noticed.",
-      "done": false
+      "step": "The RPC TTL (15 s) is derived from qualification's 10 s timeout in usecase/check_eligibility.go, the only caller of query.gis.geography.check; nothing ties the two constants together. Add a comment next to the 10 s timeout in qualification (or a shared constant in pkg) naming geo-address rpcQueueTTL, so a change of one is noticed. Done on the geo-address side (comment at rpcQueueTTL); the qualification comment moves to the follow-up.",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T17:16:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Documented the rollout order (RABBITMQ_PASSIVE_DECLARE=true, queues with the arguments first, then the image) in services/geo-address/docs/ARCHITECTURE.md and the raise-gitops task, not in the chart values.",
+      "rationale": "A chart change needs a version bump (docs/KUBERNETES.md section 6); bumping geo-address to 0.1.1 made scripts/check-helm-charts.sh fail (exit 1) because releases/charts/tmf-platform/Chart.lock pins 0.1.0, and the umbrella is a shared area this task may not touch. Rejected: a comment-only edit without a bump (violates the rule) and refreshing the umbrella lock (shared area). The chart comment and lock refresh are a follow-up item."
+    },
+    {
+      "timestamp": "2026-12-31T17:16:10Z",
+      "recorded_by": "task-worker",
+      "decision": "The 15 s vs 10 s tie is documented on the geo-address side only (comment at rpcQueueTTL naming qualification usecase/check_eligibility.go and why the TTL must exceed it).",
+      "rationale": "services/qualification is being changed in another task. The matching comment there is a follow-up item. Rejected: a shared constant in pkg (shared area)."
+    },
+    {
+      "timestamp": "2026-12-31T17:16:10Z",
+      "recorded_by": "task-worker",
+      "decision": "The missing-key warning is logged from newLegacyCodec, which run calls once at start; startup still succeeds.",
+      "rationale": "One call site, one warning per process, no key value in the message. Failing closed stays rejected (earlier decision)."
+    }
+  ],
+  "stage": "implementing"
 }
