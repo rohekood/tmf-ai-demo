@@ -453,7 +453,7 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   before it is written, and migration `000008_canonical_customer_id` rewrites the rows of before (merging
   `loyalty_accounts` rows that differ only in spelling; a redemption reference under two spellings fails
   the migration for an operator to resolve) and adds a `BEFORE INSERT OR UPDATE OF customer_id`
-  trigger `a_canonical_customer_id` on `communication_messages`, `loyalty_accounts`,
+  trigger `a_canonical_customer_id` (function pinned by `000009` to `pg_catalog`, the schema of `canonical_customer_id`, `pg_temp`; operator notes in section 8.1) on `communication_messages`, `loyalty_accounts`,
   `loyalty_accruals`, `loyalty_transactions` and `dead_lettered_completions`, so no other writer can
   store another spelling (same function as agreement and credit-check 000008). A customer reads a record by id only when its
   customer is the token's: another customer's record, and one without a customer, are `404`,
@@ -545,6 +545,39 @@ dead-letter chain, bound to `ex.domain.billing` for `evt.bill.issued`, pinned by
 `TestDefinitionsBindTheBillQueueToBillingsExchange`); the tmf-gitops mirror is recorded in
 `gap-025-customer-engagement-chart` (its binding list predates the held, cancelled and reviewed
 bindings: run `scripts/check-rabbitmq-gitops-sync.sh` when the gitops items exist).
+
+### 8.1 Migration 000008 (canonical customer ids): operator notes
+Migration `000008_canonical_customer_id` rewrites customer ids in five tables, in one transaction.
+
+* **Failing path: a redemption reference under two spellings of one customer.** The migration raises
+  `canonical_customer_id: N redemption reference(s) of loyalty_transactions exist under two spellings`
+  and applies nothing, so the pod does not start (the next start retries, and fails the same way until
+  the rows are fixed). Find the rows (the migration has not run, so look at the raw ids):
+  `SELECT canonical_customer_id(customer_id) AS customer, reference, count(*), array_agg(id), array_agg(customer_id), array_agg(points), array_agg(created_at) FROM loyalty_transactions WHERE reference IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1;`
+  (`canonical_customer_id` exists only once 000008 has been applied or tried; if the migration failed
+  and rolled back, define it in the session from the migration file, or compare `lower(btrim(customer_id))`).
+  Then decide per group which row is the real redemption (check the order or checkout that carries the
+  reference), and in a reviewed, reversible script run by a person, never by the app: delete the other
+  row or give it a distinct reference, and correct `loyalty_accounts.balance` of that customer by the
+  points of the removed row (the balance stays the sum of the ledger). Take a backup first
+  (`BACKUP_RESTORE.md`), keep the script in the change record, and restart the pod.
+* **The account merge is not audited.** `loyalty_accounts` rows that differ only in spelling are
+  deleted and re-inserted as one with the audit trigger disabled, so `audit.logged_actions` has no row
+  stating the merge itself (and none is written: an audit row per merged account would only copy the old
+  ids again). The history of the surviving account id, and of each merged-away id, is kept, rewritten
+  to the canonical customer id. To reconstruct a merge, look for audit rows of the same canonical customer
+  with different `row_id`s; the earliest created account is the survivor, the balance is the sum.
+* **Maintenance window and lock order.** The migration takes `SHARE ROW EXCLUSIVE` locks, held to the
+  end of the transaction, on `communication_messages`, `loyalty_accounts`, `loyalty_accruals`,
+  `loyalty_transactions` and `dead_lettered_completions`, in that order (disable the audit trigger, again
+  when re-enabling it, then creating the safety-net triggers), with `lock_timeout = 5s`. The accrual
+  transaction of the app touches `loyalty_accounts`, `loyalty_accruals` and `loyalty_transactions` in
+  its own order, so a lock wait during a rolling deploy fails the migration (not a deadlock that
+  never ends) and it is retried on the next pod start. Before applying: stop the consumers of the order
+  and bill events (scale the service to zero, or pause the queues `q.customer.engagement*`), apply in the
+  agreed window, and afterwards check that the new pod started (`schema_migrations.version >= 8`, not
+  dirty) and that the queues drain. If the pod keeps restarting with a lock timeout, find the holder
+  (`pg_stat_activity`, `pg_locks`) before starting again.
 
 ## 9. Known limitations
 * No chart (`gap-025-customer-engagement-chart`); the chart must set `AUTH_ISSUER_URL` and
