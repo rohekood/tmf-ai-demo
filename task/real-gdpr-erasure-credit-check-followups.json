@@ -30,6 +30,14 @@
     },
     {
       "step": "Migration canonical_customer_id uses btrim (spaces only) while domain.CanonicalCustomerID uses strings.TrimSpace (tabs, newlines, Unicode spaces); and uuid.Parse accepts quirky 38-char forms the regex does not. Align by using regexp_replace(id, '^\\s+|\\s+$', '') and add a test row with a tab-padded id",
+      "done": true
+    },
+    {
+      "step": "Migration 000007's trigger function calls public.canonical_customer_id with a hard-coded schema, while the tables and every other migration use the unqualified search_path. Harmless while the service runs in public; create the function in the table's schema (or resolve it without the prefix, the function has a pinned search_path of its own) so a deployment with a non-public schema does not fail every write",
+      "done": false
+    },
+    {
+      "step": "During a rolling deploy a pod of the previous release still looks up a customer by the id as it arrived (upper case, braced); the rows are now canonical, so that lookup finds nothing and the credit check treats the customer as a clean record until the old pods are gone. Writes are safe (trigger), reads are not. Say so in services/credit-check/docs/ARCHITECTURE.md (deploy section for 000007) and in the maintenance-window note, or drain old pods before migrating. Also note that session_replication_role = replica and ALTER TABLE ... DISABLE TRIGGER bypass the safety-net trigger",
       "done": false
     }
   ]

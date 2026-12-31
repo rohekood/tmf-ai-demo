@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: credit-check erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P2. credit-check holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Credit Check owns the credit history (owner decision gap-025-credit-history-source) and consumes only evt.customer.created|updated. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging. Owner decision 2026-12-28 (question 2 of real-gdpr-erasure-contract, 'Keep if arrears/defaults'): on erasure delete the credit history unless there are open arrears (arrears_amount above zero) or a recent default (defaults_last_24_months above zero); those rows are kept on legitimate interest, restricted to debt recovery and fraud checks, for a limited time and then deleted. 'Recent' and 'limited time' have no decided value; the recommendation is a default within 24 months and a hold until settled, at most 24 months after the erasure request.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check",
   "skill": "service-architecture-review",
@@ -124,27 +124,10 @@
     "pushed_at": "2026-12-31T00:34:58Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T01:31:04Z",
+    "reviewed_at": "2026-12-31T01:54:22Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/941",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking: scripts/seed/seed-credit-history.sh writes credit_history with the customer id as typed (psql :'customer'), not canonical. An operator seeding an upper-case or braced uuid creates a row that neither a credit check (which looks up the canonical form) nor an erase (canonical match) ever finds: data kept while confirmed erased, and the seeded arrears are ignored. Canonicalise in the script or, better, by the database trigger below; add a test to seed-credit-history.test.sh.",
-        "file": "scripts/seed/seed-credit-history.sh",
-        "line": 55
-      },
-      {
-        "summary": "Blocking: correctness depends on deploy timing. Old-release pods (rolling deploy), the psql seed script and any manual SQL can write a non-canonical id after migration 000007, which a later erase misses; ARCHITECTURE.md accepts this ('replay after the old pods are gone') and MIGRATIONS.md s.3 says not to rely on 'the old pods will be gone by then'. A cheap, testable defence exists: in 000007 add a permanent function (e.g. public.canonical_customer_id(text), IMMUTABLE, not pg_temp) and BEFORE INSERT OR UPDATE OF customer_id triggers on credit_history and credit_exemptions that set NEW.customer_id to the canonical form (a BEFORE trigger fires before the ON CONFLICT arbiter check, so an old pod's upsert merges into the canonical row; the AFTER audit trigger then sees the canonical id). Test: raw SQL insert/upsert of an upper-case id lands canonical, conflicts with the existing canonical row, and an erase removes it. Then drop the 'residual' paragraph from ARCHITECTURE.md. Down migration drops the triggers and function.",
-        "file": "services/credit-check/internal/infrastructure/postgres/migrations/000007_canonical_customer_id.up.sql",
-        "line": 1
-      },
-      {
-        "summary": "Blocking (MIGRATIONS.md s.3/s.4/s.5): 000007 takes table locks without SET LOCAL lock_timeout; it is a data merge (irreversible) so it needs the PR note 'rollback means restore, backup right before the deploy' and a documented maintenance-window statement in the service docs; the down file is a bare SELECT 1 where the standard asks a deliberate no-op to be stated in the release notes (a comment naming it as such is fine, but say it in docs too).",
-        "file": "services/credit-check/internal/infrastructure/postgres/migrations/000007_canonical_customer_id.up.sql",
-        "line": 18
-      }
-    ],
-    "notes": "Round 1 re-review. Verified: tests -race -p 1 pass; credit-check coverage 100%; golangci-lint 0 issues, go vet, gofmt clean; check-modules-standalone exit 0; check-helm-charts OK; CI green on head 49393e4e. Own mutation (erase.go canonicalisation removed) killed by TestCanonical_EraseFindsWhatWasWrittenUnderAnotherForm and TestCanonical_RetentionOfARowKeptForAnUpperCaseId. Application SQL audited: every credit-check statement touching customer_id (exemptions, history Find, RecordCustomerSince, erase, purge, assess) is canonical on both sides; non-uuid ids only trimmed, consistent with pkg/erasure (uuid.Parse accepts the same forms the migration regex rewrites). Migration merge logic, audit rewrite scope (credit_history and credit_exemptions copies only), triggers re-enabled in the same implicit transaction (rolls back with it on failure), idempotence and the retention-job concurrency judgement are sound. Blocking items are the seed script, the deploy-timing residual and the MIGRATIONS.md conformance of 000007. Non-blocking findings in real-gdpr-erasure-credit-check-followups."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 re-review, all three round-2 blockers fixed. Verified: tests -race -p 1 pass; credit-check coverage 100%; golangci-lint 0 issues, go vet, gofmt clean; check-modules-standalone exit 0; check-helm-charts OK; seed script test ok; shellcheck v0.10.0 clean on both seed scripts; CI green on head 932a5f8d (only UI and workflow-lint skipped). Scratch run on postgres:15 with en_US.UTF-8: 30010 adversarial inputs (random single/double mutations of dashed, hex32, braced, urn:uuid: any-case, 38-byte forms, with NEL, NBSP, U+2003, U+3000, ZWSP, U+180E, dotted-I, Kelvin sign, long-s, control bytes, trailing newline) compared Go domain.CanonicalCustomerID against SQL canonical_customer_id: 0 mismatches, 9212 non-trivial rewrites. IMMUTABLE is sound: lower() only ever runs on ASCII hex, regex classes are explicit, btrim set equals TrimSpace's. Trigger ordering: a_canonical_customer_id is the only BEFORE trigger (audit trigger is AFTER, sorts after anyway); scratch SQL showed an upper-case upsert merges into the canonical row (defaults 5, one row), the audit copies hold the canonical id, braced ON CONFLICT DO UPDATE SET customer_id, UPDATE of customer_id and COPY all canonicalise. UPDATE OF customer_id fires whenever customer_id is in the SET list, the only way to change it. Migration conforms to MIGRATIONS.md (not on main so editable, lock_timeout, backup/window/rollback-is-restore, down is a stated no-op for data and drops only triggers/functions, walk-down and from-previous-version tests). Own mutations killed: trigger on credit_exemptions reduced to BEFORE INSERT (TestCanonicalTrigger_RawWritesAreCanonicalAndErasedWholly fails), 38-byte branch substr(t,2,36) changed to substr(t,1,36) (TestCanonicalCustomerID_SQLAgreesWithGo fails). Confirmation/no-outbox path and retention unchanged since round 2 and still covered. Non-blocking findings (hard-coded public schema in the trigger function; old-pod reads by non-canonical id during a rolling deploy) added to real-gdpr-erasure-credit-check-followups, whose btrim item is now done."
+  }
 }
