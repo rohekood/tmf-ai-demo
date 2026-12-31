@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T21:37:54Z",
@@ -31,5 +31,11 @@
       "decision": "Fix the repeated WARN at both ends: product-catalog-management rejects a one_time price whose currency differs from the offering's first recurring price (empty currency was already rejected); pricing's replica sync warns once per catalog change and no longer stores such a fee; the per-reprice guard in Calculate stays but logs at debug.",
       "rationale": "Validation at write time removes the misconfiguration at source; the sync warning covers offerings written before the validation, once per change rather than per reprice. Rejected: rate-limiting the pricing WARN (stateful, hides the cause) and removing the Calculate guard (rows stored earlier could then fail a cart). Offerings with only a one_time price are not validated against a recurring price (none to total with)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-008-onetime-fee-pricing-followups",
+    "pr_number": 999,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/999",
+    "pushed_at": "2026-12-31T21:38:23Z"
+  }
 }
