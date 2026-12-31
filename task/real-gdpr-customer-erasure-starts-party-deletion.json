@@ -85,5 +85,11 @@
       "rationale": "No code path answers the data subject today; the erasure is asynchronous across services and the answer is given by the operator against the confirmations. Rejected: delaying the RPC reply until party-management confirms (an RPC would hang for the saga and every other service's confirmation already works the same way)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-gdpr-customer-erasure-starts-party-deletion",
+    "pr_number": 955,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/955",
+    "pushed_at": "2026-12-31T10:53:27Z"
+  }
 }
