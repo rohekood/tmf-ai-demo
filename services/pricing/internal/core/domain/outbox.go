@@ -10,6 +10,9 @@ import (
 const (
 	OutboxStatusPending   = "PENDING"
 	OutboxStatusPublished = "PUBLISHED"
+	// OutboxStatusDead marks a row that must never be relayed: the erase of a customer moved the
+	// still-pending rows that named them here (it equals erasure.TerminalOutboxStatus; a test guards that).
+	OutboxStatusDead = "DEAD"
 )
 
 // Pure Domain (No GORM tags)

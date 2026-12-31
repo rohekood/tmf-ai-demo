@@ -16,6 +16,8 @@ tmf.events          evt.customer.created|updated      -> q.pricing.customer.sync
 tmf.events          evt.campaign.created|updated|deleted -> q.pricing.campaign.sync -> campaigns
 ex.domain.commerce  evt.cart.session.updated          -> q.pricing.cart.events    -> price the cart
                     cmd.cart.price.update  <- outbox  (bound to q.cart.commands, consumed by the cart)
+customer.events     evt.customer.deleted              -> $PRICING_ERASURE_QUEUE (q.pricing.customer.erasure) -> GDPR erase (section 7)
+                    evt.privacy.customer.erased  <- outbox  (published to privacy.events, consumed by customer-management)
 ```
 
 Queues, dead-letter exchanges/queues and bindings are provisioned by
@@ -263,7 +265,7 @@ separate fee price and are absent when no item has a fee. The cart ignores `disc
 
 ## 5. Persistence
 Postgres, golang-migrate (`internal/infrastructure/postgres/migrations`), no AutoMigrate:
-`price_lookup` (with the one-time fee columns, migration 000007), `customer_tiers`, `campaigns`, `pending_carts`, `usage_prices` (section 2a, migration 000008) (all audited), `outbox_events`.
+`price_lookup` (with the one-time fee columns, migration 000007), `customer_tiers`, `campaigns`, `pending_carts`, `usage_prices` (section 2a, migration 000008) (all audited), `outbox_events`, and the GDPR `erased_customers` ledger (section 7, migration 000009; not audited, it holds only HMACs).
 
 **Replicas are order-safe.** Each replica row carries `source_updated_at`, the producer's own
 timestamp of the state it holds: the offering's `lastUpdate` (`evt.catalog.offering.*`), the
@@ -294,7 +296,7 @@ transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, w
 `X-User-ID`/`X-Correlation-ID` of the message that caused it (never an Authorization token).
 
 ## 6. Operations
-* Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `PRICING_TAX_RATES` (rate table per tax category, default empty; the demo value is `reduced=0.10,zero=0`), `PRICING_PENDING_CART_TTL` (how long a pending cart waits before it is pruned, default 720h, see 3a), `HTTP_PORT` (probe server and usage price endpoint, default 8080), `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (the usage price endpoint's token issuer, both or neither, see 2a; `CUSTOMER_ID_CLAIM_KEY` and `APP_ENV` as in `pkg/apiauth`), `DB_*` pool.
+* Config: `DB_URL` (required), `RABBITMQ_URL`, `PRICING_VAT_RATE` (service default 0, see 2; the compose file and the chart set the demo value 0.24), `PRICING_TAX_RATES` (rate table per tax category, default empty; the demo value is `reduced=0.10,zero=0`), `PRICING_PENDING_CART_TTL` (how long a pending cart waits before it is pruned, default 720h, see 3a), `PRICING_ERASURE_QUEUE` and `ERASURE_REF_KEY` (the GDPR erase, off while the queue is unset, see 7), `HTTP_PORT` (probe server and usage price endpoint, default 8080), `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (the usage price endpoint's token issuer, both or neither, see 2a; `CUSTOMER_ID_CLAIM_KEY` and `APP_ENV` as in `pkg/apiauth`), `DB_*` pool.
 * Backfill of usage prices: like the other replicas (section 3a), an offering's usage prices arrive with its next `evt.catalog.offering.*`; offerings that existed before this slice need a re-save (PATCH with the current name) to fill `usage_prices`, until then they answer `404`. Migration 000008's down file drops the table (`-- LOSSY`: a rollback past it needs the re-save again).
 * Rating reaches the endpoint at `PRICING_URL` (the pricing release's Service, `http://<release>-pricing:8080`, chart `service.enabled`) with a client-credentials token of the scope `usage:price`.
 * Probes: `/healthz` (liveness), `/readyz` and `/health` (database and broker).
@@ -304,3 +306,42 @@ transactional outbox and relayed by the outbox worker to `ex.domain.commerce`, w
   offerings that existed before Pricing was deployed need a one-off republish (section 3a).
   Pending rows of abandoned carts are pruned after the ttl. The cart records
   `customerId` and stores gross/net/tax/rate (`gap-023-pricing-cart-reactive`).
+
+## 7. GDPR erasure (`real-gdpr-erasure-pricing`)
+Contract: `docs/architecture/PERSONAL_DATA.md` section 4; event shapes `docs/interfaces/customer-erasure.json`.
+Pricing holds two kinds of personal data, both D2 (operational, no legal retention duty), so both are
+**deleted**, not anonymised: the customer's `customer_tiers` row (its `id` is the customer id) and their
+`pending_carts` (`customer_id`, the items). `price_lookup`, `usage_prices` and `campaigns` are catalogue data
+with no customer. Pricing keeps no financial record: the price it answers is stored by the cart and the quote,
+which anonymise their own copies.
+
+* **Consumer.** `evt.customer.deleted` (`{"id": ...}`) on the exchange `customer.events`, on the service's own
+  durable queue named by `PRICING_ERASURE_QUEUE` (`q.pricing.customer.erasure`, dead-letter exchange
+  `q.pricing.customer.erasure.dlx`, DLQ `.dlq`, binding `customer.events -> q.pricing.customer.erasure :
+  evt.customer.deleted`). A malformed body is dead-lettered without retries, a database failure is retried
+  (`erasure.Handler`). **The consumer is off while `PRICING_ERASURE_QUEUE` is unset** (a warning is logged at
+  start): the queue, its DLQ and the binding must first be provisioned in `scripts/rabbitmq/definitions.json`
+  and the chart must set the variable and `ERASURE_REF_KEY`, because production declares queues passively and
+  a queue missing from the definitions would stop every consumer of the service. That wiring is the task
+  `real-gdpr-erasure-pricing-followups`; until it lands nothing is erased and no ledger is checked.
+* **One transaction** (`repository.Eraser.EraseCustomer`, as `system.pricing`, under the customer's advisory lock):
+  deletes the `customer_tiers` row and the `pending_carts`; redacts the customer's `audit.logged_actions` rows in
+  place (`audit.redact_subject`, migration 000010: a redacted tier row keeps `tier` and the timestamps, a
+  redacted cart row keeps only `cart_id`, `version` and `updated_at`; `user_name` equal to the customer's id
+  becomes the tombstone id, PERSONAL_DATA.md 4.8); scrubs the `outbox_events` rows written on behalf of the
+  customer (`headers` name them as `X-User-ID` or `user`: the payload of `cmd.cart.price.update` names a cart,
+  never a customer): payload replaced by `{"redacted": true}`, a still-pending row becomes `DEAD` (never relayed;
+  the column has no CHECK constraint, so no migration), and the user is removed from the headers of every such
+  row; inserts the customer into `erased_customers` (the HMAC `customer_ref`, never the id); queues
+  `evt.privacy.customer.erased` in the outbox (the relay publishes it to `privacy.events` with a context that
+  holds no values). An id in another form (upper case, braces) is the same customer (`erasure.CanonicalCustomerID`);
+  an id that is not a uuid cannot be in the uuid columns, so only the ledger, audit and outbox steps run.
+* **Redelivery** changes nothing (the audit rows no longer match, the rows are gone) and confirms again with outcome
+  `nothing_found`; an unknown customer is `nothing_found` and still gets the tombstone.
+* **Late writes** check the ledger under the same lock: a late or redelivered `evt.customer.created|updated` does not
+  recreate the tier (`UpsertCustomerTier`), a cart change of an erased customer is not remembered as pending
+  (`SavePendingCart`), and a write whose acting user is an erased customer is audited as `system.pricing` with no user in
+  the outbox headers (`withActor`, `SaveEvents`), so the id never comes back in a row no later erase would redact.
+* **Not changed.** There is still no outbox pruner (PERSONAL_DATA.md 3.11), so PUBLISHED rows stay; the scrub covers
+  all of them (retention horizon of a century) and clears their headers. Messages already published (the cart events
+  that carry the customer id) are not rewritten; the DLQ purge is the runbook's (`docs/ERASURE_RUNBOOK.md`).

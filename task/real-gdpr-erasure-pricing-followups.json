@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-pricing",
+  "description": "Things the pricing erasure leaves for shared files, other repositories or other tasks (parent task real-gdpr-erasure-pricing). The consumer ships off (PRICING_ERASURE_QUEUE unset) until the first item lands. None blocks the parent's merge.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/pricing, scripts, releases, tmf-gitops, docs",
+  "depends_on": [
+    "real-gdpr-erasure-pricing"
+  ],
+  "checklist": [
+    {
+      "step": "Provision the queue and turn the consumer on: in scripts/rabbitmq/definitions.json add queue q.pricing.customer.erasure (durable, x-dead-letter-exchange q.pricing.customer.erasure.dlx), the fanout exchange q.pricing.customer.erasure.dlx, queue q.pricing.customer.erasure.dlq, the binding dlx -> dlq and the binding customer.events -> q.pricing.customer.erasure with evt.customer.deleted (copy q.quote.customer.erasure); in the pricing chart and docker-compose.yml set PRICING_ERASURE_QUEUE=q.pricing.customer.erasure and ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) and env.appEnv; bump the chart and umbrella versions; in services/pricing/cmd/server/topology_test.go expect five queues through topologytest.AssertConsumes and add the routes assertions the quote test has, and set the variable in testEnv",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops (on hold, do when it resumes): mirror the new RabbitMQ objects of item 1 in clusters/dev/release/rabbitmq (scripts/check-rabbitmq-gitops-sync.sh passes) and add ERASURE_REF_KEY to the tmf-secrets of every environment that enables pricing; add pricing to customer-management's ERASURE_EXPECTED_SERVICES only after the consumer is on, or every erasure request stays incomplete",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md (shared, not edited by the parent): in 3.11 mark the customer_tiers, pending_carts, outbox_events and audit rows implemented (real-gdpr-erasure-pricing: tier and carts deleted, audit.redact_subject in migration 000010 with the actor pseudonymisation, outbox scrubbed by header user, no pruner) and the pricing row of the per-service status table in section 5 (confirms through the outbox; 'on' only when item 1 lands); list the pricing erasure queue and DLQ in docs/ERASURE_RUNBOOK.md if it is not generated",
+      "done": false
+    },
+    {
+      "step": "Pricing has no outbox pruner (PERSONAL_DATA.md 3.11), so PUBLISHED outbox rows stay for ever; add one like the other services (PRICING_OUTBOX_RETENTION, default 168h) and pass that retention to the erase's scrub instead of the century horizon in internal/adapter/repository/erase.go",
+      "done": false
+    },
+    {
+      "step": "Prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4; the job belongs to real-data-retention-policy, add pricing to its table list",
+      "done": false
+    },
+    {
+      "step": "The tmf-gitops pricing deployment must not be treated as GDPR-erasing until item 1 is on: keep pricing out of customer-management's ERASURE_EXPECTED_SERVICES (already the case) and PERSONAL_DATA.md section 5 'no' until then; when the flip lands set the pricing row to 'yes' with the behaviour summary",
+      "done": false
+    }
+  ]
+}

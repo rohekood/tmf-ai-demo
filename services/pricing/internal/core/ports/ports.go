@@ -66,6 +66,15 @@ type Repository interface {
 	SaveEvents(ctx context.Context, events []domain.OutboxEvent) error
 }
 
+// CustomerEraser erases one customer from the service's data (docs/architecture/PERSONAL_DATA.md
+// s.4): it deletes the customer's tier and pending carts, redacts the audit copies, scrubs the
+// outbox rows that name the customer, writes the tombstone and queues the confirmation, all in one
+// transaction. It is idempotent: a customer already erased, or unknown, is a success. An error is a
+// storage failure and is retried.
+type CustomerEraser interface {
+	EraseCustomer(ctx context.Context, customerID string) error
+}
+
 // SyncCatalogUseCase keeps the price replica current.
 type SyncCatalogUseCase interface {
 	// SyncOffering replicates the price of an offering (unit price with its tax category, and the
