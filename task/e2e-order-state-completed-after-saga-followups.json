@@ -21,5 +21,11 @@
       "decision": "Add no new CI job and no workflow change: tests/e2e already runs in CI as the 'Go (tests/e2e)' matrix leg of the Go job in .github/workflows/ci.yml, and that job is in the CI summary needs. Instead close the real gap: on a pull request the tests/e2e leg ran only for changes under tests/e2e, pkg or shared inputs, not when one of the nine services it builds changed, so add `tests/e2e services/<name>/` lines to scripts/ci-module-inputs.txt (the declared mechanism of ci-plan/ci-changed-modules) plus tests in scripts/ci-changed-modules.test.sh.",
       "rationale": "tests/e2e is a go.work module (go.work line 36), so scripts/ci-changed-modules.sh lists it (all modules on push to main and for shared-input changes, and on changes under tests/e2e or declared inputs for PRs) and the Go job runs `go test -count=1 -race ./...` in it through scripts/coverage-gate.sh on the runner's Docker daemon (the coverage gate reports '[ok] tests/e2e: no statements'). Evidence: main run 52975821126, job 'Go (tests/e2e)' succeeded in about 3 minutes (job id 164027703439). A second job would run the same suite twice (about 90s of duplicate cost) and need its own path filters, which would drift from ci-plan.sh. The task text was written before/without noticing the module is in the matrix. Rejected: a dedicated always-on e2e job (duplicate), editing the workflow (needs human merge path and adds nothing). Cost: the e2e leg (about 3 min with race) now also runs on PRs touching those services, as the task asked (run when any service it exercises changes)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/e2e-order-state-completed-after-saga-followups",
+    "pr_number": 971,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/971",
+    "pushed_at": "2026-12-31T14:34:36Z"
+  }
 }
