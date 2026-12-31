@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "tests/e2e runs `go test -count=1 -race ./...` via coverage-gate.sh in the existing 'Go (tests/e2e)' matrix leg (no skips; 'no statements' only concerns coverage after tests pass). The 9 added service lines match buildService in e2e_test.go (mock-gis and mock-billing live in qualification and pocv). On this PR the leg passed (test step 2m06s). Mutation: dropping the order-management line fails real-e2e-builds-order-management. Non-blocking findings tracked in the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T15:21:57Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/ci-changed-modules.test.sh and scripts/ci-plan.test.sh (all cases passed), validate-task-board (clean), merge-tree vs origin/main (clean, branch 2 behind). The 9 tests/e2e lines match the 9 non-mock buildService calls (mock-gis/mock-billing covered by qualification/pocv). Go (tests/e2e) leg runs coverage-gate.sh with go test -count=1 -race ./... in the module (ci.yml line 127); full CI on head green (CI summary pass), the e2e leg took about 2.5 min. Per-line tests and a buildService-vs-inputs guard are tracked in the followups task (open), acceptable as follow-up."
   }
 }
