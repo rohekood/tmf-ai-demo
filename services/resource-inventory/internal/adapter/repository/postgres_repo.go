@@ -148,8 +148,15 @@ func (r *postgresRepo) ReleaseResources(ctx context.Context, resourceOrderID str
 				return err
 			}
 		}
-		return tx.Model(&ResourceTable{}).
-			Where("resource_order_id = ? AND state <> ?", resourceOrderID, domain.StateRetired).
+		scope := tx.Model(&ResourceTable{}).Where("resource_order_id = ? AND state <> ?", resourceOrderID, domain.StateRetired)
+		if len(retired) > 0 {
+			itemIDs := make([]string, len(retired))
+			for i, r := range retired {
+				itemIDs[i] = r.ResourceOrderItemID
+			}
+			scope = scope.Where("resource_order_item_id IN ?", itemIDs)
+		}
+		return scope.
 			Updates(map[string]any{"state": domain.StateRetired, "retired_at": at, "updated_at": at}).Error
 	})
 	if err != nil {

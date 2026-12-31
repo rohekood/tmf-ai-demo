@@ -306,15 +306,26 @@ func (r *Repo) SaveAllocation(ctx context.Context, itemUID string, a domain.Allo
 		Updates(map[string]any{"resource_ref": a.ID, "resource_value": a.Value}).Error
 }
 
-// StoreCancellation stores the cancelled order and its items. The pool resources are freed by
-// ReleaseResources (the stand-in inventory's Release).
-func (r *Repo) StoreCancellation(ctx context.Context, o domain.Order) error {
+// StoreRelease stores the release of the items (domain.Order.Release): each becomes cancelled with
+// its date and reason, and the order row takes o's state (completed while another item holds a
+// resource, cancelled once none does). Only a completed item can be released: an item in any
+// other state means a release already stored it, which the order's row lock prevents, and the
+// whole write is refused with ErrConflict rather than counted twice. The pool resources are freed
+// by ReleaseResources (the stand-in inventory's Release).
+func (r *Repo) StoreRelease(ctx context.Context, o domain.Order, released []domain.OrderItem) error {
 	tx, err := WriteTx(ctx)
 	if err != nil {
 		return err
 	}
-	if err := tx.Model(&OrderItemModel{}).Where("resource_order_id = ?", o.ID).Update("state", domain.StateCancelled).Error; err != nil {
-		return err
+	for _, it := range released {
+		res := tx.Model(&OrderItemModel{}).Where("id = ? AND state = ?", it.UID, domain.StateCompleted).
+			Updates(map[string]any{"state": domain.StateCancelled, "cancelled_at": it.CancelledAt, "cancellation_reason": it.CancellationReason})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return fmt.Errorf("%w: order item %s of order %s does not hold a resource to release", domain.ErrConflict, it.ID, o.ID)
+		}
 	}
 	return tx.Model(&OrderModel{}).Where("id = ?", o.ID).Updates(map[string]any{
 		"state": o.State, "cancellation_reason": o.CancellationReason, "updated_at": o.UpdatedAt, "cancelled_at": o.CancelledAt,

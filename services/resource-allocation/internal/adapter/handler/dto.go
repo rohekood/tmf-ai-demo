@@ -23,11 +23,15 @@ type resourceDTO struct {
 }
 
 type orderItemDTO struct {
-	ID       string      `json:"id"`
-	Action   string      `json:"action"`
-	State    string      `json:"state,omitempty"`
-	Reason   string      `json:"reason,omitempty"`
-	Resource resourceDTO `json:"resource"`
+	ID     string `json:"id"`
+	Action string `json:"action"`
+	State  string `json:"state,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	// CancellationReason and CancellationDate are extensions: when and why the item gave its
+	// resource back (the delete action, or the cancellation of the order).
+	CancellationReason string      `json:"cancellationReason,omitempty"`
+	CancellationDate   *string     `json:"cancellationDate,omitempty"`
+	Resource           resourceDTO `json:"resource"`
 }
 
 // resourceOrderDTO is a TMF652 ResourceOrder, in the request (externalId and orderItem are read,
@@ -66,7 +70,10 @@ func fromOrder(o domain.Order) resourceOrderDTO {
 		if it.Resource != nil {
 			res.ID, res.Name = it.Resource.ID, it.Resource.Value
 		}
-		d.OrderItem[i] = orderItemDTO{ID: it.ID, Action: it.Action, State: it.State, Reason: it.Reason, Resource: res}
+		d.OrderItem[i] = orderItemDTO{
+			ID: it.ID, Action: it.Action, State: it.State, Reason: it.Reason, Resource: res,
+			CancellationReason: it.CancellationReason, CancellationDate: formatted(it.CancelledAt),
+		}
 	}
 	return d
 }
@@ -81,14 +88,26 @@ func formatted(t *time.Time) *string {
 
 // cancelDTO is the TMF652 CancelResourceOrder task, in the request and, in the response, with the
 // effective cancellation. The order is named by resourceOrder.id, or by the externalId extension.
+// orderItem is an extension: the items to give back (the delete action), none meaning the whole
+// order; the response lists those items with their state.
 type cancelDTO struct {
-	ID                        string      `json:"id,omitempty"`
-	Href                      string      `json:"href,omitempty"`
-	State                     string      `json:"state,omitempty"`
-	CancellationReason        string      `json:"cancellationReason,omitempty"`
-	EffectiveCancellationDate *string     `json:"effectiveCancellationDate,omitempty"`
-	ResourceOrder             orderRefDTO `json:"resourceOrder"`
-	AtType                    string      `json:"@type,omitempty"`
+	ID                        string          `json:"id,omitempty"`
+	Href                      string          `json:"href,omitempty"`
+	State                     string          `json:"state,omitempty"`
+	CancellationReason        string          `json:"cancellationReason,omitempty"`
+	EffectiveCancellationDate *string         `json:"effectiveCancellationDate,omitempty"`
+	ResourceOrder             orderRefDTO     `json:"resourceOrder"`
+	OrderItem                 []cancelItemDTO `json:"orderItem,omitempty"`
+	AtType                    string          `json:"@type,omitempty"`
+}
+
+// cancelItemDTO names an order item to give back, and in the response says what became of it.
+type cancelItemDTO struct {
+	ID                 string  `json:"id"`
+	Action             string  `json:"action,omitempty"`
+	State              string  `json:"state,omitempty"`
+	CancellationReason string  `json:"cancellationReason,omitempty"`
+	CancellationDate   *string `json:"cancellationDate,omitempty"`
 }
 
 type orderRefDTO struct {
@@ -98,19 +117,35 @@ type orderRefDTO struct {
 }
 
 func (d cancelDTO) toRequest() domain.CancelRequest {
-	return domain.CancelRequest{
+	r := domain.CancelRequest{
 		Order:  domain.OrderRef{ID: d.ResourceOrder.ID, ExternalID: d.ResourceOrder.ExternalID},
 		Reason: d.CancellationReason,
 	}
+	for _, it := range d.OrderItem {
+		r.Items = append(r.Items, domain.ItemRelease{ID: it.ID, Action: it.Action})
+	}
+	return r
 }
 
-func fromCancel(o domain.Order) cancelDTO {
-	return cancelDTO{
+// fromCancel answers the cancellation of order o (as it is after it) that named the items.
+func fromCancel(o domain.Order, items []domain.ItemRelease) cancelDTO {
+	d := cancelDTO{
 		ID: o.ID, Href: CancelPath + "/" + o.ID, State: o.State, CancellationReason: o.CancellationReason,
 		EffectiveCancellationDate: formatted(o.CancelledAt),
 		ResourceOrder:             orderRefDTO{ID: o.ID, Href: OrderPath + "/" + o.ID, ExternalID: o.ExternalID},
 		AtType:                    "CancelResourceOrder",
 	}
+	for _, named := range items {
+		for _, it := range o.Items {
+			if it.ID == named.ID {
+				d.OrderItem = append(d.OrderItem, cancelItemDTO{
+					ID: it.ID, Action: domain.ActionDelete, State: it.State,
+					CancellationReason: it.CancellationReason, CancellationDate: formatted(it.CancelledAt),
+				})
+			}
+		}
+	}
+	return d
 }
 
 // specificationDTO is a TMF634 ResourceSpecification. Ports and ONTs are physical, a VLAN id is

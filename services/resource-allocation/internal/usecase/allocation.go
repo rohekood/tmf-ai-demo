@@ -261,39 +261,66 @@ func itemUIDs(o domain.Order) []string {
 	return uids
 }
 
-// CancelOrder releases the resources of a completed order and records the cancelled event. An
-// order that is not completed holds nothing (it failed, or was cancelled already), so it is
-// returned unchanged and no event is recorded: the cancellation is idempotent.
+// CancelOrder gives resources back: those of the order items the request names (the TMF652
+// delete action, a partial cancellation), or every one the order still holds when it names none.
+// Under the order's row lock, so a cancellation and an item's deletion take turns and the second
+// finds what the first released already released: an item that is not completed holds nothing
+// (it failed, or was released), so it is left as it is, with no inventory call and no event, and
+// a request that releases nothing is idempotent. The order stays completed while another item
+// holds a resource and becomes cancelled when none does. An item the order does not have is
+// domain.ErrNotFound, and nothing is released (the request is all or nothing).
+//
+// The cancelled event carries the items this call released, not the whole order, whatever the
+// state of the order: a consumer retires exactly those resources (docs/ARCHITECTURE.md s.4).
 func (s *Service) CancelOrder(ctx context.Context, r domain.CancelRequest) (domain.Order, error) {
 	if err := r.Validate(); err != nil {
 		return domain.Order{}, err
 	}
 	var order domain.Order
+	var released []domain.OrderItem
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
 		var err error
+		released = nil
 		if order, err = s.repo.FindOrder(ctx, r.Order, true); err != nil {
 			return err
+		}
+		for _, id := range r.ItemIDs() {
+			if !order.HasItem(id) {
+				return fmt.Errorf("%w: order %s has no item %q", domain.ErrNotFound, order.ID, id)
+			}
 		}
 		if order.State != domain.StateCompleted {
 			return nil
 		}
-		order.Cancel(r.Reason, s.now())
+		if released = order.Release(r.ItemIDs(), r.Reason, s.now()); len(released) == 0 {
+			return nil
+		}
 		// Release first: it is idempotent, so when the commit fails after an external inventory
 		// gave the resources back, the retried command releases them again and stores the state.
-		if err := s.release(ctx, itemUIDs(order)); err != nil {
+		if err := s.release(ctx, itemUIDs(domain.Order{Items: released})); err != nil {
 			return err
 		}
-		if err := s.repo.StoreCancellation(ctx, order); err != nil {
+		if err := s.repo.StoreRelease(ctx, order, released); err != nil {
 			return err
 		}
-		return s.pub.PublishOrderCancelled(ctx, order)
+		return s.pub.PublishOrderCancelled(ctx, releaseEvent(order, released, r.Reason))
 	})
 	if err != nil {
 		return domain.Order{}, err
 	}
-	slog.InfoContext(ctx, "resource order cancelled", "orderId", order.ID, "externalId", order.ExternalID, "state", order.State)
-	s.warnWhenLow(ctx, order.Items) // only to re-arm the alert of a pool the release lifted
+	if len(released) > 0 {
+		slog.InfoContext(ctx, "resource order items released", "orderId", order.ID, "externalId", order.ExternalID, "state", order.State, "items", len(released))
+		s.warnWhenLow(ctx, released) // only to re-arm the alert of a pool the release lifted
+	}
 	return order, nil
+}
+
+// releaseEvent is the order as its cancelled event shows it: its state after the release, the
+// items this release gave back and when and why that was (the order's own cancellation fields stay
+// empty while it is still completed).
+func releaseEvent(o domain.Order, released []domain.OrderItem, reason string) domain.Order {
+	o.Items, o.CancellationReason, o.CancelledAt = released, reason, released[0].CancelledAt
+	return o
 }
 
 func (s *Service) GetOrder(ctx context.Context, id string) (domain.Order, error) {

@@ -159,6 +159,25 @@ func TestReleaseResources_RetiresTheOrdersResourcesOnly(t *testing.T) {
 	assert.Equal(t, 3, total, "the event's own resources did not duplicate the stored ones")
 }
 
+// The delete action releases one item of an order: only that item's resource is retired, the
+// order's other resources stay as they are.
+func TestReleaseResources_OfOneItemRetiresThatItemOnly(t *testing.T) {
+	repo := repository.NewRepository(setupDB(t))
+	orderID, spec := uuid.NewString(), "RS_PART_"+uuid.NewString()
+	mine := []domain.Resource{newResource(orderID, "1", spec, "reserved", t0), newResource(orderID, "2", spec, "reserved", t0)}
+	require.NoError(t, repo.CreateResources(context.Background(), mine))
+	at := t0.Add(time.Hour)
+
+	require.NoError(t, repo.ReleaseResources(context.Background(), orderID, []domain.Resource{newResource(orderID, "2", spec, "retired", at)}, at))
+
+	first, err := repo.GetResource(context.Background(), mine[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, "reserved", first.State, "an item that was not released keeps its resource")
+	second, err := repo.GetResource(context.Background(), mine[1].ID)
+	require.NoError(t, err)
+	assert.Equal(t, "retired", second.State)
+}
+
 func TestReleaseResources_IsIdempotent(t *testing.T) {
 	repo := repository.NewRepository(setupDB(t))
 	orderID, spec := uuid.NewString(), "RS_REL2_"+uuid.NewString()

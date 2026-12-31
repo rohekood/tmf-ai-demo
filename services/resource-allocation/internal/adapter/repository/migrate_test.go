@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/golang-migrate/migrate/v4/source"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"tmf/services/resource-allocation/internal/adapter/repository"
 	"tmf/services/resource-allocation/internal/core/domain"
@@ -22,7 +24,7 @@ func TestMigrate_AppliesAndIsRepeatable(t *testing.T) {
 func TestMigrate_EveryMigrationGoesDownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -5))
+	require.NoError(t, repository.Steps(url, -6))
 	require.NoError(t, repository.Migrate(url))
 	db := openDB(t, url)
 	var n int64
@@ -37,7 +39,7 @@ func TestMigrate_EveryMigrationGoesDownAndUpAgain(t *testing.T) {
 func TestMigrate_AnExistingDatabaseKeepsItsPoolsAndItsOrdersKeepTheirResources(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -1)) // back to 000004
+	require.NoError(t, repository.Steps(url, -2)) // back to 000004
 	db := openDB(t, url)
 	// The state an old database is in: a seeded pool and an order that holds a port.
 	require.NoError(t, db.Exec(`INSERT INTO pool_items (resource_specification_id, value) SELECT 'RS_PORT', 'OLT-01/1/' || n FROM generate_series(1, 8) AS n`).Error)
@@ -62,6 +64,82 @@ func TestMigrate_AnExistingDatabaseKeepsItsPoolsAndItsOrdersKeepTheirResources(t
 	assert.Nil(t, got.Items[1].Resource, "an item that held nothing still holds nothing")
 }
 
+const (
+	orderA = "11111111-1111-4111-8111-111111111111"
+	itemA1 = "22222222-2222-4222-8222-222222222221"
+	itemA2 = "22222222-2222-4222-8222-222222222222"
+)
+
+// seedOrderBeforeRelease stores, at version 000005, an order in the given state with two items.
+func seedOrderBeforeRelease(t *testing.T, db *gorm.DB, orderState, item1State, item2State string) {
+	t.Helper()
+	require.NoError(t, db.Exec(`INSERT INTO resource_orders (id, external_id, state, cancellation_reason, updated_at, cancelled_at)
+		VALUES (?, 'old', ?, CASE WHEN ? = 'cancelled' THEN 'moved' ELSE '' END, '2026-12-01T10:00:00Z',
+		        CASE WHEN ? = 'cancelled' THEN '2026-12-02T10:00:00Z'::timestamptz END)`, orderA, orderState, orderState, orderState).Error)
+	require.NoError(t, db.Exec(`INSERT INTO resource_order_items (id, resource_order_id, position, item_id, action, resource_specification_id, state)
+		VALUES (?, ?, 0, '1', 'add', 'RS_PORT', ?), (?, ?, 1, '2', 'add', 'RS_VLAN', ?)`,
+		itemA1, orderA, item1State, itemA2, orderA, item2State).Error)
+}
+
+// The items cancelled with their order were cancelled when it was, for the reason it was.
+func TestMigrate_ItemReleaseBackfillsTheItemsOfACancelledOrder(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, repository.Steps(url, -1)) // back to 000005
+	db := openDB(t, url)
+	seedOrderBeforeRelease(t, db, "cancelled", "cancelled", "cancelled")
+	require.NoError(t, db.Exec(`INSERT INTO resource_orders (id, external_id, state) VALUES ('33333333-3333-4333-8333-333333333333', 'live', 'completed')`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO resource_order_items (id, resource_order_id, position, item_id, action, resource_specification_id, state)
+		VALUES ('44444444-4444-4444-8444-444444444444', '33333333-3333-4333-8333-333333333333', 0, '1', 'add', 'RS_PORT', 'completed')`).Error)
+
+	require.NoError(t, repository.Migrate(url))
+
+	got, err := repository.NewRepo(db).FindOrder(context.Background(), domain.OrderRef{ExternalID: "old"}, false)
+	require.NoError(t, err)
+	for _, it := range got.Items {
+		require.NotNil(t, it.CancelledAt)
+		assert.Equal(t, time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC), *it.CancelledAt)
+		assert.Equal(t, "moved", it.CancellationReason)
+	}
+	live, err := repository.NewRepo(db).FindOrder(context.Background(), domain.OrderRef{ExternalID: "live"}, false)
+	require.NoError(t, err)
+	assert.Nil(t, live.Items[0].CancelledAt, "an item that holds its resource has no cancellation")
+	assert.Empty(t, live.Items[0].CancellationReason)
+}
+
+// A cancelled order that has no cancellation date falls back to the date it was last updated.
+func TestMigrate_ItemReleaseBackfillUsesTheUpdateDateWithoutACancellationDate(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, repository.Steps(url, -1))
+	db := openDB(t, url)
+	seedOrderBeforeRelease(t, db, "cancelled", "cancelled", "cancelled")
+	require.NoError(t, db.Exec(`UPDATE resource_orders SET cancelled_at = NULL`).Error)
+
+	require.NoError(t, repository.Migrate(url))
+
+	got, err := repository.NewRepo(db).FindOrder(context.Background(), domain.OrderRef{ExternalID: "old"}, false)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), *got.Items[0].CancelledAt)
+}
+
+// The precheck stops the migration on data it cannot explain, leaving the schema as it was.
+func TestMigrate_ItemReleasePrecheckRefusesACancelledItemOfALiveOrder(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Migrate(url))
+	require.NoError(t, repository.Steps(url, -1))
+	db := openDB(t, url)
+	seedOrderBeforeRelease(t, db, "completed", "cancelled", "completed")
+
+	err := repository.Migrate(url)
+
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "1 cancelled order item(s) belong to an order that is not cancelled")
+	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'resource_order_items' AND column_name = 'cancelled_at'`).Scan(&n).Error)
+	assert.Zero(t, n, "the failed migration left no column behind")
+}
+
 func TestMigrate_Failures(t *testing.T) {
 	t.Run("the embedded migrations cannot be read", func(t *testing.T) {
 		restore := repository.SetNewSource(func() (source.Driver, error) { return nil, errors.New("no source") })
@@ -78,7 +156,7 @@ func TestMigrate_Failures(t *testing.T) {
 	t.Run("a migration fails", func(t *testing.T) {
 		url := newDatabaseURL(t)
 		require.NoError(t, repository.Migrate(url))
-		require.NoError(t, repository.Steps(url, -3))
+		require.NoError(t, repository.Steps(url, -4))
 		// A table the third migration creates is in the way.
 		require.NoError(t, openDB(t, url).Exec("CREATE TABLE outbox_events (id int)").Error)
 		assert.ErrorContains(t, repository.Migrate(url), "failed to run migrations")

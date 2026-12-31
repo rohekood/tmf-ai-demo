@@ -72,7 +72,7 @@ ex.domain.resource  evt.resource.order.completed {resourceOrder: {id, externalId
   wire is at-least-once. Only items with action `add` are recorded.
 * **Cancel is idempotent and order independent.** The cancelled event carries the resources the items
   held (history), so the release first inserts them already `retired` (ignoring conflicts) and then
-  retires the order's non-retired resources, in one transaction: a cancellation that overtakes its
+  retires the non-retired resources of the items the event lists (an order released one item at a time, the delete action of `gap-025-resource-allocation-delete-action`, keeps the others; an event that lists no item retires the whole order), in one transaction: a cancellation that overtakes its
   completion leaves retired resources that the late completion cannot revive (its insert conflicts),
   a repeat retires nothing (`state <> 'retired'`, so the first retirement time is kept), and another
   order's resources are never touched. Rejected: dropping a cancellation for an unknown order (a

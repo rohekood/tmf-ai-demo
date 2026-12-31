@@ -29,6 +29,8 @@ type fakeRepo struct {
 	specsErr, createErr, saveErr, findErr, cancelErr error
 	orders                                           map[string]domain.Order
 	created, cancelled                               []domain.Order
+	// releasedItems is what StoreRelease got, per call.
+	releasedItems [][]domain.OrderItem
 	// saved is what SaveAllocation got, by item UID.
 	saved map[string]domain.Allocation
 	// existing, when set, is returned by CreateOrder as the stored order of the external id.
@@ -153,14 +155,18 @@ func (f *fakeRepo) FindOrder(_ context.Context, ref domain.OrderRef, _ bool) (do
 	}
 	for _, o := range f.orders {
 		if o.ID == ref.ID || o.ExternalID == ref.ExternalID {
+			o.Items = append([]domain.OrderItem(nil), o.Items...) // as a database read: a copy
 			return o, nil
 		}
 	}
 	return domain.Order{}, domain.ErrNotFound
 }
 
-func (f *fakeRepo) StoreCancellation(_ context.Context, o domain.Order) error {
-	f.cancelled = append(f.cancelled, o)
+func (f *fakeRepo) StoreRelease(_ context.Context, o domain.Order, released []domain.OrderItem) error {
+	f.cancelled, f.releasedItems = append(f.cancelled, o), append(f.releasedItems, released)
+	if f.cancelErr == nil {
+		f.orders[o.ID] = o
+	}
 	return f.cancelErr
 }
 
@@ -482,6 +488,123 @@ func TestCancelOrder_ReleasesACompletedOrderAndRecordsTheEvent(t *testing.T) {
 	assert.Equal(t, [][]string{{o.Items[0].UID}}, r.inv.released, "the inventory is given the item's key back")
 	assert.Equal(t, []string{"cancelled"}, r.pub.events)
 	assert.Equal(t, "P1", got.Items[0].Resource.Value, "the allocation is kept on the cancelled order")
+}
+
+// release2 creates a completed order of two ports (P1, P2) and returns it with the rig.
+func release2(t *testing.T) (rig, domain.Order) {
+	t.Helper()
+	r := newRig("P1", "P2")
+	o, _, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT", "RS_PORT"))
+	require.NoError(t, err)
+	r.pub.events, r.pub.orders = nil, nil
+	return r, o
+}
+
+func deleteItems(ids ...string) []domain.ItemRelease {
+	var out []domain.ItemRelease
+	for _, id := range ids {
+		out = append(out, domain.ItemRelease{ID: id, Action: domain.ActionDelete})
+	}
+	return out
+}
+
+func TestCancelOrder_TheDeleteActionReleasesOneItemAndKeepsTheOrderCompleted(t *testing.T) {
+	r, o := release2(t)
+
+	got, err := r.svc.CancelOrder(context.Background(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("2"), Reason: "vlan changed"})
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCompleted, got.State, "the other item still holds its resource")
+	assert.Equal(t, []string{domain.StateCompleted, domain.StateCancelled}, []string{got.Items[0].State, got.Items[1].State})
+	assert.Equal(t, "vlan changed", got.Items[1].CancellationReason)
+	assert.Equal(t, [][]string{{o.Items[1].UID}}, r.inv.released, "only the named item's key goes back to the inventory")
+	require.Len(t, r.repo.releasedItems, 1)
+	require.Len(t, r.repo.releasedItems[0], 1)
+	assert.Equal(t, "2", r.repo.releasedItems[0][0].ID)
+	require.Equal(t, []string{"cancelled"}, r.pub.events)
+	ev := r.pub.orders[0]
+	assert.Equal(t, domain.StateCompleted, ev.State, "the event says the order is still completed")
+	require.Len(t, ev.Items, 1, "and carries only the item this release gave back")
+	assert.Equal(t, "2", ev.Items[0].ID)
+	assert.Equal(t, "P2", ev.Items[0].Resource.Value)
+	assert.Equal(t, "vlan changed", ev.CancellationReason)
+	require.NotNil(t, ev.CancelledAt)
+	assert.Equal(t, now, *ev.CancelledAt)
+}
+
+func TestCancelOrder_AnItemReleasedAgainChangesNothing(t *testing.T) {
+	r, o := release2(t)
+	req := domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("2"), Reason: "first"}
+	_, err := r.svc.CancelOrder(context.Background(), req)
+	require.NoError(t, err)
+	r.pub.events, r.inv.released = nil, nil
+
+	req.Reason = "second"
+	got, err := r.svc.CancelOrder(context.Background(), req)
+
+	require.NoError(t, err)
+	assert.Equal(t, "first", got.Items[1].CancellationReason)
+	assert.Len(t, r.repo.releasedItems, 1, "stored once")
+	assert.Empty(t, r.inv.released, "freed once")
+	assert.Empty(t, r.pub.events, "announced once")
+}
+
+func TestCancelOrder_ReleasingTheLastItemCancelsTheOrder(t *testing.T) {
+	r, o := release2(t)
+	_, err := r.svc.CancelOrder(context.Background(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("1")})
+	require.NoError(t, err)
+
+	got, err := r.svc.CancelOrder(context.Background(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("1", "2"), Reason: "gone"})
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCancelled, got.State)
+	assert.Equal(t, "gone", got.CancellationReason)
+	assert.Equal(t, [][]string{{o.Items[0].UID}, {o.Items[1].UID}}, r.inv.released, "item 1 was released by the first call, so the second frees only item 2")
+	assert.Equal(t, domain.StateCancelled, r.pub.orders[1].State)
+	require.Len(t, r.pub.orders[1].Items, 1)
+	assert.Equal(t, "2", r.pub.orders[1].Items[0].ID)
+}
+
+func TestCancelOrder_OfTheWholeOrderAfterAPartialReleaseFreesWhatIsLeft(t *testing.T) {
+	r, o := release2(t)
+	_, err := r.svc.CancelOrder(context.Background(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("1")})
+	require.NoError(t, err)
+	r.inv.released, r.pub.events, r.pub.orders = nil, nil, nil
+
+	got, err := r.svc.CancelOrder(context.Background(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Reason: "all"})
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCancelled, got.State)
+	assert.Equal(t, [][]string{{o.Items[1].UID}}, r.inv.released, "item 1's resource is not freed a second time")
+	require.Len(t, r.pub.orders, 1)
+	require.Len(t, r.pub.orders[0].Items, 1)
+	assert.Equal(t, "2", r.pub.orders[0].Items[0].ID)
+}
+
+func TestCancelOrder_AnUnknownItemReleasesNothing(t *testing.T) {
+	r, o := release2(t)
+
+	_, err := r.svc.CancelOrder(context.Background(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("2", "nope")})
+
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Empty(t, r.inv.released, "the request is all or nothing: item 2 is not released either")
+	assert.Empty(t, r.repo.releasedItems)
+	assert.Empty(t, r.pub.events)
+}
+
+func TestCancelOrder_AnItemOfAFailedOrderHoldsNothing(t *testing.T) {
+	r := newRig()
+	failed, _, err := r.svc.CreateOrder(context.Background(), request("rfs-1", "RS_PORT"))
+	require.NoError(t, err)
+	r.pub.events = nil
+
+	got, err := r.svc.CancelOrder(context.Background(), domain.CancelRequest{Order: domain.OrderRef{ID: failed.ID}, Items: deleteItems("1")})
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateFailed, got.State)
+	assert.Equal(t, domain.StateFailed, got.Items[0].State)
+	assert.Empty(t, r.repo.releasedItems)
+	assert.Empty(t, r.pub.events)
 }
 
 func TestCancelOrder_IsIdempotentAndIgnoresAnOrderThatHoldsNothing(t *testing.T) {

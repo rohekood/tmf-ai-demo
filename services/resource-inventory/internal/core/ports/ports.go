@@ -14,8 +14,9 @@ type Repository interface {
 	// (ResourceOrderID, ResourceOrderItemID), so a redelivered event creates nothing twice.
 	CreateResources(ctx context.Context, resources []domain.Resource) error
 	// ReleaseResources, in one transaction, stores the given retired resources of the order unless
-	// they exist (a cancellation that arrives before the completion it cancels) and retires every
-	// resource of the order that is not retired yet at the given time. Repeating it changes nothing.
+	// they exist (a cancellation that arrives before the completion it cancels) and retires the
+	// resources of the items they name that are not retired yet at the given time (every resource of
+	// the order when retired is empty). An order released item by item keeps the others. Repeating it changes nothing.
 	ReleaseResources(ctx context.Context, resourceOrderID string, retired []domain.Resource, at time.Time) error
 	// ActivateResources, in one transaction, records that the activation with the externalId
 	// completed and moves every reserved or installed resource with that externalId in service at

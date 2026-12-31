@@ -6,7 +6,7 @@
     }
   },
   "evt.resource.order.cancelled": {
-    "description": "Consumed by services/resource-inventory from q.resource.inventory (bound to ex.domain.resource with this routing key, same dead-letter chain). Retires every resource of the order (lifecycle state retired, endOperatingDate set), once: a repeat changes nothing. The cancelled event carries the resources the items held, so a cancellation that arrives before the completion it cancels stores them already retired and the late completion changes nothing. The resource order's resources are back in Resource Allocation's pool; the inventory record of the allocation is what ends.",
+    "description": "Consumed by services/resource-inventory from q.resource.inventory (bound to ex.domain.resource with this routing key, same dead-letter chain). Retires the resources of the items the event lists, which is every item for a cancellation of the whole order and only the released ones for the delete action of one item (resourceOrder.state is then still completed); an event listing no item retires every resource of the order (lifecycle state retired, endOperatingDate set), once: a repeat changes nothing. The cancelled event carries the resources the items held, so a cancellation that arrives before the completion it cancels stores them already retired and the late completion changes nothing. The resource order's resources are back in Resource Allocation's pool; the inventory record of the allocation is what ends.",
     "payload": {
       "resourceOrder": "{id: uuid (required), externalId?, orderItem: [{id (required), action: add, resource: {id (required), name (required), resourceSpecification: {id}}}]}"
     }

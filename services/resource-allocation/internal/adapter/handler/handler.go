@@ -136,12 +136,13 @@ func (h *REST) cancelOrder(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &in) {
 		return
 	}
-	o, err := h.svc.CancelOrder(r.Context(), in.toRequest())
+	req := in.toRequest()
+	o, err := h.svc.CancelOrder(r.Context(), req)
 	if err != nil {
 		writeFailure(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, fromCancel(o))
+	writeJSON(w, http.StatusCreated, fromCancel(o, req.Items))
 }
 
 func (h *REST) getOrder(w http.ResponseWriter, r *http.Request) {

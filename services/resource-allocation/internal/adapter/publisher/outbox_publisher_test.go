@@ -2,6 +2,7 @@ package publisher_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -92,8 +93,8 @@ func TestCreateAndCancel_EachWritesItsOutboxRowWithTheUserAndCorrelation(t *test
 	assert.Equal(t, domain.EvtResourceOrderCancelled, rows[1].RoutingKey)
 	assert.JSONEq(t, `{"resourceOrder":{"id":"`+o.ID+`","externalId":"rfs-1","state":"cancelled","cancellationReason":"moved",
 		"cancellationDate":"2026-12-28T09:00:00Z","completionDate":"2026-12-28T09:00:00Z","orderItem":[
-		{"id":"i1","action":"add","state":"cancelled","resource":{"id":"`+o.Items[0].Resource.ID+`","name":"OLT-01/1/1","resourceSpecification":{"id":"RS_PORT"}}},
-		{"id":"i2","action":"add","state":"cancelled","resource":{"id":"`+o.Items[1].Resource.ID+`","name":"100","resourceSpecification":{"id":"RS_VLAN"}}}]}}`, string(rows[1].Payload))
+		{"id":"i1","action":"add","state":"cancelled","cancellationReason":"moved","cancellationDate":"2026-12-28T09:00:00Z","resource":{"id":"`+o.Items[0].Resource.ID+`","name":"OLT-01/1/1","resourceSpecification":{"id":"RS_PORT"}}},
+		{"id":"i2","action":"add","state":"cancelled","cancellationReason":"moved","cancellationDate":"2026-12-28T09:00:00Z","resource":{"id":"`+o.Items[1].Resource.ID+`","name":"100","resourceSpecification":{"id":"RS_VLAN"}}}]}}`, string(rows[1].Payload))
 
 	_, err = f.uc.CancelOrder(ctx, domain.CancelRequest{Order: domain.OrderRef{ExternalID: "rfs-1"}})
 	require.NoError(t, err)
@@ -357,6 +358,164 @@ func TestConcurrentCancellations_ReleaseOnce(t *testing.T) {
 	require.NoError(t, f.db.Model(&repository.OutboxEventModel{}).Where("routing_key = ?", domain.EvtResourceOrderCancelled).Count(&n).Error)
 	assert.EqualValues(t, 1, n)
 	assert.Zero(t, f.allocated(t, "RS_PORT"))
+}
+
+func deleteItems(ids ...string) []domain.ItemRelease {
+	var out []domain.ItemRelease
+	for _, id := range ids {
+		out = append(out, domain.ItemRelease{ID: id, Action: domain.ActionDelete})
+	}
+	return out
+}
+
+// The delete action: one item is released, exactly its resource is freed, and the cancelled
+// event carries that item alone while the order is still completed.
+func TestDeleteAction_ReleasesOneItemAndRecordsAnEventOfThatItemAlone(t *testing.T) {
+	f := newFlow(t)
+	o, _, err := f.uc.CreateOrder(userCtx(), request("rfs-1", "RS_PORT", "RS_VLAN", "RS_ONT"))
+	require.NoError(t, err)
+
+	got, err := f.uc.CancelOrder(userCtx(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("i2"), Reason: "vlan changed"})
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCompleted, got.State)
+	assert.Equal(t, 1, f.allocated(t, "RS_PORT"))
+	assert.Zero(t, f.allocated(t, "RS_VLAN"), "the VLAN is free")
+	assert.Equal(t, 1, f.allocated(t, "RS_ONT"))
+	rows := f.outbox(t)
+	require.Len(t, rows, 2)
+	assert.Equal(t, domain.EvtResourceOrderCancelled, rows[1].RoutingKey)
+	assert.JSONEq(t, `{"resourceOrder":{"id":"`+o.ID+`","externalId":"rfs-1","state":"completed","cancellationReason":"vlan changed",
+		"cancellationDate":"2026-12-28T09:00:00Z","completionDate":"2026-12-28T09:00:00Z","orderItem":[
+		{"id":"i2","action":"add","state":"cancelled","cancellationReason":"vlan changed","cancellationDate":"2026-12-28T09:00:00Z","resource":{"id":"`+o.Items[1].Resource.ID+`","name":"100","resourceSpecification":{"id":"RS_VLAN"}}}]}}`, string(rows[1].Payload))
+
+	// A repeat changes nothing: no second event, nothing freed twice.
+	_, err = f.uc.CancelOrder(userCtx(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("i2")})
+	require.NoError(t, err)
+	assert.Len(t, f.outbox(t), 2)
+
+	// The freed resource goes to another order; the late repeat must not free it from there.
+	other, _, err := f.uc.CreateOrder(userCtx(), request("rfs-2", "RS_VLAN"))
+	require.NoError(t, err)
+	assert.Equal(t, o.Items[1].Resource.ID, other.Items[0].Resource.ID, "the released VLAN is the next one out")
+	_, err = f.uc.CancelOrder(userCtx(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("i2")})
+	require.NoError(t, err)
+	_, err = f.uc.CancelOrder(userCtx(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Reason: "all"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, f.allocated(t, "RS_VLAN"), "the other order keeps the VLAN")
+	assert.Zero(t, f.allocated(t, "RS_PORT"))
+	assert.Zero(t, f.allocated(t, "RS_ONT"))
+	last := f.outbox(t)[3] // the whole-order cancellation after the allocation of rfs-2
+	assert.Equal(t, domain.EvtResourceOrderCancelled, last.RoutingKey)
+	var ev struct {
+		ResourceOrder struct {
+			State     string
+			OrderItem []struct{ ID string } `json:"orderItem"`
+		} `json:"resourceOrder"`
+	}
+	require.NoError(t, json.Unmarshal(last.Payload, &ev))
+	assert.Equal(t, domain.StateCancelled, ev.ResourceOrder.State)
+	require.Len(t, ev.ResourceOrder.OrderItem, 2, "the item released earlier is not announced again")
+	assert.Equal(t, []string{"i1", "i3"}, []string{ev.ResourceOrder.OrderItem[0].ID, ev.ResourceOrder.OrderItem[1].ID})
+}
+
+// A cancellation of the order and the deletion of one of its items race, many times: each resource
+// is freed once and the one event per released item is recorded, whoever wins.
+func TestDeleteAction_RacingTheCancellationOfTheOrderNeverFreesAResourceTwice(t *testing.T) {
+	for round := 0; round < 5; round++ {
+		f := newFlow(t)
+		o, _, err := f.uc.CreateOrder(userCtx(), request("rfs-1", "RS_PORT", "RS_VLAN"))
+		require.NoError(t, err)
+
+		requests := []domain.CancelRequest{
+			{Order: domain.OrderRef{ID: o.ID}},
+			{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("i1")},
+			{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("i1")},
+			{Order: domain.OrderRef{ExternalID: "rfs-1"}},
+		}
+		errs := make(chan error, len(requests))
+		start := make(chan struct{})
+		for _, r := range requests {
+			go func() {
+				<-start
+				_, err := f.uc.CancelOrder(userCtx(), r)
+				errs <- err
+			}()
+		}
+		close(start)
+		for range requests {
+			select {
+			case err := <-errs:
+				require.NoError(t, err)
+			case <-time.After(30 * time.Second):
+				t.Fatal("a release did not end in 30s")
+			}
+		}
+
+		assert.Zero(t, f.allocated(t, "RS_PORT"))
+		assert.Zero(t, f.allocated(t, "RS_VLAN"))
+		released := map[string]int{}
+		for _, row := range f.outbox(t)[1:] {
+			require.Equal(t, domain.EvtResourceOrderCancelled, row.RoutingKey)
+			var ev struct {
+				ResourceOrder struct {
+					OrderItem []struct{ ID string } `json:"orderItem"`
+				} `json:"resourceOrder"`
+			}
+			require.NoError(t, json.Unmarshal(row.Payload, &ev))
+			for _, it := range ev.ResourceOrder.OrderItem {
+				released[it.ID]++
+			}
+		}
+		assert.Equal(t, map[string]int{"i1": 1, "i2": 1}, released, "every item is announced as released exactly once")
+		got, err := f.uc.GetOrder(context.Background(), o.ID)
+		require.NoError(t, err)
+		assert.Equal(t, domain.StateCancelled, got.State)
+	}
+}
+
+// Deleting different items of one order at once releases both and cancels the order once.
+func TestDeleteAction_DeletingTheItemsOfAnOrderAtOnceCancelsItOnce(t *testing.T) {
+	f := newFlow(t)
+	o, _, err := f.uc.CreateOrder(userCtx(), request("rfs-1", "RS_PORT", "RS_VLAN"))
+	require.NoError(t, err)
+	errs := make(chan error, 2)
+	start := make(chan struct{})
+	for _, id := range []string{"i1", "i2"} {
+		go func() {
+			<-start
+			_, err := f.uc.CancelOrder(userCtx(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems(id)})
+			errs <- err
+		}()
+	}
+	close(start)
+	for i := 0; i < 2; i++ {
+		select {
+		case err := <-errs:
+			require.NoError(t, err)
+		case <-time.After(30 * time.Second):
+			t.Fatal("a deletion did not end in 30s")
+		}
+	}
+
+	got, err := f.uc.GetOrder(context.Background(), o.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.StateCancelled, got.State, "the last release cancels the order")
+	assert.Zero(t, f.allocated(t, "RS_PORT"))
+	assert.Zero(t, f.allocated(t, "RS_VLAN"))
+	assert.Len(t, f.outbox(t), 3, "completed, and one cancelled event per item")
+}
+
+func TestDeleteAction_AnUnknownItemReleasesNothing(t *testing.T) {
+	f := newFlow(t)
+	o, _, err := f.uc.CreateOrder(userCtx(), request("rfs-1", "RS_PORT", "RS_VLAN"))
+	require.NoError(t, err)
+
+	_, err = f.uc.CancelOrder(userCtx(), domain.CancelRequest{Order: domain.OrderRef{ID: o.ID}, Items: deleteItems("i1", "nope")})
+
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+	assert.Equal(t, 1, f.allocated(t, "RS_PORT"))
+	assert.Len(t, f.outbox(t), 1)
 }
 
 // Allocate, cancel and allocate again repeatedly: the freed resource is always the next one out.

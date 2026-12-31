@@ -156,6 +156,11 @@ func TestCancelRequest_Validate(t *testing.T) {
 		"not a uuid":       {domain.CancelRequest{Order: domain.OrderRef{ID: "nope"}}, "canonical UUID"},
 		"long external id": {domain.CancelRequest{Order: domain.OrderRef{ExternalID: strings.Repeat("x", 129)}}, "externalId is at most 128"},
 		"long reason":      {domain.CancelRequest{Order: domain.OrderRef{ID: id}, Reason: strings.Repeat("r", 257)}, "cancellationReason is at most 256"},
+		"item without id":  {domain.CancelRequest{Order: domain.OrderRef{ID: id}, Items: []domain.ItemRelease{{}}}, "needs an id"},
+		"long item id":     {domain.CancelRequest{Order: domain.OrderRef{ID: id}, Items: []domain.ItemRelease{{ID: strings.Repeat("i", 65)}}}, "at most 64"},
+		"item twice":       {domain.CancelRequest{Order: domain.OrderRef{ID: id}, Items: []domain.ItemRelease{{ID: "a"}, {ID: "a", Action: "delete"}}}, "named twice"},
+		"item add action":  {domain.CancelRequest{Order: domain.OrderRef{ID: id}, Items: []domain.ItemRelease{{ID: "a", Action: "add"}}}, `action "add" is not supported (only "delete")`},
+		"too many items":   {domain.CancelRequest{Order: domain.OrderRef{ID: id}, Items: make21()}, "1 to 20"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := tc.req.Validate()
@@ -163,6 +168,85 @@ func TestCancelRequest_Validate(t *testing.T) {
 			assert.ErrorContains(t, err, tc.want)
 		})
 	}
+}
+
+func make21() []domain.ItemRelease {
+	out := make([]domain.ItemRelease, 21)
+	for i := range out {
+		out[i] = domain.ItemRelease{ID: strings.Repeat("x", i+1)}
+	}
+	return out
+}
+
+func TestCancelRequest_ValidateItems(t *testing.T) {
+	id := "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+	req := domain.CancelRequest{Order: domain.OrderRef{ID: id}, Items: []domain.ItemRelease{{ID: "a"}, {ID: "b", Action: domain.ActionDelete}}}
+	require.NoError(t, req.Validate(), "an item without action means delete")
+	assert.Equal(t, []string{"a", "b"}, req.ItemIDs())
+	assert.Empty(t, domain.CancelRequest{Order: domain.OrderRef{ID: id}}.ItemIDs(), "no item named: the whole order")
+}
+
+func releaseOrder() domain.Order {
+	o := domain.NewOrder(domain.OrderRequest{ExternalID: "x", Items: []domain.ItemRequest{item("a", "RS_PORT"), item("b", "RS_VLAN"), item("c", "RS_ONT")}}, now)
+	for i := range o.Items {
+		o.Items[i].Resource = &domain.Allocation{ID: "p" + o.Items[i].ID, Value: "v" + o.Items[i].ID}
+	}
+	return o
+}
+
+func TestOrder_ReleaseOneItemKeepsTheOrderCompleted(t *testing.T) {
+	o := releaseOrder()
+	at := now.Add(time.Hour)
+
+	released := o.Release([]string{"b"}, "moved", at)
+
+	require.Len(t, released, 1)
+	assert.Equal(t, "b", released[0].ID)
+	assert.Equal(t, domain.StateCancelled, released[0].State)
+	assert.Equal(t, "moved", released[0].CancellationReason)
+	require.NotNil(t, released[0].CancelledAt)
+	assert.Equal(t, at.UTC(), *released[0].CancelledAt)
+	assert.Equal(t, "vb", released[0].Resource.Value, "the allocation stays as history")
+	assert.Equal(t, domain.StateCompleted, o.State, "other items still hold their resources")
+	assert.Nil(t, o.CancelledAt)
+	assert.Empty(t, o.CancellationReason)
+	assert.Equal(t, at.UTC(), o.UpdatedAt)
+	assert.Equal(t, []string{domain.StateCompleted, domain.StateCancelled, domain.StateCompleted}, []string{o.Items[0].State, o.Items[1].State, o.Items[2].State})
+	assert.True(t, o.HasItem("a"))
+	assert.False(t, o.HasItem("zzz"))
+}
+
+func TestOrder_ReleaseTheLastLiveItemCancelsTheOrder(t *testing.T) {
+	o := releaseOrder()
+	require.Len(t, o.Release([]string{"a", "b"}, "", now), 2)
+	require.Equal(t, domain.StateCompleted, o.State)
+
+	released := o.Release([]string{"c"}, "done", now.Add(time.Minute))
+
+	require.Len(t, released, 1)
+	assert.Equal(t, domain.StateCancelled, o.State)
+	assert.Equal(t, "done", o.CancellationReason)
+	require.NotNil(t, o.CancelledAt)
+	assert.Equal(t, now.Add(time.Minute).UTC(), *o.CancelledAt)
+}
+
+func TestOrder_ReleaseIsIdempotent(t *testing.T) {
+	o := releaseOrder()
+	require.Len(t, o.Release([]string{"b"}, "first", now), 1)
+	before := o
+
+	assert.Empty(t, o.Release([]string{"b"}, "again", now.Add(time.Hour)), "a released item releases nothing more")
+	assert.Equal(t, before.UpdatedAt, o.UpdatedAt)
+	assert.Equal(t, "first", o.Items[1].CancellationReason)
+	assert.Empty(t, o.Release([]string{"nope"}, "", now), "an unknown item releases nothing")
+
+	// A whole-order cancellation after a partial one releases only what is still held.
+	rest := o.Cancel("all", now.Add(time.Hour))
+	require.Len(t, rest, 2)
+	assert.Equal(t, "first", o.Items[1].CancellationReason, "an earlier release keeps its own reason")
+	assert.Equal(t, domain.StateCancelled, o.State)
+	assert.Empty(t, o.Cancel("again", now.Add(2*time.Hour)))
+	assert.Equal(t, "all", o.CancellationReason)
 }
 
 func TestIsCanonicalUUID(t *testing.T) {

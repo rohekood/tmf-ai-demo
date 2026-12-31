@@ -91,6 +91,9 @@ type OrderItemModel struct {
 	// (its id and name), kept once the item is cancelled; nil until reserved.
 	ResourceRef   *string
 	ResourceValue *string
+	// CancelledAt and CancellationReason are set when the item gave its resource back.
+	CancelledAt        *time.Time
+	CancellationReason string
 }
 
 // TableName is the table of the model.
@@ -105,6 +108,7 @@ func (m OrderItemModel) toDomain() domain.OrderItem {
 		// SaveAllocation writes the two together.
 		it.Resource = &domain.Allocation{ID: *m.ResourceRef, Value: *m.ResourceValue}
 	}
+	it.CancelledAt, it.CancellationReason = utc(m.CancelledAt), m.CancellationReason
 	return it
 }
 

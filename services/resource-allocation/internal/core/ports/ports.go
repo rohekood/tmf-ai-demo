@@ -25,9 +25,11 @@ type Repository interface {
 	// FindOrder returns the order by id or external id; forUpdate locks its row until the
 	// transaction ends, so concurrent cancellations of it take turns.
 	FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate bool) (domain.Order, error)
-	// StoreCancellation stores the cancelled state of o (domain.Order.Cancel) and of its items.
+	// StoreRelease stores the release of the items (domain.Order.Release) and the resulting state
+	// of o: the released items become cancelled, the order completed or, when none holds a
+	// resource any more, cancelled. domain.ErrConflict when one of the items is not completed.
 	// The resources come back through Inventory.Release.
-	StoreCancellation(ctx context.Context, o domain.Order) error
+	StoreRelease(ctx context.Context, o domain.Order, released []domain.OrderItem) error
 	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
 }
 
@@ -96,7 +98,9 @@ type Allocation interface {
 	// CreateOrder allocates the resources of the request, once per external id: it reports whether
 	// the order is new (false: the stored order of that external id is returned unchanged).
 	CreateOrder(ctx context.Context, r domain.OrderRequest) (order domain.Order, created bool, err error)
-	// CancelOrder releases the resources of a completed order; any other order is returned as is.
+	// CancelOrder releases the resources the request names (every one the order still holds when it
+	// names no item); a failed or cancelled order, and items released already, are left as they
+	// are. domain.ErrNotFound for an unknown order or an item the order does not have.
 	CancelOrder(ctx context.Context, r domain.CancelRequest) (domain.Order, error)
 	GetOrder(ctx context.Context, id string) (domain.Order, error)
 	ListOrders(ctx context.Context, f domain.OrderFilter) ([]domain.Order, int64, error)
