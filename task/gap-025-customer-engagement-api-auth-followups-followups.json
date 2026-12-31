@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T20:55:00Z",
@@ -25,5 +25,11 @@
       "decision": "Canonicalise customer ids on ingest (Go: domain.CanonicalCustomerID at the use-case boundary; DB: migration 000008 rewrite + BEFORE INSERT OR UPDATE OF customer_id trigger on all five customer tables), rather than rejecting non-uuid ids.",
       "rationale": "Follows the established agreement/credit-check pattern (000008 strict canonical_customer_id, search_path pinned, SET LOCAL lock_timeout in up and down) and TMF's treatment of party ids as opaque identifiers (TMF629/TMF632 RelatedParty.id is a string reference, not required to be a uuid), so rejecting non-uuid ids would break valid references; non-uuid ids are only trimmed. The strict function (no x<uuid>y wrapping) is used straight away since agreement's 000009 does not exist (000008 is the latest). The handler's uuid.Parse-based canonicalID was replaced by the same domain function so claim, filter and stored id share one form. loyalty_accounts rows differing only in spelling are merged (sum of balances, earliest id and created_at); a duplicate redemption reference under two spellings fails the migration for an operator (merging would hide a double spend). Audit actor user_name is not rewritten (no customer-id actors here)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth-followups-followups",
+    "pr_number": 996,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/996",
+    "pushed_at": "2026-12-31T20:56:56Z"
+  }
 }
