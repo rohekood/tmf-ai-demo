@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: account-payment erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P1. account-payment holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. It consumes the event today but only sets the account state to closed (event_handler.go:80); the customer's name (the account name is made up from it) and customer_id stay. #800 (payment tokenization) is in flight in this service. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/account-payment",
   "skill": "service-architecture-review",
@@ -136,7 +136,7 @@
   "review": {
     "reviewed_at": "2026-12-31T22:38:38Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/994",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
       {
         "summary": "Non-blocking: the zone name is interpolated into the SQL, not bound; the regexp (letters, digits, _ + - and /) plus time.LoadLocation makes injection impossible, but FinancialYearEnd.Zone is an exported field that purgeCutoffSQL does not re-validate; tracked in followups"
@@ -146,8 +146,19 @@
       },
       {
         "summary": "Non-blocking: the zone setting is not in the chart values or docker-compose; pocv has no time-zone setting to match; tracked in followups"
+      },
+      {
+        "summary": "BLOCKING (pr-decision round 3): the 84 months are added to the UTC cutoff in erase.go:248 instead of in local time, so the purge can run before the legal retention ends. Reproduced on Postgres 15: year end 10-26, payment 2024-06-01, purge computed 2031-10-26 22:00 UTC = 23:00 Amsterdam, one hour before local midnight 2031-10-27. Worse, year end last day of February (02-28/02-29, a case the code and doc comment explicitly support): cutoff 2001-03-01 local = 2001-02-28 23:00 UTC, +84 months = 2008-02-28 23:00 UTC = 2008-02-29 00:00 local, a whole day before 1 March 2008. A scan of 2000-2060 shows the default 12-31 and 03-31/06-30/09-30 (cutoff 01-01, 04-01, 07-01, 10-01) are unaffected; affected are cutoff dates 03-01 and 03-26..03-31 and 10-26..10-31 (year ends 02-28/29, 03-25..03-30, 10-25..10-30). Same class as the two earlier blocks (under-running the retention), cheap to fix.",
+        "file": "services/account-payment/internal/adapter/repository/erase.go",
+        "line": 248
+      },
+      {
+        "summary": "Fix: do the interval arithmetic in local time. Make purgeCutoffSQL (financial_year.go:83) return the LOCAL cutoff (timestamp without zone), then in PurgeErased use ((local_cutoff + make_interval(months => ?)) AT TIME ZONE zone) AT TIME ZONE 'UTC' <= now. Add tests with year end 10-26 (payment 2024, purge 2031, boundary minute 22:59/23:00 UTC) and year end 02-29 with a payment in a common year and purge in a leap year (boundary 2008-02-29 23:00 UTC); both must fail on the current code. Also revalidate the exported Zone in purgeCutoffSQL (or make the field unexported / only settable through ParseFinancialYearZone): the interpolation is safe today only because every caller goes through the parser; the regexp excludes quotes and semicolons so no injection was found with the values tried, but the exported field is not re-checked at the point of use.",
+        "file": "services/account-payment/internal/adapter/repository/financial_year.go",
+        "line": 83
       }
     ],
-    "notes": "Round 3 verified: zone read via AT TIME ZONE, local cutoff converted back to UTC, e.now() compared as a bound UTC parameter; winter and summer cases tested at the boundary minute; mutations (force UTC, drop back-conversion) fail tests; coverage 100%; lint, vet, standalone modules, compose, CI incl. CI summary green."
-  }
+    "notes": "Round 3 verified: zone read via AT TIME ZONE, local cutoff converted back to UTC, e.now() compared as a bound UTC parameter; winter and summer cases tested at the boundary minute; mutations (force UTC, drop back-conversion) fail tests; coverage 100%; lint, vet, standalone modules, compose, CI incl. CI summary green. PR-DECISION OVERRIDE (round 3, 2026-12-31): reviewer accepted, but adding retentionMonths to the UTC cutoff is not DST/month-length safe; reproduced early purge (1 hour for year end 10-26, 1 day for year end last day of February). One rework round remains after this."
+  },
+  "stage": "needs_work"
 }
