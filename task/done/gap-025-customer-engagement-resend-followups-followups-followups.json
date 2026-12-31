@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-resend-followups-followups review",
   "description": "Non-blocking findings from the review of PR #960 (https://github.com/rohekood/tmf-ai-demo/pull/960) of gap-025-customer-engagement-resend-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T17:30:08Z",
@@ -41,5 +40,12 @@
     "pr_number": 986,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/986",
     "pushed_at": "2026-12-31T17:32:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:21:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/986",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Exact lock-wait deadline on the service clock, tested with a fake clock (no real sleeps); documented-only cost with accurate doc; shared ConsumerMessageTimeout. Tests, coverage 100%, lint, vet, modules-standalone and CI green. Mutations caught. One non-blocking follow-up filed."
   }
 }
