@@ -42,5 +42,11 @@
       "rationale": "One call site, one warning per process, no key value in the message. Failing closed stays rejected (earlier decision)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-followups-followups-followups",
+    "pr_number": 983,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/983",
+    "pushed_at": "2026-12-31T17:21:12Z"
+  }
 }
