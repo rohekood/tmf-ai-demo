@@ -84,6 +84,12 @@
       "recorded_by": "task-worker",
       "decision": "The tombstone ledger erased_customers is not audited, and migrations 000007, 000008 and 000009 start with SET LOCAL lock_timeout = '5s' (the template tests check the kit's text as the suffix).",
       "rationale": "A ledger audit trigger would copy the table of erased customers into the audit log; no other adopter has one. MIGRATIONS.md s.3 asks for lock_timeout on DDL: the first two only create new objects, but the rule is cheap to follow uniformly. Rejected: editing the kit's templates (shared, off-limits)."
+    },
+    {
+      "timestamp": "2026-12-31T19:56:17Z",
+      "recorded_by": "task-worker",
+      "decision": "docker-compose.yml, appointment service block only: APP_ENV=${APP_ENV:-local} (was empty) and ERASURE_REF_KEY=${ERASURE_REF_KEY:-}, written as in product-inventory.",
+      "rationale": "Orchestrator go-ahead for this shared-area edit, after the PR #990 review blocked the same gap in service-inventory: merging must not break a stack that works today, and the service now refuses to start outside dev without the key. Checked: docker compose config -q passes and renders APP_ENV local and an empty key for appointment; no tests/e2e file, workflow or harness check starts appointment, and the run() tests start it with APP_ENV=test and no key. Rejected: leaving it to the follow-up (breaks compose on merge). definitions.json and the chart stay in the follow-ups."
     }
   ],
   "git": {

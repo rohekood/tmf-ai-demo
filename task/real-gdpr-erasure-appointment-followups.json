@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-appointment",
-  "description": "Open items left by task real-gdpr-erasure-appointment. The first three are needed before the new appointment version can start in a deployment that provisions the broker from definitions.json (RABBITMQ_PASSIVE_DECLARE=true) or from docker-compose; they are outside the task's area (shared files) and were not edited by it.",
+  "description": "Open items left by task real-gdpr-erasure-appointment. The definitions.json and chart items are needed before the new appointment version can start in a deployment that provisions the broker from definitions.json (RABBITMQ_PASSIVE_DECLARE=true) or in a chart deployment; they are outside the task's area (shared files) and were not edited by it.",
   "status": "open",
   "milestone": "M5",
   "area": "services/appointment",
@@ -10,10 +10,6 @@
   "checklist": [
     {
       "step": "scripts/rabbitmq/definitions.json: add q.appointment.customer.erasure (durable, x-dead-letter-exchange q.appointment.customer.erasure.dlx), its fanout dead-letter exchange and DLQ q.appointment.customer.erasure.dlq with the binding, and the binding customer.events -> q.appointment.customer.erasure with key evt.customer.deleted (as q.order-management.customer.erasure); then pass the queue to topologytest.AssertConsumes in services/appointment/cmd/server/topology_test.go (today recorded apart) and run scripts/check-rabbitmq-gitops-sync.sh",
-      "done": false
-    },
-    {
-      "step": "docker-compose.yml, appointment service: APP_ENV defaults to local (today it is empty and the service now refuses to start without ERASURE_REF_KEY outside dev) and ERASURE_REF_KEY is passed through, like order-management; check that the compose e2e and smoke runs start appointment",
       "done": false
     },
     {

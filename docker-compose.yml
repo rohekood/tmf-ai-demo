@@ -649,7 +649,12 @@ services:
       # of a slot, before which a work order can neither start nor complete.
       # The seed is refused in production too. APPOINTMENT_WFM_TIMEOUT (default 5s) bounds each call to the
       # workforce system made inside a transaction.
-      - APP_ENV=${APP_ENV:-}
+      # The erasure consumer (evt.customer.deleted, docs/architecture/PERSONAL_DATA.md s.4) needs
+      # ERASURE_REF_KEY and refuses to start without it unless APP_ENV is dev, development, test or
+      # local: compose defaults to local (the public development key, with a warning). Real
+      # deployments set APP_ENV and the key (docs/PRODUCTION_SECRETS.md).
+      - APP_ENV=${APP_ENV:-local}
+      - ERASURE_REF_KEY=${ERASURE_REF_KEY:-}
       - APPOINTMENT_WFM_PROVIDER=${APPOINTMENT_WFM_PROVIDER:-}
       - APPOINTMENT_WFM_ALLOW_STANDIN=${APPOINTMENT_WFM_ALLOW_STANDIN:-}
       - APPOINTMENT_STANDIN_SEED_CREW=${APPOINTMENT_STANDIN_SEED_CREW:-true}
