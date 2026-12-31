@@ -1,7 +1,7 @@
 {
   "title": "Terminate products whose sale has no fulfilment to finish (no decomposition rule, or a service order that never leaves acknowledged)",
   "description": "Priority: P3. Known limitation of real-product-termination-order: the API refuses a termination (409, \"has not reported yet\") while the order that sold the product has no final fulfilment, and an offering with no decomposition rule produces no service order, and a service order with no resource items stays acknowledged for good, so a product bought either way cannot be ended through the API although there is nothing (or nothing real) to take down. Decide how such a sale is recognised as having no fulfilment to wait for (decomposition records unmapped items; Service Ordering knows an order with no resource items), let Order Management accept the termination for it, and still end it in Product Inventory and Billing.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/order-management, services/order-decomposition, services/service-ordering",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T16:20:00Z",
@@ -55,16 +54,10 @@
     "pushed_at": "2026-12-31T16:26:44Z"
   },
   "review": {
-    "reviewed_at": "2026-12-31T17:01:27Z",
+    "reviewed_at": "2026-12-31T19:21:10Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/981",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Migration 000011 has no `SET LOCAL lock_timeout = '5s';`. docs/architecture/MIGRATIONS.md (s.3 Locks, checklist item 5) requires it on DDL that locks; ADD COLUMN takes ACCESS EXCLUSIVE on product_orders and would queue behind a long transaction and stall every replica's startup. Add it at the top of the up file (and the down file, which also takes the lock). Same defect as #965/#967.",
-        "file": "services/order-management/internal/infrastructure/postgres/migrations/000011_fulfilment_nothing_to_fulfil.up.sql",
-        "line": 6
-      }
-    ],
-    "notes": "Everything else verified: tests for the three modules pass with -race (all packages 100%), go vet, golangci-lint, gofmt, check-modules-standalone.sh exit 0, CI green on head. Mutations killed: CheckOriginal ignoring the flag (TestCheckOriginal fails); decomposition publishing one item (usecase test fails). Consumers checked by reading code: Service Inventory (completed with no items creates nothing, CreateServices returns early on empty), Assurance (acts on failed only), Order Management (ApplyFulfilment ranks states so a later inProgress/completed replaces the flag, duplicates and older states are stale; the row lock serialises), decomposition id is a random uuid, unique per order_id. Service Ordering termination skip only when ListRequests is empty. docs/interfaces consistent and additive. Follow-ups tracked in real-product-termination-without-fulfilment-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 rework verified. Migration 000011 up and down now start with SET LOCAL lock_timeout = '5s' (MIGRATIONS.md s.3; same form as agreement 000006/000008); golang-migrate's postgres driver runs a file as one multi-statement Exec (one implicit transaction), so SET LOCAL applies to the ALTER. New test TestRecordFulfilment_ATerminationWithNothingToTakeDownIsCompletedWithTheFlag: mutation (RecordFulfilment writes fulfilment_nothing_to_fulfil=false) makes it fail, reverted. ARCHITECTURE s.1.7 text checked against code (CheckOriginal, REST read, event flows, migration 11, deploy status) and is accurate. order-management all packages 100% with -race; order-decomposition and service-ordering pass with -race, all 100%; go vet and golangci-lint 0 issues on the three modules; check-modules-standalone.sh exit 0; CI green on head 979c4e24. Follow-up 1 (Assurance SLA clock) severity: low and latent. Assurance order clocks exist only for B2B orders; a breach only publishes evt.order.sla.breached to ex.domain.assurance (no status change, no notification, no escalation, per assurance docs; no in-repo consumer), and order-management, order-decomposition and service-ordering are not enabled in tmf-gitops dev. It is a false breach event for every B2B no-resource-item sale once the three are deployed and a consumer exists, so it must be fixed before anything acts on the breach event; it stays tracked in real-product-termination-without-fulfilment-followups with explicit steps."
   }
 }
