@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-auth0-customer-id-claim-followups review",
   "description": "Non-blocking findings from the review of PR #954 (task real-auth0-customer-id-claim-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "questions": [],
   "decisions": [
     {
@@ -54,5 +53,12 @@
     "pr_number": 957,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/957",
     "pushed_at": "2026-12-31T11:16:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T12:36:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/957",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran: go test -race -p 1 -count=1 for pkg/erasure, pkg/audituser, credit-check, agreement, party-management (all ok); coverage-gate.sh go for pkg, credit-check, agreement, party-management = 100%; node --test identity/auth0/actions 13 pass; golangci-lint (4 modules) 0 issues, go vet, gofmt clean; check-modules-standalone exit 0; CI green. Differential table (3018 cases, 153 changed) replayed through the real SQL canonical_customer_id (credit-check, ad-hoc test, removed): 0 mismatches with Go. Mutations caught: Go (38-byte case accepts any wrapper) fails the differential table test; SQL (dropped ^ anchor of the hyphenated branch) fails SQLAgreesWithGo and the trigger test. Blast radius: forms accepted before but not now are only 36+2 and 32+... wrapper values other than {} (any byte before/after a 36-char uuid, incl. whitespace in the callers that do not TrimSpace: shopping-cart, customer-management tx_manager, audituser). Real producers (Auth0 claim via the strict Action, BFF sub, events) emit canonical or non-uuid ids, so no CustomerRef change for any real id; credit-check/agreement/party-management trim first. PR #955 adds no party-management migration (no 000020 clash). DO-check scans every column the triggers cover (credit_history, credit_exemptions, agreements, parties, related_parties); count(*) takes ACCESS SHARE only, lock_timeout guards the function replace; failing the migration is acceptable (documented, dirty flag needs migrate force). No visible surface, no smoke run. Non-blocking findings tracked in real-auth0-customer-id-claim-followups-followups-followups."
   }
 }
