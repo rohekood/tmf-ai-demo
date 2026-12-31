@@ -619,6 +619,58 @@ func TestCreateResources_LocksSeveralExternalIDsWithoutDeadlock(t *testing.T) {
 		func() error { return repo.CreateResources(ctx, []domain.Resource{b1, b2}) })
 }
 
+// meetAfterFirstActivationLock makes the first activation advisory lock taken through db meet the
+// other transaction at r, each holding that lock. The order lock shares the statement text but not
+// its namespace argument, so it is told apart by the bound namespace.
+func meetAfterFirstActivationLock(t *testing.T, db *gorm.DB, r *rendezvous) {
+	t.Helper()
+	var once sync.Once
+	require.NoError(t, db.Callback().Raw().After("gorm:raw").Register("meet:activation-lock", func(tx *gorm.DB) {
+		if !strings.Contains(tx.Statement.SQL.String(), "pg_advisory_xact_lock") {
+			return
+		}
+		for _, v := range tx.Statement.Vars {
+			if v == "resource-inventory.activation" {
+				once.Do(r.meet)
+				return
+			}
+		}
+	}))
+}
+
+// Two completions lock overlapping external-id sets given in opposite orders. Each holds its first
+// activation lock until the other holds its own (or is blocked on it), so without the sort in
+// lockActivations each then waits for the lock the other holds and Postgres aborts one with a
+// deadlock. Sorted, both start at the same id: the second blocks there, the first goes on and
+// commits, and neither fails.
+func TestCreateResources_OppositeLockOrdersDoNotDeadlock(t *testing.T) {
+	ctx := context.Background()
+	spec := "RS_SORT_" + uuid.NewString()
+	lo, hi := "so-a-"+uuid.NewString()+":1", "so-b-"+uuid.NewString()+":1"
+	orderA, orderB := uuid.NewString(), uuid.NewString()
+	a := []domain.Resource{
+		withExternalID(newResource(orderA, "1", spec, "reserved", t0), hi),
+		withExternalID(newResource(orderA, "2", spec, "reserved", t0), lo),
+	}
+	b := []domain.Resource{
+		withExternalID(newResource(orderB, "1", spec, "reserved", t0), lo),
+		withExternalID(newResource(orderB, "2", spec, "reserved", t0), hi),
+	}
+	dbA, dbB := setupDB(t), setupDB(t)
+	r := newRendezvous(setupDB(t))
+	meetAfterFirstActivationLock(t, dbA, r)
+	meetAfterFirstActivationLock(t, dbB, r)
+
+	interleave(t,
+		func() error { return repository.NewRepository(dbA).CreateResources(ctx, a) },
+		func() error { return repository.NewRepository(dbB).CreateResources(ctx, b) })
+
+	check := repository.NewRepository(setupDB(t))
+	for _, res := range append(a, b...) {
+		assert.Equal(t, "reserved", stateOf(t, check, res))
+	}
+}
+
 // waitUntil polls cond every 10 ms until it holds or rendezvousTimeout passes.
 func waitUntil(cond func() bool) {
 	deadline := time.Now().Add(rendezvousTimeout)
