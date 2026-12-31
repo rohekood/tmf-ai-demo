@@ -1,7 +1,7 @@
 {
   "title": "Upgrade self-service UI to vitest 5 and React 19.3 together",
   "description": "Dependabot PRs #787 (@vitest/browser-playwright 5.1.2 alone: its peer requires vitest 5.1.2 while vitest and @vitest/coverage-v8 are pinned at 4.1.12; CI stayed green only because CI never runs `yarn test:stories`, the only consumer of @vitest/browser-playwright) and #789 (react-dom 19.3.1 alone; react stays 19.2.x so React refuses to run with mismatched react/react-dom) cannot merge as-is. Do both upgrades coherently in one change.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/self-service/ui",
   "depends_on": [],
@@ -43,7 +43,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T01:03:28Z",
@@ -69,5 +68,12 @@
     "pr_number": 942,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/942",
     "pushed_at": "2026-12-31T01:03:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T01:38:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/942",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "yarn.lock diff vs main contains only the vitest family (vitest, @vitest/*, chai, tinybench, obug, magic-string, std-env, why-is-node-running etc.) and react 19.3.1 consolidation (react, react-dom, scheduler, @types/react*), exactly one react/react-dom. Coverage measured on main vs PR: 148 files, 3269 statements, 2367 branches, 2016 tests, identical, 100%; config uses explicit include/exclude so vitest 5 defaults do not change the gate. install --immutable, lint, build, test, test:stories (135, real Chromium), coverage-gate ui and yarn smoke (UI smoke with stubbed Auth0, screenshots home/cart looked at, no console errors) pass. CI green on head 4d05d153. Follow-ups: jest-dom 8 (peer vitest>=5) would remove the shim; stories-in-CI tracked by ui-stories-tests-ci-wiring (stale path)."
   }
 }
