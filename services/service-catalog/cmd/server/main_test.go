@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/moby/moby/api/types/network"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -91,9 +92,12 @@ func runTests(m *testing.M) int {
 		postgres.WithDatabase("admin_db"),
 		postgres.WithUsername("postgres"),
 		postgres.WithPassword("password"),
+		// Ready means a query over the published port succeeds (the initial throw-away server only
+		// listens on a unix socket, and the host mapping can lag the log line), polled until the timeout.
 		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).WithStartupTimeout(60*time.Second)),
+			wait.ForSQL("5432/tcp", "pgx", func(host string, port network.Port) string {
+				return fmt.Sprintf("postgres://postgres:password@%s:%s/admin_db?sslmode=disable", host, port.Port())
+			}).WithStartupTimeout(60*time.Second).WithPollInterval(250*time.Millisecond)),
 	)
 	// Terminate even when Run fails: it may still hand back the started container.
 	defer func() {

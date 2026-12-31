@@ -240,6 +240,7 @@ real_case pkg-erasure-docs-personal-data docs/architecture/PERSONAL_DATA.md pkg
 real_case pkg-erasure-docs-secrets docs/PRODUCTION_SECRETS.md pkg
 real_case pkg-erasure-docs-backup docs/BACKUP_RESTORE.md pkg
 real_case pgtest-reads-audit-migration services/customer-management/internal/infrastructure/postgres/migrations/x.sql pkg/erasure/pgtest,services/customer-management
+real_case seed-scripts scripts/seed/seed-reference-data.sh services/service-catalog,services/product-configurator
 real_case interface-contracts docs/interfaces/billing.json services/account-payment,services/quote,pkg
 real_case shared-fixtures testdata/customer-status/statuses.json services/party-management,services/customer-management,services/product-catalog-management
 # A customer-management change selects exactly its readers, not unrelated services.

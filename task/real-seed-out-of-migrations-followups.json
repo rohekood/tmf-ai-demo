@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-seed-out-of-migrations review",
   "description": "Non-blocking findings from the review of PR #969 (https://github.com/rohekood/tmf-ai-demo/pull/969), parent task real-seed-out-of-migrations.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/product-configurator, services/service-catalog, scripts/seed",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "scripts/ci-module-inputs.txt: add 'services/service-catalog scripts/seed/' and 'services/product-configurator scripts/seed/' so a seed-only change selects both modules in changed-module CI",
-      "done": false
+      "done": true
     },
     {
       "step": "seed-reference-data.sh: when schema_migrations exists but has no row yet the probe prints an empty state, so the timeout message shows 'schema_migrations: ' with nothing; answer 'no version row' (COALESCE over a subselect) and cover it in the shell test",
-      "done": false
+      "done": true
     },
     {
       "step": "services/service-catalog cmd/server TestMain/test took 64s and failed once in a full -race -p 1 run (two clean reruns at 9s and 8s); find the timing-sensitive step (container start or readiness wait) and make it deterministic",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T19:26:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced the Postgres container readiness wait (wait.ForLog 'ready to accept connections' x2, 60s) in the four service-catalog TestMain files (cmd/server, adapter/worker, publisher, repository) with wait.ForSQL over the published port (driver pgx, SELECT 1, 250ms poll, same 60s bound); moby/moby/api became a direct dependency in service-catalog go.mod (needed to name network.Port).",
+      "rationale": "I could not reproduce the 64s failure (runs took 9s and 15s). The 64s matches the 60s log-wait StartupTimeout plus setup, so the inferred cause is that the log line occurrence count was missed or the host port mapping was not yet serving under load (the log wait never checks the port; with host.containers.internal the mapping can lag). ForSQL polls an observable condition, a query succeeding over the real port, which is what the tests need. Rejected: fixed sleeps (non-deterministic), postgres.BasicWaitStrategies (still depends on the 2-occurrence log count), changing only cmd/server (the other three share the identical pattern and risk)."
+    },
+    {
+      "timestamp": "2026-12-31T19:26:01Z",
+      "recorded_by": "task-worker",
+      "decision": "The 'no version row' probe uses COALESCE((SELECT ... FROM schema_migrations LIMIT 1), 'no version row'); the offline shell test checks the SQL text and the timeout message with a shim answering that state.",
+      "rationale": "The psql shim cannot evaluate SQL, so the SQL itself is asserted by pattern (the probe SQL is standard COALESCE/scalar-subselect, not run against a real Postgres here);. Rejected: a real Postgres in the shell test (the file is deliberately offline)."
     }
   ]
 }
