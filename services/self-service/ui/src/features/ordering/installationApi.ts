@@ -13,7 +13,7 @@ export interface InstallationAppointment extends InstallationSlot {
     status: string;
 }
 
-/** The area a technician must cover (both optional: the demo crew covers everywhere). */
+/** The area a technician must cover (both optional: an unrestricted crew covers everywhere). */
 export interface InstallationArea {
     city: string;
     postcode: string;

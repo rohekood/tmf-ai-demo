@@ -98,3 +98,24 @@ describe('getRuntimeConfig without a window', () => {
     expect(getRuntimeConfig().apiUrl).toBe('http://ssr');
   });
 });
+
+describe('getRuntimeConfig appName', () => {
+  const w = window as MutableWindow;
+  afterEach(() => {
+    delete w.__APP_CONFIG__;
+    vi.unstubAllEnvs();
+  });
+
+  it('defaults to the neutral product name', () => {
+    delete w.__APP_CONFIG__;
+    vi.stubEnv('VITE_APP_NAME', '');
+    expect(getRuntimeConfig().appName).toBe('TMF Self-Service');
+  });
+
+  it('prefers the runtime APP_NAME, then VITE_APP_NAME', () => {
+    vi.stubEnv('VITE_APP_NAME', 'Built Name');
+    expect(getRuntimeConfig().appName).toBe('Built Name');
+    w.__APP_CONFIG__ = { APP_NAME: 'Runtime Name' };
+    expect(getRuntimeConfig().appName).toBe('Runtime Name');
+  });
+});

@@ -1,6 +1,6 @@
-# TMF Demo UI
+# TMF Self-Service UI
 
-React 19 + TypeScript + Vite single-page app for the TMForum demo (qualification, cart, order
+React 19 + TypeScript + Vite single-page app for the TMForum self-service portal (qualification, cart, order
 capture). It talks to the Go BFF (`services/self-service`) and signs users in with Auth0.
 
 Package manager: **Yarn 4** through corepack (`packageManager` in `package.json`). Use
@@ -144,3 +144,7 @@ guards that). The route is public and unauthenticated, and its body is only `ok`
 - `yarn dev`: `vite.config.ts` proxies `/api`, `/ws` and `/readyz` to `http://localhost:8080`
   (override with `DEV_PROXY_TARGET`), so the indicator works with `VITE_API_URL` empty. If
   `VITE_API_URL` is set, the browser talks to that origin directly and the proxy is not used.
+
+## Product name
+
+The name in the tab title, header and sidebar is `APP_NAME` (runtime, through `config.js`; the container env var of the same name) or `VITE_APP_NAME` (build time), default `TMF Self-Service`.

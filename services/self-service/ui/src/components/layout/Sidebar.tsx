@@ -9,6 +9,7 @@ import { CartBadge } from '../../features/ordering/CartBadge';
 import { useApiHealth } from '../../hooks/useApiHealth';
 import { useMyProductsAvailable } from '../../features/products/api';
 import { ApiStatus } from './ApiStatus';
+import { getRuntimeConfig } from '../../config/runtime';
 import './Sidebar.css';
 
 interface NavItemProps {
@@ -49,6 +50,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, inert }: SidebarProps) {
+  const { appName } = getRuntimeConfig();
     const { user, isAuthenticated, isLoading } = useAuth();
     const userName = claimString(user?.name);
     const userEmail = claimString(user?.email);
@@ -80,8 +82,8 @@ export function Sidebar({ collapsed, mobileOpen, onToggleCollapse, onClose, iner
                 <div className="sidebar-logo">
                     <span className="sidebar-logo-text">TMF</span>
                 </div>
-                {!collapsed && <span className="sidebar-brand-name">Demo UI</span>}
-                {collapsed && <span className="sidebar-brand-name sr-only">Demo UI</span>}
+                {!collapsed && <span className="sidebar-brand-name">{appName}</span>}
+                {collapsed && <span className="sidebar-brand-name sr-only">{appName}</span>}
             </div>
 
             <nav className="sidebar-nav">

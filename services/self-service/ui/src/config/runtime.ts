@@ -1,8 +1,12 @@
+// Product name shown in the title, header and sidebar when none is configured (neutral on purpose).
+export const DEFAULT_APP_NAME = 'TMF Self-Service';
+
 type RuntimeConfig = {
   auth0Domain: string;
   auth0ClientId: string;
   auth0Audience: string;
   apiUrl: string;
+  appName: string;
 };
 
 type WindowWithConfig = Window & {
@@ -11,6 +15,7 @@ type WindowWithConfig = Window & {
     AUTH0_CLIENT_ID?: string;
     AUTH0_AUDIENCE?: string;
     API_URL?: string;
+    APP_NAME?: string;
   };
 };
 
@@ -29,5 +34,6 @@ export const getRuntimeConfig = (): RuntimeConfig => {
     auth0ClientId: cfg?.AUTH0_CLIENT_ID || import.meta.env.VITE_AUTH0_CLIENT_ID || '',
     auth0Audience: cfg?.AUTH0_AUDIENCE || import.meta.env.VITE_AUTH0_AUDIENCE || '',
     apiUrl: toApiOrigin(cfg?.API_URL || import.meta.env.VITE_API_URL || ''),
+    appName: cfg?.APP_NAME || import.meta.env.VITE_APP_NAME || DEFAULT_APP_NAME,
   };
 };

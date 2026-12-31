@@ -66,7 +66,7 @@ env:
     secretKey: PRICING_DB_URL
   # Extra container env (list of EnvVar).
   # PRICING_VAT_RATE: the one VAT rate added to every priced cart, a fraction from 0 to 1 (0.24 is
-  # 24 %, 0 or unset is no tax). The demo default is 0.24; set your own rate per environment.
+  # 24 %, 0 or unset is no tax). The default is 0.24; set your own rate per environment.
   # PRICING_TAX_RATES: the rates of the tax categories the catalog puts on an offering's price
   # (TMF620 ProductOfferingPrice.tax[].taxCategory): comma-separated "category=rate" or
   # "category@REGION=rate", each rate a fraction from 0 to 1. An offering without a category, or

@@ -5,10 +5,12 @@ import { Menu } from 'lucide-react';
 import { useAuth } from '../../auth/context';
 import { DESKTOP_QUERY } from './breakpoint';
 import { AppChromeInertContext } from './appChromeInert';
+import { getRuntimeConfig } from '../../config/runtime';
 import './Layout.css';
 
 export function Layout() {
     const { isLoading } = useAuth();
+    const { appName } = getRuntimeConfig();
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -108,7 +110,7 @@ export function Layout() {
                     <div className="layout-header-content">
                         <div className="layout-header-title">
                             {/* App branding, not the page heading — each page provides its own <h1>. */}
-                            <div className="layout-header-brand">TMF Demo</div>
+                            <div className="layout-header-brand">{appName}</div>
                         </div>
                         <button
                             ref={toggleRef}
