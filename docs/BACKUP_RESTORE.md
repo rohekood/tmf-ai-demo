@@ -55,7 +55,7 @@ scripts/pg-backup.sh restore <dir>   # verify, then restore each dump
 * Files are mode 600 (`globals.sql` has role password hashes). **Encrypt and copy the directory off
   the Postgres host** (object storage with versioning, retention of your choice: at least 7 daily and 4 weekly
   copies is recommended); a backup on the volume it protects is not a backup.
-* Restore refuses, before changing anything, when a target database already holds objects (tables, views, materialized views, sequences, foreign tables, or functions and procedures in a user schema; objects of an extension do not count);
+* Restore refuses, before changing anything, when a target database already holds objects (tables, views, materialized views, sequences, foreign tables, functions and procedures, enum, composite, domain and range types, or a schema other than `public`; objects of an extension do not count; large objects, publications and event triggers are not counted, so a database holding only those is treated as empty);
   `RESTORE_REPLACE=1` drops that database first. `RESTORE_GLOBALS=1` replays `globals.sql` (roles; needed
   on a new cluster; "role already exists" errors are expected). Restore keeps object owners, so the
   application roles must exist (replay globals, or create them).

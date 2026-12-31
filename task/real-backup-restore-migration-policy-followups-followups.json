@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-backup-restore-migration-policy-followups review",
   "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy-followups (PR #970, https://github.com/rohekood/tmf-ai-demo/pull/970).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "docs",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "scripts/pg-backup.test.sh stubs psql, so the object_count SQL is only checked as query text (a grep for 'v', 'm', 'S', pg_proc); removing 'v' from the relkind list fails only that string assertion, not a behavioural one. Add a test against a real Postgres (CI service container or a gated case) that creates a view-only, sequence-only, function-only and extension-only database and asserts object_count is >0, >0, >0 and 0. The reviewer ran the query by hand on postgres:16: empty 0, view 1, matview 1, sequence 1, function 1, procedure 1, extension-only (pgcrypto, hstore) 0, identity table 2, partitioned table 2, foreign table 1, table in a second schema 1.",
-      "done": false
+      "done": true
     },
     {
       "step": "A database holding only user types (enum, composite) or domains still counts as 0 objects (verified on postgres:16), so a restore would go over it without the refusal; the same holds for schemas, large objects, publications and event triggers. Either count pg_type/pg_namespace objects too or state the limit in BACKUP_RESTORE.md s.4 and the pg-backup.sh header.",
-      "done": false
+      "done": true
     },
     {
       "step": "Flaky test seen in CI on this PR: services/customer-management cmd/server TestRun_ListenerStartFailureIsReturnedAndLogged failed once, rerun green; no existing task covers it. Find the race or timing assumption and make it deterministic.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T16:17:50Z",
+      "recorded_by": "task-worker",
+      "decision": "object_count now also counts enum/composite/domain/range types (excluding array types, table row types, multiranges and extension-owned types) and schemas other than public; large objects, publications and event triggers stay uncounted and are documented as the limit in BACKUP_RESTORE.md s.4 and the pg-backup.sh header.",
+      "rationale": "Counting types and schemas closes the realistic gap (a restore over a database with only types/schemas would fail or mix) at the cost of one SQL clause each, and the real-Postgres test covers it. Documenting only was rejected for those two; large objects, publications and event triggers were left documented because they are cluster-level or rare and counting them needs extra privileges/queries."
+    },
+    {
+      "timestamp": "2026-12-31T16:17:50Z",
+      "recorded_by": "task-worker",
+      "decision": "The real-Postgres object_count test lives in scripts/pg-backup.test.sh (already in the CI Script self-tests list), uses postgres:16.6 through docker, and fails instead of skipping when CI=true and docker is missing; locally it prints SKIP.",
+      "rationale": "A new script would need a .github/workflows edit, which is out of scope (human-merge path). A service container was rejected for the same reason."
+    },
+    {
+      "timestamp": "2026-12-31T16:17:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Flaky TestRun_ListenerStartFailureIsReturnedAndLogged was a data race, not timing: run returned (listener fails at once) before the health-server goroutine read the package-level listenHTTP seam, while the test cleanup restored it. Fixed by binding listenHTTP on run's goroutine before starting the serve goroutine.",
+      "rationale": "Reproduced with -race -count=50 (1 DATA RACE before, none after). Sleeps or waits in the test were rejected: the read had to be ordered before run returns, which only the code change guarantees. Behaviour is unchanged."
     }
   ]
 }

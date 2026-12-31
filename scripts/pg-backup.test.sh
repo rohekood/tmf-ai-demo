@@ -119,7 +119,7 @@ if [ "$(calls 'DROP DATABASE "tmf_b_db" WITH (FORCE)')" -eq 1 ] && [ "$(calls 'D
 reset; echo tmf_a_db >"$stub/existing"
 "$script" backup "$tmp/r3" >/dev/null 2>&1; : >"$stub/calls"
 "$script" restore "$tmp/r3" >/dev/null 2>&1
-for kind in "'v'" "'m'" "'S'" "FROM pg_proc"; do
+for kind in "'v'" "'m'" "'S'" "FROM pg_proc" "FROM pg_type" "FROM pg_namespace"; do
   if tr '\n' ' ' <"$stub/calls" | grep -F -- "$kind" | grep -q 'pg_class'; then check "populated check query covers $kind" 0; else check "populated check query covers $kind" 1; fi
 done
 # a database holding only a view, sequence or function is refused without RESTORE_REPLACE=1
@@ -194,6 +194,51 @@ mkdir "$tmp/empty"; (cd "$tmp/empty" && : >SHA256SUMS)
 check "restore refuses a backup with no dumps" $((! $? ))
 "$script" >/dev/null 2>&1; [ $? -eq 2 ]; check "usage without arguments exits 2" $?
 "$script" bogus x >/dev/null 2>&1; [ $? -eq 2 ]; check "usage with an unknown command exits 2" $?
+
+# --- object_count against a real Postgres (docker). CI (CI=true) must run this: no docker fails there.
+pg_image="postgres:16.6"
+if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+  if [ "${CI:-}" = true ]; then check "real Postgres case needs docker in CI" 1; else echo "SKIP: real Postgres object_count case (docker is not available)"; fi
+else
+  cid="$(docker run -d --rm -e POSTGRES_PASSWORD=pw "$pg_image" 2>"$tmp/docker.err")" || { cat "$tmp/docker.err"; cid=""; }
+  if [ -z "$cid" ]; then check "real Postgres container started" 1; else
+    trap 'docker rm -f "$cid" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+    ready=1
+    for _ in $(seq 1 60); do
+      # the entrypoint restarts the server after initdb: ready = two consecutive answers over TCP
+      if docker exec "$cid" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && docker exec -u postgres "$cid" psql -X -q -h 127.0.0.1 -c 'SELECT 1' >/dev/null 2>&1; then ready=0; break; fi
+      sleep 1
+    done
+    check "real Postgres is ready" $ready
+    if [ "$ready" -eq 0 ]; then
+      export PATH="${PATH#"$stub/bin:"}" # the real client tools, through the container
+      rpsql() { docker exec -i -u postgres "$cid" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 "$@"; }
+      count_of() { # count_of <name> <setup sql>: object_count of a fresh database
+        rpsql -d postgres -c "CREATE DATABASE $1" >/dev/null || { echo x; return; }
+        if [ -n "$2" ]; then rpsql -d "$1" -c "$2" >/dev/null || { echo x; return; }; fi
+        PGHOST=127.0.0.1 PG_EXEC="docker exec -i -u postgres $cid" bash -c 'source <(sed -n "/^object_count()/,/^}/p;/^dbsql()/p;/^pg()/p" "$0"); read -r -a pg_exec <<<"$PG_EXEC"; object_count "$1"' "$script" "$1"
+      }
+      expect() { # expect <name> <setup sql> <zero|positive>
+        local n; n="$(count_of "$1" "$2")"
+        if [ "$3" = zero ]; then [ "$n" = 0 ]; else [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ]; fi
+        check "real object_count of a $1 database is $3 (got $n)" $?
+      }
+      expect empty_db "" zero
+      expect view_only "CREATE VIEW v AS SELECT 1" positive
+      expect matview_only "CREATE MATERIALIZED VIEW m AS SELECT 1" positive
+      expect sequence_only "CREATE SEQUENCE s" positive
+      expect function_only "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'" positive
+      expect enum_only "CREATE TYPE e AS ENUM ('a')" positive
+      expect composite_only "CREATE TYPE c AS (a int)" positive
+      expect domain_only "CREATE DOMAIN d AS int" positive
+      expect range_only "CREATE TYPE r AS RANGE (subtype = int)" positive
+      expect schema_only "CREATE SCHEMA extra" positive
+      expect table_only "CREATE TABLE t (id int)" positive
+      expect extension_only "CREATE EXTENSION pgcrypto; CREATE EXTENSION hstore" zero
+    fi
+    docker rm -f "$cid" >/dev/null 2>&1
+  fi
+fi
 
 if [ "$failures" -ne 0 ]; then echo "$failures failed"; exit 1; fi
 echo "all pg-backup tests passed"

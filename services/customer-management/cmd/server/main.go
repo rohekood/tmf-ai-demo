@@ -331,9 +331,13 @@ func run(ctx context.Context,
 		Handler: mux,
 	}
 
+	// The bind happens here, on run's own goroutine, not in the goroutine below: run can return
+	// (a listener that fails at once) before that goroutine is scheduled, and a late read of the
+	// package-level listenHTTP seam would race with a test restoring it.
+	ln, listenErr := listenHTTP("tcp", srv.Addr)
 	go func() {
 		slog.Info("starting health check server", "addr", ":"+port)
-		ln, err := listenHTTP("tcp", srv.Addr)
+		err := listenErr
 		if err == nil {
 			err = srv.Serve(ln)
 		}
