@@ -34,5 +34,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Mutations verified: namespace changed and statement text changed fail with the 'never fired' message; sort removed fails with deadlock. Counter is once-guarded so it cannot exceed 1. Tests, 100% coverage, lint, vet, standalone modules, CI all green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T14:21:43Z",
+    "verdict": "merge",
+    "notes": "Skimmed diff (test-only: atomic fired counter, asserted ==1 on both handles). Mutation: namespace changed to activationX -> 'never fired on handle A' failure, reverted. -race -count=3 on the test passes. Full resource-inventory tests -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (0 behind), CI all green on head."
   }
 }
