@@ -67,5 +67,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Only the seed test and task files changed since the previous accepted review; Go unchanged. Blank-operator test now sets STUB_OUT='Z|T' and asserts exit 2 plus message. Mutation: guard line deleted -> test FAILS ('expected exit 2, got 0'); restored -> ok. Seed test ok, shellcheck v0.10.0 clean on both seed scripts, check-helm-charts OK, CI all green (45 checks: pass, 3 skipped). No follow-ups: the reviewer followups file was removed, no new non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T23:34:22Z",
+    "verdict": "merge",
+    "notes": "Round 2 after my earlier more_work. Since the previously reviewed head only the seed test and task files changed (Go unchanged); deleting the reviewer followups file is honest (it held only the blank-operator finding, now fixed; nothing depends on it). Mutation: deleted the blank-operator guard in seed-gazetteer.sh -> seed-gazetteer.test.sh FAILS ('expected exit 2, got 0'); restored, test ok. Re-ran seed test, shellcheck v0.10.0 clean on seed-gazetteer.sh and its test, scripts/check-helm-charts.sh OK, validate-task-board no violations. CI on head df7d6e35 all green incl. CI summary."
   }
 }
