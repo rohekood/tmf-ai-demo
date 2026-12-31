@@ -58,5 +58,11 @@
       "rationale": "The previous release still cancels items without a date during a rolling deploy, so the constraint is the contract step (docs/architecture/MIGRATIONS.md s.3). Followup: add that constraint (NOT VALID then VALIDATE) once this release is on every replica. Existing check and unique constraints are unchanged: the live pool_item index only names completed items."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-allocation-delete-action",
+    "pr_number": 943,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/943",
+    "pushed_at": "2026-12-31T01:10:27Z"
+  }
 }
