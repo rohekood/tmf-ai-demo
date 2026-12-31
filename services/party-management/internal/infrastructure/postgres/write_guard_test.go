@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"tmf/pkg/audituser"
 	"tmf/pkg/writeguard"
 	"tmf/services/party-management/internal/domain"
 
@@ -25,7 +26,7 @@ import (
 
 func TestWrites_AreAuditedWithTheContextUserNeverTheDatabaseLogin(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	login := func() (v string) {
 		require.NoError(t, db.Raw(`SELECT session_user`).Scan(&v).Error)
 		return v
@@ -71,6 +72,11 @@ func TestWrites_AreAuditedWithTheContextUserNeverTheDatabaseLogin(t *testing.T) 
 		}
 		for _, s := range steps {
 			t.Run(s.name+"/"+want, func(t *testing.T) {
+				// The erase is the system's, never the user's of the command (PERSONAL_DATA.md 4.8).
+				want := want
+				if s.name == "delete party" {
+					want = audituser.SystemUser(serviceName)
+				}
 				resetAuditLog(t, db)
 				id := "wg-" + uuid.NewString()
 				if s.pre != "" {

@@ -15,6 +15,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/erasure"
 	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/party-management/internal/config"
@@ -46,6 +47,11 @@ var (
 	// shorten it.
 	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
 	outboxPruneInterval = time.Hour
+	// sweepSoftDeleted is the start-up erase of the parties that earlier releases soft-deleted; a seam
+	// so the unit tests, which run on a database handle that is not connected, can skip it.
+	sweepSoftDeleted = func(ctx context.Context, h *rabbitTransport.Handlers) (int, int, error) {
+		return h.EraseDeletedParties(ctx)
+	}
 )
 
 // outboxStopTimeout bounds how long shutdown waits for the outbox worker goroutine.
@@ -219,6 +225,14 @@ func run(
 		return err
 	}
 
+	// The key of the customer_ref the tombstone ledger and the erasure confirmation hold instead of the
+	// person's id (PERSONAL_DATA.md 4.5): without it the service does not start, unless APP_ENV is a
+	// development value.
+	keys, err := erasure.LoadConsumerKeys(envFn)
+	if err != nil {
+		return fmt.Errorf("failed to load the erasure keys: %w", err)
+	}
+
 	db, err := dbDialFn(cfg.PostgresURL)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
@@ -235,7 +249,7 @@ func run(
 	}
 	defer func() { _ = connMgr.Close() }()
 
-	repo := infraPostgres.NewPartyRepository(db)
+	repo := infraPostgres.NewPartyRepository(db, keys, cfg.OutboxRetention)
 	publisher, err := newPublisherFn(cfg.RabbitMQURL)
 	if err != nil {
 		return fmt.Errorf("failed to create publisher: %w", err)
@@ -287,6 +301,21 @@ func run(
 		// The pruner's only blocking call is a statement bound to signalCtx, so it ends at once.
 		<-prunerDone
 	}()
+
+	// The parties that earlier releases soft-deleted are erased now (PERSONAL_DATA.md 3.2): no
+	// soft-deleted personal data may remain. Alongside the listener: each party is its own transaction
+	// under the lock of its erase, so it is safe against a command for the same party.
+	sweepDone := make(chan struct{})
+	go func() {
+		defer close(sweepDone)
+		erased, failed, err := sweepSoftDeleted(signalCtx, handlers)
+		if err != nil {
+			logger.Error("could not list the soft-deleted parties", "error", err)
+			return
+		}
+		logger.Info("soft-deleted parties erased", "erased", erased, "failed", failed)
+	}()
+	defer func() { stop(); <-sweepDone }()
 
 	// A listener that stops after a broker connection loss is restarted on the reconnected
 	// connection; one that stops for any other reason leaves the service unable to serve

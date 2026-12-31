@@ -125,12 +125,12 @@ func resetOnce(t *testing.T) {
 	require.NoError(t, testDB.Exec(`TRUNCATE parties, individuals, organizations, party_contact_mediums,
 		identifications, related_parties, party_characteristics, external_references,
 		party_tax_exemptions, attachment_contents, party_attachments, outbox_events,
-		audit.logged_actions RESTART IDENTITY CASCADE`).Error)
+		erased_customers, audit.logged_actions RESTART IDENTITY CASCADE`).Error)
 }
 
 func TestCreateIndividual(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := &domain.Individual{
@@ -163,7 +163,7 @@ func TestCreateIndividual(t *testing.T) {
 
 func TestCreateOrganization(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	org := &domain.Organization{
@@ -192,7 +192,7 @@ func TestCreateOrganization(t *testing.T) {
 
 func TestUpdateIndividual(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := &domain.Individual{
@@ -232,7 +232,7 @@ func TestUpdateIndividual(t *testing.T) {
 
 func TestUpdateOrganization(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	org := &domain.Organization{
@@ -269,7 +269,7 @@ func TestUpdateOrganization(t *testing.T) {
 
 func TestDeleteParty_Individual(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := &domain.Individual{
@@ -295,7 +295,7 @@ func TestDeleteParty_Individual(t *testing.T) {
 
 func TestDeleteParty_Organization(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	org := &domain.Organization{
@@ -321,7 +321,7 @@ func TestDeleteParty_Organization(t *testing.T) {
 
 func TestUpdateParty_TypeSwitch(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := &domain.Individual{
@@ -386,7 +386,7 @@ func TestUpdateParty_TypeSwitch(t *testing.T) {
 
 func TestSearchParties_ByGivenName(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind1 := &domain.Individual{
@@ -424,7 +424,7 @@ func TestSearchParties_ByGivenName(t *testing.T) {
 
 func TestSearchParties_ByTradingName(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	org1 := &domain.Organization{
@@ -462,7 +462,7 @@ func TestSearchParties_ByTradingName(t *testing.T) {
 
 func TestSearchParties_ByType(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := &domain.Individual{

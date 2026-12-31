@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/party-management/internal/domain"
 )
@@ -59,7 +60,14 @@ func (w *OutboxWorker) processEvent(ctx context.Context, event domain.OutboxEven
 	exchange := "tmf.events"
 
 	publishCtx := ctx
-	if len(event.Headers) > 0 {
+	// The confirmation of an erase goes to privacy.events, where Customer Management's completion
+	// ledger listens (docs/interfaces/customer-erasure.json), and carries no user: it names a service and
+	// a customer_ref, never a person, whatever its stored headers hold. It is mandatory: with no queue
+	// bound the publish fails and the row stays PENDING, so a lost confirmation is retried, not dropped.
+	if event.RoutingKey == erasure.ConfirmationRoutingKey {
+		exchange = erasure.ConfirmationExchange
+		publishCtx = rabbitmq.WithMandatory(ctx)
+	} else if len(event.Headers) > 0 {
 		var headers map[string]string
 		if err := json.Unmarshal(event.Headers, &headers); err == nil {
 			if user, ok := headers["user"]; ok {

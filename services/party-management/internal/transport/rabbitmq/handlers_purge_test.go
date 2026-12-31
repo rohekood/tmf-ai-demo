@@ -43,12 +43,12 @@ func TestHandlePurgeParty_Success(t *testing.T) {
 		ID:     "party-1",
 		Status: string(domain.PartyStatusDeleted),
 	}, nil)
-	repo.On("DeleteParty", ctx, "party-1").Return(nil)
+	repo.On("ErasePerson", ctx, "party-1", []domain.PartyStatus{domain.PartyStatusDeleted}).Return(domain.ErasureResult{Found: true}, nil)
 
 	body, _ := json.Marshal(DeletePartyPayload{ID: "party-1"})
 	err := h.HandlePurgeParty(ctx, amqp.Delivery{Body: body})
 	assert.NoError(t, err)
-	repo.AssertCalled(t, "DeleteParty", ctx, "party-1")
+	repo.AssertCalled(t, "ErasePerson", ctx, "party-1", []domain.PartyStatus{domain.PartyStatusDeleted})
 }
 
 func TestHandlePurgeParty_NotDeleted(t *testing.T) {
@@ -64,7 +64,7 @@ func TestHandlePurgeParty_NotDeleted(t *testing.T) {
 	body, _ := json.Marshal(DeletePartyPayload{ID: "party-2"})
 	err := h.HandlePurgeParty(ctx, amqp.Delivery{Body: body})
 	assert.NoError(t, err) // error is replied to caller, handler returns nil
-	repo.AssertNotCalled(t, "DeleteParty", testifymock.Anything, testifymock.Anything)
+	repo.AssertNotCalled(t, "ErasePerson", testifymock.Anything, testifymock.Anything, testifymock.Anything)
 }
 
 func TestHandlePurgeParty_PartyNotFound(t *testing.T) {
@@ -73,11 +73,11 @@ func TestHandlePurgeParty_PartyNotFound(t *testing.T) {
 
 	ctx := context.Background()
 	repo.On("GetParty", ctx, "party-x").Return(nil, domain.ErrNotFound)
+	repo.On("ErasePerson", ctx, "party-x", testifymock.Anything).Return(nil, domain.ErrNotFound)
 
 	body, _ := json.Marshal(DeletePartyPayload{ID: "party-x"})
 	err := h.HandlePurgeParty(ctx, amqp.Delivery{Body: body})
 	assert.NoError(t, err)
-	repo.AssertNotCalled(t, "DeleteParty", testifymock.Anything, testifymock.Anything)
 }
 
 func TestHandlePurgeParty_MissingID(t *testing.T) {

@@ -53,7 +53,7 @@ func isPKViolation(err error) bool {
 // free id and the party's own ids are kept; the reply is the same whether the id was taken.
 func TestChildIDs_ForeignIDRegenerated(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	foreign, free := uuid.NewString(), uuid.NewString()
@@ -104,7 +104,7 @@ func TestChildIDs_ForeignIDRegenerated(t *testing.T) {
 // nothing to learn from. Rows written are still sorted by their final ids.
 func TestChildIDs_NoExistenceOracle(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	taken := uuid.NewString()
@@ -135,7 +135,7 @@ func sortedIDs(t *testing.T, repo *PartyRepository, id string) []string {
 // A foreign id that appears twice in one payload gets two fresh ids.
 func TestChildIDs_ForeignIDTwiceInPayload(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	taken := uuid.NewString()

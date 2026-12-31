@@ -176,7 +176,7 @@ func assertNoParty(t *testing.T, db *gorm.DB, id string) {
 func TestPartyRepository_CreateFailures(t *testing.T) {
 	db, _ := setupTestDB(t)
 	f := newFaultDB(t)
-	repo := NewPartyRepository(f.DB)
+	repo := NewPartyRepository(f.DB, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	t.Run("individual", func(t *testing.T) {
@@ -223,8 +223,8 @@ func TestPartyRepository_CreateFailures(t *testing.T) {
 func TestPartyRepository_UpdateFailures(t *testing.T) {
 	db, _ := setupTestDB(t)
 	f := newFaultDB(t)
-	plain := NewPartyRepository(db)
-	repo := NewPartyRepository(f.DB)
+	plain := NewPartyRepository(db, testKeys, testOutboxRetention)
+	repo := NewPartyRepository(f.DB, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	// seedInd / seedOrg create the party the update will touch, through the
@@ -329,50 +329,11 @@ func TestPartyRepository_UpdateFailures(t *testing.T) {
 	})
 }
 
-func TestPartyRepository_DeleteFailures(t *testing.T) {
-	db, _ := setupTestDB(t)
-	f := newFaultDB(t)
-	plain := NewPartyRepository(db)
-	repo := NewPartyRepository(f.DB)
-	ctx := context.Background()
-
-	tests := []struct {
-		name  string
-		typ   domain.PartyType
-		fault fault
-	}{
-		{"party lookup", domain.PartyTypeIndividual, fault{op: "query", table: "parties"}},
-		{"individual row", domain.PartyTypeIndividual, fault{op: "delete", table: "individuals"}},
-		{"organization row", domain.PartyTypeOrganization, fault{op: "delete", table: "organizations"}},
-		{"party row of an individual", domain.PartyTypeIndividual, fault{op: "delete", table: "parties"}},
-		{"party row of an organization", domain.PartyTypeOrganization, fault{op: "delete", table: "parties"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			defer f.disarm()
-			id := "flt-" + uuid.NewString()
-			if tt.typ == domain.PartyTypeIndividual {
-				require.NoError(t, plain.CreateIndividual(ctx, newInd(id)))
-			} else {
-				require.NoError(t, plain.CreateOrganization(ctx, newOrg(id)))
-			}
-			f.arm(tt.fault)
-
-			err := repo.DeleteParty(ctx, id)
-
-			require.ErrorIs(t, err, errInjected)
-			assert.NotErrorIs(t, err, domain.ErrNotFound)
-			_, getErr := plain.GetParty(ctx, id)
-			assert.NoError(t, getErr, "a failed delete must roll back")
-		})
-	}
-}
-
 func TestPartyRepository_ReadFailures(t *testing.T) {
 	db, _ := setupTestDB(t)
 	f := newFaultDB(t)
-	plain := NewPartyRepository(db)
-	repo := NewPartyRepository(f.DB)
+	plain := NewPartyRepository(db, testKeys, testOutboxRetention)
+	repo := NewPartyRepository(f.DB, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	indID, orgID := "flt-"+uuid.NewString(), "flt-"+uuid.NewString()
@@ -447,7 +408,7 @@ func TestOutboxWorker_ProcessEvent_MarkProcessedFailure(t *testing.T) {
 
 func TestSearchParties_ByStatus(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 	status := "Status-" + uuid.NewString()
 	active := newInd("srch-" + uuid.NewString())
@@ -466,7 +427,7 @@ func TestSearchParties_ByStatus(t *testing.T) {
 // is_legal_entity alone must join the organizations table itself.
 func TestSearchParties_IsLegalEntityWithoutOtherOrganizationCriteria(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 	org := newOrg("srch-" + uuid.NewString())
 	org.IsLegalEntity = true

@@ -52,7 +52,7 @@ func richIndividual(id string) *domain.Individual {
 
 func TestCharacterization_IndividualRoundTrip(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 	id := "char-ind-" + uuid.NewString()
 
@@ -135,7 +135,7 @@ func TestCharacterization_IndividualRoundTrip(t *testing.T) {
 
 func TestCharacterization_OrganizationRoundTrip(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 	id := "char-org-" + uuid.NewString()
 
@@ -161,7 +161,7 @@ func TestCharacterization_OrganizationRoundTrip(t *testing.T) {
 // table and column names the persistence models must keep mapping to.
 func TestCharacterization_TablesAndColumns(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 	id := "char-cols-" + uuid.NewString()
 	require.NoError(t, repo.CreateIndividual(ctx, richIndividual(id)))

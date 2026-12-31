@@ -16,7 +16,7 @@ func TestUpdateIndividual_TypeMigration_OrgToInd(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	org := &domain.Organization{
@@ -52,7 +52,7 @@ func TestUpdateOrganization_TypeMigration_IndToOrg(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := &domain.Individual{
@@ -88,7 +88,7 @@ func TestUpdateSubResources_AllTypes(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 	erID := uuid.New().String()
 	teID := uuid.New().String()
@@ -193,7 +193,7 @@ func TestCreateWithAttachment_S3RefType(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	attID := uuid.New().String()
 
 	ind := &domain.Individual{
@@ -224,7 +224,7 @@ func TestCreateWithAttachment_DefaultRefType(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	attID := uuid.New().String()
 
 	ind := &domain.Individual{
@@ -253,7 +253,7 @@ func TestGetOrganization_NotFound(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	_, err := repo.GetOrganization(context.Background(), "nonexistent-org")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
@@ -264,7 +264,7 @@ func TestGetIndividual_NotFound(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	_, err := repo.GetIndividual(context.Background(), "nonexistent-ind")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }

@@ -80,12 +80,12 @@ All commands and queries are consumed from `party.commands`. Payload field names
 | `cmd.party.update` | Same shape as create, plus `id` and optional `status` | Replaces the attributes of an existing party. Emits `evt.party.updated`, and `evt.party.stateChange` when the status changed. Replies with the updated JSON. |
 | `cmd.party.patch` | `{"id", "givenName"?, "familyName"?, "status"?}` | Partial update: `givenName`/`familyName` apply to an Individual only, `status` to either type. The party type is read from the database. Emits `evt.party.updated`, and `evt.party.stateChange` when the status changed. Replies with the updated JSON. |
 | `cmd.party.delete` | `{"id"}` | Starts the deletion saga: sets the status to `DeletionPending` and emits `evt.party.deletion_initiated` and `evt.party.stateChange`. Replies `{"status": "deletion_initiated"}`. A no-op success when already pending. Before the saga starts, the optional customer pre-check (`CustomerCheckerRPC.HasCustomers`) sends `query.customer.search` `{"partyId"}` to customer-management with the caller's `Authorization` forwarded as an explicit header (customer-management's `JWTMiddleware` rejects the query without it). If it finds an active customer linked to the party ("active" is the saga's definition: any status except exactly `Closed` and `Suspended`, pinned in `testdata/customer-status/statuses.json`, which a test in each service asserts against, applied to the reply because `query.customer.search` only filters by equality; a party whose customers are all closed or suspended is not blocked) the handler replies `{"error", "code": "CONFLICT"}` and does not start the saga. **The pre-check fails closed**: a failed RPC (timeout, broker error), an error reply (for instance a rejected token) or a reply that is not a JSON array of customers refuses the delete with `{"error": "could not verify that the party has no linked customers; the party was not deleted, try again later", "code": "INTERNAL"}` (the BFF maps `INTERNAL` to 502); nothing is changed and the caller may retry. The pre-check is only an early rejection: a customer that becomes active after it passed is still caught by the saga, where customer-management answers `evt.party.deletion_initiated` with `cmd.party.cancel_deletion`. |
-| `cmd.party.finalize_deletion` | `{"id"}` | Saga step 2: when the party is `DeletionPending`, soft-deletes it (status `Deleted`) and emits `evt.party.deleted` and `evt.party.stateChange`. Skipped (logged) when the party is in any other state. No reply. |
+| `cmd.party.finalize_deletion` | `{"id"}` | Saga step 2: when the party is `DeletionPending` (or `Deleted` by an earlier release) **hard-erases the person** (section 8) and emits `evt.party.deleted` and `evt.party.stateChange` (not again for a party an earlier release had already marked `Deleted`). A party in any other state is skipped (logged); a party that is already gone but in the erasure ledger is confirmed again and the command succeeds; a party that never existed answers not found. No reply. |
 | `cmd.party.cancel_deletion` | `{"id"}` | Compensation: when the party is `DeletionPending`, sets it back to `Active` and emits `evt.party.stateChange`. Any other state is a no-op. No reply. |
-| `cmd.party.purge` | `{"id"}` | Permanently removes a party that is already `Deleted` (`DeleteParty`). Replies `{"status": "purged", "id"}`; for a party in another state it replies `{"error": ...}`. Emits no event. |
+| `cmd.party.purge` | `{"id"}` | Operator command: permanently removes a party that is `Deleted`, through the same erase as the finalisation (section 8), so it is complete (audit, outbox, ledger, confirmation) and **idempotent**. Replies `{"status": "purged", "id"}`, also for an id that was already erased; `NOT_FOUND` for an id that never existed (no tombstone is written for it); `{"error": ...}` for a party in another state. Emits no `evt.party.*` event. |
 
 *   **Middleware**: every command **and every query** passes `AuthMiddleware` (copies the `user` header into the context) and `JWTMiddleware` (rejects a delivery without an `Authorization` header; the token signature is not verified yet). The two saga commands `cmd.party.finalize_deletion` and `cmd.party.cancel_deletion` are the exception: customer-management sends them in reaction to `evt.party.deletion_initiated`, and since the outbox no longer stores the originating user's token (GAP-012) they arrive with the `user` header only, so they pass `AuthMiddleware` but not `JWTMiddleware` (`bearerRequired` in `listener.go`). The rejection is reported like any handler failure (see Failure behaviour), but its reply body is `{"error": "missing Authorization header"}` with **no `code`**, unlike the `{"error", "code"}` shape of 1.2. Consumed events (`evt.customer.created`) do not pass the middleware.
-*   **Trust model of the saga commands**: no token and no signature is checked on `cmd.party.finalize_deletion` and `cmd.party.cancel_deletion` (and `JWTMiddleware` only checks that an `Authorization` header is present for the other commands, not its content). Whether a message may trigger them therefore rests on broker access control alone: any publisher with write access to `tmf.party` can finalize (soft-delete) or cancel the deletion of any party that is `DeletionPending`, exactly as before GAP-012, when any non-empty `Authorization` string was enough. The same holds for customer-management's `evt.party.*` consumer on `tmf.events`: any publisher on that exchange can drive it. Restrict who may publish with RabbitMQ users and permissions (vhost write permissions on `tmf.party` and `tmf.events`). Follow-up: gap-010-backend-scope-enforcement should authorise these saga messages by their origin (for example the broker user or `app-id`) rather than skip authorisation for them.
+*   **Trust model of the saga commands**: no token and no signature is checked on `cmd.party.finalize_deletion` and `cmd.party.cancel_deletion` (and `JWTMiddleware` only checks that an `Authorization` header is present for the other commands, not its content). Whether a message may trigger them therefore rests on broker access control alone: any publisher with write access to `tmf.party` can finalize (erase, irreversibly) or cancel the deletion of any party that is `DeletionPending`, exactly as before GAP-012, when any non-empty `Authorization` string was enough. The same holds for customer-management's `evt.party.*` consumer on `tmf.events`: any publisher on that exchange can drive it. Restrict who may publish with RabbitMQ users and permissions (vhost write permissions on `tmf.party` and `tmf.events`). Follow-up: gap-010-backend-scope-enforcement should authorise these saga messages by their origin (for example the broker user or `app-id`) rather than skip authorisation for them.
 *   **Acknowledgement**: deliveries are consumed with manual ack (`listener.go`, `handleCommand`). The listener acks after the handler succeeds, or after it has reported the failure to an RPC caller (see Failure behaviour). Processing is asynchronous from the caller's point of view, but the caller gets its answer from the reply, not from the ack.
 *   **Failure behaviour**: when a handler (or middleware) returns an error, the failure is logged and classified. A permanent failure (`rabbitmq.IsPermanent`: a `rabbitmq.Permanent` mark, malformed JSON, or any error that maps to a code other than `INTERNAL`: validation, not found, already exists, conflict, missing Authorization) is final. A transient one (`INTERNAL`: a database or broker failure) is retried in-process under the shared `pkg/rabbitmq` policy (`rabbitmq.DefaultRetryPolicy`: 3 retries after 500ms, 1s, 2s; the delivery stays unacked meanwhile, and if the listener stops during the wait it is left for the broker to redeliver). If the delivery has no `ReplyTo`, a final failure (permanent, or transient after the retries) is nacked without requeue. It dead-letters to `party.dlq` via `tmf.dlx` only when `party.commands` has `x-dead-letter-exchange` set to `tmf.dlx`: the listener sets it only when `AutoDeclareTopology` is on (`RABBITMQ_AUTO_DECLARE=true`); when it is off, the queue is only verified (passive declare), so dead-lettering depends on how the queue was provisioned (`scripts/rabbitmq/definitions.json` sets it) and a queue without it drops the nacked message. If `ReplyTo` is set the request is attempted once and never retried (the caller waits under its own deadline, which the backoff would outlast; the `code` tells it whether to retry): the listener publishes the safe error body (`{"error", "code"}`, see 1.2; no `code` for the missing-Authorization rejection) to the reply queue with the same `correlation_id` and acks. An unknown routing key is nacked without requeue (and dead-lettered under the same condition). **No `evt.party.error` or other failure event is ever emitted**; failures are visible only in the reply, the DLQ (when the route above exists) and the logs.
 *   **Outcome**: on success the handler's events are written to the outbox in the handler's transaction and published afterwards (see 2.3).
@@ -97,10 +97,11 @@ Events are published to `tmf.events` by the outbox worker. They loosely follow t
 | `evt.party.created` | Individual / Organization JSON | Successfully created a party (`cmd.party.create`). |
 | `evt.party.updated` | Individual / Organization JSON | Successfully updated or patched a party (`cmd.party.update`, `cmd.party.patch`). |
 | `evt.party.deletion_initiated` | `{"id", "type"}` | The deletion saga started (`cmd.party.delete`). |
-| `evt.party.deleted` | `{"id"}` | Deletion finalized, the party is soft-deleted (`cmd.party.finalize_deletion`). |
-| `evt.party.stateChange` | `{"id", "oldState", "newState"}` | The party's status changed: through update or patch with a different status, and on the deletion transitions `Active`/other to `DeletionPending` (delete), `DeletionPending` to `Deleted` (finalize), and `DeletionPending` to `Active` (cancel, or an `evt.customer.created` for a party pending deletion). |
+| `evt.party.deleted` | `{"id"}` | Deletion finalized, the party is erased (`cmd.party.finalize_deletion`). |
+| `evt.privacy.customer.erased` | the erasure confirmation of the kit (`customer_ref` HMAC, `service`, `outcome`, `counts`; never the id), to `privacy.events` | The person was erased or was already gone (`cmd.party.finalize_deletion`, `cmd.party.purge`); written to the outbox in the erase transaction (section 8). |
+| `evt.party.stateChange` | `{"id", "oldState", "newState"}` | The party's status changed: through update or patch with a different status, and on the deletion transitions `Active`/other to `DeletionPending` (delete), `DeletionPending` to `Deleted` (finalize, after the erase), and `DeletionPending` to `Active` (cancel, or an `evt.customer.created` for a party pending deletion). |
 
-**Consumed event**: `evt.customer.created` (`{"id", "partyId"}`) arrives on `party.events`. If the party is `DeletionPending` the handler aborts the deletion by setting it back to `Active` and emitting `evt.party.stateChange`; any other party is left alone. A transient failure is retried under the same policy; a permanent one, or one that outlasts it, nacks the message without requeue (it is dead-lettered only if `party.events` has a dead-letter exchange, see 2.2).
+**Consumed event**: `evt.customer.created` (`{"id", "partyId"}`) arrives on `party.events`. A party in the erasure ledger is acked without a write (a late event cannot relink an erased person). If the party is `DeletionPending` the handler aborts the deletion by setting it back to `Active` and emitting `evt.party.stateChange`; any other party is left alone. A transient failure is retried under the same policy; a permanent one, or one that outlasts it, nacks the message without requeue (it is dead-lettered only if `party.events` has a dead-letter exchange, see 2.2).
 
 ### 3.3 Queries (Async Request-Reply)
 Queries use RPC over `party.commands` with the `reply_to` and `correlation_id` properties. When `ReplyTo` is empty nothing is published.
@@ -174,6 +175,78 @@ if val, ok := criteria["type"]; ok {
 All database modifications are traceable to a user identity.
 - **Identity Propagation**: User identity is extracted from the RabbitMQ `user` header (`AuthMiddleware`, `extractUser`) and injected into the Go `context`; the outbox carries it to the published event headers.
 - **Session Attribution**: The Repository layer uses `set_config('app.current_user', userID, true)` within the transaction to propagate the identity to the PostgreSQL session for audit triggers (`unknown` when the command carries no user).
+
+## 8. Erasure of a person (GDPR)
+
+The party is the person (PERSONAL_DATA.md 3.2, 4.2); a customer deletion does **not** erase it, so this
+service consumes no `evt.customer.deleted` and has **no erasure queue or DLX of its own**. The erase is
+triggered by the party deletion flow: `cmd.party.finalize_deletion`, and the operator command
+`cmd.party.purge`. Both call `PartyRepository.ErasePerson` (`internal/infrastructure/postgres/erase.go`),
+which in **one transaction**:
+
+1. takes the advisory lock of the person (`pg_advisory_xact_lock` on the HMAC ref of the canonical party id),
+   locks the party row and re-checks the status (finalize: `DeletionPending` or `Deleted`; purge:
+   `Deleted`; else `ErrNotErasable`, nothing changes). A party that is gone but in the ledger is confirmed
+   again (`nothing_found`); one that never existed returns `ErrNotFound` and writes no tombstone;
+2. deletes, per table and counted, the rows of `party_attachments` and `attachment_contents` (the bytes),
+   `party_tax_exemptions`, `external_references`, `party_characteristics`, `related_parties`,
+   `identifications`, `party_contact_mediums` (frees the unique e-mail index), `organizations`,
+   `individuals` and `parties`: no soft-deleted personal data is left;
+3. turns other parties' `related_parties` rows that point at the person into the tombstone id with an empty
+   name;
+4. redacts the audit rows (`audit.redact_subject`, migration `000019`, whitelist and actor
+   pseudonymisation: the person's own writes, `user_name` equal to the party id, become the tombstone; the
+   staff's names stay; the erase itself runs as `system.party-management`, never as the command's user);
+5. scrubs the `outbox_events` payloads that name the person (`id` or a `relatedParties[].relatedPartyId`),
+   PENDING and FAILED rows become `DEAD` so they are never relayed; PUBLISHED rows inside the retention
+   window are scrubbed, older ones are the pruner's; the saga's own `evt.party.deleted` and
+   `evt.party.stateChange` (the id only) are kept;
+6. writes the ledger entry (`erased_customers`, migration `000017`) and inserts the confirmation
+   `evt.privacy.customer.erased` as a PENDING outbox row (headers `{}`, no id, no user). The relay sends it to
+   `privacy.events` (not `tmf.events`) **mandatory**: with nothing bound it stays PENDING and is retried.
+   Customer-management's confirmation queue acks and logs a ref it does not know.
+
+`evt.party.deleted` and `evt.party.stateChange` are written after the erase in the finalize handler's
+transaction, so the scrub does not touch them.
+
+**Late writes.** Every create and update of an Individual or Organization (including patch, deletion
+initiation, cancel and the `evt.customer.created` consumer, which go through the update path) takes the
+same advisory lock and checks the ledger: after the erase the write fails with `ErrPartyErased` (CONFLICT,
+not retried). The `evt.customer.created` consumer checks the ledger first and acks without a write.
+
+**Canonical ids.** A party id is stored in the canonical form (trimmed, a uuid in lower case hyphenated:
+`internal/partyid`, which agrees with the SQL function `canonical_party_id`). Migration `000018` rewrites
+existing rows, the child tables, the references, the outbox payloads and the audit copies, and installs
+BEFORE INSERT OR UPDATE OF triggers on `parties.id` and `related_parties.related_party_id` (the functions pin
+their `search_path`, the SQL canonical function is IMMUTABLE), so no writer can store another form. The other
+id columns are foreign keys to the canonical parent.
+
+**Start-up sweep.** At start the service erases the parties earlier releases soft-deleted
+(`EraseDeletedParties`, keyset pages of 100, each party its own transaction; a failure is counted and
+logged, never fatal); a restart retries the rest.
+
+**Attachments of `ref_type` S3** are a URL only: the object in the external bucket is not deleted by this
+service (follow-up `real-gdpr-erasure-party-management-followups`). **Not audited**: the child tables have
+no audit trigger.
+
+**Configuration.** `ERASURE_REF_KEY` (hex, at least 32 bytes, the same in every service, a Secret delivered
+through gitops) is required unless `APP_ENV` is `dev`, `development`, `test` or `local`; the service stops
+before it dials the database without it. Chart 0.5.0.
+
+## 9. Resolving a collision before migration 000018
+
+Migration `000018` stops with `canonical party ids: N pair(s) of parties differ only in the form of their id`
+when two rows are one uuid in two forms (for example upper and lower case). It names no id. To find them:
+
+```sql
+SELECT canonical_party_id_candidate FROM (
+  SELECT lower(regexp_replace(btrim(id), '[{}()-]|^urn:uuid:', '', 'gi')) AS canonical_party_id_candidate
+  FROM parties) x GROUP BY 1 HAVING count(*) > 1;
+```
+
+Decide with the owner which of the two records is the person's (compare the contact data), copy anything the
+kept row lacks, delete the other with `DELETE FROM parties WHERE id = '<id>'` (the children cascade), and
+restart the service. Take the backup of the maintenance window first.
 
 ## Attachment validation
 

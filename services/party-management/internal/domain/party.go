@@ -168,6 +168,19 @@ type Repository interface {
 	GetOrganization(ctx context.Context, id string) (*Organization, error)
 	UpdateOrganization(ctx context.Context, org *Organization) error
 
-	DeleteParty(ctx context.Context, id string) error
 	SearchParties(ctx context.Context, criteria map[string]any) ([]Party, error)
+
+	// ErasePerson hard-erases the person (docs/architecture/PERSONAL_DATA.md 4, section 3.2) in one
+	// transaction that joins the caller's: every row of the party and its attachments' bytes, the
+	// references other parties hold to it, the audit copies, the outbox rows that name it, the
+	// tombstone and the confirmation. The party must be in one of the erasable statuses (checked under
+	// the lock). A party that is gone but was erased before is confirmed again (idempotent); one that
+	// never existed is ErrNotFound and leaves no tombstone.
+	ErasePerson(ctx context.Context, id string, erasable ...PartyStatus) (ErasureResult, error)
+	// IsErased reports whether the party was erased (the tombstone ledger), under the same lock the erase
+	// takes, so a caller that sees false and writes is serialised against an erase in flight.
+	IsErased(ctx context.Context, id string) (bool, error)
+	// DeletedPartyIDs lists, in id order after the cursor, the ids of the parties still in status Deleted:
+	// the soft-deleted parties of releases before the hard erase.
+	DeletedPartyIDs(ctx context.Context, after string, limit int) ([]string, error)
 }

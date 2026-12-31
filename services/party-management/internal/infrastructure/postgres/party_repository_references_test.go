@@ -12,7 +12,7 @@ import (
 
 func TestCreateIndividual_WithReferencesAndTax(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := &domain.Individual{
@@ -67,7 +67,7 @@ func TestCreateIndividual_WithReferencesAndTax(t *testing.T) {
 
 func TestSearchParties_ByExternalReference(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind1 := &domain.Individual{
@@ -106,7 +106,7 @@ func TestSearchParties_ByExternalReference(t *testing.T) {
 
 func TestUpdateIndividual_References(t *testing.T) {
 	db, _ := setupTestDB(t)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.Background()
 
 	ind := &domain.Individual{

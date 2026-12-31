@@ -427,30 +427,17 @@ func TestHandleFinalizeDeletion_GetPartyError(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestHandleFinalizeDeletion_IndividualUpdateError(t *testing.T) {
-	h, repo, _ := setupHandlerWithMocks()
+func TestHandleFinalizeDeletion_EraseError(t *testing.T) {
+	h, repo, pub := setupHandlerWithMocks()
 	ctx := context.Background()
 
 	repo.On("GetParty", ctx, "fin-iue").Return(&domain.Party{ID: "fin-iue", Type: domain.PartyTypeIndividual, Status: string(domain.PartyStatusDeletionPending)}, nil)
-	repo.On("GetIndividual", ctx, "fin-iue").Return(&domain.Individual{Party: domain.Party{ID: "fin-iue"}}, nil)
-	repo.On("UpdateIndividual", ctx, testifymock.Anything).Return(errors.New("upd fail"))
+	repo.On("ErasePerson", ctx, "fin-iue", testifymock.Anything).Return(nil, errors.New("erase fail"))
 
 	body, _ := json.Marshal(DeletePartyPayload{ID: "fin-iue"})
 	err := h.HandleFinalizeDeletion(ctx, amqp.Delivery{Body: body})
 	assert.Error(t, err)
-}
-
-func TestHandleFinalizeDeletion_OrgUpdateError(t *testing.T) {
-	h, repo, _ := setupHandlerWithMocks()
-	ctx := context.Background()
-
-	repo.On("GetParty", ctx, "fin-oue").Return(&domain.Party{ID: "fin-oue", Type: domain.PartyTypeOrganization, Status: string(domain.PartyStatusDeletionPending)}, nil)
-	repo.On("GetOrganization", ctx, "fin-oue").Return(&domain.Organization{Party: domain.Party{ID: "fin-oue"}}, nil)
-	repo.On("UpdateOrganization", ctx, testifymock.Anything).Return(errors.New("upd fail"))
-
-	body, _ := json.Marshal(DeletePartyPayload{ID: "fin-oue"})
-	err := h.HandleFinalizeDeletion(ctx, amqp.Delivery{Body: body})
-	assert.Error(t, err)
+	pub.AssertNotCalled(t, "Publish", testifymock.Anything, testifymock.Anything, testifymock.Anything, testifymock.Anything)
 }
 
 func TestHandleFinalizeDeletion_PublishDeletedError(t *testing.T) {
@@ -458,8 +445,7 @@ func TestHandleFinalizeDeletion_PublishDeletedError(t *testing.T) {
 	ctx := context.Background()
 
 	repo.On("GetParty", ctx, "fin-pe").Return(&domain.Party{ID: "fin-pe", Type: domain.PartyTypeIndividual, Status: string(domain.PartyStatusDeletionPending)}, nil)
-	repo.On("GetIndividual", ctx, "fin-pe").Return(&domain.Individual{Party: domain.Party{ID: "fin-pe"}}, nil)
-	repo.On("UpdateIndividual", ctx, testifymock.Anything).Return(nil)
+	repo.On("ErasePerson", ctx, "fin-pe", testifymock.Anything).Return(domain.ErasureResult{Found: true}, nil)
 	pub.On("Publish", ctx, EventExchange, EvtPartyDeleted, testifymock.Anything).Return(errors.New("pub fail"))
 
 	body, _ := json.Marshal(DeletePartyPayload{ID: "fin-pe"})
@@ -472,8 +458,7 @@ func TestHandleFinalizeDeletion_PublishStateChangeError(t *testing.T) {
 	ctx := context.Background()
 
 	repo.On("GetParty", ctx, "fin-sce").Return(&domain.Party{ID: "fin-sce", Type: domain.PartyTypeIndividual, Status: string(domain.PartyStatusDeletionPending)}, nil)
-	repo.On("GetIndividual", ctx, "fin-sce").Return(&domain.Individual{Party: domain.Party{ID: "fin-sce"}}, nil)
-	repo.On("UpdateIndividual", ctx, testifymock.Anything).Return(nil)
+	repo.On("ErasePerson", ctx, "fin-sce", testifymock.Anything).Return(domain.ErasureResult{Found: true}, nil)
 	pub.On("Publish", ctx, EventExchange, EvtPartyDeleted, testifymock.Anything).Return(nil)
 	pub.On("Publish", ctx, EventExchange, EvtPartyStateChange, testifymock.Anything).Return(errors.New("sc fail"))
 

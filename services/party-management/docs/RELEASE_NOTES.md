@@ -2,6 +2,24 @@
 
 Newest first. Images are tagged `party-management-vX.Y.Z`.
 
+## GDPR erasure of a person (migrations 000017, 000018, 000019; chart 0.5.0)
+
+Behaviour change and **irreversible data change**. See ARCHITECTURE.md section 8.
+
+- `cmd.party.finalize_deletion` now **hard-erases** the person (every table, attachment bytes included,
+  audit redacted, outbox scrubbed, ledger entry, confirmation `evt.privacy.customer.erased` through the
+  outbox) instead of setting the status to `Deleted`. `cmd.party.purge` goes through the same erase and is
+  idempotent. At start the service erases the parties earlier releases soft-deleted.
+- A create or update of an erased person is refused with `CONFLICT`; `evt.customer.created` of an erased
+  party is acked without a write.
+- **New required configuration**: `ERASURE_REF_KEY` (same value in every service) unless `APP_ENV` is a
+  development value; the pod does not start without it. Chart 0.5.0.
+- **Migration 000018** rewrites party ids to the canonical form (lower case, hyphenated uuid) in every table,
+  the outbox payloads and the audit copies, and stops with an error naming the number of pairs when two rows
+  are one id in two forms (ARCHITECTURE.md section 9). Deploy it in a maintenance window after a backup;
+  rolling back means restoring the backup (the down file does not restore the old forms). Migration 000017 and
+  000019 are the kit's ledger and audit redaction (the down file of 000017 drops the ledger and is lossy).
+
 ## Bearer tokens no longer stored in outbox rows (migration 000015)
 
 Security fix (GAP-012). Earlier versions copied the caller's `Authorization` header into

@@ -33,7 +33,7 @@ func TestTransactionManager_Run_Success(t *testing.T) {
 	}
 
 	tm := NewTransactionManager(db)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	err := tm.Run(context.Background(), func(ctx context.Context) error {
 		ind := &domain.Individual{
@@ -62,7 +62,7 @@ func TestTransactionManager_Run_Rollback(t *testing.T) {
 	}
 
 	tm := NewTransactionManager(db)
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	err := tm.Run(context.Background(), func(ctx context.Context) error {
 		ind := &domain.Individual{
@@ -117,7 +117,7 @@ func TestGetParty_NotFound(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	_, err := repo.GetParty(context.Background(), "non-existent-id")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
@@ -128,7 +128,7 @@ func TestGetParty_WithPreloads(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	erID := uuid.New().String()
 	teID := uuid.New().String()
@@ -179,7 +179,7 @@ func TestDeleteParty_Individual_Extended(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	ind := &domain.Individual{
 		Party: domain.Party{
@@ -204,7 +204,7 @@ func TestDeleteParty_Organization_Extended(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	org := &domain.Organization{
 		Party: domain.Party{
@@ -229,7 +229,7 @@ func TestDeleteParty_NotFound(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	err := repo.DeleteParty(context.Background(), "non-existent")
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
@@ -242,7 +242,7 @@ func TestUpdateIndividual_NotFound(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	err := repo.UpdateIndividual(context.Background(), &domain.Individual{
 		Party: domain.Party{ID: "upd-notfound", Status: "Active"},
 	})
@@ -255,7 +255,7 @@ func TestUpdateOrganization_NotFound(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	err := repo.UpdateOrganization(context.Background(), &domain.Organization{
 		Party: domain.Party{ID: "upd-org-notfound", Status: "Active"},
 	})
@@ -268,7 +268,7 @@ func TestUpdateIndividual_WithSubResources(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	ind := &domain.Individual{
 		Party: domain.Party{
@@ -303,7 +303,7 @@ func TestUpdateOrganization_WithSubResources(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	org := &domain.Organization{
 		Party: domain.Party{
@@ -335,7 +335,7 @@ func TestSearchParties_ByIDViaSearchFilter(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	ind := &domain.Individual{
 		Party:     domain.Party{ID: "search-id-1", Type: domain.PartyTypeIndividual, Status: "Active"},
@@ -356,7 +356,7 @@ func TestSearchParties_IDKeyIgnored(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	for _, id := range []string{"ignored-id-1", "ignored-id-2"} {
 		require.NoError(t, repo.CreateIndividual(context.Background(), &domain.Individual{
 			Party:     domain.Party{ID: id, Type: domain.PartyTypeIndividual, Status: "Active"},
@@ -375,7 +375,7 @@ func TestSearchParties_ByExternalReference_Extended(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	erID := uuid.New().String()
 
 	ind := &domain.Individual{
@@ -402,7 +402,7 @@ func TestSearchParties_ByGivenName_Extended(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	ind := &domain.Individual{
 		Party:     domain.Party{ID: "search-gn-1", Type: domain.PartyTypeIndividual, Status: "Active"},
@@ -421,7 +421,7 @@ func TestSearchParties_ByFamilyName(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	ind := &domain.Individual{
 		Party:      domain.Party{ID: "search-fn-1", Type: domain.PartyTypeIndividual, Status: "Active"},
@@ -441,7 +441,7 @@ func TestSearchParties_ByIsLegalEntity(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	org := &domain.Organization{
 		Party:         domain.Party{ID: "search-le-1", Type: domain.PartyTypeOrganization, Status: "Active"},
@@ -464,7 +464,7 @@ func TestSearchParties_ByNameCriteria(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	ind := &domain.Individual{
 		Party:      domain.Party{ID: "search-name-1", Type: domain.PartyTypeIndividual, Status: "Active"},
@@ -484,7 +484,7 @@ func TestSearchParties_GenericSearch(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	ind := &domain.Individual{
 		Party:     domain.Party{ID: "search-gen-1", Type: domain.PartyTypeIndividual, Status: "Active"},
@@ -807,7 +807,7 @@ func TestLoadAttachmentContents_InternalAttachment(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 
 	// Create a party with internal attachment content
 	attID := uuid.New().String()
@@ -847,7 +847,7 @@ func TestWithUser_WithUserContext(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	ctx := context.WithValue(context.Background(), domain.UserContextKey, "audit-user")
 
 	ind := &domain.Individual{
@@ -868,7 +868,7 @@ func TestWithUser_WithExistingTransaction(t *testing.T) {
 		return
 	}
 
-	repo := NewPartyRepository(db)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
 	tm := NewTransactionManager(db)
 
 	err := tm.Run(context.Background(), func(ctx context.Context) error {

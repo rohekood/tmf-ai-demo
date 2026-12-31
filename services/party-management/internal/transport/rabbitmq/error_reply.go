@@ -77,6 +77,10 @@ func classifyError(err error) (code, message string) {
 		return CodeInvalidInput, domain.ErrAttachmentSourceRequired.Error()
 	case errors.Is(err, domain.ErrAttachmentURLOnStored):
 		return CodeInvalidInput, domain.ErrAttachmentURLOnStored.Error()
+	case errors.Is(err, domain.ErrPartyErased):
+		return CodeConflict, domain.ErrPartyErased.Error()
+	case errors.Is(err, domain.ErrNotErasable):
+		return CodeConflict, domain.ErrNotErasable.Error()
 	case errors.Is(err, domain.ErrInvalidPayload), errors.As(err, &syntaxErr), errors.As(err, &typeErr):
 		return CodeInvalidInput, msgInvalidPayload
 	case isDuplicateKey(err):

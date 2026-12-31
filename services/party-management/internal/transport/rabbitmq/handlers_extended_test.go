@@ -150,8 +150,7 @@ func TestHandleFinalizeDeletion(t *testing.T) {
 	ctx := context.Background()
 
 	repo.On("GetParty", ctx, "del-fin").Return(&domain.Party{ID: "del-fin", Type: domain.PartyTypeIndividual, Status: string(domain.PartyStatusDeletionPending)}, nil)
-	repo.On("GetIndividual", ctx, "del-fin").Return(&domain.Individual{Party: domain.Party{ID: "del-fin"}}, nil)
-	repo.On("UpdateIndividual", ctx, testifymock.Anything).Return(nil)
+	repo.On("ErasePerson", ctx, "del-fin", testifymock.Anything).Return(domain.ErasureResult{Found: true}, nil)
 	pub.On("Publish", ctx, EventExchange, EvtPartyDeleted, testifymock.Anything).Return(nil)
 	pub.On("Publish", ctx, EventExchange, EvtPartyStateChange, testifymock.Anything).Return(nil)
 

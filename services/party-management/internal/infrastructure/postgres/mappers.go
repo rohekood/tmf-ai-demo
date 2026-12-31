@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"tmf/services/party-management/internal/domain"
+	"tmf/services/party-management/internal/partyid"
 
 	"github.com/google/uuid"
 )
@@ -62,7 +63,13 @@ func identificationToModel(i domain.Identification) identificationModel {
 
 func (m identificationModel) toDomain() domain.Identification { return domain.Identification(m) }
 
-func relatedPartyToModel(r domain.RelatedParty) relatedPartyModel { return relatedPartyModel(r) }
+// relatedPartyToModel stores the reference to the other party in its canonical form, the one the erase
+// of that party matches (migration 000018 holds a trigger that does the same).
+func relatedPartyToModel(r domain.RelatedParty) relatedPartyModel {
+	m := relatedPartyModel(r)
+	m.RelatedPartyID = partyid.Canonical(m.RelatedPartyID)
+	return m
+}
 
 func (m relatedPartyModel) toDomain() domain.RelatedParty { return domain.RelatedParty(m) }
 
