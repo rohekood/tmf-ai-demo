@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2026-12-31T21:55:00Z",
@@ -47,5 +47,18 @@
     "pr_number": 1003,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1003",
     "pushed_at": "2026-12-31T21:55:58Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T22:07:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1003",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Checklist item 3 is ticked done but its deliverable (a tests/e2e or smoke case with a seeded product and catalog offering showing the holdings are read with the service token) does not exist; the cited test TestRun_ServesRecommendationsEndToEnd predates this task and is the same 'unit test with a stub server only' the item was raised against, and its stub does not count calls. Either add the call-counter assertion (a few lines) and the e2e case, or un-tick the item / reword it to what was delivered and move the remainder to recommendation-holdings-token-e2e",
+        "file": "task/real-product-inventory-api-auth-followups-2.json",
+        "line": 0
+      }
+    ],
+    "notes": "Code is sound: all six sites fixed, no other outbound HTTP in the bff, tests/lint/vet/coverage 100%/modules-standalone pass, two mutations killed. Only the item-3 bookkeeping blocks."
   }
 }
