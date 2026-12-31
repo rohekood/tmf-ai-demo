@@ -233,7 +233,7 @@ func TestPatchOrder(t *testing.T) {
 	path := handler.OrderPath + "/" + orderID
 	svc := &fakeSvc{order: inProgressOrder()}
 
-	rec := call(serve(svc), http.MethodPatch, path, `{"state":"inProgress","id":"ignored"}`)
+	rec := call(serve(svc), http.MethodPatch, path, `{"state":"inProgress"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, domain.TransitionRequest{Order: domain.OrderRef{ID: orderID}, To: "inProgress"}, svc.gotTransition)
 	assert.Contains(t, rec.Body.String(), `"state":"inProgress"`)
@@ -248,8 +248,16 @@ func TestPatchOrder(t *testing.T) {
 	assert.Equal(t, "because", svc.gotTransition.Reason, "without a cancellationReason, reason is used")
 
 	assert.Equal(t, http.StatusBadRequest, call(serve(svc), http.MethodPatch, path, "[").Code)
+	for _, body := range []string{`{"state":"inProgress","description":"new"}`, `{"state":"inProgress","id":"x"}`} {
+		strict := &fakeSvc{}
+		rec = call(serve(strict), http.MethodPatch, path, body)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, body)
+		assert.Contains(t, rec.Body.String(), `"code":"badRequest"`)
+		assert.Contains(t, rec.Body.String(), "PATCH accepts only state, reason and cancellationReason")
+		assert.Equal(t, domain.TransitionRequest{}, strict.gotTransition, "an unknown field attempts no transition")
+	}
 	noState := &fakeSvc{}
-	rec = call(serve(noState), http.MethodPatch, path, `{"description":"new","requestedStartDate":"2026-01-01T00:00:00Z"}`)
+	rec = call(serve(noState), http.MethodPatch, path, `{"reason":"only a reason"}`)
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.Contains(t, rec.Body.String(), "state is required")
 	assert.Equal(t, domain.TransitionRequest{}, noState.gotTransition, "no transition is attempted without a state")

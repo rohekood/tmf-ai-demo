@@ -30,6 +30,12 @@
       "recorded_by": "task-worker",
       "decision": "Make the concurrent-create race test fail fast by ending the lock-wait as soon as any racer has already reported a result.",
       "rationale": "Without ON CONFLICT DO NOTHING a racer finishes early and the lock count never reaches racers-1, so the wait ran to its 30s bound; now the assertions report it at once. Kept the 30s bound for genuine hangs."
+    },
+    {
+      "timestamp": "2026-12-31T13:28:22Z",
+      "recorded_by": "task-worker",
+      "decision": "PATCH decodes strictly (unknown field is a 400 in the standard error body) while create stays tolerant; state is marked required in docs/interfaces/service-ordering.json; the reviewer-created follow-up task gap-025-service-ordering-management-followups-followups (added only in this PR, not on main) is removed from the PR because both its items are now covered.",
+      "rationale": "Doc said PATCH accepts only state/reason/cancellationReason but extra fields beside state were silently dropped. Rejected: strict decode for all endpoints (TMF clients send read-only/extension fields on create) and keeping the follow-up task (redundant)."
     }
   ],
   "git": {
@@ -51,5 +57,5 @@
     ],
     "notes": "Tests (-race, -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI green. Mutation check: dropping ON CONFLICT DO NOTHING in order_repo.go makes the race test fail in 0.35s with the duplicate-key error. No caller PATCHes without state. Error body matches writeError format. Non-blocking findings tracked in gap-025-service-ordering-management-followups-followups. OVERRIDDEN by pr-decision: see comments."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

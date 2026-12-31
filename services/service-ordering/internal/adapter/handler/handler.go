@@ -139,7 +139,7 @@ func (h *REST) patchOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in patchDTO
-	if !decodeBody(w, r, &in) {
+	if !decodeStrictBody(w, r, &in) {
 		return
 	}
 	if in.State == "" {
@@ -487,7 +487,20 @@ func paging(offsetRaw, limitRaw string) (offset, limit int, ok bool) {
 // ignored, as TMF clients send read-only and extension fields. It answers the error itself and
 // reports false when the body is unusable.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeJSON(w, r, v, false)
+}
+
+// decodeStrictBody is decodeBody for a body whose every field must be one the endpoint acts on:
+// an unknown field is a 400, never silently dropped.
+func decodeStrictBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeJSON(w, r, v, true)
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any, strict bool) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if strict {
+		dec.DisallowUnknownFields()
+	}
 	err := dec.Decode(v)
 	if err == nil {
 		// A second document is not a valid request.
@@ -503,7 +516,11 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 		writeError(w, http.StatusRequestEntityTooLarge, "payloadTooLarge", "request body is larger than 1 MiB")
 		return false
 	}
-	writeError(w, http.StatusBadRequest, "badRequest", "request body is not valid JSON for this resource")
+	msg := "request body is not valid JSON for this resource"
+	if strict {
+		msg += " (PATCH accepts only state, reason and cancellationReason)"
+	}
+	writeError(w, http.StatusBadRequest, "badRequest", msg)
 	return false
 }
 

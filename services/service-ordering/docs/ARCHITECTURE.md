@@ -111,8 +111,10 @@ acknowledged --> inProgress --> completed
   `PATCH serviceOrder/{id}` stays the operator and fulfilment-component way to move an order (gated by
   `serviceorder:update:any`, plus `serviceorder:cancel:any` for `cancelled`; a component that holds only
   the update scope cannot cancel) and is not removed once the components call `Transition` from their
-  events: it remains the manual override. It accepts only `state`, `reason` and `cancellationReason`; a body
-  without `state` (for example one that only sets `description` or `requestedStartDate`) is a 400 that says so.
+  events: it remains the manual override. It accepts only `state`, `reason` and `cancellationReason`, and `state`
+  is required: any other field in the body (for example `description` or `requestedStartDate`, also next to a
+  `state`) and a body without `state` are each a 400 in the standard error body, never a silent drop (the
+  create body, by contrast, tolerates unknown fields).
   The other TMF641 attributes are fixed when the order is created (they are not stored for later change).
 
 ## 4. Events (`internal/adapter/publisher`, `adapter/worker`)
