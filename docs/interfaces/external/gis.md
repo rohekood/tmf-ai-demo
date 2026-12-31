@@ -194,10 +194,10 @@ is one more case in `checkGISProvider` and one more constructor in `services/geo
 The stand-in (`internal/adapter/gis/standin.go`) answers from the service's own data: the cities
 in `GEO_UNSERVED_CITIES` are not served, and every other address is served with the zone and
 technology of its `gazetteer_ranges` entry (`services/geo-address/internal/adapter/repository/gazetteer.go:16`,
-loaded by `scripts/seed/seed-gazetteer.sh`), or with `ZONE_A` and `GPON` when the table has no
-entry, unless `GEO_GAZETTEER_STRICT=true`, when such an address is not served. The lenient default
-is a stand-in behaviour and is decided in `gap-025-geo-address-gazetteer-followups`; it lives in
-`NewStandIn` and `parseStrict` (`services/geo-address/cmd/server/main.go:249`) only, so changing the default does not
+loaded by `scripts/seed/seed-gazetteer.sh`), and an address the table has no entry for is not
+served (strict, the default since the owner decision of 2026-12-26); only with
+`GEO_GAZETTEER_STRICT=false` (the opt-in lenient mode) does it get `ZONE_A` and `GPON`. The mode is a stand-in behaviour; it lives in
+`NewStandIn` and `parseStrict` (`services/geo-address/cmd/server/main.go`) only, so changing it does not
 touch the port or the use case. A real GIS has no "default zone": an address it does not know is
 not served.
 

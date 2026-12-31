@@ -81,13 +81,14 @@ env:
   idKey:
     secretName: ""
     secretKey: ""
-  # GEO_UNSERVED_CITIES: comma-separated cities outside the footprint (service default Nowhere, the
-  # city mock-gis refuses).
-  unservedCities: Nowhere
-  # GEO_GAZETTEER_STRICT: false = an address whose street the gazetteer (table gazetteer_ranges,
-  # loaded by scripts/seed/seed-gazetteer.sh) does not know gets the default zone and technology;
-  # true = it is out of the footprint.
-  gazetteerStrict: false
+  # GEO_UNSERVED_CITIES: comma-separated cities outside the footprint (default empty: none, the
+  # gazetteer decides).
+  unservedCities: ""
+  # GEO_GAZETTEER_STRICT: true (the default) = an address whose street the gazetteer (table
+  # gazetteer_ranges, loaded by scripts/seed/seed-gazetteer.sh) does not list is out of the
+  # footprint, so an empty gazetteer serves nobody; false = opt-in lenient mode, such an address
+  # gets the default zone and technology (ZONE_A / GPON).
+  gazetteerStrict: true
   # GEO_SPEC_TECHNOLOGIES, e.g. "CFS_HSI=GPON,FTTH;CFS_DSL=VDSL". Empty = not set (a specification
   # has no technology requirement).
   specTechnologies: ""

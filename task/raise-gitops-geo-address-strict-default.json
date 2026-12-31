@@ -1,0 +1,29 @@
+{
+  "title": "Raise the geo-address strict-by-default values on the GitOps boards",
+  "description": "The geo-address chart now defaults env.gazetteerStrict=true and env.unservedCities empty (gap-025-geo-address-gazetteer-followups, owner decision 2026-12-26). An environment that has not loaded the gazetteer table (tmf_geo_address_db, gazetteer_ranges) now serves no address. tmf-gitops is not edited from this board: this task tracks getting the items onto its board.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-geo-address-gazetteer-followups"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops dev/test/staging values for the tmf-platform release: either load the gazetteer for the addresses the environment qualifies (scripts/seed/seed-gazetteer.sh against the geo-address database; GAZETTEER_OPERATOR names the person) or set geo-address.env.gazetteerStrict=false explicitly as a documented test-only opt-in; remove any geo-address.env.unservedCities=Nowhere override that only mirrored the old default",
+      "done": false
+    },
+    {
+      "step": "Link the GitOps PRs here and close this task when they are merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:38:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Own raise-gitops task for the strict-default values.",
+      "rationale": "tmf-gitops is a separate repository whose PRs need the owner's approval; the chart default change in gap-025-geo-address-gazetteer-followups would otherwise leave dev serving nobody."
+    }
+  ]
+}

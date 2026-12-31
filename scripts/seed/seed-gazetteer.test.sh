@@ -32,6 +32,20 @@ out="$(STUB_OUT='ZONE_C|VDSL' "$script" Berlin "Main St" --zone ZONE_C --technol
 for want in 'from=10' 'to=20' 'parity=even'; do grep -qx "$want" "$work/args" || fail "range argument $want"; done
 case "$out" in *"Berlin, Main St 10-20 (even) zone=ZONE_C technology=VDSL"*) ;; *) fail "range summary: $out" ;; esac
 
+# The audit user: the operator is set as app.current_user in the transaction of the write.
+GAZETTEER_OPERATOR=alice STUB_OUT='Z|T' "$script" Berlin "Main St" --zone Z --technology T >/dev/null
+grep -qx 'operator=alice' "$work/args" || fail "GAZETTEER_OPERATOR not passed: $(cat "$work/args")"
+grep -q "set_config('app.current_user', :'operator', true)" "$work/sql" || fail "the audit user is not set"
+[ "$(sed -n 1p "$work/sql")" = "BEGIN;" ] || fail "the write is not in a transaction"
+grep -qx 'COMMIT;' "$work/sql" || fail "the transaction is not committed"
+GAZETTEER_OPERATOR=bob STUB_OUT='7' "$script" Berlin "Main St" --delete >/dev/null
+grep -qx 'operator=bob' "$work/args" || fail "the operator is not passed on delete"
+grep -q "set_config('app.current_user'" "$work/sql" || fail "delete does not set the audit user"
+# Without GAZETTEER_OPERATOR it is the login running the script; a blank one is refused.
+STUB_OUT='Z|T' "$script" Berlin "Main St" --zone Z --technology T >/dev/null
+grep -qx "operator=$(id -un)" "$work/args" || fail "operator does not default to the login"
+if GAZETTEER_OPERATOR=' ' "$script" Berlin "Main St" --zone Z --technology T >/dev/null 2>&1; then fail "a blank operator was accepted"; fi
+
 # Hostile text travels as a psql variable, never in the SQL text.
 STUB_OUT='Z|T' "$script" "x'); DROP TABLE gazetteer_ranges; --" "y" --zone Z --technology T >/dev/null
 grep -q 'DROP TABLE' "$work/sql" && fail "the city reached the SQL text"

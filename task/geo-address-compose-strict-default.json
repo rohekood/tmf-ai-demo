@@ -1,0 +1,33 @@
+{
+  "title": "Make the compose stack and ANALYSIS.md follow geo-address strict-by-default",
+  "description": "gap-025-geo-address-gazetteer-followups made GEO_GAZETTEER_STRICT default to true and removed the GEO_UNSERVED_CITIES 'Nowhere' default in services/geo-address and its chart. docker-compose.yml still pins GEO_GAZETTEER_STRICT=${GEO_GAZETTEER_STRICT:-false} and GEO_UNSERVED_CITIES=${GEO_UNSERVED_CITIES:-Nowhere}, so the local stack is explicitly lenient and unaffected, but it no longer shows the real default, nothing in compose loads a gazetteer (so strict=true would serve nobody), and the comment above the service and docs/ANALYSIS.md still describe the lenient fallback as the default. Both files are shared areas the worker did not edit.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "docker-compose.yml, docs/ANALYSIS.md (shared areas)",
+  "depends_on": [
+    "gap-025-geo-address-gazetteer-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docker-compose.yml geo-address: default GEO_GAZETTEER_STRICT to true and drop the Nowhere default of GEO_UNSERVED_CITIES, and load a gazetteer covering the seed/demo addresses the local stack qualifies (a one-shot seed service running scripts/seed/seed-gazetteer.sh per entry, or a documented command), so qualification of the seed addresses still passes; refresh the comment block above the service",
+      "done": false
+    },
+    {
+      "step": "docs/ANALYSIS.md geo-address row: say an address the gazetteer lacks is out of footprint by default (GEO_GAZETTEER_STRICT=false is the opt-in lenient mode), per the owner decision of 2026-12-26",
+      "done": false
+    },
+    {
+      "step": "Verify with the compose smoke: a seeded address qualifies, an unlisted street is unqualified",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:38:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose and ANALYSIS.md changes split out of gap-025-geo-address-gazetteer-followups into this task.",
+      "rationale": "Both are shared areas the worker may not edit. Compose pins the lenient values explicitly, so the local stack behaves as before until this task lands; rejected: editing compose in the same PR."
+    }
+  ]
+}
