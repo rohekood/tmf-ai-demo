@@ -1,7 +1,7 @@
 {
   "title": "Billing: backfill the order to checkout saga link of orders completed before payment allocation",
   "description": "Billing records order -> saga from evt.order.management.completed (gap-025-invoicing-payment-allocation). Orders completed before that deployment have no record, so their unbilled recurring charges are held back (orderNotRecorded) for ever. Find a source for the link (Order Management's API, which has the saga id of each order) and backfill it, or document that no order is in that state.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -48,11 +48,17 @@
       "rationale": "The event is published only on completion, so only a completed order has the link; a charge on an account naming another customer's order must not be prepaid by that customer's payment. Optional config keeps existing deployments starting; rejected: making it required (breaks every deployed environment until the chart and secret land). Follow-ups outside this task (releases/ and gitops are off-limits here): add ORDER_MANAGEMENT_URL, ORDER_MANAGEMENT_CLIENT_ID and ORDER_MANAGEMENT_CLIENT_SECRET (Secret via enercon SOPS) to releases/charts/billing-invoicing, and an Auth0 machine-to-machine application with only order:read:any; until then the backfill is off."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-order-saga-backfill",
     "pr_number": 984,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/984",
     "pushed_at": "2026-12-31T17:24:55Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:20:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/984",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (-race), 100% coverage gate, golangci-lint, go vet, modules-standalone and CI all pass. externalId verified to be the saga set only by the checkout saga command (or a random UUID for API terminations); no customer API can set it. Own mutations (drop customer check, record non-completed order) are killed by tests. Non-blocking findings in gap-025-invoicing-order-saga-backfill-followups (starvation of the 20 cap, chart env, gitops/Auth0 items, 401 token invalidation)."
   }
 }
