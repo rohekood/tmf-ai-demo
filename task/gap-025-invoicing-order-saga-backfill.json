@@ -48,5 +48,11 @@
       "rationale": "The event is published only on completion, so only a completed order has the link; a charge on an account naming another customer's order must not be prepaid by that customer's payment. Optional config keeps existing deployments starting; rejected: making it required (breaks every deployed environment until the chart and secret land). Follow-ups outside this task (releases/ and gitops are off-limits here): add ORDER_MANAGEMENT_URL, ORDER_MANAGEMENT_CLIENT_ID and ORDER_MANAGEMENT_CLIENT_SECRET (Secret via enercon SOPS) to releases/charts/billing-invoicing, and an Auth0 machine-to-machine application with only order:read:any; until then the backfill is off."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-order-saga-backfill",
+    "pr_number": 984,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/984",
+    "pushed_at": "2026-12-31T17:24:55Z"
+  }
 }
