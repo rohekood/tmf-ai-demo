@@ -34,7 +34,7 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 // ActiveFor implements ports.ExemptionStore.
 func (r *exemptionRepo) ActiveFor(ctx context.Context, customerID string) ([]domain.Exemption, error) {
 	var rows []CreditExemptionTable
-	if err := r.db.WithContext(ctx).Where("customer_id = ? AND revoked_at IS NULL", customerID).Find(&rows).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("customer_id = ? AND revoked_at IS NULL", domain.CanonicalCustomerID(customerID)).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	return toExemptions(rows), nil
@@ -43,7 +43,7 @@ func (r *exemptionRepo) ActiveFor(ctx context.Context, customerID string) ([]dom
 // List implements ports.ExemptionStore.
 func (r *exemptionRepo) List(ctx context.Context, customerID string, limit int) ([]domain.Exemption, error) {
 	q := r.db.WithContext(ctx).Order("created_at DESC, id").Limit(limit)
-	if customerID != "" {
+	if customerID = domain.CanonicalCustomerID(customerID); customerID != "" {
 		q = q.Where("customer_id = ?", customerID)
 	}
 	var rows []CreditExemptionTable
@@ -55,6 +55,7 @@ func (r *exemptionRepo) List(ctx context.Context, customerID string, limit int) 
 
 // Create implements ports.ExemptionStore.
 func (r *exemptionRepo) Create(ctx context.Context, actor string, e domain.Exemption) (domain.Exemption, error) {
+	e.CustomerID = domain.CanonicalCustomerID(e.CustomerID)
 	row := CreditExemptionTable{
 		CustomerID: e.CustomerID, Currency: e.Currency, Reason: e.Reason, GrantedBy: e.GrantedBy,
 		ValidFrom: e.ValidFrom, ValidUntil: e.ValidUntil,

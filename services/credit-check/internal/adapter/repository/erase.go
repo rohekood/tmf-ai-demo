@@ -57,6 +57,9 @@ func customerErased(tx *gorm.DB, ref string) (bool, error) {
 // the old row on UPDATE) and the ledger gets the customer. The service has no outbox, so there is
 // nothing to scrub (4.9).
 func (r *erasureRepo) EraseCustomer(ctx context.Context, customerID string) (domain.ErasureResult, error) {
+	// One canonical form of the id for the ledger ref and every statement: the rows and the audit
+	// copies hold the id in that form (migration 000007), so an id in another form matches neither.
+	customerID = domain.CanonicalCustomerID(customerID)
 	ref := r.keys.CustomerRef(customerID)
 	tombstone := erasure.NewTombstoneID()
 	var res domain.ErasureResult

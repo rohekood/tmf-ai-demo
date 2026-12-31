@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"tmf/pkg/erasure"
+	"tmf/services/credit-check/internal/core/domain"
 	"tmf/services/credit-check/internal/core/ports"
 )
 
@@ -37,6 +38,7 @@ func NewEraseCustomer(store ports.ErasureStore, keys *erasure.Keys, confirmation
 // is kept (open arrears or a recent default, 4.7), erased when something was deleted, otherwise
 // nothing_found.
 func (u *EraseCustomer) EraseCustomer(ctx context.Context, customerID string) error {
+	customerID = domain.CanonicalCustomerID(customerID)
 	res, err := u.store.EraseCustomer(ctx, customerID)
 	if err != nil {
 		return err

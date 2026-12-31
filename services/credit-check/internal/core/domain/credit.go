@@ -237,7 +237,7 @@ func NewPolicy(exempt []string, limits map[string]Limits) (Policy, error) {
 		p.limits[code] = l
 	}
 	for _, id := range exempt {
-		if id = strings.TrimSpace(id); id != "" {
+		if id = CanonicalCustomerID(id); id != "" {
 			p.exempt[id] = struct{}{}
 		}
 	}
@@ -271,7 +271,7 @@ func (p Policy) Scored(a Application) (bool, error) {
 	if _, err := p.limitsFor(a.Currency); err != nil {
 		return false, err
 	}
-	_, exempt := p.exempt[a.CustomerID]
+	_, exempt := p.exempt[CanonicalCustomerID(a.CustomerID)]
 	return !exempt && !a.Exempt, nil
 }
 
@@ -317,7 +317,7 @@ func (p Policy) Assess(a Application) (Assessment, error) {
 		return Assessment{}, err
 	}
 	out := Assessment{CustomerID: a.CustomerID, Reasons: []Reason{}, RuleSet: RuleSet}
-	if _, exempt := p.exempt[a.CustomerID]; exempt || a.Exempt {
+	if _, exempt := p.exempt[CanonicalCustomerID(a.CustomerID)]; exempt || a.Exempt {
 		out.Decision, out.Reasons = Approved, append(out.Reasons, ReasonExempt)
 		return out, nil
 	}

@@ -85,6 +85,30 @@
       "recorded_by": "task-worker",
       "decision": "Chart credit-check 0.4.0 to 0.5.0 (new env ERASURE_REF_KEY template, values env.erasure and restrictedRetention), umbrella 0.50.1 to 0.51.0, Chart.lock refreshed via temp copy; compose defaults APP_ENV=local like the other erasing services. Cluster items go to raise-gitops-credit-check-erasure-items.",
       "rationale": "docs/KUBERNETES.md section 6: a new template and value keys are a minor bump. tmf-gitops is on hold, so no change there."
+    },
+    {
+      "timestamp": "2026-12-31T01:09:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Canonicalise the customer id (trim + erasure.CanonicalCustomerID) in domain.CanonicalCustomerID and apply it at every write and match: NewExemption, Exemption.Covers, the stand-in list and Policy lookups, the use cases (Assess, List, RecordCustomerSince, EraseCustomer) and, as the store boundary, every repository method (Find, ActiveFor, List, Create, RecordCustomerSince, EraseCustomer).",
+      "rationale": "shopping-cart and customer-management canonicalise at the edge because their id columns are uuid; credit-check columns are varchar, so the store itself must hold one form. Doing it in both the use case and the repository keeps either layer safe on its own. Rejected: lower() in SQL (would merge distinct non-uuid ids such as ABC and abc) and changing the columns to uuid (customer ids need not be uuids, 255 chars)."
+    },
+    {
+      "timestamp": "2026-12-31T01:09:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000007 rewrites existing credit_exemptions and credit_history ids and the customer_id inside audit.logged_actions copies to the canonical form, with the two audit triggers disabled during the rewrite. A credit_history collision (rows differing only in the id form) is merged into one row: max defaults, max arrears, earliest customer_since (NULL if any row is restricted), earliest erasure_requested_at, earliest created_at, latest updated_at.",
+      "rationale": "Most restrictive keeps debt-recovery data and never restarts a retention clock; the max of the facts never loses a debt. The audit copies must be rewritten too, otherwise audit.redact_subject (exact match) would miss the old-form copies and the erase would again leave personal data. A trigger left on would copy the old id into a new audit row. Rejected: failing the migration on a collision (would stop the service starting) and deleting the duplicate (loses a debt fact). The collision is handled by the merge itself, covered by a migration test with a restricted and a live pair; a precheck query is unnecessary because the merge is a no-op when there are no collisions."
+    },
+    {
+      "timestamp": "2026-12-31T01:09:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Retention job in every replica is harmless: no advisory lock added. A test runs four concurrent PurgeRestricted calls over 20 rows.",
+      "rationale": "The purge is one DELETE ... RETURNING in a transaction; under READ COMMITTED a concurrent DELETE waits for the row locks and then finds the rows gone, so each row is deleted and redacted by exactly one replica; audit.redact_subject is idempotent. Rejected: pg_try_advisory_lock (adds a failure mode for no gain)."
+    },
+    {
+      "timestamp": "2026-12-31T01:09:59Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart change in this round: the migration ships in the image and the chart already carries the 0.5.0 bump of this PR. A pod of the previous release running during a rolling deploy can still write a non-canonical id after the migration; documented in the service ARCHITECTURE.md (an erase replay after the old pods are gone finds it).",
+      "rationale": "docs/KUBERNETES.md section 6 bumps for chart content only. Rejected: a CHECK constraint forcing canonical uuids, which would make the previous release fail its writes during the rollout."
     }
   ],
   "git": {
@@ -104,5 +128,5 @@
     ],
     "notes": "Tests -race -p 1 pass; credit-check coverage 100%; gofmt, go vet, golangci-lint clean; check-modules-standalone exit 0; check-helm-charts OK; rabbitmq sync test OK; CI green. Mutation (retention period comparison flipped) caught by two repository tests. Non-blocking findings in real-gdpr-erasure-credit-check-followups. No visible UI surface (backend and chart only). Overridden by pr-decision 2026-12-31: needs_work for the raw-vs-canonical customer id defect (data kept while confirmed erased). The other follow-ups stay non-blocking."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

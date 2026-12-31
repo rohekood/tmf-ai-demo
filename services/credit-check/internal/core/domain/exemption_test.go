@@ -97,3 +97,38 @@ func TestExemptionCoversTheCustomerAndCurrency(t *testing.T) {
 	assert.True(t, domain.AnyCovers([]domain.Exemption{all, gbp}, "c-1", "GBP", exNow))
 	assert.False(t, domain.AnyCovers([]domain.Exemption{all, gbp}, "c-1", "EUR", exNow))
 }
+
+const (
+	canonUpper = "0A1B2C3D-0000-4000-8000-ABCDEF012345"
+	canonLower = "0a1b2c3d-0000-4000-8000-abcdef012345"
+)
+
+func TestCanonicalCustomerID(t *testing.T) {
+	assert.Equal(t, canonLower, domain.CanonicalCustomerID(" "+canonUpper+" "))
+	assert.Equal(t, canonLower, domain.CanonicalCustomerID("{"+canonUpper+"}"))
+	assert.Equal(t, canonLower, domain.CanonicalCustomerID("urn:uuid:"+canonUpper))
+	assert.Equal(t, "0a1b2c3d-0000-4000-80ab-cdef01234500", domain.CanonicalCustomerID("0A1B2C3D0000400080ABCDEF01234500"))
+	assert.Equal(t, "Customer-ABC", domain.CanonicalCustomerID(" Customer-ABC "), "an id that is not a uuid is only trimmed")
+	assert.Empty(t, domain.CanonicalCustomerID("  "))
+}
+
+func TestExemptionIsKeptAndMatchedUnderTheCanonicalCustomerID(t *testing.T) {
+	e, err := domain.NewExemption(canonUpper, "ALL", "VIP", "op", time.Time{}, nil, exNow)
+	require.NoError(t, err)
+	assert.Equal(t, canonLower, e.CustomerID)
+	assert.True(t, e.Covers(canonUpper, "EUR", exNow))
+	assert.True(t, e.Covers(canonLower, "EUR", exNow))
+	assert.False(t, e.Covers("other", "EUR", exNow))
+}
+
+func TestPolicyStandInListMatchesAnyFormOfAUUID(t *testing.T) {
+	p := mustPolicy([]string{canonUpper}, nil)
+	for _, id := range []string{canonUpper, canonLower} {
+		scored, err := p.Scored(domain.Application{CustomerID: id, MonthlyAmount: 1, Currency: "EUR"})
+		require.NoError(t, err)
+		assert.False(t, scored, id)
+		out, err := p.Assess(domain.Application{CustomerID: id, MonthlyAmount: 1, Currency: "EUR"})
+		require.NoError(t, err)
+		assert.Equal(t, []domain.Reason{domain.ReasonExempt}, out.Reasons, id)
+	}
+}

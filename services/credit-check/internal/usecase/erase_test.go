@@ -147,3 +147,15 @@ func TestPurgeRestricted_RunEveryRepeatsAndStops(t *testing.T) {
 		t.Fatal("RunEvery did not stop")
 	}
 }
+
+// The erase and its confirmation use the canonical form of the id, whatever form the event carried.
+func TestEraseCustomer_UsesTheCanonicalCustomerID(t *testing.T) {
+	store, conf := &fakeErasure{res: domain.ErasureResult{HistoryDeleted: 1}}, &fakeConfirmations{}
+	uc := usecase.NewEraseCustomer(store, testKeys, conf, time.Now)
+
+	require.NoError(t, uc.EraseCustomer(context.Background(), "0A1B2C3D-0000-4000-8000-ABCDEF012345"))
+
+	assert.Equal(t, []string{"0a1b2c3d-0000-4000-8000-abcdef012345"}, store.ids)
+	require.Len(t, conf.got, 1)
+	assert.Equal(t, testKeys.CustomerRef("0a1b2c3d-0000-4000-8000-abcdef012345"), conf.got[0].CustomerRef)
+}

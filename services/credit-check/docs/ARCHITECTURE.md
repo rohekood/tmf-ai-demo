@@ -104,7 +104,7 @@ One row per customer, `customer_id` the key:
   `gap-025-credit-history-admin-api`. Writes are audited like every table (`audit.logged_actions`,
   migration `000002_add_audit`).
 
-## 2d. Erasure (`evt.customer.deleted`, migrations `000004` to `000006`)
+## 2d. Erasure (`evt.customer.deleted`, migrations `000004` to `000007`)
 Credit Check consumes `evt.customer.deleted` (`customer.events`) from its **own durable queue
 `q.credit-check.customer.erasure`** (dead-letter exchange `q.credit-check.customer.erasure.dlx`, DLQ `.dlq`, all in
 `scripts/rabbitmq/definitions.json`, pinned by `cmd/server/topology_test.go`) and erases the customer
@@ -136,6 +136,26 @@ store) takes the lock and checks the ledger first and writes nothing for an eras
 update once restricted, so a pruned ledger entry cannot reopen it); granting an exemption to an erased customer is refused
 (`domain.ErrCustomerErased`, HTTP 409 on the admin API). The operator script `scripts/seed/seed-credit-history.sh` writes
 with psql and cannot see the ledger (it holds an HMAC, not the id): do not seed an erased customer.
+
+**Canonical customer id** (migration `000007_canonical_customer_id`; PERSONAL_DATA.md 4.13). The ledger ref and the
+confirmation use the canonical form of a uuid id (`erasure.CanonicalCustomerID`: lower case, hyphenated), and the id columns
+here are `varchar`, so the service stores and matches **only that form** (`domain.CanonicalCustomerID`: trimmed, and a uuid
+canonicalised; an id that is not a uuid is only trimmed): exemption grant, list and lookup, `RecordCustomerSince`, the history
+lookup of a credit check, the stand-in exemption list, the erase and the audit redaction. Otherwise an erase by the lower-case
+id would leave the rows written under an upper-case one while the ledger says erased. The migration rewrites the rows and the
+audit copies written before (`credit_exemptions`, `credit_history` and `audit.logged_actions`, with the audit trigger off during
+the rewrite so it does not copy the old id again). Two `credit_history` rows that differ only in the form of the id are **merged**
+into one under the canonical id, keeping the most restrictive facts: the highest `defaults_last_24_months` and `arrears_amount`,
+the earliest `customer_since`, the earliest `erasure_requested_at` (a restricted row stays restricted, without a tenure date, and
+its retention clock is not restarted), the earliest `created_at`. The statements are idempotent and the down migration is a no-op
+(the old forms are not kept). A pod of the previous release that is still running during a rolling deploy can still write an id in
+another form after the migration; that row is not found by an erase until a replay of the event after the old pods are gone
+(the erase is idempotent and the confirmation is re-published on a redelivery).
+
+**Several replicas run the retention job** (`usecase.PurgeRestricted` runs in every replica). That is harmless without a lock:
+the purge is one `DELETE ... RETURNING` in a transaction, a concurrent `DELETE` waits for the row locks of the first and then
+finds the rows gone, so each row is deleted and its audit rows redacted by exactly one replica and no run fails
+(`TestPurgeRestricted_ConcurrentReplicasDeleteEachRowOnce`); `audit.redact_subject` is idempotent.
 
 **Retention of a kept row.** A job in the service (`usecase.PurgeRestricted`, runs at start and then every
 `CREDIT_RETENTION_INTERVAL`, default 1h, at least 1m) deletes a restricted row when **nothing justifies it any more** (no open arrears

@@ -59,7 +59,7 @@ type Exemption struct {
 // window must end after it starts and not be over already.
 func NewExemption(customerID, currency, reason, grantedBy string, validFrom time.Time, validUntil *time.Time, now time.Time) (Exemption, error) {
 	e := Exemption{
-		CustomerID: strings.TrimSpace(customerID), Currency: strings.ToUpper(strings.TrimSpace(currency)),
+		CustomerID: CanonicalCustomerID(customerID), Currency: strings.ToUpper(strings.TrimSpace(currency)),
 		Reason: strings.TrimSpace(reason), GrantedBy: strings.TrimSpace(grantedBy), ValidFrom: validFrom, ValidUntil: validUntil,
 	}
 	if e.Currency == "" {
@@ -120,7 +120,7 @@ func (e Exemption) StatusAt(now time.Time) ExemptionStatus {
 // active, it is the customer's, and its currency is the one asked or every currency. The
 // currency is compared normalised (blank is DefaultCurrency, as in a credit check).
 func (e Exemption) Covers(customerID, currency string, now time.Time) bool {
-	if e.CustomerID != customerID || e.StatusAt(now) != ExemptionActive {
+	if e.CustomerID != CanonicalCustomerID(customerID) || e.StatusAt(now) != ExemptionActive {
 		return false
 	}
 	return e.Currency == AllCurrencies || e.Currency == NormalizeCurrency(currency)

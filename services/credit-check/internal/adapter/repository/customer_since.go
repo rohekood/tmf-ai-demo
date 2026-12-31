@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"tmf/pkg/erasure"
+	"tmf/services/credit-check/internal/core/domain"
 	"tmf/services/credit-check/internal/core/ports"
 )
 
@@ -29,6 +30,7 @@ func NewCustomerSinceStore(db *gorm.DB, keys *erasure.Keys) ports.CustomerSinceS
 // same per-customer lock, so an event racing the erase either commits first and is erased, or sees
 // the ledger. A row restricted by an erasure is never updated, ledger or not.
 func (r *customerSinceRepo) RecordCustomerSince(ctx context.Context, customerID string, since time.Time) error {
+	customerID = domain.CanonicalCustomerID(customerID)
 	ref := r.keys.CustomerRef(customerID)
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockCustomer(tx, ref); err != nil {
