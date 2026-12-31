@@ -33,7 +33,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T13:30:28Z",
@@ -71,5 +71,11 @@
       "decision": "Compose smoke of the failed-deactivation path and of a termination arriving before fulfilment is not done; checklist item 6 stays open.",
       "rationale": "It needs the whole platform (nine services plus broker, database, auth) built and run via docker-compose.yml, a shared file, while nine other tasks run in parallel in the same devcontainer, and published ports are unreachable on 127.0.0.1 here. Both paths remain covered by Go tests (failed termination alert and kind in the event, REST note, filters against a real database); they should be smoked in a separate task once the platform is quiet."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-termination-order-followups",
+    "pr_number": 966,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/966",
+    "pushed_at": "2026-12-31T13:31:03Z"
+  }
 }
