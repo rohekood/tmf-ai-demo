@@ -35,6 +35,14 @@
     {
       "step": "The evt.appointment.cancelled and evt.workorder.cancelled events of a live visit cancelled by an erase are scrubbed with the rest of the customer's outbox rows and never relayed. If a consumer of those events appears (the BFF view, order management), decide whether the erase should relay anonymised cancel events instead",
       "done": false
+    },
+    {
+      "step": "Review PR #993: EraseCustomer calls Workforce.CancelDispatch inside the erase transaction for every live appointment (up to 5s each, WFM_TIMEOUT), while the consumer's message timeout is 30s (main.go WithMessageTimeout). A customer with 6+ slow live appointments, or a WFM outage, rolls the whole erase back and it is retried (safe: CancelDispatch is idempotent by workOrderId, wfm.md s.3) but could loop until the DLQ. Decide: a per-erase deadline sized to the appointment count, or cancel the dispatches in batches / after commit with a retry, and add an alert on the erasure DLQ depth",
+      "done": false
+    },
+    {
+      "step": "Review PR #993: add a test or doc note for the rollback-after-WFM-success window (CancelDispatch succeeded, commit failed): the appointment stays confirmed in the DB with its job withdrawn until redelivery; assert the redelivery re-cancels and completes (idempotent) so the behaviour is pinned",
+      "done": false
     }
   ]
 }

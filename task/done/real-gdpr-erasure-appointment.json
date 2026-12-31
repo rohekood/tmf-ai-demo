@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: appointment erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P2. appointment holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Appointments carry the customer id and the booked place. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "skill": "service-architecture-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:35:17Z",
@@ -97,5 +96,12 @@
     "pr_number": 993,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/993",
     "pushed_at": "2026-12-31T19:37:44Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T20:22:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/993",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (race, -p 1) green for appointment internal and cmd; coverage gate services/appointment 100%; golangci-lint 0 issues; go vet clean; check-modules-standalone exit 0; docker compose config -q exit 0. Two mutations (skip outbox scrub; disable erased-customer refusal in Book) both caught. CI on head: Go jobs still pending (runners backed up) at review time, so CI is not confirmed green. Non-blocking findings tracked in real-gdpr-erasure-appointment-followups."
   }
 }
