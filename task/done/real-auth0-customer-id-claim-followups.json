@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ran: node --test identity/auth0/actions (11 pass); pkg/erasure go test -race -p 1 (ok); coverage gate pkg 100%; golangci-lint, go vet, gofmt clean; check-modules-standalone exit 0; CI green. Auth0 page 'About the Post Login Trigger' fetched: 'runs when a Refresh Token is exchanged', so the worker's decision (keep 'refresh re-runs the Action') is right and the checklist premise was wrong. Vectors (61, 7 with go field): node test asserts canonical + claim for every vector; Go test asserts Go output equals go/canonical/input for every vector. The 'JS never accepts what Go rejects' invariant is enforced for the listed vectors only (no differential/property test). Side finding on Go uuid.Parse accepting any 38-byte wrapped value: not exploitable (customer-scoped authz compares the verified claim to stored ids by exact string, never through CanonicalCustomerID; the id must already be known); this PR does not change Go. Tracked as a hardening follow-up. No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T10:42:12Z",
+    "verdict": "merge",
+    "notes": "Re-ran: node --test identity/auth0/actions (11 pass); pkg/erasure go test -race -p 1 -count=1 ok; pkg coverage gate 100%; golangci-lint 0 issues; go vet clean; check-modules-standalone exit 0; board validator clean; merge-tree vs origin/main clean (0 behind); CI 41 pass, 5 skipped, 0 fail on head f8d6cd1b. Mutation (JS accepts [uuid]) fails the shared-vectors node test. Grepped all CanonicalCustomerID call sites: all canonicalise stored/filter/event ids; customer-scoped authz (product-inventory) compares token claim to stored id raw, so a wrapped id cannot pass a self-check for someone else; not exploitable, hardening follow-up filed. Checklist item on refresh text ticked with an honest decision entry citing Auth0 docs."
   }
 }
