@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-credit-check review",
+  "description": "Non-blocking findings from the review of PR 941 (task real-gdpr-erasure-credit-check).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/credit-check",
+  "depends_on": [
+    "real-gdpr-erasure-credit-check"
+  ],
+  "checklist": [
+    {
+      "step": "Actor pseudonymisation (owner decision 2026-12-29) is not adopted: audit.redact_subject migration 000006 is rendered with PseudonymiseActor off, and the real-gdpr-erasure-audit-user-pseudonymise-services task covers only the five older services, so credit-check is tracked nowhere. The worker's premise (no write is made under a customer id) holds today (events write with no app.current_user, erase and retention run as system.credit-check, exemptions as the operator subject), but nothing pins it. Either adopt the opt-in in a new migration (CREATE OR REPLACE from erasure.AuditRedactMigration with PseudonymiseActor: true, plus a pinning test) so the service meets the owner decision by construction, or add a test that fails if a customer id can become audit user_name, and record the choice in PERSONAL_DATA.md s.5",
+      "done": false
+    },
+    {
+      "step": "A redelivery after a lost confirmation (commit succeeded, publish failed, message redelivered) reports nothing_found for a history that the first delivery deleted, because the outcome is derived from the rows deleted in that run. product-inventory behaves the same. Derive the outcome from the ledger (customer already ledgered: keep the first outcome) or accept and document it in ARCHITECTURE.md and customer-erasure.json; add a use-case test for the publish-failure-then-redelivery path",
+      "done": false
+    },
+    {
+      "step": "The statements of the erase (credit_history, credit_exemptions, audit redaction) use the customer id as delivered, while the ledger ref uses erasure.CanonicalCustomerID. An evt.customer.deleted whose id differs in case or form from the id stored by evt.customer.created would be ledgered but leave the rows. Canonicalise the id at the handler (as shopping-cart does) for the event writes and the erase, with a test for an uppercase id",
+      "done": false
+    },
+    {
+      "step": "Retention job: the interval is a ticker from process start in every replica, so two replicas run the same DELETE; harmless (idempotent) but add a note to ARCHITECTURE.md, or take a pg_try_advisory_lock to run it once",
+      "done": false
+    }
+  ]
+}
