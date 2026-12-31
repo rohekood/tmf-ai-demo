@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Coverage gate 100% both modules (race), -race -p 1 tests, vet, gofmt, golangci-lint, check-modules-standalone (exit 0), CI green. Mutation (inventory item scope disabled) fails 5 tests. Consumers of evt.resource.order.cancelled: only resource-inventory (others are config/topology). Deploy order caveat is documented in architecture docs and contracts only; followups track a RELEASING note and the CHECK constraint. No visible surface (no UI)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T01:44:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran both modules with -race -p 1 (all ok), coverage gate 100% for resource-allocation and resource-inventory, golangci-lint 0 issues, go vet clean, check-modules-standalone rc=0, validate-task-board clean, CI green on head 7df8ca12, merge-tree vs origin/main clean (branch 11 behind). Checked: only service-ordering emits cmd.resource.order.cancel and never sends orderItem, no BFF/e2e/script caller, so no partial cancelled event can be produced today; resource-inventory q.resource.inventory is the only binding and consumer of evt.resource.order.cancelled; late repeat is a no-op under the order row lock (Release returns nothing for non-completed items, no inventory call); migration 000006 has lock_timeout, expand-only columns, precheck, backfill and lossy-down note; followups task exists for deploy order and CHECK. Mutation: dropped state=completed guard in StoreRelease, TestStoreRelease_RefusesAnItemThatIsNotCompleted failed."
   }
 }
