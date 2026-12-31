@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from real-backup-restore-migration-policy review",
+  "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy (PR #803, https://github.com/rohekood/tmf-ai-demo/pull/803).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "docs",
+  "depends_on": [
+    "real-backup-restore-migration-policy"
+  ],
+  "checklist": [
+    {
+      "step": "BACKUP_RESTORE.md s.5: document recovery from a restore that stopped midway (earlier databases stay restored, the failing one is left empty, later ones skipped; a rerun refuses the populated earlier ones unless RESTORE_REPLACE=1). Add a test case.",
+      "done": true
+    },
+    {
+      "step": "pg-backup.sh populated check counts only pg_tables; a database holding only views, sequences or functions counts as empty and would be restored over without the populated refusal. Count relations (pg_class) or functions as well, or document the limit.",
+      "done": true
+    },
+    {
+      "step": "Not run in review: ui-lint (no node_modules in the task worktree, no UI change). Nothing to fix, re-run on CI. Done: no UI change; CI ran green on the PR (the Self-service UI jobs, ui-lint included, are skipped by change detection, CI summary passes).",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T14:34:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the populated check instead of documenting the limit: it counts pg_class relations (tables, partitioned tables, views, matviews, sequences, foreign tables) plus pg_proc functions in user schemas, excluding extension-owned objects.",
+      "rationale": "Rejected counting everything without the extension filter: a database whose template carries an extension would then look populated and every restore into it would need RESTORE_REPLACE=1. Refusal message now says 'objects'."
+    }
+  ],
+  "git": {
+    "branch": "task/real-backup-restore-migration-policy-followups",
+    "pr_number": 970,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/970",
+    "pushed_at": "2026-12-31T15:11:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T15:40:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/970",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran pg-backup.test.sh (all pass), shellcheck v0.10.0 on both scripts (clean), the object_count SQL against postgres:16 (empty 0; view, matview, sequence, function, procedure, foreign table, table in second schema each >0; extension-only 0), mutation removing 'v' fails the test. CI green on aa7b0a38 incl. Scripts and CI summary. Non-blocking findings in real-backup-restore-migration-policy-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T15:41:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/pg-backup.test.sh (all pass). Ran the object_count SQL extracted from pg-backup.sh on postgres:16: empty 0, view 1, sequence 1, function 1, table 1, extension-only (pgcrypto, hstore) 0. Skimmed full diff (script, test, BACKUP_RESTORE.md s.4/s.5, task files). Task board validates clean; merge-tree vs origin/main (4 commits ahead) is conflict-free. CI green on code commit aa7b0a38; head 9c35618b only adds task JSON. Real-Postgres test in-repo deferred: scripts CI job has docker but there is no existing real-DB harness for pg-backup (everything is stubbed), so it needs a pinned image, readiness wait and cleanup; already filed as follow-up task real-backup-restore-migration-policy-followups-followups."
+  }
+}
