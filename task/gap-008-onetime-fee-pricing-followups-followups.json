@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-onetime-fee-pricing-followups review",
   "description": "Non-blocking findings from the review of gap-008-onetime-fee-pricing-followups (PR #999).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/product-catalog-management, docs/interfaces",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Document the new one_time price currency rule (must equal the first recurring price's currency; one_time-only offerings exempt) in services/product-catalog-management/docs/ANALYSIS.md section 4 Validation; the PR documented it only in the pricing docs and docs/interfaces/pricing.json.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:50:14Z",
+      "recorded_by": "task-worker",
+      "decision": "No product-catalog interface JSON exists in docs/interfaces, so only ANALYSIS.md section 4 was changed.",
+      "rationale": "Nothing to update there; creating a new interface file is out of scope for a docs follow-up."
     }
   ]
 }
