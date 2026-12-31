@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T21:55:00Z",
@@ -41,5 +41,11 @@
       "decision": "Checklist item 3 (end-to-end evidence for the recommendation service token): no code in the BFF area; the evidence already exists in services/recommendation/cmd/server/main_test.go TestRun_ServesRecommendationsEndToEnd, and a compose e2e is left to a follow-up task.",
       "rationale": "The recommendation service is not the BFF (it is services/recommendation, outside my area), and a compose smoke with a seeded product and offering needs docker-compose.yml, scripts/ci-* and the e2e module, which are shared areas. The existing test runs the real run() wiring: a client-credentials exchange against a stub issuer (asserting scope product:read:any and the audience), then a stub Product Inventory that asserts Authorization == Bearer svc-token and relatedParty.id on the holdings call, and the response only has the UPSELL_NEXT_TIER item if the holdings were read. Gap: the stub handler does not count that it was called; a follow-up task adds that and the seeded compose case."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-inventory-api-auth-followups-2",
+    "pr_number": 1003,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1003",
+    "pushed_at": "2026-12-31T21:55:58Z"
+  }
 }
