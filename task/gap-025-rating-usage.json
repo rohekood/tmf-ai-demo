@@ -52,5 +52,11 @@
       "rationale": "Parallel tasks forbid editing docs/ANALYSIS.md, docs/ARCHITECTURE.md, docker-compose.yml, the umbrella chart and shared topology; these are on task gap-025-rating-usage-followups and gap-025-pricing-usage-price-api. So the checklist items for ANALYSIS.md and the compose smoke stay unticked; the end-to-end redelivery behaviour is proven by TestRun_RatesUsageOnceAndARedeliveryAddsNothing (real Postgres, real HTTP, fake Pricing)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating-usage",
+    "pr_number": 965,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/965",
+    "pushed_at": "2026-12-31T13:28:06Z"
+  }
 }
