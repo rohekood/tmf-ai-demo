@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"database/sql"
 	"fmt"
 	"regexp"
 	"time"
@@ -74,16 +75,31 @@ func ParseFinancialYearEnd(s string) (FinancialYearEnd, error) {
 func (f FinancialYearEnd) String() string { return fmt.Sprintf("%02d-%02d", f.Month, f.Day) }
 
 // purgeCutoffSQL is the SQL for the first day after the financial year that contains the payment's
-// date, as a UTC timestamp without time zone (payment_date is one too, written in UTC). The payment's
-// date is read in the business zone: the local year, plus one when its month and day are after the year
-// end, gives the year the financial year ends in; the day after the end is the end day plus one, but
-// never past the first of the next month, which is what keeps 29 February meaning "the last day of
-// February". That local midnight is then converted back to UTC to be compared with now(). The month and
-// day are validated integers and the zone a validated name, so they are written into the statement.
+// date, @months months later, as a LOCAL timestamp without time zone (local midnight in the business
+// zone). The payment's date (UTC, without time zone) is read in the business zone: the local year, plus
+// one when its month and day are after the year end, gives the year the financial year ends in; the day
+// after the end is the end day plus one, but never past the first of the next month, which is what keeps
+// 29 February meaning "the last day of February". The months are added to the first of the year end's
+// month (never to the day after the end): a month addition clamps the day, so adding them to 29 February
+// would land on 28 February and purge a day early. All of it stays local on purpose (see purgeAtSQL).
+// The zone and months are the named parameters @zone and @months, so no name is written into the
+// statement; the month and day are validated integers.
 func (f FinancialYearEnd) purgeCutoffSQL() string {
-	zone := f.zone()
-	local := fmt.Sprintf("((p.payment_date AT TIME ZONE 'UTC') AT TIME ZONE '%s')", zone)
+	local := "((p.payment_date AT TIME ZONE 'UTC') AT TIME ZONE @zone)"
 	year := fmt.Sprintf(`(extract(year FROM %[1]s)::int + CASE WHEN (extract(month FROM %[1]s)::int, extract(day FROM %[1]s)::int) > (%[2]d, %[3]d) THEN 1 ELSE 0 END)`, local, f.Month, f.Day)
-	first := fmt.Sprintf("make_date(%s, %d, 1)", year, f.Month)
-	return fmt.Sprintf("((LEAST(%s + interval '1 month', %s + %d * interval '1 day') AT TIME ZONE '%s') AT TIME ZONE 'UTC')", first, first, f.Day, zone)
+	first := fmt.Sprintf("(make_date(%s, %d, 1) + make_interval(months => @months))", year, f.Month)
+	return fmt.Sprintf("LEAST(%s + interval '1 month', %s + %d * interval '1 day')", first, first, f.Day)
+}
+
+// purgeAtSQL is the instant (timestamptz) from which a payment may be purged: the local cutoff read as
+// local time in the business zone (timestamp AT TIME ZONE zone gives a timestamptz). Parameters: @zone
+// and @months. Rejected: adding the months to the UTC instant of the cutoff (the retention would end an
+// hour early across a DST change, a day early for 29 February).
+func (f FinancialYearEnd) purgeAtSQL() string {
+	return "(" + f.purgeCutoffSQL() + " AT TIME ZONE @zone)"
+}
+
+// purgeArgs are the named parameters purgeAtSQL needs.
+func (f FinancialYearEnd) purgeArgs(months int) []any {
+	return []any{sql.Named("zone", f.zone()), sql.Named("months", months)}
 }

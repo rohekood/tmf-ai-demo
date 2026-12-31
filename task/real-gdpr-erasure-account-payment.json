@@ -125,6 +125,12 @@
       "recorded_by": "task-worker",
       "decision": "The financial year is evaluated in a business time zone: ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE (IANA name, default Europe/Amsterdam, validated at startup: unknown or malformed names refuse the start). payment_date (UTC) is converted to that zone before its year is derived, and the local cutoff midnight is converted back to UTC before comparing with the job's clock, now passed from the eraser's clock (UTC) instead of SQL now().",
       "rationale": "A payment at 23:30 UTC on 31 Dec is 1 Jan in Amsterdam (next FY) and was deleted a year early, under-running PERSONAL_DATA.md 4.7. No credit-referral SLA time-zone setting exists in this tree (PR #975 not merged), so naming follows ACCOUNT_PAYMENT_FINANCIAL_YEAR_END. Rejected: a one-day margin on the cutoff (keeps data longer than needed and still wrong around DST); default UTC (the bug). The name must match a conservative regexp and load in Go (time/tzdata embedded), so it is safe to write into SQL. Tests: TestPurgeCutoffIsEvaluatedInTheBusinessZone and TestPurgeErasedKeepsAPaymentOfTheNextLocalYear (23:30 UTC on 31 Dec winter, 22:30 UTC on 31 Mar summer, kept until local cutoff, deleted at it) fail if the zone conversion is dropped. Compose has no account-payment block for these settings, left unchanged; the default applies."
+    },
+    {
+      "timestamp": "2026-12-31T22:47:46Z",
+      "recorded_by": "task-worker",
+      "decision": "The payment purge instant is computed in local time: purgeCutoffSQL returns a local timestamp without time zone (zone and months as named bind parameters @zone/@months), the retention months are added to the first of the year end's month in local time, and only then is it converted with AT TIME ZONE zone to a timestamptz compared with the UTC now.",
+      "rationale": "Adding months to the UTC cutoff purged an hour early across DST (year end 10-26: 22:00 UTC instead of 23:00) and a day early for 02-29. The months are added to the 1st of the month, not to the day after the end, because Postgres month addition clamps the day (28 Feb + 84 months from 29 Feb) and would purge a day early for year end 02-28 in a leap year; LEAST(first+1 month, first+Day days) keeps 29 Feb meaning the last of February. Rejected: interpolating the zone (bind parameter instead, no injection surface to re-validate); keeping UTC arithmetic. Tests: boundary tests (10-26, 02-29, 02-28) and a sweep of every year end x 6 payment years x 3 payment dates x 3 zones against real Postgres, checked against an independent Go time.Date computation; the UTC-arithmetic mutation fails them."
     }
   ],
   "git": {
@@ -160,5 +166,5 @@
     ],
     "notes": "Round 3 verified: zone read via AT TIME ZONE, local cutoff converted back to UTC, e.now() compared as a bound UTC parameter; winter and summer cases tested at the boundary minute; mutations (force UTC, drop back-conversion) fail tests; coverage 100%; lint, vet, standalone modules, compose, CI incl. CI summary green. PR-DECISION OVERRIDE (round 3, 2026-12-31): reviewer accepted, but adding retentionMonths to the UTC cutoff is not DST/month-length safe; reproduced early purge (1 hour for year end 10-26, 1 day for year end last day of February). One rework round remains after this."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -238,14 +239,15 @@ func (e *Eraser) confirm(tx *gorm.DB, ctx context.Context, customerID string, ou
 // deletes are audited as the system user; the rows they copy are anonymised already.
 func (e *Eraser) PurgeErased(ctx context.Context, retentionMonths int) (ports.RetentionResult, error) {
 	var res ports.RetentionResult
-	// The clock is read here, in UTC, because the cutoffs are UTC timestamps without time zone.
+	// The clock is read here in UTC; the payment cutoff is a timestamptz, the account one a UTC timestamp.
 	now := e.now().UTC()
 	err := e.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT set_config('app.current_user', ?, true)", systemUser).Error; err != nil {
 			return err
 		}
 		pay := tx.Exec(`DELETE FROM payments p USING billing_accounts a WHERE p.account_id = a.id AND a.erased_at IS NOT NULL
-			AND `+e.yearEnd.purgeCutoffSQL()+` + make_interval(months => ?) <= ?`, retentionMonths, now)
+			AND `+e.yearEnd.purgeAtSQL()+` <= CAST(@now AS timestamptz)`,
+			append(e.yearEnd.purgeArgs(retentionMonths), sql.Named("now", now))...)
 		if pay.Error != nil {
 			return pay.Error
 		}
