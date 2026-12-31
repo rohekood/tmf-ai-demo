@@ -28,6 +28,7 @@ func (u *agreementUseCase) OrderCompleted(ctx context.Context, evt domain.OrderC
 	if err := evt.Validate(); err != nil {
 		return err
 	}
+	evt.CustomerID = domain.CanonicalCustomerID(evt.CustomerID)
 	agreement, err := domain.AgreementOf(evt, u.now(), u.validity)
 	if err != nil {
 		return err
@@ -40,6 +41,7 @@ func (u *agreementUseCase) GetAgreement(ctx context.Context, id string) (domain.
 }
 
 func (u *agreementUseCase) ListAgreements(ctx context.Context, f ports.Filter, offset, limit int) ([]domain.Agreement, error) {
+	f.CustomerID = domain.CanonicalCustomerID(f.CustomerID)
 	return u.repo.ListAgreements(ctx, f, offset, limit)
 }
 
@@ -47,6 +49,10 @@ func (u *agreementUseCase) SignAgreement(ctx context.Context, id, state, represe
 	a, err := u.GetAgreement(ctx, id)
 	if err != nil {
 		return domain.Agreement{}, err
+	}
+	if domain.IsTombstone(a.CustomerID) {
+		// The customer was erased and the record anonymised: nobody can answer it any more.
+		return domain.Agreement{}, domain.ErrCustomerErased
 	}
 	signed, changed, err := a.Sign(state, representation, u.now())
 	if err != nil || !changed {

@@ -152,6 +152,8 @@ func TestRun_RejectsAnInvalidHealthPortBeforeConnecting(t *testing.T) {
 			return "postgres://unreachable.invalid/db"
 		case "HTTP_PORT":
 			return "0"
+		case "APP_ENV":
+			return "test"
 		}
 		return ""
 	})
@@ -190,6 +192,9 @@ func TestMainExecution(t *testing.T) {
 		if k == "RABBITMQ_URL" {
 			return testRabbitURL
 		}
+		if k == "APP_ENV" {
+			return "test"
+		}
 		return ""
 	})
 
@@ -210,6 +215,9 @@ func TestRun_BadDBURL(t *testing.T) {
 		if k == "DB_URL" {
 			return "postgres://invalid:invalid@localhost:5432/invalid?sslmode=disable"
 		}
+		if k == "APP_ENV" {
+			return "test"
+		}
 		return ""
 	})
 	if err == nil {
@@ -225,6 +233,9 @@ func TestRun_BadRabbitURL(t *testing.T) {
 		if k == "RABBITMQ_URL" {
 			return "amqp://invalid:invalid@localhost:5672/"
 		}
+		if k == "APP_ENV" {
+			return "test"
+		}
 		return ""
 	})
 	if err == nil {
@@ -235,6 +246,8 @@ func TestRun_BadRabbitURL(t *testing.T) {
 func TestMain_Signal(t *testing.T) {
 	_ = os.Setenv("DB_URL", testDBURL)
 	_ = os.Setenv("RABBITMQ_URL", testRabbitURL)
+	_ = os.Setenv("APP_ENV", "test")
+	t.Cleanup(func() { _ = os.Unsetenv("APP_ENV") })
 
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -253,6 +266,9 @@ func testEnv(k string) string {
 		return testDBURL
 	case "RABBITMQ_URL":
 		return testRabbitURL
+	case "APP_ENV":
+		// Not production, so the erasure keys fall back to the public development key.
+		return "test"
 	}
 	return ""
 }
@@ -526,6 +542,8 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 				return url
 			case "HTTP_PORT":
 				return testProbePort
+			case "APP_ENV":
+				return "test"
 			}
 			return ""
 		})
@@ -551,7 +569,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 				return false
 			}
 			defer func() { _ = conn.Close() }()
-			return consumerCount(conn, "q.agreement") == 1
+			return consumerCount(conn, "q.agreement") == 1 && consumerCount(conn, erasureQueue) == 1
 		}, 60*time.Second, 200*time.Millisecond, "the agreement queue must have a consumer")
 	}
 

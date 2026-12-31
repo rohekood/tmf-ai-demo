@@ -1,0 +1,36 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-agreement",
+  "description": "Open items left by task real-gdpr-erasure-agreement, none blocking it.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/agreement",
+  "depends_on": [
+    "real-gdpr-erasure-agreement"
+  ],
+  "checklist": [
+    {
+      "step": "Retention: anonymised agreements are kept for 7 years after the end of the agreement (PERSONAL_DATA.md 4.7, decided) and nothing deletes them yet. The service records no end-of-agreement date (valid_until is the signing deadline, not the end of the contract), so the job needs that date first. Coordinate with real-data-retention-policy: add the date, a configurable prune of agreements past the period (redacting the audit rows of the deleted rows, as credit-check's PurgeRestricted does), and a test",
+      "done": false
+    },
+    {
+      "step": "A redelivery after a lost confirmation reports nothing_found for an erase the first delivery performed (same as product-inventory and credit-check). Derive the outcome from the ledger or accept it for all services in PERSONAL_DATA.md 4.10 and customer-erasure.json",
+      "done": false
+    },
+    {
+      "step": "Harden migration 000006: canonicalise_customer_id() trigger function has no pinned search_path and calls canonical_customer_id unqualified, so in a session whose search_path puts another writable schema first a same-named function could be called instead. Invoker rights and no SECURITY DEFINER, so no escalation by the app role, but a DBA or migration session is exposed. Pin the path to pg_catalog plus the schema the function was created in (SET search_path FROM CURRENT at create time, or inline the expression into the trigger), keep it schema-independent, and add a test that runs the trigger with a hostile search_path",
+      "done": false
+    },
+    {
+      "step": "Decide and document the retention clock for agreements that were never signed (awaiting, declined): they are anonymised and kept like a signed agreement, but PERSONAL_DATA.md 4.7 only gives a period for signed agreements. Settle with real-data-retention-policy whether they are deleted at erasure (no contract exists) or after a shorter period",
+      "done": false
+    },
+    {
+      "step": "SignAgreement reads the agreement, checks IsTombstone, then SaveSignature updates by id and state: an erase committing between the two lets a signature land on an already anonymised record (harmless to privacy, contradicts the 409 customerErased rule). Make SaveSignature refuse a row whose customer_id is a tombstone (add the condition to the UPDATE) and test it",
+      "done": false
+    },
+    {
+      "step": "cmd/server erasure consumer: the closer returned by the supervisor builder closes both consumers but no test asserts the erasure consumer's Close is called (dropping it survives the suite); assert it in TestRun_ErasureConsumerFailures or the supervisor test",
+      "done": false
+    }
+  ]
+}

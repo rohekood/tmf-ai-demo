@@ -326,6 +326,7 @@ func TestRest_PatchFailures(t *testing.T) {
 		{domain.ErrInvalidSignature, http.StatusBadRequest, "badRequest"},
 		{domain.ErrInvalidTransition, http.StatusConflict, "invalidTransition"},
 		{domain.ErrExpired, http.StatusConflict, "agreementExpired"},
+		{domain.ErrCustomerErased, http.StatusConflict, "customerErased"},
 		{errors.New("db password leaked"), http.StatusInternalServerError, "internalError"},
 	}
 	for _, tc := range cases {

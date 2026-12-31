@@ -1,0 +1,94 @@
+{
+  "title": "GDPR erasure: agreement erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P2. agreement holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Agreements are contract records (D3). Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/agreement",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "agreement consumes evt.customer.deleted from its own durable queue q.agreement.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: agreements: customer_id tombstoned, name and any person data in items and terms stripped; the signed record kept for the legal period; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/agreement/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the agreement rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T02:28:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Anonymise every agreement of the customer (signed, awaiting, declined) in place and keep it: customer_id replaced by one erased-<uuid> per erase, name replaced by a constant, saga_id cleared, items and terms projected onto the keys the service writes; order, validity and signature kept.",
+      "rationale": "PERSONAL_DATA.md 3.12 and 4.6 say anonymise (D3) for the whole table and 4.7 keeps signed agreements 7 years. Rejected: deleting unsigned or declined ones (the table-level rule says anonymise and an offer made to a person is still a contract record), and keeping the name (the generated name names the order, and the table inventory lists name as personal data)."
+    },
+    {
+      "timestamp": "2026-12-31T02:28:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No retention job in this task; a follow-up task (real-gdpr-erasure-agreement-followups) tracks it.",
+      "rationale": "PERSONAL_DATA.md 4.7 assigns the deleting job to real-data-retention-policy, and the period starts at the end of the agreement, a date the service does not store (valid_until is the signing deadline). Credit-check ran its own job because its period starts at the erase request. Rejected: guessing the end date from valid_until."
+    },
+    {
+      "timestamp": "2026-12-31T02:29:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Adopt the audit actor pseudonymisation (PseudonymiseActor: true) in the first audit migration, 000007.",
+      "rationale": "The premise holds: the creation runs with the X-User-ID of the consumed order event and the signature with the request identity (audituser.FromContext), which for a self-service customer is the customer id. Pinned by TestErase_PseudonymisesTheCustomersOwnActorName. Rejected: leaving it off with a premise test, since the REST API will carry the customer token once authenticated."
+    },
+    {
+      "timestamp": "2026-12-31T02:29:30Z",
+      "recorded_by": "task-worker",
+      "decision": "A late evt.order.management.completed of an erased customer creates the agreement anonymised under a fresh tombstone; an actor who is an erased customer is audited as system.agreement; signing an anonymised agreement is refused with 409 customerErased. All checks run under the advisory lock of the customer_ref.",
+      "rationale": "4.5 item 3: a legal record is stored with its own tombstone id, other data is dropped. Rejected: dropping the late agreement (loses the record of a paid order) and rejecting it (a retried event would end in the DLQ for ever). The 409 is a new response for an unusual case: nobody can answer a contract whose party is gone."
+    },
+    {
+      "timestamp": "2026-12-31T02:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Confirmation outcome is erased or nothing_found (never retained); a redelivery after a lost confirmation reports nothing_found.",
+      "rationale": "Anonymising a D3 record is the erase; retained is for rows kept under the customer id. Deriving the first outcome needs a ledger column the kit template does not have; the same trade-off as product-inventory, filed as a follow-up for all services."
+    },
+    {
+      "timestamp": "2026-12-31T02:30:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000006 canonical trigger function has no pinned search_path and no schema prefix, unlike credit-check's.",
+      "rationale": "Credit-check's review found the hard-coded public. prefix breaks a deployment in another schema; the trigger function only touches NEW so pinning is not needed. Rejected: copying credit-check's text unchanged."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-agreement",
+    "pr_number": 946,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/946",
+    "pushed_at": "2026-12-31T02:30:40Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T02:48:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/946",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full review: services/agreement tests -race -p 1 pass; coverage gate 100%; golangci-lint 0 issues, go vet, gofmt clean; check-modules-standalone exit 0; check-helm-charts OK; rabbitmq gitops sync test OK; CI green. Go-vs-SQL canonical id fuzz (20000 adversarial inputs, incl. Turkish dotted I, NBSP, NUL, odd 36+2 forms) agreed. 17 mutations (name, saga_id, items, terms not anonymised; ledger insert and check removed; audit redact skipped; canonical call in erase removed; trigger not created; pseudonymise off; audit whitelist widened; tombstone sign guard; late-create anonymisation; erased-actor to system) all caught. Anonymisation checked column by column: no personal column survives (order_id, valid dates, signature state are the contract; items and terms projected to id/offeringId and id/description). Indefinite retention until real-data-retention-policy accepted (anonymised, no personal data, follow-up tracks the job). 4 non-blocking findings in real-gdpr-erasure-agreement-followups (search_path hardening of trigger function, retention clock for unsigned agreements, sign-vs-erase race, untested consumer close)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T02:57:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran agreement tests (-race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone (exit 0), check-helm-charts, validate-task-board; merge-tree vs origin/main clean (branch 1 behind); CI 43 pass on head. Traced sign-vs-erase race: SaveSignature writes only signature_state/representation(enum)/signed_at/updated_at; actor is canonicalised, advisory-locked on its customer_ref and ledger-checked, so an erased actor is audited as system.agreement and a pre-erase signature audit row is pseudonymised by the erase; customer id cannot reappear. Late create is stored anonymised (tombstone id, no saga/name) and its audit row uses the same actor guard. No SECURITY DEFINER with unpinned search_path: both definer functions pin pg_catalog, pg_temp, so the search_path follow-up is hardening only. Extra mutation (disable actor pseudonymisation in audit.redact_subject) caught by 3 tests."
+  }
+}

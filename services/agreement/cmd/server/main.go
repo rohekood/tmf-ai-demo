@@ -12,6 +12,7 @@ import (
 
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
@@ -36,6 +37,17 @@ const (
 	agreementQueue = "q.agreement"
 )
 
+// The customer's deletion arrives on its own durable queue, so one service's failure never blocks
+// another's erasure (docs/architecture/PERSONAL_DATA.md 4.3; provisioned in
+// scripts/rabbitmq/definitions.json with a dead-letter exchange and queue).
+const (
+	customerEventsExchange = "customer.events"
+	erasureQueue           = "q.agreement.customer.erasure"
+)
+
+// publisherConnectionName is the name the broker UI lists the erasure confirmations' connection under.
+const publisherConnectionName = "tmf-agreement-publisher"
+
 // defaultAgreementValidity is how long a new agreement can be signed or declined unless
 // AGREEMENT_VALIDITY says otherwise.
 const defaultAgreementValidity = 30 * 24 * time.Hour
@@ -51,6 +63,10 @@ var (
 	// listenProbes binds the HTTP server; tests wrap it to learn the port the kernel assigned to
 	// a test port, instead of probing for a free port and racing other processes for it.
 	listenProbes = health.Listen
+	// newPublisher builds the publisher of the erasure confirmations.
+	newPublisher = func(url string) (rabbitmq.Publisher, error) {
+		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
+	}
 )
 
 // defaultHealthPort is the HTTP server's port unless HTTP_PORT says otherwise; a variable so
@@ -84,6 +100,12 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if dbURL == "" {
 		return fmt.Errorf("DB_URL environment variable is required")
 	}
+	// The key of the erasure ledger and of the confirmations: the service does not start without
+	// ERASURE_REF_KEY unless APP_ENV is dev, development, test or local.
+	keys, err := erasure.LoadConsumerKeys(getEnv)
+	if err != nil {
+		return err
+	}
 	// The port must be an integer in 1-65535: 0 would let the kernel pick a port nothing can
 	// probe. Tests that need a kernel-assigned port rewrite the address in the listenProbes seam.
 	port, err := httpport.Resolve(getEnv("HTTP_PORT"), defaultHealthPort)
@@ -113,9 +135,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	slog.Info("database migrations applied successfully")
 
 	// 4. Layers
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, keys)
 	uc := usecase.NewAgreementUseCase(repo, validity)
 	events := handler.NewEventHandler(uc)
+	// The service has no outbox, so the erasure confirmation is published directly, after the commit
+	// and again on every redelivery of evt.customer.deleted; a failed publish is retried.
+	pub, err := newPublisher(rabbitURL)
+	if err != nil {
+		return fmt.Errorf("failed to create publisher: %w", err)
+	}
+	defer func() { _ = pub.Close() }()
+	eraser := handler.NewErasureHandler(usecase.NewEraseCustomer(repository.NewErasureStore(db, keys), keys, erasure.NewConfirmationPublisher(pub), time.Now))
 
 	// 5. Listener. It runs on the broker connection and dies with it: the shared consumer's
 	// delivery loop ends silently and never resubscribes. The supervisor builds it on the
@@ -129,7 +159,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", agreementQueue, rabbitmq.EvtOrderManagementCompleted, err)
 		}
-		return func() { _ = c.Close() }, nil
+		xc, err := newConsumerFunc(conn, customerEventsExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
+		}
+		if err := eraser.Bind(xc); err != nil {
+			_ = xc.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s: %w", erasureQueue, err)
+		}
+		return func() { _ = xc.Close(); _ = c.Close() }, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {
