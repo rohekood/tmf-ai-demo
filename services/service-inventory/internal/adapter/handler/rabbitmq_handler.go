@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/service-inventory/internal/core/domain"
 	"tmf/services/service-inventory/internal/core/ports"
@@ -94,4 +95,15 @@ func (h *EventHandler) HandleProductOrderCancelled(ctx context.Context, payload 
 		return rabbitmq.Permanent(err)
 	}
 	return err
+}
+
+// HandleCustomerDeleted handles evt.customer.deleted (docs/interfaces/customer-erasure.json): it
+// erases the customer (docs/architecture/PERSONAL_DATA.md section 4). A body that is not
+// {"id": <string of 1-255 characters>} is dead-lettered without retries (rabbitmq.Permanent); any
+// failure of the erase or of the confirmation is retried, and only a committed erase is
+// acknowledged.
+func (h *EventHandler) HandleCustomerDeleted(ctx context.Context, payload []byte) error {
+	return erasure.Handler(func(ctx context.Context, customerID string) error {
+		return h.uc.EraseCustomer(ctx, customerID)
+	})(ctx, payload)
 }

@@ -147,10 +147,43 @@ consumers' writes keep their audit user) and `X-User-ID` is ignored. No service 
 (Order Management and the BFF do not read it); a caller adds a client-credentials token with
 `pkg/apiauth` and the `service:read:any` scope, or passes the customer's own token.
 
+## 2.1 Customer erasure (`real-gdpr-erasure-service-inventory`)
+
+Contract: `docs/architecture/PERSONAL_DATA.md` section 4; event: `docs/interfaces/customer-erasure.json`.
+
+* **Event consumed**: `evt.customer.deleted` (`{"id"}`) from `customer.events`, on the service's own durable
+  queue `q.service-inventory.customer.erasure` (name configurable with `ERASURE_QUEUE`). A malformed body is
+  dead-lettered without retries; any database or publishing failure is retried; the message is acknowledged
+  after the commit only.
+* **One transaction** (`EraseCustomer`): `services.customer_id` of the customer becomes one fresh
+  `erased-<uuid>` per erase; the rest of the row is kept, **whatever the state**. A service of the customer
+  may still be `active` (it describes a network resource that exists) and is kept as an anonymous operational
+  record; it is not deleted. Then `audit.redact_subject` redacts the audit rows in place (keeps only ids,
+  specification, state and dates; `saga_id` is dropped; the customer's own `user_name` is pseudonymised), and the
+  ledger `erased_customers` gets `HMAC(customer id)`. `cancelled_product_orders` and `terminated_service_items`
+  hold order ids only, and there is no outbox, so nothing else is erased or scrubbed.
+* **Idempotent**: a second delivery changes nothing and still publishes `evt.privacy.customer.erased` (outcome
+  `erased`, or `nothing_found` when no service was anonymised). The confirmation is published directly after the
+  commit, without the inbound identity (the kit's `ConfirmationPublisher`).
+* **Late writes** (4.5): a completed service order of an erased customer is still stored (the service exists),
+  under a tombstone owner, audited as `system.service-inventory`; the customer lock
+  (`pg_advisory_xact_lock` on the ledger ref) serialises it against the erase. Terminations and cancels name no
+  customer and need no ledger check.
+* **Startup**: `ERASURE_REF_KEY` is required unless `APP_ENV` is `dev`, `development`, `test` or `local`.
+* **Erasure topology (not yet in `scripts/rabbitmq/definitions.json`)**: that file and tmf-gitops are shared and
+  were not edited by this task. Before this version is deployed where queues are declared passively
+  (`RABBITMQ_PASSIVE_DECLARE=true`), provision: queue `q.service-inventory.customer.erasure` with
+  `x-dead-letter-exchange` `q.service-inventory.customer.erasure.dlx`, the fanout exchange `.dlx`, the queue
+  `q.service-inventory.customer.erasure.dlq` bound to it, and the binding `customer.events` ->
+  `q.service-inventory.customer.erasure` (`evt.customer.deleted`). Without them the service does not start. Tracked in
+  `real-gdpr-erasure-service-inventory-followups`.
+* Migrations `000005` (ledger) and `000006` (audit redaction, actor pseudonymisation on) are the kit's templates
+  behind `SET LOCAL lock_timeout`; `TestMigrations000005And000006AreTheKitsTemplates` pins them.
+
 ## 3. Operation
 * `DB_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required; `CUSTOMER_ID_CLAIM_KEY` optional, see
   `pkg/apiauth`), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; the REST API and the probes
-  `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of `pkg/dbpool`.
+  `/healthz`, `/readyz`, `/health` share it), and the `DB_*` pool settings of `pkg/dbpool`; `ERASURE_REF_KEY`, `APP_ENV` and `ERASURE_QUEUE` (section 2.1).
 * Compose database `tmf_service_inventory_db` (`scripts/db-init.sql`, fresh volume only), host
   port `SERVICE_INVENTORY_PORT` (default 8100).
 * Not covered here (follow-up tasks): the Helm chart and gitops deployment

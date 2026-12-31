@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups of GDPR erasure in service-inventory: topology, compose env, PERSONAL_DATA row, chart key",
+  "description": "real-gdpr-erasure-service-inventory consumes evt.customer.deleted on q.service-inventory.customer.erasure (ERASURE_QUEUE) but, by instruction, did not edit the shared files. Until the first item lands, service-inventory does not start where queues are declared passively, and does not start in compose without APP_ENV or ERASURE_REF_KEY.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "scripts/rabbitmq, docker-compose.yml, docs/architecture/PERSONAL_DATA.md, releases/charts",
+  "depends_on": [
+    "real-gdpr-erasure-service-inventory"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/rabbitmq/definitions.json: queue q.service-inventory.customer.erasure (x-dead-letter-exchange q.service-inventory.customer.erasure.dlx), fanout exchange .dlx, queue .dlq, bindings customer.events -> queue (evt.customer.deleted) and .dlx -> .dlq (copy product-inventory's entries); then extend cmd/server/topology_test.go to pin them and fold the erasure queue back into topologytest.AssertConsumes. Must merge before or with the deployment of the service",
+      "done": false
+    },
+    {
+      "step": "docker-compose.yml: APP_ENV=local (or ERASURE_REF_KEY) for service-inventory, as product-inventory has",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md: mark the services row in 3.12 implemented (tombstone owner, 000005/000006, no outbox, late creations kept anonymised, active services kept) and the status in section 5",
+      "done": false
+    },
+    {
+      "step": "When tmf-gitops resumes: mirror the topology (check-rabbitmq-gitops-sync.sh) and, in the service-inventory chart, set ERASURE_REF_KEY from the shared Secret and a non-development APP_ENV; alert on the .dlq depth",
+      "done": false
+    },
+    {
+      "step": "Decide whether services.customer_id needs the canonical-id rewrite and trigger agreement has (a non-canonical uuid stored as given would be missed by the erase)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

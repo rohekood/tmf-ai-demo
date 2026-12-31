@@ -12,8 +12,33 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"tmf/pkg/erasure"
 	"tmf/services/service-inventory/internal/core/domain"
 )
+
+var testKeys = func() *erasure.Keys {
+	keys, err := erasure.LoadConsumerKeys(func(k string) string {
+		if k == erasure.EnvAppEnv {
+			return "test"
+		}
+		return ""
+	})
+	if err != nil {
+		panic(err)
+	}
+	return keys
+}()
+
+// fakeConfirmations records the confirmations it is asked to publish.
+type fakeConfirmations struct {
+	sent []erasure.Confirmation
+	err  error
+}
+
+func (f *fakeConfirmations) Publish(_ context.Context, c erasure.Confirmation) error {
+	f.sent = append(f.sent, c)
+	return f.err
+}
 
 type fakeRepo struct {
 	created   []domain.Service
@@ -34,6 +59,15 @@ type fakeRepo struct {
 	endedAt    time.Time
 	endCount   int
 	endErr     error
+
+	eraseResult domain.ErasureResult
+	eraseErr    error
+	erased      []string
+}
+
+func (f *fakeRepo) EraseCustomer(_ context.Context, id string) (domain.ErasureResult, error) {
+	f.erased = append(f.erased, id)
+	return f.eraseResult, f.eraseErr
 }
 
 func (f *fakeRepo) TerminateServices(_ context.Context, targets []domain.Target, at time.Time) (int, error) {
@@ -62,7 +96,7 @@ func (f *fakeRepo) ListServices(_ context.Context, flt domain.Filter, o, l int) 
 var fixed = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 func newUC(repo *fakeRepo) *serviceUseCase {
-	return &serviceUseCase{repo: repo, now: func() time.Time { return fixed }}
+	return &serviceUseCase{repo: repo, keys: testKeys, confirmations: &fakeConfirmations{}, now: func() time.Time { return fixed }}
 }
 
 func serviceOrder(state, id string) domain.ServiceOrderEvent {
@@ -119,7 +153,7 @@ func TestStateChanged_FailuresArePropagated(t *testing.T) {
 
 func TestGetService(t *testing.T) {
 	repo := &fakeRepo{service: domain.Service{ID: "s"}}
-	uc := NewServiceUseCase(repo)
+	uc := NewServiceUseCase(repo, testKeys, nil)
 
 	_, err := uc.GetService(context.Background(), "not-a-uuid")
 	assert.True(t, errors.Is(err, domain.ErrNotFound), "a non-UUID id never reaches the database")
@@ -133,7 +167,7 @@ func TestListServices_PassesTheFilterAndPaging(t *testing.T) {
 	repo := &fakeRepo{list: []domain.Service{{ID: "s"}}, listTotal: 9}
 	f := domain.Filter{CustomerID: "c1", State: "active"}
 
-	got, total, err := NewServiceUseCase(repo).ListServices(context.Background(), f, 5, 10)
+	got, total, err := NewServiceUseCase(repo, testKeys, nil).ListServices(context.Background(), f, 5, 10)
 
 	require.NoError(t, err)
 	assert.Len(t, got, 1)
@@ -266,4 +300,52 @@ func TestStateChanged_ADeleteItemIsNotSkippedButCreatesNoService(t *testing.T) {
 
 	assert.NotContains(t, buf.String(), "item skipped")
 	assert.Contains(t, buf.String(), "completed service order creates no service")
+}
+
+func TestEraseCustomer_ErasesThenConfirmsWithTheRefAndTheCounts(t *testing.T) {
+	repo := &fakeRepo{eraseResult: domain.ErasureResult{Services: 3, AuditRows: 5}}
+	conf := &fakeConfirmations{}
+	uc := &serviceUseCase{repo: repo, keys: testKeys, confirmations: conf, now: func() time.Time { return fixed }}
+
+	require.NoError(t, uc.EraseCustomer(context.Background(), "cust-1"))
+
+	assert.Equal(t, []string{"cust-1"}, repo.erased)
+	require.Len(t, conf.sent, 1)
+	c := conf.sent[0]
+	assert.Equal(t, testKeys.CustomerRef("cust-1"), c.CustomerRef)
+	assert.NotContains(t, c.CustomerRef, "cust-1")
+	assert.Equal(t, "service-inventory", c.Service)
+	assert.Equal(t, erasure.OutcomeErased, c.Outcome)
+	assert.Equal(t, fixed, c.ErasedAt)
+	assert.Equal(t, map[string]int64{"services": 3, "audit.logged_actions": 5}, c.Counts)
+}
+
+func TestEraseCustomer_ANothingFoundErasureStillConfirms(t *testing.T) {
+	conf := &fakeConfirmations{}
+	uc := &serviceUseCase{repo: &fakeRepo{}, keys: testKeys, confirmations: conf, now: time.Now}
+
+	require.NoError(t, uc.EraseCustomer(context.Background(), "cust-1"))
+
+	require.Len(t, conf.sent, 1)
+	assert.Equal(t, erasure.OutcomeNothingFound, conf.sent[0].Outcome, "also a rerun: the first confirmation may have been lost")
+}
+
+func TestEraseCustomer_FailuresAreReturnedForARetry(t *testing.T) {
+	boom := errors.New("boom")
+	t.Run("repository publishes nothing", func(t *testing.T) {
+		conf := &fakeConfirmations{}
+		uc := &serviceUseCase{repo: &fakeRepo{eraseErr: boom}, keys: testKeys, confirmations: conf, now: time.Now}
+		assert.Equal(t, boom, uc.EraseCustomer(context.Background(), "c"))
+		assert.Empty(t, conf.sent)
+	})
+	t.Run("confirmation", func(t *testing.T) {
+		uc := &serviceUseCase{repo: &fakeRepo{}, keys: testKeys, confirmations: &fakeConfirmations{err: boom}, now: time.Now}
+		assert.Equal(t, boom, uc.EraseCustomer(context.Background(), "c"))
+	})
+	t.Run("blank id", func(t *testing.T) {
+		conf := &fakeConfirmations{}
+		uc := &serviceUseCase{repo: &fakeRepo{}, keys: testKeys, confirmations: conf, now: time.Now}
+		assert.ErrorIs(t, uc.EraseCustomer(context.Background(), ""), erasure.ErrInvalidCustomerID)
+		assert.Empty(t, conf.sent)
+	})
 }
