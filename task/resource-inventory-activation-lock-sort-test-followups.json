@@ -22,5 +22,11 @@
       "rationale": "Mutation-checked: changing the namespace or the statement text fails with a clear message; removing the sort still fails with a deadlock. Rejected a boolean flag: a counter also shows the pause fired exactly once."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/resource-inventory-activation-lock-sort-test-followups",
+    "pr_number": 968,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/968",
+    "pushed_at": "2026-12-31T13:51:58Z"
+  }
 }
