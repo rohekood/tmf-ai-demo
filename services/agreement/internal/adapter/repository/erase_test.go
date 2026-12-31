@@ -465,6 +465,8 @@ func TestMigrations000005And000007RoundTrip(t *testing.T) {
 	db := openGorm(t, url)
 	has := func(q string) bool { return count(t, db, q) == 1 }
 
+	require.NoError(t, m.Steps(-1)) // 000008: the stricter canonical function, back to the previous one
+	assert.True(t, has(`SELECT count(*) FROM pg_proc WHERE proname = 'canonical_customer_id'`))
 	require.NoError(t, m.Steps(-1))
 	assert.False(t, has(`SELECT count(*) FROM pg_proc WHERE proname = 'redact_subject'`))
 	require.NoError(t, m.Steps(-1))

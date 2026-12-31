@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-auth0-customer-id-claim-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #957 (task real-auth0-customer-id-claim-followups-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-auth0-customer-id-claim-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Whitespace-wrapped uuid actors: shopping-cart WithUser, customer-management tx_manager and pkg/audituser.FromContext call erasure.CanonicalCustomerID without TrimSpace, so ' <uuid> ' (38 bytes) used to canonicalise via uuid.Parse's wrapper quirk and is now recorded as given in audit.user_name, which the erase's exact match would miss. No real producer emits it (Auth0 claim is strict, BFF sub is not a uuid), but trim in audituser/those callers (as credit-check, agreement and party-management do) and add a test",
+      "done": false
+    },
+    {
+      "step": "The per-service SQL tests (credit-check, agreement, party-management canonical_sql_test.go) use their own corpora; replay pkg/erasure/testdata/customer_id_differential.json through the SQL function in at least one of them so the shared table, not only Go, is pinned to SQL (reviewer ran it ad hoc: 3018 cases, 0 mismatches)",
+      "done": false
+    },
+    {
+      "step": "The DO-check in migrations credit-check 000008, agreement 000008, party-management 000020 covers the trigger columns only, not audit.logged_actions user_name/original_data/new_data copies, and a hit leaves the migration dirty (needs migrate force); document the operator query and the audit-copy scope in the migration comment or MIGRATIONS.md",
+      "done": false
+    },
+    {
+      "step": "pkg/erasure/ids.go CanonicalCustomerID doc comment has an over-long line (the migrations list); reflow",
+      "done": false
+    }
+  ]
+}

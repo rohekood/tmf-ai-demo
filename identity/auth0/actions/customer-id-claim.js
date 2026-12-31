@@ -22,17 +22,18 @@ const URN_PREFIX = /^urn:uuid:/i;
 
 // canonicalCustomerId returns the lowercase hyphenated form of a uuid, or null.
 //
-// It accepts exactly these forms (hex digits in either case), each of which Go's uuid.Parse, hence
-// pkg/erasure.CanonicalCustomerID, accepts and canonicalises to the same string:
+// It accepts exactly these forms (hex digits in either case), the same set pkg/erasure.CanonicalCustomerID
+// and the SQL canonical_customer_id / canonical_party_id functions accept, with the same output:
 //   xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx        hyphenated
 //   xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx            32 hex, no hyphens
 //   {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}      braced, hyphenated
 //   urn:uuid:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx   prefix in any case, hyphenated only
-// This is a deliberate SUBSET of what Go accepts: uuid.Parse ignores the first and last character of a
-// 38 byte value, so it also takes [uuid], (uuid) and the mismatched {uuid]; the Action fails closed on
-// those (no claim). The reverse never holds: nothing this accepts is rejected by Go, and urn:uuid: with
-// 32 unhyphenated digits (which Go rejects) is rejected here too. Shared vectors that pin both sides:
-// pkg/erasure/testdata/customer_id_vectors.json. A non-string returns null.
+// Nothing else: not [uuid], (uuid), "x<uuid>y" or any other wrapping (Go's uuid.Parse would take them,
+// ignoring the first and last byte of a 38 byte value; pkg/erasure does not), not urn:uuid: with 32
+// unhyphenated digits, not a braced 32 hex. A rejected value gives null (no claim). The rule is pinned
+// by the shared vectors pkg/erasure/testdata/customer_id_vectors.json and by the table
+// customer_id_differential.json that Go generates (a corpus of mutated and wrapped variants) and the node
+// test replays. A non-string returns null.
 function canonicalCustomerId(value) {
   if (typeof value !== 'string') {
     return null;
