@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1. Own deptype mutation per clause (d.deptype e -> x) on copies of pg-backup.sh: pg_type kills extension_only and extension_own_schema; pg_namespace kills extension_own_schema; pg_class kills extension_own_schema; pg_proc kills extension_only and extension_own_schema. Unmutated pg-backup.test.sh all ok with docker and CI=true (extension_only incl. cube+earthdistance 0, extension_own_schema 0). Custom extension files are written by docker exec into the container only; container removed by id on EXIT trap and at the end. Since the first review only pg-backup.test.sh changed (no customer-management code), so the earlier race fix and cases are untouched. shellcheck v0.10.0 clean on both scripts. CI green on d39f56c5, Scripts log shows both new cases ok, no SKIP. Remaining non-blocking item (range_only overcount) stays in real-backup-restore-migration-policy-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T19:45:22Z",
+    "verdict": "merge",
+    "notes": "Round 1 re-check. Ran scripts/pg-backup.test.sh with docker and CI=true: all pass, incl. real-Postgres extension_only (pgcrypto, hstore, cube, earthdistance) and extension_own_schema (tmfext) cases zero. Own mutation: replaced the pg_class extension-exclusion NOT EXISTS with 'AND true'; extension_own_schema failed (got 3), reverted. shellcheck v0.10.0 clean on both scripts; validate-task-board clean; merge-tree vs origin/main clean; skimmed full diff (object_count pg_type/pg_namespace clauses, docs, customer-management listener bind moved onto run's goroutine); CI all green on head 5d482ced incl. Go (services/customer-management), Scripts and CI summary."
   }
 }
