@@ -88,7 +88,14 @@ if err="$(STUB_PROBE_STATE='version 7 (dirty)' SEED_TIMEOUT=0 SERVICE_CATALOG_PS
 case "$err" in *"(dirty)"*) ;; *) fail "dirty message: $err" ;; esac
 
 # The version constants cannot drift from the migrations: each equals the newest migration file.
-newest() { ls "$1" | sed -n 's/^0*\([0-9][0-9]*\)_.*\.up\.sql$/\1/p' | sort -n | tail -1; }
+newest() {
+  local f n best=0
+  for f in "$1"/*.up.sql; do
+    n="$(basename "$f")"; n=$((10#${n%%_*}))
+    [ "$n" -le "$best" ] || best="$n"
+  done
+  [ "$best" -gt 0 ] && echo "$best"
+}
 repo="$(cd "$here/../.." && pwd)"
 constant() { sed -n "s/^$1=\([0-9][0-9]*\)\$/\1/p" "$script"; }
 want="$(newest "$repo/services/service-catalog/internal/adapter/repository/migrations")"
