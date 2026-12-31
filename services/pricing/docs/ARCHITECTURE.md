@@ -58,9 +58,18 @@ Queues, dead-letter exchanges/queues and bindings are provisioned by
     `pricing-one-time-only-offering-as-fee`. A fee of zero (or one that rounds to zero cents) is no fee.
   * **Amounts.** Fee of a line = `round2(round2(fee) x quantity)`; no tier discount and no
     campaign ever applies to it. A fee that is zero, rounds to zero, has an empty
-    currency or is not in the cart's currency (Pricing never converts) is dropped, with a WARN
-    (offering id and both currencies) for the last two, and the recurring part is priced as
-    before: a fee never fails a cart.
+    currency or is not in the recurring price's currency (Pricing never converts) is dropped
+    and the recurring part is priced as before: a fee never fails a cart. The WARN (offering id
+    and both currencies) is logged **once per catalog change**, when the replica is synced
+    (such a fee is not stored); the product catalog also rejects such an offering at write
+    time (a `one_time` price must be in the currency of the offering's recurring price). The
+    per-reprice guard in `Calculate` only covers rows stored before that and logs at debug.
+  * **Per unit (decided 2026-12-31 from TM Forum intent, task `gap-008-onetime-fee-pricing-followups`).**
+    The fee is charged per unit: quantity N is N installs, and two cart lines of the same
+    offering are the sum of both. TMF663 Shopping Cart and TMF622 Product Order price an item per
+    unit (`itemPrice`) and the line reflects the quantity (`itemTotalPrice`), and a TMF620
+    `ProductOfferingPrice` of `priceType` one-time is the charge for each instance of the
+    product acquired. Pinned by `TestCalculate_OneTimeFeeIsChargedPerUnitAcrossLines`.
   * **VAT** at the rate of the *fee price's* tax category (its own `tax[].taxCategory`, the same
     `PRICING_TAX_RATES` table and region rule as section 2 "Tax"), not the recurring price's. The
     fee tax is computed per rate on the fee nets, separately from the recurring tax.

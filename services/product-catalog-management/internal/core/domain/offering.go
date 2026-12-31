@@ -129,5 +129,28 @@ func (o *ProductOffering) ValidateFields() error {
 		}
 	}
 
+	return validateFeeCurrency(o.ProductOfferingPrice)
+}
+
+// validateFeeCurrency requires every one_time price (an install fee) of an offering that has a
+// recurring price to be in that price's currency: Pricing totals the fee into a cart in the
+// currency of the recurring price and never converts, so a fee in another currency could never
+// be charged. The recurring price Pricing uses is the first one, so it is the reference.
+func validateFeeCurrency(prices []ProductOfferingPrice) error {
+	currency := ""
+	for _, p := range prices {
+		if p.PriceType == "recurring" {
+			currency = p.Price.Unit
+			break
+		}
+	}
+	if currency == "" {
+		return nil
+	}
+	for _, p := range prices {
+		if p.PriceType == "one_time" && p.Price.Unit != currency {
+			return NewValidationError("one_time price currency must be the recurring price currency " + currency)
+		}
+	}
 	return nil
 }

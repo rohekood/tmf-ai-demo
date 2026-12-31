@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-onetime-fee-pricing review",
   "description": "Non-blocking findings from the review of gap-008-onetime-fee-pricing (PR #698).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/pricing, services/product-catalog-management, docs/interfaces",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "Confirm with the owner that the install fee is charged per unit (fee x quantity, e.g. 2 lines of the same broadband offering = 2 installs); the pricing decision assumes yes. If it is once per cart line, change Calculate and the docs.",
-      "done": false
+      "done": true
     },
     {
       "step": "Pricing logs one WARN per priced cart item whose one-time fee is dropped (empty or other currency), on every reprice, so a misconfigured offering in an active cart repeats it. Consider fixing it at the source: validate the fee currency when the catalog replica is synced (sync.go) and warn once there, or rate-limit the pricing WARN.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:37:54Z",
+      "recorded_by": "task-worker",
+      "decision": "The one-time install fee is charged per unit: quantity N is N fees (fee x quantity), and two cart lines of the same offering add up. Code already did this; docs and a multi-line test now pin it.",
+      "rationale": "Settled from TM Forum intent under the owner's delegation (workspace rule: settle from TMF before asking), not an owner confirmation. TMF663 Shopping Cart and TMF622 Product Order carry itemPrice per unit and itemTotalPrice reflecting the quantity; a TMF620 ProductOfferingPrice of priceType oneTime is the charge for each instance of the product acquired. Rejected: once per cart line (would make quantity change the recurring total but not the install, contradicting the per-instance semantics)."
+    },
+    {
+      "timestamp": "2026-12-31T21:37:54Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix the repeated WARN at both ends: product-catalog-management rejects a one_time price whose currency differs from the offering's first recurring price (empty currency was already rejected); pricing's replica sync warns once per catalog change and no longer stores such a fee; the per-reprice guard in Calculate stays but logs at debug.",
+      "rationale": "Validation at write time removes the misconfiguration at source; the sync warning covers offerings written before the validation, once per change rather than per reprice. Rejected: rate-limiting the pricing WARN (stateful, hides the cause) and removing the Calculate guard (rows stored earlier could then fail a cart). Offerings with only a one_time price are not validated against a recurring price (none to total with)."
     }
   ]
 }

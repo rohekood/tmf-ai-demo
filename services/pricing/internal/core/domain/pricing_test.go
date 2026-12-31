@@ -415,6 +415,20 @@ func TestCalculate_OneTimeFeeIsASeparatePrice(t *testing.T) {
 	assert.Equal(t, &domain.OneTimeTotal{NetAmount: 198, TaxAmount: 47.52, TaxRate: 0.24, TotalAmount: 245.52, Currency: "EUR"}, got.OneTime)
 }
 
+// The install fee is charged per unit (TMF663/TMF622: an item's price is per unit, the line
+// reflects the quantity; a oneTime price applies per product instance): the same offering on two
+// cart lines of quantity 2 and 3 is 5 installs.
+func TestCalculate_OneTimeFeeIsChargedPerUnitAcrossLines(t *testing.T) {
+	got, err := domain.Calculate(session(
+		domain.CartItem{ID: "i1", OfferingID: "fiber", Quantity: 2},
+		domain.CartItem{ID: "i2", OfferingID: "fiber", Quantity: 3}), feePrices, domain.TierStandard, nil, now, domain.FlatTax(0))
+	require.NoError(t, err)
+	assert.InDelta(t, 99, got.Items[0].OneTime.UnitPrice, 1e-9)
+	assert.InDelta(t, 198, got.Items[0].OneTime.NetAmount, 1e-9)
+	assert.InDelta(t, 297, got.Items[1].OneTime.NetAmount, 1e-9)
+	assert.InDelta(t, 495, got.OneTime.TotalAmount, 1e-9)
+}
+
 // The tier discount and campaigns never reduce the fee.
 func TestCalculate_OneTimeFeeGetsNoTierDiscountAndNoCampaign(t *testing.T) {
 	campaign := domain.Campaign{ID: "c", Name: "Spring", Percent: 50}

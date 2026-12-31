@@ -216,7 +216,14 @@ func (h *PricingHandler) HandleCatalogEvent(ctx context.Context, payload []byte)
 					for _, f := range o.ProductOfferingPrice {
 						if f.PriceType == priceTypeOneTime {
 							fee, _ := f.Price.Value.Float64()
-							price.OneTime = &domain.OneTimeFee{Amount: fee, Currency: f.Price.Unit, TaxCategory: taxCategory(f.Tax)}
+							if f.Price.Unit != price.Currency {
+								// Warned here, once per catalog change, rather than on every reprice of a cart
+								// holding the offering: a fee that cannot be totalled with the recurring price
+								// (and so with the cart) is not replicated. The catalog rejects it at write time.
+								slog.Warn("not replicating a one-time fee outside the recurring price currency", "offeringId", o.ID, "feeCurrency", f.Price.Unit, "currency", price.Currency)
+							} else {
+								price.OneTime = &domain.OneTimeFee{Amount: fee, Currency: f.Price.Unit, TaxCategory: taxCategory(f.Tax)}
+							}
 							break
 						}
 					}

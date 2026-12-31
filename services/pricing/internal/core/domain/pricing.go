@@ -372,10 +372,12 @@ func Calculate(s CartSession, prices map[string]ListPrice, tier string, campaign
 		if fee := list.OneTime; fee != nil {
 			// The fee is its own price: no tier discount, no campaign, the tax rate of its own category.
 			// A fee of zero (or that rounds to zero cents) is no fee; one that cannot be totalled with
-			// the cart (no currency, or not the cart's) is dropped with a warning: it never fails the cart.
+			// the cart (no currency, or not the cart's) is dropped: it never fails the cart.
 			if unit := round2(fee.Amount); unit > 0 {
 				if fee.Currency != update.Currency {
-					slog.Warn("dropping one-time fee not in the cart currency", "offeringId", item.OfferingID, "feeCurrency", fee.Currency, "cartCurrency", update.Currency)
+					// Debug, not Warn: this runs on every reprice. The catalog replica sync warns once
+					// (and no longer stores such a fee); this only guards rows stored before that.
+					slog.Debug("dropping one-time fee not in the cart currency", "offeringId", item.OfferingID, "feeCurrency", fee.Currency, "cartCurrency", update.Currency)
 				} else {
 					line := round2(unit * float64(item.Quantity))
 					feeRate := tax.Rate(fee.TaxCategory, s.Region)
