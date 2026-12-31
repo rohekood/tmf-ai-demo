@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: credit-check erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P2. credit-check holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Credit Check owns the credit history (owner decision gap-025-credit-history-source) and consumes only evt.customer.created|updated. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging. Owner decision 2026-12-28 (question 2 of real-gdpr-erasure-contract, 'Keep if arrears/defaults'): on erasure delete the credit history unless there are open arrears (arrears_amount above zero) or a recent default (defaults_last_24_months above zero); those rows are kept on legitimate interest, restricted to debt recovery and fraud checks, for a limited time and then deleted. 'Recent' and 'limited time' have no decided value; the recommendation is a default within 24 months and a hold until settled, at most 24 months after the erasure request.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check",
   "skill": "service-architecture-review",
@@ -96,8 +96,13 @@
   "review": {
     "reviewed_at": "2026-12-31T00:56:14Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/941",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Tests -race -p 1 pass; credit-check coverage 100%; gofmt, go vet, golangci-lint clean; check-modules-standalone exit 0; check-helm-charts OK; rabbitmq sync test OK; CI green. Mutation (retention period comparison flipped) caught by two repository tests. Non-blocking findings in real-gdpr-erasure-credit-check-followups. No visible UI surface (backend and chart only)."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Blocking (pr-decision): EraseCustomer matches credit_exemptions, credit_history and the audit redaction by the raw event customer id, while the ledger and confirmation use the canonical HMAC ref (CanonicalCustomerID). credit-check never canonicalises stored ids (exemption.go:62, exemptions.go, customer_since.go), unlike shopping-cart and customer-management. Reproduced: exemption for an upper-case uuid survives an erase sent with the lowercase id while the ledger records the customer as erased. Fix: canonicalise ids at every write/match and in the erase and purge statements, migrate existing rows, test with an upper-case seeded id. See PR comment."
+      }
+    ],
+    "notes": "Tests -race -p 1 pass; credit-check coverage 100%; gofmt, go vet, golangci-lint clean; check-modules-standalone exit 0; check-helm-charts OK; rabbitmq sync test OK; CI green. Mutation (retention period comparison flipped) caught by two repository tests. Non-blocking findings in real-gdpr-erasure-credit-check-followups. No visible UI surface (backend and chart only). Overridden by pr-decision 2026-12-31: needs_work for the raw-vs-canonical customer id defect (data kept while confirmed erased). The other follow-ups stay non-blocking."
+  },
+  "stage": "needs_work"
 }
