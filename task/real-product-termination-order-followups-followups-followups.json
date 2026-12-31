@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T23:06:13Z",
@@ -45,5 +45,11 @@
       "decision": "Item 4: the POST text in docs/interfaces/order-management.json carries a SUPERSEDED note (2026-12-31) before the current-behaviour description, pointing at task product-order-state-follows-fulfilment and ARCHITECTURE s.1.7.",
       "rationale": "Same wording as s.1.7 so the two docs agree; the current behaviour text is kept because it is still true until the implementation lands."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-termination-order-followups-followups-followups",
+    "pr_number": 1005,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1005",
+    "pushed_at": "2026-12-31T23:06:40Z"
+  }
 }
