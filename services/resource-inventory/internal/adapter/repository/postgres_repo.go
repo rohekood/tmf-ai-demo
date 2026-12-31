@@ -100,7 +100,8 @@ const activationLockNamespace = "resource-inventory.activation"
 // (insert, then retire-nothing) and a cancellation (retire what is visible) of one order each miss
 // the other's uncommitted rows under READ COMMITTED; a cancellation without items inserts nothing
 // and so has no unique-index conflict to wait on. Both take this lock first, so the later one sees
-// the earlier's commit. Lock order is always order, then activations, so it cannot deadlock.
+// the earlier's commit. Lock order is always order, then activations (in sorted order) in both CreateResources and
+// ReleaseResources, and ActivateResources takes only activations, so it cannot deadlock.
 func lockOrder(tx *gorm.DB, resourceOrderID string) error {
 	return tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))", orderLockNamespace, resourceOrderID).Error
 }
@@ -148,15 +149,29 @@ func (r *postgresRepo) ReleaseResources(ctx context.Context, resourceOrderID str
 				return err
 			}
 		}
-		scope := tx.Model(&ResourceTable{}).Where("resource_order_id = ? AND state <> ?", resourceOrderID, domain.StateRetired)
-		if len(retired) > 0 {
-			itemIDs := make([]string, len(retired))
-			for i, r := range retired {
-				itemIDs[i] = r.ResourceOrderItemID
+		scope := func() *gorm.DB {
+			s := tx.Model(&ResourceTable{}).Where("resource_order_id = ? AND state <> ?", resourceOrderID, domain.StateRetired)
+			if len(retired) > 0 {
+				itemIDs := make([]string, len(retired))
+				for i, r := range retired {
+					itemIDs[i] = r.ResourceOrderItemID
+				}
+				s = s.Where("resource_order_item_id IN ?", itemIDs)
 			}
-			scope = scope.Where("resource_order_item_id IN ?", itemIDs)
+			return s
 		}
-		return scope.
+		// The rows to retire can be updated by an ActivateResources, which holds only the activation
+		// lock of its external id. Taking those locks too (after the order lock, sorted) makes the
+		// two queue on the advisory lock instead of on each other's row locks, which could deadlock.
+		// The order lock keeps the order's rows from changing between this read and the update.
+		var externalIDs []string
+		if err := scope().Distinct().Pluck("external_id", &externalIDs).Error; err != nil {
+			return err
+		}
+		if err := lockActivations(tx, externalIDs...); err != nil {
+			return err
+		}
+		return scope().
 			Updates(map[string]any{"state": domain.StateRetired, "retired_at": at, "updated_at": at}).Error
 	})
 	if err != nil {
