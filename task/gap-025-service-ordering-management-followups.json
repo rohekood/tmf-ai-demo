@@ -32,5 +32,11 @@
       "rationale": "Without ON CONFLICT DO NOTHING a racer finishes early and the lock count never reaches racers-1, so the wait ran to its 30s bound; now the assertions report it at once. Kept the 30s bound for genuine hangs."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-ordering-management-followups",
+    "pr_number": 961,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/961",
+    "pushed_at": "2026-12-31T13:14:08Z"
+  }
 }
