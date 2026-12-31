@@ -728,7 +728,7 @@ func (u *sagaUseCase) handleOrderHeld(ctx context.Context, saga *domain.SagaInst
 	saga.Status = domain.SagaStatusHeld
 	saga.OrderID = &orderID
 	saga.UpdatedAt = time.Now().UTC()
-	saga.History = appendHistory(saga.History, map[string]any{"at": saga.UpdatedAt, "event": "credit-review-held", "orderId": orderID})
+	saga.History = appendHistory(saga.History, map[string]any{"at": saga.UpdatedAt, "event": domain.HistoryCreditReviewHeld, "orderId": orderID})
 	notifyOperator(ctx, saga, orderID)
 	return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga)})
 }
@@ -737,6 +737,11 @@ func (u *sagaUseCase) handleOrderHeld(ctx context.Context, saga *domain.SagaInst
 // can match) with domain.OperatorReviewLogMessage, the saga and order ids, the customer and the
 // referral's reason codes. The saga keeps the customer and the reasons in its cart payload.
 func notifyOperator(ctx context.Context, saga *domain.SagaInstance, orderID string) {
+	slog.WarnContext(ctx, domain.OperatorReviewLogMessage, referralLogAttrs(saga, orderID)...)
+}
+
+// referralLogAttrs are the log attributes of a held order: sagaId, orderId, customerId and reasons.
+func referralLogAttrs(saga *domain.SagaInstance, orderID string) []any {
 	var cart struct {
 		CustomerID     string `json:"customerId"`
 		CreditReferral struct {
@@ -749,7 +754,7 @@ func notifyOperator(ctx context.Context, saga *domain.SagaInstance, orderID stri
 	if customerID == "" && saga.CustomerID != nil {
 		customerID = *saga.CustomerID
 	}
-	slog.WarnContext(ctx, domain.OperatorReviewLogMessage, "sagaId", saga.ID, "orderId", orderID, "customerId", customerID, "reasons", cart.CreditReferral.Reasons)
+	return []any{"sagaId", saga.ID, "orderId", orderID, "customerId", customerID, "reasons", cart.CreditReferral.Reasons}
 }
 
 // HandleOrderReviewed applies the operator's decision on a HELD saga's order, as Order Management
@@ -757,13 +762,13 @@ func notifyOperator(ctx context.Context, saga *domain.SagaInstance, orderID stri
 // order is created later), a rejection ends it FAILED (nothing was reserved or charged, and the order
 // is already rejected), and a conflict (the order is no longer held) ends it FAILED too. Only result applied, already_applied or conflict acts (an at-least-once answer may repeat);
 // the saga moves only out of HELD, so a repeat after the resume is a no-op.
-func (u *sagaUseCase) HandleOrderReviewed(ctx context.Context, sagaID, orderID, decision, result string) error {
+func (u *sagaUseCase) HandleOrderReviewed(ctx context.Context, sagaID, orderID, decision, result, reason string) error {
 	return u.inLockedTx(ctx, sagaID, replyOrderReviewed, []any{"orderId", orderID, "decision", decision, "result", result}, func(ctx context.Context, saga *domain.SagaInstance) error {
-		return u.handleOrderReviewed(ctx, saga, orderID, decision, result)
+		return u.handleOrderReviewed(ctx, saga, orderID, decision, result, reason)
 	}, nil)
 }
 
-func (u *sagaUseCase) handleOrderReviewed(ctx context.Context, saga *domain.SagaInstance, orderID, decision, result string) error {
+func (u *sagaUseCase) handleOrderReviewed(ctx context.Context, saga *domain.SagaInstance, orderID, decision, result, reason string) error {
 	args := []any{"sagaId", saga.ID, "orderId", orderID, "decision", decision, "result", result, "status", string(saga.Status)}
 	conflict := result == orderResultConflict
 	if result != orderResultApplied && result != orderResultAlreadyApplied && !conflict {
@@ -804,6 +809,12 @@ func (u *sagaUseCase) handleOrderReviewed(ctx context.Context, saga *domain.Saga
 		})
 	case orderDecisionRejected:
 		saga.Status = domain.SagaStatusFailed
+		if reason == domain.ReviewExpiredReason {
+			// The saga monitor rejected the order because nobody reviewed it in time.
+			saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": "credit-review-expired", "reason": domain.CreditReviewExpired, "orderId": orderID})
+			slog.InfoContext(ctx, "Credit review expired; saga failed", args...)
+			return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, withReason(domain.CreditReviewExpired, nil))})
+		}
 		saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": "credit-review-rejected", "reason": domain.CreditReviewRejected, "orderId": orderID})
 		slog.InfoContext(ctx, "Credit review rejected; saga failed", args...)
 		return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, withReason(domain.CreditReviewRejected, nil))})

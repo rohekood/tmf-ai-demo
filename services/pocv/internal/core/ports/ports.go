@@ -35,6 +35,10 @@ type SagaRepository interface {
 	// of statuses and whose updated_at is before cutoff, oldest first. It takes no
 	// lock: callers re-check each saga under GetForUpdate.
 	ListStalePendingIDs(ctx context.Context, statuses []domain.SagaStatus, cutoff time.Time, limit int) ([]string, error)
+	// ListHeld returns up to limit HELD sagas whose id is above afterID, in id order (a keyset
+	// page: pass the last id of the previous page). It takes no lock: callers re-check each saga
+	// under GetForUpdate.
+	ListHeld(ctx context.Context, afterID string, limit int) ([]*domain.SagaInstance, error)
 	// CreateAlias records aliasID as another id under which sagaID can be queried.
 	// It is idempotent.
 	CreateAlias(ctx context.Context, aliasID, sagaID string) error
@@ -56,8 +60,9 @@ type SagaUseCase interface {
 	// HandleOrderHeld handles evt.order.management.held: the saga waits HELD for the review.
 	HandleOrderHeld(ctx context.Context, sagaID, orderID string) error
 	// HandleOrderReviewed handles evt.order.management.reviewed: an approval resumes a HELD saga, a
-	// rejection fails it; a conflict or a decision that does not fit the saga is ignored.
-	HandleOrderReviewed(ctx context.Context, sagaID, orderID, decision, result string) error
+	// rejection fails it (reason is the review's note; domain.ReviewExpiredReason marks the saga
+	// monitor's automatic rejection); a conflict or a decision that does not fit the saga is ignored.
+	HandleOrderReviewed(ctx context.Context, sagaID, orderID, decision, result, reason string) error
 	// StartSagaFromQuote starts the saga of an accepted quote, idempotent on the quote id.
 	StartSagaFromQuote(ctx context.Context, q domain.AcceptedQuote) (domain.QuoteHandover, error)
 	HandleInventoryReserved(ctx context.Context, sagaID string) error

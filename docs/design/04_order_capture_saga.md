@@ -199,7 +199,7 @@ sequenceDiagram
     Note over POCV: start: IN_PROGRESS at ORDER_HOLD
     POCV->>POM: cmd.order.management.hold (cart + sagaId + creditReferral)
     POM-->>POCV: evt.order.management.held {sagaId, orderId, customerId, reasons}  (order: acknowledged -> held)
-    Note over POCV: HELD (waits for a person, never times out)
+    Note over POCV: HELD (waits for a person: reminder after ~4 working hours, rejected as expired after ~3 days)
     Op->>POM: cmd.order.management.review {orderId, decision}
     POM-->>POCV: evt.order.management.reviewed {sagaId, orderId, customerId, decision, result}
     alt approved
@@ -212,13 +212,13 @@ sequenceDiagram
         Note over POCV: COMPLETED (the order exists: no create). Order Mgmt completes it (inProgress -> completed)
     else rejected
         Note over POM: held -> rejected (terminal)
-        Note over POCV: FAILED, reason CREDIT_REVIEW_REJECTED (nothing to compensate)
+        Note over POCV: FAILED, reason CREDIT_REVIEW_REJECTED, or CREDIT_REVIEW_EXPIRED when the monitor rejected it (nothing to compensate)
     end
 ```
 
 *   **States.** Saga: new step `ORDER_HOLD` and new status `HELD`. `HELD` is not terminal (the cart's single active slot stays
     taken, so a repeat checkout folds into the held saga as an alias and the customer sees the same held order), not
-    pending and not monitored: it waits for a person, so the saga monitor (section 6) never times it out. Order:
+    pending and not monitored: it waits for a person, so the saga monitor (section 6) never times it out as it does a pending saga; its own review SLA applies instead ("Review SLA" below). Order:
     `acknowledged -> held` when stored (one transaction; the row is stored `held`), `held -> inProgress` on approval,
     `held -> rejected` on rejection, `inProgress -> completed` when the saga completes, `cancelled` by the compensation
     commands below. `held`, `inProgress` and `rejected` are new in `docs/interfaces/order-management.json`.
@@ -242,7 +242,7 @@ sequenceDiagram
     compensation: the order is settled in Order Management), which frees the cart's active slot. A late `held` reply for a `TIMED_OUT`
     saga (the hold step is pending and subject to the 5-minute timeout) cancels the late order, like a late `created`.
 *   **Events.** The saga keeps `evt.order.saga.status.changed` (status `HELD` with `orderId`; `FAILED` with `reason`
-    `CREDIT_REVIEW_REJECTED` or `CREDIT_REVIEW_CONFLICT`): the BFF forwards it over `/ws/events` and the checkout page follows it. Order Management
+    `CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_EXPIRED` or `CREDIT_REVIEW_CONFLICT`): the BFF forwards it over `/ws/events` and the checkout page follows it. Order Management
     emits `evt.order.management.held` and `evt.order.management.reviewed` (it has no state-change event of its own; the
     existing per-transition names are kept: `created`, `cancelled`, `completed`). Fulfilment after the saga is separate: the service order's state is recorded on the order (`fulfilment`, `evt.order.management.fulfilment.changed`) and never changes the order's own `completed`, which triggers the decomposition (`services/order-management/docs/ARCHITECTURE.md` s.1.4).
 *   **Who decides, and how.** An operator, with `scripts/review-held-order.sh <orderId> approve|reject [--reason]`, which
@@ -261,9 +261,46 @@ sequenceDiagram
     list (`GET /tmf-api/productOrderingManagement/v4/productOrder`, paged; there is no `state` filter yet, so pick
     the entries with `state: held`; each carries a `note` with the reasons). Either way the operator decides
     with `scripts/review-held-order.sh <orderId> approve|reject`, or by resolving the order's Assurance credit review ticket with `resolutionCode` `approved` or `rejected` (Order Management applies the same review from `evt.troubleticket.resolved`, `services/order-management/docs/ARCHITECTURE.md` s.1.3.1). No notification event is published: nothing consumes one
-    yet, and a log line costs no contract.
+    yet, and a log line costs no contract. The reminder and the expiry (Review SLA below) use the same channel.
+*   **Review SLA (gap-025-credit-referral-review-sla).** A held order must not wait for a person forever: it holds the cart's single
+    active slot and the customer's order. Owner policy (2026-12-26): remind the operator after about 4 working hours; reject
+    automatically after about 3 days with the reason "review expired". The saga monitor (section 6, `TimeoutMonitor.ReviewTick`, same
+    loop and interval) applies it to `HELD` sagas:
+    *   **Clock.** Both thresholds count from the hold (the time of the `credit-review-held` history entry). *Working hours* are
+        Monday to Friday, 09:00 to 17:00 in `Europe/Amsterdam`; public holidays are not known. The reminder is due once
+        `CREDIT_REVIEW_REMINDER_AFTER` (default `4h`) of working time has passed (a hold on Friday 16:00 is due Monday 12:00; one on
+        a Saturday counts from Monday 09:00). The expiry is plain wall-clock time, `CREDIT_REVIEW_EXPIRE_AFTER` (default `72h`),
+        weekends included: "3 days" is a promise to the customer, not an operator workload. The hours and zone are
+        `CREDIT_REVIEW_TIMEZONE`, `CREDIT_REVIEW_WORKDAY_START` and `CREDIT_REVIEW_WORKDAY_END` (`HH:MM`); an invalid value stops the
+        service at startup.
+    *   **Reminder.** One WARN log record, message `Credit referral: order held, review overdue` (`domain.OperatorReminderLogMessage`),
+        with `sagaId`, `orderId`, `customerId`, `reasons`, `heldSince` and `expiresAt`: the same channel as the hold notification
+        above. No event is published: nothing consumes one, and the RabbitMQ topology (`scripts/rabbitmq/definitions.json`) is shared
+        and unchanged. It is marked once by the history entry `credit-review-reminded`, written in the transaction that logs it.
+    *   **Expiry.** The monitor queues `cmd.order.management.review {orderId, decision: "rejected", reason: "review expired"}` through
+        the outbox, the same command a person's rejection is, so Order Management rejects the order (held -> rejected), answers
+        `evt.order.management.reviewed` and the saga ends exactly as for a person's rejection (cart slot freed, customer
+        notified by customer-engagement), except that the answer carries `reason` `review expired`, which POCV turns into history
+        `credit-review-expired` and failure reason `CREDIT_REVIEW_EXPIRED` instead of `CREDIT_REVIEW_REJECTED`. The command carries no
+        user header: Order Management audits it as the system, not as the customer. Order Management needs no change. The monitor
+        itself does not move the saga: it stays `HELD` until the answer, so the one place that settles a decision is Order Management's
+        row lock. The request is marked once by the history entry `credit-review-expiry-requested`.
+    *   **Idempotency, two replicas.** Each saga is re-read under `SELECT ... FOR UPDATE` and acted on only if still `HELD` and not
+        yet marked; the mark is written in the same transaction as the log or the command. A second replica (or the next tick) waits
+        for the lock, finds the mark and does nothing: one reminder, one rejection command, tested against real PostgreSQL with two
+        monitors running concurrently. The expiry is not re-sent: the outbox delivers it at least once and Order Management's review
+        is idempotent. If Order Management never answers (its queue dead-letters the command, for an order it does not know), the saga
+        stays `HELD` with the mark and the dead-letter alert is the signal.
+    *   **A person's decision racing the expiry.** Order Management applies whichever review reaches the order's row lock first; the
+        other is answered `already_applied` (same decision) or `conflict` (opposite) and changes nothing. A person who approves before
+        the expiry resumes the saga: the monitor then finds it no longer `HELD` and does nothing, and the expiry's `conflict` answer is
+        ignored by the saga (it is not `HELD`). A person who rejects first fails the saga with `CREDIT_REVIEW_REJECTED`; the expiry's
+        later `already_applied` answer is ignored. A person who approves after the expiry rejected the order gets a `conflict`
+        answer (the saga is already `FAILED`, the order `rejected`): the customer must check out again.
+    *   **Existing held orders.** The first tick after a deploy applies the policy to sagas that are already `HELD`: one held for more
+        than 3 days is rejected at once. Tune the thresholds before deploying if that is not wanted.
 *   **Why a saga FAILED.** `query.pocv.saga.get` (BFF `GET /api/orders/saga/{id}`) carries `failureReason` for a `FAILED`
-    saga (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_CONFLICT`, `INVENTORY_UNAVAILABLE`, `PAYMENT_FAILED`, `PAYMENT_NOT_ATTEMPTED`, or the refusal reason
+    saga (`CREDIT_REVIEW_REJECTED`, `CREDIT_REVIEW_EXPIRED`, `CREDIT_REVIEW_CONFLICT`, `INVENTORY_UNAVAILABLE`, `PAYMENT_FAILED`, `PAYMENT_NOT_ATTEMPTED`, or the refusal reason
     of a quote handover), derived from the newest history entry that has a reason. `INVENTORY_UNAVAILABLE` is recorded when
     the provider reports the reservation failed; `PAYMENT_FAILED` when the payment was declined and `PAYMENT_NOT_ATTEMPTED` when
     it could not be attempted (an unusable cart total; no payment was sent), both recorded when the compensation starts. The

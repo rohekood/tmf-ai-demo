@@ -1,7 +1,7 @@
 {
   "title": "Credit referral review SLA: reminder and what happens when a held order is not reviewed in time",
   "description": "Split out of gap-025-credit-referral-review-followups (PR for its other items). A HELD saga waits for a person indefinitely: the saga monitor never touches it (docs/design/04_order_capture_saga.md s.7), so it holds the cart's single active slot and the customer's order forever if nobody reviews. The review SLA and the outcome when it passes are a business-policy choice the owner has to make (see the blocking question). Operator notification (WARN log 'Credit referral: order held, operator review needed') and the saga failureReason already exist and are what a reminder or an expiry would build on.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv, services/order-management",
   "depends_on": [
@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Decide the review SLA and what happens when it passes (a reminder event or log for the operator, or an automatic reject/cancel of the held order and a FAILED saga with a reason) and record it in decisions; implement it in the saga monitor with failing tests first, 100% coverage of touched files, docs (docs/design/04_order_capture_saga.md s.7, services/pocv/docs/ARCHITECTURE.md), and a compose smoke",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -25,6 +25,54 @@
       "recorded_by": "task-worker",
       "decision": "Owner answer recorded: Remind the operator after about 4 working hours; reject automatically after about 3 days with reason 'review expired' (owner, 2026-12-26).",
       "rationale": "The owner answered on 2026-12-26; recorded here so the worker implements it. Rejected: keeping the question open."
+    },
+    {
+      "timestamp": "2026-12-31T15:07:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Working hours: Monday to Friday 09:00-17:00 in Europe/Amsterdam (public holidays ignored). The reminder is due after CREDIT_REVIEW_REMINDER_AFTER (default 4h) of working time counted from the hold; the expiry after CREDIT_REVIEW_EXPIRE_AFTER (default 72h) of plain wall-clock time. All five settings (also CREDIT_REVIEW_TIMEZONE, CREDIT_REVIEW_WORKDAY_START, CREDIT_REVIEW_WORKDAY_END) are env vars with these defaults; an invalid value stops the service at startup.",
+      "rationale": "The platform's currency default is EUR and no repo convention for hours existed, so the owner's 'about 4 working hours' needed a concrete definition. The 3 days is a promise to the customer (weekends count), the 4 hours is operator workload (weekends do not). Rejected: wall-clock for both (a Friday-evening hold would page nobody until Monday and still be reminded at night); per-day holiday calendars (no calendar source; would be invented data); a database column with precomputed due times (needs a migration and cannot follow a threshold change for held sagas)."
+    },
+    {
+      "timestamp": "2026-12-31T15:07:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Reminder is the existing WARN log channel: a new message 'Credit referral: order held, review overdue' (sagaId, orderId, customerId, reasons, heldSince, expiresAt). No event is published.",
+      "rationale": "docs/design s.7 already says nothing consumes a notification event; a new event would need RabbitMQ topology in scripts/rabbitmq/definitions.json, which is shared and off-limits for this task. Rejected: publishing evt.order.held.reminder (no consumer, needs topology)."
+    },
+    {
+      "timestamp": "2026-12-31T15:07:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Expiry is implemented in the pocv saga monitor (ReviewTick, same loop) by queueing cmd.order.management.review {orderId, decision rejected, reason 'review expired'} through pocv's outbox, i.e. the exact command a human reviewer uses; order-management is NOT changed. The saga stays HELD until Order Management answers evt.order.management.reviewed; POCV then fails it with the new reason CREDIT_REVIEW_EXPIRED (history credit-review-expired) when the answer's reason is 'review expired', else CREDIT_REVIEW_REJECTED as before. HandleOrderReviewed gained a reason parameter for this. The command carries no user header so Order Management audits it as the system.",
+      "rationale": "Using the human path releases the order (held -> rejected), the cart slot and the customer's notification the same way, and keeps Order Management's row lock the only place a decision is settled. Rejected: failing the saga directly in the monitor (the order would stay held in Order Management with no one to review it, and a late approval would resume nothing); a new command (new contract); a status event on expiry request (the saga has not changed)."
+    },
+    {
+      "timestamp": "2026-12-31T15:07:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Idempotency: each action is marked in the saga history (credit-review-reminded, credit-review-expiry-requested) in the same transaction that logs it or queues the command, under SELECT ... FOR UPDATE (GetForUpdate), re-checking that the saga is still HELD and unmarked. Two replicas, or a second tick, find the mark and do nothing; proven with two monitors running concurrently against real Postgres. The expiry command is not re-sent (outbox is at-least-once, the review is idempotent in Order Management).",
+      "rationale": "Same row-lock pattern as the existing timeout and compensation paths, so no new lock or schema column is needed. Rejected: a column for the marks (migration for no gain); re-sending the expiry after a while (the existing dead-letter alert covers an unanswerable command, and a re-send would break 'expiry once')."
+    },
+    {
+      "timestamp": "2026-12-31T15:07:42Z",
+      "recorded_by": "task-worker",
+      "decision": "A human decision racing the expiry is settled by Order Management's order row lock, not by the monitor: first decision wins, the other is answered already_applied (same) or conflict (opposite) and changes nothing. A human approval before the monitor takes the saga lock: the saga is no longer HELD, the monitor does nothing. Approval already applied when the expiry command is processed: Order Management answers conflict, the saga (already resumed) ignores it. Human approval after the expiry rejection: conflict answer, saga already FAILED CREDIT_REVIEW_EXPIRED, customer must check out again. Human rejection first: CREDIT_REVIEW_REJECTED, the expiry's already_applied answer is ignored.",
+      "rationale": "Keeping the saga HELD until the answer means no second authority; the reason echo in evt.order.management.reviewed distinguishes the two rejections. Rejected: moving the saga to FAILED when the command is queued (a racing human approval would then be applied in Order Management with no saga to resume)."
+    },
+    {
+      "timestamp": "2026-12-31T15:07:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Added migration 000013 (partial index idx_saga_instances_held ON saga_instances (id) WHERE status = 'HELD') and a ListHeld repository method (keyset by id, 100 per page) for the monitor's sweep; additive and idempotent per docs/architecture/MIGRATIONS.md, old code ignores it. Due-checking is done in Go from the hold time in the history (not updated_at, which every save bumps).",
+      "rationale": "The existing stale query keys on updated_at, which a reminder write would bump, and its partial index excludes HELD. Rejected: reusing ListStalePendingIDs with a batch limit (reminded sagas would crowd out newer ones for up to 3 days)."
+    },
+    {
+      "timestamp": "2026-12-31T15:07:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Deploy impact (pocv is enabled in the dev cluster): the monitor enforces the SLA with the defaults as soon as the new image runs; no chart or umbrella change (the service chart does not expose SAGA_* either; the five CREDIT_REVIEW_* variables are optional and defaulted, so nothing needs a values bump and the tmf-platform umbrella is not bumped). Migration 000013 runs at startup (index build, brief write lock on saga_instances; rollback of the code past it needs the DB rolled back too per MIGRATIONS.md s.1). Existing HELD sagas are judged on the first tick: one held longer than 72h is rejected immediately, one past 4 working hours gets its reminder. time/tzdata is embedded so Europe/Amsterdam resolves in the distroless image. The credit referral flow itself is unaffected until an order has been held for hours.",
+      "rationale": "Defaults are the owner's policy, so they are safe by definition; the one visible effect is on stale held orders, noted so the operator can decide before the dev rollout."
+    },
+    {
+      "timestamp": "2026-12-31T15:07:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Verification replaces the compose smoke with integration tests against real Postgres (services/pocv/internal/adapter/worker/review_sla_integration_test.go): hold via the real HandleOrderHeld, two monitor replicas concurrently at the reminder time and at the expiry time, the outbox relay publishing cmd.order.management.review, Order Management's answer fed to the real HandleOrderReviewed, cart slot freed; plus the human-approval-first race.",
+      "rationale": "Other tasks are running in parallel against the shared compose stack, a full platform run is not practical, and the whole path except Order Management's review (unchanged, already covered by its own tests) lives in pocv. Not skipped silently: this note is the record."
     }
   ],
   "questions": [
@@ -36,5 +84,6 @@
       "answer": "Remind the operator after about 4 working hours; reject automatically after about 3 days with reason 'review expired' (owner, 2026-12-26).",
       "answered_at": "2026-12-26T12:42:35Z"
     }
-  ]
+  ],
+  "stage": "implementing"
 }

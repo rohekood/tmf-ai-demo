@@ -52,6 +52,34 @@ const CreditReviewRejected = "CREDIT_REVIEW_REJECTED"
 // so no review can ever resume the saga.
 const CreditReviewConflict = "CREDIT_REVIEW_CONFLICT"
 
+// CreditReviewExpired is the reason of a saga that ended FAILED because nobody reviewed the held
+// order in time: the saga monitor rejected it with ReviewExpiredReason (docs/design/04_order_capture_saga.md s.7).
+const CreditReviewExpired = "CREDIT_REVIEW_EXPIRED"
+
+// ReviewExpiredReason is the reason the saga monitor sends with the automatic rejection
+// (cmd.order.management.review, decision rejected). Order Management echoes it in
+// evt.order.management.reviewed, which is how POCV tells an expiry from an operator's rejection.
+const ReviewExpiredReason = "review expired"
+
+// History entries the saga monitor writes for a HELD saga (the review SLA). The "credit-review-held" entry of the
+// hold itself carries the time the SLA counts from.
+const (
+	HistoryCreditReviewHeld     = "credit-review-held"
+	HistoryCreditReviewReminded = "credit-review-reminded"
+	// HistoryCreditReviewExpiryRequested is written in the transaction that queues the automatic
+	// rejection, so the rejection is queued once however many monitors run.
+	HistoryCreditReviewExpiryRequested = "credit-review-expiry-requested"
+)
+
+// OperatorReminderLogMessage is the message of the WARN log record POCV writes once when a held
+// order has waited past the reminder threshold (attributes sagaId, orderId, customerId, reasons,
+// heldSince, expiresAt). An alert or a log search matches this exact message.
+const OperatorReminderLogMessage = "Credit referral: order held, review overdue"
+
+// OperatorExpiryLogMessage is the message of the WARN log record POCV writes once when it
+// rejects a held order that nobody reviewed in time (same attributes as the reminder).
+const OperatorExpiryLogMessage = "Credit referral: review expired, rejecting the held order"
+
 // OperatorReviewLogMessage is the message of the WARN log record POCV writes when an order is held
 // for the operator's credit review (attributes sagaId, orderId, customerId, reasons). It is the
 // operator notification: an alert or a log search matches this exact message
