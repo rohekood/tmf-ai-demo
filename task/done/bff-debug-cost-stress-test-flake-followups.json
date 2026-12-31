@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from bff-debug-cost-stress-test-flake review",
+  "description": "Non-blocking findings from the review of PR #985 (task bff-debug-cost-stress-test-flake).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [
+    "bff-debug-cost-stress-test-flake"
+  ],
+  "checklist": [
+    {
+      "step": "In TestDebugSubscriber_ConcurrentReconcile_StressNoLeak the 'running' (s.cur != nil) arm of the start-hook assertion is not reachable as a clean failure: mutating Reconcile to start without the s.cur == nil check makes Reconcile loop forever, so the test hangs until the timeout instead of reporting overlap. Add a bounded unit test (or a start-count cap) that fails cleanly for that mutation.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:03:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The stress test's start hook now fails the start (returns an error) when it detects an overlap, and a separate bounded test (TestDebugSubscriber_ReconcileDoesNotStartWhileRunning) caps starts at one and runs Reconcile with a 5s deadline. The 'running' arm is kept: it is reachable under the mutation (the second loop iteration sees s.cur != nil), the problem was only the endless loop.",
+      "rationale": "Returning an error from start ends Reconcile's loop (no pending, so no retry), so the failure is reported in well under a second. Rejected: adding a start cap or iteration limit to production Reconcile (a test-only concern), and removing the arm (it is the assertion that catches the regression). Verified with the mutation 'case want && s.cur == nil' -> 'case want': both tests fail fast with messages."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-debug-cost-stress-test-flake-followups",
+    "pr_number": 997,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/997",
+    "pushed_at": "2026-12-31T21:05:00Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T21:32:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/997",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Mutation 'case want && s.cur == nil' -> 'case want': stress test and new unit test both fail in under 20s (the package run incl. container start) with clear messages, no hang. Second mutation (drop the 'if s.starting' early return) is caught by the stress test. In the non-mutated case overlap stays 0, so the hook's error return never fires and leak/close assertions are unchanged. -race -count=50 of both tests passes (20s). bff tests (10 pkgs, -race -p 1), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone exit 0, CI green (Go jobs + CI summary). Follow-up filed for deferring Stop in the new test."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T22:01:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran: mutation 'case want && s.cur == nil' -> 'case want' fails both tests fast (~27s incl. container start, no hang), reverted; -race -count=30 of both tests passes; bff ./... tests -race -p 1 all 10 pkgs ok; coverage gate 100%; golangci-lint 0 issues; validate-task-board clean; skimmed full diff (test-only plus follow-up task); CI green on head incl. CI summary. Reviewer's Stop-on-timeout-path leak note is acceptable as the filed follow-up: the hook errors on a second start so Reconcile ends, the timeout path is a test-failure path only, and the fix is one line in a test."
+  }
+}
