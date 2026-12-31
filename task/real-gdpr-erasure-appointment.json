@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:35:17Z",
@@ -85,5 +85,11 @@
       "decision": "The tombstone ledger erased_customers is not audited, and migrations 000007, 000008 and 000009 start with SET LOCAL lock_timeout = '5s' (the template tests check the kit's text as the suffix).",
       "rationale": "A ledger audit trigger would copy the table of erased customers into the audit log; no other adopter has one. MIGRATIONS.md s.3 asks for lock_timeout on DDL: the first two only create new objects, but the rule is cheap to follow uniformly. Rejected: editing the kit's templates (shared, off-limits)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-appointment",
+    "pr_number": 993,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/993",
+    "pushed_at": "2026-12-31T19:37:44Z"
+  }
 }
