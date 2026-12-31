@@ -43,7 +43,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T00:35:00Z",
@@ -87,5 +87,11 @@
       "decision": "Chart credit-check 0.4.0 to 0.5.0 (new env ERASURE_REF_KEY template, values env.erasure and restrictedRetention), umbrella 0.50.1 to 0.51.0, Chart.lock refreshed via temp copy; compose defaults APP_ENV=local like the other erasing services. Cluster items go to raise-gitops-credit-check-erasure-items.",
       "rationale": "docs/KUBERNETES.md section 6: a new template and value keys are a minor bump. tmf-gitops is on hold, so no change there."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-credit-check",
+    "pr_number": 941,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/941",
+    "pushed_at": "2026-12-31T00:34:58Z"
+  }
 }
