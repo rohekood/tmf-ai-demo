@@ -1,7 +1,7 @@
 {
   "title": "check-helm-charts: reject autoscaling enabled with null CPU and memory targets",
   "description": "An HPA with autoscaling enabled and both CPU and memory targets null renders empty metrics, which Kubernetes rejects or never scales. scripts/check-helm-charts.sh now asserts HPA/PDB counts but not this case. Either make the chart fail rendering (values schema or template `fail`) or make the script assert it; follow-up of ci-quality-gates.",
-  "status": "inprogress",
+  "status": "closed",
   "area": "scripts/check-helm-charts.sh, releases/",
   "depends_on": [
     "ci-quality-gates"
@@ -16,7 +16,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T23:20:06Z",
@@ -30,5 +29,12 @@
     "pr_number": 1006,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1006",
     "pushed_at": "2026-12-31T23:20:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:43:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1006",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: guard identical in all 30 hpa.yaml; check-helm-charts.sh passes; fails against main's templates (account-payment: renders an HPA with null CPU and memory targets); mutation removing guard from shopping-cart makes script fail naming it; helm lint clean on all charts; shellcheck v0.10.0 clean; validate-task-board clean; autoscaling disabled renders no HPA; umbrella renders in script. CI: Helm charts job passed; 22 Go jobs still queued at review time."
   }
 }
