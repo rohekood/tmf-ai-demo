@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-agreement",
   "description": "Open items left by task real-gdpr-erasure-agreement, none blocking it.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/agreement",
   "depends_on": [
@@ -9,20 +9,8 @@
   ],
   "checklist": [
     {
-      "step": "Retention: anonymised agreements are kept for 7 years after the end of the agreement (PERSONAL_DATA.md 4.7, decided) and nothing deletes them yet. The service records no end-of-agreement date (valid_until is the signing deadline, not the end of the contract), so the job needs that date first. Coordinate with real-data-retention-policy: add the date, a configurable prune of agreements past the period (redacting the audit rows of the deleted rows, as credit-check's PurgeRestricted does), and a test",
-      "done": false
-    },
-    {
-      "step": "A redelivery after a lost confirmation reports nothing_found for an erase the first delivery performed (same as product-inventory and credit-check). Derive the outcome from the ledger or accept it for all services in PERSONAL_DATA.md 4.10 and customer-erasure.json",
-      "done": false
-    },
-    {
       "step": "Harden migration 000006: canonicalise_customer_id() trigger function has no pinned search_path and calls canonical_customer_id unqualified, so in a session whose search_path puts another writable schema first a same-named function could be called instead. Invoker rights and no SECURITY DEFINER, so no escalation by the app role, but a DBA or migration session is exposed. Pin the path to pg_catalog plus the schema the function was created in (SET search_path FROM CURRENT at create time, or inline the expression into the trigger), keep it schema-independent, and add a test that runs the trigger with a hostile search_path",
       "done": true
-    },
-    {
-      "step": "Decide and document the retention clock for agreements that were never signed (awaiting, declined): they are anonymised and kept like a signed agreement, but PERSONAL_DATA.md 4.7 only gives a period for signed agreements. Settle with real-data-retention-policy whether they are deleted at erasure (no contract exists) or after a shorter period",
-      "done": false
     },
     {
       "step": "SignAgreement reads the agreement, checks IsTombstone, then SaveSignature updates by id and state: an erase committing between the two lets a signature land on an already anonymised record (harmless to privacy, contradicts the 409 customerErased rule). Make SaveSignature refuse a row whose customer_id is a tombstone (add the condition to the UPDATE) and test it",
@@ -33,12 +21,11 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T19:16:56Z",
       "recorded_by": "task-worker",
-      "decision": "Items 1, 2 and 4 (retention prune with an end-of-agreement date, the redelivery outcome, the retention clock of never-signed agreements) are left unticked and moved to the new task real-gdpr-erasure-agreement-retention.",
+      "decision": "Items 1, 2 and 4 (retention prune with an end-of-agreement date, the redelivery outcome, the retention clock of never-signed agreements) were removed from this task and moved to the new task real-gdpr-erasure-agreement-retention.",
       "rationale": "Item 2 needs edits to PERSONAL_DATA.md and customer-erasure.json (shared areas, off-limits here) or a cross-service ledger change; items 1 and 4 depend on a retention period decided in PERSONAL_DATA.md with real-data-retention-policy and on a product decision (new end date column). Rejected: inventing a retention period or a new date column without the owner decision, because the task says to settle it with real-data-retention-policy."
     },
     {
@@ -65,5 +52,12 @@
     "pr_number": 988,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/988",
     "pushed_at": "2026-12-31T19:17:21Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T19:35:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/988",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (race, per package), coverage gate 100%, golangci-lint, go vet, standalone modules check, CI all green. Mutations (drop tombstone condition from SaveSignature UPDATE; put the schema before pg_catalog in the pinned path) each fail a test. Deferred items moved to real-gdpr-erasure-agreement-retention."
   }
 }
