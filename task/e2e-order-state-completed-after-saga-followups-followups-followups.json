@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from e2e-order-state-completed-after-saga-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #977 (https://github.com/rohekood/tmf-ai-demo/pull/977) for task e2e-order-state-completed-after-saga-followups-followups.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tests/e2e",
+  "depends_on": [
+    "e2e-order-state-completed-after-saga-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-e2e-module-inputs.sh: a trailing // comment that itself contains a double quote (e.g. foo() // see buildService(\"b\", \"../../services/b/cmd/x\", \"x\")) is not stripped (the trailing-comment sed requires no quote after //), so the commented call is counted as built (verified in a scratch dir). Fails toward a spurious stale/missing report, not a silent pass; strip trailing comments quote-aware or add a negative test documenting the limit",
+      "done": false
+    }
+  ]
+}
