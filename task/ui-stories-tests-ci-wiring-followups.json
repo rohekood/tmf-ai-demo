@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from ui-stories-tests-ci-wiring review",
+  "description": "Non-blocking findings from the review of PR #947 (https://github.com/rohekood/tmf-ai-demo/pull/947), parent task ui-stories-tests-ci-wiring.",
+  "status": "open",
+  "milestone": "M2",
+  "area": ".github/workflows/ci.yml",
+  "depends_on": [
+    "ui-stories-tests-ci-wiring"
+  ],
+  "checklist": [
+    {
+      "step": "Story tests run on the runner image's floating stable Google Chrome, not Playwright's pinned Chromium, so a runner-image update can change the browser version under the tests (flakiness risk, version is only logged). Once the Playwright install hang on Node 26 is understood or fixed upstream, switch back to a pinned Playwright Chromium (cached via actions/cache on ~/.cache/ms-playwright keyed on the playwright version), or pin a Chrome version; remove the Locate Chrome step then",
+      "done": false
+    },
+    {
+      "step": "Guard the ui-stories job against a silently empty run (e.g. fail if vitest reports 0 tests or no story files) so a broken storybook glob cannot read as green",
+      "done": false
+    }
+  ]
+}
