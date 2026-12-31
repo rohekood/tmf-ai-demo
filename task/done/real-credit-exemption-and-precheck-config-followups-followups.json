@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1: docs/interfaces/credit-check.json now documents X-Total-Count (every match) and X-Result-Count (this page), matching exemption_handler.go list (both headers set on every 200); last-page rule corrected (offset + X-Result-Count reaches X-Total-Count; short page always last); wording consistent with service-inventory.json/product-inventory.json; JSON parses. Coverage gate credit-check 100% (first run hit a testcontainers postgres readiness timeout, passed on retry), CI green on head. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T16:29:41Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff. Own mutation: count ignoring the customer/status filter fails TestExemptions_ListIsNewestFirstFilteredAndBounded and TestExemptions_ListFiltersByStatusAndPages (expected 2, got 3/5); reverted. Re-ran credit-check tests with -race -p 1 (all pass; cmd/server and repository hit podman container start timeouts on some runs, passed on rerun), coverage gate 100% passed, golangci-lint 0 issues, check-modules-standalone exit 0, validate-task-board clean, merge-tree vs origin/main clean (branch 5 behind), CI on head b13f79d2 all green."
   }
 }
