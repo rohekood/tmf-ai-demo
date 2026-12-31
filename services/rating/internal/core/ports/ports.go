@@ -33,11 +33,11 @@ type UsagePricer interface {
 
 // UsageResult is the outcome of rating a usage record.
 type UsageResult struct {
-	// Charge is the record's charge; zero when Free.
+	// Charge is the record's charge (a zero charge when Free).
 	Charge domain.Charge
 	// Created is false for a record that was rated before (a redelivery).
 	Created bool
-	// Free is true when Pricing priced the usage at zero: there is no charge.
+	// Free is true when Pricing priced the usage at zero: the charge is stored but there is nothing to bill.
 	Free bool
 }
 

@@ -2,6 +2,8 @@ package repository_test
 
 import (
 	"context"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -115,7 +117,7 @@ func TestTableKeepsUsageAndOrderChargesApart(t *testing.T) {
 		"a usage charge without a date": func(c *domain.Charge) { c.UsageDate = time.Time{} },
 		"a usage charge without its id": func(c *domain.Charge) { c.UsageID = "" },
 		"gross is not net plus tax":     func(c *domain.Charge) { c.Gross++ },
-		"zero net":                      func(c *domain.Charge) { c.Net, c.Gross = 0, c.Tax },
+		"negative net":                  func(c *domain.Charge) { c.Net, c.Gross = -1, c.Tax-1 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := newDB(t)
@@ -128,6 +130,16 @@ func TestTableKeepsUsageAndOrderChargesApart(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+	t.Run("an order charge with zero net", func(t *testing.T) {
+		db := newDB(t)
+		c := charge(uuid.NewString(), "i1", domain.TypeRecurring)
+		c.Net, c.Tax, c.Gross = 0, 0, 0
+		err := run(t, db, func(ctx context.Context) error {
+			_, err := repository.NewRepo(db).CreateCharges(ctx, []domain.Charge{c})
+			return err
+		})
+		assert.Error(t, err)
+	})
 	t.Run("an order charge with usage columns", func(t *testing.T) {
 		db := newDB(t)
 		c := charge(uuid.NewString(), "i1", domain.TypeRecurring)
@@ -183,4 +195,83 @@ func TestUsageDatabaseFailuresAreReturned(t *testing.T) {
 		_, err := repository.NewRepo(newDB(t)).CreateUsageCharge(context.Background(), usageCharge(uuid.NewString()))
 		assert.ErrorIs(t, err, repository.ErrNoTransaction)
 	})
+}
+
+func TestFreeUsageCharge_IsStoredButNotListed(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	tm := repository.NewTransactionManager(db)
+	free := usageCharge(uuid.NewString())
+	free.Net, free.Tax, free.Gross, free.TaxRate, free.Billed = 0, 0, 0, "0.0000", true
+
+	assert.True(t, createUsage(t, repo, tm, free))
+	assert.False(t, createUsage(t, repo, tm, free), "one row per usage id, free or not")
+	stored, err := repo.GetUsageCharge(context.Background(), free.UsageID)
+	require.NoError(t, err)
+	assert.Equal(t, free, stored)
+
+	got, total, err := repo.ListCharges(context.Background(), "c1", 0, 10)
+	require.NoError(t, err)
+	assert.Zero(t, total)
+	assert.Empty(t, got)
+}
+
+// An upgrade from version 2 with order charges in place: they survive with NULL usage columns and
+// the new constraints hold from then on (docs/architecture/MIGRATIONS.md s.5 item 6).
+func TestMigration3Up_UpgradesADatabaseWithOrderCharges(t *testing.T) {
+	url := newDatabaseURL(t)
+	require.NoError(t, repository.Steps(url, 2))
+	db := openDB(t, url)
+	orders := []string{uuid.NewString(), uuid.NewString()}
+	for i, o := range orders {
+		require.NoError(t, db.Exec(`INSERT INTO charges (id, customer_id, order_id, item_key, offering_id, type, quantity,
+			unit_minor, net_minor, tax_rate, tax_minor, gross_minor, currency, rated_at)
+			VALUES (?, 'c1', ?, 'i1', 'off-1', 'recurring', 1, 1000, 1000, 0.2, 200, 1200, 'EUR', now() - make_interval(secs => ?))`,
+			uuid.NewString(), o, i).Error)
+	}
+
+	require.NoError(t, repository.Migrate(url))
+
+	var rows []struct {
+		OrderID            string
+		UsageID, UsageType *string
+		UsageDate          *time.Time
+		NetMinor           int64
+	}
+	require.NoError(t, db.Raw(`SELECT order_id::text AS order_id, usage_id, usage_type, usage_date, net_minor FROM charges ORDER BY rated_at`).Scan(&rows).Error)
+	require.Len(t, rows, 2, "the order charges survive")
+	for _, r := range rows {
+		assert.Contains(t, orders, r.OrderID)
+		assert.Nil(t, r.UsageID)
+		assert.Nil(t, r.UsageType)
+		assert.Nil(t, r.UsageDate)
+		assert.EqualValues(t, 1000, r.NetMinor)
+	}
+
+	repo := repository.NewRepo(db)
+	tm := repository.NewTransactionManager(db)
+	// UNIQUE: the usage id is taken once; CHECK: a row mixing both kinds is refused.
+	u := usageCharge(uuid.NewString())
+	assert.True(t, createUsage(t, repo, tm, u))
+	assert.False(t, createUsage(t, repo, tm, usageCharge(u.UsageID)))
+	mixed := usageCharge(uuid.NewString())
+	mixed.OrderID, mixed.ItemKey = orders[0], "i2"
+	err := run(t, db, func(ctx context.Context) error {
+		_, err := repo.CreateUsageCharge(ctx, mixed)
+		return err
+	})
+	assert.Error(t, err)
+	var n int64
+	require.NoError(t, db.Table("charges").Count(&n).Error)
+	assert.EqualValues(t, 3, n)
+}
+
+func TestMigration3_SetsALockTimeoutAndTheDownFileSaysItIsLossy(t *testing.T) {
+	up, err := os.ReadFile("migrations/000003_usage_charges.up.sql")
+	require.NoError(t, err)
+	assert.Contains(t, string(up), "SET LOCAL lock_timeout = '5s';")
+	down, err := os.ReadFile("migrations/000003_usage_charges.down.sql")
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(string(down), "-- LOSSY: "))
+	assert.Contains(t, string(down), "SET LOCAL lock_timeout = '5s';")
 }

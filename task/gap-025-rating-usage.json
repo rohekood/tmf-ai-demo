@@ -50,9 +50,15 @@
       "recorded_by": "task-worker",
       "decision": "Not done here, left as separate work: (1) docs/ANALYSIS.md line 84 (Rating row) must replace 'usage rating (TMF635): gap-025-rating-usage' with the delivered ingest (POST usageManagement/v4/usage, usage:write, priced by Pricing via PRICING_URL, 201/200/409/204, usage_id unique, 503 until Pricing's usagePrice endpoint exists); docs/ARCHITECTURE.md needs no change (no Rating usage mention); (2) compose, chart (releases/charts/rating env PRICING_URL, AUTH_TOKEN_URL, PRICING_CLIENT_ID/SECRET, egress to Pricing, umbrella bump) and the dev issuer scopes; (3) billing-invoicing must handle type 'usage' charges (empty orderId and itemId); (4) the compose smoke (needs 2 and the Pricing endpoint).",
       "rationale": "Parallel tasks forbid editing docs/ANALYSIS.md, docs/ARCHITECTURE.md, docker-compose.yml, the umbrella chart and shared topology; these are on task gap-025-rating-usage-followups and gap-025-pricing-usage-price-api. So the checklist items for ANALYSIS.md and the compose smoke stay unticked; the end-to-end redelivery behaviour is proven by TestRun_RatesUsageOnceAndARedeliveryAddsNothing (real Postgres, real HTTP, fake Pricing)."
+    },
+    {
+      "timestamp": "2026-12-31T13:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: migration 000003 up sets lock_timeout 5s; down starts with '-- LOSSY:' (docs and PR say rollback needs a backup); an upgrade test from version 2 with order charges; free usage (net 0) is now stored as a zero usage charge (net/tax/gross 0, billed = true, tax_rate 0.0000) so a redelivery answers 204 without calling Pricing and a reused id with other content is 409. Migration 000003 loosens charges_net_minor_check to net >= 0 and moves 'net > 0' for order charges into charges_source_check; the TMF678 list hides zero charges (net_minor > 0).",
+      "rationale": "Rejected a separate usage-id ledger table: the unique usage_id on the charge already gives the idempotency, and a second table adds state. billed = true plus hidden from the list keeps Billing-invoicing from ever seeing a zero line, so no consumer changes. The free-usage item was created in this PR's followups task, so it is removed from gap-025-rating-usage-followups rather than left open."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-rating-usage",
     "pr_number": 965,

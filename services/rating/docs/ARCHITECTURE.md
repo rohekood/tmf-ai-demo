@@ -145,7 +145,10 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   consumer. Shutdown on SIGTERM stops the consumer, then the HTTP server, then the pool.
 * Migrations are embedded (`internal/adapter/repository/migrations`): 000001 `charges`, 000002 the
   audit trigger (`audit.logged_actions`; the acting user comes from the context, else
-  `system.rating`), 000003 usage charges (section 7; its down migration deletes the usage charges).
+  `system.rating`), 000003 usage charges (section 7). **Rolling back past 000003 is lossy**: its down migration deletes every
+  usage charge (`-- LOSSY:` first line), so take a backup first (`docs/BACKUP_RESTORE.md`,
+  `docs/architecture/MIGRATIONS.md` s.4). The up file sets `lock_timeout = '5s'` and is tested as an
+  upgrade from version 2 with order charges in place.
 * Optional `PRICING_URL` (absolute http(s) URL of Pricing) enables usage rating; with it `AUTH_TOKEN_URL`,
   `AUTH_AUDIENCE` and `PRICING_CLIENT_ID` (and `PRICING_CLIENT_SECRET`) are required, else the service does
   not start. Without it the usage endpoint answers `503` and everything else works as before.
@@ -205,14 +208,16 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   stays) without asking Pricing again; two replicas racing on one id insert once and both answer the
   stored charge. The same id with a different customer, offering, type, quantity or date is `409`
   and never replaces the record. The id is global: the source must use UUIDs.
-* **Free usage** (Pricing answers a net amount of zero, e.g. within an allowance) has no charge: `204`,
-  nothing stored; a resend asks Pricing again.
+* **Free usage** (Pricing answers a net amount of zero, e.g. within an allowance) is stored as a zero
+  charge (net, tax and gross 0, `billed = true`: nothing to bill; not listed by the TMF678 list) and
+  answers `204`. So the same idempotency holds: a resend answers `204` without asking Pricing again, and
+  the same id with other content is `409`. Only usage charges may have net 0 (the check constraint).
 
 | Answer | Meaning |
 | --- | --- |
 | `201` | rated now: the charge (TMF678 body), `Location` its URL |
 | `200` | rated before: the stored charge |
-| `204` | free usage, no charge |
+| `204` | free usage (stored as a zero charge, nothing to bill) |
 | `400` | not a usage record (the message names the field) |
 | `409` | the id was used with other content |
 | `422` | Pricing has no usage price for the offering and type |

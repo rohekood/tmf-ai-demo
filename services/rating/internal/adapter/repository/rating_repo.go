@@ -51,9 +51,9 @@ func (r *Repo) GetCharge(ctx context.Context, id string) (domain.Charge, error) 
 	return m.toDomain(), nil
 }
 
-// ListCharges returns a page of the customer's charges, newest first, and their total.
+// ListCharges returns a page of the customer's charges (free usage, a stored zero charge, is not one), newest first, and their total.
 func (r *Repo) ListCharges(ctx context.Context, customerID string, offset, limit int) ([]domain.Charge, int64, error) {
-	q := GetTx(ctx, r.db).Model(&ChargeModel{}).Where("customer_id = ?", customerID)
+	q := GetTx(ctx, r.db).Model(&ChargeModel{}).Where("customer_id = ? AND net_minor > 0", customerID)
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err

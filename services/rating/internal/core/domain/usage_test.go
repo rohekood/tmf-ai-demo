@@ -51,12 +51,11 @@ func TestUsageRecord_Validate(t *testing.T) {
 
 func TestRateUsage_StoresPricingsAnswerAsIs(t *testing.T) {
 	u := usageRecord()
-	c, ok, err := domain.RateUsage(u, domain.UsagePriceAnswer{
+	c, err := domain.RateUsage(u, domain.UsagePriceAnswer{
 		Currency: "EUR", NetAmount: num("12.345"), TaxAmount: num("2.47"), TaxRate: num("0.2"),
 	}, usageNow)
 
 	require.NoError(t, err)
-	require.True(t, ok)
 	assert.NotEmpty(t, c.ID)
 	assert.Equal(t, domain.TypeUsage, c.Type)
 	assert.Equal(t, u.ID, c.UsageID)
@@ -76,13 +75,25 @@ func TestRateUsage_StoresPricingsAnswerAsIs(t *testing.T) {
 	assert.True(t, u.Same(c))
 }
 
-func TestRateUsage_FreeUsageHasNoCharge(t *testing.T) {
-	// No taxRate is needed for a free answer.
-	_, ok, err := domain.RateUsage(usageRecord(), domain.UsagePriceAnswer{
-		Currency: "EUR", NetAmount: num("0.004"), TaxAmount: num("0"),
+func TestRateUsage_FreeUsageIsAZeroChargeThatIsAlreadyBilled(t *testing.T) {
+	// No taxRate is needed for a free answer, and its tax is ignored.
+	u := usageRecord()
+	c, err := domain.RateUsage(u, domain.UsagePriceAnswer{
+		Currency: "EUR", NetAmount: num("0.004"), TaxAmount: num("0.01"),
 	}, usageNow)
 	require.NoError(t, err)
-	assert.False(t, ok)
+	assert.True(t, c.Free())
+	assert.True(t, c.Billed, "nothing to bill")
+	assert.Zero(t, c.Tax)
+	assert.Zero(t, c.Gross)
+	assert.Equal(t, "0.0000", c.TaxRate)
+	assert.True(t, u.Same(c), "kept so a redelivery is recognised")
+
+	paid, err := domain.RateUsage(u, domain.UsagePriceAnswer{
+		Currency: "EUR", NetAmount: num("1"), TaxAmount: num("0.2"), TaxRate: num("0.2")}, usageNow)
+	require.NoError(t, err)
+	assert.False(t, paid.Free())
+	assert.False(t, domain.Charge{Type: domain.TypeRecurring}.Free(), "an order charge is never free usage")
 }
 
 func TestRateUsage_RefusesAnAnswerItCannotRead(t *testing.T) {
@@ -104,14 +115,14 @@ func TestRateUsage_RefusesAnAnswerItCannotRead(t *testing.T) {
 	} {
 		a := good()
 		mutate(&a)
-		_, _, err := domain.RateUsage(usageRecord(), a, usageNow)
+		_, err := domain.RateUsage(usageRecord(), a, usageNow)
 		assert.ErrorIs(t, err, domain.ErrPriceUnavailable, name)
 	}
 }
 
 func TestUsageRecord_SameDetectsAReusedID(t *testing.T) {
 	u := usageRecord()
-	c, _, err := domain.RateUsage(u, domain.UsagePriceAnswer{Currency: "EUR", NetAmount: num("1"), TaxAmount: num("0.2"), TaxRate: num("0.2")}, usageNow)
+	c, err := domain.RateUsage(u, domain.UsagePriceAnswer{Currency: "EUR", NetAmount: num("1"), TaxAmount: num("0.2"), TaxRate: num("0.2")}, usageNow)
 	require.NoError(t, err)
 	for name, mutate := range map[string]func(*domain.UsageRecord){
 		"customer": func(u *domain.UsageRecord) { u.CustomerID = "other" },

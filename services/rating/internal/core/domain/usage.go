@@ -110,17 +110,19 @@ type UsagePriceAnswer struct {
 	TaxRate   *json.Number `json:"taxRate"`
 }
 
-// RateUsage turns Pricing's answer for the record into a usage charge. ok is false when the usage
-// is free (a net amount of zero): there is no charge. A malformed answer is ErrPriceUnavailable.
-func RateUsage(u UsageRecord, a UsagePriceAnswer, now time.Time) (c Charge, ok bool, err error) {
+// RateUsage turns Pricing's answer for the record into a usage charge. A usage priced at zero (net
+// amount 0) is free: its charge is a zero charge (no tax, gross 0) that is already billed, stored
+// so that a redelivery is recognised and a reused id is a conflict. A malformed answer is
+// ErrPriceUnavailable.
+func RateUsage(u UsageRecord, a UsagePriceAnswer, now time.Time) (c Charge, err error) {
 	bad := func(format string, args ...any) error {
 		return fmt.Errorf("%w: %s", ErrPriceUnavailable, fmt.Sprintf(format, args...))
 	}
 	if len(a.Currency) != 3 || strings.ToUpper(a.Currency) != a.Currency {
-		return c, false, bad("the answer has no three-letter currency")
+		return c, bad("the answer has no three-letter currency")
 	}
 	if a.NetAmount == nil || a.TaxAmount == nil {
-		return c, false, bad("the answer lacks its netAmount or taxAmount")
+		return c, bad("the answer lacks its netAmount or taxAmount")
 	}
 	c = Charge{
 		ID: uuid.NewString(), CustomerID: u.CustomerID, OfferingID: u.OfferingID, Type: TypeUsage,
@@ -128,25 +130,29 @@ func RateUsage(u UsageRecord, a UsagePriceAnswer, now time.Time) (c Charge, ok b
 		Quantity: u.Quantity, Currency: a.Currency, RatedAt: now.UTC(),
 	}
 	if c.Net, err = minorOf(*a.NetAmount, u.ID, "netAmount"); err != nil {
-		return c, false, bad("the netAmount is not an amount")
+		return c, bad("the netAmount is not an amount")
 	}
 	if c.Tax, err = minorOf(*a.TaxAmount, u.ID, "taxAmount"); err != nil {
-		return c, false, bad("the taxAmount is not an amount")
+		return c, bad("the taxAmount is not an amount")
 	}
 	if c.Net == 0 {
-		return c, false, nil
+		c.Tax, c.Gross, c.TaxRate, c.Billed = 0, 0, "0.0000", true
+		return c, nil
 	}
 	if a.TaxRate == nil {
-		return c, false, bad("the answer lacks its taxRate")
+		return c, bad("the answer lacks its taxRate")
 	}
 	var rate *big.Rat
 	if rate, err = rateOf(*a.TaxRate, u.ID); err != nil {
-		return c, false, bad("the taxRate is not a rate")
+		return c, bad("the taxRate is not a rate")
 	}
 	c.TaxRate = rate.FloatString(4)
 	c.Gross = c.Net + c.Tax
 	if c.Gross > MaxMinor {
-		return c, false, bad("the amount is out of range")
+		return c, bad("the amount is out of range")
 	}
-	return c, true, nil
+	return c, nil
 }
+
+// Free reports whether the charge is a free usage (a stored zero charge).
+func (c Charge) Free() bool { return c.Type == TypeUsage && c.Net == 0 }

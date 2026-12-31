@@ -79,7 +79,8 @@ func (s *Service) ListCharges(ctx context.Context, customerID string, offset, li
 // tax rate and tax); Rating stores the answer. Storing is idempotent per usage id by a database
 // unique key: a record that is rated already answers its stored charge without asking Pricing
 // again (the first price stays), and a second replica racing on the same id inserts nothing. The
-// same id with other content is domain.ErrUsageConflict. A usage priced at zero has no charge.
+// same id with other content is domain.ErrUsageConflict. A usage priced at zero is stored as a zero charge, so a redelivery and a reused id are
+// recognised as for any other usage.
 // Nothing is stored when Pricing fails, so the source can resend.
 func (s *Service) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.UsageResult, error) {
 	if s.pricer == nil {
@@ -99,13 +100,9 @@ func (s *Service) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.Us
 	if err != nil {
 		return ports.UsageResult{}, err
 	}
-	c, ok, err := domain.RateUsage(u, answer, s.now())
+	c, err := domain.RateUsage(u, answer, s.now())
 	if err != nil {
 		return ports.UsageResult{}, err
-	}
-	if !ok {
-		slog.InfoContext(ctx, "usage is free: nothing to charge", "usageId", u.ID)
-		return ports.UsageResult{Free: true}, nil
 	}
 	var inserted bool
 	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
@@ -115,8 +112,8 @@ func (s *Service) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.Us
 		return ports.UsageResult{}, err
 	}
 	if inserted {
-		slog.InfoContext(ctx, "usage rated", "usageId", u.ID, "customerId", u.CustomerID, "usageType", u.Type)
-		return ports.UsageResult{Charge: c, Created: true}, nil
+		slog.InfoContext(ctx, "usage rated", "usageId", u.ID, "customerId", u.CustomerID, "usageType", u.Type, "free", c.Free())
+		return ports.UsageResult{Charge: c, Created: true, Free: c.Free()}, nil
 	}
 	// Another delivery stored it between the lookup and the insert.
 	stored, err := s.repo.GetUsageCharge(ctx, u.ID)
@@ -131,5 +128,5 @@ func (s *Service) rated(u domain.UsageRecord, stored domain.Charge) (ports.Usage
 	if !u.Same(stored) {
 		return ports.UsageResult{}, domain.ErrUsageConflict
 	}
-	return ports.UsageResult{Charge: stored}, nil
+	return ports.UsageResult{Charge: stored, Free: stored.Free()}, nil
 }

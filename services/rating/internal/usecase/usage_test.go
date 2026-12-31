@@ -87,16 +87,27 @@ func TestRateUsage_ARaceOnTheSameIDAnswersTheWinner(t *testing.T) {
 	assert.Equal(t, "winner", res.Charge.ID)
 }
 
-func TestRateUsage_FreeUsageStoresNothing(t *testing.T) {
-	svc, repo, tm, pricer := usageSetup()
+func TestRateUsage_FreeUsageIsStoredSoARedeliveryDoesNotAskPricingAgain(t *testing.T) {
+	svc, repo, _, pricer := usageSetup()
 	pricer.answer = domain.UsagePriceAnswer{Currency: "EUR", NetAmount: n("0"), TaxAmount: n("0")}
+	u := usage()
 
-	res, err := svc.RateUsage(context.Background(), usage())
+	res, err := svc.RateUsage(context.Background(), u)
 	require.NoError(t, err)
 	assert.True(t, res.Free)
-	assert.False(t, res.Created)
-	assert.Empty(t, repo.usageCreate)
-	assert.Zero(t, tm.runs)
+	assert.True(t, res.Created)
+	assert.Len(t, repo.usageCreate, 1, "a zero charge is stored")
+
+	again, err := svc.RateUsage(context.Background(), u)
+	require.NoError(t, err)
+	assert.True(t, again.Free)
+	assert.False(t, again.Created)
+	assert.Len(t, pricer.queries, 1, "Pricing is not asked again")
+	assert.Len(t, repo.usageCreate, 1)
+
+	u.Quantity++
+	_, err = svc.RateUsage(context.Background(), u)
+	assert.ErrorIs(t, err, domain.ErrUsageConflict, "a reused id with other content is refused, free or not")
 }
 
 func TestRateUsage_Failures(t *testing.T) {

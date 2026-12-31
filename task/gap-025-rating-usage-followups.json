@@ -33,10 +33,6 @@
       "done": false
     },
     {
-      "step": "Free usage (Pricing net 0) stores nothing, so a redelivery calls Pricing again and a reused id with other content answers 204 instead of 409; decide whether to store zero charges (or a usage record) so idempotency and the 409 check hold for free usage too",
-      "done": false
-    },
-    {
       "step": "Concurrent POSTs of one id both call Pricing before the insert (one wins, the loser answers the stored row, correct); optional: pg_advisory_xact_lock on the usage id so Pricing is asked once",
       "done": false
     },

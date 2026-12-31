@@ -158,8 +158,15 @@ func TestRun_RatesUsageOnceAndARedeliveryAddsNothing(t *testing.T) {
 	// No usage price, a free usage and a Pricing failure.
 	code, _ = do(source, http.MethodPost, usagePath, body(uuid.NewString(), "voice", 10))
 	assert.Equal(t, http.StatusUnprocessableEntity, code)
-	code, _ = do(source, http.MethodPost, usagePath, body(uuid.NewString(), "free", 10))
+	freeID := uuid.NewString()
+	code, _ = do(source, http.MethodPost, usagePath, body(freeID, "free", 10))
 	assert.Equal(t, http.StatusNoContent, code)
+	asked := priced.Load()
+	code, _ = do(source, http.MethodPost, usagePath, body(freeID, "free", 10))
+	assert.Equal(t, http.StatusNoContent, code, "a free redelivery")
+	assert.Equal(t, asked, priced.Load(), "Pricing is not asked again for a free usage")
+	code, _ = do(source, http.MethodPost, usagePath, body(freeID, "free", 11))
+	assert.Equal(t, http.StatusConflict, code, "a reused free id with other content")
 	failing := uuid.NewString()
 	code, _ = do(source, http.MethodPost, usagePath, body(failing, "broken", 10))
 	assert.Equal(t, http.StatusBadGateway, code)
@@ -167,7 +174,7 @@ func TestRun_RatesUsageOnceAndARedeliveryAddsNothing(t *testing.T) {
 	code, raw = do(operatorToken(), http.MethodGet, chargePath+"?billingAccount.id="+customer, nil)
 	require.Equal(t, http.StatusOK, code)
 	require.NoError(t, json.Unmarshal(raw, &listed))
-	assert.Len(t, listed, 1, "a refused, free or failed usage stores nothing")
+	assert.Len(t, listed, 1, "a refused or failed usage stores nothing, and a free one is not listed")
 }
 
 func TestRun_RefusesUsageWithoutPricing(t *testing.T) {
