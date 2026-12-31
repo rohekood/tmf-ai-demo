@@ -88,10 +88,43 @@ func TestReviewSLA_ReminderDueCountsWorkingTime(t *testing.T) {
 		{"Friday afternoon rolls over the weekend", at(6, 16, 0), at(9, 12, 0)},
 		{"Saturday counts from Monday", at(7, 12, 0), at(9, 13, 0)},
 		{"Sunday counts from Monday", at(8, 12, 0), at(9, 13, 0)},
+		{"exactly at closing time counts from the next opening", at(3, 17, 0), at(4, 13, 0)},
+		// DST starts Sunday 2026-03-29 (CET to CEST): working time is wall-clock, so the hour lost
+		// overnight on the weekend changes nothing: 1h on Friday plus 3h from Monday 09:00 CEST.
+		{"Friday afternoon over the spring DST weekend", at(27, 16, 0), at(30, 12, 0)},
 	}
 	for _, c := range cases {
 		if got := sla.reminderDue(c.held.UTC()); !got.Equal(c.want) {
 			t.Errorf("%s: held %s -> %s, want %s", c.name, c.held, got.In(loc), c.want)
+		}
+	}
+}
+
+// DST ends Sunday 2026-10-25 (CEST to CET): the extra hour on the weekend is not working time.
+func TestReviewSLA_ReminderDueAcrossTheAutumnDSTChange(t *testing.T) {
+	loc := amsterdam(t)
+	sla := DefaultReviewSLA()
+	held := time.Date(2026, 10, 23, 16, 0, 0, 0, loc) // Friday, CEST
+	want := time.Date(2026, 10, 26, 12, 0, 0, 0, loc) // Monday, CET
+	if got := sla.reminderDue(held.UTC()); !got.Equal(want) {
+		t.Errorf("held %s -> %s, want %s", held, got.In(loc), want)
+	}
+}
+
+// A reminder longer than the working day spans several days, skipping the weekend.
+func TestReviewSLA_ReminderLongerThanTheWorkdaySpansDays(t *testing.T) {
+	sla, err := NewReviewSLA(4*time.Hour, 72*time.Hour, "UTC", "09:00", "10:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	utc := func(day, hour, min int) time.Time { return time.Date(2026, 3, day, hour, min, 0, 0, time.UTC) }
+	for name, c := range map[string]struct{ held, want time.Time }{
+		"from opening: the fourth day closes it":   {utc(2, 9, 0), utc(5, 10, 0)},
+		"mid-hour over the weekend":                {utc(5, 9, 30), utc(11, 9, 30)},
+		"after closing starts at the next opening": {utc(2, 12, 0), utc(6, 10, 0)},
+	} {
+		if got := sla.reminderDue(c.held); !got.Equal(c.want) {
+			t.Errorf("%s: held %s -> %s, want %s", name, c.held, got, c.want)
 		}
 	}
 }
