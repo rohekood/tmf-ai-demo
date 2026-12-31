@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-points-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-points-followups (PR #935).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -46,11 +46,17 @@
       "rationale": "ConsumerOption is an opaque func and pkg/rabbitmq (not touchable here) exposes no accessor for the retry policy, so counting the options is the only way for a test to fail when WithMaxRetries/WithRetryBackoff is added. Rejected: a shared constant (nothing would force main.go to use it)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-points-followups-followups",
     "pr_number": 979,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/979",
     "pushed_at": "2026-12-31T16:05:03Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T16:25:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/979",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (race, split by package), coverage gate 100%, golangci-lint, go vet, check-modules-standalone all pass; CI green on head. MinorUnits table verified against ISO 4217 (0: BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF; 3: BHD IQD JOD KWD LYD OMR TND; 4: CLF UYW). Mutations (CLF back to 2 decimals; defer removed) both fail tests. Non-blocking findings tracked in gap-025-customer-engagement-points-followups-followups-followups."
   }
 }
