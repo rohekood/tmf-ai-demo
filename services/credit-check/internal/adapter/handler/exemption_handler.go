@@ -109,7 +109,7 @@ func (h *ExemptionHandler) list(w http.ResponseWriter, r *http.Request, _ string
 		writeError(w, http.StatusBadRequest, "badRequest", err.Error())
 		return
 	}
-	got, err := h.uc.List(r.Context(), q)
+	got, total, err := h.uc.List(r.Context(), q)
 	if errors.Is(err, domain.ErrInvalidExemption) {
 		writeError(w, http.StatusBadRequest, "badRequest", strings.TrimPrefix(err.Error(), domain.ErrInvalidExemption.Error()+": "))
 		return
@@ -122,6 +122,9 @@ func (h *ExemptionHandler) list(w http.ResponseWriter, r *http.Request, _ string
 	for _, e := range got {
 		out = append(out, h.body(e))
 	}
+	// TMF convention (as service-inventory): X-Total-Count is every match, X-Result-Count the size of this page.
+	w.Header().Set("X-Total-Count", strconv.Itoa(total))
+	w.Header().Set("X-Result-Count", strconv.Itoa(len(out)))
 	writeJSON(w, http.StatusOK, out)
 }
 

@@ -59,17 +59,17 @@ func (u *ManageExemptions) Revoke(ctx context.Context, actor, id string) (domain
 }
 
 // List implements ports.ExemptionAdminUseCase.
-func (u *ManageExemptions) List(ctx context.Context, q ports.ExemptionQuery) ([]domain.Exemption, error) {
+func (u *ManageExemptions) List(ctx context.Context, q ports.ExemptionQuery) ([]domain.Exemption, int, error) {
 	switch q.Status {
 	case "", domain.ExemptionActive, domain.ExemptionScheduled, domain.ExemptionExpired, domain.ExemptionRevoked:
 	default:
-		return nil, fmt.Errorf("%w: unknown status %q (active, scheduled, expired or revoked)", domain.ErrInvalidExemption, q.Status)
+		return nil, 0, fmt.Errorf("%w: unknown status %q (active, scheduled, expired or revoked)", domain.ErrInvalidExemption, q.Status)
 	}
 	if q.Limit < 0 || q.Limit > MaxExemptionList {
-		return nil, fmt.Errorf("%w: limit must be between 1 and %d", domain.ErrInvalidExemption, MaxExemptionList)
+		return nil, 0, fmt.Errorf("%w: limit must be between 1 and %d", domain.ErrInvalidExemption, MaxExemptionList)
 	}
 	if q.Offset < 0 {
-		return nil, fmt.Errorf("%w: offset must not be negative", domain.ErrInvalidExemption)
+		return nil, 0, fmt.Errorf("%w: offset must not be negative", domain.ErrInvalidExemption)
 	}
 	if q.Limit == 0 {
 		q.Limit = DefaultExemptionPage

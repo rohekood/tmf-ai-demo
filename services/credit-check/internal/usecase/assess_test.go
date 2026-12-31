@@ -70,8 +70,8 @@ func (f *fakeExemptions) ActiveFor(_ context.Context, customerID string) ([]doma
 	f.reads = append(f.reads, customerID)
 	return f.byCustomer[customerID], f.err
 }
-func (*fakeExemptions) List(context.Context, ports.ExemptionQuery) ([]domain.Exemption, error) {
-	return nil, nil
+func (*fakeExemptions) List(context.Context, ports.ExemptionQuery) ([]domain.Exemption, int, error) {
+	return nil, 0, nil
 }
 func (*fakeExemptions) Create(context.Context, string, domain.Exemption) (domain.Exemption, error) {
 	return domain.Exemption{}, nil

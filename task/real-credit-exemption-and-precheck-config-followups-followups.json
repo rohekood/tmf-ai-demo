@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-exemption-and-precheck-config-followups review",
   "description": "Non-blocking findings from the review of PR #963 (https://github.com/rohekood/tmf-ai-demo/pull/963) of task real-credit-exemption-and-precheck-config-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "The list returns a plain array with no X-Total-Count / X-Result-Count headers as service-inventory does; decide whether the operator list should add them for TMF-style paging",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T15:01:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Add X-Total-Count and X-Result-Count to GET /credit-check-api/v1/exemptions; the body stays a plain array. The store's List returns (page, total, err); the total is counted through the same filter function (exemptionFilter) as the page, with limit/offset untouched.",
+      "rationale": "product-inventory, service-inventory and resource-allocation all set both headers with the same TMF convention (total = every match, result = page size) and keep an array body, so consistency across the repo wins; TMF630 paging guidance uses these headers. Rejected: leaving it as is (the only paged list in the repo without a total, so an operator UI cannot show page counts and 'shorter than limit is last' breaks on exact multiples); an envelope object {items,total} (breaks the array contract and differs from every other service). Not rejected but accepted: the count and page are two statements, not one snapshot, so a concurrent grant can make them differ by a row; same as service-inventory. docs/interfaces/credit-check.json (outside this task's area) still describes the response without the headers and needs a one-line follow-up."
     }
   ]
 }
