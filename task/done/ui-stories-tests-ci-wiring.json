@@ -1,7 +1,7 @@
 {
   "title": "Wire yarn test:stories into demo-ui CI",
   "description": "Follow-up of ui-component-storybook-repair-followups. `yarn test:stories` (services/self-service/ui, vitest.stories.config.ts) runs every Storybook story as a browser test in headless Chromium but is not run in CI. Add a step to .github/workflows/self-service-ci.yml that installs the browser (`yarn playwright install --with-deps chromium`, or chromium-headless-shell) and runs `yarn test:stories`. The workflow is a human-merge path, so this PR needs a human merge. Keep the unit coverage gate unchanged.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": ".github/workflows/self-service-ci.yml",
   "depends_on": [
@@ -9,15 +9,14 @@
   ],
   "checklist": [
     {
-      "step": "demo-ui-ci.yml installs Playwright chromium and runs yarn test:stories in services/self-service/ui",
+      "step": "ci.yml has a ui-stories job (gated like the ui job, in the CI summary's needs) that runs yarn test:stories in services/self-service/ui on the runner's Chrome (STORIES_CHROMIUM_PATH; see decisions)",
       "done": true
     },
     {
       "step": "The CI run is green and the coverage gate step is unchanged",
-      "done": false
+      "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T02:39:04Z",
@@ -37,5 +36,12 @@
     "pr_number": 947,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/947",
     "pushed_at": "2026-12-31T02:39:30Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T03:26:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/947",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: head fb875bae CI green, ui-stories job ran 135 story tests (20 files) on Google Chrome 158; job shares the ui job's `needs.changes.outputs.ui == 'true'` gate and is in the summary needs; ci-summary.sh treats skipped as OK only via that gate, failure/cancelled fail; ci-summary.test.sh and ci-plan.test.sh pass; actionlint clean; actions SHA-pinned like the rest, top-level permissions contents: read, no secrets. Human merge required (.github/workflows/). Non-blocking findings in ui-stories-tests-ci-wiring-followups."
   }
 }
