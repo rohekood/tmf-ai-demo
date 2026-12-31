@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 on head e71a1be1. Scratch-dir mutations of scripts/check-e2e-module-inputs.sh: gofmt-wrapped call with path on own line and trailing comma parsed (fails when unlisted, passes when listed); a call after a \"http://\" string and after a \"a // b\" string on the same line is still parsed; s.buildService method value and func (s *suite) buildService definition are not counted as calls; a call inside a string literal fails loud (unparsable count); commented, block-commented, zero-calls and empty-dir cases fail. Real tests/e2e: ok 9 services. ci-changed-modules, ci-plan, ci-summary self-tests green; shellcheck v0.10.0 clean on both scripts; CI green on head with Scripts job logging the guard ok lines. One non-blocking finding (trailing comment containing a quote is not stripped) tracked in e2e-order-state-completed-after-saga-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T19:10:15Z",
+    "verdict": "merge",
+    "notes": "Head b2a28c29, all CI checks green (Scripts, Go matrix, CodeQL). Re-ran ci-changed-modules, ci-plan, ci-summary self-tests and check-e2e-module-inputs.sh (9 services): green. Scratch mutations: two buildService calls on one line parsed; raw-string (backtick) path fails loudly via call-count check; trailing comment with quote still parses. Mutated the guard (count check disabled) in a scratch copy: ci-changed-modules.test.sh fails 'unparsable-call-shape'. Skimmed full diff. Quote-in-trailing-comment follow-up fails toward spurious report, tracked in followups-followups task. validate-task-board clean; merge-tree vs origin/main clean."
   }
 }
