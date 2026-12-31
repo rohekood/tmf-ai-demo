@@ -1,0 +1,32 @@
+---
+name: Assurance CI/CD
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'feat/**'
+      - 'fix/**'
+    paths:
+      - 'services/assurance/**'
+      - 'pkg/**'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-and-push:
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      service_name: assurance
+      service_path: services/assurance
+      docker_context_path: .
+      image_name: assurance
+      release_title: Assurance
+    secrets: inherit

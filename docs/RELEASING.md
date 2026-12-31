@@ -7,10 +7,14 @@ release, and the container images that Kubernetes pulls.
 | Service | Workflow | Tag | Images (ghcr.io/rohekood/...) |
 |---|---|---|---|
 | self-service | `self-service-ci.yml` | `self-service-v<semver>` | `self-service:<tag>-bff`, `self-service:<tag>-ui` (also `latest-bff`, `latest-ui`) |
-| customer-management, party-management, pocv, product-catalog-management, qualification, shopping-cart | `<name>-ci.yml` through `_service-ci-template.yml` | `<name>-v<semver>` | `<name>:<tag>` (also `latest`) |
+| account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, customer-management, geo-address, order-decomposition, order-management, party-management, pocv, pricing, product-catalog-management, product-configurator, product-inventory, qualification, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering, shopping-cart | `<name>-ci.yml` through `_service-ci-template.yml` | `<name>-v<semver>` | `<name>:<tag>` (also `latest`) |
 
-Services without a workflow (account-payment, credit-check, and the other newer ones) have no release pipeline
-yet; their charts cannot pull a published image until one is added.
+Every Go service under `services/` has a workflow (the table above lists all 28; self-service is the only
+non-template one). A new service needs its own `<name>-ci.yml`, copied from `shopping-cart-ci.yml` with the name
+replaced (path filter `services/<name>/**` and `pkg/**`, `docker_context_path: .` because each Dockerfile copies
+`pkg/`); until it exists its chart cannot pull a published image. Images go only to `ghcr.io/rohekood/`, the one
+registry the cluster image allow-list accepts. Tests are not in these workflows: `ci.yml` plans and runs them for
+every module.
 
 ## What triggers a release
 
@@ -83,6 +87,10 @@ ImagePolicies to `ghcr.io/rohekood/self-service` with the `^self-service-v(.*)-(
 ghcr, and not before the gateway route is verified. This repository does not edit tmf-gitops.
 
 ### 2. Six gitops-tracked services will auto-deploy a large jump
+
+The 22 services that gained a workflow later (see the table at the top) have no earlier tag: their first merge to
+`main` that touches their directory cuts `<name>-v1.0.0` (semantic-release's first version when there is no
+tag; a forced release via `workflow_dispatch` gives `<name>-v0.0.1`), and their charts stay disabled in tmf-gitops until that image exists.
 
 After this merges, each of customer-management, party-management, pocv, product-catalog-management,
 qualification and shopping-cart cuts a patch release on its next merge to `main` that touches its directory.

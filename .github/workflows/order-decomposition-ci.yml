@@ -1,0 +1,32 @@
+---
+name: Order Decomposition CI/CD
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'feat/**'
+      - 'fix/**'
+    paths:
+      - 'services/order-decomposition/**'
+      - 'pkg/**'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-and-push:
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      service_name: order-decomposition
+      service_path: services/order-decomposition
+      docker_context_path: .
+      image_name: order-decomposition
+      release_title: Order Decomposition
+    secrets: inherit

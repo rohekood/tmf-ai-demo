@@ -40,5 +40,13 @@
       "step": "docs/RELEASING.md step 5: the `flux reconcile kustomization <name>` line sits in the command block although it may not apply; mark it as optional inline, and consider asking the tmf-gitops owner whether clusters/dev should get a Flux Kustomization (the README applies it with kubectl)",
       "done": false
     }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:32:11Z",
+      "recorded_by": "task-worker",
+      "decision": "The item 'Add CI workflows (and so images) for services without one' is delivered by release-pipeline-remaining-services",
+      "rationale": "That task adds <svc>-ci.yml for all 22 remaining services on _service-ci-template.yml and lists them in docs/RELEASING.md. The checklist is left untouched here for the reviewer to tick once that PR is merged."
+    }
   ]
 }
