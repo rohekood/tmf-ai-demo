@@ -41,5 +41,11 @@
       "decision": "The task description's premise 'one guest user shared by every service' is stale for gitops and production; recorded in the follow-up as its own item rather than editing this task's description.",
       "rationale": "gitops README.md and docs/PRODUCTION_SECRETS.md say each service has its own user and Secret (tmf_party, tmf_customer, ...) provisioned by scripts/rabbitmq-setup-prod.sh, but that script gives all seven users write='.*' and read='.*', creates no users for the services enabled since, and sets no topic permissions. Compose and scripts/rabbitmq/definitions.json still use one guest user with '.*' on vhost '/'. Whether the dev broker (the NAS, vhost tmf) runs per-service users or guest is not visible from the repositories and is unverified; the follow-up must check it (hosts and user names only, never passwords). No separate tmf-ai-demo gap task created: the code gap (script rights, compose and definitions.json) is exactly the follow-up's own scope, and a second task would duplicate it; a search of task/ and task/done/ for rabbitmq-setup-prod and topic permissions found no existing task."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/raise-gitops-per-service-broker-users",
+    "pr_number": 1216,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1216",
+    "pushed_at": "2027-01-01T21:28:39Z"
+  }
 }
