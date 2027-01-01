@@ -32,5 +32,11 @@
       "rationale": "smoke/run.mjs is being edited by another worker and package.json is a shared area; a new file avoids conflicts. GET was chosen because it is retried whoever sends the 429; the RATE_LIMITED-body rule for writes is covered by client.test.ts. react-query retry:1 in main.tsx means the all-429 scenario sees 4 attempts (2 per query try); the test asserts the client's >=1s Retry-After wait and the error UI, not an exact count. Rejected: fake timers (the point is the real browser wait, 1s is the only delay)."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-bff-rate-limiting-playwright-429",
+    "pr_number": 1161,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1161",
+    "pushed_at": "2027-01-01T19:19:42Z"
+  }
 }
