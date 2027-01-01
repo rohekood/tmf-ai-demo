@@ -99,6 +99,12 @@
       "recorded_by": "task-worker",
       "decision": "Did not run any container-backed test and did not run scripts/coverage-gate.sh: no container can start on this host (key quota 199/200, ~193 leaked containers), so the migrated modules' tests and the integration tests of pkg/containertest did not run here; CI's Go (pkg), Go (promotion), Go (product-configurator) and Go (service-inventory) jobs are the record. Locally run and passing: pkg/containertest unit and guard tests with -race, go vet and golangci-lint for the four modules. scripts/check-modules-standalone.sh fails for services/recommendation and services/self-service/bff (go.sum not tidy, not touched here).",
       "rationale": "Per the instruction not to start containers and not to remove any; reporting plainly instead of claiming 100%."
+    },
+    {
+      "timestamp": "2027-01-01T17:35:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed CI 'Go (pkg)' coverage failure: containertest.RunnerFunc.Run was at 0.0% (pkg 99.9%). The Run tests used a test-local 'runner' adapter, duplicating the exported RunnerFunc. Replaced it with containertest.RunnerFunc in containertest_test.go so the exported adapter is exercised by the real Run tests.",
+      "rationale": "Rejected adding a separate test that only calls RunnerFunc.Run (vacuous) and removing RunnerFunc (services/promotion uses it). Local run of TestRun* shows both Run functions at 100%; container-backed tests not run locally, CI is the full record."
     }
   ],
   "stage": "in_review",

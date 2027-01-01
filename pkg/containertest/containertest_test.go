@@ -27,14 +27,10 @@ func (f *fake) Terminate(context.Context, ...testcontainers.TerminateOption) err
 	return f.err
 }
 
-type runner func() int
-
-func (r runner) Run() int { return r() }
-
 func TestRunTerminatesOnPass(t *testing.T) {
 	var log []string
 	c := &fake{name: "pg", log: &log}
-	code := containertest.Run(runner(func() int { return 0 }), func(_ context.Context, s *containertest.Session) error {
+	code := containertest.Run(containertest.RunnerFunc(func() int { return 0 }), func(_ context.Context, s *containertest.Session) error {
 		s.Track(c)
 		return nil
 	})
@@ -45,7 +41,7 @@ func TestRunTerminatesOnPass(t *testing.T) {
 func TestRunTerminatesOnFailingTests(t *testing.T) {
 	var log []string
 	c := &fake{name: "pg", log: &log}
-	code := containertest.Run(runner(func() int { return 1 }), func(_ context.Context, s *containertest.Session) error {
+	code := containertest.Run(containertest.RunnerFunc(func() int { return 1 }), func(_ context.Context, s *containertest.Session) error {
 		s.Track(c)
 		return nil
 	})
@@ -57,7 +53,7 @@ func TestRunTerminatesOnPanicAndKeepsPanicking(t *testing.T) {
 	var log []string
 	c := &fake{name: "pg", log: &log}
 	assert.PanicsWithValue(t, "boom", func() {
-		containertest.Run(runner(func() int { panic("boom") }), func(_ context.Context, s *containertest.Session) error {
+		containertest.Run(containertest.RunnerFunc(func() int { panic("boom") }), func(_ context.Context, s *containertest.Session) error {
 			s.Track(c)
 			return nil
 		})
@@ -69,7 +65,7 @@ func TestRunTerminatesWhatSetupStartedWhenSetupFails(t *testing.T) {
 	var log []string
 	c := &fake{name: "pg", log: &log}
 	ran := false
-	code := containertest.Run(runner(func() int { ran = true; return 0 }), func(_ context.Context, s *containertest.Session) error {
+	code := containertest.Run(containertest.RunnerFunc(func() int { ran = true; return 0 }), func(_ context.Context, s *containertest.Session) error {
 		s.Track(c)
 		return errors.New("second container failed")
 	})
@@ -81,7 +77,7 @@ func TestRunTerminatesWhatSetupStartedWhenSetupFails(t *testing.T) {
 func TestRunLogsCleanupFailure(t *testing.T) {
 	var log []string
 	c := &fake{name: "pg", log: &log, err: errors.New("runtime gone")}
-	code := containertest.Run(runner(func() int { return 0 }), func(_ context.Context, s *containertest.Session) error {
+	code := containertest.Run(containertest.RunnerFunc(func() int { return 0 }), func(_ context.Context, s *containertest.Session) error {
 		s.Track(c)
 		return nil
 	})
