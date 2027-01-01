@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:02:15Z",
@@ -85,5 +85,18 @@
     "pr_number": 1091,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1091",
     "pushed_at": "2027-01-01T13:07:54Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:24:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1091",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Down migration 000005 drops the erased_customers tombstone ledger but has no first-line '-- LOSSY: <what is lost>' comment, required by docs/architecture/MIGRATIONS.md s.4 (appointment 000007 has it); also state in the rating docs/PR that rolling back past 000005 needs a backup first",
+        "file": "services/rating/internal/adapter/repository/migrations/000005_erased_customers.down.sql",
+        "line": 1
+      }
+    ],
+    "notes": "Everything else passed: rating tests by package with -race, coverage gate 100%, golangci-lint 0 issues, go vet, gofmt, check-helm-charts, check-modules-standalone, check-external-doc-citations, check-rabbitmq-gitops-sync against tmf-gitops; Chart.lock equals helm dependency update; merge-tree against #1065 branch and main clean; mutation (skip audit redaction) fails 3 tests. Non-blocking findings are in real-gdpr-erasure-rating-followups. shellcheck is not installed."
   }
 }

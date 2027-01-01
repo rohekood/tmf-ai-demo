@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-rating review",
+  "description": "Non-blocking findings of the review of PR #1091 (https://github.com/rohekood/tmf-ai-demo/pull/1091), task real-gdpr-erasure-rating.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/rating",
+  "depends_on": [
+    "real-gdpr-erasure-rating"
+  ],
+  "checklist": [
+    {
+      "step": "Charges stored under a non-canonical customer id are missed by the erase (it matches customer_id exactly, and nothing canonicalises on write). Either canonicalise customer ids at write together with a data migration that rewrites stored ids, or confirm no such row exists in any environment; gate enabling rating in tmf-gitops (enable-rating) on that result, as order-decomposition and account-payment did",
+      "done": false
+    },
+    {
+      "step": "The erasure consumer on q.rating.customer.erasure is always on (no env queue name gate like ORDER_DECOMPOSITION_ERASURE_QUEUE); rating is not deployed anywhere yet (tmf-gitops enable-rating is open), so it is safe today, but with RABBITMQ_PASSIVE_DECLARE=true the pod fails to start until the gitops broker sync has the queue. Make the enable-rating task depend on raise-gitops-rating-erasure-items, or gate the consumer on an env queue name",
+      "done": false
+    },
+    {
+      "step": "services/rating/docs/ARCHITECTURE.md usage answer table (section 7, around line 230) lacks the new 409 customerErased row, and no docs/interfaces file documents the usage POST answers (account-payment documents its 409 customerErased in docs/interfaces/account-payment.json); document it and add a contract test pinning it",
+      "done": false
+    },
+    {
+      "step": "000006 audit_redact and 000005 set no lock_timeout: harmless today (CREATE TABLE and CREATE FUNCTION only), but record in the file header that no existing table is locked so the next reader does not add DDL to them",
+      "done": false
+    }
+  ]
+}
