@@ -40,5 +40,11 @@
       "rationale": "Rejected a raise-gitops task: no gitops change is needed. Users are not managed in gitops (no User/Permission CRD there)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-created-exchange-mismatch-followups-followups",
+    "pr_number": 1253,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1253",
+    "pushed_at": "2027-01-01T23:47:47Z"
+  }
 }
