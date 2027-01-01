@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake-followups review",
   "description": "Non-blocking findings from the review of PR #1052 (https://github.com/rohekood/tmf-ai-demo/pull/1052), parent task pkg-rabbitmq-orphan-ack-test-flake-followups (bounded shutdown grace in rabbitConsumer.Close).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Close called from inside the consumer's own handler waits the whole grace for itself (verified: 1s grace = 1.0s wait, then the channel closes; bounded, no deadlock) and nothing documents or tests it. Either document on Close/README that it must not be called from a handler, or detect it and skip the wait; add a test either way",
-      "done": false
+      "done": true
     },
     {
       "step": "Service shutdown budget: Close now costs up to DefaultShutdownGrace per consumer, closed in sequence (shopping-cart 4 consumers, assurance 4, credit-check/resource-allocation/account-payment/service-inventory 3): worst case 20s, plus the 5s HTTP shutdown in customer-management/party-management, against the default 30s terminationGracePeriodSeconds (no chart sets it). Decide whether to close a service's consumers concurrently or under one shared deadline (or set terminationGracePeriodSeconds explicitly in the charts) and record a decision",
-      "done": false
+      "done": true
     },
     {
       "step": "Tidy awaitInFlight (pkg/rabbitmq/consumer.go): `case closeErr := <-c.chClosed: _ = closeErr` can be `case <-c.chClosed:`; also wrap the over-long README line in the Shutdown section (the sentence ending 'delayed by a blocked handler').",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:29:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Close from the consumer's own handler is documented (README Shutdown section, WithShutdownGrace doc) and pinned by TestConsumer_CloseFromItsOwnHandlerWaitsTheWholeGraceThenReturns; it is not detected.",
+      "rationale": "Detecting it needs the handler context to carry a consumer marker (new internal plumbing in the invoke path, plus a path to cover) to guard a misuse nobody does; the wait is bounded by the grace with no deadlock. Rejected: skipping the wait when called from a handler."
+    },
+    {
+      "timestamp": "2027-01-01T13:29:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Service shutdown budget: keep consumers closed in sequence with a per-consumer grace; no concurrent close, shared deadline or chart change. The README now records the arithmetic (worst case 4 x 5s = 20s, plus 5s HTTP shutdown = 25s, under the 30s default).",
+      "rationale": "The wait only happens while a handler is actually running, so the worst case needs every consumer busy at once. 25s still fits the 30s default. A concurrent close or shared deadline would be a change in every service (outside pkg/rabbitmq, and other services' areas are in flight); setting terminationGracePeriodSeconds touches charts, which are also in flight. Services can lower WithShutdownGrace if they add consumers. Rejected: a pkg-level shared-deadline API, as it widens the exported surface for a worst case that fits."
+    },
+    {
+      "timestamp": "2027-01-01T13:29:25Z",
+      "recorded_by": "task-worker",
+      "decision": "awaitInFlight keeps `case closeErr := <-c.chClosed: _ = closeErr`, with a comment; the README line was wrapped as asked.",
+      "rationale": "Changing it to `case <-c.chClosed:` makes golangci-lint errcheck fail (it treats a receive of *amqp.Error as an unchecked error). Not weakening the lint rule or adding nolint."
     }
   ]
 }
