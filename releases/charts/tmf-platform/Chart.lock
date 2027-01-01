@@ -82,7 +82,7 @@ dependencies:
   version: 0.2.0
 - name: service-activation
   repository: file://../service-activation
-  version: 0.1.1
+  version: 0.2.0
 - name: service-catalog
   repository: file://../service-catalog
   version: 0.4.0
@@ -95,5 +95,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.6.0
-digest: sha256:2b681d885dc8aecf0bc11facb63efd654a353b8aae302912acfcde21d78615bf
-generated: "2027-01-01T12:39:29.256246748Z"
+digest: sha256:2e0fbbf74764e7bc11bc395bb13589d0d979753b5332ebfd9ddeb725942e6286
+generated: "2027-01-01T16:10:27.874581216Z"

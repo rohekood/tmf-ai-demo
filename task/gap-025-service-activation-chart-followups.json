@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-activation-chart review",
   "description": "Non-blocking findings from the review of PR #863 (https://github.com/rohekood/tmf-ai-demo/pull/863) for gap-025-service-activation-chart.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, services/service-activation",
   "depends_on": [
@@ -10,17 +10,55 @@
   "checklist": [
     {
       "step": "Close gap-025-service-activation-api-auth-chart-env: this chart (PR #863) already covers its chart item (env.authIssuerUrl/authAudience wired, umbrella guard refuses service-activation.enabled=true without them, check-helm-charts.sh cases) and its gitops item is in raise-gitops-service-activation-chart-items. Tick its checklist, run the render check and move it to done/",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide whether Service Activation should refuse the mock NMS in production (APP_ENV=production/prod, as resource-allocation does for its stand-in, #861) or the chart should gain an allowStandin-style value and render guard; today the documentation (values.yaml, umbrella values, releases/README.md, service ARCHITECTURE.md s.7) says a deployment activates nothing on a real network, which is adequate for now but is not enforced. Record a decision; if yes, implement in the service and chart with tests",
-      "done": false
+      "done": true
     },
     {
       "step": "Cosmetic: releases/charts/service-activation/values.yaml networkPolicy.ingress comment has one over-long line ('List a caller ... as NetworkPolicyPeer items; they reach service.port. With `from` empty'); rewrap",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:13:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Service Activation refuses the mock NMS with APP_ENV=production or prod unless SERVICE_ACTIVATION_ALLOW_MOCK_NMS=true (chart: env.mockNms.allow), which logs a warning; the SERVICE_ACTIVATION_MOCK_FAIL_* test hooks are refused in production even then. The chart refuses to render the same combinations. A real NMS (SERVICE_ACTIVATION_NMS_URL) is unaffected.",
+      "rationale": "Precedent: resource-allocation refuses its stand-in network inventory in production unless RESOURCE_INVENTORY_ALLOW_STANDIN=true and refuses its fixture seed even then (#861 and its chart value env.inventory.allowStandin). A mock that reports activations as done while configuring nothing is the same hazard. Rejected: documentation only (not enforced, the status quo this item questioned); a chart-only guard (the service would still start on an env-var edit); no allow escape (a pilot before a real NMS exists would be impossible). Safe to roll out: service-activation is not deployed in tmf-gitops, so no running deployment changes."
+    },
+    {
+      "timestamp": "2027-01-01T16:13:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Bumped service-activation 0.1.1 to 0.2.0 and the tmf-platform umbrella 0.55.1 to 0.56.0 with Chart.lock refreshed from a temp copy, despite other open PRs bumping the umbrella.",
+      "rationale": "docs/KUBERNETES.md s.6 and the worker rules require the umbrella bump with any chart change (new value and template: minor); the later merger rebases. Rejected: leaving the bump as a follow-up."
+    },
+    {
+      "timestamp": "2027-01-01T16:13:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Closed gap-025-service-activation-api-auth-chart-env (moved to done/ with an accepted review) and filed gap-025-service-activation-gitops-mock-wording instead of editing raise-gitops-service-activation-chart-items.",
+      "rationale": "All three of its items are verifiably delivered (values and deployment env, umbrella guard, check-helm-charts.sh cases, gitops items recorded). The raise-gitops task's wording about the mock in production became stale with this change; another task's checklist is not edited, so a follow-up carries it."
+    },
+    {
+      "timestamp": "2027-01-01T17:28:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased onto main and fixed the Scripts job failure: the check-helm-charts.sh conflict was resolved by keeping main's `grep -q ... < <(grep ...)` form (main #1084, shellcheck SC2337) for the service-activation DB_URL/RABBITMQ_URL assertions, with only the env-override render using appEnv=staging (production is now refused). Chart bumps stay service-activation 0.2.0 (main 0.1.1) and umbrella 0.56.0 (main 0.55.1), Chart.lock regenerated.",
+      "rationale": "The pre-rebase branch had the pipe form that main had just cleaned up, the likely shellcheck failure (CI log not readable yet; shellcheck and pg-backup.test need containers and could not run locally). Rejected rewriting the checks or disabling SC2337. All other Scripts steps pass locally."
+    },
+    {
+      "timestamp": "2027-01-01T18:33:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the Scripts job by making sa_prod in scripts/check-helm-charts.sh a bash array ('\"${sa_prod[@]}\"') and quoting \"$e\".",
+      "rationale": "Real failure, from the CI Scripts job log for head 6a838432 (run 53173290245), shellcheck step: 'In scripts/check-helm-charts.sh line 861: helm template r service-activation $sa_prod --set env.appEnv=$e ... SC2086 (info): Double quote to prevent globbing and word splitting' (also lines 862, 863, 865, 867). Rejected a targeted disable: an array is the correct fix and needs no suppression. Helm lint passes locally (scripts/check-helm-charts.sh: helm charts OK). PR was not DIRTY (merge-tree clean); main umbrella is 0.55.1 and the PR is 0.56.0, so no rebase."
+    }
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-activation-chart-followups",
+    "pr_number": 1148,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1148",
+    "pushed_at": "2027-01-01T16:13:36Z"
+  }
 }

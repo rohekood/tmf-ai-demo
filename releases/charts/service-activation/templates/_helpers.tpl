@@ -37,3 +37,21 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- required "env.nms.templates or env.nms.templatesConfigMap is required with env.nms.url" .Values.env.nms.templatesConfigMap -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+The mock NMS configures nothing on a real network: the service refuses it with APP_ENV=production or
+prod (as resource-allocation refuses its stand-in inventory), so the chart refuses to render it
+there unless env.mockNms.allow is "true", and refuses the failure hooks in production always.
+*/}}
+{{- define "service-activation.checkMock" -}}
+{{- if has (lower (trim (default "" .Values.env.appEnv))) (list "production" "prod") }}
+{{- if not .Values.env.nms.url }}
+{{- if ne (toString .Values.env.mockNms.allow) "true" }}
+{{- fail "env.appEnv=production with no env.nms.url runs the mock NMS, which configures nothing on a real network and which the service refuses: set env.nms.url (and its templates), or env.mockNms.allow=\"true\" to run the mock knowingly" }}
+{{- end }}
+{{- end }}
+{{- if or .Values.env.mockNms.failApply .Values.env.mockNms.failTest .Values.env.mockNms.failRollback }}
+{{- fail "env.mockNms.failApply, failTest and failRollback are test hooks, refused by the service with env.appEnv=production" }}
+{{- end }}
+{{- end }}
+{{- end }}

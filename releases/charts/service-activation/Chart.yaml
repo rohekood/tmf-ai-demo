@@ -2,5 +2,5 @@ apiVersion: v2
 name: service-activation
 description: Service Activation and Configuration (TMF640 monitor) and Service Test (TMF653), activates the RFS items of a service order on the network (a mock NMS unless env.nms.url configures the HTTP adapter), runs the post-activation service test, publishes the result through the transactional outbox and serves a read-only operator API
 type: application
-version: 0.1.1
+version: 0.2.0
 appVersion: "latest"
