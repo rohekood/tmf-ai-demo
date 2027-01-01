@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -20,6 +21,10 @@ var systemUser = audituser.SystemUser("geo-address")
 
 // defaultPruneBatch is how many expired addresses one pruning transaction deletes.
 const defaultPruneBatch = 200
+
+// auditRedactBatchSQL redacts the audit copies of many subjects in one pass (migration 000009);
+// $1 and $2 are comma-separated lists of the subject ids and of their tombstone ids.
+const auditRedactBatchSQL = `SELECT audit.redact_subjects(string_to_array(?, ','), string_to_array(?, ','))`
 
 // Register is the PostgreSQL address register. An address not validated or read for the retention
 // period is expired: Find does not return it and Prune deletes it (docs/ARCHITECTURE.md,
@@ -161,13 +166,18 @@ func (r *Register) pruneBatch(ctx context.Context) (int64, error) {
 			r.retention.Seconds(), r.batch).Scan(&ids).Error; err != nil {
 			return err
 		}
-		// After the data change: the audit trigger has copied the deleted rows by now.
-		for _, id := range ids {
-			if err := tx.Raw(erasure.AuditRedactSQL, id, erasure.NewTombstoneID()).Scan(new(int64)).Error; err != nil {
-				return err
-			}
+		if len(ids) == 0 {
+			return nil
 		}
-		return nil
+		// After the data change: the audit trigger has copied the deleted rows by now. One call
+		// for the batch, so the audit table is scanned once, not once per deleted address
+		// (migration 000009). The ids are UUIDs and tombstones are erased-<uuid>: neither can hold
+		// the comma the lists are split on.
+		tombstones := make([]string, len(ids))
+		for i := range ids {
+			tombstones[i] = erasure.NewTombstoneID()
+		}
+		return tx.Raw(auditRedactBatchSQL, strings.Join(ids, ","), strings.Join(tombstones, ",")).Scan(new(int64)).Error
 	})
 	if err != nil {
 		return 0, err // the transaction rolled back: nothing was deleted
