@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "List in a tmf-gitops task: the bindings ex.domain.order -> q.order.management for routing keys cmd.order.management.hold and cmd.order.management.review (they must match scripts/rabbitmq/definitions.json; verify with scripts/check-rabbitmq-gitops-sync.sh), next to the create/cancel/status bindings tracked on gap-002-order-management-chart",
-      "done": false
+      "done": true
     },
     {
       "step": "Same task: how a cluster operator runs scripts/review-held-order.sh (RABBITMQ_MGMT_URL and credentials of the cluster broker's management API, or a port-forward), until gap-025-credit-referral-review-api lands",
@@ -27,6 +27,12 @@
       "recorded_by": "task-worker",
       "decision": "Created as a follow-up of gap-025-credit-referral-review.",
       "rationale": "Deploying topology is configuration in tmf-gitops (on hold), so it is tracked here per the owner rule."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-order-management; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-order-management.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
     }
   ]
 }

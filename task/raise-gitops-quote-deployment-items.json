@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Open a PR on the tmf-gitops board adding a task for the quote image (ghcr.io/rohekood/quote), the tmf_quote_db database and role, and a QUOTE_DB_URL key in the tmf-secrets secret (RABBITMQ_URL is already there)",
-      "done": false
+      "done": true
     },
     {
       "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): queue q.quote.cart.priced with q.quote.cart.priced.dlx exchange and q.quote.cart.priced.dlq queue, binding ex.domain.commerce -> q.quote.cart.priced with evt.cart.session.priced; queue q.quote.cart.updated with q.quote.cart.updated.dlx and q.quote.cart.updated.dlq, binding ex.domain.commerce -> q.quote.cart.updated with evt.cart.session.updated; and the ex.domain.sales exchange (topic, durable; shared with q.credit.rpc and the evt.quote.accepted binding of raise-gitops-quote-accepted-handover-items), all as in scripts/rabbitmq/definitions.json",
@@ -36,6 +36,12 @@
       "recorded_by": "task-worker",
       "decision": "Gitops deployment items tracked as their own raise-gitops task, depending on gap-025-quote-chart.",
       "rationale": "Same pattern as raise-gitops-pricing-deployment-items and raise-gitops-agreement-deployment-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them. Rejected: a checklist item on the chart task, since that task closes when its PR merges and the gitops work stays open; and a depends_on on raise-gitops-quote-accepted-handover-items, which only exists on an unmerged branch and would not resolve."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-quote; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-quote.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
     }
   ]
 }

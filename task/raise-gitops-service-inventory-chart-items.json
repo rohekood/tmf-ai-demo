@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Open a PR on the tmf-gitops board adding a task for: the service-inventory image (ghcr.io/rohekood/service-inventory); the tmf_service_inventory_db database and role; SERVICE_INVENTORY_DB_URL in tmf-secrets (the key env.postgres.secretKey reads), plus the existing RABBITMQ_URL key (no ERASURE_REF_KEY needed); the database must accept replicas x dbPool.maxOpenConns (default 10) connections",
-      "done": false
+      "done": true
     },
     {
       "step": "Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: fanout exchange q.service.inventory.dlx, queue q.service.inventory (x-dead-letter-exchange q.service.inventory.dlx) and queue q.service.inventory.dlq, bindings ex.domain.service -> q.service.inventory for evt.service.order.state.changed and q.service.inventory.dlx -> q.service.inventory.dlq; the same shape for q.service.inventory.cancel (ex.domain.order, evt.order.management.cancelled) with its q.service.inventory.cancel.dlx fanout exchange and .dlq queue; set RABBITMQ_PASSIVE_DECLARE=true under service-inventory.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
@@ -36,6 +36,12 @@
       "recorded_by": "task-worker",
       "decision": "Gitops items tracked as their own raise-gitops task, created by gap-025-service-inventory-chart.",
       "rationale": "This board must not edit tmf-gitops and the repository is on hold; same pattern as raise-gitops-service-ordering-chart-items. Rejected: leaving the item as an open checklist line on the chart task, which could then never close."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-service-inventory; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-service-inventory.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
     }
   ]
 }

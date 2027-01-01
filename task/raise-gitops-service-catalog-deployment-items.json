@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Open a PR on the tmf-gitops board adding a task for: a tmf_service_catalog_db database and role, a SERVICE_CATALOG_DB_URL key in the tmf-secrets secret (a postgres:// URL, as DB_URL in the chart's secret reads it) and the service-catalog image (ghcr.io/rohekood/service-catalog) so the service-catalog chart can run",
-      "done": false
+      "done": true
     },
     {
       "step": "Same tmf-gitops task: the events needs of service-catalog (gap-025-service-catalog-events): the chart now reads RABBITMQ_URL from the tmf-secrets secret (the key the other services use), so it must exist there and be reachable from the pods (networkPolicy egress to RabbitMQ 5672/5671 if network policies are on, the chart's networkPolicy.egress.rabbitmq.to), and the RabbitMQ topology (clusters/dev/release/rabbitmq) needs the durable topic exchange ex.domain.service, as in scripts/rabbitmq/definitions.json. No queue or binding exists yet (nothing consumes evt.service.specification.created|updated|deleted); the relay publishes non-mandatory, so events published while the exchange is unbound are dropped by the broker and a missing exchange makes every publish fail (the outbox row goes FAILED, then DEAD)",
@@ -31,6 +31,12 @@
       "recorded_by": "task-worker",
       "decision": "Gitops deployment items tracked as their own raise-gitops task.",
       "rationale": "Same pattern as raise-gitops-credit-check-deployment-items and raise-gitops-pricing-deployment-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them. Unlike credit-check there is no RabbitMQ topology item (the service has no broker connection), but unlike it there is a database item."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-service-catalog; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-service-catalog.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
     }
   ]
 }

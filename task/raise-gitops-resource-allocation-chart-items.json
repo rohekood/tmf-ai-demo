@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Open a PR on the tmf-gitops board adding a task for: the resource-allocation image (ghcr.io/rohekood/resource-allocation); the tmf_resource_allocation_db database and role; RESOURCE_ALLOCATION_DB_URL in tmf-secrets (the key env.postgres.secretKey reads), plus the existing RABBITMQ_URL key (no ERASURE_REF_KEY needed); the database must accept replicas x dbPool.maxOpenConns (default 10) connections",
-      "done": false
+      "done": true
     },
     {
       "step": "Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: topic exchange ex.domain.resource; fanout exchange q.resource.allocation.dlx, queue q.resource.allocation (x-dead-letter-exchange q.resource.allocation.dlx) and queue q.resource.allocation.dlq, bindings ex.domain.resource -> q.resource.allocation for cmd.resource.order.create and cmd.resource.order.cancel, and q.resource.allocation.dlx -> q.resource.allocation.dlq; the same shape for q.resource.checkout (ex.domain.order, cmd.inventory.resource.reserve and cmd.inventory.resource.release) with its q.resource.checkout.dlx and .dlq, and for q.resource.capacity (ex.domain.market, query.inventory.resource.capacity) with its q.resource.capacity.dlx and .dlq; set RABBITMQ_PASSIVE_DECLARE=true under resource-allocation.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
@@ -36,6 +36,12 @@
       "recorded_by": "task-worker",
       "decision": "Gitops items tracked as their own raise-gitops task, created by gap-025-resource-allocation-chart.",
       "rationale": "This board must not edit tmf-gitops and the repository is on hold; same pattern as raise-gitops-resource-inventory-chart-items. Rejected: leaving the item as an open checklist line on the chart task, which could then never close."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-resource-allocation; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-resource-allocation.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
     }
   ]
 }

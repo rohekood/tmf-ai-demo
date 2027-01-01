@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Open a PR on the tmf-gitops board whose deploy-order note says: Customer Management should be running for orders of a new customer to start a clock at once, but an outage no longer loses them: the order is kept as a pending row and retried by the assurance monitor with a growing delay (15s up to 10 minutes) until the lookup answers, the SLA counted from the placement; only an unknown customer or an unclassifiable party type is dead-lettered to q.assurance.order.sla.dlq",
-      "done": false
+      "done": true
     },
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
@@ -18,5 +18,12 @@
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-assurance; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-assurance.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    }
+  ]
 }

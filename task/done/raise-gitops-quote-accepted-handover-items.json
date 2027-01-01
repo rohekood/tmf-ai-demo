@@ -1,7 +1,7 @@
 {
   "title": "Raise the quote-accepted handover queue items on the tmf-gitops board",
   "description": "POCV now consumes evt.quote.accepted from its own queue q.pocv.quote.accepted (gap-025-quote-accepted-order-handover), provisioned in scripts/rabbitmq/definitions.json. In the cluster the RabbitMQ topology comes from the tmf-gitops repository, which this board must not edit, so without these items the queue does not exist (the pocv chart declares passively where RABBITMQ_PASSIVE_DECLARE is set) or the event is dropped by the broker and an accepted quote never becomes an order. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "open",
+  "status": "closed",
   "milestone": "M4",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -10,15 +10,15 @@
   "checklist": [
     {
       "step": "Open a PR on the tmf-gitops board adding a task for the RabbitMQ topology (clusters/dev/release/rabbitmq): exchange ex.domain.sales (topic, durable; already there for q.credit.rpc), queue q.pocv.quote.accepted with x-dead-letter-exchange q.pocv.quote.accepted.dlx, the fanout exchange q.pocv.quote.accepted.dlx, queue q.pocv.quote.accepted.dlq bound to it (empty routing key), and the binding ex.domain.sales -> q.pocv.quote.accepted with routing key evt.quote.accepted, exactly as in scripts/rabbitmq/definitions.json",
-      "done": false
+      "done": true
     },
     {
       "step": "Same tmf-gitops task, ordering: the topology must be live BEFORE a pocv image that consumes the queue is rolled out where RABBITMQ_PASSIVE_DECLARE=true (the consumer declares the queue passively there and fails to start without it), and the quote service must be deployed (gap-025-quote-chart / its gitops items) for any event to be published at all",
-      "done": false
+      "done": true
     },
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -27,6 +27,12 @@
       "recorded_by": "task-worker",
       "decision": "Gitops items tracked as their own raise-gitops task, depending on the handover task.",
       "rationale": "Same pattern as raise-gitops-credit-check-deployment-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them. Rejected: a checklist item on the handover task only, since that task closes when its PR merges and the gitops work stays open."
+    },
+    {
+      "timestamp": "2027-01-01T12:34:18Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Closed: the q.pocv.quote.accepted topology with its dead-letter chain and the evt.quote.accepted binding is merged in tmf-gitops (PR #19, clusters/dev/release/rabbitmq/pocv/) and the gitops sync check is clean.",
+      "rationale": "Board-only closing: the deliverable lives in tmf-gitops (a separate repository), where it is merged on origin/main; this tmf-ai-demo task only tracked that it gets there, so no tmf-ai-demo code changes with this closing. Verified against tmf-gitops origin/main and its merged PRs on 2027-01-01. Evidence per checklist item: (1) Done directly instead of through a board task: tmf-gitops PR #19 (merged 2026-12-30, commit 8d13e97) added Exchange ex.domain.sales (topic, durable) and q.pocv.quote.accepted.dlx (fanout) in clusters/dev/release/rabbitmq/pocv/exchanges.yaml, Queue q.pocv.quote.accepted (x-dead-letter-exchange q.pocv.quote.accepted.dlx) and q.pocv.quote.accepted.dlq in pocv/queues.yaml, and Bindings pocv-quote-accepted (ex.domain.sales -> q.pocv.quote.accepted, evt.quote.accepted) and q-pocv-quote-accepted-dlx-to-dlq in pocv/bindings.yaml; scripts/check-rabbitmq-gitops-sync.sh run from tmf-ai-demo main against an export of tmf-gitops origin/main (ad359f5) on 2027-01-01 prints 'definitions.json and gitops cover each other for every deployed service'. (2) Ordering met: the topology is on tmf-gitops origin/main (PR #19) already, so any pocv image that consumes q.pocv.quote.accepted with RABBITMQ_PASSIVE_DECLARE=true finds it. Deploying the quote service itself (the publisher) stays tracked by raise-gitops-quote-deployment-items here and enable-quote on the tmf-gitops board. (3) tmf-gitops PR #19: https://github.com/rohekood/tmf-gitops/pull/19 (merged)."
     }
   ]
 }
