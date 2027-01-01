@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-bureau-port-followups review",
   "description": "Non-blocking findings from the review of PR #1062 (https://github.com/rohekood/tmf-ai-demo/pull/1062), task real-credit-bureau-port-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check, services/self-service/ui, docs/interfaces/external",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "The held-for-credit-review screen (OrderStatusPage UnderReviewNotice with BUREAU_UNAVAILABLE) has no scenario in services/self-service/ui/smoke/run.mjs; the task-worker's decision that a browser render was impossible was wrong (the repo smoke harness renders it headlessly with the Auth0 stub; the reviewer rendered it with status HELD, payload.creditReferral.reasons [BUREAU_UNAVAILABLE] and saw 'Your order is under review' with 'We could not reach the credit agency to complete the check'). Add that scenario (and the checkout 202 referral path) to the smoke harness permanently",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T19:15:37Z",
+      "recorded_by": "task-worker",
+      "decision": "The checkout referral path is smoked as: POST /api/orders/checkout answers 202 {sagaId, PENDING} (new scenario option `statuses`), the page navigates to the status page, and the saga sequence goes PENDING then HELD with BUREAU_UNAVAILABLE. Plus two direct HELD screens (bureau unavailable; mixed reasons incl. in-favour and unknown codes).",
+      "rationale": "The BFF always answers 202 PENDING for approved and referred checkouts (order_handlers.go); the referral only shows on the saga, so the 202 itself carries no referral body. Rejected: a unit test only, since the task asks for the permanent smoke scenario."
     }
   ]
 }
