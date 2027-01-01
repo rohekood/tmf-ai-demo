@@ -2,6 +2,7 @@ package publisher_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -147,6 +148,10 @@ func TestActivation_ARestFailureCancelsTheWaitingActivationsAndALateResultIsIgno
 	assert.Equal(t, domain.StateFailed, f.order(t, o.ID).State)
 	assert.Equal(t, domain.ActivationCancelled, f.activations(t, o.ID)[0].State)
 	assert.Zero(t, f.countState(t, "completed"))
+	undo := f.commandsOf(t, domain.CmdServiceDeactivationCreate)
+	require.Len(t, undo, 1, "the configuration the late result applied is taken down")
+	assert.JSONEq(t, `{"externalId":"`+o.ID+`:i1.2:undo","serviceOrderId":"`+o.ID+`","itemId":"i1.2","sagaId":"saga-1",
+		"activationExternalId":"`+o.ID+`:i1.2","serviceSpecification":{"id":"RFS_GPON"}}`, undo[0])
 }
 
 func TestExpireStale_AnOrderWaitingForActivationFailsAfterTheLimitFromTheActivationRequest(t *testing.T) {
@@ -339,4 +344,91 @@ func TestRace_ATimeoutHoldingTheOrderMakesTheCancelFindItFailed(t *testing.T) {
 	require.NoError(t, collect(t, g, cancelled, 1)[0])
 	assert.Equal(t, domain.StateFailed, f.order(t, o.ID).State, "a failed order stays failed")
 	assert.Zero(t, f.countState(t, "cancelled"))
+}
+
+// holdOrderLock locks the order's row in a transaction of the test until the returned func commits
+// it, so several results can be started and all be seen waiting for the lock.
+func holdOrderLock(t *testing.T, db *gorm.DB, id string) (release func()) {
+	t.Helper()
+	tx := db.Begin()
+	require.NoError(t, tx.Error)
+	require.NoError(t, tx.Exec("SELECT 1 FROM service_orders WHERE id = ? FOR UPDATE", id).Error)
+	var once sync.Once
+	release = func() { once.Do(func() { require.NoError(t, tx.Commit().Error) }) }
+	t.Cleanup(release)
+	return release
+}
+
+func TestRace_AFailedResultHoldingTheOrderCancelsTheOtherActivationAndItsCompletedResultIsTakenDown(t *testing.T) {
+	g := newGate()
+	t.Cleanup(g.open)
+	db := newDB(t)
+	setup := timeoutFlow(db, publisher.NewOutboxPublisher(), &offset{})
+	o, _, err := setup.uc.CreateOrder(userCtx(), twoRFS("po-race"))
+	require.NoError(t, err)
+	setup.allocate(t, o.ID)
+	f := timeoutFlow(db, g, &offset{})
+	acts := f.activations(t, o.ID)
+	require.Len(t, acts, 2)
+
+	failed := make(chan error, 1)
+	completed := make(chan error, 1)
+	go func() {
+		failed <- f.uc.ApplyActivationResult(context.Background(), domain.ActivationResult{
+			ExternalID: acts[1].ExternalID, State: domain.ActivationFailed, Reason: "no sync"})
+	}()
+	waitFor(t, g, "the failed result to fail the order", func() bool { return len(g.entered) == 1 })
+	go func() {
+		completed <- f.uc.ApplyActivationResult(context.Background(), domain.ActivationResult{
+			ExternalID: acts[0].ExternalID, State: domain.ActivationCompleted})
+	}()
+	waitFor(t, g, "the completed result to wait for the order's lock", func() bool { return lockWaiters(t, f.db) == 1 })
+	g.open()
+
+	require.NoError(t, collect(t, g, failed, 1)[0])
+	require.NoError(t, collect(t, g, completed, 1)[0])
+	got := f.order(t, o.ID)
+	assert.Equal(t, domain.StateFailed, got.State)
+	assert.Equal(t, "service activation failed: no sync", got.Reason)
+	assert.Equal(t, 1, f.countState(t, "failed"), "one outcome, announced once")
+	assert.Zero(t, f.countState(t, "completed"))
+	after := f.activations(t, o.ID)
+	assert.Equal(t, domain.ActivationCancelled, after[0].State, "the other activation was cancelled under the lock")
+	assert.Equal(t, domain.ActivationFailed, after[1].State)
+	undo := f.commandsOf(t, domain.CmdServiceDeactivationCreate)
+	require.Len(t, undo, 1, "the completed result that lost is taken down")
+	assert.JSONEq(t, `{"externalId":"`+acts[0].ExternalID+`:undo","serviceOrderId":"`+o.ID+`","itemId":"i1.2","sagaId":"saga-1",
+		"activationExternalId":"`+acts[0].ExternalID+`","serviceSpecification":{"id":"RFS_GPON"}}`, undo[0])
+}
+
+func TestRace_TheLastTwoCompletedResultsTogetherCompleteTheOrderOnce(t *testing.T) {
+	g := newGate()
+	t.Cleanup(g.open)
+	db := newDB(t)
+	f := timeoutFlow(db, publisher.NewOutboxPublisher(), &offset{})
+	o, _, err := f.uc.CreateOrder(userCtx(), twoRFS("po-race"))
+	require.NoError(t, err)
+	f.allocate(t, o.ID)
+	acts := f.activations(t, o.ID)
+	require.Len(t, acts, 2)
+	release := holdOrderLock(t, db, o.ID)
+
+	done := make(chan error, 2)
+	for _, a := range acts {
+		go func() {
+			done <- f.uc.ApplyActivationResult(context.Background(), domain.ActivationResult{
+				ExternalID: a.ExternalID, State: domain.ActivationCompleted})
+		}()
+	}
+	waitFor(t, g, "both results to wait for the order's lock", func() bool { return lockWaiters(t, f.db) == 2 })
+	release()
+
+	for _, err := range collect(t, g, done, 2) {
+		require.NoError(t, err)
+	}
+	assert.Equal(t, domain.StateCompleted, f.order(t, o.ID).State)
+	assert.Equal(t, 1, f.countState(t, "completed"), "one completion, one state event")
+	assert.Equal(t, []string{domain.ActivationCompleted, domain.ActivationCompleted},
+		[]string{f.activations(t, o.ID)[0].State, f.activations(t, o.ID)[1].State})
+	assert.Empty(t, f.commandsOf(t, domain.CmdServiceDeactivationCreate))
 }

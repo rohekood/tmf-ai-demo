@@ -82,7 +82,7 @@ func TestApplyActivationResult_AFailedResultFailsTheOrderWithTheReasonAndGivesBa
 	c := f.repo.activations[2].ExternalID
 	f.pub.events, f.pub.commands = nil, nil
 	for _, r := range []domain.ActivationResult{
-		result(c, domain.ActivationCompleted, ""), result(c, domain.ActivationFailed, "x"), result(b, domain.ActivationFailed, "x"),
+		result(c, domain.ActivationFailed, "x"), result(b, domain.ActivationFailed, "x"),
 		result(a, domain.ActivationFailed, "x"), result(b, domain.ActivationCompleted, ""),
 	} {
 		require.NoError(t, f.svc.ApplyActivationResult(ctx, r))
@@ -104,7 +104,7 @@ func TestApplyActivationResult_AFailureWithoutAReasonAndALongOneStillNameTheCaus
 	assert.Len(t, []rune(f.repo.orders[o.ID].Reason), 256)
 }
 
-func TestApplyActivationResult_ACancelOrAFailureOfTheOrderMakesALaterResultIgnored(t *testing.T) {
+func TestApplyActivationResult_ACancelOrAFailureOfTheOrderMakesALaterResultNotMoveTheOrder(t *testing.T) {
 	for _, to := range []string{domain.StateCancelled, domain.StateFailed} {
 		t.Run(to, func(t *testing.T) {
 			f, o := allocated(t, 1)
@@ -121,9 +121,82 @@ func TestApplyActivationResult_ACancelOrAFailureOfTheOrderMakesALaterResultIgnor
 
 			assert.Equal(t, to, f.repo.orders[o.ID].State, "the order is not completed behind its cancel or failure")
 			assert.Empty(t, f.pub.events)
-			assert.Empty(t, f.pub.commands)
+			assert.Len(t, commandsOf(f.pub, domain.CmdServiceDeactivationCreate), 1, "only the compensation")
+			assert.Len(t, f.pub.commands, 1)
 			assert.Equal(t, []string{domain.ActivationCancelled}, activationStates(f.repo))
-			assert.Contains(t, buf.String(), "the configuration stays on the network", "an operator can find it")
+			assert.Contains(t, buf.String(), "its configuration is taken down", "an operator can find it")
+		})
+	}
+}
+
+func TestApplyActivationResult_ALateCompletedResultIsTakenDownByACompensatingDeactivation(t *testing.T) {
+	f, o := allocated(t, 1)
+	ctx := context.Background()
+	act := f.repo.activations[0]
+	_, err := f.svc.Transition(ctx, domain.TransitionRequest{Order: byID(o.ID), To: domain.StateCancelled, Reason: "operator"})
+	require.NoError(t, err)
+	f.pub.events, f.pub.commands = nil, nil
+
+	require.NoError(t, f.svc.ApplyActivationResult(ctx, result(act.ExternalID, domain.ActivationCompleted, "")))
+
+	cmds := commandsOf(f.pub, domain.CmdServiceDeactivationCreate)
+	require.Len(t, cmds, 1)
+	assert.Len(t, f.pub.commands, 1, "only the deactivation")
+	assert.Empty(t, f.pub.events, "the order stays as it is")
+	d := cmds[0].activation
+	assert.Equal(t, act.ExternalID+":undo", d.ExternalID)
+	assert.Equal(t, act.ExternalID, d.TargetExternalID)
+	assert.Equal(t, act.ServiceOrderID, d.ServiceOrderID)
+	assert.Equal(t, act.ItemID, d.ItemID)
+	assert.Equal(t, act.SpecificationID, d.SpecificationID)
+	assert.Equal(t, []string{domain.ActivationCancelled}, activationStates(f.repo), "nothing is stored for the deactivation")
+
+	// A redelivery asks for the same deactivation again, which Service Activation answers once.
+	require.NoError(t, f.svc.ApplyActivationResult(ctx, result(act.ExternalID, domain.ActivationCompleted, "")))
+	cmds = commandsOf(f.pub, domain.CmdServiceDeactivationCreate)
+	require.Len(t, cmds, 2)
+	assert.Equal(t, d.ExternalID, cmds[1].activation.ExternalID)
+}
+
+func TestApplyActivationResult_ALateCompletedDeactivationResultHasNothingToTakeDown(t *testing.T) {
+	f, o := allocated(t, 1)
+	ctx := context.Background()
+	_, err := f.svc.Transition(ctx, domain.TransitionRequest{Order: byID(o.ID), To: domain.StateCancelled, Reason: "operator"})
+	require.NoError(t, err)
+	f.pub.commands = nil
+
+	r := result(f.repo.activations[0].ExternalID, domain.ActivationCompleted, "")
+	r.Deactivation = true
+	require.NoError(t, f.svc.ApplyActivationResult(ctx, r))
+
+	assert.Empty(t, f.pub.commands)
+}
+
+func TestApplyActivationResult_ACompensatingDeactivationsResultIsOnlyLogged(t *testing.T) {
+	for _, tc := range []struct {
+		name, id, state, want string
+	}{
+		{"completed", "so-1:i1:undo", domain.ActivationCompleted, "was taken down"},
+		{"failed", "so-1:i1:undo", domain.ActivationFailed, "the configuration stays on the network"},
+		{"unknown", "so-1:i1", domain.ActivationCompleted, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := allocated(t, 1)
+			var buf bytes.Buffer
+			old := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			t.Cleanup(func() { slog.SetDefault(old) })
+
+			r := result(tc.id, tc.state, "NMS refused")
+			r.Deactivation = true
+			require.NoError(t, f.svc.ApplyActivationResult(context.Background(), r))
+
+			assert.Empty(t, f.pub.commands)
+			assert.Empty(t, f.pub.events)
+			assert.Contains(t, buf.String(), tc.want)
+			if tc.want == "" {
+				assert.Contains(t, buf.String(), "did not request")
+			}
 		})
 	}
 }
@@ -230,10 +303,11 @@ func TestExpireStale_AnOrderWaitingForActivationResultsTimesOutFromTheActivation
 	assert.Equal(t, []string{domain.ActivationCompleted, domain.ActivationCancelled}, activationStates(s.repo))
 	assert.Len(t, cancels(s.pub), 2, "the allocated resources are given back")
 
-	// A late result changes nothing, and the monitor does not fail it again.
+	// A late result does not move the order (its configuration is taken down), and the monitor does not fail it again.
 	require.NoError(t, s.ApplyActivationResult(context.Background(), result(s.repo.activations[1].ExternalID, domain.ActivationCompleted, "")))
 	assert.Equal(t, domain.StateFailed, s.repo.orders[o.ID].State)
 	assert.Len(t, s.pub.events, events+1)
+	assert.Len(t, commandsOf(s.pub, domain.CmdServiceDeactivationCreate), 1)
 	n, err = s.ExpireStale(context.Background(), limit)
 	require.NoError(t, err)
 	assert.Zero(t, n)
@@ -255,4 +329,15 @@ type fakeRepoSvc struct {
 	svc  *usecase.Service
 	repo *fakeRepo
 	pub  *fakePub
+}
+
+func TestApplyActivationResult_AFailedCompensatingCommandFailsTheResultSoItIsRedelivered(t *testing.T) {
+	f, o := allocated(t, 1)
+	_, err := f.svc.Transition(context.Background(), domain.TransitionRequest{Order: byID(o.ID), To: domain.StateCancelled, Reason: "operator"})
+	require.NoError(t, err)
+	f.pub.cmdErr = errBoom
+
+	err = f.svc.ApplyActivationResult(context.Background(), result(f.repo.activations[0].ExternalID, domain.ActivationCompleted, ""))
+
+	assert.ErrorIs(t, err, errBoom)
 }

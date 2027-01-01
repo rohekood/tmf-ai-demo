@@ -526,7 +526,7 @@ resource, such as `RFS_CPE`, have no row there but are still configured).
 | `evt.service.activation.completed` | the activation is `completed`; when every one is, the order `completed` (event, `previousState: inProgress`) |
 | `evt.service.activation.failed` | the activation is `failed` and the order `failed` with `service activation failed: <reason>` (at most 256 characters); its resources are released (`cmd.resource.order.cancel`) and the activations still waiting are `cancelled`. A failed service order opens an Assurance ticket and is recorded as fallout by Order Management, so the failed test reaches fallout with no code of its own |
 | result of an activation this service did not ask for | ignored (debug log); a redelivery changes nothing |
-| result of a `cancelled` activation (the order failed, timed out or was cancelled first) | **ignored**: the order is not moved. A late `completed` one is logged at Warn (`the configuration stays on the network`): Service Activation has no deactivation command yet, so an operator finds it by that message (follow-up `gap-025-service-activation-followups`) |
+| result of a `cancelled` activation (the order failed, timed out or was cancelled first) | **does not move the order**. A late `completed` one left its configuration on the network, so it is taken down: in the same transaction a compensating `cmd.service.deactivation.create` is queued (Warn log), keyed `<activation externalId>:undo` (a digest plus `:undo` when that would pass 128 characters), `activationExternalId` naming the activation. Nothing is stored for it (the order is final and nothing waits): a redelivered late result asks again under the same key and Service Activation answers once; the result of that deactivation (an unknown key ending `:undo`) is only logged, a failed one at Error because the configuration then stays on the network. A late `failed` one, a late deactivation result and a redelivery change nothing |
 
 Results are consumed from `q.service.ordering.activation` (dead-letter exchange `q.service.ordering.activation.dlx`,
 queue `.dlq`; bound on `ex.domain.service` for the two result keys; `scripts/rabbitmq/definitions.json`, pinned by
@@ -543,7 +543,9 @@ result that holds the lock first completes the order and a cancel then finds it 
 deterministically in `internal/adapter/publisher/activation_test.go` (and `cancel_test.go` for the allocation answer that
 starts the activation): the result against the product order cancel and against the timeout, in both orders each, with
 the first racer held at the gate under the row lock and the second detected waiting (or skipping) through
-`pg_stat_activity`.
+`pg_stat_activity`; and two results of two items against each other: a failed one holding the lock while a
+completed one waits (one `failed` event, the other activation `cancelled`, its late completion taken down), and the last
+two completed ones queued behind a lock the test holds (one `completed` event).
 
 **Consumers of `evt.service.order.state.changed` against the new timing.** The events are unchanged; only *when*
 `completed` arrives moves, from the last allocation answer to the last passing test.

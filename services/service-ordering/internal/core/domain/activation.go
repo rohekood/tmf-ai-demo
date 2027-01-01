@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"time"
 )
@@ -108,6 +110,36 @@ func PlanDeactivation(o Order, it OrderItem, target Activation, now time.Time) A
 		ExternalID: ResourceExternalID(o.ID, it.ID), ServiceOrderID: o.ID, ItemID: it.ID, SagaID: o.SagaID,
 		SpecificationID: it.SpecificationID, SpecificationType: it.SpecificationType,
 		TargetExternalID: target.ExternalID,
+		State:            ActivationRequested, CreatedAt: stamp(now), UpdatedAt: stamp(now),
+	}
+}
+
+// compensationSuffix ends the externalId of a compensating deactivation (CompensationExternalID).
+const compensationSuffix = ":undo"
+
+// CompensationExternalID is the idempotency key of the deactivation that takes back an activation
+// which completed after its service order gave up on it: the activation's key plus ":undo" (a
+// digest of it when that would pass the 128 characters Service Activation accepts). Stable, so a
+// redelivered late result asks for the same deactivation again and Service Activation answers it once.
+func CompensationExternalID(activationExternalID string) string {
+	if !tooLong(activationExternalID+compensationSuffix, maxResourceExternalIDLen) {
+		return activationExternalID + compensationSuffix
+	}
+	sum := sha256.Sum256([]byte(activationExternalID))
+	return hex.EncodeToString(sum[:]) + compensationSuffix
+}
+
+// IsCompensation reports whether the externalId is that of a compensating deactivation.
+func IsCompensation(externalID string) bool { return strings.HasSuffix(externalID, compensationSuffix) }
+
+// PlanCompensation returns the deactivation that undoes act, an activation that completed after its
+// service order failed, timed out or was cancelled. It is not stored: nothing waits for its result
+// (the order is final), so only the command is sent, keyed by CompensationExternalID.
+func PlanCompensation(act Activation, now time.Time) Activation {
+	return Activation{
+		ExternalID: CompensationExternalID(act.ExternalID), ServiceOrderID: act.ServiceOrderID, ItemID: act.ItemID, SagaID: act.SagaID,
+		SpecificationID: act.SpecificationID, SpecificationType: act.SpecificationType,
+		TargetExternalID: act.ExternalID,
 		State:            ActivationRequested, CreatedAt: stamp(now), UpdatedAt: stamp(now),
 	}
 }
