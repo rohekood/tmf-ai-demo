@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Loosens the self-close upper bound from grace+1s to grace+3s, as the checklist allows. The hang guard (5s waitFor select) and the GreaterOrEqual grace assertion still bind. CI at a38e6c98 is green, including Go (pkg) race tests and the 100% gate. No skips in pkg/rabbitmq. Local container run not attempted (host load). One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:03:43Z",
+    "verdict": "merge",
+    "notes": "Read the diff: one-line test change, Less bound grace+1s -> grace+3s (300ms grace, so 3.3s < waitFor 5s); GreaterOrEqual grace assertion and waitFor hang guard remain; checklist item explicitly allows loosening. Diff a38e6c98..HEAD is task JSON only; no other task checklist edited; follow-up task exists in task/. golangci-lint on pkg: 0 issues; go vet ok; check-modules-standalone ok; validate-task-board clean (1166 files). Local run of the integration test not possible: podman 'crun create keyring: Disk quota exceeded' on host (kernel keyring limit), so relied on green CI at a38e6c98 (race + 100% gate) for test execution."
   }
 }
