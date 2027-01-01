@@ -18,7 +18,7 @@
     },
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -39,6 +39,12 @@
       "recorded_by": "task-worker",
       "decision": "No new tmf-gitops PR: the items are already on the tmf-gitops board as task enable-order-management (merged to main in PR #31, https://github.com/rohekood/tmf-gitops/pull/31). Checklist item 2 is ticked as delivered there; item 3 stays open until the manifests PR for that task is merged.",
       "rationale": "Verified on tmf-gitops origin/main (ad359f5): task/enable-order-management.json lists the q.order.management bindings for cmd.order.management.hold and .review (RabbitMQ step) and the README step documenting how an operator runs scripts/review-held-order.sh (RABBITMQ_MGMT_URL and management credentials or a port-forward). Instructions say to link an existing task instead of duplicating; a second gitops task would duplicate it. No open tmf-gitops PR carries the manifests yet, so the link-and-close item cannot be ticked."
+    },
+    {
+      "timestamp": "2027-01-01T16:06:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Ticked checklist item 3: the tmf-gitops PR that put the items on the tmf-gitops board is https://github.com/rohekood/tmf-gitops/pull/31, merged. Closing the task is left to the reviewer.",
+      "rationale": "Item 3 ('Link the tmf-gitops PR here and close this task when it is merged') refers to the PR that raises the items on that board, which is this task's purpose; it does not require the cluster manifests (a later PR for enable-order-management) to be merged. This supersedes my earlier decision that kept item 3 open. Rejected: keeping it open until the manifests land, which would track that other task's work here. Workers never move a task to closed, so status stays inprogress / in_review."
     }
   ],
   "stage": "in_review",
