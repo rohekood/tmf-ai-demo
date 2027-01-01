@@ -11,6 +11,10 @@
     {
       "step": "scripts/pg-backup.sh: the new object_count header comment lines are overlong and the sentence is awkwardly wrapped; reflow it.",
       "done": false
+    },
+    {
+      "step": "scripts/pg-backup.sh object_count: the refclassid = 'pg_type'::regclass term of the constructor exclusion is not guarded by any test (dropping it leaves the whole suite green; only deptype = 'i' is pinned). Either add a case where a function has an internal dependency on a non-type object, or note in the comment that the term is defensive.",
+      "done": false
     }
   ]
 }

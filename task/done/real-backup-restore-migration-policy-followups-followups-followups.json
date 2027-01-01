@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-backup-restore-migration-policy-followups-followups review",
   "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy-followups-followups (PR #980, https://github.com/rohekood/tmf-ai-demo/pull/980).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "docs",
   "depends_on": [
@@ -38,17 +38,10 @@
     "pushed_at": "2027-01-01T07:01:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T07:54:40Z",
+    "reviewed_at": "2027-01-01T08:47:05Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1045",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: the committed tests do not guard the risk of this change (over-excluding user functions). Widening the exclusion in scripts/pg-backup.sh object_count to deptype IN ('i','n') leaves all scripts/pg-backup.test.sh cases green, because range_and_function uses f() returning int, which has no recorded dependency on a user type. A case with a function taking/returning the range type fails under that mutation (got 1, expected 3).",
-        "file": "scripts/pg-backup.test.sh",
-        "line": null
-      }
-    ],
-    "notes": "Ran scripts/pg-backup.test.sh against real postgres:16.6: all ok, incl. range_exact (1) and range_and_function (2), all refusal/populated cases unchanged. Own extra real-Postgres cases (not committed): user fn taking and returning a range type counts (type+2 fns = 3), enum and domain with user fns count (2 each). Query excludes only pg_proc rows with deptype 'i' on a pg_type (constructors); a user function's dependency on a type is 'n', extension members still excluded by the unchanged 'e' clause. Mutation: main's pg-backup.sh with the new tests gives range_exact got 6 and range_and_function got 7 (2 failed); reverted. shellcheck v0.10.0 (CI's pinned image, run via stdin as the podman mount is unavailable) clean on both scripts. CI run 53103915690: every job green incl. Scripts, Go and CodeQL; the CI summary job was still pending (runner queue) after ~50 min, so not confirmed. PR-decision override: accept was premature; the range-typed user-function case is pulled into this PR (it is small and guards exactly this change) rather than left as a follow-up. Everything else re-verified: full pg-backup.test.sh passes on real Postgres, shellcheck v0.10.0 clean on both scripts."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review at head 7241a973. Count of 2 is correct: on real postgres:16.6 the user function g(x r) has only an 'n' pg_depend row on pg_type r; the range constructors r(int,int), r(int,int,text) and the multirange constructors carry 'i' rows and are excluded; the multirange type (typtype 'm') is not in object_count's typtype list, so it is not counted separately. Count = pg_type r (1) + g (1) = 2, no user function masked. Mutations: deptype IN ('i','n') -> range_fn_takes_and_returns and range_fn_takes_only fail (got 1); dropping the deptype term -> function_only, range_and_function and both new cases fail; dropping only refclassid survives (equivalent in practice, follow-up filed); all reverted. Full scripts/pg-backup.test.sh passes on real Postgres (69 ok). shellcheck v0.10.0 clean on both scripts. CI run 53110044272 all green incl. Scripts and CI summary. Follow-ups: header comment reflow; refclassid term untested."
+  }
 }
