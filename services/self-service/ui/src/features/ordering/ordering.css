@@ -377,3 +377,5 @@
 /* The cancel section on the order view: centred like the order card above it, the refusal above the button. */
 .cancel-order { text-align: center; }
 .cancel-order .alert { margin-bottom: var(--space-3, 0.75rem); }
+/* The hint sits directly above the button when there is no refusal: keep them apart, like the alert. */
+.cancel-order .field-hint { margin: 0 0 var(--space-3, 0.75rem); }

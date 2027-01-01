@@ -1,0 +1,21 @@
+{
+  "title": "BFF order cancel: forward the customer's token with order:cancel instead of the operator-wide order:cancel:any credential",
+  "description": "Moved from real-bff-order-cancel-followups (item 2). The BFF cancels a customer's order with its own client-credentials token of scope order:cancel:any, which reaches any customer's order; it was chosen because Auth0's access token carried no customer id. real-auth0-customer-id-claim is closed (the token can carry the customer id, and Order Management accepts the per-customer order:cancel scope), but Auth0 only issues the claim once real-auth0-customer-id-app-metadata-sync has written the customer id into the users. Once it does, the BFF can forward the caller's own token with order:cancel and drop the cancel-any credential (smaller blast radius). Until then the fallback is a cancel-only M2M application (its own client id and secret setting, not the ORDER_MANAGEMENT_CLIENT_ID/_SECRET shared with the read token).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [
+    "real-auth0-customer-id-claim",
+    "real-auth0-customer-id-app-metadata-sync"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and record (decision) whether to forward the caller's token with order:cancel now (needs the Auth0 claim live) or first give the cancel its own M2M application via a new setting; implement the chosen one with tests, docs (ANALYSIS_ORDERING.md 'Cancelling an order', LOCAL_TOKEN_ISSUER.md) and chart/compose settings through the owning tasks",
+      "done": false
+    },
+    {
+      "step": "When the customer token is forwarded: remove SetCancelTokenSource and the order:cancel:any grant of the BFF's application; keep the ownership read (a 404 for a foreign order stays the same answer) and a test that a token without a customer id fails closed",
+      "done": false
+    }
+  ]
+}

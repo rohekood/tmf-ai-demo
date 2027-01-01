@@ -85,6 +85,7 @@ func (h *MeOrderHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !found {
+		h.spendLookupOnNoCustomer(r.Context(), id)
 		writeOrderNotFound(w)
 		return
 	}
@@ -106,6 +107,15 @@ func (h *MeOrderHandler) Get(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeOrderUpstreamFailure(w, errors.New("order management answered "+http.StatusText(status)))
 	}
+}
+
+// spendLookupOnNoCustomer does the order lookup a caller with a customer would cost, and throws the
+// answer away, so that "you have no customer" answers as slowly as "that order is not yours" (an
+// unknown or foreign order reads the order first). Without it the 404s differ in time by the one
+// upstream read: a difference that says whether an account exists, not anything about an order id.
+// The outcome (an error included) is ignored: the caller gets the same 404 either way.
+func (h *MeOrderHandler) spendLookupOnNoCustomer(ctx context.Context, id string) {
+	_, _, _ = h.fetch(ctx, id)
 }
 
 // fetch GETs one order from Order Management and returns its body and status.

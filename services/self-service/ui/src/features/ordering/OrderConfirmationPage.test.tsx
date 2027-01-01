@@ -163,6 +163,18 @@ describe('OrderConfirmationPage', () => {
         expect(screen.queryByTestId('order-cancelled')).not.toBeInTheDocument();
     });
 
+    it.each(['acknowledged', 'pending', 'inProgress', 'completed', 'partial'])('offers the cancel section for an order in state %s', (state) => {
+        renderPage({ ...cart, state });
+        expect(screen.getByTestId('cancel-order-stub')).toBeInTheDocument();
+    });
+
+    it.each(['rejected', 'failed', 'held', 'assessingCancellation', 'pendingCancellation'])('does not offer a cancel for an order in state %s, which Order Management would refuse', (state) => {
+        renderPage({ ...cart, state });
+        expect(screen.queryByTestId('cancel-order-stub')).not.toBeInTheDocument();
+        // Still the confirmation of an order that exists, not the cancelled notice.
+        expect(screen.getByText('Order Confirmed!')).toBeInTheDocument();
+    });
+
     it.each([
         ['loading', undefined, false, true],
         ['unreadable', undefined, true, false],
@@ -176,7 +188,7 @@ describe('OrderConfirmationPage', () => {
         expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Order cancelled');
         expect(screen.queryByText('Order Confirmed!')).not.toBeInTheDocument();
         expect(screen.queryByText('✓')).not.toBeInTheDocument();
-        expect(screen.getByTestId('order-cancelled')).toHaveTextContent(/cancelled.*returned to your payment method/i);
+        expect(screen.getByTestId('order-cancelled')).toHaveTextContent(/cancelled.*refunded in full to the payment method it was taken from/i);
         expect(screen.queryByTestId('cancel-order-stub')).not.toBeInTheDocument();
         expect(screen.queryByTestId('installation-step-stub')).not.toBeInTheDocument();
         // The order stays visible.

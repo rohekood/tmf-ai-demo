@@ -1315,6 +1315,66 @@ const scenarios = [
             await shot('installation-unavailable-check');
         },
     },
+    {
+        // The cancel section of a placed order (real-bff-order-cancel-followups): the hint is apart from the
+        // button (no error shown), the dialog says what cancelling does, "Keep order" sends nothing, and
+        // confirming sends exactly one POST .../cancel.
+        name: 'order-cancel', path: '/order/confirmation/ord-cancel', expect: 'Order Confirmed!', alsoExpect: 'Cancel this order',
+        routes: {
+            '/api/me/orders/ord-cancel': orderReply('ord-cancel', cartReply('cart-1', 'Active', pricedTotals)),
+            'POST /api/me/orders/ord-cancel/cancel': { id: 'ord-cancel', state: 'cancelled' },
+        },
+        async check(page, problems, requests, shot) {
+            const section = page.getByTestId('cancel-order');
+            const gap = await section.evaluate((el) => {
+                const hint = el.querySelector('.field-hint').getBoundingClientRect();
+                const button = el.querySelector('button').getBoundingClientRect();
+                return button.top - hint.bottom;
+            });
+            if (gap < 8) problems.push(`the cancel hint is ${gap}px above the button, expected at least 8px`);
+            await section.scrollIntoViewIfNeeded();
+            await shot('order-cancel-section');
+            const open = page.getByRole('button', { name: 'Cancel order' });
+            await open.click();
+            const dialog = page.getByRole('dialog');
+            await dialog.waitFor({ timeout: 5_000 });
+            const text = plainSpaces((await dialog.textContent()) ?? '');
+            if (!/refunded in full to the payment method it was taken from/.test(text)) problems.push(`the dialog lacks the refund sentence: ${text}`);
+            await shot('order-cancel-dialog');
+            await dialog.getByRole('button', { name: 'Keep order' }).click();
+            await dialog.waitFor({ state: 'detached', timeout: 5_000 });
+            if (requests.some((r) => r.startsWith('POST ') && r.endsWith('/cancel'))) problems.push('Keep order still sent a cancel');
+            await open.click();
+            const cancelling = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/ord-cancel/cancel'));
+            await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
+            await cancelling;
+        },
+    },
+    {
+        // A refusal (409) shows the server's reason above the button, with the hint and the button still apart.
+        name: 'order-cancel-refused', path: '/order/confirmation/ord-cancel', expect: 'Order Confirmed!', alsoExpect: 'Cancel this order',
+        routes: { '/api/me/orders/ord-cancel': orderReply('ord-cancel', cartReply('cart-1', 'Active', pricedTotals)) },
+        conflicts: { 'POST /api/me/orders/ord-cancel/cancel': 'This order can no longer be cancelled.' },
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Cancel order' }).click();
+            await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
+            const alert = page.getByTestId('cancel-order-error');
+            await alert.waitFor({ timeout: 5_000 });
+            await alert.scrollIntoViewIfNeeded();
+            await expectContrast(alert, problems, 'cancel refusal alert');
+            await shot('order-cancel-refused');
+        },
+    },
+    {
+        // An order the customer could not cancel anyway (held for credit review) offers no cancel button.
+        name: 'order-cancel-not-offered', path: '/order/confirmation/ord-held', expect: 'Order Confirmed!',
+        routes: { '/api/me/orders/ord-held': { ...orderReply('ord-held', cartReply('cart-1', 'Active', pricedTotals)), state: 'held' } },
+        async check(page, problems, requests, shot) {
+            await page.getByTestId('order-summary').waitFor({ timeout: 5_000 });
+            if (await page.getByTestId('cancel-order').count()) problems.push('a held order offers the cancel section');
+            await shot('order-cancel-not-offered');
+        },
+    },
     { name: 'confirmation', path: '/order/confirmation/ORD-1001', expect: 'Order Confirmed!', check: checkConfirmation },
     { name: 'confirmation-narrow', path: '/order/confirmation/ORD-1001', expect: 'Order Confirmed!',
         viewport: { width: 390, height: 800 }, check: checkConfirmation },

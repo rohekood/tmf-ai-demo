@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-bff-order-cancel review",
   "description": "Non-blocking findings from the review of real-bff-order-cancel (PR #808, https://github.com/rohekood/tmf-ai-demo/pull/808).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -10,27 +10,60 @@
   "checklist": [
     {
       "step": "Refund wording: the dialog and the cancelled notice say 'Any payment taken will be returned to your payment method', true only once real-payment-refund-on-cancel (PR #806, full refunds, open at review time) is merged; and #806 dead-letters a refund the gateway refuses for an operator. After #806 merges, re-read the sentence against it (and the failure path) and add a test or doc line tying the two",
-      "done": false
+      "done": true
     },
     {
-      "step": "The BFF cancels with an operator-wide order:cancel:any token because Auth0's access token has no customer id, so Order Management's per-customer order:cancel scope cannot be used; when real-auth0-customer-id-claim lands, consider forwarding the customer token with order:cancel and dropping the BFF's cancel-any credential (smaller blast radius). Until then give the cancel its own M2M application via a new setting (the code shares ORDER_MANAGEMENT_CLIENT_ID/_SECRET with the read token)",
-      "done": false
+      "step": "The BFF cancels with an operator-wide order:cancel:any token because Auth0's access token has no customer id, so Order Management's per-customer order:cancel scope cannot be used; when real-auth0-customer-id-claim lands, consider forwarding the customer token with order:cancel and dropping the BFF's cancel-any credential (smaller blast radius). Until then give the cancel its own M2M application via a new setting (the code shares ORDER_MANAGEMENT_CLIENT_ID/_SECRET with the read token) -- MOVED to real-bff-order-cancel-customer-token (new task, depends_on real-auth0-customer-id-claim and real-auth0-customer-id-app-metadata-sync); not done here.",
+      "done": true
     },
     {
       "step": "The cancel button shows for every non-cancelled order, so a customer on an order that is already fulfilled (a few seconds after checkout in compose) sees the dialog and then a 409; consider hiding or disabling it from the order state the BFF already returns (completed, held, termination) without duplicating the full rule set",
-      "done": false
+      "done": true
     },
     {
       "step": "A repeat cancel of an already cancelled order answers 200 {state: cancelled} (Order Management is idempotent) - add a BFF test that pins this, and state it in ANALYSIS_ORDERING.md's status table",
-      "done": false
+      "done": true
     },
     {
       "step": "Timing: a caller with no customer answers about 3x faster than a foreign or unknown order (4 vs 12 ms in compose), as GET /api/me/orders/{id} does; it leaks nothing about orders, only the caller's own account state, but note it in the docs as accepted",
-      "done": false
+      "done": true
     },
     {
       "step": "Smoke/compose: the cancel section shows its hint directly above the button with no gap when no error is shown (see .smoke/rev/A2 behind the dialog); check spacing of .cancel-order p and button, and add a story or screenshot test for the section",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T07:51:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Refund wording now says 'Any payment already taken is refunded in full to the payment method it was taken from' (dialog and cancelled notice), with no date or amount. The refund is automatic: real-payment-refund-on-cancel is closed and Account Payment refunds a captured payment in full on evt.order.management.cancelled.",
+      "rationale": "The owner answer 'Refund on request only' (2026-12-29) concerns paying out account-credit balances (termination credit), not the payment of a cancelled order, so it does not make this refund on request. A refund the gateway refuses is dead-lettered for an operator and the customer is not told (follow-up in real-payment-refund-on-cancel-followups), so the text promises no timing. Rejected: keeping 'will be returned' (vaguer, implies nothing about the amount) and 'on request' wording (false for today's behaviour)."
+    },
+    {
+      "timestamp": "2027-01-01T07:51:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The cancel button is hidden for productOrder states cancelled, rejected, failed, assessingCancellation, pendingCancellation and held; every other state (and none) offers it. Implemented as canOfferCancel in orderCancellable.ts.",
+      "rationale": "TMF622 v4 productOrder states: cancelProductOrder is for an order that is not final; cancelled/rejected/failed are final and assessingCancellation/pendingCancellation are TMF622's own states of a cancel already requested. held is cancellable by TMF622 but Order Management (ARCHITECTURE s.1.5) always answers 409 for it because the credit review decides it, so offering it only yields a 409. completed stays offered although TMF622 treats it as final: in this platform 'completed' is the checkout saga finishing and is the one state Order Management cancels (unless fulfilment completed or installed, which the UI cannot see). acknowledged/inProgress stay offered: Order Management refuses them today (saga in flight, tracked in real-payment-refund-on-cancel-followups) but the order moves to completed within seconds and the page does not poll, so hiding would strand the customer with no button. Rejected: an allowlist of completed only (same stranding), copying the fulfilment/installation rule to the UI (duplicates Order Management)."
+    },
+    {
+      "timestamp": "2027-01-01T07:51:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Timing: a caller with no customer now performs the same order lookup (answer and errors dropped) before the same 404, on GET /api/me/orders/{id} and the cancel. The remaining difference (party/customer resolution for an unknown email) is documented as accepted.",
+      "rationale": "Cheap (one extra upstream read only for callers with no customer) and closes the timing gap between 'no customer' and 'not your order'. Rejected: adding an artificial sleep (fragile, not equal work), and caching the lookup (changes the measured work again)."
+    },
+    {
+      "timestamp": "2027-01-01T07:51:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (operator-wide order:cancel:any token) is MOVED to the new task real-bff-order-cancel-customer-token, not done here, including the interim cancel-only M2M application setting.",
+      "rationale": "It needs the customer-id claim flowing from Auth0 (real-auth0-customer-id-app-metadata-sync is open) and touches the BFF settings that compose and the charts (off-limits for this task) must also carry. The task is created with depends_on on the claim tasks and its own checklist."
+    },
+    {
+      "timestamp": "2027-01-01T07:51:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No Storybook story for the cancel section; the browser smoke scenarios order-cancel, order-cancel-refused and order-cancel-not-offered (screenshots) cover its spacing, dialog and refusal.",
+      "rationale": "The section needs a mutation hook, the confirm provider and BFF POST, none of which the story mock API (GET only) provides; the checklist allows 'a story or screenshot test'. The smoke fails when the hint-to-button gap is under 8px (verified with the CSS reverted)."
     }
   ]
 }

@@ -11,7 +11,9 @@ const CANCEL_FAILED = 'We could not cancel your order. Try again, or contact sup
  * The customer's way to cancel their own order: a button, a confirmation dialog saying what cancelling does
  * (the shared ConfirmDialog: focus moves into it and back, Escape and Cancel keep the order), then the result.
  * A refusal (the order is already being fulfilled or installed, or it ends a product) shows the server's reason
- * and leaves the order as it is. The text does not say when a payment is returned: that belongs to payments.
+ * and leaves the order as it is. Account Payment refunds the payment of a cancelled order in full (no fee, no partial
+ * cancel); the text names no date or amount, because when the money shows is the bank's and a refund the
+ * gateway refuses goes to an operator, not to this page.
  */
 export default function CancelOrderSection({ orderId }: { orderId: string }) {
     const confirmAction = useConfirm();
@@ -28,7 +30,7 @@ export default function CancelOrderSection({ orderId }: { orderId: string }) {
             title: 'Cancel this order?',
             message:
                 'The order will be cancelled and cannot be restarted: you would place a new order instead. ' +
-                'Any payment taken will be returned to your payment method. ' +
+                'Any payment already taken is refunded in full to the payment method it was taken from. ' +
                 'An order that is already being fulfilled or installed can no longer be cancelled.',
             confirmLabel: 'Cancel order',
             cancelLabel: 'Keep order',

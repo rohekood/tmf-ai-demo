@@ -56,7 +56,7 @@ describe('CancelOrderSection', () => {
         expect(dialog).toHaveAccessibleName('Cancel this order?');
         const text = dialog.textContent ?? '';
         expect(text).toMatch(/cannot be restarted/i);
-        expect(text).toMatch(/any payment taken will be returned to your payment method/i);
+        expect(text).toMatch(/any payment already taken is refunded in full to the payment method it was taken from/i);
         expect(text).toMatch(/already being fulfilled or installed can no longer be cancelled/i);
         expect(text).not.toMatch(/\b(days?|hours?|weeks?|within|immediately)\b/i);
         expect(screen.getByRole('button', { name: 'Keep order' })).toHaveFocus();
