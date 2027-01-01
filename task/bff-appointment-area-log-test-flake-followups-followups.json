@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from bff-appointment-area-log-test-flake-followups review",
+  "description": "Non-blocking findings from the review of PR #1093 (task bff-appointment-area-log-test-flake-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [
+    "bff-appointment-area-log-test-flake-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The command recorded in PR #1093 for the debug-consumer race (go test -race -count=3 -run 'TestDebugConsumer|TestFanoutConsumer' ./internal/transport/rabbitmq) fails at -count=3 on the durable-exchange PRECONDITION_FAILED in three fanout broker tests (EveryInstance, QueueDisappears, PassiveRequires); the race fix task needed -skip for them. Make those tests pass at -count>1 (unique exchange names or cleanup) so the documented command is stable.",
+      "done": false
+    },
+    {
+      "step": "Review run with -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' on ./internal/transport/rabbitmq failed once with no visible test failure line (FAIL, 68s) and passed on immediate re-run (83s). Reproduce, capture the full output and find the cause (container start or a timing flake).",
+      "done": false
+    }
+  ]
+}

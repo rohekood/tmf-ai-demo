@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-appointment-area-log-test-flake review",
   "description": "Non-blocking findings from the review of PR #1027 (task bff-appointment-area-log-test-flake).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:07:51Z",
@@ -27,5 +26,12 @@
     "pr_number": 1093,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1093",
     "pushed_at": "2027-01-01T13:08:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:13:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1093",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Task-JSON-only. bff-rabbitmq-debug-consumer-test-race is closed/accepted in task/done (PR #1044 merged, 452833ef); its decision records the repro command and root cause (closeReasonWait read at debug_consumer.go:357 vs write at fanout_consumer_test.go:252), its first checklist item is root cause confirmed and recorded. Item intent met; no other task file edited. Validator clean. Re-ran the cited race-test command: with -count=3 the three durable-exchange fanout broker tests fail with PRECONDITION_FAILED (the known, separately tracked issue); with those skipped, one run failed without a visible cause and the next passed (ok, 83s); no DATA RACE seen. Follow-ups filed."
   }
 }
