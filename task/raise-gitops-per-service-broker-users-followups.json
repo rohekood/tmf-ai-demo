@@ -1,0 +1,48 @@
+{
+  "title": "Follow-ups from raise-gitops-per-service-broker-users: per-service broker users and topic permissions for the saga commands",
+  "description": "Follow-up of raise-gitops-per-service-broker-users, which hands its three items off (MOVED) because none is on tmf-gitops main. The first three items are carried verbatim from that task. The later items are corrections and scope found while checking gitops main and the code: RabbitMQ write regexes match exchange names, not routing keys, so restricting cmd.party.initiate_deletion, finalize_deletion and cancel_deletion needs topic permissions; per-service users already exist through scripts/rabbitmq-setup-prod.sh but with '.*' rights and only seven users. Broker users are not gitops manifests (tmf-gitops has no rabbitmq.com User objects); credentials are SOPS Secrets in rainoko/enercon-gitops, never kubectl create, and nothing secret is printed or written in plain text. Any tmf-gitops change is a PR for the owner to merge. Overlaps the party-management publish-rights item of raise-gitops-party-management-erasure-items-followups (publish to privacy.events), which this design must include.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "raise-gitops-per-service-broker-users"
+  ],
+  "checklist": [
+    {
+      "step": "Design the per-service broker users and write permissions (configure/write/read regexes) so that only customer-management may publish cmd.party.initiate_deletion, cmd.party.finalize_deletion and cmd.party.cancel_deletion; list the exchanges and routing keys each service needs",
+      "done": false
+    },
+    {
+      "step": "Credentials delivered as SOPS-encrypted Secrets through gitops (never kubectl create), each service's Helm values/chart wired to its own user; docker-compose.yml and definitions.json updated to match",
+      "done": false
+    },
+    {
+      "step": "Verified on the dev broker: another service's user is refused when publishing the saga commands; checks pass in each repository touched",
+      "done": false
+    },
+    {
+      "step": "Correction to the first item: RabbitMQ write/configure/read regexes match exchange and queue names, not routing keys, so they cannot restrict who publishes cmd.party.initiate_deletion, cmd.party.finalize_deletion and cmd.party.cancel_deletion. Set topic permissions (management API PUT /api/topic-permissions/<vhost>/<user> or rabbitmqctl set_topic_permissions) on the topic exchanges customer.events and tmf.party: customer-management's write regex matches those three routing keys, every other user's write regex excludes them. The routes to cover are tmf.party -> party.commands (all three keys) and customer.events -> tmf.party (cmd.party.initiate_deletion); customer-management is the only service that defines these constants (services/customer-management/internal/transport/rabbitmq/constants.go)",
+      "done": false
+    },
+    {
+      "step": "Correction to the second item's scope: per-service users and Secrets already exist (scripts/rabbitmq-setup-prod.sh creates tmf_party, tmf_customer, tmf_catalog, tmf_qualification, tmf_cart, tmf_pocv and tmf_bff with configure empty and write/read '.*'; each gitops Secret carries its own RABBITMQ_URL). The work is to narrow those rights per service, extend the script to every service enabled since (each enable-* task on the tmf-gitops board lists its broker user as an owner prerequisite), and update the SOPS Secrets in rainoko/enercon-gitops only where a user name or password changes. Include party-management's publish right on privacy.events, passive-declare consumers' read rights on their own queues, and the BFF's configure right on server-named queues (amq.gen-*)",
+      "done": false
+    },
+    {
+      "step": "Check and record which broker accounts the dev broker really runs (per-service users or the shared guest account, vhost tmf or /), without printing any password, because the repositories do not show it",
+      "done": false
+    },
+    {
+      "step": "Verification on the dev broker uses each service's own user (credentials read from its Secret, never printed or logged): a publish of each of the three saga commands to customer.events and to tmf.party by a non-customer-management user is refused (channel closed with ACCESS_REFUSED, nothing arrives on party.commands) and by customer-management's user is accepted; the existing services still start with RABBITMQ_PASSIVE_DECLARE=true",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:28:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The first three items are copied verbatim from raise-gitops-per-service-broker-users and stay unticked; corrections are separate items.",
+      "rationale": "Board convention: a MOVED item keeps its full original text and scope on the receiving task. The write-regex mechanism in the first item cannot restrict routing keys (RabbitMQ access control: topic permissions are the per-routing-key layer), the premise of one shared guest account is stale for production, and the dev broker's accounts cannot be read from the repositories; each is a new item instead of a rewording. Nothing is ticked: no deliverable exists on tmf-gitops main (72f9ab4)."
+    }
+  ]
+}
