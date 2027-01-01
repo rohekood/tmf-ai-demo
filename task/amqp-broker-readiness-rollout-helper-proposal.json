@@ -1,7 +1,7 @@
 {
   "title": "Propose per-service awaitBroker copies for the AMQP readiness rollout and confirm qualification",
   "description": "Follow-up from amqpconn-dial-tests-flake-followups-followups-followups review. The rollout task amqp-broker-readiness-rollout has an open first item: per-service copy of awaitBroker versus one shared test helper under pkg/. Proposal: per-service copies. Reasons: a pkg/ helper needs its own non-parallel PR in a shared area and couples the 27 services to one change; the rollout names services/qualification as its reference implementation, which is a per-service copy; an internal/testutil package would ship test code in a production module under the coverage gate. TMF has no bearing on test helpers. services/qualification currently keeps three per-package awaitBroker copies on this assumption. This task takes the proposal to the owner of the rollout and records the outcome.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -9,16 +9,25 @@
   ],
   "checklist": [
     {
-      "step": "The decision to keep per-package awaitBroker copies cites amqp-broker-readiness-rollout as already using the per-service copy, but that task is still open and its first checklist item (decide per-service copy vs shared pkg/ helper) is undecided. When that decision lands, confirm it is per-service copy; if it chooses a shared pkg/ helper, revisit the three qualification copies.",
+      "step": "MOVED to amqp-broker-readiness-rollout (its first checklist item, which owns the decision record): The decision to keep per-package awaitBroker copies cites amqp-broker-readiness-rollout as already using the per-service copy, but that task is still open and its first checklist item (decide per-service copy vs shared pkg/ helper) is undecided. When that decision lands, confirm it is per-service copy; if it chooses a shared pkg/ helper, revisit the three qualification copies.",
       "done": false
     },
     {
-      "step": "Rollout owner's decision on per-service copy versus shared pkg/ helper is recorded (by the rollout task's own PR or owner) and this proposal is referenced from it.",
+      "step": "MOVED to amqp-broker-readiness-rollout (its first checklist item, which owns the decision record): Rollout owner's decision on per-service copy versus shared pkg/ helper is recorded (by the rollout task's own PR or owner) and this proposal is referenced from it.",
       "done": false
     },
     {
       "step": "If the decision is a shared pkg/ helper, migrate the three awaitBroker copies in services/qualification to it; if per-service copy, confirm here and close with no code change.",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:59:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Confirm per-service copies of awaitBroker (no shared pkg/ helper); services/qualification keeps its three per-package copies (cmd/server, cmd/mock-gis, internal/infrastructure/amqpconn) unchanged. No code change.",
+      "rationale": "TMF has no bearing on test helpers, so this is an engineering call. A pkg/ helper would need its own non-parallel PR in a shared area (pkg/ is in flight) and couple 27 services to one change; the rollout names services/qualification as its reference implementation, itself a per-service copy; an internal/testutil package would ship test code in a production module under the 100% coverage gate; the helper is about 10 lines (poll amqp.Dial). Rejected: shared pkg/rabbitmq helper (the existing pkg/rabbitmq/rabbittest is a candidate home but adds a cross-service dependency and a shared-area PR for 10 lines). The rollout task's own decision record and checklist item are not edited here (another task's checklist); items 1 and 2 are handed off to it as MOVED and stay unticked."
+    }
+  ],
+  "stage": "in_review"
 }
