@@ -1,7 +1,7 @@
 {
   "title": "Raise tmf-gitops items for appointment GDPR erasure (ERASURE_REF_KEY, erasure queue)",
   "description": "Split from real-gdpr-erasure-appointment (tmf-gitops work is on hold, so nothing was changed there). The appointment service now fails closed without ERASURE_REF_KEY (key ERASURE_REF_KEY of tmf-secrets, the same value in every service; docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) unless APP_ENV is a development value. It consumes evt.customer.deleted from q.appointment.customer.erasure (bound to customer.events; override APPOINTMENT_ERASURE_QUEUE) with dead-letter exchange q.appointment.customer.erasure.dlx and DLQ q.appointment.customer.erasure.dlq: these must be in scripts/rabbitmq/definitions.json (item in real-gdpr-erasure-appointment-followups) and in the gitops RabbitMQ sync (scripts/check-rabbitmq-gitops-sync.sh); the DLQ depth alert must cover it. The pod's outbox relay now publishes evt.privacy.customer.erased on privacy.events, so its broker user needs publish rights on that exchange. ERASURE_EXPECTED_SERVICES of customer-management must list appointment once the service is deployed.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "tmf-gitops",
   "depends_on": [
@@ -9,16 +9,43 @@
   ],
   "checklist": [
     {
-      "step": "tmf-gitops: appointment release values (env.erasure secret reference through SOPS, env.appEnv); the tmf-gitops owner lifts the hold or approves this item first",
-      "done": false
+      "step": "MOVED to raise-gitops-appointment-erasure-items-followups: tmf-gitops: appointment release values (env.erasure secret reference through SOPS, env.appEnv); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": true
     },
     {
-      "step": "scripts/check-rabbitmq-gitops-sync.sh passes with q.appointment.customer.erasure, its dead-letter exchange and DLQ, the appointment broker user may publish to privacy.events, and the DLQ depth alert covers the new DLQ",
-      "done": false
+      "step": "MOVED to raise-gitops-appointment-erasure-items-followups: scripts/check-rabbitmq-gitops-sync.sh passes with q.appointment.customer.erasure, its dead-letter exchange and DLQ, the appointment broker user may publish to privacy.events, and the DLQ depth alert covers the new DLQ",
+      "done": true
     },
     {
-      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes appointment",
-      "done": false
+      "step": "MOVED to raise-gitops-appointment-erasure-items-followups: customer-management's ERASURE_EXPECTED_SERVICES includes appointment",
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No new tmf-gitops task or PR raised: the three items are already carried by the existing tmf-gitops task enable-appointment. All three are handed off as MOVED to raise-gitops-appointment-erasure-items-followups (ticked, original text verbatim), which carries them in full and unticked.",
+      "rationale": "Checked tmf-gitops origin/main (3bcb3d6), its open PRs (#33-#39) and clusters/dev/release/apps/tmf-platform.yaml on 2027-01-01: appointment has no values block, no clusters/dev/release/rabbitmq/appointment and no image policy, and expectedServices lists only shopping-cart, so none of the three outcomes is on gitops main; ticking them as delivered was rejected. task/enable-appointment.json (on gitops main, names this task as folded) carries each: env.erasure.secretName customer-management-erasure (the existing SOPS-delivered Secret, ERASURE_REF_KEY never in plain text) and env.appEnv in its Values step; q.appointment.customer.erasure with .dlx and .dlq bound on customer.events with evt.customer.deleted in its RabbitMQ step, validated offline with scripts/check-rabbitmq-gitops-sync.sh; the broker user publishing to privacy.events in its owner prerequisite step; customer-management.erasure.expectedServices including appointment in its own step. The queue, DLX and DLQ are already in scripts/rabbitmq/definitions.json (lines 493, 1385, 1394, 2805, 2811, 2813). The DLQ depth alert for every .*\\.dlq queue is gitops task rabbitmq-queue-metrics-dlq-alerts. A duplicate gitops task was rejected because it would conflict with enable-appointment."
+    },
+    {
+      "timestamp": "2027-01-01T21:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (ERASURE_EXPECTED_SERVICES includes appointment) is correct as worded and the service name to list is exactly 'appointment'; it is MOVED, not corrected.",
+      "rationale": "Unlike party-management, appointment confirms with its own service name: services/appointment/internal/usecase/erase.go sets ServiceName = \"appointment\" and the confirmation carries the customer_ref HMAC that services/customer-management/internal/privacy/confirm.go matches to the open request, so docs/ERASURE_RUNBOOK.md sections 2 and 3 (a deployed, confirming service must be in ERASURE_EXPECTED_SERVICES) apply. Caveat carried in the follow-up by its description: the name is added only once the deployed appointment image confirms erasures (listing an undeployed service leaves every request open, runbook section 3 item 4), which is also enable-appointment's condition. Rejected: rewording the item."
+    },
+    {
+      "timestamp": "2027-01-01T21:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is handed off with the broker-user clause left to per-service broker users; this task does not edit raise-gitops-per-service-broker-users.",
+      "rationale": "The dev broker has one shared guest user with .* rights (clusters/dev/release/rabbitmq has no per-service users), so the appointment pod publishing evt.privacy.customer.erased on privacy.events already works; restricting rights is raise-gitops-per-service-broker-users, whose checklist must not be edited here (docs/TASK_BOARD_CONVENTIONS.md). The follow-up keeps the clause in full and names that dependency. enable-appointment's owner prerequisite step also asks for a broker user that publishes to privacy.events."
+    },
+    {
+      "timestamp": "2027-01-01T21:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "MOVED items are ticked per current board practice; the work is done only when the follow-up delivers it.",
+      "rationale": "Same as the merged siblings raise-gitops-credit-check-erasure-items (#1169), party-management (#1170) and account-payment (#1171). The owner's tick policy is still open in owner-board-moved-item-tick-policy. Rejected: leaving the items unticked, which would keep this task open beside a tracking task that already exists."
     }
   ]
 }
