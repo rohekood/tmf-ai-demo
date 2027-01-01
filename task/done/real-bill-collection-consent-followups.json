@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-bill-collection-consent review",
   "description": "Non-blocking findings from the review of PR #1030 (task real-bill-collection-consent).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/account-payment, services/billing-invoicing, docs/interfaces",
   "depends_on": [
@@ -84,22 +84,10 @@
     "pushed_at": "2027-01-01T08:20:05Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T09:20:12Z",
+    "reviewed_at": "2027-01-01T10:17:22Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1055",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Both docs tell callers to record the consent 'after the payment-done event or the order state showing it'. No event named 'payment done' exists and the order state is not a payment signal: the saga's payment step replies evt.payment.transaction.authorized {sagaId, transactionId} on ex.domain.order (internal saga traffic, docs/interfaces/billing.json, not something the BFF/caller consumes via this API), and the order is created in the step AFTER payment, so an order state cannot show 'payment done'. Name what a caller can really observe: the payment with status done on the customer's account (GET /tmf-api/paymentManagement/v4/payment, filtered to the account/customer), or just retry the 422 for a bounded time. Fix the wording identically in both docs.",
-        "file": "docs/interfaces/account-payment.json",
-        "line": 104
-      },
-      {
-        "summary": "Same wording in the architecture doc (keep consistent with the JSON).",
-        "file": "services/account-payment/docs/ARCHITECTURE.md",
-        "line": 495
-      }
-    ],
-    "notes": "Round 2: the delta since the accepted code is docs-only (docs/interfaces/account-payment.json, services/account-payment/docs/ARCHITECTURE.md, task JSON) and nothing else changed; the 202-then-saga-capture description and the proof rule (any status except declined: done, voided, refunded; repository uses status <> declined; payments are never pending) are accurate and the two docs agree. Blocking: the recommended signal ('payment-done event or the order state') does not exist as named. Tests/coverage/lint were not re-run because the code is unchanged since the accepted first pass and the verdict is a docs fix; re-run on the next round. CI was still pending."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 (re-review of round-2 fix). Docs-only delta since the first accepted review (docs/interfaces/account-payment.json, services/account-payment/docs/ARCHITECTURE.md, task JSON). Guidance verified against code: GET /tmf-api/paymentManagement/v4/payment exists (rest_handler.go listPayments); filter is account.id (AccountFilter); payments newest first (created_at DESC, id), offset/limit (default 100, max 500) and X-Result-Count supported; status value is 'done' (domain.PaymentDone) and paymentMethod.id is in the response (paymentOf). The route is open (no token or own-records check; only refund, collection and consent routes are behind tokens), so the BFF can call it; the order-created-after-payment and internal-saga-event claims match the earlier verification. Tests both modules -race -p 1 pass; coverage 100% both; golangci-lint and go vet clean; check-modules-standalone ok; CI all green incl. CI summary. Non-blocking findings tracked in real-bill-collection-consent-followups-followups: docs do not say the list route is open until gap-025, how to get the billing account id, or that a payment voided/refunded before the poll never shows done."
+  }
 }
