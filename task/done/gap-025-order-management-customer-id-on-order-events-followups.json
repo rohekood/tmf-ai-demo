@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-management-customer-id-on-order-events review",
   "description": "Non-blocking findings from the review of gap-025-order-management-customer-id-on-order-events (PR #755, https://github.com/rohekood/tmf-ai-demo/pull/755): stale payload descriptions of the held, reviewed and cancelled events that still omit customerId.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/order-management, docs/interfaces",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:41:03Z",
@@ -31,5 +30,12 @@
     "pr_number": 1236,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1236",
     "pushed_at": "2027-01-01T21:41:28Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:42:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1236",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Comment/doc-only diff verified: non-comment Go lines unchanged, gofmt/go vet/golangci-lint clean on both packages. Payloads match order-management usecase/order.go (held, reviewed, cancelled all publish customerId) and docs/interfaces/order-management.json. Both checklist items met. CI was pending at review time; no executable code changed. One non-blocking finding (comment line wrap) filed as gap-025-order-management-customer-id-on-order-events-followups-followups."
   }
 }
