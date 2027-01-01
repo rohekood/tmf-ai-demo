@@ -1,7 +1,7 @@
 {
   "title": "Raise the shopping-cart to Product Configurator wiring on the tmf-gitops board",
   "description": "The shopping-cart chart 0.6.0 now has env.configuratorUrl (CART_CONFIGURATOR_URL) and the opt-in networkPolicy.egress.configurator (gap-025-configurator-chart-followups), and the tmf-platform 0.32.0 guard keeps the cart and configurator NetworkPolicies in agreement. Deploying it is configuration in the tmf-gitops repository, which this board must not edit. This supersedes the shopping-cart.env.extra step of raise-gitops-product-configurator-chart-items. This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:20:00Z",
@@ -31,5 +30,12 @@
       "decision": "No new tmf-ai-demo code or chart task is raised.",
       "rationale": "Reading the charts and service found them consistent. The one external dependency, no product-configurator-v* image yet, is already tracked by the gitops task's image precondition; the release workflow exists (.github/workflows/product-configurator-ci.yml via _service-ci-template.yml, #1011) and tags on the next push to main touching services/product-configurator."
     }
-  ]
+  ],
+  "review": {
+    "reviewed_at": "2027-01-01T21:15:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1188",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Items verbatim with MOVED prefix; follow-up carries them unticked plus a dev check; code and gitops claims verified (env name, guards, enable-product-configurator from gitops PR #31, manifests not on gitops main). One non-blocking finding added to the follow-up."
+  }
 }

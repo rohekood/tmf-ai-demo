@@ -19,6 +19,10 @@
     {
       "step": "Dev check: clusters/dev/release/infra/network-policies/tmf.yaml allows only the shopping-cart pods to reach the product-configurator pods on TCP 8080 (egress on shopping-cart, ingress on product-configurator) while shopping-cart.networkPolicy.enabled and product-configurator.networkPolicy.enabled stay false in clusters/dev/release/apps/tmf-platform.yaml; verified by helm template of the tmf-platform chart with the HelmRelease values (no umbrella guard failure)",
       "done": false
+    },
+    {
+      "step": "Tick the dev-check item above only after enable-product-configurator has landed its tmf.yaml cart-to-configurator rule and the tmf-platform.yaml values on tmf-gitops main (the helm template verification cannot pass before)",
+      "done": false
     }
   ],
   "decisions": [
