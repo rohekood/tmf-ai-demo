@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-resend-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #986 (https://github.com/rohekood/tmf-ai-demo/pull/986) of gap-025-customer-engagement-resend-followups-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "Mutating lockForDelivery's deadline check from left <= 0 to left < 0 is caught only by a hang (the stubbed sleep cuts to 0 and the clock never advances, so the test run spins until killed, about 3 minutes) rather than by a failing assertion; give the exact-bound test a sleep stub or loop guard that fails fast when a zero-length pause is requested",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T22:52:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Put the fail-fast guard (t.Fatalf when the sleep stub is asked for a pause <= 0) in the three sleep stubs of the lock-wait tests: GivesUpAfterTheLockWait, TheLockWaitCountsQueryTime, and ARowAnotherTransactionHolds.",
+      "rationale": "Mutating left <= 0 to left < 0 made a zero-length pause loop forever in the tests whose clock does not move on a zero pause. Verified by applying the mutation: two tests now fail at once with 'asked to pause 0s' instead of hanging. Rejected: a loop counter or a test-wide timeout, since the zero-length pause is the exact symptom and names the cause. No TMF intent involved (internal retry bound)."
     }
   ]
 }
