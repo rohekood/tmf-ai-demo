@@ -1,0 +1,26 @@
+{
+  "title": "order-management cmd/server test failed once in a coverage-gate run (unidentified flake)",
+  "description": "Seen by pr-decision on PR #1085, 2027-01-01: services/order-management cmd/server had one test failure during a coverage-gate run, in code PR #1085 did not touch; it passed on rerun. The failing test was not recorded. An intermittent failure in the gate erodes trust in it, so identify the test, find the cause and make it deterministic. Related: amqp-broker-readiness-rollout adds an AMQP handshake poll to services/order-management/cmd/server/main_test.go; if the flake is broker readiness, coordinate with that task rather than duplicating it.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Identify the failing test: run go test -race -count=10 ./cmd/server in services/order-management with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal (and under load / the coverage gate if it does not reproduce) and record the test name and failure output in a decisions entry",
+      "done": false
+    },
+    {
+      "step": "Find and record the cause (if it is broker readiness covered by amqp-broker-readiness-rollout, record that and fix it here for this package only)",
+      "done": false
+    },
+    {
+      "step": "Fix the test (or code) without timing-dependent sleeps",
+      "done": false
+    },
+    {
+      "step": "Prove stability: the package passes -race -count=20, and COVERAGE_MODULES=services/order-management scripts/coverage-gate.sh go stays at 100%",
+      "done": false
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "title": "geo-address peerguard tests fail when the RabbitMQ testcontainer never logs \"Server startup complete\"",
+  "description": "Seen by the reviewer on PR #1086, 2027-01-01: services/geo-address peerguard tests (services/geo-address/internal/adapter/peerguard/peerguard_test.go, tcrabbit.Run with rabbitmq:3.12-management) failed twice because the RabbitMQ testcontainer never logged \"Server startup complete\", so the container start itself failed (wait strategy timeout). This is a start failure, distinct from the post-start AMQP handshake readiness that amqp-broker-readiness-rollout addresses for the same file. Find why the container does not reach startup (wait strategy, image, timeout, resource pressure) and make the suite reliable.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Check whether it reproduces on main: run go test -race -count=10 ./internal/adapter/peerguard in services/geo-address with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal (and under load) and record the result and any container logs in a decisions entry",
+      "done": false
+    },
+    {
+      "step": "Find and record the cause (wait strategy, image tag, startup timeout, resource pressure, container log not captured)",
+      "done": false
+    },
+    {
+      "step": "Fix it (e.g. adjust the wait strategy or timeout, or pin/align the image with the other suites), reporting a container start failure with its logs; coordinate with amqp-broker-readiness-rollout so the handshake poll is not duplicated",
+      "done": false
+    },
+    {
+      "step": "Prove stability: the package passes -race -count=20, and COVERAGE_MODULES=services/geo-address scripts/coverage-gate.sh go stays at 100%",
+      "done": false
+    }
+  ]
+}
