@@ -1,7 +1,7 @@
 {
   "title": "Run the bill run periodically for every billing account with unbilled charges",
   "description": "services/billing-invoicing only bills on demand (POST billRun for one billing account): a periodic cycle needs the set of billing accounts that have unbilled charges, which neither Rating's appliedCustomerBillingRate API (listed per account) nor Account Payment's billingAccount API (filtered per customer) gives. Decide the source: a charge-created event from Rating (gap-025-rating-charge-created-event, the service would record the accounts) or an enumeration endpoint, then add a monthly cycle that runs the bill run for each such account for the month that ended, safe with several replicas (the bill run is already idempotent per account and period, and serialised per account) and with a run failure of one account not stopping the others. Also decide whether to write billed state back to Rating (isBilled is never set today).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/billing-invoicing, services/rating",
   "depends_on": [
@@ -60,7 +60,6 @@
       "rationale": "A cycle row means done (migration, ARCHITECTURE s.4); recording a run with charges still to come would skip the account for the rest of the period. Rejected: a cap on retries of permanent-only holds (they are recorded, so no retry loop exists; the reviewer's follow-up stays out of scope) and marking transient holds as Failed (they are not errors). The earlier decision text naming umbrella 0.57.0 is append-only and superseded by this one."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-invoicing-periodic-run",
     "pr_number": 1248,
@@ -68,16 +67,10 @@
     "pushed_at": "2027-01-01T23:08:13Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T23:23:49Z",
+    "reviewed_at": "2027-01-01T23:53:46Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1248",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "RecordCycleRun is written for every run that did not error, including a run that created bills but held charges back (run.Held non-empty: orderNotRecorded, checkoutPaymentNotFound are transient). The account then has a bill_cycle_runs row and CycleAccounts never returns it again for the period, so the held charges are never billed by the cycle; ARCHITECTURE.md s.4 says 'The next run bills it once the order is recorded' and the migration comment says a run is only recorded when it is done. Do not record (or record only) when Held has a transient reason, and add a failing test first.",
-        "file": "services/billing-invoicing/internal/usecase/cycle.go",
-        "line": 57
-      }
-    ],
-    "notes": "Full billing-invoicing tests pass with -race -p 1 (run locally), coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean, check-helm-charts OK. Mutations (drop ON CONFLICT; force the worker on) both fail tests. TMF678 billingPeriod/BillCycle fit, UTC day boundaries, off by default, lock_timeout, LOSSY down, audit trigger and the Steps(-N) edits (each +1, none weakened) are correct; consent-first collection untouched; decision task well formed. Non-blocking items are in the followups task. The umbrella 0.57.0 collides with #1147, merge-order rebase. CI had only Analyze jobs pending at review time."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of b7955e5d after rework round 1. The earlier blocker is fixed: transient holds (orderNotRecorded, checkoutPaymentNotFound) are no longer recorded, counted in CycleResult.Deferred, retried by the next pass. Full billing-invoicing tests pass (-race -p 1), coverage gate 100%, golangci-lint 0 issues, vet/gofmt clean, check-helm-charts OK. Mutation (HeldTransient false for orderNotRecorded) fails the retry usecase test and TestHeldTransient; reverted. Permanent-only holds are still recorded, so they cannot loop; main dunning/failing fields unaffected (repository and cmd/server suites pass). Non-blocking items are in gap-025-invoicing-periodic-run-followups: umbrella 0.59.0 skips 0.58.0 awaiting #1244, a transient hold that never clears retries hourly (cap/backoff), no held count per account."
   }
 }
