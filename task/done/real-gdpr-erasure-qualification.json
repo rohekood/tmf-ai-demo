@@ -108,5 +108,10 @@
       }
     ],
     "notes": "Qualification tests by package, coverage gate (100%), go vet, golangci-lint, modules-standalone, pkg/erasure and topologytest pass. Mutations repeated (audit redaction, ledger/late-write drop, nothing_found confirmation, outbox retention window, header clearing) all killed. Consumer off by default matches the pricing precedent; the section 5 row and service docs say so and the follow-up enables it. CI: all 41 jobs pass; only the aggregate 'CI summary' job was still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T09:28:48Z",
+    "verdict": "merge",
+    "notes": "Re-ran: qualification tests per package (-race -p 1), pkg/erasure and topologytest, coverage gate 100%, go vet, golangci-lint, check-modules-standalone, validate-task-board: all pass. Skimmed full diff; migrations 000009/000010 follow MIGRATIONS.md (lock_timeout 5s, down files, -- LOSSY first line + backup note in service docs); confirmation contract is internal, not claimed as TMF. Own experiment: making the session DELETE match nothing fails 3 erase tests (killed). PERSONAL_DATA.md 3.8 'Done' without the 'when QUALIFICATION_ERASURE_QUEUE is set' qualifier judged non-blocking: the section 5 status row states it, and the follow-up task has an explicit checklist item to fix it. CI: all 41 jobs pass; the aggregate CI summary job was still pending (queued for a runner) when written."
   }
 }
