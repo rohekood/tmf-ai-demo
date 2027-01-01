@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:11:41Z",
@@ -55,5 +55,18 @@
     "pr_number": 1035,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1035",
     "pushed_at": "2027-01-01T04:12:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T04:41:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1035",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Vocabulary contradicts TMF632. TMF632 v4 (free string, values listed in the description) and v5 (IndividualStateType / OrganizationStateType enums) define Individual.status = initialized | validated | deceased and Organization.status = initialized | validated | closed, lowercase. The guard rejects 'deceased' and 'closed' (422) and the lowercase spellings, so a TMF632 client cannot set the lifecycle values the spec defines. The decision 'nothing in the repo produces them' does not settle it under the workspace TMF-first rule. Fix: accept the TMF632 values per party type (deceased for Individual, closed for Organization), accept the TMF lowercase spellings (normalise to the stored casing, or store as sent) and keep Active/DeletionPending/Deleted as documented project extensions; record the decision citing TMF632; update ARCHITECTURE.md and release notes; add tests for each.",
+        "file": "services/party-management/internal/domain/status_transition.go",
+        "line": 33
+      }
+    ],
+    "notes": "Head a166da1b. Party-management tests by package green with -race, coverage gate 100%, go vet, golangci-lint 0 issues, check-modules-standalone ok. Mutation (drop 'from' erasure check) fails the guard tests (restored). The erasure saga (delete, initiate_deletion, finalize_deletion, cancel_deletion) uses its own commands and does not go through update/patch, so it is not blocked; BFF/UI never send a party status on update (UI lists filter status=Active only). 409 for forbidden transition and 422 for bad value is sound and consistent with the BFF replyStatus mapping. CI: all jobs green except CI summary pending at review time. No DB CHECK constraint on parties.status (VARCHAR(50) default 'Initialized')."
   }
 }
