@@ -1,0 +1,83 @@
+{
+  "title": "Raise the Service Activation chart items on the tmf-gitops board",
+  "description": "releases/charts/service-activation and the tmf-platform umbrella wiring (service-activation.enabled, default false) landed in gap-025-service-activation-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-service-activation-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for: the service-activation image (ghcr.io/rohekood/service-activation); the tmf_service_activation_db database and role; SERVICE_ACTIVATION_DB_URL in tmf-secrets (the key env.postgres.secretKey reads), plus the existing RABBITMQ_URL key (no ERASURE_REF_KEY needed); the database must accept replicas x dbPool.maxOpenConns (default 10) connections",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-service-activation-chart-items-followups: Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: fanout exchange q.service.activation.dlx, queue q.service.activation (x-dead-letter-exchange q.service.activation.dlx) and queue q.service.activation.dlq, bindings ex.domain.service -> q.service.activation for cmd.service.activation.create and cmd.service.deactivation.create, and q.service.activation.dlx -> q.service.activation.dlq (ex.domain.service itself already exists there); set RABBITMQ_PASSIVE_DECLARE=true under service-activation.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-service-activation-chart-items-followups: Same tmf-gitops task: service-activation.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with service-activation.env.authIssuerUrl and authAudience (the umbrella refuses to render without them) and optionally env.appEnv and env.outboxRetention; leave env.mockNms.* empty (test hooks). The only network adapter is the mock NMS and the service does not refuse it in production, so enabling it activates nothing on a real network; Auth0 scopes serviceactivation:read:any and servicetest:read:any for operators (no customer claim, no service identity: no service calls the API)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-service-activation-chart-items-followups: Same tmf-gitops task, when networkPolicy is enabled in the cluster: pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock) and list any HTTP caller under service-activation.networkPolicy.ingress.from. No ingress or route for service-activation",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-service-activation-chart-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T11:17:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops items tracked as their own raise-gitops task, created by gap-025-service-activation-chart.",
+      "rationale": "This board must not edit tmf-gitops and the repository is on hold; same pattern as raise-gitops-resource-allocation-chart-items. Rejected: leaving the item as an open checklist line on the chart task, which could then never close."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-service-activation; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-service-activation.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T21:25:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2-5 are handed off as MOVED to raise-gitops-service-activation-chart-items-followups, ticked, and carried there unticked in full; item 1 stays ticked as already delivered.",
+      "rationale": "Verified on tmf-gitops origin/main (11f95f6, 2027-01-01): only task/enable-service-activation.json exists (added by tmf-gitops PR #31). There is no clusters/dev/release/rabbitmq/service-activation, no clusters/dev/images/service-activation, no service-activation values in clusters/dev/release/apps/tmf-platform.yaml and no service-activation rule in clusters/dev/release/infra/network-policies/tmf.yaml; open gitops PRs (#33-#40) carry none of it. Per docs/TASK_BOARD_CONVENTIONS.md a MOVED item is not a claim that the work is done; the receiving task delivers it. Rejected: ticking the items as done (no manifests on gitops main) and leaving them unticked without a hand-off (the gitops board task is the tracker now)."
+    },
+    {
+      "timestamp": "2027-01-01T21:25:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2 and 3 are technically wrong or stale as worded; they keep their text, are MOVED, and the corrected checks are separate items in raise-gitops-service-activation-chart-items-followups (items 5-9 there). Item 4 is also MOVED with its dev-cluster correction as a separate item.",
+      "rationale": "Item 2 says ex.domain.service already exists in gitops: on gitops main it does not, it is created by enable-service-catalog (open tmf-gitops PR #33, clusters/dev/release/rabbitmq/service-catalog/exchanges.yaml). Item 3 says the only network adapter is the mock NMS: releases/charts/service-activation/values.yaml now has an HTTP NMS adapter (nms.url empty = mock NMS, off by default; nms.token reads SERVICE_ACTIVATION_NMS_TOKEN from an existing Secret), while the mock NMS is still not refused in production (values.yaml appEnv comment). Item 4 asks for chart networkPolicy values, which the tmf-gitops dev-network-policies decision keeps off (rules go in clusters/dev/release/infra/network-policies/tmf.yaml, per enable-service-activation). The Secret in dev is service-activation-secrets via SOPS in rainoko/enercon-gitops, not tmf-secrets. The scopes serviceactivation:read:any and servicetest:read:any match services/service-activation/internal/adapter/handler/rest.go; the q.service.activation topology matches scripts/rabbitmq/definitions.json. Rejected: rewording the moved items (they must stay verbatim)."
+    },
+    {
+      "timestamp": "2027-01-01T21:25:55Z",
+      "recorded_by": "task-worker",
+      "decision": "No new gitops task and no new tmf-ai-demo gap task created.",
+      "rationale": "tmf-gitops already has enable-service-activation covering these items (duplicating would be wrong). The chart and service match the items apart from the corrections above. The open question whether the mock NMS should be refused in production is already item 2 of gap-025-service-activation-chart-followups, and cutting the first service-activation-v* tag is a release action under docs/RELEASING.md, recorded as an item in the follow-up; no tmf-ai-demo code or chart gap found. enable-service-activation still says tmf-ai-demo has no service-activation CI workflow, but .github/workflows/service-activation-ci.yml has a build-and-push job; only the tag is missing (git tag -l 'service-activation*' is empty). That gitops wording is a separate item in the follow-up."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-service-activation-chart-items",
+    "pr_number": 1211,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1211",
+    "pushed_at": "2027-01-01T21:26:15Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:27:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1211",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; verified: items verbatim with only the MOVED prefix; follow-up carries items 1-4 verbatim unticked and corrections as separate items 5-9; decisions append-only; only this task's two files change; tmf-gitops origin/main 11f95f6 has only task/enable-service-activation.json (PR #31), no service-activation rabbitmq/images/values/netpol, ex.domain.service only created by open PR #33, service-activation-secrets named in enable-service-activation, db-init.sql only CREATE DATABASE (no role), chart nms HTTP adapter off by default (nms.url empty), service-activation-ci.yml has build-and-push and no service-activation* tag exists, gap-025-service-activation-chart-followups item 2 (mock NMS in production) is open. No duplicate gitops task/PR. The erase.go/ERASURE_RUNBOOK claim is not made in these decisions so was not applicable. CI not awaited (board-only). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:27:50Z",
+    "verdict": "merge",
+    "notes": "Re-checked: items 1-5 verbatim vs origin/main with only the MOVED prefix (scripted compare); follow-up items 1-4 equal the moved items, unticked, corrections are separate items 5-9; decisions append-only (first 2 equal origin/main); diff is only this task's 3 board files; validate_tasks.py clean (1199 files). Item 1 tick: tmf-gitops origin/main (72f9ab4) has task/enable-service-activation.json naming this task. Ticked MOVED items follow board hand-off practice and the follow-up carries them unticked with a decision. Spot-checked decisions: no service-activation manifests or ex.domain.service under clusters/ on gitops main, tmf-platform.yaml has no service-activation; scopes serviceactivation:read:any and servicetest:read:any in rest.go; chart values.yaml has nms block. Board-only, so no coverage/smoke."
+  }
+}
