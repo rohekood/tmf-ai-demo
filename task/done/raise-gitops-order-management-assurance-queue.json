@@ -1,7 +1,7 @@
 {
   "title": "Raise the Order Management assurance queue items on the tmf-gitops board",
   "description": "Order Management now consumes evt.troubleticket.resolved from its own queue q.order.management.assurance (gap-025-assurance-resume-held-order, scripts/rabbitmq/definitions.json). Deploying it in the cluster is configuration in the tmf-gitops repository, which this board must not edit (gitops is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on that board (a task file under that repository's task board), not a change here. No Helm chart change is needed.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -30,23 +30,29 @@
       "rationale": "Same pattern as raise-gitops-assurance-chart-items and gap-025-recommendation-chart: this board must not edit tmf-gitops (on hold), so the items are listed here until a PR on that board carries them. The order-management chart has no queue configuration, so there is nothing to bump."
     },
     {
-      "timestamp": "2027-01-01T21:31:00Z",
+      "timestamp": "2027-01-01T21:30:08Z",
       "recorded_by": "task-worker",
       "decision": "Raised nothing new on tmf-gitops; all 3 items are handed off as MOVED to raise-gitops-order-management-assurance-queue-followups, ticked as hand-offs.",
       "rationale": "Checked tmf-gitops origin/main and its open PRs (#33-#40) on 2027-01-01: task/enable-order-management.json already carries q.order.management.assurance on ex.domain.assurance with its .dlx/.dlq chain, the broker user that consumes it (owner prerequisite), and depends_on enable-assurance (which creates ex.domain.assurance), so the deploy order is on the gitops board. But no manifest exists on gitops main: clusters/dev/release/rabbitmq has no order-management or assurance folder, so none of the three wordings is met and none is done; a separate gitops task would duplicate enable-order-management, so none was raised. Ticking a MOVED item hands it off and does not claim the work is done (docs/TASK_BOARD_CONVENTIONS.md, owner-board-moved-item-tick-policy). Rejected: leaving the task open until the manifests merge, because the purpose here (get the items onto the gitops board) is delivered. Chart items (PR #1210) and the DLQ alert (PR #1186) are other tasks and are not repeated."
     },
     {
-      "timestamp": "2027-01-01T21:31:01Z",
+      "timestamp": "2027-01-01T21:30:08Z",
       "recorded_by": "task-worker",
       "decision": "No tmf-ai-demo code or chart gap found; no new tmf-ai-demo task.",
       "rationale": "services/order-management/cmd/server/main.go listens on q.order.management.assurance (assuranceQueue) for evt.troubleticket.resolved on ex.domain.assurance, unconditionally; that is safe because order-management is not deployed in gitops yet (enable-order-management unmerged), and the deploy order (topology before release) is already in the follow-up. scripts/rabbitmq/definitions.json has the queue (line 1817), its .dlq and .dlx, and both bindings, matching the task text. Rejected: a gate-off-by-default change, since the service is not deployed."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-order-management-assurance-queue",
     "pr_number": 1218,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1218",
-    "pushed_at": "2027-01-01T21:35:00Z"
+    "pushed_at": "2027-01-01T21:30:08Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:30:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1218",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. All 3 items verbatim with only the MOVED prefix, ticked as hand-offs; the follow-up carries them verbatim and unticked plus 2 separate correction items. Claims verified on tmf-gitops origin/main b8cd851: no order-management or assurance folder in clusters/dev/release/rabbitmq; enable-order-management carries q.order.management.assurance, the broker-user owner prerequisite and depends_on enable-assurance; enable-assurance creates ex.domain.assurance; both tasks run check-rabbitmq-gitops-sync; no rabbitmq.com User/Permission objects in gitops (only operator CRDs). definitions.json lines 1817/3381 and main.go assuranceQueue match. Decisions append-only; only this task's two files changed; no duplicate gitops task/PR. Decision/pushed_at timestamps replaced with real date -u values by the reviewer."
   }
 }

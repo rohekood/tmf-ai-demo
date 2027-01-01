@@ -32,7 +32,7 @@
   "questions": [],
   "decisions": [
     {
-      "timestamp": "2027-01-01T21:31:02Z",
+      "timestamp": "2027-01-01T21:30:08Z",
       "recorded_by": "task-worker",
       "decision": "Carries the 3 MOVED items of raise-gitops-order-management-assurance-queue verbatim and unticked, plus 2 separate correction items.",
       "rationale": "docs/TASK_BOARD_CONVENTIONS.md: a MOVED item is carried in full on the receiving task. The corrections (the delivering gitops tasks are enable-order-management and enable-assurance; gitops has no User/Permission objects, verified with git grep on tmf-gitops origin/main) are separate items so the carried wording stays unchanged."
