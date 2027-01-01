@@ -1,0 +1,61 @@
+{
+  "title": "Follow-ups from raise-gitops-agreement-chart-items: deliver the Agreement gitops items",
+  "description": "Follow-up of raise-gitops-agreement-chart-items, whose six items are handed off here in full and unticked because none is met on tmf-gitops main yet: the items are on the gitops board as enable-agreement (tmf-gitops PR #31) but no agreement manifests exist there (no rabbitmq/agreement folder, no agreement values, no image policy, no network-policy entry). Items 1 to 3 are restated with the dev-cluster corrections (per-service Secret agreement-secrets via SOPS in rainoko/enercon-gitops, ERASURE_REF_KEY from customer-management-erasure, the erasure queue topology, network policy through tmf.yaml). It overlaps raise-gitops-agreement-deployment-items and raise-gitops-agreement-erasure-items, which enable-agreement also folds: deliver each fact once and close the others by linking the same gitops PR. enable-agreement is blocked on a published agreement-v* image (tmf-ai-demo has no agreement release pipeline).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-agreement-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Database tmf_agreement_db (scripts/db-init.sql only has CREATE DATABASE tmf_agreement_db and no role: gitops creates the role) and secret key AGREEMENT_DB_URL in tmf-secrets (postgres://<role>:<password>@<host>:5432/tmf_agreement_db, sslmode as the others); RABBITMQ_URL already exists and its broker credential must be allowed to consume q.agreement. The service migrates its schema at start",
+      "done": false
+    },
+    {
+      "step": "Corrects the item above for the dev cluster (tmf-gitops enable-agreement): the keys AGREEMENT_DB_URL and RABBITMQ_URL live in the SOPS Secret agreement-secrets (agreement.env.secretName; rainoko/enercon-gitops, never kubectl create), ERASURE_REF_KEY comes from the Secret customer-management-erasure (agreement.env.erasure.secretName), and the broker user may consume q.agreement and q.agreement.customer.erasure and publish to privacy.events",
+      "done": false
+    },
+    {
+      "step": "Broker topology in clusters/dev/release/rabbitmq/agreement, cross-checked against scripts/rabbitmq/definitions.json: queue q.agreement (durable, x-dead-letter-exchange q.agreement.dlx), fanout exchange q.agreement.dlx, queue q.agreement.dlq (durable), binding ex.domain.order -> q.agreement with routing key evt.order.management.completed, and binding q.agreement.dlx -> q.agreement.dlq. Set RABBITMQ_PASSIVE_DECLARE=true under agreement.env.extra since the topology is external",
+      "done": false
+    },
+    {
+      "step": "Corrects the item above: the same folder also holds q.agreement.customer.erasure (durable, x-dead-letter-exchange q.agreement.customer.erasure.dlx), fanout exchange q.agreement.customer.erasure.dlx, queue q.agreement.customer.erasure.dlq, binding customer.events -> q.agreement.customer.erasure with routing key evt.customer.deleted and binding q.agreement.customer.erasure.dlx -> q.agreement.customer.erasure.dlq, and the folder is listed in clusters/dev/release/rabbitmq/kustomization.yaml",
+      "done": false
+    },
+    {
+      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: agreement.enabled=true once the items above exist; optional agreement.env.agreementValidity (default 720h). With the networkPolicies enabled (raise-gitops-netpol-enablement-items) pin Postgres and the broker with ipBlock; no egress to order-management is needed (the service calls nobody). Expose the API through no ingress or gateway mapping (it has no authentication until gap-025-agreement-read-api-auth)",
+      "done": false
+    },
+    {
+      "step": "Corrects the item above for the dev cluster: the chart networkPolicy values stay off (tmf-gitops dev-network-policies decision); instead add agreement to the allow-rabbitmq-egress and allow-postgres-egress podSelector lists of clusters/dev/release/infra/network-policies/tmf.yaml (no egress to order-management, no ingress rule), and set agreement.env.appEnv to a non-development value so ERASURE_REF_KEY is required",
+      "done": false
+    },
+    {
+      "step": "Auth scopes: none now (the API is unauthenticated); when gap-025-agreement-read-api-auth lands, create its Auth0 API scopes and set agreement.env.authIssuerUrl/authAudience as that task defines",
+      "done": false
+    },
+    {
+      "step": "After the folder exists run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> and confirm it reports nothing for Agreement",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Add agreement to customer-management.erasure.expectedServices in clusters/dev/release/apps/tmf-platform.yaml once the agreement image confirms erasures (tmf-gitops enable-agreement carries this; neither this task's items nor their corrections mention it, and without it an erasure never waits for agreement's confirmation on evt.privacy.customer.erased)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:19:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1 to 6 of raise-gitops-agreement-chart-items live here unticked, with corrected companions for items 1 to 3.",
+      "rationale": "No agreement manifests are on tmf-gitops main (checked 2027-01-01), so nothing can be ticked. The corrections follow releases/charts/agreement (env.secretName, env.erasure, appEnv), scripts/rabbitmq/definitions.json (erasure queue) and the tmf-gitops task enable-agreement (per-service Secret, network policy via tmf.yaml). The original texts are kept verbatim above their corrections, as docs/TASK_BOARD_CONVENTIONS.md requires."
+    }
+  ]
+}
