@@ -93,5 +93,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework round 1 verified. CancelForErasure = shared private cancel(publish=false): work order, slot, dispatch withdrawal identical to Cancel, only the two cancel events skipped. erase_relay_test runs a real OutboxWorker batch after every phase-1 cancel; mutation (publish=true) fails it. No other outbox row is written during phase 1 (only the two cancel events are published by cancel). No consumer of evt.appointment.cancelled / evt.workorder.cancelled exists (order-management binds only evt.workorder.completed; definitions.json has no other binding). Docs (ARCHITECTURE s9, PERSONAL_DATA 3.6, cancel-events task text) true; the cancel-events task was created by this PR (f95a7760), not another task. Appointment tests (-race, per package), coverage gate 100%, golangci-lint, go vet, check-modules-standalone, check-helm-charts, jq pass. CI at review end: 22 pass, 0 failed, 22 Go/UI jobs still pending (runner backlog), appointment job passed. No new non-blocking findings; earlier ones stay tracked in real-gdpr-erasure-appointment-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T03:40:31Z",
+    "verdict": "merge",
+    "notes": "Re-ran appointment tests per package (-race -p 1), coverage gate 100%, golangci-lint, go vet, check-modules-standalone, check-helm-charts, jq definitions.json, validate-task-board: all pass. Own mutation (publish=true in CancelForErasure) fails erase_relay_test. CancelForErasure identical to Cancel except no cancel events; no other PENDING row in phase 1. Read the full diff (two-phase erase, ErrLiveVisitAppeared, definitions.json queue+DLX/DLQ, chart 0.2.0 ERASURE_REF_KEY, Chart.lock, docs true). CI incl. CI summary green on head 7edcd3da."
   }
 }
