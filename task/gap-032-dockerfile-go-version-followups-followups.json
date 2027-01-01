@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:33:17Z",
@@ -29,5 +29,11 @@
       "decision": "Added docker (with the golang semver-minor/major ignore block) and gomod Dependabot entries for all 22 Go services that had none, not just credit-check, pricing and service-catalog: account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, geo-address, order-decomposition, order-management, pricing, product-configurator, product-inventory, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering. No deliberate exclusions.",
       "rationale": "Checklist item 3 requires every go.work module and every Dockerfile directory with ARG GO_VERSION to have an entry; verified by script against go.work and services/**/Dockerfile*. Rejected adding only the three named services because that would leave the third item failing. services/self-service/bff/Dockerfile.devissuer is covered by the existing bff docker entry (same directory)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-032-dockerfile-go-version-followups-followups",
+    "pr_number": 1071,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1071",
+    "pushed_at": "2027-01-01T12:33:33Z"
+  }
 }
