@@ -32,6 +32,9 @@
   ],
   "stage": "in_review",
   "git": {
-    "branch": "task/gap-025-order-decomposition-chart-followups"
+    "branch": "task/gap-025-order-decomposition-chart-followups",
+    "pr_number": 1072,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1072",
+    "pushed_at": "2027-01-01T12:33:36Z"
   }
 }
