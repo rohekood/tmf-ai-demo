@@ -1,0 +1,18 @@
+{
+  "title": "Follow-up for customer-management GDPR erasure in tmf-gitops (overdue alert routed to the on-call)",
+  "description": "Follow-up of raise-gitops-customer-management-erasure-items, which hands item 3 off (MOVED). Items 1 and 2 are met on tmf-gitops main (erasure journal, SOPS Secret customer-management-erasure, expectedServices, confirmation queue and DLQ in the gitops RabbitMQ sync). The alert is tracked in tmf-gitops by customer-management-erasure-overdue-alert, which depends on monitoring-stack-prometheus-operator (CRDs, Prometheus, Alertmanager; the on-call receiver is the owner's choice). Tick once the manifests are on tmf-gitops main. Also check that the generic DLQ depth alert (rabbitmq-queue-metrics-dlq-alerts) covers q.customer.management.erasure.confirmations.dlq, and that expectedServices still lists only services whose confirmation carries the customer ref (today shopping-cart; docs/ERASURE_RUNBOOK.md 8.1).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "raise-gitops-customer-management-erasure-items"
+  ],
+  "checklist": [
+    {
+      "step": "The overdue alert is enabled and routed to the on-call (runbook docs/ERASURE_RUNBOOK.md)",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}
