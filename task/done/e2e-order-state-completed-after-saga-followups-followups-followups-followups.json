@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "State machine verified on tricky Go under mawk and gawk; real tree verdict unchanged; self-tests, shellcheck pass; 2 own mutations killed. 2 non-blocking follow-ups tracked in the -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T09:00:20Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/ci-changed-modules.test.sh (all cases passed), check-e2e-module-inputs.sh on the real tree (ok, 9 services), shellcheck v0.10.0 via stdin (clean), validate-task-board (clean); skimmed the whole diff. Own experiment: a scratch input with a call after a string holding /* and a trailing // comment was caught. Reviewer follow-up (block-comment state not reset per file) judged acceptable as a follow-up: only reachable with invalid Go that fails the e2e build, it is not a regression (the old sed pass had the same cross-file behaviour), and it fails loud when no call is found. Confirmed with scratch dirs that an unterminated /* in the first file hides later calls. CI was still queued (no jobs started, ~40 min) at decision time; orchestrator must re-check CI before merging."
   }
 }
