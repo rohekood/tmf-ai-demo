@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T03:13:37Z",
@@ -31,5 +31,11 @@
       "decision": "Item 2 (prioritise real-product-inventory-api-auth-followups-2) needs no scheduling: that task and its own follow-ups (real-product-inventory-api-auth-followups-2-followups) are already closed in task/done/ with every checklist item done, including the BFF fail-closed nil token source item (setBearer/errNoTokenSource now in services/self-service/bff/internal/transport/http/bearer.go). No BFF code changed here.",
       "rationale": "Confirmed by reading both done/ task files and the existing bearer.go. Rejected reimplementing it (already done, and services/self-service is a shared area); rejected editing that task's checklist."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-inventory-api-auth-followups-followups",
+    "pr_number": 1032,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1032",
+    "pushed_at": "2027-01-01T03:15:00Z"
+  }
 }
