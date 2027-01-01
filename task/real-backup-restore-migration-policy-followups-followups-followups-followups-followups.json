@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-backup-restore-migration-policy-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy-followups-followups-followups-followups (PR #1068, https://github.com/rohekood/tmf-ai-demo/pull/1068).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "docs",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "scripts/pg-backup.sh object_count comment: the claim that the only 'i' dependencies of a pg_proc row are on range and multirange types is verified on postgres:16.6 only (the version pg-backup.test.sh pins), yet the comment says 'in PostgreSQL 16' and the script runs against whatever server an operator points it at (the workspace's other Postgres containers are 15). Re-run the pg_depend query on 15 and the newest major (17/18) and state in the comment the versions it was checked on, or soften it.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:22:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-ran the pg_depend query on postgres 15.20, 17.12 and 18.7 (and 16.6 earlier) and named those versions in the object_count comment, rather than softening it.",
+      "rationale": "On all four majors the only 'i' dependencies of pg_proc rows were on range (r) and multirange (m) types, so the claim holds; softening would have discarded verified evidence. The comment also says to re-check on a new major."
     }
   ]
 }

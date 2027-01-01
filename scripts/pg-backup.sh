@@ -59,9 +59,11 @@ migration_version() {
 # all outside the system schemas. Not counted on their own: array types, the row types of tables
 # and multiranges, and the constructor functions PostgreSQL creates for a range or multirange type
 # (a range type is one object). Those functions are found by their internal ('i') dependency on a
-# type. The refclassid = 'pg_type' term of that exclusion is defensive: in PostgreSQL 16 the only
-# 'i' dependencies a pg_proc row has are on range and multirange types, so no test can reach a
-# function with an internal dependency on a non-type object; it only keeps the exclusion narrow.
+# type. The refclassid = 'pg_type' term of that exclusion is defensive: the only 'i'
+# dependencies a pg_proc row has are on range and multirange types (checked by querying pg_depend
+# on PostgreSQL 15.20, 16.6, 17.12 and 18.7, all the same), so no test can reach a function with
+# an internal dependency on a non-type object; it only keeps the exclusion narrow. Re-check this
+# on a new major version.
 # Objects that belong to an extension are not counted, so a database that only has extensions
 # installed still counts as empty. Not counted: large objects, publications, event triggers and
 # other objects that live outside a schema.
