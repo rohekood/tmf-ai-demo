@@ -303,7 +303,11 @@ func (f *fakes) install(t *testing.T) {
 	t.Cleanup(func() { newPublisher, newRPCClient, newConsumerFunc, dialRabbit = oldPub, oldRPC, oldCons, oldDial })
 	// The consumers' connection is a real one (the supervisor needs an *amqp.Connection); the
 	// consumers built on it are fakes.
-	dialRabbit = func(string) (*amqp.Connection, error) { return amqp.Dial(rabbitURL(t)) }
+	// The URL is resolved here, on the test goroutine: resolving it inside dialRabbit would start
+	// the broker container on run's goroutine, where a failure (t.Fatalf -> runtime.Goexit) ends
+	// that goroutine without run ever returning, and a test waiting for run hangs.
+	brokerURL := rabbitURL(t)
+	dialRabbit = func(string) (*amqp.Connection, error) { return amqp.Dial(brokerURL) }
 	f.pub = &fakePublisher{}
 	newPublisher = func(url string) (rabbitmq.Publisher, error) {
 		f.pubURL = url
@@ -507,8 +511,13 @@ func TestRun_StartsAndStopsTheOutboxPruner(t *testing.T) {
 		t.Fatal("the pruner did not start")
 	}
 	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("run did not return after the context was cancelled")
 	}
 	select {
 	case <-stopped:
