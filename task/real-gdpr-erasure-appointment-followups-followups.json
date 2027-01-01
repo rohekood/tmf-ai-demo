@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:40:00Z",
@@ -47,5 +47,11 @@
       "decision": "services/appointment/cmd/server tests could not run on this loaded host: the RabbitMQ testcontainer timed out twice (Server startup complete not seen). TestRun_ErasesACustomerEndToEnd, which asserts appointments_cancelled=1, is therefore unverified locally.",
       "rationale": "Infrastructure timeout, not a test result; CI runs it. usecase, repository and worker packages ran green with the database container."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-appointment-followups-followups",
+    "pr_number": 1105,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1105",
+    "pushed_at": "2027-01-01T13:45:23Z"
+  }
 }
