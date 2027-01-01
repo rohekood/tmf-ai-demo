@@ -338,11 +338,15 @@ func (r *Repo) Redeem(ctx context.Context, id, customerID string, points int64, 
 	return true, debit(tx, account.ID, points, at)
 }
 
-// DueLots returns up to limit accruals whose unspent points had expired by at, oldest first.
-func (r *Repo) DueLots(ctx context.Context, at time.Time, limit int) ([]domain.Transaction, error) {
+// DueLots returns up to limit accruals whose unspent points had expired by at, oldest first,
+// without the lots in skip.
+func (r *Repo) DueLots(ctx context.Context, at time.Time, limit int, skip []string) ([]domain.Transaction, error) {
 	var rows []TransactionModel
-	if err := GetTx(ctx, r.db).Where("type = ? AND remaining > 0 AND expires_at <= ?", domain.TxAccrual, at).
-		Order("expires_at, seq").Limit(limit).Find(&rows).Error; err != nil {
+	q := GetTx(ctx, r.db).Where("type = ? AND remaining > 0 AND expires_at <= ?", domain.TxAccrual, at)
+	if len(skip) > 0 {
+		q = q.Where("id NOT IN ?", skip)
+	}
+	if err := q.Order("expires_at, seq").Limit(limit).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]domain.Transaction, len(rows))

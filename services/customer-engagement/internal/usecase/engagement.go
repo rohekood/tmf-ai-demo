@@ -433,34 +433,68 @@ func (s *Service) RedemptionLimit(orderAmount, currency string) (domain.Redempti
 // expireBatch is how many due lots one sweep step reads.
 const expireBatch = 100
 
+// maxExpireFailures bounds how many failing lots one sweep skips before it gives up: the lots
+// already skipped are excluded from every later read, so the bound also caps that list.
+const maxExpireFailures = 50
+
 // ExpirePoints forfeits the unspent points of every accrual whose expiry has passed, each in its
 // own transaction (one lot's failure does not undo the others'), and returns the points taken. A
 // lot that was spent, reversed or expired meanwhile takes nothing.
+//
+// A lot that fails is logged, counted and left out of the rest of the sweep (DueLots reads oldest
+// expiry first, so retrying it would block every later lot and a tight loop would never end); the
+// other lots are still forfeited. The sweep then returns an error naming how many failed and the
+// first failure, so the caller's alert sees it, and the next sweep tries the lot again. After
+// maxExpireFailures failing lots the sweep stops.
 func (s *Service) ExpirePoints(ctx context.Context) (int64, error) {
 	var total int64
+	var failed []string
+	var firstErr error
 	for {
 		at := s.now().UTC()
-		lots, err := s.repo.DueLots(ctx, at, expireBatch)
+		lots, err := s.repo.DueLots(ctx, at, expireBatch, failed)
 		if err != nil {
 			return total, err
 		}
 		var taken int64
+		failedHere := 0
 		for _, lot := range lots {
 			var points int64
 			if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
 				points, err = s.repo.Expire(ctx, lot.ID, uuid.NewString(), at)
 				return err
 			}); err != nil {
-				return total, err
+				if ctx.Err() != nil {
+					return total + taken, err
+				}
+				slog.ErrorContext(ctx, "loyalty lot expiry failed, skipping it", "lotId", lot.ID, "error", err)
+				if firstErr == nil {
+					firstErr = fmt.Errorf("lot %s: %w", lot.ID, err)
+				}
+				failed = append(failed, lot.ID)
+				failedHere++
+				if len(failed) >= maxExpireFailures {
+					return total + taken, expireFailure(len(failed), firstErr)
+				}
+				continue
 			}
 			taken += points
 		}
 		total += taken
-		// A full batch may hide more; a batch that took nothing would only repeat itself.
-		if len(lots) < expireBatch || taken == 0 {
-			return total, nil
+		// A full batch may hide more; a batch that took nothing and failed nothing would only
+		// repeat itself.
+		if len(lots) < expireBatch || (taken == 0 && failedHere == 0) {
+			break
 		}
 	}
+	if len(failed) > 0 {
+		return total, expireFailure(len(failed), firstErr)
+	}
+	return total, nil
+}
+
+func expireFailure(n int, first error) error {
+	return fmt.Errorf("%d loyalty lot(s) failed to expire, the rest were swept; first failure: %w", n, first)
 }
 
 // OrderReviewed notifies the customer of a rejected review. An approval resumes the order, whose
