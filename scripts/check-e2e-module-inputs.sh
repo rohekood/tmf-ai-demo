@@ -19,8 +19,10 @@ failures=0
 # (block comments and raw strings span lines): // and /* */ comments are removed (a block comment becomes one space),
 # while "..." strings, `...` raw strings and '.' rune literals are copied through untouched, so a // or a lone quote
 # inside one neither starts a comment nor flips the string state.
-cat "$e2e_dir"/*.go 2>/dev/null |
-  awk 'BEGIN { blk = 0; raw = 0 }
+# The state is reset at the first line of every file (FNR == 1), so an unterminated /* or raw string in one (invalid
+# Go) file cannot hide the calls of the files after it.
+awk 'BEGIN { blk = 0; raw = 0 }
+  FNR == 1 { blk = 0; raw = 0 }
   {
     out = ""; str = 0; rune = 0   # interpreted strings and runes end with their line
     n = length($0)
@@ -41,7 +43,7 @@ cat "$e2e_dir"/*.go 2>/dev/null |
       out = out c
     }
     print out
-  }' |
+  }' "$e2e_dir"/*.go 2>/dev/null |
   tr '\n\t' '  ' >"$tmp/src"
 grep -o 'buildService([^)]*)' "$tmp/src" | grep -v 'name, *path' >"$tmp/calls"
 sed -n 's|.*buildService( *"[^"]*" *, *"\.\./\.\./\(services/[^/"]*\)/.*|\1/|p' "$tmp/calls" | sort -u >"$tmp/built"

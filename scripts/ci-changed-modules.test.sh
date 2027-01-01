@@ -347,9 +347,30 @@ e2e_case rune-escaped-quote-comment-not-counted fail "$tmp/in-ab.txt" "$call_a
 r := '\\'' // $one_b"
 e2e_case comment-after-raw-string-not-counted fail "$tmp/in-ab.txt" "$call_a
 x := \`a\` // $one_b"
+e2e_case rune-backtick-call-next-line-kept pass "$tmp/in-ab.txt" "$call_a
+r := '\`'
+$one_b"
+e2e_case backtick-in-line-comment-call-kept pass "$tmp/in-ab.txt" "$call_a
+// a stray \` in a comment
+$one_b"
+e2e_case rune-backtick-next-line-comment-not-counted fail "$tmp/in-ab.txt" "$call_a
+r := '\`'
+// $one_b"
+e2e_case backtick-in-line-comment-next-line-comment-not-counted fail "$tmp/in-ab.txt" "$call_a
+// a stray \` in a comment
+// $one_b"
 e2e_case unparsable-call-shape fail "$tmp/in-a.txt" "$call_a
 s.buildService(name, svcPath, srcDir)"
 e2e_case zero-calls fail "$tmp/in-a.txt" "package e2e"
+# The comment/raw-string state is per file: an unterminated /* in the first of two files must not hide the second's calls.
+mkdir "$tmp/e2e-two-files"
+printf '%s\n/* never closed\n' "$call_a" >"$tmp/e2e-two-files/a_test.go"
+printf '%s\n' "$one_b" >"$tmp/e2e-two-files/b_test.go"
+if "$here/check-e2e-module-inputs.sh" "$tmp/e2e-two-files" "$tmp/in-a.txt" >/dev/null 2>&1; then
+  echo "FAIL: e2e guard unterminated block comment must not hide the next file's call"; failures=$((failures + 1))
+else
+  echo "ok: e2e guard unterminated block comment per file"
+fi
 mkdir "$tmp/e2e-empty"
 if "$here/check-e2e-module-inputs.sh" "$tmp/e2e-empty" "$tmp/in-a.txt" >/dev/null 2>&1; then
   echo "FAIL: e2e guard must fail on an empty dir"; failures=$((failures + 1))
