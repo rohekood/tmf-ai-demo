@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "PARTY_STATUSES matches party-management statusesFor (Initialized, Validated, Active, Deceased, Closed, DeletionPending, Deleted). No party Inactive left in the UI (customer inactive is CustomerStatus). BFF passes ?status= through and the UI only sends Active, so item 2 needs no change. Mutation (adding Inactive) fails the new test. tsc clean; vitest src/features/parties 166 passed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:16:54Z",
+    "verdict": "merge",
+    "notes": "Read diff; PARTY_STATUSES (7 values, no Inactive) equals union of Go statusesFor for both party types; no party Inactive left in UI (only customer status). diff 86bd1100..HEAD is task JSON only. Re-ran tsc --noEmit (clean), vitest src/features/parties (18 files, 166 tests pass), validate-task-board clean."
   }
 }
