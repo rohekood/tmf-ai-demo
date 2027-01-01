@@ -132,5 +132,13 @@
       "step": "Carried from amqpconn-dial-tests-flake-followups (item 4): if an AMQP broker test suite flakes again after the handshake poll, capture the failing CI log text in this task before changing anything else (root cause of the original flake on PR #961 was inferred, its log was never found). Tick with 'no recurrence' once every suite above has the poll and a reasonable period has passed, or record the log.",
       "done": false
     }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:49:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Approach noted from amqpconn-dial-tests-flake-followups-followups-followups: per-service copy of awaitBroker (qualification keeps three copies). The first checklist item is left for its owner to tick; if a shared pkg/ helper is chosen instead, the three qualification copies (amqpconn_test.go, cmd/server/main_test.go, cmd/mock-gis/main_test.go) must be migrated in that rollout.",
+      "rationale": "Unblocks the qualification follow-up without editing this task's checklist. Shared pkg/ helper rejected for now: shared-area PR needed and no in-flight owner."
+    }
   ]
 }

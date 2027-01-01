@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from amqpconn-dial-tests-flake-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1076 (task amqpconn-dial-tests-flake-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "The decision to keep per-package awaitBroker copies cites amqp-broker-readiness-rollout as already using the per-service copy, but that task is still open and its first checklist item (decide per-service copy vs shared pkg/ helper) is undecided. When that decision lands, confirm it is per-service copy; if it chooses a shared pkg/ helper, revisit the three qualification copies.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:49:10Z",
+      "recorded_by": "task-worker",
+      "decision": "The rollout decision (per-service copy versus shared pkg/ helper) is settled here as per-service copy, and services/qualification keeps its three awaitBroker copies. The rollout task amqp-broker-readiness-rollout records the same decision as an append-only entry.",
+      "rationale": "Waiting is not possible: that task's first item stays open until the pkg/ area is free, and this task would block indefinitely. A shared pkg/ helper needs its own non-parallel PR in a shared area and the rollout names qualification cmd/server as its reference implementation, which is only coherent with a per-service copy. TMF has no bearing on test helpers. Rejected: a shared pkg/ helper (shared-area PR, couples 27 services to one change) and an internal/testutil package in qualification (ships test code in a production module, subject to the coverage gate). If the rollout owner later picks a shared helper, revisiting qualification is part of that move and is stated in the rollout decision."
     }
   ]
 }
