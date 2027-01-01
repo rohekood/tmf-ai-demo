@@ -26,6 +26,12 @@ var (
 const (
 	EvtServiceOrderStateChanged = "evt.service.order.state.changed"
 	EvtOrderManagementHeld      = "evt.order.management.held"
+	// EvtServiceOrderJeopardyAlertCreated is the TMF641 ServiceOrderJeopardyAlert of a compensating
+	// deactivation that failed or was abandoned (consumed from q.assurance.service.alert).
+	EvtServiceOrderJeopardyAlertCreated = "evt.service.order.jeopardy.alert.created"
+
+	// JeopardyCompensationFailed is the jeopardyType of the alert that opens a ticket.
+	JeopardyCompensationFailed = "compensationFailed"
 
 	// ServiceOrderFailed is the state of a service order that opens a ticket.
 	ServiceOrderFailed = "failed"
@@ -70,6 +76,8 @@ const (
 	SourceServiceOrderFailed = "serviceOrderFailed"
 	SourceOrderHeld          = "orderHeld"
 	SourceManual             = "manual"
+	// SourceCompensationAlert is a configuration a compensating deactivation left on the network.
+	SourceCompensationAlert = "compensationAlert"
 )
 
 // The resolutionCodes of a credit review ticket (source orderHeld): the review decision Order Management
@@ -91,6 +99,8 @@ const (
 	TypeFulfilmentFallout = "fulfilmentFallout"
 	TypeCreditReview      = "creditReview"
 	TypeGeneral           = "general"
+	// TypeCompensationFailed is the ticket of a configuration left on the network.
+	TypeCompensationFailed = "compensationFailed"
 )
 
 // Limits of a request: opaque ids and free text are bounded so a hostile client cannot fill the tables.
@@ -252,6 +262,41 @@ func (f FailedServiceOrder) Request() (TicketRequest, error) {
 		ServiceOrderID: f.ID,
 		SagaID:         f.SagaID,
 		CustomerID:     f.CustomerID,
+	}
+	return r, r.Validate()
+}
+
+// CompensationAlert is the part of evt.service.order.jeopardy.alert.created (a TMF641
+// ServiceOrderJeopardyAlert of type compensationFailed) that opens a ticket: the compensation's
+// id (the alert id, Service Ordering's externalId of the deactivation), the service order and
+// item, and the activation whose configuration stays on the network.
+type CompensationAlert struct {
+	ID                   string
+	Exception            string
+	Message              string
+	ServiceOrderID       string
+	ServiceOrderItemID   string
+	ActivationExternalID string
+}
+
+// Request is the major ticket of the configuration left on the network, once per compensation (the
+// alert id), so a redelivered or repeated alert opens no second one. It names the service order,
+// item and activation externalId so an operator can find the configuration.
+func (a CompensationAlert) Request() (TicketRequest, error) {
+	for name, v := range map[string]string{"id": a.ID, "serviceOrder.id": a.ServiceOrderID} {
+		if v == "" || tooLong(v, maxIDLen) {
+			return TicketRequest{}, invalid("serviceOrderJeopardyAlert.%s is required, at most %d characters", name, maxIDLen)
+		}
+	}
+	r := TicketRequest{
+		Name: truncate("Configuration left on the network: service order "+a.ServiceOrderID+" item "+a.ServiceOrderItemID, maxNameLen),
+		Description: truncate(fmt.Sprintf("The compensating deactivation %s of activation %s (service order %s, item %s) ended as %s: %s",
+			a.ID, a.ActivationExternalID, a.ServiceOrderID, a.ServiceOrderItemID, a.Exception, a.Message), maxDescriptionLen),
+		Severity:       SeverityMajor,
+		TicketType:     TypeCompensationFailed,
+		Source:         SourceCompensationAlert,
+		SourceKey:      "compensation:" + a.ID,
+		ServiceOrderID: a.ServiceOrderID,
 	}
 	return r, r.Validate()
 }

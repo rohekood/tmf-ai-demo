@@ -218,6 +218,39 @@ func (e *Events) HandleServiceOrderStateChanged(ctx context.Context, payload []b
 	return e.open(ctx, req, err)
 }
 
+// HandleJeopardyAlert handles evt.service.order.jeopardy.alert.created (docs/interfaces/service-ordering.json,
+// a TMF641 ServiceOrderJeopardyAlert): a compensating deactivation failed or was abandoned, so a
+// configuration stays on the network, which opens a ticket once per compensation (the alert id). An
+// alert of another jeopardyType is not this service's business. A payload that is not JSON, or an
+// alert without an id or a service order id, is dead-lettered; any other failure is retried.
+func (e *Events) HandleJeopardyAlert(ctx context.Context, payload []byte) error {
+	var evt struct {
+		Alert struct {
+			ID           string `json:"id"`
+			JeopardyType string `json:"jeopardyType"`
+			Exception    string `json:"exception"`
+			Message      string `json:"message"`
+			ServiceOrder struct {
+				ID string `json:"id"`
+			} `json:"serviceOrder"`
+			ServiceOrderItemID   string `json:"serviceOrderItemId"`
+			ActivationExternalID string `json:"activationExternalId"`
+		} `json:"serviceOrderJeopardyAlert"`
+	}
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	a := evt.Alert
+	if a.JeopardyType != domain.JeopardyCompensationFailed {
+		return nil
+	}
+	req, err := domain.CompensationAlert{
+		ID: a.ID, Exception: a.Exception, Message: a.Message, ServiceOrderID: a.ServiceOrder.ID,
+		ServiceOrderItemID: a.ServiceOrderItemID, ActivationExternalID: a.ActivationExternalID,
+	}.Request()
+	return e.open(ctx, req, err)
+}
+
 // HandleOrderHeld handles evt.order.management.held (docs/interfaces/order-management.json): an order
 // held for the credit review opens a credit review ticket, once per order. A payload that is not
 // JSON, or one without an orderId, is dead-lettered.

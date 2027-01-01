@@ -121,6 +121,33 @@ func TestHeldOrder_Request(t *testing.T) {
 	assert.Len(t, []rune(r.Description), 2000)
 }
 
+func TestCompensationAlert_Request(t *testing.T) {
+	a := domain.CompensationAlert{ID: "comp-1", Exception: "deactivationUnanswered", Message: "no result", ServiceOrderID: "so-1", ServiceOrderItemID: "i-1", ActivationExternalID: "act-1"}
+	r, err := a.Request()
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.TicketRequest{
+		Name:           "Configuration left on the network: service order so-1 item i-1",
+		Description:    "The compensating deactivation comp-1 of activation act-1 (service order so-1, item i-1) ended as deactivationUnanswered: no result",
+		Severity:       "major",
+		TicketType:     "compensationFailed",
+		Source:         "compensationAlert",
+		SourceKey:      "compensation:comp-1",
+		ServiceOrderID: "so-1",
+	}, r)
+
+	for _, bad := range []domain.CompensationAlert{
+		{ServiceOrderID: "so-1"}, {ID: "c"}, {ID: strings.Repeat("x", 129), ServiceOrderID: "so-1"}, {ID: "c", ServiceOrderID: strings.Repeat("x", 129)},
+	} {
+		_, err = bad.Request()
+		assert.ErrorIs(t, err, domain.ErrInvalidRequest)
+	}
+	a.Message = strings.Repeat("é", 3000)
+	r, err = a.Request()
+	require.NoError(t, err)
+	assert.Len(t, []rune(r.Description), 2000)
+}
+
 func TestTicket_Transition(t *testing.T) {
 	tk := domain.NewTicket(domain.TicketRequest{Name: "n", Severity: "minor", TicketType: "t"}, now)
 	later := now.Add(time.Hour)

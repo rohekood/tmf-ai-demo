@@ -45,6 +45,9 @@ const (
 	assuranceExchange = "ex.domain.assurance"
 	serviceExchange   = "ex.domain.service"
 	serviceQueue      = "q.assurance.service"
+	// serviceAlertQueue feeds the jeopardy alert of a failed compensating deactivation (from
+	// ex.domain.service), with its own dead-letter chain so it never blocks the fallout tickets.
+	serviceAlertQueue = "q.assurance.service.alert"
 	orderExchange     = "ex.domain.order"
 	orderQueue        = "q.assurance.order"
 	// orderSLAQueue feeds the B2B order level SLA clock (created, reviewed, fulfilment changed, cancelled,
@@ -211,6 +214,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			subs            []subscription
 		}{
 			{serviceExchange, serviceQueue, []subscription{{domain.EvtServiceOrderStateChanged, events.HandleServiceOrderStateChanged}}},
+			{serviceExchange, serviceAlertQueue, []subscription{{domain.EvtServiceOrderJeopardyAlertCreated, events.HandleJeopardyAlert}}},
 			{orderExchange, orderQueue, []subscription{{domain.EvtOrderManagementHeld, events.HandleOrderHeld}}},
 			{orderExchange, orderSLAQueue, []subscription{
 				{domain.EvtOrderManagementCreated, orderEvents.HandleOrderCreated},

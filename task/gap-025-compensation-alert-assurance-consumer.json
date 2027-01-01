@@ -1,7 +1,7 @@
 {
   "title": "Bind and consume the service order jeopardy alert for a failed compensating deactivation",
   "description": "Service Ordering (gap-025-service-ordering-activation-followups-followups) now publishes evt.service.order.jeopardy.alert.created (a TMF641 ServiceOrderJeopardyAlert: alertType compensationFailed, exception deactivationFailed|deactivationUnanswered, serviceOrderId, serviceOrderItemId, activationExternalId) when a compensating deactivation fails or is abandoned, so a configuration stays on the network. No queue is bound for it, so the broker drops it and only the Error log and the activation_compensations row show it. The binding and the consumer are in shared areas (scripts/rabbitmq/definitions.json, Assurance), so they were split out of that task. Contract: services/service-ordering/docs/ARCHITECTURE.md s.9, 'Compensating deactivations'.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/assurance",
   "depends_on": [
@@ -9,16 +9,43 @@
   ],
   "checklist": [
     {
-      "step": "Add a queue for Assurance with dead letters and bind evt.service.order.jeopardy.alert.created on ex.domain.service in scripts/rabbitmq/definitions.json (and the gitops/chart topology if the queues are declared there), pinned by Assurance's topology test",
-      "done": false
+      "step": "Add a queue for Assurance with dead letters and bind evt.service.order.jeopardy.alert.created on ex.domain.service in scripts/rabbitmq/definitions.json (and the gitops/chart topology if the queues are declared there), pinned by Assurance's topology test [done in scripts/rabbitmq/definitions.json: q.assurance.service.alert + .dlq + q.assurance.service.alert.dlx, one binding; pinned by cmd/server/topology_test.go. The tmf-gitops topology is the follow-up task gap-025-compensation-alert-gitops-topology; the chart declares no queues]",
+      "done": true
     },
     {
       "step": "Assurance consumes the alert and opens a ticket (or a TMF642 alarm, per its existing pattern for fallout) naming the service order, item and activation externalId, idempotent per compensation id (a redelivery opens no second one), with a test",
-      "done": false
+      "done": true
     },
     {
       "step": "Update services/service-ordering/docs/ARCHITECTURE.md ('What is not done here') to say the alert is consumed",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:58:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Open a major TMF621 ticket (ticketType compensationFailed, new source compensationAlert, source key compensation:<alert id>), not a TMF642 alarm. Add migration 000008 widening the trouble_tickets source CHECK.",
+      "rationale": "Assurance's existing pattern for fallout is the TMF621 ticket (an operator works it, SLA clock and resolved event come with it); no alarm API exists in Assurance and Service Ordering's architecture doc rejected an alarm raised by Service Ordering but named Assurance's ticket/alarm as the consumer's choice. Rejected: reusing source serviceOrderFailed (its resolved event makes Service Ordering retry the product order, which is wrong for a leftover configuration) and a free-text source (the CHECK constraint is the invariant). The widening is safe for the previous release; the down file is marked LOSSY (deletes compensationAlert tickets)."
+    },
+    {
+      "timestamp": "2027-01-01T12:58:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Own queue q.assurance.service.alert with its own dead-letter exchange and queue, rather than a second binding on q.assurance.service. Shared area scripts/rabbitmq/definitions.json edited (queue, dlq, dlx exchange, two bindings only).",
+      "rationale": "The same dead-letter isolation as q.assurance.order.sla: a malformed alert must never block the fallout tickets of q.assurance.service, and each queue's topology test pins exactly one event. Rejected: one queue for both keys (shared DLQ hides which event poisoned it). Only Assurance's own entries were added; no other task's lines touched."
+    },
+    {
+      "timestamp": "2027-01-01T12:58:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Only jeopardyType compensationFailed opens a ticket; the alert id is the idempotency key. Resolving the ticket resumes nothing.",
+      "rationale": "TMF641 ServiceOrderJeopardyAlert is generic (jeopardyType); Service Ordering publishes only compensationFailed today and another type is not this consumer's business, so it is acknowledged and ignored. The alert id is the compensation's externalId, unique per compensation, so a redelivery opens no second ticket (unique source_key index). Service Ordering and Order Management consume resolved events per source (serviceOrderFailed, orderHeld) and ignore others, so the operator removes the configuration by hand and resolves the ticket."
+    },
+    {
+      "timestamp": "2027-01-01T12:58:13Z",
+      "recorded_by": "task-worker",
+      "decision": "The assurance chart values.yaml comment (which lists the queues) is not edited here; the chart/gitops topology items go to follow-up task gap-025-compensation-alert-gitops-topology.",
+      "rationale": "A comment-only chart edit needs a chart version bump (docs/KUBERNETES.md s.6) in a shared chart area and belongs with the gitops queue declaration, which needs the owner's approval as a tmf-gitops PR."
     }
   ]
 }

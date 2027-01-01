@@ -1,0 +1,24 @@
+{
+  "title": "Declare the Assurance jeopardy alert queue and its dead letters in tmf-gitops and the assurance chart notes",
+  "description": "Assurance now consumes evt.service.order.jeopardy.alert.created from q.assurance.service.alert (bound on ex.domain.service, dead letters q.assurance.service.alert.dlx -> q.assurance.service.alert.dlq), declared in scripts/rabbitmq/definitions.json by gap-025-compensation-alert-assurance-consumer. Apps run with RABBITMQ_PASSIVE_DECLARE=true, so the queue, its dlq, the dlx exchange and the bindings must also exist on the gitops-managed broker or Assurance fails to start there. Work in the tmf-gitops repository (an owner-merged PR); this task only records what it must change.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "gap-025-compensation-alert-assurance-consumer"
+  ],
+  "checklist": [
+    {
+      "step": "In tmf-gitops (clusters/dev/release/rabbitmq/assurance or the existing assurance topology) declare Queue q.assurance.service.alert (x-dead-letter-exchange q.assurance.service.alert.dlx), Queue q.assurance.service.alert.dlq, Exchange q.assurance.service.alert.dlx (fanout) and the Bindings ex.domain.service -> q.assurance.service.alert (evt.service.order.jeopardy.alert.created) and q.assurance.service.alert.dlx -> q.assurance.service.alert.dlq; scripts/check-rabbitmq-gitops-sync.sh passes",
+      "done": false
+    },
+    {
+      "step": "Update the comment in releases/charts/assurance/values.yaml that lists the consumed queues to include q.assurance.service.alert, bump the chart version per docs/KUBERNETES.md s.6, and scripts/check-helm-charts.sh passes",
+      "done": false
+    },
+    {
+      "step": "Add a DLQ alert or runbook note for q.assurance.service.alert.dlq if the other assurance dead-letter queues have one",
+      "done": false
+    }
+  ]
+}
