@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted. geo-address tests per package pass with -race; coverage gate 100%; golangci-lint 0 issues; go vet and check-modules-standalone clean. redact_subjects matches N calls of redact_subject (snapshot test); SECURITY DEFINER, search_path and REVOKE/GRANT match 000008; ids are UUID column values and tombstones erased-<uuid>, so the comma split is safe; arrays of different length, null/blank subjects and bad tombstones are rejected. Measured on 20000 audit rows: one call for 200 subjects 0.44s, 200 single calls 7.9s. Mutations all caught: dropping new_data id lookup, keeping query, dropping cardinality check, dropping blank check, per-id loop in pruneBatch, removing time.Since in Find. Items 1 and 2 moved to the follow-up task. CI: all jobs green at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T09:08:52Z",
+    "verdict": "merge",
+    "notes": "Re-ran geo-address tests per package with -race (all ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. Read the diff: migration 000009 has SET LOCAL lock_timeout 5s, down file, additive function (older image unaffected), SECURITY DEFINER with pinned search_path and REVOKE FROM PUBLIC; argument validation present. Experiment: removed the cardinality check, TestBatchRedactionRefusesBadInput/arrays_of_two_lengths failed; reverted. MOVED items 1 and 2 carry explicit MOVED wording, a reviewer decision, and exist in task gap-025-geo-address-register-retention-followups-followups. Note: the search_path pin has no dedicated test in geo-address (same as 000008; pkg/erasure tests it for the generator). CI all green on head including CI summary."
   }
 }
