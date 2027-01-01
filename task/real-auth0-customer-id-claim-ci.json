@@ -24,6 +24,12 @@
       "recorded_by": "task-worker",
       "decision": "Run the Action tests as a step of the existing Scripts job in ci.yml, and add identity/ to the scripts trigger in scripts/ci-plan.sh (with two ci-plan.test.sh cases), with Node 26 and --test-coverage-{lines,branches,functions}=100.",
       "rationale": "Rejected a new job with its own plan output: it would change every out() expectation in ci-plan.test.sh and the summary needs list, a much larger diff against the open .github PRs. Rejected a job without change detection: it would run on every PR. Node 26 matches the UI job; the threshold flags make the gate fail below 100%, verified locally to exit 0 at 100%."
+    },
+    {
+      "timestamp": "2027-01-01T17:20:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased onto origin/main; the only conflict was the scripts= line in scripts/ci-plan.sh, resolved by keeping main's $ui_inputs and adding identity/.",
+      "rationale": "ci.yml merged cleanly, so every job and step from main is kept plus the Auth0 step. Rejected taking either side whole: that would drop main's UI inputs or this PR's identity/ trigger."
     }
   ],
   "git": {
