@@ -54,5 +54,10 @@
       }
     ],
     "notes": "Full customer-engagement tests (-race -p 1) pass, coverage gate 100%, golangci-lint 0 issues, mutations (drop balance=ledger check; drop remaining>0) both fail TestRunbook82_*. Script matches Repo.Expire semantics (expiry row = -remaining, remaining 0, balance debited)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:54:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran TestRunbook82 (-race -p 1), coverage gate 100% for customer-engagement, golangci-lint 0 issues, board validator clean. Mutation: dropping the balance=ledger guard from the doc SQL fails TestRunbook82_FixScriptRefusesABalanceThatIsNotTheLedgerSum; reverted. Finding 1 judged doc-wording only: expires_at is never updated and Repo.Expire is the only writer of expiry rows and only when due, and (order_id,type) is unique, so an existing expiry row implies the lot was already due; the script cannot forfeit not-yet-due points. Decisions are new entries, append-only."
   }
 }
