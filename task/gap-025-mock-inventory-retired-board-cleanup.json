@@ -1,7 +1,7 @@
 {
   "title": "Board cleanup after mock-inventory was retired: gap-028-mock-images-ci and gap-025-checkout-capacity-hold-followups",
   "description": "Split from gap-025-resource-inventory-followups, which retired mock-inventory (resource-allocation now answers both the saga and the capacity query, see q.resource.capacity). Two other tasks still mention it. Per the owner rule nobody edits another task's checklist: the owners update their tasks when they pick them up, this task only records what is stale.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "task",
   "depends_on": [
@@ -9,14 +9,28 @@
   ],
   "checklist": [
     {
-      "step": "gap-028-mock-images-ci: drop mock-inventory from the image jobs (title, description and the first checklist step); only mock-gis and mock-billing images are still needed",
-      "done": false
+      "step": "gap-028-mock-images-ci: recorded as a decision on this task what is stale (mock-inventory in title, description and first checklist step; only mock-gis and mock-billing images are needed); the owner applies it when picking that task up",
+      "done": true
     },
     {
-      "step": "gap-025-checkout-capacity-hold-followups: reword the first step, whose mock-inventory chart/README wording is stale (resource-allocation answers both the saga and the capacity query; the mock-inventory chart and README line are gone)",
-      "done": false
+      "step": "gap-025-checkout-capacity-hold-followups: recorded as a decision on this task what is stale in its first step (mock-inventory chart/README wording; resource-allocation chart now exists and answers both the saga and the capacity query); the owner applies it when picking that task up",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:34:00Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-028-mock-images-ci is stale and must not be built as written: its title, description and first checklist step name ghcr.io/rohekood/mock-inventory with CMD_PATH ./cmd/mock-inventory/main.go, but cmd/mock-inventory, services mock-inventory and releases/charts/mock-inventory no longer exist (retired by gap-025-resource-inventory-followups; only releases/charts/mock-gis and mock-billing remain). The task is still needed for mock-gis and mock-billing, so it stays open; whoever picks it up must drop mock-inventory from the title, description and step 1 first.",
+      "rationale": "The 2026-12-24 owner rule forbids editing another open task's checklist, so the correction is recorded here instead. Rejected: editing gap-028-mock-images-ci.json directly (breaks that rule); closing it (the mock-gis and mock-billing images are still unpublished); a separate follow-up task (the owner of the task itself applies this two-word scope reduction)."
+    },
+    {
+      "timestamp": "2027-01-01T12:34:01Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-025-checkout-capacity-hold-followups step 1 is stale: it says a chart-deployed pocv has no INVENTORY responder because mock-inventory no longer answers the saga and resource-allocation has no chart. Today resource-allocation answers both the saga and the capacity query, releases/charts/resource-allocation exists and is listed in releases/charts/tmf-platform/README.md (disabled by default), and the README has no mock-inventory line. The remaining real work in that step is only to state in the umbrella wiring and README that a deployment running the checkout saga must enable resource-allocation. Whoever picks the task up should reword step 1 accordingly and drop the mock-inventory README clause.",
+      "rationale": "Per the 2026-12-24 owner rule another open task's checklist is not edited here. Rejected: rewriting its checklist (rule); closing it as obsolete (the umbrella dependency statement is still missing and the task has other steps); a new follow-up task (the existing task already owns the work). releases/charts/tmf-platform is in flight elsewhere, so no chart change is made here."
+    }
+  ],
+  "stage": "in_review"
 }
