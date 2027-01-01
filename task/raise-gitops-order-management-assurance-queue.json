@@ -42,5 +42,11 @@
       "rationale": "services/order-management/cmd/server/main.go listens on q.order.management.assurance (assuranceQueue) for evt.troubleticket.resolved on ex.domain.assurance, unconditionally; that is safe because order-management is not deployed in gitops yet (enable-order-management unmerged), and the deploy order (topology before release) is already in the follow-up. scripts/rabbitmq/definitions.json has the queue (line 1817), its .dlq and .dlx, and both bindings, matching the task text. Rejected: a gate-off-by-default change, since the service is not deployed."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-order-management-assurance-queue",
+    "pr_number": 1218,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1218",
+    "pushed_at": "2027-01-01T21:35:00Z"
+  }
 }
