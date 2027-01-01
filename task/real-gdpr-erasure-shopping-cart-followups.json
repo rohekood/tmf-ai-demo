@@ -37,7 +37,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:55:25Z",
@@ -57,5 +57,11 @@
       "decision": "Items 3 (pseudonymise migration and assertion) and 6 (canonical ids) were already delivered by real-gdpr-erasure-audit-user-pseudonymise and its services task; this task only added the missing late-add test for non-canonical spellings.",
       "rationale": "The kit's CustomerRef canonicalises and migration 000010 exists; re-generating migration 000009 would contradict the chosen opt-in migration approach (a new migration, not an edit of an applied one)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-shopping-cart-followups",
+    "pr_number": 1089,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1089",
+    "pushed_at": "2027-01-01T12:56:17Z"
+  }
 }
