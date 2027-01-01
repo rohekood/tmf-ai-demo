@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-resource-allocation-admin-api-auth review",
   "description": "Non-blocking findings from the review of PR #1024 (gap-025-resource-allocation-admin-api-auth). Test-strength additions in services/resource-allocation/cmd/server/auth_test.go.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -17,11 +17,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-resource-allocation-admin-api-auth-followups",
     "pr_number": 1038,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1038",
     "pushed_at": "2027-01-01T04:25:19Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T04:54:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1038",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Assertions-only diff (5 added lines, nothing weakened). Mutations each failed only the new assertions: retire route without token check (both new 401 rows), reader allowed on manage routes (new reader add 403), manage implying read (new manage-only list 403). Tests per package, coverage gate 100%, golangci-lint, go vet, modules-standalone pass; CI green."
   }
 }
