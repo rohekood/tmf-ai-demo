@@ -1,0 +1,71 @@
+{
+  "title": "Raise the Product Inventory chart items on the tmf-gitops board",
+  "description": "releases/charts/product-inventory and the tmf-platform umbrella wiring (product-inventory.enabled, default false) landed in gap-025-product-inventory-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-product-inventory-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for: the product-inventory image (ghcr.io/rohekood/product-inventory); the tmf_product_inventory_db database and role; PRODUCT_INVENTORY_DB_URL in tmf-secrets (the key env.postgres.secretKey reads), plus the existing RABBITMQ_URL and the shared ERASURE_REF_KEY (docs/PRODUCTION_SECRETS.md) keys; the database must accept replicas x dbPool.maxOpenConns (default 10) connections",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-product-inventory-chart-items-followups: Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: q.product.inventory with q.product.inventory.dlx and q.product.inventory.dlq, bound to ex.domain.order for evt.order.management.completed and evt.order.management.termination.requested; and q.product-inventory.customer.erasure with q.product-inventory.customer.erasure.dlx and .dlq, bound to customer.events for evt.customer.deleted; set RABBITMQ_PASSIVE_DECLARE=true under product-inventory.env.extra",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-product-inventory-chart-items-followups: Same tmf-gitops task: product-inventory.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with product-inventory.env.authIssuerUrl and authAudience (the umbrella refuses to render without them) and env.appEnv; an Auth0 API with scopes product:read and product:read:any and a machine-to-machine application for the BFF and Order Management (product:read:any)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-product-inventory-chart-items-followups: Same tmf-gitops task, when networkPolicy is enabled in the cluster: pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock), set product-inventory.networkPolicy.ingress.bffPods and orderManagementPods (each needs its caller enabled in the release), and pin order-management.networkPolicy.egress.productInventory.to to the product-inventory pods. No ingress or route for product-inventory",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-product-inventory-chart-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T10:22:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops items tracked as their own raise-gitops task, created by gap-025-product-inventory-chart.",
+      "rationale": "This board must not edit tmf-gitops and the repository is on hold; same pattern as raise-gitops-agreement-chart-items. Rejected: leaving the item as an open checklist line on the chart task, which could then never close."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-product-inventory; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-product-inventory.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T21:20:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2-5 handed off as MOVED to raise-gitops-product-inventory-chart-items-followups (ticked); the follow-up, created in this PR and depending on this task, carries them in full and unticked. Item 1 was already delivered.",
+      "rationale": "Verified on tmf-gitops origin/main (7cc7792) on 2027-01-01: only task/enable-product-inventory.json exists (PR #31, edcf83f); there is no clusters/dev/release/rabbitmq/product-inventory, no clusters/dev/images/product-inventory, no product-inventory block in clusters/dev/release/apps/tmf-platform.yaml and no product-inventory rule in network-policies/tmf.yaml, and no open gitops PR delivers them (enable-product-inventory is still open and depends on enable-order-management). So none of items 2-5 is met on gitops main and none can be ticked as done. Not duplicated as a new gitops task: enable-product-inventory already folds this task. The topology in item 2 matches scripts/rabbitmq/definitions.json (q.product.inventory bound on ex.domain.order for evt.order.management.completed and evt.order.management.termination.requested; q.product-inventory.customer.erasure on customer.events for evt.customer.deleted), so the item is accurate, only undelivered."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-product-inventory-chart-items",
+    "pr_number": 1199,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1199",
+    "pushed_at": "2027-01-01T21:20:23Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:21:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1199",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Items 2-5 verbatim with MOVED prefix; follow-up carries them verbatim and unticked; decision claims verified on tmf-gitops origin/main 7cc7792 (no product-inventory rabbitmq topology, images, tmf-platform block or tmf.yaml rule; only task/enable-product-inventory from PR #31). Board-only, no CI wait. Non-blocking: recommendationPods gap and Secret name/dev netpol corrections tracked as unticked items on the follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:22:21Z",
+    "verdict": "merge",
+    "notes": "Re-checked: items 2-5 verbatim vs origin/main with only the MOVED prefix; follow-up carries them verbatim and unticked, corrections as separate items; decisions append-only; diff limited to this task's files; validate-task-board passes. Spot-checked on tmf-gitops origin/main 7cc7792: only task/enable-product-inventory.json exists (names this task), no product-inventory manifests or tmf.yaml rule under clusters; topology matches scripts/rabbitmq/definitions.json. Item 1 delivered by the gitops board task; MOVED ticks are hand-offs per board practice."
+  }
+}

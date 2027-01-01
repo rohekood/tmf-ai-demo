@@ -1,0 +1,45 @@
+{
+  "title": "Follow-ups from raise-gitops-product-inventory-chart-items",
+  "description": "Follow-up of raise-gitops-product-inventory-chart-items. Items 2-5 of that task were handed off here because their deliverables are not on tmf-gitops main: the items are on the tmf-gitops board as enable-product-inventory (PR #31, open task, depends on enable-order-management) but no product-inventory manifest, topology, image policy, values block or network-policy rule exists yet. In the dev cluster the chart networkPolicy values stay off (tmf-gitops dev-network-policies decision), so the network items translate into rules in clusters/dev/release/infra/network-policies/tmf.yaml. Note for item 4: the chart also has product-inventory.networkPolicy.ingress.recommendationPods (the Recommendation service is a caller); set it only if recommendation is deployed. Tick an item only when its wording is met on tmf-gitops main (cite commit or PR).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-product-inventory-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: q.product.inventory with q.product.inventory.dlx and q.product.inventory.dlq, bound to ex.domain.order for evt.order.management.completed and evt.order.management.termination.requested; and q.product-inventory.customer.erasure with q.product-inventory.customer.erasure.dlx and .dlq, bound to customer.events for evt.customer.deleted; set RABBITMQ_PASSIVE_DECLARE=true under product-inventory.env.extra",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: product-inventory.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with product-inventory.env.authIssuerUrl and authAudience (the umbrella refuses to render without them) and env.appEnv; an Auth0 API with scopes product:read and product:read:any and a machine-to-machine application for the BFF and Order Management (product:read:any)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task, when networkPolicy is enabled in the cluster: pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock), set product-inventory.networkPolicy.ingress.bffPods and orderManagementPods (each needs its caller enabled in the release), and pin order-management.networkPolicy.egress.productInventory.to to the product-inventory pods. No ingress or route for product-inventory",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the carried network item (added by review of PR #1199, carried item left verbatim): the chart's product-inventory.networkPolicy.ingress also has recommendationPods (the Recommendation service is a caller); set it, or the equivalent allow rule in clusters/dev/release/infra/network-policies/tmf.yaml, only if recommendation is deployed, and record the decision",
+      "done": false
+    },
+    {
+      "step": "Corrections to the carried items (added by review of PR #1199, carried items left verbatim): in dev the Secret is product-inventory-secrets (SOPS in rainoko/enercon-gitops), not tmf-secrets; and the network items become rules in clusters/dev/release/infra/network-policies/tmf.yaml because the chart networkPolicy values stay off; deliver these through the tmf-gitops task enable-product-inventory",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:20:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Carries items 2-5 of raise-gitops-product-inventory-chart-items in full and unticked.",
+      "rationale": "Those items need gitops manifests that are not on tmf-gitops main (only the board task enable-product-inventory is); never tick an item without its deliverable. Closing the parent is then possible because its purpose (items on the gitops board, item 1) is delivered."
+    }
+  ]
+}
