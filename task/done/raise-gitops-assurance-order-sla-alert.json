@@ -1,0 +1,51 @@
+{
+  "title": "Raise the Assurance pending order SLA alert wiring on the tmf-gitops board",
+  "description": "Raised by gap-025-assurance-b2b-order-sla-followups-followups (review of PR #901). The chart assurance (0.3.0) serves the gauges assurance_order_sla_pending and assurance_order_sla_pending_oldest_age_seconds on GET /metrics (the service port, open like the probes) and ships the alert AssuranceOrderSlaPending (prometheusRule, off by default; runbook in services/assurance/docs/ARCHITECTURE.md section 9). It never fires in the dev cluster until the cluster scrapes the pods and the rule is enabled. That is configuration in the tmf-gitops repository, which this board must not edit (and tmf-gitops work is on hold). This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-assurance-b2b-order-sla-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task to scrape assurance's /metrics on the service port in the dev cluster (a ServiceMonitor or PodMonitor selecting the assurance Service, or a scrape config), so that assurance_order_sla_pending_oldest_age_seconds returns a series; with networkPolicy enabled, list the Prometheus namespace under assurance.networkPolicy.ingress.from (see releases/charts/assurance/values.yaml)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-assurance-order-sla-alert-followups: Same tmf-gitops task: set assurance.prometheusRule.enabled=true in clusters/dev/release/apps/tmf-platform.yaml (tunable: pendingOrderAgeSeconds, for, severity, labels); this depends on the Prometheus Operator CRDs (PrometheusRule, ServiceMonitor) being installed in the cluster, so the task must install them first or depend on the task that does",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-assurance-order-sla-alert-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task assurance-order-sla-alert; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/assurance-order-sla-alert.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T21:16:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2 and 3 are handed off as MOVED to raise-gitops-assurance-order-sla-alert-followups, ticked; the follow-up carries them in full, unticked.",
+      "rationale": "Verified on tmf-gitops origin/main (6fa6bae) on 2027-01-01: the only gitops deliverables are board tasks (assurance-order-sla-alert, monitoring-stack-prometheus-operator, enable-assurance), all status open with every checklist item unticked. No PrometheusRule or ServiceMonitor exists on main, no monitoring stack is installed, assurance is not enabled, and assurance.prometheusRule.enabled is not set in clusters/dev/release/apps/tmf-platform.yaml, so item 2's wording is not met. Item 3 needs a merged gitops PR. Chart facts checked: releases/charts/assurance/templates/prometheusrule.yaml defines AssuranceOrderSlaPending on assurance_order_sla_pending_oldest_age_seconds (prometheusRule.enabled=false by default, pendingOrderAgeSeconds 1800, for 10m, severity page), and services/assurance/internal/adapter/metrics/order_sla.go registers assurance_order_sla_pending and assurance_order_sla_pending_oldest_age_seconds. No new gitops task was created: assurance-order-sla-alert already covers item 2 (depends on monitoring-stack-prometheus-operator for the CRDs and enable-assurance), so duplicating would be wrong. Rejected leaving them unticked: that would keep this task open on work the gitops board now owns. Ticking a MOVED item does not claim the work is done (owner-board-moved-item-tick-policy). No tmf-ai-demo gap found: chart template and metric names match the checklist."
+    }
+  ],
+  "review": {
+    "reviewed_at": "2027-01-01T21:16:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1189",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR. Item 1 (open a tmf-gitops board task to scrape assurance /metrics) is met by tmf-gitops task/assurance-order-sla-alert.json (PR #31, commit edcf83f on gitops main), which covers the ServiceMonitor/PodMonitor and the network-policy ingress. Items 2 and 3 are verbatim with the MOVED prefix and carried in full, unticked, in the follow-up. Chart prometheusrule.yaml and metric names in order_sla.go match the decisions; gitops main has no PrometheusRule/ServiceMonitor and assurance is not enabled, as claimed. Decisions append-only; only this task's files changed; validator passed. CI not awaited (orchestrator gates merge). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:17:36Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (3 task files). Items verbatim vs origin/main with only the MOVED prefix; item 1 met by tmf-gitops task/assurance-order-sla-alert.json on gitops main (6fa6bae). Follow-up carries items 2 and 3 in full, unticked, with a hand-off decision (owner-board-moved-item-tick-policy). Spot-checked: gitops main has no PrometheusRule/ServiceMonitor and no prometheusRule in clusters; chart prometheusrule.yaml and order_sla.go metric names match. Decisions append-only (original kept, one added). validate_tasks.py: no violations. Code untouched so tests not re-run."
+  }
+}
