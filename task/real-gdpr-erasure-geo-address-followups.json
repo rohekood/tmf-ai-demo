@@ -19,6 +19,10 @@
     {
       "step": "services/geo-address internal/adapter/peerguard tests fail in this devcontainer (RabbitMQ testcontainer never logs 'Server startup complete', twice): check whether it is environmental or a real regression on main",
       "done": false
+    },
+    {
+      "step": "The docs say 'kubectl port-forward ... then curl' but give no exact curl line: put the full command (curl -X DELETE http://127.0.0.1:<local>/operator/v1/geographicAddress/<id>, expect 204, then 404) in docs/ERASURE_RUNBOOK.md alongside the runbook step",
+      "done": false
     }
   ]
 }

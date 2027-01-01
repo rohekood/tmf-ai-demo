@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: geo-address removal of an address and its stored checks (not customer-keyed)",
   "description": "Priority: P3. The register keeps every validated address (street and number) and the stored validation and qualification checks keep the typed addresses, none keyed by customer, so evt.customer.deleted cannot drive their erasure. gap-025-geo-address-register-retention owns expiry of the register; this task adds what the erasure contract needs on top: removal by address id (the id a person's other records hold as place_id), the stored checks, and audit redaction. Evidence: docs/architecture/PERSONAL_DATA.md section 3.8; services/geo-address/internal/infrastructure/postgres/migrations/000004_stored_checks.up.sql:7. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "skill": "service-architecture-review",
@@ -76,16 +76,10 @@
     "pushed_at": "2027-01-01T12:58:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T13:09:14Z",
+    "reviewed_at": "2027-01-01T13:24:03Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1086",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Operator docs and code comments tell operators to use `kubectl exec`, but the image is gcr.io/distroless/static-debian12 (services/geo-address/Dockerfile:13: no shell, no curl), so exec cannot work; only `kubectl port-forward` does (it connects inside the pod network namespace, so the loopback bind is reachable). Correct services/geo-address/docs/ARCHITECTURE.md, docs/architecture/PERSONAL_DATA.md, cmd/server/operator.go and internal/adapter/handler/operator.go to say port-forward only, in this PR.",
-        "done": false
-      }
-    ],
-    "notes": "Geo-address has no customer-keyed column (contract decision 2026-12-28 of real-gdpr-erasure-contract: no event consumer, not in expectedServices), so an operator path by address id is the intended delivery. Geo-address suite green except peerguard (RabbitMQ testcontainer did not start, environmental, file untouched); coverage 100%; golangci-lint 0; vet/gofmt clean; modules standalone ok; mutation (skip the guard on audit redaction) killed by 3 repository tests; no conflict with #1065 in PERSONAL_DATA.md. Non-blocking findings tracked in real-gdpr-erasure-geo-address-followups. OVERRIDDEN by pr-decision 2027-01-01: shipping erasure instructions that cannot work is a defect in this PR's own deliverable, so the distroless/kubectl exec finding is blocking, not a follow-up. Everything else re-verified: coverage 100%, lint 0, repository mutation killed, merge-tree with main clean. Runbook and chart items stay in follow-ups."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of rework round 1 (head 8d279139). Diff since c9d9ab91 is docs, comments and task JSON only; decisions append-only (one added). No exec instruction remains (only 'no shell or curl to exec into'). Listener binds 127.0.0.1:<GEO_ADDRESS_OPERATOR_PORT> (main.go:251) so port-forward reaches it; env.extra exists in the chart (values.yaml:102, deployment.yaml:76); gis.md citation main.go:200 is the WithMessageTimeout line. gofmt clean, golangci-lint 0, check-external-doc-citations ok (253), board valid. Earlier code verification stands. Non-blocking: exact curl line not in docs, tracked in real-gdpr-erasure-geo-address-followups."
+  }
 }
