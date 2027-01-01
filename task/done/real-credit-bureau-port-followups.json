@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-bureau-port review",
   "description": "Non-blocking findings from the review of PR #799 (https://github.com/rohekood/tmf-ai-demo/pull/799), task real-credit-bureau-port.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check, docs/interfaces/external",
   "depends_on": [
@@ -62,32 +62,21 @@
     "pushed_at": "2027-01-01T10:08:06Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T10:51:49Z",
+    "reviewed_at": "2027-01-01T11:13:35Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1062",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "Non-blocking: wfm.md:31 cites scheduling.go:290 (bare brace); the citation checker fails on origin/main and the CI Scripts job (External interface doc citations step) is red on this PR. Out of scope; tracked in real-credit-bureau-port-followups-followups.",
-        "file": "docs/interfaces/external/wfm.md",
-        "line": 31
-      },
-      {
-        "summary": "Non-blocking: mutation of make(chan answer, 1) to an unbuffered channel survives; no test proves the late goroutine ends.",
+        "summary": "Non-blocking: lookupGoroutineAlive depends on the closure frame name and a fixed 1 MiB stack buffer; it never asserts the goroutine was seen alive first, so a rename would make the wait pass vacuously. Tracked in real-credit-bureau-port-followups-followups.",
         "file": "services/credit-check/internal/usecase/assess_test.go",
-        "line": 384
+        "line": 403
       },
       {
-        "summary": "Non-blocking: no smoke scenario for the HELD / BUREAU_UNAVAILABLE screen; the worker's claim that a browser render was impossible was wrong; reviewer rendered it headlessly.",
+        "summary": "Non-blocking: no smoke scenario for the HELD / BUREAU_UNAVAILABLE screen. Tracked in real-credit-bureau-port-followups-followups.",
         "file": "services/self-service/ui/smoke/run.mjs",
         "line": 644
-      },
-      {
-        "summary": "Blocking (pr-decision override): the unbuffered-channel mutation survives, so the core claim of this change and of credit-bureau.md section 5 (the late goroutine ends, the answer is dropped) is untested. I reproduced it: with make(chan answer) the whole usecase package passes. TestAssessReferralWhenTheBureauIgnoresItsDeadline closes 'finished' in a defer before the goroutine's send, so it cannot see a blocked send. Every guard in this repo has a mutation-tested test.",
-        "file": "services/credit-check/internal/usecase/assess_test.go",
-        "line": 384
       }
     ],
-    "notes": "Tests -race by package, coverage gate 100%, golangci-lint, vet, gofmt, modules-standalone all pass. Goroutine semantics correct (buffered 1, select on callCtx, same BUREAU_UNAVAILABLE referral, no shared state). Reviewer rendered OrderStatusPage HELD with creditReferral.reasons [BUREAU_UNAVAILABLE] headlessly via the repo smoke harness: screen shows the expected copy. Follow-ups in task/real-credit-bureau-port-followups-followups.json. CI: Scripts job failed on the wfm.md citation (same on main); CI summary still queued at review time. pr-decision 2027-01-01: overrode accept; the goroutine-leak item moved from the follow-ups file into this task's checklist. The wfm.md citation item was removed from the follow-ups file (tracked by fix-wfm-doc-citation-drift, PR #1064)."
-  },
-  "stage": "in_review"
+    "notes": "Re-review after rework round 1. Only the test and task JSON changed since the last review. Mutation make(chan answer) now fails in about 2 s at the new Eventually (the message confirms the frame name matches what Go prints); removing the callCtx.Done select fails TestAssessReferralWhenTheBureauIgnoresItsDeadline and TestAssessFailsAtOnceWhenTheCallerGivesUpOnABureauIgnoringItsContext; -race -count=50 of the usecase package passes. No t.Parallel in the package. Tests by package -race -p 1, coverage gate 100% for credit-check, golangci-lint 0 issues, go vet, modules-standalone all pass. Decisions append-only (one new entry). CI Scripts job failure on wfm.md citation, if any, is tracked by PR #1064."
+  }
 }
