@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: pocv erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P1. pocv holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. The checkout saga stores the cart snapshot, the customer id and the caller's identity subject. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/pocv",
   "skill": "service-architecture-review",
@@ -90,5 +90,12 @@
       "decision": "Run() loads ERASURE_REF_KEY itself when Config.ErasureKeys is nil (seam loadErasureKeys); app tests set APP_ENV=test.",
       "rationale": "The zero Config of the many existing app tests keeps working and production still fails closed at start-up (tested). Rejected: requiring the keys in cmd/server only (a second entry point could start without them)."
     }
-  ]
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-gdpr-erasure-pocv",
+    "pr_number": 1107,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1107",
+    "pushed_at": "2027-01-01T14:20:06Z"
+  }
 }
