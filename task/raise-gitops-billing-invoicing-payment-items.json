@@ -1,7 +1,7 @@
 {
   "title": "Raise the Billing and Invoicing payment allocation items on the tmf-gitops board",
   "description": "gap-025-invoicing-payment-allocation made billing-invoicing consume evt.order.management.completed (new binding ex.domain.order -> q.billing.invoicing in scripts/rabbitmq/definitions.json) and read Account Payment (new required env ACCOUNT_PAYMENT_URL, chart value env.accountPaymentUrl, egress networkPolicy.egress.accountPayment). The deployment is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board through its own pipeline. Complements raise-gitops-billing-invoicing-broker-items, whose checklist is not changed.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,20 +9,20 @@
   ],
   "checklist": [
     {
-      "step": "Binding ex.domain.order -> q.billing.invoicing for evt.order.management.completed in clusters/dev/release/rabbitmq, as in scripts/rabbitmq/definitions.json",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-invoicing-payment-items-followups: Binding ex.domain.order -> q.billing.invoicing for evt.order.management.completed in clusters/dev/release/rabbitmq, as in scripts/rabbitmq/definitions.json",
+      "done": true
     },
     {
-      "step": "billing-invoicing.env.accountPaymentUrl (http://<release>-account-payment:8080) in clusters/dev/release/apps/tmf-platform.yaml, and with networkPolicies on, networkPolicy.egress.accountPayment.to pinned to the account-payment pods",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-invoicing-payment-items-followups: billing-invoicing.env.accountPaymentUrl (http://<release>-account-payment:8080) in clusters/dev/release/apps/tmf-platform.yaml, and with networkPolicies on, networkPolicy.egress.accountPayment.to pinned to the account-payment pods",
+      "done": true
     },
     {
-      "step": "Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for billing-invoicing",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-invoicing-payment-items-followups: Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for billing-invoicing",
+      "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-invoicing-payment-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "questions": [],
@@ -32,6 +32,19 @@
       "recorded_by": "task-worker",
       "decision": "Own task, created by gap-025-invoicing-payment-allocation.",
       "rationale": "Board rule: another task's checklist is never edited; this follow-up came out of that task's work."
+    },
+    {
+      "timestamp": "2027-01-01T21:33:25Z",
+      "recorded_by": "task-worker",
+      "decision": "All four items are handed off as MOVED to raise-gitops-billing-invoicing-payment-items-followups, which carries them verbatim and unticked, plus separate correction items. The tmf-gitops board already carries the work as enable-billing-invoicing (tmf-gitops PR #31, merged), so no new gitops task was raised.",
+      "rationale": "Checked tmf-gitops origin/main (b8cd851) and the open gitops PRs: the items are on its board (enable-billing-invoicing, which folds this task) but none is in the manifests yet. There is no binding ex.domain.order -> q.billing.invoicing, no billing-invoicing values in clusters/dev/release/apps/tmf-platform.yaml, no clusters/dev/release/rabbitmq/billing-invoicing and no billing-invoicing rules in clusters/dev/release/infra/network-policies/tmf.yaml; billing-invoicing is not deployed in dev. So none can be ticked as delivered. enable-billing-invoicing itself waits on enable-rating, enable-account-payment and enable-order-management. The items about the order-management Secret belong to raise-gitops-billing-invoicing-order-management-secret and are not covered here."
+    },
+    {
+      "timestamp": "2027-01-01T21:33:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is technically wrong for dev on one point and incomplete on another; its text is kept and moved unchanged, and the corrections are separate items in raise-gitops-billing-invoicing-payment-items-followups.",
+      "rationale": "(a) dev keeps the chart networkPolicy values off (gitops decision dev-network-policies), so the egress to account-payment is a rule in clusters/dev/release/infra/network-policies/tmf.yaml (egress on billing-invoicing, ingress on account-payment), not networkPolicy.egress.accountPayment.to. (b) The umbrella releases/charts/tmf-platform/templates/guards.yaml refuses billing-invoicing.enabled=true without env.accountPaymentUrl and without env.accountPayment.clientId plus the ACCOUNT_PAYMENT_CLIENT_SECRET key (releases/charts/billing-invoicing/templates/deployment.yaml reads both), which the item does not mention. (c) The dev release name is tmf-platform, so the URL is http://tmf-platform-account-payment:8080."
     }
-  ]
+  ],
+  "stage": "in_review"
 }

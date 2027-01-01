@@ -1,0 +1,49 @@
+{
+  "title": "Follow-ups from raise-gitops-billing-invoicing-payment-items",
+  "description": "Follow-up of raise-gitops-billing-invoicing-payment-items, which handed its four items off because none of them is in tmf-gitops manifests yet. They are carried here verbatim and unticked. The work is on the tmf-gitops board as enable-billing-invoicing (tmf-gitops PR #31), which folds this task and depends on enable-rating, enable-account-payment and enable-order-management. The order-management Secret items are in raise-gitops-billing-invoicing-order-management-secret and are not repeated here. Close this task by linking the tmf-gitops PR that delivers the manifests.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-billing-invoicing-payment-items"
+  ],
+  "checklist": [
+    {
+      "step": "Binding ex.domain.order -> q.billing.invoicing for evt.order.management.completed in clusters/dev/release/rabbitmq, as in scripts/rabbitmq/definitions.json",
+      "done": false
+    },
+    {
+      "step": "billing-invoicing.env.accountPaymentUrl (http://<release>-account-payment:8080) in clusters/dev/release/apps/tmf-platform.yaml, and with networkPolicies on, networkPolicy.egress.accountPayment.to pinned to the account-payment pods",
+      "done": false
+    },
+    {
+      "step": "Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for billing-invoicing",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to item 2: in dev the chart networkPolicy values stay off (tmf-gitops decision dev-network-policies), so allow billing-invoicing to reach account-payment:8080 with rules in clusters/dev/release/infra/network-policies/tmf.yaml (egress on the billing-invoicing pod, ingress on the account-payment pod) instead of setting networkPolicy.egress.accountPayment.to; the URL in dev is http://tmf-platform-account-payment:8080",
+      "done": false
+    },
+    {
+      "step": "Additional scope for item 2: billing-invoicing.env.accountPayment.clientId (a machine-to-machine application with only payment:collect:any) and the ACCOUNT_PAYMENT_CLIENT_SECRET key in the Secret billing-invoicing-secrets (SOPS in rainoko/enercon-gitops, never kubectl create), because the tmf-platform umbrella guard refuses billing-invoicing.enabled=true without them and the service does not start without ACCOUNT_PAYMENT_CLIENT_ID",
+      "done": false
+    },
+    {
+      "step": "Correction to item 3: the sync check must report nothing for billing-invoicing after all three q.billing.invoicing bindings of scripts/rabbitmq/definitions.json are present (evt.order.management.termination.requested, evt.order.management.completed, evt.payment.refunded), not only the completed one",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:33:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Created by raise-gitops-billing-invoicing-payment-items to carry its four handed-off items verbatim and unticked, with corrections as separate items.",
+      "rationale": "Board rule (docs/TASK_BOARD_CONVENTIONS.md, MOVED): the receiving task carries the item with its full original scope; corrections never reword the carried item. Sources: releases/charts/tmf-platform/templates/guards.yaml, releases/charts/billing-invoicing/templates/deployment.yaml, scripts/rabbitmq/definitions.json (q.billing.invoicing bindings), tmf-gitops task/enable-billing-invoicing.json."
+    }
+  ]
+}
