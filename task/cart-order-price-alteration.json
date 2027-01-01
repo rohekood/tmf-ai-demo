@@ -21,7 +21,7 @@
       "done": false
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:38:30Z",
@@ -59,5 +59,23 @@
     "pr_number": 1228,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1228",
     "pushed_at": "2027-01-01T21:38:47Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:08:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1228",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "TestCharacterisation_SchemaColumns fails: the expected column list of cart_items lacks price_alterations:jsonb:YES (000011). Add it with a '// 000011' comment.",
+        "file": "services/shopping-cart/internal/adapter/repository/characterisation_test.go",
+        "line": 41
+      },
+      {
+        "summary": "TestErasureAuditWhitelist_CoversEveryColumnOrDropsItOnPurpose fails: cart_items.price_alterations is neither kept by the 000009 audit whitelist nor in the test's dropped map. Classify it (the GDPR audit rule: every new audited column must be decided). Simplest: add it to dropped with a reason (discount names are campaign names, not needed in a redacted audit row); if it must be kept, a new migration regenerating audit.redact_subject via erasure.AuditRedactMigration is needed. Record the decision.",
+        "file": "services/shopping-cart/internal/adapter/repository/migration_000009_test.go",
+        "line": 92
+      }
+    ],
+    "notes": "Ran with TESTCONTAINERS_HOST_OVERRIDE, -race -p 1 -count=1: quote, pocv, order-management all ok; shopping-cart repository fails with the two tests above (reproduced twice). golangci-lint and go vet 0 issues on the four modules, gofmt clean. Coverage gate not run because the cart tests fail. Reviewed OK: TMF622/TMF663/TMF648 priceAlteration shape (name, priceType, price.dutyFreeAmount); applicationDuration omission is valid, TMF622/TMF648 PriceAlteration.applicationDuration is optional and the decision is recorded; migration 000011 up/down are additive/idempotent with SET LOCAL lock_timeout and a LOSSY marker, migration_000011_test covers up/down/rows; Migrate(10) in the 000009 test is a correct way to keep that test at its schema. Checklist item 3 (checks, coverage, smoke) stays unticked: smoke not yet run."
   }
 }
