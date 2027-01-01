@@ -1,0 +1,45 @@
+{
+  "title": "check-helm-charts: reject autoscaling enabled with null CPU and memory targets",
+  "description": "An HPA with autoscaling enabled and both CPU and memory targets null renders empty metrics, which Kubernetes rejects or never scales. scripts/check-helm-charts.sh now asserts HPA/PDB counts but not this case. Either make the chart fail rendering (values schema or template `fail`) or make the script assert it; follow-up of ci-quality-gates.",
+  "status": "closed",
+  "area": "scripts/check-helm-charts.sh, releases/",
+  "depends_on": [
+    "ci-quality-gates"
+  ],
+  "checklist": [
+    {
+      "step": "Decide whether the chart or the script rejects autoscaling.enabled with both targets null; record a decision",
+      "done": true
+    },
+    {
+      "step": "Implement the rejection with a negative test case (render must fail or script must flag it)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:20:06Z",
+      "recorded_by": "task-worker",
+      "decision": "The charts reject it: every service chart's templates/hpa.yaml fails rendering when autoscaling.enabled is set with both targetCPUUtilizationPercentage and targetMemoryUtilizationPercentage null. scripts/check-helm-charts.sh gains the negative case (both null must fail; memory only and CPU only must render) for every chart that renders an HPA.",
+      "rationale": "A script cannot reject an operator's values, only the chart can; and a Kubernetes HPA v2 with no metrics is accepted by the API server and silently defaults to 80% CPU, hiding the operator's intent. There is no shared helper or library chart (30 near-identical hpa.yaml, one per chart), so the three-line guard is repeated per template; rejected a script-only assertion (would only inspect defaults, not the rejection) and touching releases/charts/tmf-platform (the umbrella renders the subcharts' templates, so it is covered without edits). Values files are untouched."
+    }
+  ],
+  "git": {
+    "branch": "task/check-helm-charts-null-autoscaling-targets",
+    "pr_number": 1006,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1006",
+    "pushed_at": "2026-12-31T23:20:17Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:43:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1006",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified: guard identical in all 30 hpa.yaml; check-helm-charts.sh passes; fails against main's templates (account-payment: renders an HPA with null CPU and memory targets); mutation removing guard from shopping-cart makes script fail naming it; helm lint clean on all charts; shellcheck v0.10.0 clean; validate-task-board clean; autoscaling disabled renders no HPA; umbrella renders in script. CI: Helm charts job passed; 22 Go jobs still queued at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T00:35:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (pass), helm lint on all charts (clean), shellcheck v0.10.0 (clean), validate-task-board (clean). Mutations: main's hpa.yaml in shopping-cart makes the script fail naming 'renders an HPA with null CPU and memory targets'; a template syntax error in one hpa.yaml fails helm lint and the default render before reaching the negative case. Vacuous-test note weighed: an unrelated render failure would also fail the memory-only and CPU-only positive cases (same chart, same args, expected to succeed), so the both-null case cannot pass vacuously; asserting the guard message stays a non-blocking follow-up already filed (task/check-helm-charts-null-autoscaling-targets-followups.json). Diff skimmed, guard identical across 30 charts. CI green on head 9b3aa075 incl. CI summary."
+  }
+}

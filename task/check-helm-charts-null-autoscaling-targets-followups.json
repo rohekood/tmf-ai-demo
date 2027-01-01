@@ -1,0 +1,19 @@
+{
+  "title": "Follow-ups from check-helm-charts-null-autoscaling-targets review",
+  "description": "Non-blocking findings from the review of PR #1006 (task check-helm-charts-null-autoscaling-targets).",
+  "status": "open",
+  "area": "scripts/check-helm-charts.sh, releases/",
+  "depends_on": [
+    "check-helm-charts-null-autoscaling-targets"
+  ],
+  "checklist": [
+    {
+      "step": "check-helm-charts.sh: the both-null negative case only checks that helm template exits non-zero, so an unrelated render failure would pass it; also assert the guard message ('autoscaling.enabled needs') appears in the output",
+      "done": false
+    },
+    {
+      "step": "Dedupe the 30 copies of the hpa guard (e.g. a shared helper or a values schema rule) so a new chart cannot forget it; the script loop is the only backstop today",
+      "done": false
+    }
+  ]
+}

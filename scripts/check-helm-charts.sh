@@ -483,7 +483,11 @@ for c in */; do
     case "$noscale" in
       *" $c "*) [ "$(count HorizontalPodAutoscaler "$tmp/$c.all.yaml")" = 0 ] || fail "$c renders an HPA" ;;
       *) [ "$(count HorizontalPodAutoscaler "$tmp/$c.all.yaml")" = 1 ] || fail "$c: no HPA"
-         grep -q '^  replicas:' "$tmp/$c.all.yaml" && fail "$c: Deployment keeps replicas while the HPA is on" ;;
+         grep -q '^  replicas:' "$tmp/$c.all.yaml" && fail "$c: Deployment keeps replicas while the HPA is on"
+         # An HPA with neither target renders no metrics (Kubernetes then silently defaults to 80% CPU): refuse it.
+         helm template r "$c" "${args[@]}" --set autoscaling.targetCPUUtilizationPercentage=null --set autoscaling.targetMemoryUtilizationPercentage=null >/dev/null 2>&1 && fail "$c: renders an HPA with null CPU and memory targets"
+         helm template r "$c" "${args[@]}" --set autoscaling.targetCPUUtilizationPercentage=null --set autoscaling.targetMemoryUtilizationPercentage=70 >/dev/null 2>&1 || fail "$c: refuses an HPA with a memory target only"
+         helm template r "$c" "${args[@]}" --set autoscaling.targetCPUUtilizationPercentage=60 --set autoscaling.targetMemoryUtilizationPercentage=null >/dev/null 2>&1 || fail "$c: refuses an HPA with a CPU target only" ;;
     esac
     if [ "$c" = assurance ]; then
       # No ingress peer by default: the policy denies all ingress, and an operator peer opens only service.port.
