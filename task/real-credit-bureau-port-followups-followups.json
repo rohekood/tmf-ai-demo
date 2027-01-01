@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-credit-bureau-port-followups review",
+  "description": "Non-blocking findings from the review of PR #1062 (https://github.com/rohekood/tmf-ai-demo/pull/1062), task real-credit-bureau-port-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/credit-check, services/self-service/ui, docs/interfaces/external",
+  "depends_on": [
+    "real-credit-bureau-port-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/interfaces/external/wfm.md:31 cites services/appointment/internal/usecase/scheduling.go:290 for CancelDispatch, which is now a bare brace; scripts/check-external-doc-citations.sh fails on origin/main (1 bad citation of 253) and the CI Scripts job runs it on every services/**/*.go change, so that job is red on main and on every such PR (including #1062). Re-point the citation at the real CancelDispatch lines and confirm the checker passes; no existing task covers this (real-wfm-port-followups-followups and real-external-interfaces-catalog-followups-followups do not mention it)",
+      "done": false
+    },
+    {
+      "step": "TestAssessReferralWhenTheBureauIgnoresItsDeadline does not prove the documented claim that the late goroutine ends: changing make(chan answer, 1) to an unbuffered channel in lookupBureau leaves the whole usecase package green (the fake closes 'finished' before the goroutine sends). Assert the goroutine exits (for example go.uber.org/goleak-style check, or compare runtime.NumGoroutine after release with a retry) so that the buffered channel is pinned by a test",
+      "done": false
+    },
+    {
+      "step": "The held-for-credit-review screen (OrderStatusPage UnderReviewNotice with BUREAU_UNAVAILABLE) has no scenario in services/self-service/ui/smoke/run.mjs; the task-worker's decision that a browser render was impossible was wrong (the repo smoke harness renders it headlessly with the Auth0 stub; the reviewer rendered it with status HELD, payload.creditReferral.reasons [BUREAU_UNAVAILABLE] and saw 'Your order is under review' with 'We could not reach the credit agency to complete the check'). Add that scenario (and the checkout 202 referral path) to the smoke harness permanently",
+      "done": false
+    }
+  ]
+}
