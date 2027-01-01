@@ -58,5 +58,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2. Items 3 and 4 are now MOVED hand-offs: text after the prefix is byte-identical to main's; new task rabbitmq-prod-user-permissions-live-check carries both verbatim, unticked, well formed; third decision appended, earlier ones untouched. Script changes unchanged since round 1 (shellcheck -x clean, test script all ok, mutation earlier failed as expected). Board validator passes. CI: only CodeQL Analyze jobs exist and were pending; no Go module touched, shell tests run locally."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:52:02Z",
+    "verdict": "merge",
+    "notes": "Re-ran check-rabbitmq-gitops-sync.test.sh (all ok), shellcheck -x clean on the 3 scripts, the check against tmf-gitops main (passes). Mutation: disabled the new exchange-binding reverse check, e2e-reverse-missing-from-gitops failed; reverted. Items 1-2 met; items 3-4 are verbatim MOVED hand-offs carried verbatim and unticked in rabbitmq-prod-user-permissions-live-check; decisions append-only; board validator passes; diff skimmed."
   }
 }
