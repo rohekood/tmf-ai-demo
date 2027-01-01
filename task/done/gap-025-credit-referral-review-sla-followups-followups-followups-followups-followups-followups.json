@@ -1,7 +1,7 @@
 {
   "title": "Pin the supported markdown subset of cleanupSQLFromNotes with one test",
   "description": "Last follow-up on the test helper cleanupSQLFromNotes (services/pocv/internal/infrastructure/postgres/migrate_test.go, from PR #1067). It parses one repo-owned file (RELEASE_NOTES.md) whose format the repo controls, and any unsupported form already fails loudly (the real-notes test errors). Rather than implement CommonMark (tilde or indented or longer fences, closing-# headings, 7+ '#', empty headings), document the supported subset and pin it, so this chain of follow-ups ends.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-credit-referral-review-sla-followups-followups-followups-followups-followups-followups",
     "pr_number": 1230,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1230",
     "pushed_at": "2027-01-01T21:39:32Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:49:39Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1230",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "TestCleanupSQLFromNotesSupportedSubset pins 2 supported and 3 unsupported forms with error substrings; mutations (whitespace-tolerant fences, tilde fences) fail it. Doc comment states the subset. Full pocv race tests and 100% gate ran in CI (Go (services/pocv) pass at 8278b5dc); local container run timed out from host load. gofmt, vet, golangci-lint clean. No findings."
   }
 }
