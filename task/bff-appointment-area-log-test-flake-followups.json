@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-appointment-area-log-test-flake review",
   "description": "Non-blocking findings from the review of PR #1027 (task bff-appointment-area-log-test-flake).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -9,8 +9,17 @@
   ],
   "checklist": [
     {
-      "step": "bff-rabbitmq-debug-consumer-test-race says 'go test -race ./internal/transport/rabbitmq' fails locally every time; on the PR #1027 review run (-race -p 1 -count=1) the package passed (25s). When that task starts, first re-reproduce the race (it may be timing- or load-dependent, e.g. only with a loaded host or -count>1) and record the exact command in its first checklist item.",
-      "done": false
+      "step": "bff-rabbitmq-debug-consumer-test-race says 'go test -race ./internal/transport/rabbitmq' fails locally every time; on the PR #1027 review run (-race -p 1 -count=1) the package passed (25s). When that task starts, first re-reproduce the race (it may be timing- or load-dependent, e.g. only with a loaded host or -count>1) and record the exact command in its first checklist item. RESOLVED: task bff-rabbitmq-debug-consumer-test-race already ran (PR #1044, merged-ready): its first checklist item and decision record the re-reproduction command (go test -race -count=3 -run 'TestDebugConsumer|TestFanoutConsumer' ./internal/transport/rabbitmq) and root cause; no other task file needs editing.",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:07:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Close the only item without editing any other task file: the race task (PR #1044) already re-reproduced the race, recorded the exact command and root cause in its decision, and fixed it. Re-ran go test -race -p 1 -count=1 on services/self-service/bff ./internal/transport/rabbitmq: ok (62.9s).",
+      "rationale": "The item only asked that the reproduction be recorded when the race task starts; that is done, so editing its (closed) checklist would be redundant and breaks the no-edit-other-task rule. Rejected adding new code: nothing left to change."
     }
   ]
 }
