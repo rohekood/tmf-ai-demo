@@ -11,6 +11,22 @@
     {
       "step": "The overdue alert is enabled and routed to the on-call (runbook docs/ERASURE_RUNBOOK.md)",
       "done": false
+    },
+    {
+      "step": "Off-host journal backup is not operative on tmf-gitops main: the CronJob in clusters/dev/release/infra/erasure-journal/backup.yaml ships suspended and the target Secret erasure-journal-backup does not exist (owner question open on tmf-gitops dev-erasure-journal-curl-backup). The parent description asks for the bucket next to off-host backups; track that the owner sets the target and unsuspends it",
+      "done": false
+    },
+    {
+      "step": "Secrets customer-management-erasure and erasure-journal-s3 are committed SOPS in rainoko/enercon-gitops, but tmf-gitops clusters/dev/secrets/README.md (2026-12-31) says the live ones were created with kubectl before the SOPS rule; confirm the cluster Secrets are now the SOPS-managed ones",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops dev runs erasure.appEnv staging (not production, as the parent description names for production); record that production values are set when a production cluster exists",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops PR #24 (journal backup, 17c8fd5) was merged by the raino-agent account, not rainoko; the parent's owner-approval clause rests on #20 and #28 (merged by rainoko); confirm the owner accepts #24",
+      "done": false
     }
   ],
   "decisions": [],
