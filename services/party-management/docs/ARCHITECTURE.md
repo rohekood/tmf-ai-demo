@@ -244,6 +244,20 @@ audited table, so a column added later must be decided. Compatibility (MIGRATION
 only add audit rows and `audit.redact_subject` keeps its signature, so an older image keeps working after
 the up; the down file is not LOSSY (it drops the triggers, the audit rows already written stay).
 
+**Audit redaction lookup indexes.** `audit.redact_subject` used to read every row of `audit.logged_actions`
+inside the erase transaction (4 to 6 s over 1 000 000 audit rows, under the per-customer advisory lock).
+Migrations `000022` to `000032` each build one expression index on `audit.logged_actions`
+(`CREATE INDEX CONCURRENTLY IF NOT EXISTS`, one statement per file, no `lock_timeout`, MIGRATIONS.md s.3):
+`(original_data ->> k)` and `(new_data ->> k)` for `customer_id`, `id`, `owner_id`, `party_id` and
+`related_party_id`, and `user_name` (the actor pseudonymisation). Migration `000033` re-renders
+`audit.redact_subject` with `IndexedLookup: true`, which finds the subject's rows through them (13 to 24 ms
+in the kit's measurement). The files are the kit's rendering (`erasure.AuditRedactIndexMigrations`) and a
+test pins them. Compatibility (MIGRATIONS.md s.1): the index files only add indexes and `000033` keeps the
+function's signature, so an older image works after the up. Rolling back past `000033` needs nothing: the
+older function works with the indexes in place (it is correct without them, only slow), and the down files
+only drop indexes, so none is LOSSY. A build that fails leaves an `INVALID` index that `IF NOT EXISTS` would
+skip: `DROP INDEX CONCURRENTLY audit.<name>` by hand and rerun.
+
 **Redelivery after a lost confirmation.** The confirmation of the first delivery is queued in the erase
 transaction (outbox), so it cannot be lost after the commit; a redelivery finds the party gone and
 confirms `nothing_found`, as in every service (PERSONAL_DATA.md 4.10, decided 2026-12-31: the outcome of a
