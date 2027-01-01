@@ -65,15 +65,19 @@ func brokerURL(t *testing.T) string {
 			rmq = c
 		}
 		if e != nil {
-			err = e
+			err = fmt.Errorf("cannot start rabbitmq container (no container runtime?): %w", e)
 			return
 		}
 		url, err = c.AmqpURL(ctx)
-		if err == nil {
-			err = awaitBroker(url, brokerReadyTimeout)
+		if err != nil {
+			err = fmt.Errorf("cannot read rabbitmq AMQP URL: %w", err)
+			return
+		}
+		if e := awaitBroker(url, brokerReadyTimeout); e != nil {
+			err = fmt.Errorf("rabbitmq container started but the broker is not ready: %w", e)
 		}
 	})
-	require.NoError(t, err, "cannot start rabbitmq (no container runtime?)")
+	require.NoError(t, err, "shared rabbitmq broker unavailable")
 	return url
 }
 

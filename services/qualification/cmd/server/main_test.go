@@ -110,6 +110,28 @@ func newDB(t *testing.T) string {
 	return u[:len(u)-len("postgres?sslmode=disable")] + name + "?sslmode=disable"
 }
 
+// brokerReadyTimeout bounds how long the shared broker may take to accept its first AMQP
+// handshake after the container reports started.
+const brokerReadyTimeout = time.Minute
+
+// awaitBroker polls a real AMQP handshake until it succeeds or the deadline passes. The
+// container's log-based wait strategy can report ready before the AMQP listener completes a
+// handshake on a loaded CI runner, and the shared start-up result is cached, so one early
+// failed dial would fail every test that uses the broker.
+func awaitBroker(url string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		conn, e := amqp.Dial(url)
+		if e == nil {
+			return conn.Close()
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("broker not accepting AMQP connections after %s: %w", timeout, e)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 func rabbitURL(t *testing.T) string {
 	t.Helper()
 	rmqOnce.Do(func() {
@@ -124,6 +146,11 @@ func rabbitURL(t *testing.T) string {
 			return
 		}
 		rmqURL, rmqErr = c.AmqpURL(ctx)
+		if rmqErr == nil {
+			if e := awaitBroker(rmqURL, brokerReadyTimeout); e != nil {
+				rmqErr = fmt.Errorf("rabbitmq container started but the broker is not ready: %w", e)
+			}
+		}
 	})
 	if rmqErr != nil {
 		t.Fatalf("cannot start rabbitmq: %v", rmqErr)
@@ -828,6 +855,9 @@ func TestRun_ResumesConsumingAndPublishingAfterBrokerConnectionLoss(t *testing.T
 	url, err := rmq.AmqpURL(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := awaitBroker(url, brokerReadyTimeout); err != nil {
+		t.Fatalf("rabbitmq container started but the broker is not ready: %v", err)
 	}
 
 	oldDelay := rabbitRetryDelay
