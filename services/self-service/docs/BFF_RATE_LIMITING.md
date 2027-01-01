@@ -13,6 +13,7 @@ Code: `bff/internal/ratelimit` (token-bucket store, client address resolution, c
 | Scope | Applies to | Key | Default (rate, burst) |
 |:------|:-----------|:----|:----------------------|
 | `user` | `/api/*` with a valid token | the token's `sub` | 20 req/s, 60 |
+| `preauth` | every `/api/*` request, counted before the token is checked (so failed authentication is bounded too) | client address | 100 req/s, 300 |
 | `ip` | `/api/*` without an identity: the public qualification routes (`POST /api/qualification/check`, `GET /api/qualification/session/{id}`) | client address | 5 req/s, 20 |
 | `ws-ip` | `/ws/events` and `/ws/debug` connects, before the token is checked | client address | 0.5 conn/s, 10 |
 | `ws-user` | `/ws/events` connects, after the token is checked | the token's `sub` | 0.5 conn/s, 10 |
@@ -20,9 +21,12 @@ Code: `bff/internal/ratelimit` (token-bucket store, client address resolution, c
 
 - An authenticated caller is counted per user, not per address: two users behind one office NAT do
   not share a bucket, and a user who changes address keeps one.
-- A request whose token is missing or invalid is answered `401` by the auth middleware before the
-  limiter sees it. Those are cheap (a local signature check against a cached key set) and are not
-  counted; see Known limitations.
+- A request whose token is missing or invalid is answered `401` by the auth middleware, before the
+  per-user and per-address limiters see it. The `preauth` scope runs before the auth middleware, so
+  those 401s count against the caller's address: past the ceiling the caller gets `429` instead of
+  an unbounded stream of signature checks. The ceiling is deliberately high and its bucket separate
+  from the others, so a person (or a large NAT of people) never meets it; it is a flood guard, not a
+  usage policy. CORS preflight (`OPTIONS`) is not counted.
 - Not limited: `/healthz`, `/readyz` (outside `/api`, so kubelet probes can never be refused) and
   CORS preflight (`OPTIONS`, answered before the limiter).
 - Over the burst on a websocket connection, the server closes it with close code 1008 (policy
@@ -61,13 +65,15 @@ BFF starts: a malformed value stops the BFF with an error naming the variable.
 | `RATE_LIMIT_ENABLED` | `true` | `false` turns every limit off |
 | `RATE_LIMIT_USER_RPS` / `_BURST` | 20 / 60 | `user` scope; rate is a positive number, burst an integer >= 1 |
 | `RATE_LIMIT_IP_RPS` / `_BURST` | 5 / 20 | `ip` scope |
+| `RATE_LIMIT_PREAUTH_RPS` / `_BURST` | 100 / 300 | `preauth` scope |
 | `RATE_LIMIT_WS_CONNECT_RPS` / `_BURST` | 0.5 / 10 | `ws-ip` and `ws-user` scopes (one bucket each) |
 | `RATE_LIMIT_WS_MESSAGE_RPS` / `_BURST` | 10 / 20 | `ws-message` scope |
 | `RATE_LIMIT_MAX_KEYS` | 50000 | most buckets each store keeps |
 | `RATE_LIMIT_TRUSTED_PROXIES` | empty | comma separated IPs or CIDRs whose `X-Forwarded-For` is believed |
 
 The Helm chart exposes them as `env.rateLimit.*` (`releases/charts/bff/values.yaml`), docker compose
-as the same variable names.
+as the same variable names. The `RATE_LIMIT_PREAUTH_*` variables are not wired into either yet (the
+binary default applies): see the follow-up `real-bff-rate-limiting-chart-followups`.
 
 The defaults suit a person using the shop (a page makes a handful of calls; the 60-call burst
 covers a page load) and stop a script within seconds. Tune per environment from the rejection log.
@@ -86,9 +92,12 @@ peer the BFF sees is therefore always a proxy, and the client's address is only 
    never reached. A malformed entry ends the walk at the last valid address. Multiple header lines
    count as one list.
 
-With no trusted proxy configured (the default in the binary), every request is keyed by the peer.
-Behind nginx that would put all anonymous callers in one `ip` bucket, so the chart and compose
-default to the private ranges; narrow it to the pod and ingress CIDRs where you know them. A range
+With no trusted proxy configured (the default in the binary, and the narrowest one: nobody's header
+is believed), every request is keyed by the peer. Behind nginx that would put all anonymous callers
+in one `ip` bucket, so the chart and compose currently default to the private ranges; narrowing that
+default to the pod and ingress CIDRs, and turning `networkPolicy` on by default, are chart and
+compose changes tracked in `real-bff-rate-limiting-chart-followups`. Until then, narrow it per
+environment where you know the CIDRs. A range
 an outsider can connect from must never be listed: that hands them the header.
 
 **In-cluster spoofing.** The private-range default means any pod that can reach the BFF (or nginx)
@@ -119,7 +128,8 @@ The state is in memory and per replica; there is no shared store. Decision and e
   example); the `Store.Allow(key)` method is the seam to replace.
 - The ingress controller could add a coarse per-address limit in front of everything
   (`nginx.ingress.kubernetes.io/limit-rps`); it would be complementary and independent of these.
-  No ingress limiter is configured today in any chart or compose file; adding one is a follow-up.
+  No ingress limiter is configured in any chart or compose file; the BFF's own `preauth` scope now
+  covers the failed-authentication case, so the annotation is optional defence in depth.
 
 ## Memory
 
@@ -135,21 +145,33 @@ there is no background goroutine.
 
 A rejection is logged at `warn` (`request rate limited`, with `scope`, `key`, `where` and
 `rejected_total`). To keep a flood from becoming a log flood, the first rejection of each scope is
-logged, then every 100th. The BFF has no metrics endpoint yet, so there is no counter to scrape:
-see Known limitations.
+logged, then every 100th.
+
+`GET /metrics` on the BFF port serves the counters in the Prometheus text format:
+
+```
+bff_rate_limit_enabled 1
+bff_rate_limit_rejected_total{scope="preauth"} 0
+bff_rate_limit_rejected_total{scope="user"} 0
+... ip, ws-ip, ws-user, ws-message
+```
+
+Every scope is always printed (zero until it rejects) so a rate query has a series from the start;
+the counters reset when the pod restarts (`rate()` handles that). With limiting off, `enabled` is 0
+and the counters stay 0. The route is outside `/api`: not authenticated and not limited. The
+self-service nginx proxies only `/api/` and `/ws/`, so it is not reachable through the ingress; it
+is for an in-cluster scraper, and `networkPolicy` should allow only that scraper. Scrape
+configuration and an alert on a sustained `rate(bff_rate_limit_rejected_total[5m]) > 0` are chart
+work, tracked in `real-bff-rate-limiting-chart-followups`.
 
 ## Known limitations
 
 - **Per replica, not cluster-wide.** See Several replicas: the cluster ceiling is the limit times
   the replica count, and a restart resets the replica's buckets.
-- **Failed authentication is not limited.** `401` responses for a missing or invalid token are
-  produced before the limiter and cost one signature check each; an attacker can send them as fast
-  as the network allows. No ingress per-address limiter is configured today in any chart or compose
-  file, so nothing limits them yet. Adding one (or moving the per-address check before the auth
-  middleware) is a follow-up.
-- **No Prometheus metrics for rejections.** The log line is the only signal; a BFF `/metrics`
-  endpoint (and a rejection counter, `RateLimiter.Rejected` already keeps one per scope) is a gap
-  to close with the rest of the BFF's observability.
+- **Failed authentication is bounded, not blocked.** The `preauth` scope allows a sustained 100
+  requests/s per address (burst 300) through the auth middleware, whatever the result. Behind the
+  in-cluster spoofing caveat above it is keyed by a header a pod can write, like the other
+  per-address scopes.
 - **`/ws/debug` has no per-user connect limit.** It is a developer feed that is already behind the
   per-address connect limit and a token; only `/ws/events` has the per-user connect limit.
 - **Shared addresses.** A large NAT shares one `ip` bucket for its anonymous callers (qualification
