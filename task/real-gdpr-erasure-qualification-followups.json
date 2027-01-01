@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-qualification",
+  "description": "Things the qualification erasure leaves for shared files, other repositories or other tasks (parent task real-gdpr-erasure-qualification). The consumer ships off (QUALIFICATION_ERASURE_QUEUE unset) until the first item lands: the queue, its DLQ and the bindings are already in scripts/rabbitmq/definitions.json, but the parent was scoped to services/qualification and the two shared entries. None blocks the parent's merge.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/qualification, releases, tmf-gitops, docs",
+  "depends_on": [
+    "real-gdpr-erasure-qualification"
+  ],
+  "checklist": [
+    {
+      "step": "Turn the consumer on: in the qualification chart and docker-compose.yml set QUALIFICATION_ERASURE_QUEUE=q.qualification.customer.erasure and ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) and env.appEnv; bump the chart and umbrella versions; in services/qualification/cmd/server set the variable in the tests' default env if wanted",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops (on hold, do when it resumes): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq (queue q.qualification.customer.erasure with x-dead-letter-exchange q.qualification.customer.erasure.dlx, that fanout exchange, the queue q.qualification.customer.erasure.dlq and its binding, and the binding customer.events -> q.qualification.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes), add ERASURE_REF_KEY to the tmf-secrets of every environment that enables qualification, and add qualification to customer-management's ERASURE_EXPECTED_SERVICES only after the consumer is on, or every erasure request stays incomplete",
+      "done": false
+    },
+    {
+      "step": "List the qualification erasure queue and DLQ in docs/ERASURE_RUNBOOK.md if it is not generated",
+      "done": false
+    },
+    {
+      "step": "Prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4; the job belongs to real-data-retention-policy, add qualification to its table list",
+      "done": false
+    },
+    {
+      "step": "The erase drops the session and its evt.qual.checked for a late command of an erased customer, so a caller polling that command's session gets session-not-found; check that the BFF and shopping-cart treat that as a terminal answer and do not retry for ever",
+      "done": false
+    }
+  ]
+}

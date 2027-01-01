@@ -158,6 +158,21 @@ func TestCheckEligibilityUseCase_Check(t *testing.T) {
 		assert.False(t, rabbitmq.IsPermanent(f.uc.Execute(context.Background(), cmd)))
 	})
 
+	t.Run("A command of an erased customer is acknowledged and stores neither the session nor its event", func(t *testing.T) {
+		f := newFixture(nil)
+		f.store.erased = true
+		authCmd := cmd
+		authCmd.CustomerID = "cust-1"
+		f.gis.On("CheckPolygon", mock.Anything, authCmd.Address).Return(true, nil)
+		f.inv.On("GetPortCapacity", mock.Anything, authCmd.Address).Return(5, nil)
+		f.cat.On("GetOffersByCategory", mock.Anything, "Fiber").Return(offers, nil)
+
+		require.NoError(t, f.uc.Execute(context.Background(), authCmd))
+
+		assert.Empty(t, f.store.sessions)
+		assert.Empty(t, f.store.events)
+	})
+
 	t.Run("Anonymous caller gets generic-priced offers", func(t *testing.T) {
 		f := newFixture(nil)
 		f.gis.On("CheckPolygon", mock.Anything, cmd.Address).Return(true, nil)
@@ -449,6 +464,13 @@ func TestOutboxHeaders(t *testing.T) {
 	assert.NotContains(t, got, "Authorization")
 
 	assert.JSONEq(t, `{}`, string(outboxHeaders(context.Background(), "")))
+
+	// A customer's id is stored in canonical form, so the erase finds the row by an exact match.
+	upper := "0F8FAD5B-D9CB-469F-A165-70867728950E"
+	lower := "0f8fad5b-d9cb-469f-a165-70867728950e"
+	cctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUser, upper)
+	cctx = context.WithValue(cctx, rabbitmq.ContextKeyUserID, "{"+upper+"}")
+	assert.JSONEq(t, `{"user":"`+lower+`","X-User-ID":"`+lower+`"}`, string(outboxHeaders(cctx, "")))
 
 	// X-User-ID (ContextKeyUserID) is persisted so the relayed event reaches the user's /ws/events.
 	uctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "u-42")
