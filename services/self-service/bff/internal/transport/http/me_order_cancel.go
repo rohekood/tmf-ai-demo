@@ -54,6 +54,7 @@ func (h *MeOrderHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !found {
+		h.spendLookupOnNoCustomer(r.Context(), id)
 		writeOrderNotFound(w)
 		return
 	}

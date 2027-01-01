@@ -98,7 +98,9 @@ func TestMeOrders_NoCustomerYetOwnsNothing(t *testing.T) {
 	} {
 		om := newInventoryStub(t, 200, ownedOrder)
 		rr := callProducts(orderMux(t, &callRecorder{replies: replies}, om.srv.URL), "/api/me/orders/"+orderID, "u@example.com")
-		if rr.Code != 404 || len(om.got) != 0 {
+		// The order is still looked up (and the answer dropped) so that a caller with no customer is not
+		// answered measurably faster than one whose order is foreign or unknown.
+		if rr.Code != 404 || len(om.got) != 1 || strings.Contains(rr.Body.String(), "cust-") {
 			t.Errorf("%s: %d, upstream %v", name, rr.Code, om.got)
 		}
 	}

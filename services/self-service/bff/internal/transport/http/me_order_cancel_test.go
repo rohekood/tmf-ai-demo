@@ -255,8 +255,54 @@ func TestMeOrderCancel_RequiresAUUIDAndAVerifiedEmail(t *testing.T) {
 func TestMeOrderCancel_CallerWithNoCustomerOwnsNothing(t *testing.T) {
 	om := newOMStub(t, 200, ownedOrder, 201, cancelOK)
 	rec := &callRecorder{replies: map[string][]byte{queryPartySearch: []byte(`[]`)}}
-	if rr := postCancel(cancelMux(t, rec, om.srv.URL), orderID, "u@example.com"); rr.Code != 404 || len(om.calls) != 0 {
+	rr := postCancel(cancelMux(t, rec, om.srv.URL), orderID, "u@example.com")
+	// The order is read (and the answer dropped) so that this 404 costs what a foreign order's costs; nothing is cancelled.
+	if rr.Code != 404 || len(om.calls) != 1 || om.calls[0] != "GET "+productOrderPath+"/"+orderID {
 		t.Errorf("got %d, upstream %v", rr.Code, om.calls)
+	}
+}
+
+func TestMeOrderCancel_CallerWithNoCustomerGetsTheSame404WhateverTheLookupAnswers(t *testing.T) {
+	notFound := func(rr *httptest.ResponseRecorder) string {
+		var b rpcFailureBody
+		_ = json.Unmarshal(rr.Body.Bytes(), &b)
+		return rr.Result().Status + " " + b.Error
+	}
+	want := notFound(postCancel(cancelMux(t, readyCustomer(), newOMStub(t, 200, `{"id":"x"}`, 201, cancelOK).srv.URL), orderID, "u@example.com"))
+	for _, status := range []int{200, 404, 500} {
+		om := newOMStub(t, status, ownedOrder, 201, cancelOK)
+		rec := &callRecorder{replies: map[string][]byte{queryPartySearch: []byte(`[]`)}}
+		rr := postCancel(cancelMux(t, rec, om.srv.URL), orderID, "u@example.com")
+		if notFound(rr) != want || len(om.calls) != 1 {
+			t.Errorf("lookup %d: got %d %q, upstream %v", status, rr.Code, rr.Body.String(), om.calls)
+		}
+	}
+	// An unreachable Order Management changes nothing for a caller with no customer either.
+	dead := newOMStub(t, 200, ownedOrder, 201, cancelOK)
+	dead.srv.Close()
+	rec := &callRecorder{replies: map[string][]byte{queryPartySearch: []byte(`[]`)}}
+	if rr := postCancel(cancelMux(t, rec, dead.srv.URL), orderID, "u@example.com"); notFound(rr) != want {
+		t.Errorf("unreachable: got %d %q", rr.Code, rr.Body.String())
+	}
+}
+
+// Order Management answers a repeat cancel of a cancelled order 201 again (idempotent, ARCHITECTURE s.1.5),
+// and the BFF relays it as the same 200 {state: cancelled}: a double click, a retry after a lost answer and a
+// second tab all end on the same page, not on an error.
+func TestMeOrderCancel_RepeatCancelOfACancelledOrderIsTheSame200(t *testing.T) {
+	om := newOMStub(t, 200, ownedOrder, 201, cancelOK)
+	mux := cancelMux(t, readyCustomer(), om.srv.URL)
+	first := postCancel(mux, orderID, "user@example.com")
+	second := postCancel(mux, orderID, "user@example.com")
+	var got orderCancelled
+	if second.Code != 200 || json.Unmarshal(second.Body.Bytes(), &got) != nil || got.ID != orderID || got.State != "cancelled" {
+		t.Fatalf("repeat: got %d %q", second.Code, second.Body.String())
+	}
+	if first.Code != second.Code || first.Body.String() != second.Body.String() {
+		t.Errorf("first %d %q differs from repeat %d %q", first.Code, first.Body.String(), second.Code, second.Body.String())
+	}
+	if len(om.calls) != 4 {
+		t.Errorf("each cancel reads then cancels: upstream %v", om.calls)
 	}
 }
 

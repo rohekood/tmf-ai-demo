@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-bff-order-cancel-followups review",
+  "description": "Non-blocking findings from the review of real-bff-order-cancel-followups (PR #1051, https://github.com/rohekood/tmf-ai-demo/pull/1051).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-bff-order-cancel-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Order cancel does not stop billing: Rating charges of a cancelled order stay and a later bill run bills them; a bill already paid is not refunded by evt.order.management.cancelled (Account Payment refunds only the checkout saga payment). Decide and build: reverse the charges on cancel and refund bill payments of the order, or state the limit in the customer text (tracked partly in gap-025-product-order-cancel-followups)",
+      "done": false
+    },
+    {
+      "step": "Customer is not told when the cancel refund is refused by the gateway (dead-lettered for an operator) or the cluster runs without sagaPayment/gitops binding; add a customer notice or an operator alert so the refund promise cannot silently fail (real-payment-refund-on-cancel-followups covers the notice)",
+      "done": false
+    },
+    {
+      "step": "Tidy the CancelOrderSection.tsx doc comment: 'refunds the checkout payment of a cancelled order in full (not bills already collected) (no fee, ...' has two adjacent parentheticals; merge into one sentence",
+      "done": false
+    },
+    {
+      "step": "Refund wording for a free cart: there is no checkout payment, so change the cancel dialog and the cancelled-order confirmation sentence to \"Any payment taken at checkout for this order is refunded in full to the payment method it was taken from.\" in CancelOrderSection.tsx, OrderConfirmationPage.tsx, smoke/run.mjs and ANALYSIS_ORDERING.md, with a free-cart test",
+      "done": false
+    }
+  ]
+}

@@ -1262,24 +1262,27 @@ it needs a valid JWT (not in the public allowlist). `{id}` must be a UUID (400 o
 | Step | Detail |
 |:-----|:-------|
 | Caller | The customer is resolved from the verified email claim (party, then customer), never from the request. No customer answers 404. |
-| Ownership | The BFF reads the order as itself (`order:read:any`) and continues only when its `customer` relatedParty is the caller's customer. A foreign, unowned or unknown order answers one and the same 404 `Order not found`, and is never cancelled. |
+| Ownership | The BFF reads the order as itself (`order:read:any`) and continues only when its `customer` relatedParty is the caller's customer. A foreign, unowned or unknown order answers one and the same 404 `Order not found`, and is never cancelled. A caller with no customer gets that 404 too, after the same order lookup (its answer dropped): see "Timing" below. |
 | Cancel | TMF622 `POST .../cancelProductOrder` `{productOrder: {id}, cancellationReason: "Cancelled by the customer"}` as the BFF, with its own client-credentials token of scope `order:cancel:any` (a token of its own, so the read token never carries the cancel scope). Same `ORDER_MANAGEMENT_CLIENT_ID`/`_SECRET`; on Auth0 the application must be allowed `order:cancel:any` on the Order Management API. |
 
 | Order Management answers | BFF answers | Body |
 |:--|:--|:--|
-| `201` | `200` | `{id, state: "cancelled"}` |
+| `201` | `200` | `{id, state: "cancelled"}`. **Idempotent:** a repeat cancel of an already cancelled order is answered `201` by Order Management (it queues the event again) and so is the same `200 {id, state: "cancelled"}` here (pinned by `TestMeOrderCancel_RepeatCancelOfACancelledOrderIsTheSame200`): a double click or a retry after a lost answer ends on the same page. |
 | `404` (gone between the read and the cancel) | `404` | `{error: "Order not found", correlationId}` |
 | `409` (fulfilled or installed, held for credit review, already in another terminal state, or a termination order) | `409` | `{error: "This order can no longer be cancelled. ...", correlationId}`: a fixed text; Order Management's own reason names internal states, so it is logged (Info, with the correlation id) and not relayed |
 | anything else, a failed token, a timeout, an unreachable service | `502` | `{error: "Failed to cancel the order. Reference: <id>", correlationId}` (details logged only) |
 
-**UI.** `OrderConfirmationPage` shows `CancelOrderSection` once the order is read and while it is not cancelled: a "Cancel order" button
+**Timing (accepted, partly closed).** A caller with no customer used to answer about 3x faster (4 vs 12 ms in compose) than one asking for a foreign or unknown order, because it returned before the order lookup. The lookup is now done for that caller too and its answer (and any failure) dropped, on both `GET /api/me/orders/{id}` and the cancel, so the three 404 cases cost the same upstream read. What is left is accepted: the customer resolution itself (party, then customer search) is cheaper for an unknown email than for a known one, which tells a caller only about their own account, never about an order id. The cost is one extra read of Order Management for a caller with no customer.
+
+**UI.** `OrderConfirmationPage` shows `CancelOrderSection` once the order is read and `canOfferCancel(state)` (`orderCancellable.ts`) is true: a "Cancel order" button
 that opens the shared confirmation dialog (`useConfirm`, the `Modal`: focus moves into it, starts on the safe "Keep order" button, is trapped,
-Escape and "Keep order" leave the order alone, focus returns to the button). The dialog says that the order is cancelled and cannot be restarted
-(a new order is placed instead), that any payment taken will be returned to your payment method, and that an order already being fulfilled or
-installed can no longer be cancelled. The text deliberately names **no refund timeline or amount**: the payment refund
-(`real-payment-refund-on-cancel`) is built separately, and the wording stays true whatever it does. On success the order is refetched, the page turns
+Escape and "Keep order" leave the order alone, focus returns to the button). **When it is offered (decision, TMF622 productOrder states):** not for `cancelled` (the page shows the cancelled notice), `rejected` and `failed` (final), `assessingCancellation` and `pendingCancellation` (TMF622's own states for a cancel already under way), nor `held` (TMF622 would allow it, but Order Management decides a held order by the credit review and always answers 409). Every other state, and an order without a state, offers it: whether fulfilment has completed or an installation is recorded is Order Management's rule and is not copied to the UI, so a late 409 is still shown as the server's reason. The dialog says that the order is cancelled and cannot be restarted
+(a new order is placed instead), that the payment taken at checkout for this order is refunded in full to the payment method it was taken from, and that an order already being fulfilled or
+installed can no longer be cancelled. **Refund wording (decision):** Account Payment refunds the checkout (saga) payment of a cancelled order in full, automatically (`real-payment-refund-on-cancel`, `services/account-payment/docs/ARCHITECTURE.md` s.5 "Order cancelled"; no fee, no partial cancel), so the text says "refunded in full". It says nothing about bills already collected or rating charges (Account Payment's `CancelSagaPayment` refunds only the checkout payment, `services/account-payment/internal/usecase/saga.go`; the bill-payment refund is a separate follow-up task), and names **no date or amount**: when the money shows is the bank's, and a refund the gateway definitely refuses is logged and dead-lettered for an operator (the customer is not told). The owner's "Refund on request only" answer (2026-12-29) is about paying out an account-credit balance, not a payment of a cancelled order, so it does not make this refund on request. On success the order is refetched, the page turns
 into "Order cancelled" (a status notice) and focus moves to its heading. A refusal (409 and the rest) shows the server's reason in an alert,
-focuses it, and leaves the order as it is.
+focuses it, and leaves the order as it is. The hint sits a `0.75rem` above the button (`.cancel-order .field-hint`); the browser smoke (`order-cancel`, `order-cancel-refused`, `order-cancel-not-offered`) checks the gap, the dialog text, Keep versus confirm, the refusal alert and the held order.
+
+**Operator-wide token (not done here).** The BFF still cancels with an operator-wide `order:cancel:any` token because Auth0's access token has no customer id; forwarding the customer token with Order Management's per-customer `order:cancel` waits for `real-auth0-customer-id-claim` (see `real-bff-order-cancel-followups` decisions).
 
 ## Ending a product (`real-product-termination-self-service`)
 **BFF route: `POST /api/me/products/{id}/terminate`** (no body), registered with `GET /api/me/products[/{id}]` when `PRODUCT_INVENTORY_URL`

@@ -7,6 +7,7 @@ import { useOrder } from './api';
 import { ItemFee, OneTimeFee, TaxBreakdown } from './cartTotals';
 import InstallationStep from './InstallationStep';
 import CancelOrderSection from './CancelOrderSection';
+import { canOfferCancel } from './orderCancellable';
 
 const ORDER_SUMMARY_UNAVAILABLE =
     'The order summary is not available right now. Your order is placed; keep the order ID above.';
@@ -42,7 +43,7 @@ export default function OrderConfirmationPage() {
             </p>
             {cancelled && (
                 <div className="alert alert-info alert--stacked" role="status" data-testid="order-cancelled">
-                    Your order was cancelled. Any payment taken will be returned to your payment method.
+                    Your order was cancelled. The payment taken at checkout for this order is refunded in full to the payment method it was taken from.
                 </div>
             )}
 
@@ -75,7 +76,7 @@ export default function OrderConfirmationPage() {
                 {status}
             </p>
 
-            {orderId && cart && !cancelled && <CancelOrderSection orderId={orderId} />}
+            {orderId && cart && canOfferCancel(cart.state) && <CancelOrderSection orderId={orderId} />}
 
             {orderId && !cancelled && <InstallationStep orderId={orderId} />}
 
