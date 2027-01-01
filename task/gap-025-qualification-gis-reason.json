@@ -18,7 +18,7 @@
     },
     {
       "step": "docs (qualification ARCHITECTURE constraint table, ANALYSIS_ORDERING) updated; harness:run-checks, 100% coverage on touched modules, compose smoke through the BFF with a missing street and with city Nowhere",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -52,9 +52,21 @@
       "recorded_by": "task-worker",
       "decision": "Third checklist item left unticked: docs were updated and rpc, usecase and domain packages measured 100.0% locally, but the compose smoke and the container-backed packages (postgres, cmd/server, cmd/mock-gis) could not run here (podman 'create keyring ... Disk quota exceeded').",
       "rationale": "Not claiming what did not run; CI 'Go (services/qualification)' is the record, the smoke with a missing street and city Nowhere is still to be done."
+    },
+    {
+      "timestamp": "2027-01-01T22:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Ran the compose smoke (item 3) with the real geo-address service and ticked item 3: a missing street shows 'Address not recognised: check street, number, zip and city', city Nowhere shows 'Address outside service area', a valid address is QUALIFIED.",
+      "rationale": "Stack: docker compose project gap025smoke, profile dev-auth with the repo's own token-issuer (AUTH_ISSUER_MODE=local, AUTH_ISSUER_URL=http://token-issuer:9000/, per services/self-service/docs/LOCAL_TOKEN_ISSUER.md) and the self-service-dev UI; services: qualification, geo-address (not mock-gis), bff, product-catalog-management, catalog-seed, pricing, resource-allocation (answers qualification's capacity query; without it every check ended status Error after 10 s), resource-inventory, valkey, postgres, rabbitmq, credit-check. Logged in through the UI's 'Log in as customer' dev login (real issuer token, no bypass). Evidence under /tmp/claude-1000/s/137115921679/scratchpad/gap-025-qualification-gis-reason/: 02-missing-street.png and 03-city-nowhere.png (UI), bff-curl.log (BFF POST /api/qualification/check then GET session: constraints 'Address not recognised: ...' vs 'Address outside service area'; valid address Qualified), log-geo-address.txt (0 errors; 'geography checked' reason OUT_OF_FOOTPRINT / empty), log-qualification.txt, log-bff.txt, shoot.mjs/shoot.log. Findings: geo-address answers reason OUT_OF_FOOTPRINT for Nowhere and INVALID_ADDRESS for the blank street, as the review required. Browser console: only two 504s on GET /api/me/products and /api/me/customer, because customer-management and product-inventory were deliberately not started (unrelated to qualification); no JS errors. Logs: the only qualification ERROR lines after the full stack was up are one 'session not found' per check (the BFF's first poll of the session before it is stored, existing behaviour, not part of this change); earlier error lines in the log come from the first minutes before resource-allocation was started. BFF log errors are 'resolve party' RPC timeouts (customer-management not started). Not run: the valid-address UI screenshot (04-valid-address.png does not show results, the form was left in an unexpected state), the BFF curl covers that case. Environment: the devcontainer cannot reach 127.0.0.1-published ports, so a compose override outside the repo published 8088 and 9000 on all interfaces and a throwaway node proxy forwarded localhost to host.containers.internal; both were removed. Torn down with 'down -v' for project gap025smoke; no tmf-* containers remain."
+    },
+    {
+      "timestamp": "2027-01-01T22:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Correction to the 2027-01-01T21:47:00Z decision: the TMF679 field that carries the reason an offering is not qualified is 'eligibilityUnavailabilityReason' (ProductOfferingQualificationItem / EligibilityUnavailabilityReason), not 'alteration/eligibilityUnavailabilityReason'.",
+      "rationale": "The earlier entry is append-only and left unedited; this records the right name (follow-up item 3 of the review). The conclusion is unchanged: TMF679 separates why an item is unavailable from the qualification result, which is what the new constraint text carries."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-qualification-gis-reason",
     "pr_number": 1241,
