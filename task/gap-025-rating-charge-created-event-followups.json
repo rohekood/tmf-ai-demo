@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T08:48:15Z",
@@ -53,5 +53,11 @@
       "decision": "The event href is pinned by a test that asserts equality with handler.ChargePath (publisher keeps its own constant), and the handler package tests compare the event with the read API's resource via an exported publisher.ChargeCreatedPayload.",
       "rationale": "Importing handler from publisher (or the reverse) would couple two adapters; a test in the external test packages catches drift just as well. Rejected: a shared exported constant in core (nothing else there knows of HTTP paths)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-rating-charge-created-event-followups",
+    "pr_number": 1058,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1058",
+    "pushed_at": "2027-01-01T08:54:15Z"
+  }
 }
