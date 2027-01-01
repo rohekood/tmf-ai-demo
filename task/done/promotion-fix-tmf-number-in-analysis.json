@@ -1,7 +1,7 @@
 {
   "title": "Correct 'TMF677' to TMF671 (Promotion Management) in the shared docs",
   "description": "Promotion Management is TMF671; TMF677 is Usage Consumption (owner 2026-12-24). docs/ANALYSIS.md line about Promotion Management and its pricing row, services/pricing/docs/ARCHITECTURE.md and the task titles still say TMF677. docs/ANALYSIS.md is a shared area, so this runs alone. Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/ANALYSIS.md (shared), services/pricing/docs/ARCHITECTURE.md",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:33:10Z",
@@ -31,5 +30,12 @@
     "pr_number": 1070,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1070",
     "pushed_at": "2027-01-01T12:33:29Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:34:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1070",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified against TM Forum: github.com/tmforum-apis/TMF671_Promotion swagger v4.1.0 is titled 'Promotion Management'; github.com/tmforum-apis/TMF677_UsageConsumption README is 'TMF677 UsageConsumption'. Area-field edit on the closed design task is metadata named by this task's own checklist item 1, not another task's checklist: acceptable. validate-task-board clean, check-external-doc-citations ok. Docs-only, no smoke surface. Remaining TMF677 mentions are historical quotes in done tasks and the design doc's correction note."
   }
 }
