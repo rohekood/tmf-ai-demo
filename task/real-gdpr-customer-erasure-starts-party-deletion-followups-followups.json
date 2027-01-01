@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T00:59:22Z",
@@ -31,5 +31,11 @@
       "decision": "Item 2: reworded only party-management's JWTMiddleware comment (no behaviour change). customer-management's identical inaccurate comment is outside this task's scope (services/party-management only), so it is a checklist step on gap-010-party-saga-commands-system-path.",
       "rationale": "Rejected editing customer-management here to respect the stated scope."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-customer-erasure-starts-party-deletion-followups-followups",
+    "pr_number": 1019,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1019",
+    "pushed_at": "2027-01-01T01:03:33Z"
+  }
 }
