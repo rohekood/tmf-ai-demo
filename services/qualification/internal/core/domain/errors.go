@@ -47,3 +47,7 @@ var ErrSessionNotFound = errors.New("session not found")
 
 // ErrSessionExpired means the qualification session exists but is past its expiry.
 var ErrSessionExpired = errors.New("session expired")
+
+// ErrCustomerErased means the command names a customer whose data was erased
+// (docs/architecture/PERSONAL_DATA.md s.4.5): nothing of it is stored, and retrying cannot help.
+var ErrCustomerErased = errors.New("customer erased")

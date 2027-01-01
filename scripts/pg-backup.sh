@@ -56,7 +56,8 @@ migration_version() {
 # object_count prints how many user objects database $1 holds: tables, partitioned tables, views,
 # materialized views, sequences and foreign tables (pg_class), functions and procedures (pg_proc),
 # enum, composite, domain and range types (pg_type; array types, the row types of tables and
-# multiranges are not counted on their own), and schemas other than public (pg_namespace), all
+# multiranges are not counted on their own, and neither are the constructor functions PostgreSQL creates
+# for a range or multirange type: a range type is one object), and schemas other than public (pg_namespace), all
 # outside the system schemas. Objects that belong to an extension are not counted, so a database
 # that only has extensions installed still counts as empty. Not counted: large objects,
 # publications, event triggers and other objects that live outside a schema.
@@ -66,7 +67,8 @@ object_count() {
       AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'))
     + (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_(toast|temp)'
-      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'))
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'i' AND d.refclassid = 'pg_type'::regclass))
     + (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
       WHERE (t.typtype IN ('e','d','r') OR (t.typtype = 'c' AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.typrelid AND c.relkind = 'c')))
       AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_(toast|temp)'
