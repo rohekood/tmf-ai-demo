@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from amqpconn-dial-tests-flake-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1076 (task amqpconn-dial-tests-flake-followups-followups).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "depends_on": [
+    "amqpconn-dial-tests-flake-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to amqp-broker-readiness-rollout-helper-proposal: The decision to keep per-package awaitBroker copies cites amqp-broker-readiness-rollout as already using the per-service copy, but that task is still open and its first checklist item (decide per-service copy vs shared pkg/ helper) is undecided. When that decision lands, confirm it is per-service copy; if it chooses a shared pkg/ helper, revisit the three qualification copies.",
+      "done": true
+    },
+    {
+      "step": "Record, in this task's own decisions, the basis for keeping the three per-package awaitBroker copies in services/qualification without waiting for the rollout task's per-service-versus-shared decision (done: see decisions). No other task's file is edited.",
+      "done": true
+    },
+    {
+      "step": "Raise the rollout's open per-service-copy versus shared pkg/ helper item with its owner through a follow-up task (amqp-broker-readiness-rollout-helper-proposal) instead of editing amqp-broker-readiness-rollout.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:49:10Z",
+      "recorded_by": "task-worker",
+      "decision": "services/qualification keeps its three awaitBroker copies for now, on the working assumption that the rollout will use per-service copies. This is this task's own decision only; the rollout task amqp-broker-readiness-rollout is not edited and its first item (per-service copy versus shared pkg/ helper) stays open for its owner.",
+      "rationale": "Waiting is not possible: that task's first item stays open until the pkg/ area is free, and this task would block indefinitely. A shared pkg/ helper needs its own non-parallel PR in a shared area and the rollout names qualification cmd/server as its reference implementation, which is only coherent with a per-service copy. TMF has no bearing on test helpers. Rejected: a shared pkg/ helper (shared-area PR, couples 27 services to one change) and an internal/testutil package in qualification (ships test code in a production module, subject to the coverage gate). If the rollout owner later picks a shared helper, revisiting qualification is part of that move. The follow-up task amqp-broker-readiness-rollout-helper-proposal carries that confirmation."
+    },
+    {
+      "timestamp": "2027-01-01T17:50:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: reverted task/amqp-broker-readiness-rollout.json to origin/main, reworded the decision to stop claiming the rollout task records it, and replaced the original checklist item (confirm once the rollout decides) with two items whose deliverables exist in this PR; the confirmation moves to a new follow-up task.",
+      "rationale": "A task must not edit another task's file, and the confirm-when-it-lands item cannot be ticked before the rollout decides, so ticking it would be a tick without a deliverable. Rejected: leaving the item ticked (no deliverable), and keeping the edit to the rollout file (forbidden, and pre-empts its owner)."
+    },
+    {
+      "timestamp": "2027-01-01T17:51:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Restored the original checklist item verbatim in first position, prefixed MOVED to amqp-broker-readiness-rollout-helper-proposal, and carried its full text unticked in that follow-up task. Ticked on this task only because the work is handed over, not done here.",
+      "rationale": "Items are never deleted or reworded smaller. The item cannot be completed in this task because it waits on the rollout owner's decision, so it moves to a task that can wait. Rejected: leaving it unticked here (would block this task on another task's open decision) and keeping my earlier replacement text (reworded the original)."
+    }
+  ],
+  "git": {
+    "branch": "task/amqpconn-dial-tests-flake-followups-followups-followups",
+    "pr_number": 1156,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1156",
+    "pushed_at": "2027-01-01T16:52:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:51:12Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1156",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework verified: task/amqp-broker-readiness-rollout.json identical to origin/main; decision is local and worded as this task's own; original item restored verbatim as MOVED and carried unticked in amqp-broker-readiness-rollout-helper-proposal; validate-task-board clean. JSON-only PR, no visible surface. Non-blocking: first decision was reworded in place in round 1 (disclosed in a later decision; never on main); MOVED item ticked per current practice pending owner-board-moved-item-tick-policy; decision text says the rollout names qualification cmd/server as reference but its stated reference is amqpconn_test.go (cmd/server is cited as an example copy). Tracked in followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:51:48Z",
+    "verdict": "merge",
+    "notes": "JSON-only PR. Checked: task/amqp-broker-readiness-rollout.json identical to origin/main (no diff from merge base); original checklist item text exact under MOVED prefix and carried unticked in amqp-broker-readiness-rollout-helper-proposal; origin/main version of this task had no decisions so append-only holds (in-PR reword never reached main); MOVED tick follows current practice, policy open in owner-board-moved-item-tick-policy, non-blocking; followups file exists; validate-task-board clean (1148 files). No code, so no coverage/smoke run."
+  }
+}
