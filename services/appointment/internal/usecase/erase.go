@@ -28,6 +28,8 @@ type EraseCustomer struct {
 	cancel ports.AppointmentCanceller
 	keys   *erasure.Keys
 	now    func() time.Time
+	// margin is the time one more cancel needs, see CancelMargin.
+	margin time.Duration
 }
 
 var _ ports.ErasureUseCase = (*EraseCustomer)(nil)
@@ -36,7 +38,14 @@ var _ ports.ErasureUseCase = (*EraseCustomer)(nil)
 // has not happened yet is called off, with the withdrawal of its dispatch from the field workforce
 // system (the Workforce port), before the rows are anonymised.
 func NewEraseCustomer(store ports.ErasureStore, tm ports.TransactionManager, cancel ports.AppointmentCanceller, keys *erasure.Keys, now func() time.Time) *EraseCustomer {
-	return &EraseCustomer{store: store, tm: tm, cancel: cancel, keys: keys, now: now}
+	return &EraseCustomer{store: store, tm: tm, cancel: cancel, keys: keys, now: now, margin: CancelMargin(DefaultWorkforceTimeout)}
+}
+
+// WithWorkforceTimeout sets the workforce timeout the service runs with (APPOINTMENT_WFM_TIMEOUT), so
+// the time phase 1 keeps for one more cancel follows it (CancelMargin). It returns the use case.
+func (u *EraseCustomer) WithWorkforceTimeout(d time.Duration) *EraseCustomer {
+	u.margin = CancelMargin(d)
+	return u
 }
 
 // ErrLiveVisitAppeared is returned, and the message retried, when a visit of the customer was booked
@@ -134,14 +143,21 @@ func (u *EraseCustomer) markErasing(ctx context.Context, customerID string) erro
 // at least one visit, so the retries make progress.
 var ErrDeliveryBudget = errors.New("the delivery ran out of time before all visits were cancelled")
 
-// cancelMargin is the time one more cancel needs: the workforce timeout (5 s by default) and a
-// second for the transaction. Phase 1 starts no cancel with less left of the delivery's deadline.
-const cancelMargin = 6 * time.Second
+// transactionSlack is added to the workforce timeout for the cancel's own transaction.
+const transactionSlack = time.Second
+
+// CancelMargin is the time one more cancel needs: the workforce timeout and a second for the
+// transaction (6 s with the default 5 s). Phase 1 starts no cancel with less left of the delivery's
+// deadline. It is derived from the configured timeout, never a constant of its own, so raising
+// APPOINTMENT_WFM_TIMEOUT cannot leave phase 1 starting cancels that the message timeout cuts off.
+func CancelMargin(workforceTimeout time.Duration) time.Duration {
+	return workforceTimeout + transactionSlack
+}
 
 // cancelLive cancels the customer's confirmed appointments, each in its own transaction, and returns
 // which it left: one whose work order is already completed cannot be cancelled (the installation
 // happened), it stays and is anonymised like the finished ones. It stops with ErrDeliveryBudget when
-// the deadline of ctx leaves less than cancelMargin for the next cancel.
+// the deadline of ctx leaves less than the cancel margin for the next cancel.
 func (u *EraseCustomer) cancelLive(ctx context.Context, customerID string) (map[string]bool, error) {
 	ids, err := u.store.LiveAppointmentIDs(ctx, customerID)
 	if err != nil {
@@ -149,7 +165,7 @@ func (u *EraseCustomer) cancelLive(ctx context.Context, customerID string) (map[
 	}
 	completed := map[string]bool{}
 	for i, id := range ids {
-		if deadline, ok := ctx.Deadline(); ok && i > 0 && time.Until(deadline) < cancelMargin {
+		if deadline, ok := ctx.Deadline(); ok && i > 0 && time.Until(deadline) < u.margin {
 			return nil, fmt.Errorf("%w: %d visits left", ErrDeliveryBudget, len(ids)-i)
 		}
 		_, err := u.cancel.CancelForErasure(ctx, id)

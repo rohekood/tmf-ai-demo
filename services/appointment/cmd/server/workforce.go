@@ -81,8 +81,9 @@ type workforceConfig struct {
 // lies days ahead. The offset is refused in production even when the stand-in is allowed: a
 // shifted clock would book and complete visits at the wrong time. The seed is refused in
 // production for the same reason (fixture technicians must not take real visits).
-// APPOINTMENT_WFM_TIMEOUT (default 5s, a positive Go duration) bounds each call to the workforce
-// system made inside a transaction.
+// APPOINTMENT_WFM_TIMEOUT (default 5s, a positive Go duration, under the consumer's message timeout
+// less a second) bounds each call to the workforce system made inside a transaction; the erase's
+// time for one more cancel is derived from it (usecase.CancelMargin).
 func readWorkforceConfig(getEnv func(string) string) (workforceConfig, error) {
 	cfg := workforceConfig{provider: strings.ToLower(strings.TrimSpace(getEnv("APPOINTMENT_WFM_PROVIDER")))}
 	if cfg.provider == "" {
@@ -95,6 +96,12 @@ func readWorkforceConfig(getEnv func(string) string) (workforceConfig, error) {
 	if cfg.timeout, err = envconfig.PositiveDuration("APPOINTMENT_WFM_TIMEOUT", strings.TrimSpace(getEnv("APPOINTMENT_WFM_TIMEOUT")),
 		usecase.DefaultWorkforceTimeout, "5s"); err != nil {
 		return cfg, err
+	}
+	// A cancel of the erase (workforce call and transaction) must fit in one delivery, or phase 1 of
+	// the erase of a customer with a live visit could never finish.
+	if m := usecase.CancelMargin(cfg.timeout); m >= messageTimeout {
+		return cfg, fmt.Errorf("APPOINTMENT_WFM_TIMEOUT %s is too long: with the transaction (%s) it must stay under the consumer's message timeout %s, or the erase of a customer's visits cannot finish",
+			cfg.timeout, m, messageTimeout)
 	}
 	if cfg.seedCrew, err = envBool(getEnv, "APPOINTMENT_STANDIN_SEED_CREW"); err != nil {
 		return cfg, err

@@ -90,6 +90,10 @@ var (
 // APPOINTMENT_OUTBOX_RETENTION says otherwise.
 const defaultOutboxRetention = 7 * 24 * time.Hour
 
+// messageTimeout bounds one delivery of a consumer message (the erase included). The workforce
+// timeout plus the cancel transaction must fit in it (readWorkforceConfig checks).
+const messageTimeout = 30 * time.Second
+
 // defaultPort is the HTTP port unless HTTP_PORT says otherwise; a variable so tests can point it
 // at their sentinel port.
 var defaultPort = "8080"
@@ -189,7 +193,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	opts := append(workforceOptions(localCrew, wfm.timeout), usecase.WithErasureGuard(erasureRepo),
 		usecase.WithClock(func() time.Time { return clock().Add(offset) }))
 	uc := usecase.New(repo, tm, publisher.NewOutboxPublisher(), wfAdapter, opts...)
-	eraser := usecase.NewEraseCustomer(erasureRepo, tm, uc, erasureKeys, clock)
+	eraser := usecase.NewEraseCustomer(erasureRepo, tm, uc, erasureKeys, clock).WithWorkforceTimeout(wfm.timeout)
 	if wfm.seedCrew {
 		if err := seedFixtureCrew(ctx, uc); err != nil {
 			return err
@@ -202,7 +206,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// subscribe creates one consumer and binds the handler to its routing key; a failure closes the
 	// consumers made before it (closers), so a half-built set never lives on.
 	subscribe := func(closers *[]func(), conn *amqp.Connection, exchange, queue, key string, h rabbitmq.ConsumerHandler) error {
-		c, err := newConsumerFunc(conn, exchange, queue, rabbitmq.WithMessageTimeout(30*time.Second))
+		c, err := newConsumerFunc(conn, exchange, queue, rabbitmq.WithMessageTimeout(messageTimeout))
 		if err != nil {
 			return fmt.Errorf("failed to create consumer %s: %w", queue, err)
 		}
