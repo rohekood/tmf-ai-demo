@@ -69,6 +69,10 @@ plan_case ui-external-file-lookalike pull_request testdata/a.b/cases.json.bak "$
 plan_case ui-external-dot-is-literal pull_request testdata/axb/cases.json "$(out '[]' false false false false false)"
 plan_case ui-external-dir-sibling-prefix pull_request services/self-service/docs/contracts-old/a.json "$(out '[]' false false false false false)"
 plan_case ui-external-other-docs pull_request services/self-service/docs/other.md "$(out '[]' false false false false false)"
+# Every Dockerfile is checked against go.work by check-dockerfile-go-version.sh.
+plan_case dockerfile pull_request services/b/Dockerfile "$(out '[]' false false false true false)"
+plan_case dockerfile-variant pull_request services/b/api.Dockerfile.dev "$(out '[]' false false false true false)"
+plan_case dockerfile-lookalike pull_request services/b/Docker/file "$(out '[]' false false false false false)"
 plan_case go-work pull_request go.work "$(out '["pkg","services/a"]' true false false true false)"
 plan_case helm-chart pull_request releases/charts/x/values.yaml "$(out '[]' false false true false false)"
 plan_case helm-script pull_request scripts/check-helm-charts.sh "$(out '["pkg","services/a"]' true false true true false)"

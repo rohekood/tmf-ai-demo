@@ -81,6 +81,11 @@
       "name": "shellcheck",
       "run": "shellcheck -x scripts/*.sh scripts/seed/*.sh",
       "blocking": true
+    },
+    {
+      "name": "dockerfile-go-version",
+      "run": "scripts/check-dockerfile-go-version.sh && scripts/check-dockerfile-go-version.test.sh",
+      "blocking": true
     }
   ],
   "coverage": {

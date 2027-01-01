@@ -48,6 +48,7 @@ if [ "$modules" = "[]" ]; then echo "go=false"; else echo "go=true"; fi
 echo "ui=$(touched "^(services/self-service/ui/|scripts/coverage-gate|\.github/workflows/ci\.yml$ui_inputs)")"
 echo "helm=$(touched '^(releases/|scripts/check-helm-charts\.sh|\.github/workflows/ci\.yml)')"
 # The scripts job also checks the file:line citations of docs/interfaces/external/ against the code
-# (scripts/check-external-doc-citations.sh), so it runs when either side moves.
-echo "scripts=$(touched "^(scripts/|go\.work\$|\.github/workflows/ci\.yml|docs/interfaces/external/|services/.*\.(go|ts|tsx)\$$ui_inputs)")"
+# (scripts/check-external-doc-citations.sh), so it runs when either side moves. It also runs
+# scripts/check-dockerfile-go-version.sh, so any Dockerfile moving runs it too.
+echo "scripts=$(touched "^(scripts/|go\.work\$|\.github/workflows/ci\.yml|docs/interfaces/external/|services/.*\.(go|ts|tsx)\$$ui_inputs)|(^|/)[^/]*Dockerfile[^/]*\$")"
 echo "workflows=$(touched '^\.github/workflows/')"

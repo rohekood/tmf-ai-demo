@@ -303,6 +303,10 @@ jobs:
           scripts/pg-backup.test.sh
           scripts/review-held-order.test.sh
 
+      # Every builder stage must use a Go toolchain compatible with go.work (the self-test is above).
+      - name: Dockerfile Go version
+        run: scripts/check-dockerfile-go-version.sh
+
       # Every file:line citation in docs/interfaces/external/*.md must still point at real code.
       - name: External interface doc citations
         run: |

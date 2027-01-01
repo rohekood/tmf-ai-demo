@@ -1,0 +1,52 @@
+{
+  "title": "Wire the Dockerfile Go version drift check into CI and harness checks",
+  "description": "Moved from gap-032-dockerfile-go-version-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/372). scripts/check-dockerfile-go-version.sh (arg: root) and its fixture test scripts/check-dockerfile-go-version.test.sh exist but are run by hand. Add both to CI and to the checks in .claude/harness.json. NEEDS A HUMAN MERGE: it touches .github/workflows/ and .claude/harness.json, which are humanMergePaths. Can be combined with ci-modules-standalone-guard.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": ".github/workflows, .claude/harness.json",
+  "depends_on": [
+    "gap-032-dockerfile-go-version-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a CI job (or step in the modules-standalone guard job) running scripts/check-dockerfile-go-version.sh and scripts/check-dockerfile-go-version.test.sh",
+      "done": true
+    },
+    {
+      "step": "Add the drift script to the checks list in .claude/harness.json",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added the drift script as a step of the existing Scripts job (the self-test was already there), and made scripts/ci-plan.sh run that job when any Dockerfile changes.",
+      "rationale": "Without the plan rule, a Dockerfile-only PR (the very thing the guard protects) would skip the Scripts job, so the wiring would not catch drift. Rejected a new job: the Scripts job already has Go and shellcheck and a separate job adds runner cost."
+    },
+    {
+      "timestamp": "2027-01-01T17:20:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased onto current origin/main. The only conflict was the scripts= line in scripts/ci-plan.sh: main had moved to a double-quoted pattern with $ui_inputs, so I kept that and appended the Dockerfile alternation to it.",
+      "rationale": "Keeps main's UI-input handling and this PR's Dockerfile trigger; ci-plan.test.sh dockerfile cases pass. Rejected reverting to the single-quoted form because it would drop $ui_inputs."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-032-drift-check-ci-wiring",
+    "pr_number": 1150,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1150",
+    "pushed_at": "2027-01-01T16:14:24Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T19:50:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1150",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI Scripts job log at 5a9878a6 shows the self-test and then OK: 31 Dockerfiles. Local mutation (account-payment GO_VERSION=1.25.1) fails rc=1, reverted. ci-plan.test.sh passes incl. dockerfile cases; harness.json valid; shellcheck v0.12.0 clean. Only this task file edited. Human-merge paths (.github/workflows, .claude). Possible trivial textual conflict with #1138 in the ci.yml Scripts job."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T19:51:01Z",
+    "verdict": "merge",
+    "notes": "Read diff (ci.yml step, ci-plan.sh Dockerfile trigger + tests, harness.json check). Re-ran ci-plan.test.sh (all pass), check-dockerfile-go-version.sh (OK 31 Dockerfiles) and its self-test, shellcheck v0.12.0 clean, jq valid, validate-task-board clean. Diff 5a9878a6..HEAD is task JSON only; no other task file edited."
+  }
+}
