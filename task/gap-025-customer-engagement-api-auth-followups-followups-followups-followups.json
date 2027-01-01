@@ -17,12 +17,12 @@
       "done": true
     },
     {
-      "step": "8.1 runbook: the in-session CREATE OR REPLACE FUNCTION canonical_customer_id makes the operator's role the owner; if that role is not the migration role (and not a superuser), migration 000008 (CREATE OR REPLACE, 000008.up.sql:42) fails with 'must be owner of function canonical_customer_id (42501)' (reproduced by the reviewer on Postgres 15). Fix the doc: say to run as the migration role, or to DROP FUNCTION canonical_customer_id(text) after the fix script and before restarting the pod",
-      "done": false
+      "step": "8.1 runbook: the in-session CREATE OR REPLACE FUNCTION canonical_customer_id makes the operator's role the owner; if that role is not the migration role (and not a superuser), migration 000008 (CREATE OR REPLACE, 000008.up.sql:42) fails with 'must be owner of function canonical_customer_id (42501)' (reproduced by the reviewer on Postgres 15). Fix the doc: say to run as the migration role, or to DROP FUNCTION canonical_customer_id(text) after the fix script and before restarting the pod Evidence: section 8.1 now says to connect as the migration role and end the session with DROP FUNCTION canonical_customer_id(text). Verified on Postgres 15 (testcontainers) with a non-superuser operator role and a separate non-superuser migration owner: as the migration role + DROP, 000008+9 as the owner succeed; operator-created function without DROP reproduces 'must be owner of function canonical_customer_id'; operator-created then DROP as the operator, 000008+9 succeed.",
+      "done": true
     },
     {
-      "step": "8.1 script step 2 handles a single lot: a redemption that spanned several lots (Redeem spends soonest-expiring first) cannot be given back to one lot, and the guard 'remaining + :dup_points <= points' then updates 0 rows with no error, while step 4 only compares balance and ledger, not sum(remaining). Fix the doc/script: repeat step 2 once per lot with the points it took (they must add up to the removed row's absolute value), and add sum(remaining) of the customer's accrual lots (= balance) to the step 4 verification, or check the UPDATE row count",
-      "done": false
+      "step": "8.1 script step 2 handles a single lot: a redemption that spanned several lots (Redeem spends soonest-expiring first) cannot be given back to one lot, and the guard 'remaining + :dup_points <= points' then updates 0 rows with no error, while step 4 only compares balance and ledger, not sum(remaining). Fix the doc/script: repeat step 2 once per lot with the points it took (they must add up to the removed row's absolute value), and add sum(remaining) of the customer's accrual lots (= balance) to the step 4 verification, or check the UPDATE row count Evidence: the script now takes (lot, points) pairs, checks the row count of the DELETE, the per-lot UPDATEs (count and sum equal the removed points) and the account UPDATE, and ends in a DO block asserting balance = ledger and sum(remaining) = before + removed points. Verified on Postgres 15 by running the documented SQL extracted from the doc: the doc example (25/25/25, then 000008 merges to 25), two lots (13), a partly consumed lot (4), a lot expired since (4), and aborts with nothing changed for a single-lot give-back of a two-lot redemption, short pairs and an unknown lot.",
+      "done": true
     }
   ],
   "git": {
@@ -47,5 +47,5 @@
     ],
     "notes": "Docs-only. Ran the documented SQL with psql against Postgres 15 with migrations 1-7, then Migrate to 000008+: doc example, lot partly consumed by another redemption, expired lot, single account row; in all, balance == ledger == sum(remaining) after the script and after 000008, control customer unchanged. Redeem code confirms lots are spent soonest-expiring first. Non-blocking findings tracked in gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups. Overridden by pr-decision: follow-up items 1 and 2 are blocking (see comments)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
