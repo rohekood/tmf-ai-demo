@@ -1,7 +1,7 @@
 {
   "title": "Raise the Appointment deployment items on the tmf-gitops board",
   "description": "services/appointment and releases/charts/appointment exist (gap-025-appointment-chart) and the umbrella has appointment.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -64,18 +64,11 @@
       "rationale": "The reviewer's blocking finding was that the moved items were reworded. The parent's checklist is unchanged; the earlier decision that the follow-up carries the corrected check is superseded by the follow-up's new decision."
     }
   ],
-  "stage": "in_review",
   "review": {
-    "reviewed_at": "2027-01-01T21:21:09Z",
+    "reviewed_at": "2027-01-01T21:22:39Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1195",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Follow-up items 1, 2, 4, 5 and 6 replace the original wording with corrected checks. Rule: every MOVED item appears in the follow-up VERBATIM and unticked; a correction (appointment-secrets/bff-secrets instead of tmf-secrets, appointment:update:any, bff.env.orderManagement instead of bff.env.extra, dev netpol via network-policies/tmf.yaml) goes in a SEPARATE new item. Restore items 1, 2, 4, 5, 6 verbatim from the parent and add the corrections as new unticked items; update the follow-up description and decision (no longer 'carry the corrected check').",
-        "file": "task/raise-gitops-appointment-chart-items-followups.json",
-        "line": 12
-      }
-    ],
-    "notes": "Parent task file is fine (items verbatim with MOVED prefix, decisions append-only, no other task touched). Factual claims verified: gitops main 7cc7792 has task/enable-appointment.json only, no appointment manifest, tmf.yaml, rabbitmq or image policy; enable-appointment states appointment-secrets/bff-secrets and appointment:update:any and leaves orderManagement to enable-order-management; bff chart has env.orderManagement and appointment:update:any notes; appointment chart default secretName is tmf-secrets. No duplicate gitops task."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Parent items verbatim with MOVED prefix; follow-up items 1-7 verbatim and unticked, the four corrections are separate new unticked items; decisions append-only; tmf-gitops main 7cc7792 has only task/enable-appointment.json, no appointment manifests, no open duplicate gitops PR; no other task edited. Board-only, no code, no smoke surface; CI not awaited."
   }
 }
