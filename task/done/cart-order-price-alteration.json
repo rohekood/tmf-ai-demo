@@ -83,5 +83,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review at a32f77dd. Shopping-cart repository tests pass (-race, TESTCONTAINERS_HOST_OVERRIDE); coverage gate 100.0% for shopping-cart, quote, pocv, order-management; golangci-lint 0 issues, go vet and gofmt clean. Both earlier blockers fixed: price_alterations added to TestCharacterisation_SchemaColumns and to the dropped set of the erasure audit whitelist test; the drop is sound (discount names/amounts from Pricing, not personal data; PERSONAL_DATA.md 4.8 keeps only what the audit needs) and is recorded as a decision (2027-01-01T22:45:50Z). Decisions are append-only (diff vs the needs_work commit only removed done:false and stage). Item 3 reads 'Checks and coverage pass; smoke shows a discounted cart line with its alteration': checks and coverage proven by this run; compose smoke evidence (smoke.log, cart-priced-event.json, order.json) shows Pricing's cart line with priceAlteration [{New Year 10, recurring, -10 EUR}], unitPrice 90, carried to the completed order; timestamps consistent with the decision. Wording does not require the quote path or a UI; the quote path not being smoked is tracked as a follow-up. PR CI: only CodeQL jobs pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:14:15Z",
+    "verdict": "merge",
+    "notes": "Re-ran at 175877df with TESTCONTAINERS_HOST_OVERRIDE: coverage gate 100.0% for shopping-cart, quote, pocv, order-management; golangci-lint 0 issues on all four; board validator run. Mutation: removed the priceAlteration copy in pocv CartSnapshot, TestAcceptedQuote_CartSnapshotCarriesPriceAlterationOnTheRecurringEntry failed; reverted. Smoke evidence (order.json, smoke.log) shows discounted line priceAlteration New Year 10 recurring -10 EUR, unitPrice 90, carried to the completed order, matching item 3. Skimmed the full diff: priceAlteration shape (name, priceType, price.dutyFreeAmount{unit,value negative}, no applicationDuration) is consistent with TMF622/TMF663/TMF648. Audit-drop decision recorded (2027-01-01T22:45:50Z) and sound; decisions append-only; follow-up task well formed."
   }
 }
