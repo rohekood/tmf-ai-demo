@@ -39,6 +39,10 @@
     {
       "step": "Image precondition: no resource-inventory-v* tag exists yet in tmf-ai-demo (resource-inventory-ci.yml has the release workflow); cut the release so ghcr.io/rohekood/resource-inventory has an image before enabling, and add clusters/dev/images/resource-inventory/ with the $imagepolicy marker",
       "done": false
+    },
+    {
+      "step": "Correct the stale note in tmf-gitops task/enable-resource-inventory.json (image precondition says tmf-ai-demo has no resource-inventory CI workflow): .github/workflows/resource-inventory-ci.yml exists and releases via _service-ci-template.yml; only the resource-inventory-v* tag is missing",
+      "done": false
     }
   ],
   "questions": [],
