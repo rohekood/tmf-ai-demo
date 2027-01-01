@@ -43,7 +43,7 @@ export default function OrderConfirmationPage() {
             </p>
             {cancelled && (
                 <div className="alert alert-info alert--stacked" role="status" data-testid="order-cancelled">
-                    Your order was cancelled. Any payment already taken is refunded in full to the payment method it was taken from.
+                    Your order was cancelled. The payment taken at checkout for this order is refunded in full to the payment method it was taken from.
                 </div>
             )}
 

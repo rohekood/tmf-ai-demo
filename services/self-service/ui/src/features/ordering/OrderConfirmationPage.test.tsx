@@ -188,7 +188,7 @@ describe('OrderConfirmationPage', () => {
         expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Order cancelled');
         expect(screen.queryByText('Order Confirmed!')).not.toBeInTheDocument();
         expect(screen.queryByText('✓')).not.toBeInTheDocument();
-        expect(screen.getByTestId('order-cancelled')).toHaveTextContent(/cancelled.*refunded in full to the payment method it was taken from/i);
+        expect(screen.getByTestId('order-cancelled')).toHaveTextContent(/cancelled.*payment taken at checkout.*refunded in full to the payment method it was taken from/i);
         expect(screen.queryByTestId('cancel-order-stub')).not.toBeInTheDocument();
         expect(screen.queryByTestId('installation-step-stub')).not.toBeInTheDocument();
         // The order stays visible.

@@ -1339,7 +1339,7 @@ const scenarios = [
             const dialog = page.getByRole('dialog');
             await dialog.waitFor({ timeout: 5_000 });
             const text = plainSpaces((await dialog.textContent()) ?? '');
-            if (!/refunded in full to the payment method it was taken from/.test(text)) problems.push(`the dialog lacks the refund sentence: ${text}`);
+            if (!/The payment taken at checkout for this order is refunded in full to the payment method it was taken from/.test(text)) problems.push(`the dialog lacks the refund sentence: ${text}`);
             await shot('order-cancel-dialog');
             await dialog.getByRole('button', { name: 'Keep order' }).click();
             await dialog.waitFor({ state: 'detached', timeout: 5_000 });
