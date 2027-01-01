@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1057), about the ExpirePoints skip list and the section 8.1 accrual-guard test.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:45:23Z",
@@ -37,5 +36,23 @@
     "pr_number": 1252,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1252",
     "pushed_at": "2027-01-01T23:45:54Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:51:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1252",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Runbook 8.2 says the script aborts when the lot is not a DUE accrual, but the SQL never checks expires_at <= now(); only accrual + remaining>0 + an expiry row for the order (which implies it was due). Tracked as a follow-up.",
+        "file": "services/customer-engagement/docs/ARCHITECTURE.md",
+        "line": 830
+      },
+      {
+        "summary": "PR edits ARCHITECTURE.md, which open #1247 and #1234 also edit (different sections; currently mergeable). Tracked as a follow-up to re-check after those merge.",
+        "file": "services/customer-engagement/docs/ARCHITECTURE.md",
+        "line": 285
+      }
+    ],
+    "notes": "Full customer-engagement tests (-race -p 1) pass, coverage gate 100%, golangci-lint 0 issues, mutations (drop balance=ledger check; drop remaining>0) both fail TestRunbook82_*. Script matches Repo.Expire semantics (expiry row = -remaining, remaining 0, balance debited)."
   }
 }
