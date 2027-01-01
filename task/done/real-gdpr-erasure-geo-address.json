@@ -81,5 +81,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review of rework round 1 (head 8d279139). Diff since c9d9ab91 is docs, comments and task JSON only; decisions append-only (one added). No exec instruction remains (only 'no shell or curl to exec into'). Listener binds 127.0.0.1:<GEO_ADDRESS_OPERATOR_PORT> (main.go:251) so port-forward reaches it; env.extra exists in the chart (values.yaml:102, deployment.yaml:76); gis.md citation main.go:200 is the WithMessageTimeout line. gofmt clean, golangci-lint 0, check-external-doc-citations ok (253), board valid. Earlier code verification stands. Non-blocking: exact curl line not in docs, tracked in real-gdpr-erasure-geo-address-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T13:24:50Z",
+    "verdict": "merge",
+    "notes": "Re-check of head 0775ba61: no kubectl exec instruction remains (docs and comments say port-forward + curl, distroless); geo-address main.go binds 127.0.0.1:<operatorPort> and chart env.extra exists (releases/charts/geo-address/values.yaml:102, deployment.yaml:76); exact curl line tracked in real-gdpr-erasure-geo-address-followups.json; git diff c9d9ab91 HEAD is docs, comments and task JSON only; merge-tree with origin/main clean; gofmt, golangci-lint (0 issues), check-external-doc-citations (253 ok), validate-task-board clean. Earlier test, coverage and mutation results stand (no code change)."
   }
 }
