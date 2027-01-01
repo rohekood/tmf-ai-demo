@@ -1,0 +1,32 @@
+{
+  "title": "Raise tmf-gitops items for the customer-erasure-starts-party-deletion binding",
+  "description": "Split from real-gdpr-customer-erasure-starts-party-deletion (tmf-gitops work is on hold, so nothing was changed there). customer-management now queues cmd.party.initiate_deletion in its outbox when it erases the last customer of a person; the relay publishes it to the customer.events exchange. scripts/rabbitmq/definitions.json gained two bindings that the cluster needs too: customer.events -> tmf.party (exchange binding, key cmd.party.initiate_deletion) and tmf.party -> party.commands (key cmd.party.initiate_deletion). Without them the command is dropped by the broker and the party is never erased automatically (the manual steps of docs/ERASURE_RUNBOOK.md 8.1 stay valid).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "real-gdpr-customer-erasure-starts-party-deletion"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: the two Binding objects under clusters/dev/release/rabbitmq (customer.events to tmf.party, tmf.party to party.commands, key cmd.party.initiate_deletion); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": true
+    },
+    {
+      "step": "scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> passes",
+      "done": true
+    },
+    {
+      "step": "The customer-management broker user may publish to customer.events (it already does for the other events) and party-management's user may read party.commands (unchanged); party-management and customer-management releases deploy together",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:34:18Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Closed: both cmd.party.initiate_deletion Bindings are merged in tmf-gitops (PR #25) and the gitops sync check is clean; the permission and deploy-together items need no change there.",
+      "rationale": "Board-only closing: the deliverable lives in tmf-gitops (a separate repository), where it is merged on origin/main; this tmf-ai-demo task only tracked that it gets there, so no tmf-ai-demo code changes with this closing. Verified against tmf-gitops origin/main and its merged PRs on 2027-01-01. Evidence per checklist item: (1) tmf-gitops PR #25 (merged 2026-12-31, commit 18aef29): Binding customer-events-to-party-initiate-deletion (customer.events -> tmf.party, exchange, cmd.party.initiate_deletion) in clusters/dev/release/rabbitmq/customer-management/bindings.yaml and Binding party-commands-initiate-deletion (tmf.party -> party.commands, queue, cmd.party.initiate_deletion) in clusters/dev/release/rabbitmq/party-management/bindings.yaml, both on origin/main. (2) scripts/check-rabbitmq-gitops-sync.sh run from tmf-ai-demo main against an export of tmf-gitops origin/main (ad359f5) on 2027-01-01 prints 'definitions.json and gitops cover each other for every deployed service'. (3) No change needed: tmf-gitops declares no per-service broker users (both services use the RABBITMQ_URL credential that already publishes to customer.events and reads party.commands; per-service users are raise-gitops-per-service-broker-users), and customer-management and party-management are subcharts of the one tmf-platform HelmRelease (clusters/dev/release/apps/tmf-platform.yaml), so they always deploy together."
+    }
+  ]
+}
