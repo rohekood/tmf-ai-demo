@@ -42,7 +42,7 @@
     },
     {
       "step": "Fix the 'payment-done event or order state' wording in docs/interfaces/account-payment.json (consent route) and services/account-payment/docs/ARCHITECTURE.md 3c: name the real signal (a payment with status done on the customer's account via GET paymentManagement/v4/payment; the saga's evt.payment.transaction.authorized is internal, and the order is created after payment so its state is no signal) and keep the bounded-retry advice; same text in both",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -101,5 +101,5 @@
     ],
     "notes": "Round 2: the delta since the accepted code is docs-only (docs/interfaces/account-payment.json, services/account-payment/docs/ARCHITECTURE.md, task JSON) and nothing else changed; the 202-then-saga-capture description and the proof rule (any status except declined: done, voided, refunded; repository uses status <> declined; payments are never pending) are accurate and the two docs agree. Blocking: the recommended signal ('payment-done event or the order state') does not exist as named. Tests/coverage/lint were not re-run because the code is unchanged since the accepted first pass and the verdict is a docs fix; re-run on the next round. CI was still pending."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

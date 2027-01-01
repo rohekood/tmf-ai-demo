@@ -494,7 +494,7 @@ wording itself is not stored and the backend does not depend on it), the channel
   harmless for charging, which uses the account's own method on file). A payment with that token on the customer's own account in any status except declined (done, voided, refunded) proves the method; a payment
   provider reusing one token across customers would need a provider-side binding. Consequence for the checkout: checkout answers 202 and the saga
   captures the payment later, so a consent recorded right after placing the order gets 422 `unknownPaymentMethod` and nothing is stored; the
-  caller records the consent once the payment is done (after the payment-done event or the order state) or retries a 422 for a bounded time. Rejected: accepting it as a property (the record would be false evidence) and a declined payment as proof (a
+  caller records the consent once the payment shows as done: polls GET /tmf-api/paymentManagement/v4/payment?account.id=<billing account id> (newest first; offset, limit) until a payment with status done and paymentMethod.id equal to that token appears (the order is created only after the payment, so its state is not a payment signal, and the payment events are internal saga traffic, not a caller-facing signal), or retries a 422 for a bounded time. Rejected: accepting it as a property (the record would be false evidence) and a declined payment as proof (a
   declined token proved nothing about the method, as for the method on file).
 * **Recording races a withdrawal.** `SaveConsent` reads the standing consent back when its insert was a repeat; if that consent was withdrawn
   in between, the insert is tried once more (it now succeeds); a consent that keeps vanishing is `domain.ErrConsentChanged`, 409 `consentChanged`
