@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI at c6191a0c green (Go services/self-service/bff: race tests + 100% gate; Helm, modules, CodeQL). Local: golangci-lint 0 issues, gofmt, go vet clean; ratelimit package and non-container tests pass (container tests fail locally on host disk quota only). preauth wraps exactly the /api public and protected branches; OPTIONS skipped; health, /metrics, ws are outside /api and not wrapped; keyed by ratelimit.ClientKey with the configured trusted proxies. /metrics is not proxied by nginx (only /api/, /readyz, /ws/; location / serves static files), no Ingress or Service exposes it in the repo, output is counters only (no per-user data), text format correct. Mutations: removing PreAuth wrapping fails TestRun_LimitsFailedAuthenticationAndServesMetrics and TestRateLimiter_PreAuthCountsEveryRequestPerAddress; dropping the counter increment fails TestMetricsRoute and the preauth test. MOVED items have explicit wording and decisions; chart-followups and playwright-429 tasks exist, well-formed, chart task carries the umbrella bump step. Three non-blocking findings filed in real-bff-rate-limiting-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T16:06:27Z",
+    "verdict": "merge",
+    "notes": "Read the full BFF diff. Verified nginx.conf proxies only /api/, /readyz, /ws/ (location / is static), and no Ingress template exists in the bff or self-service charts, so /metrics is not exposed. PreAuth keys by ratelimit.ClientKey with cfg.TrustedProxies, skips OPTIONS, wraps only the /api public and protected branches. MOVED items have wording and decisions, and the chart-followups, playwright-429 and followups-followups tasks exist; the UI retry item is already on main (client.ts). Own mutation (removed the OPTIONS exemption) fails TestRateLimiter_PreAuthCountsEveryRequestPerAddress; restored. golangci-lint on bff: 0 issues; ratelimit package tests pass; validate-task-board clean; git diff --stat c6191a0c HEAD is task JSON only. Full tests and the 100% coverage gate rest on CI at c6191a0c (local broker containers cannot start)."
   }
 }
