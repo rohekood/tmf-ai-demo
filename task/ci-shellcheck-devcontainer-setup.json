@@ -16,7 +16,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:18:59Z",
@@ -24,5 +24,11 @@
       "decision": "Did not edit the devcontainer; documented the pinned v0.10.0 install in harness.json `setup` and added scripts/shellcheck.sh (local v0.10.0, else the pinned docker image) as the shellcheck check.",
       "rationale": "This repo has no .devcontainer; the workspace one at /workspaces/tmf-solution/.devcontainer is outside the repo and off limits for this task. Rejected: a docker-only check, because the devcontainer's remote Podman socket cannot bind-mount the worktree (verified: 'mkdir /workspaces: permission denied'). Installing the binary into the workspace devcontainer remains for its owner."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/ci-shellcheck-devcontainer-setup",
+    "pr_number": 1152,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1152",
+    "pushed_at": "2027-01-01T16:19:24Z"
+  }
 }
