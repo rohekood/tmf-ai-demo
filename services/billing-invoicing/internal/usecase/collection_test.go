@@ -382,6 +382,40 @@ func TestCollect_ADeclineIsRecordedOnTheBillAndNotRetried(t *testing.T) {
 	assert.Len(t, col.charges, 1)
 }
 
+// The owner's rule: a bill is charged only under the customer's consent, and a bill without one is
+// skipped, not failed: visible with its reason, never retried, never charged.
+func TestCollect_AnUnconsentedBillIsSkippedNotFailedAndNeverRetried(t *testing.T) {
+	for _, reason := range []string{domain.CollectNoConsent, domain.CollectConsentWithdrawn, domain.CollectConsentAfterBill} {
+		t.Run(reason, func(t *testing.T) {
+			repo := &fakeRepo{col: fakeCollections{claim: []domain.Collection{claimed(domain.CollectionCollecting, 0)}}}
+			col := &fakeCollector{results: []domain.CollectionResult{{NotCharged: true, Reason: reason}}}
+
+			_, err := collectService(t, repo, col, &fakePayments{}).CollectDue(context.Background())
+
+			require.NoError(t, err)
+			row := repo.col.rows["b1"]
+			assert.Equal(t, domain.CollectionSkipped, row.State)
+			assert.Equal(t, reason, row.FailureReason)
+			assert.True(t, (domain.Collection{State: row.State}).Terminal(), "never claimed again")
+			assert.Len(t, col.charges, 1, "Account Payment was asked once and charged nothing")
+		})
+	}
+}
+
+func TestCollect_TheChargeCarriesTheTimeTheBillWasIssued(t *testing.T) {
+	repo := &fakeRepo{col: fakeCollections{claim: []domain.Collection{claimed(domain.CollectionCollecting, 0)}}}
+	col := &fakeCollector{results: []domain.CollectionResult{{Paid: true, PaymentID: "pay-9"}}}
+	s := collectService(t, repo, col, &fakePayments{})
+	issued := time.Date(2026, 12, 3, 4, 5, 6, 0, time.UTC)
+	repo.get.BillDate = issued
+
+	_, err := s.CollectDue(context.Background())
+
+	require.NoError(t, err)
+	require.Len(t, col.charges, 1)
+	assert.Equal(t, issued, col.charges[0].BillIssuedAt, "Account Payment checks that the consent predates it")
+}
+
 func TestCollect_ATransientFailureIsRetriedAfterABackoffAndGivesUpAtTheLimit(t *testing.T) {
 	t.Run("retry", func(t *testing.T) {
 		c := claimed(domain.CollectionCollecting, 3630)

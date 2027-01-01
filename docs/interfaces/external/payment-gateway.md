@@ -467,8 +467,10 @@ applies.
 * **No external gateway:** there is no adapter that calls a provider. `GATEWAY_PROVIDER` accepts
   only `mock`. Writing the adapter is the work that follows an agreed provider API.
 * **Off-session captures (section 2.4):** the mock takes any token again and never answers
-  `AuthenticationRequired`; there is no consent step at checkout, no mandate and no exchange of the
-  single-use token for a reusable one. A real adapter needs all three before bills are charged for real.
+  `AuthenticationRequired`; the consent of the customer to later charges is recorded and enforced by Account Payment before
+  any off-session capture (`real-bill-collection-consent`: no consent for the method on file that predates the bill, no capture; the checkout that
+  asks for it is `real-bill-collection-consent-checkout`), but there is still no provider mandate and no exchange of the single-use token for a
+  reusable one. A real adapter needs both before bills are charged for real.
 * **Partial refunds** (section 2.3): the port and the mock support them, but no caller asks for one
   (a cancel is whole-order) and the platform does not track the sum refunded per payment.
 * **SCA/3DS (section 4):** the shop has no SCA step: a customer whose bank demands 3DS is declined

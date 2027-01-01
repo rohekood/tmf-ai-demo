@@ -1,0 +1,97 @@
+{
+  "title": "Recurring-charge consent before automatic bill collection (backend)",
+  "description": "Priority: P1. Automatic bill charging (real-recurring-bill-collection, PR #952, behind BILL_COLLECTION_ENABLED=false) must not charge anyone until the customer has agreed to recurring charges. Owner decision (2026-12-31, via the orchestrator): \"Build consent first\". The agreement and the version of the text the customer agreed to are stored as proof; only customers with consent are charged; bills issued before consent are NOT charged automatically. Why: EU payment rules (PSD2/SCA merchant-initiated transactions need a mandate and evidence), and switching collection on as shipped would charge the whole backlog. This task is the backend (services/account-payment stores and enforces the consent, services/billing-invoicing records the non-charged outcome); the checkout text and the tick box are real-bill-collection-consent-checkout. It supersedes the consent item (item 1) of real-recurring-bill-collection-followups, which is left open there for the owner/legal wording. The backend never depends on the wording: it stores a text version id. Docs: services/account-payment/docs/ARCHITECTURE.md, services/billing-invoicing/docs/ARCHITECTURE.md, docs/interfaces/account-payment.json, docs/architecture/API_AUTH.md, docs/architecture/MIGRATIONS.md. PERSONAL_DATA.md is not edited here (PR #1018 edits it): the entry is a checklist item on real-bill-collection-consent-checkout.",
+  "status": "inprogress",
+  "milestone": "M5",
+  "area": "services/account-payment, services/billing-invoicing, docs/interfaces",
+  "depends_on": [
+    "real-recurring-bill-collection"
+  ],
+  "checklist": [
+    {
+      "step": "Decide which service owns the consent from TM Forum's intent (TMF670 Payment Method, TMF676 Payment, TMF651 Agreement) and record the decision citing the source",
+      "done": true
+    },
+    {
+      "step": "Account Payment: migration for the consent table (customer/account, payment method ref, consent text version id, given-at, channel, order id, withdrawn-at and who withdrew), SET LOCAL lock_timeout, audit trigger, down file; a migration that extends the audit redaction whitelist (docs/architecture/MIGRATIONS.md)",
+      "done": true
+    },
+    {
+      "step": "Account Payment: record a consent (idempotent for a repeat of the same consent, time taken from the server clock, never from the client, payment method ref refused when it looks like a card number) and withdraw it (idempotent, keeps the row as proof), read one and list by customer or account",
+      "done": true
+    },
+    {
+      "step": "Account Payment: the routes are behind scopes (customer scope for own records, :any for a calling service), the token subject is the audit user, a foreign customer's consent is a 404, an unknown scope is a 403 before the body is read; scopes documented in docs/architecture/API_AUTH.md",
+      "done": true
+    },
+    {
+      "step": "Account Payment: CollectBill charges only when a consent exists for the payment method on file that was given at or before the bill's issue time and is not withdrawn (read under the payment lock so a withdrawal and a charge cannot cross); a stored payment of the bill is still answered as it was (a replay is not a charge); otherwise a definite refusal with a code that says which case (noConsent, consentWithdrawn, consentAfterBill)",
+      "done": true
+    },
+    {
+      "step": "Billing: the collection request carries the bill's issue time; a consent refusal ends the collection as skipped with the refusal code as its reason (no charge, visible on the bill's collection, never failed, never retried), and the reason is shown wherever the collection state is shown",
+      "done": true
+    },
+    {
+      "step": "Erasure and retention: a customer's erasure replaces the payment method ref of the consent like a payment's, the audit copies are redacted, and the retention job deletes the consents with the anonymised account",
+      "done": true
+    },
+    {
+      "step": "Tests: a bill issued before the consent is never charged; a withdrawal stops the charge of an issued, uncharged bill; a consent for another method is not a consent for the method on file; a charge already made is replayed after a withdrawal; record and withdraw are idempotent; scopes and ownership; erasure and retention; the billing worker records skipped for each refusal and never calls the gateway again",
+      "done": true
+    },
+    {
+      "step": "Docs: both services' ARCHITECTURE.md, docs/interfaces/account-payment.json, docs/architecture/API_AUTH.md, and the operator note that BILL_COLLECTION_ENABLED can only charge consented customers",
+      "done": true
+    },
+    {
+      "step": "Checks: failing tests first; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go for both modules); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T02:54:31Z",
+      "recorded_by": "owner via orchestrator",
+      "decision": "Owner decision (2026-12-31): \"Build consent first\". Automatic bill charging (behind BILL_COLLECTION_ENABLED=false, from PR #952 real-recurring-bill-collection) must not charge anyone until the customer has agreed to recurring charges at checkout. The agreement and the version of the text they agreed to are stored as proof. Only customers with consent are charged. Bills issued before consent are NOT charged automatically.",
+      "rationale": "Recorded as given by the owner through the orchestrator (source: owner via orchestrator). Why, in the owner's words: EU payment rules (PSD2/SCA merchant-initiated transactions need a mandate and evidence); switching collection on as shipped would charge the whole backlog."
+    },
+    {
+      "timestamp": "2027-01-01T02:54:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Account Payment owns the consent, as an extension resource recurringPaymentConsent under /tmf-api/paymentManagement/v4 (table recurring_payment_consents), with TMF-style fields (account, paymentMethod, relatedParty, validFor, status).",
+      "rationale": "TM Forum intent: TMF670 Payment Method Management is where the authorisation/validity/status of a customer's payment method lives, and TMF676 Payment only refers to the method (paymentMethod ref, authorizationCode); this service already holds both the method on file and the charge that uses it, so the refusal can sit where the money moves. TMF651 Agreement is a commercial agreement between parties about product offerings (owned here by services/agreement): a card mandate is not a product contract and would put a second service on the money path. Neither TMF API has a resource for the customer's evidence of a mandate, so an extension resource is unavoidable. Rejected: Agreement (above), Billing (does not know the method, and a rule there can be skipped by another caller), a column on payments (a consent is not a payment and must outlive and precede payments)."
+    },
+    {
+      "timestamp": "2027-01-01T02:54:31Z",
+      "recorded_by": "task-worker",
+      "decision": "The rule is enforced in Account Payment's CollectBill, under the payment lock, not in Billing: the request carries billIssuedAt and the answer is 409 noConsent / consentWithdrawn / consentAfterBill. Billing records the refusal as state skipped with that code in failureReason (CollectionResult.NotCharged): no charge, visible on the bill's collection, never retried, not logged as an error.",
+      "rationale": "The money moves in Account Payment, so no caller can skip the check; reading the consent in Billing too would be two copies of one rule. Rejected: a new billing state notConsented (a second migration rewriting the state CHECK for the same meaning as skipped, which already means deliberately never charged; the reason says which), and making it a failed state (the owner asked for not failed-for-good). A consent covers a bill when given_at <= bill issue time and withdrawn_at is null at charge time: a withdrawal also stops a bill issued while the consent stood but not yet charged; a replay of an already stored payment is answered before the check (not a new charge). Bills issued before the consent are terminally skipped (consentAfterBill); a manual re-queue stays an operator follow-up."
+    },
+    {
+      "timestamp": "2027-01-01T02:54:31Z",
+      "recorded_by": "task-worker",
+      "decision": "A consent names the payment method it covers, and a charge needs a consent for the method on file.",
+      "rationale": "Otherwise a later checkout with another card would silently become chargeable under the consent given for the first card (SCA mandates are per instrument). Rejected: a consent per account, whatever the method."
+    },
+    {
+      "timestamp": "2027-01-01T02:54:31Z",
+      "recorded_by": "task-worker",
+      "decision": "given_at is the service's clock, never a request field; the consent is never edited except to withdraw it (withdrawn_at) and a new agreement after a withdrawal is a new row (unique index over standing agreements only: account, method, text version, order). Who recorded or withdrew is not a column but the audit user (token subject) in audit.logged_actions.",
+      "rationale": "A client-supplied time would let a caller backdate a consent over bills already issued, defeating the owner's rule; an idempotent repeat of a record (BFF retry) must not create a second row. Storing the actor in the row would add a second personal datum for erasure to reach; the audit trail already records it and the erasure redacts it. Rejected: a unique index over all rows (blocks re-consent after withdrawal) and a client-supplied timestamp."
+    },
+    {
+      "timestamp": "2027-01-01T02:54:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Scopes: paymentconsent:read / paymentconsent:write for the token's own customer (customer claim), :any variants for the BFF or an operator; migrations 000011 (table, SET LOCAL lock_timeout, audit trigger, ON DELETE CASCADE to billing_accounts) and 000012 (audit redaction whitelist regenerated with the kit to add the consent table, id key account_id; down restores 000009's text). Erasure replaces payment_method_ref with erased and keeps the proof; retention deletes the consents with the anonymised account.",
+      "rationale": "API_AUTH conventions (plain scope = own records with 404 for foreign, :any = service/operator). The audit whitelist is generated and default-deny: without 000012 the audit copies of a consent would keep the token after an erasure (migration 000009 cannot be edited, MIGRATIONS.md s.2). Consent rows are proof tied to the payments they authorised, so they are kept with them for the legal period like payments and not deleted at erasure. Rejected: deleting consents at erasure (destroys the evidence for retained payments) and keeping the token (personal data, PERSONAL_DATA.md D4)."
+    },
+    {
+      "timestamp": "2027-01-01T02:54:31Z",
+      "recorded_by": "task-worker",
+      "decision": "docs/architecture/PERSONAL_DATA.md is not edited here; the consent's entry is a checklist item on real-bill-collection-consent-checkout. real-bill-collection-consent-checkout lists depends_on real-bill-collection-consent only: bff-payment-method-refusal-echo-test-flake (PR #1020) is not on main yet, so the board validator rejects it; the task description says to add it once merged.",
+      "rationale": "PR #1018 edits PERSONAL_DATA.md (orchestrator instruction). An unresolvable depends_on fails validate-task-board, which would fail this PR."
+    }
+  ],
+  "stage": "implementing"
+}

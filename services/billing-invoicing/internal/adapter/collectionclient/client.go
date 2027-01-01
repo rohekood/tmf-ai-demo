@@ -68,8 +68,17 @@ var refusals = map[string]string{
 	"badRequest":           domain.CollectRejected,
 }
 
+// notCharged are the codes of the answers that say no charge was made because the customer has no
+// consent to recurring charges that covers the bill. They are not failures: the collection is
+// skipped (CollectionResult.NotCharged), never retried.
+var notCharged = map[string]string{
+	"noConsent":        domain.CollectNoConsent,
+	"consentWithdrawn": domain.CollectConsentWithdrawn,
+	"consentAfterBill": domain.CollectConsentAfterBill,
+}
+
 // Collect asks Account Payment to charge the bill (see ports.PaymentCollector). The request is the
-// bill id, the customer and the amount: Account Payment derives its idempotency key from the bill
+// bill id, its issue time, the customer and the amount: Account Payment derives its idempotency key from the bill
 // id, so this call is safe to repeat.
 func (c *Client) Collect(ctx context.Context, ch domain.CollectionCharge) (domain.CollectionResult, error) {
 	res, err := c.collect(ctx, ch)
@@ -84,7 +93,9 @@ func (c *Client) collect(ctx context.Context, ch domain.CollectionCharge) (domai
 	body, _ := json.Marshal(map[string]any{
 		"customerId": ch.CustomerID,
 		"bill":       map[string]string{"id": ch.BillID},
-		"amount":     map[string]any{"unit": ch.Currency, "value": json.Number(domain.FormatMinor(ch.Amount))},
+		// The consent must predate the bill: Account Payment decides with this time.
+		"billIssuedAt": ch.BillIssuedAt.UTC().Format(time.RFC3339Nano),
+		"amount":       map[string]any{"unit": ch.Currency, "value": json.Number(domain.FormatMinor(ch.Amount))},
 	})
 	resp, err := tokenrefresh.Do(ctx, c.http, c.tokens, "account payment", func(tok string) (*http.Request, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+Path, bytes.NewReader(body))
@@ -113,6 +124,9 @@ func (c *Client) collect(ctx context.Context, ch domain.CollectionCharge) (domai
 	if json.Unmarshal(raw, &f) == nil {
 		if reason, ok := refusals[f.Code]; ok {
 			return domain.CollectionResult{Reason: reason}, nil
+		}
+		if reason, ok := notCharged[f.Code]; ok {
+			return domain.CollectionResult{NotCharged: true, Reason: reason}, nil
 		}
 	}
 	return domain.CollectionResult{}, fmt.Errorf("account payment answered %d", resp.StatusCode)

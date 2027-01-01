@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -33,9 +34,12 @@ func TestRun_BillCollectionChargesEachBillOnceEndToEnd(t *testing.T) {
 	const payments = "/tmf-api/paymentManagement/v4/payment"
 	const collection = "/tmf-api/paymentManagement/v4/billCollection"
 	customer, billID := uuid.NewString(), uuid.NewString()
-	collectBody := func(bill, value string) string {
-		return `{"customerId":"` + customer + `","bill":{"id":"` + bill + `"},"amount":{"unit":"EUR","value":"` + value + `"}}`
+	issuedAfter := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
+	issuedBefore := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	collectBodyAt := func(bill, value, issued string) string {
+		return `{"customerId":"` + customer + `","bill":{"id":"` + bill + `"},"billIssuedAt":"` + issued + `","amount":{"unit":"EUR","value":"` + value + `"}}`
 	}
+	collectBody := func(bill, value string) string { return collectBodyAt(bill, value, issuedAfter) }
 	service := testIssuer.Token(apiauthtest.Claims{Sub: "billing-invoicing", Scopes: []string{"payment:collect:any"}})
 
 	code, _, acc := call(t, http.MethodPost, base+accounts, `{"relatedParty":[{"id":"`+customer+`","role":"customer"}]}`)
@@ -58,6 +62,30 @@ func TestRun_BillCollectionChargesEachBillOnceEndToEnd(t *testing.T) {
 		`{"amount":{"unit":"EUR","value":19.99},"account":{"id":"`+accountID+`"},"paymentMethod":{"id":"tok_mock_visa_4242_abcd1234"}}`,
 		"Idempotency-Key", "saga-1")
 	require.Equal(t, http.StatusCreated, code)
+
+	// The customer has not agreed to recurring charges: nothing is charged, whatever the method on file.
+	code, _, body = callAs(t, service, http.MethodPost, base+collection, collectBody(billID, "36.30"))
+	assert.Equal(t, http.StatusConflict, code)
+	assert.Equal(t, "noConsent", body["code"])
+
+	// The customer agrees (recorded by a calling service with the consent scope, the proof stored).
+	const consents = "/tmf-api/paymentManagement/v4/recurringPaymentConsent"
+	recorder := testIssuer.Token(apiauthtest.Claims{Sub: "bff", Scopes: []string{"paymentconsent:write:any", "paymentconsent:read:any"}})
+	consentBody := `{"relatedParty":[{"id":"` + customer + `","role":"customer"}],"paymentMethod":{"id":"tok_mock_visa_4242_abcd1234"},` +
+		`"consentText":{"id":"recurring-charge-v1"},"channel":"web","order":{"id":"order-1"}}`
+	code, _, _ = callAs(t, "", http.MethodPost, base+consents, consentBody)
+	assert.Equal(t, http.StatusUnauthorized, code)
+	code, _, _ = callAs(t, service, http.MethodPost, base+consents, consentBody)
+	assert.Equal(t, http.StatusForbidden, code, "the collection scope does not record consents")
+	code, _, given := callAs(t, recorder, http.MethodPost, base+consents, consentBody)
+	require.Equal(t, http.StatusCreated, code)
+	assert.Equal(t, "active", given["status"])
+	consentID := given["id"].(string)
+
+	// A bill issued before the customer agreed is never charged automatically.
+	code, _, body = callAs(t, service, http.MethodPost, base+collection, collectBodyAt(uuid.NewString(), "5.00", issuedBefore))
+	assert.Equal(t, http.StatusConflict, code)
+	assert.Equal(t, "consentAfterBill", body["code"])
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -108,7 +136,22 @@ func TestRun_BillCollectionChargesEachBillOnceEndToEnd(t *testing.T) {
 	assert.Equal(t, http.StatusUnprocessableEntity, code)
 	assert.Equal(t, "idempotencyKeyReused", body["code"])
 	// A bill of a customer without an account.
-	code, _, body = callAs(t, service, http.MethodPost, base+collection, `{"customerId":"nobody","bill":{"id":"`+uuid.NewString()+`"},"amount":{"unit":"EUR","value":"1"}}`)
+	code, _, body = callAs(t, service, http.MethodPost, base+collection, `{"customerId":"nobody","bill":{"id":"`+uuid.NewString()+`"},"billIssuedAt":"`+issuedAfter+`","amount":{"unit":"EUR","value":"1"}}`)
 	assert.Equal(t, http.StatusUnprocessableEntity, code)
 	assert.Equal(t, "unknownAccount", body["code"])
+
+	// The customer withdraws: a bill issued while the agreement stood is not charged after it, the
+	// bill charged before is still answered as it was.
+	code, _, withdrawn := callAs(t, recorder, http.MethodPost, base+consents+"/"+consentID+"/withdraw", "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "withdrawn", withdrawn["status"])
+	code, _, body = callAs(t, service, http.MethodPost, base+collection, collectBody(uuid.NewString(), "5.00"))
+	assert.Equal(t, http.StatusConflict, code)
+	assert.Equal(t, "consentWithdrawn", body["code"])
+	code, hdr, _ := callAs(t, service, http.MethodPost, base+collection, collectBody(billID, "36.30"))
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "true", hdr.Get("Idempotent-Replayed"))
+	code, _, read := callAs(t, recorder, http.MethodGet, base+consents+"/"+consentID, "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "withdrawn", read["status"], "the proof is kept")
 }

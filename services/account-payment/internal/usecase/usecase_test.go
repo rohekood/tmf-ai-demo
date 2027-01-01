@@ -26,6 +26,7 @@ type fakeRepo struct {
 	mu       sync.Mutex
 	accounts map[string]domain.Account
 	payments map[string]domain.Payment
+	consents map[string]domain.Consent
 	fail     map[string]error
 	// raceWith, when set, is stored under the same key just before SavePayment, simulating a
 	// concurrent capture that won.
@@ -55,7 +56,7 @@ type outboxRow struct {
 }
 
 func newFakeRepo() *fakeRepo {
-	return &fakeRepo{accounts: map[string]domain.Account{}, payments: map[string]domain.Payment{}, fail: map[string]error{}, voids: map[string]bool{}}
+	return &fakeRepo{accounts: map[string]domain.Account{}, payments: map[string]domain.Payment{}, consents: map[string]domain.Consent{}, fail: map[string]error{}, voids: map[string]bool{}}
 }
 
 func (r *fakeRepo) CustomerErased(_ context.Context, customerID string) (bool, error) {
@@ -233,6 +234,70 @@ func (r *fakeRepo) PaymentMethodOnFile(_ context.Context, accountID string) (str
 		return "", domain.ErrNotFound
 	}
 	return best.PaymentMethodID, nil
+}
+
+func (r *fakeRepo) SaveConsent(_ context.Context, c domain.Consent) (domain.Consent, bool, error) {
+	if err := r.fail["SaveConsent"]; err != nil {
+		return domain.Consent{}, false, err
+	}
+	for _, e := range r.consents {
+		if e.Active() && e.AccountID == c.AccountID && e.PaymentMethodRef == c.PaymentMethodRef && e.TextVersion == c.TextVersion && e.OrderID == c.OrderID {
+			return e, false, nil
+		}
+	}
+	r.consents[c.ID] = c
+	return c, true, nil
+}
+
+func (r *fakeRepo) GetConsent(_ context.Context, id string) (domain.Consent, error) {
+	if err := r.fail["GetConsent"]; err != nil {
+		return domain.Consent{}, err
+	}
+	c, ok := r.consents[id]
+	if !ok {
+		return domain.Consent{}, domain.ErrNotFound
+	}
+	return c, nil
+}
+
+func (r *fakeRepo) ListConsents(_ context.Context, accountID string, _, _ int) ([]domain.Consent, error) {
+	if err := r.fail["ListConsents"]; err != nil {
+		return nil, err
+	}
+	var out []domain.Consent
+	for _, c := range r.consents {
+		if accountID == "" || c.AccountID == accountID {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (r *fakeRepo) WithdrawConsent(_ context.Context, id string, now time.Time) (bool, error) {
+	if err := r.fail["WithdrawConsent"]; err != nil {
+		return false, err
+	}
+	c, ok := r.consents[id]
+	if !ok || !c.Active() {
+		return false, nil
+	}
+	c.WithdrawnAt = now
+	r.consents[id] = c
+	return true, nil
+}
+
+func (r *fakeRepo) ConsentsFor(_ context.Context, accountID, method string) ([]domain.Consent, error) {
+	if err := r.fail["ConsentsFor"]; err != nil {
+		return nil, err
+	}
+	var out []domain.Consent
+	for _, c := range r.consents {
+		if c.AccountID == accountID && c.PaymentMethodRef == method {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 func (r *fakeRepo) ListPaymentsByKey(_ context.Context, key string) ([]domain.Payment, error) {

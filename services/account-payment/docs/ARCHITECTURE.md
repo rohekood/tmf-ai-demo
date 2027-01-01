@@ -155,10 +155,13 @@ account only; the customer's name and id stayed for ever. It now erases the cust
   customer update cannot rename it), `state` closed, `erased_at` set; (3) **payments** (kept: amounts, currency, status,
   `gateway_reference`, dates, bill link, the idempotency key): `payment_method_id` becomes `erased` (D4: the provider
   token), `name` and `description` (free text) are cleared, and `request_hash`, which fingerprints the token and the text
-  and so is a dictionary oracle for them, is replaced by a hash of the payment id; (4) the audit rows are
+  and so is a dictionary oracle for them, is replaced by a hash of the payment id; (3b) **recurring_payment_consents** (section 3c; kept with the payments as the proof
+  of what the customer agreed): `payment_method_ref` (the same token) becomes `erased`, the text version, times, channel and
+  order stay; (4) the audit rows are
   redacted in place (`audit.redact_subject`, after the data change because the trigger copies the old row; a payment
   has no customer id, so its audit rows are matched by the account id, which becomes the tombstone, and the whitelist
-  keeps ids, amounts, status, dates); `audit.logged_actions.user_name` equal to the customer (the customer's own
+  keeps ids, amounts, status, dates; a consent's audit rows are matched the same way and keep ids, text version, channel, order
+  and times, migration 000012); `audit.logged_actions.user_name` equal to the customer (the customer's own
   writes) is pseudonymised (`PseudonymiseActor`, 4.8, adopted here: migration 000009); (5) the tombstone ledger row;
   (6) the confirmation `evt.privacy.customer.erased` in the outbox, with the correlation id and no user. The relay publishes
   it to `privacy.events` (`OutboxWorker.exchangeFor`), the service's own events to `ex.domain.billing` as before.
@@ -184,7 +187,8 @@ account only; the customer's name and id stayed for ever. It now erases the cust
   `ACCOUNT_PAYMENT_RETENTION_MONTHS` ago (default and minimum 84: the period can be made longer, never shorter than the legal
   one), then the anonymised accounts that have no payment left and were created that long ago. Only accounts with
   `erased_at` are ever touched: a customer who exists keeps everything. The deletes are audited as the system; the audit
-  rows already hold anonymised data. The financial year ends on `ACCOUNT_PAYMENT_FINANCIAL_YEAR_END` (`MM-DD`, default
+  rows already hold anonymised data. A consent is deleted with its account (`ON DELETE CASCADE`), so the proof
+  outlives nothing it proves. The financial year ends on `ACCOUNT_PAYMENT_FINANCIAL_YEAR_END` (`MM-DD`, default
   `12-31`): a **deployer setting, not a fact about the business**: the default is the calendar year until the deployer says
   what the financial year is, and a deployer whose year ends on another day must set it, or the job counts from the wrong
   day (deleting a payment up to 11 months early cannot be undone). The year end is a local business date, so `payment_date` (a
@@ -404,10 +408,11 @@ topology carries the queue.
 ## 3. Interfaces
 Contract: `docs/interfaces/account-payment.json` (pinned by
 `internal/adapter/handler/contract_test.go`). Errors are `{code, reason}`: 400 `badRequest`, 404
-`notFound`, 409 `accountExists` / `customerErased` / `notRefundable`, 409 `noPaymentMethod`, 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused` / `notBillPayment` / `refundDeclined`, 500 `internalError`.
+`notFound`, 409 `accountExists` / `customerErased` / `notRefundable`, 409 `noPaymentMethod`, 409 `noConsent` / `consentWithdrawn` / `consentAfterBill` (section 3c), 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused` / `notBillPayment` / `refundDeclined`, 500 `internalError`.
 
-**Authentication: two routes only.** The operator's refund of a bill payment (section 3a, scope `payment:refund:any`) and the
-collection of a bill (section 3b, scope `payment:collect:any`) are behind a bearer token (`pkg/apiauth`); the rest of the API is
+**Authentication: three groups of routes only.** The operator's refund of a bill payment (section 3a, scope `payment:refund:any`), the
+collection of a bill (section 3b, scope `payment:collect:any`) and the consent to recurring charges (section 3c, scopes
+`paymentconsent:read|write[:any]`) are behind a bearer token (`pkg/apiauth`); the rest of the API is
 open, as below, until `gap-025-account-payment-api-auth`.
 
 **No authentication yet (but for that route).** No backend service validates a JWT, so, like Agreement and Quote, the API is
@@ -417,7 +422,7 @@ customer-scoped access wait for `gap-010-backend-scope-enforcement` and are the 
 `gap-025-account-payment-api-auth`.
 
 ## 3b. Charging a bill (`real-recurring-bill-collection`)
-`POST /tmf-api/paymentManagement/v4/billCollection` with `{"customerId", "bill":{"id"}, "amount":{"unit","value"}}` takes the money of a
+`POST /tmf-api/paymentManagement/v4/billCollection` with `{"customerId", "bill":{"id"}, "billIssuedAt", "amount":{"unit","value"}}` takes the money of a
 customer bill from the payment method on file, off session (the customer is not there). Billing and Invoicing calls it for each issued bill
 (its ARCHITECTURE.md section 4b); an unknown bill is not checked here (Billing only asks for its own bills, and the payment names the bill so
 Billing allocates it).
@@ -432,15 +437,57 @@ Billing allocates it).
   one 201, seven 200 replays, one capture).
 * **Method on file.** The payment method of the account's latest payment that was not declined (`Repository.PaymentMethodOnFile`, by payment
   date), which is the one the customer gave at checkout. No such payment is 409 `noPaymentMethod` (the customer has never paid, so there is
-  nothing to charge: Billing records the bill's collection as failed). Rejected: a mandates table (nothing would fill it today, and it would be
-  a second store of the customer's payment data for the erasure to reach). That the checkout token must be reusable for later charges is a
+  nothing to charge: Billing records the bill's collection as failed). The method is charged only under the customer's consent
+  (next bullet, section 3c). That the checkout token must be reusable for later charges is a
   requirement of the gateway contract (`docs/interfaces/external/payment-gateway.md` section 2.4), not something this service can create.
+* **No charge without consent (`real-bill-collection-consent`).** Before it resolves anything for the gateway, a new charge reads the
+  account's consents for the method on file (`Repository.ConsentsFor`, inside the payment lock, `FOR SHARE`) and asks
+  `domain.ConsentFor(consents, billIssuedAt)`: a consent covers the bill when it was **given at or before the bill's issue time** and is
+  **not withdrawn** (a withdrawal stops every later charge, also of a bill that was issued while the consent stood). Otherwise nothing is
+  captured and the answer is 409 `noConsent` (no consent for that method), `consentWithdrawn` or `consentAfterBill` (the customer agreed only
+  after the bill: a bill issued before the consent is never charged automatically). The check comes **after** the replay of a stored payment:
+  a charge that was made stays the answer, a replay is not a new charge. Read under the lock, a withdrawal (an UPDATE of the row) waits for a
+  charge that has read the consent, or the charge sees the withdrawal: no charge crosses a withdrawal. The method must be the one the customer
+  agreed to: a later checkout with another card makes that card the method on file and it is not charged until the customer agrees to it.
+  The check is here, where the money moves, and not only in Billing, so no caller can skip it. Billing records the three refusals as a skipped
+  collection, not a failure (its ARCHITECTURE.md section 4b). `BILL_COLLECTION_ENABLED` therefore charges only consented customers; the bills
+  of everyone else are skipped, so switching it on never charges the backlog.
 * **Off session.** The capture request says `OffSession` (the fingerprint includes it only when true, so the keys and results of every earlier
   capture are unchanged): the gateway treats it as a merchant-initiated charge and may decline it with `AuthenticationRequired` when the
   customer's bank wants them present. That is a decline like any other and is recorded on the bill.
 * **Answers.** 201 a new payment, 200 a replay; the payment is `done` or `declined` (a decline is a result, stored, not an HTTP error, and
-  is not charged again for the same bill: a repeat replays it). 400 invalid body, 409 `noPaymentMethod`, 422 `unknownAccount`,
-  `accountNotActive`, `idempotencyKeyReused`. The payment carries `paymentItem` naming the bill, which is how Billing allocates it.
+  is not charged again for the same bill: a repeat replays it). 400 invalid body, 409 `noPaymentMethod`, 409 `noConsent` / `consentWithdrawn` / `consentAfterBill` (section 3c), 422 `unknownAccount`,
+  `accountNotActive`, `idempotencyKeyReused`; 409 `noConsent`, `consentWithdrawn`, `consentAfterBill`. The payment carries `paymentItem` naming the
+  bill, which is how Billing allocates it.
+
+## 3c. The customer's consent to recurring charges (`real-bill-collection-consent`)
+Bill collection charges a card with the customer absent (a merchant-initiated transaction): PSD2/SCA wants a mandate and evidence of it. The
+consent is that evidence. One row of `recurring_payment_consents` (migration 000011) per agreement: the billing account, the payment method ref
+(the provider token, the value of `payments.payment_method_id`), the **version id of the consent text** the customer saw (`consentText.id`, the
+wording itself is not stored and the backend does not depend on it), the channel (`web`, `mobile`, `agent`), the order it was given on (optional),
+`given_at` and `withdrawn_at`. Who recorded and who withdrew is in the audit trail (`audit.logged_actions`, the token subject), not in the row.
+
+* **Owner of the consent (decision, TM Forum).** Account Payment. TMF670 (Payment Method Management) is where the authorisation and status of a
+  customer's payment method live, and TMF676 (Payment) only refers to the method; this service already owns both the method on file and the
+  charge that uses it, and is where the charge must be refused. Rejected: TMF651 Agreement (a commercial agreement between parties about product
+  offerings, owned here by `services/agreement`: a card mandate is not a product contract and would put a second service on the money path) and
+  Billing (it does not know the method). TM Forum has no resource for the customer's evidence of a mandate, so the consent is an extension
+  resource `recurringPaymentConsent` under the payment API with TMF fields (`account`, `paymentMethod`, `relatedParty`, `validFor`, `status`).
+* **Routes** (`handler.WithRecurringConsent`, contract `docs/interfaces/account-payment.json`): `POST .../recurringPaymentConsent` records
+  (201; a repeat of an agreement that stands, same account, method, text version and order, is 200 `Idempotent-Replayed: true`),
+  `GET` lists (`relatedParty.id`) and reads, `POST .../{id}/withdraw` withdraws (200, idempotent, the first withdrawal's time stands). The
+  **time is the service's clock**, never the client's, so a consent cannot be backdated over earlier bills. A card number as the method ref is
+  400 (PCI, like a payment), a customer without an account 422 `unknownAccount`.
+* **Scopes** (`docs/architecture/API_AUTH.md`): `paymentconsent:write` / `paymentconsent:read` reach only the token's own customer (the
+  customer claim); `:any` is a calling service's (the BFF) or an operator's. Another customer's consent is a 404, a record for another customer
+  403, a list filtered on another customer 403. Checked before the body or id is read. The token subject is the audit user.
+* **Never deleted or edited.** A withdrawal only sets `withdrawn_at`; an agreement after it is a new row (the unique index covers standing
+  agreements only). The rows are deleted with the anonymised account by the retention job, after the payments they belong with.
+* **Erasure.** See the erasure section: the method ref is replaced by `erased`, the rest is kept as the proof for the legal period, and the audit
+  whitelist (migration 000012) keeps no token. The consent entry of `docs/architecture/PERSONAL_DATA.md` is added by
+  `real-bill-collection-consent-checkout`.
+* **Not here.** The checkout text, the tick box, the customer's own view and withdraw in the UI: `real-bill-collection-consent-checkout`. The
+  wording is the owner's (a question on that task).
 
 ## 3a. The operator's refund of a bill payment (`gap-025-invoicing-payment-reversal-trigger`)
 `POST /tmf-api/paymentManagement/v4/payment/{id}/refund` with `{"reason": "<why>"}` gives a payment that names a customer bill

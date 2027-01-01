@@ -27,6 +27,10 @@ const (
 	hangReply = "hang"
 	noMethod  = "nomethod"
 	downReply = "unavailable"
+	// The consent refusals of Account Payment: nothing is captured.
+	noConsentReply        = "noConsent"
+	consentWithdrawnReply = "consentWithdrawn"
+	consentAfterBillReply = "consentAfterBill"
 )
 
 // collectingAP is Account Payment as the collection sees it: the read APIs of fakeAccountPayment plus
@@ -42,6 +46,7 @@ type collectingAP struct {
 	captures map[string]int            // bill -> times the money was taken
 	stored   map[string]map[string]any // bill -> its payment
 	amounts  map[string]string         // bill -> the amount asked
+	issued   map[string]string         // bill -> the issue time the request carried
 	refused  int
 	// mode says how to answer the n-th request (1 first) for the bill: "" captures and answers,
 	// declineBy declines, noMethod refuses (no payment method on file), loseReply captures and
@@ -52,7 +57,7 @@ type collectingAP struct {
 
 func newCollectingAP() *collectingAP {
 	return &collectingAP{fakeAccountPayment: &fakeAccountPayment{}, requests: map[string]int{}, captures: map[string]int{},
-		stored: map[string]map[string]any{}, amounts: map[string]string{}}
+		stored: map[string]map[string]any{}, amounts: map[string]string{}, issued: map[string]string{}}
 }
 
 func (c *collectingAP) count(m map[string]int, bill string) int {
@@ -80,7 +85,8 @@ func (c *collectingAP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Bill       struct {
 			ID string `json:"id"`
 		} `json:"bill"`
-		Amount struct {
+		BillIssuedAt string `json:"billIssuedAt"`
+		Amount       struct {
 			Unit  string      `json:"unit"`
 			Value json.Number `json:"value"`
 		} `json:"amount"`
@@ -94,6 +100,7 @@ func (c *collectingAP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.requests[bill]++
 	n := c.requests[bill]
 	c.amounts[bill] = body.Amount.Value.String()
+	c.issued[bill] = body.BillIssuedAt
 	mode := ""
 	if c.mode != nil {
 		mode = c.mode(bill, n)
@@ -106,6 +113,12 @@ func (c *collectingAP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if mode == downReply {
 		c.mu.Unlock()
 		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	if mode == noConsentReply || mode == consentWithdrawnReply || mode == consentAfterBillReply {
+		c.mu.Unlock()
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"code":"` + mode + `"}`))
 		return
 	}
 	if mode == noMethod {
@@ -409,6 +422,48 @@ func TestRun_AFailedCollectionIsRecordedOnTheBillAndNotRetried(t *testing.T) {
 	time.Sleep(400 * time.Millisecond)
 	assert.Equal(t, 1, ap.count(ap.requests, ids[0]), "a decline is final")
 	assert.Equal(t, 1, ap.count(ap.requests, ids[1]))
+}
+
+// Without the customer's consent nothing is charged: the collection is skipped (not failed), its
+// reason is on the bill, Account Payment is asked once and the bill's amount due is untouched.
+func TestRun_ABillWithoutConsentIsSkippedNotChargedAndNotRetried(t *testing.T) {
+	fast := fastCollection(t, time.Minute)
+	rs := httptest.NewServer(&fakeRating{charges: feeOnly(3, time.Now().UTC().Add(-time.Minute))})
+	defer rs.Close()
+	ap := newCollectingAP()
+	aps := httptest.NewServer(ap)
+	defer aps.Close()
+	dbURL := newDatabase(t, "inv_consent")
+	idle, _ := replica(t, dbURL, rs.URL, aps.URL, nil)
+	ids := issue(t, idle, "c1", "c2", "c3")
+	reasons := []string{noConsentReply, consentWithdrawnReply, consentAfterBillReply}
+	ap.mode = func(bill string, _ int) string {
+		for i, id := range ids {
+			if bill == id {
+				return reasons[i]
+			}
+		}
+		return ""
+	}
+
+	replica(t, dbURL, rs.URL, aps.URL, fast)
+
+	for i, id := range ids {
+		b := waitCollection(t, idle, id, "skipped")
+		assert.Equal(t, reasons[i], b["collection"].(map[string]any)["failureReason"])
+		assert.Equal(t, "new", b["state"], "nothing was paid")
+		assert.Equal(t, 12.00, amountOf(t, b, "amountDue"))
+		shown, err := time.Parse(time.RFC3339, b["billDate"].(string))
+		require.NoError(t, err)
+		told, err := time.Parse(time.RFC3339Nano, ap.issued[id])
+		require.NoError(t, err)
+		assert.WithinDuration(t, shown, told, time.Second, "Account Payment was told when the bill was issued (the API shows whole seconds)")
+	}
+	time.Sleep(400 * time.Millisecond)
+	for i, id := range ids {
+		assert.Equal(t, 1, ap.count(ap.requests, id), reasons[i]+": asked once, never retried")
+		assert.Zero(t, ap.count(ap.captures, id), reasons[i]+": nothing was charged")
+	}
 }
 
 // Account Payment being down is retried with a backoff and the bill is charged once it is back; if
