@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from real-external-interfaces-catalog review",
+  "description": "Non-blocking findings from the review of real-external-interfaces-catalog (PR https://github.com/rohekood/tmf-ai-demo/pull/788).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "docs/interfaces/external",
+  "depends_on": [
+    "real-external-interfaces-catalog"
+  ],
+  "checklist": [
+    {
+      "step": "nms.md section 5: recommended 20 s per call for Apply, Test and Rollback sum to 60 s but the consumer message timeout is 30 s (service-activation cmd/server/main.go:148); the text says they must not exceed it. Recommend values that fit (for example 8 s each) or state the timeout must be raised.",
+      "done": true
+    },
+    {
+      "step": "credit-bureau.md section 10 cites postgres_repo.go:15-16 for customer_since being written by RecordCustomerSince; those lines are the NewHistoryStore comment. Cite the CustomerSinceStore implementation instead.",
+      "done": true
+    },
+    {
+      "step": "notification-channel.md section 2.1: the domain.Message table omits State, SendTime and Attempts; add them (marked platform-internal) so the field list matches domain.go:242-255.",
+      "done": true
+    },
+    {
+      "step": "Add a repo guard (script or test) that checks file:line citations in docs/interfaces/external still point at existing lines, since several were wrong.",
+      "done": true
+    },
+    {
+      "step": "README.md index and notification-channel.md: the task description cites ports.go:42 for Channel but it is at :69; keep the index in sync. Also mark every recommended number (timeouts, SLAs, p95, 24 h key retention) with the word 'Recommended' consistently; section 7 of each contract says 'Assumed' or 'Minimum expectations'.",
+      "done": true
+    },
+    {
+      "step": "nms.md:76 cites activation.go:97-106 for the failed-test path; the rollback and FailTest code is at 98-104 (line 97 is a closing brace). Tighten to 98-104.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T06:59:34Z",
+      "recorded_by": "task-worker",
+      "decision": "Guard is scripts/check-external-doc-citations.sh (with --self-test), run in the CI scripts job; that job now also runs when docs/interfaces/external/ or services/**/*.go|ts|tsx change (ci-plan.sh rule, cases in ci-plan.test.sh). nms.md:76 is now cited as activation.go:129-130, not 98-104, because activation.go was refactored.",
+      "rationale": "A citation guard only helps if it runs when the code moves, so the plan rule was widened instead of adding a job (rejected: a separate job and plan output, which touches ci-summary needs and every ci-plan case). The guard checks file exists and resolves uniquely, range inside file, first line not blank or lone brace, last line not blank. It found 66 bad citations; all were fixed after checking against the code, and the citations it cannot flag but that drifted the same way (same files) were re-pointed to the current symbols too. Rejected: requiring a symbol name next to each citation (large doc rewrite). shellcheck could not run locally (docker mount denied); CI runs it."
+    }
+  ],
+  "git": {
+    "branch": "task/real-external-interfaces-catalog-followups",
+    "pr_number": 1047,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1047",
+    "pushed_at": "2027-01-01T06:59:55Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T07:50:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1047",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Guard and self-test pass (253 citations; count equals a grep of file:N in the docs, including table cells and lines with two citations). My own broken citations failed as expected: missing file, past EOF, line 0, reversed range, bare ambiguous name (main.go). Spot-checked 24 re-pointed citations (credit-check, pocv, geo-address, resource-allocation, service-activation): all land on the symbol the prose names. ci-plan.test.sh and ci-summary.test.sh pass; shellcheck v0.10.0 clean on the three changed scripts (run via docker stdin); CI Scripts job (shellcheck, self-tests, guard) and Workflow lint passed; Scripts job costs about 1 minute. No visible surface (docs and scripts). Non-blocking findings tracked in real-external-interfaces-catalog-followups-followups, chiefly that the nms.md deactivation prose (lines 69, 89-93, 118) is stale versus takeDown's retry-budget failure. At review time 45 of 46 CI checks had passed and CI summary was still pending (slow runner queue); none had failed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T08:53:53Z",
+    "verdict": "merge",
+    "notes": "Re-ran guard (253 citations ok), its --self-test, ci-plan.test.sh, ci-summary.test.sh: all pass. shellcheck (docker stdin) clean on the guard, ci-plan.sh, ci-plan.test.sh. Own experiment: pointed an nms.md citation at activation.go:9999 in a scratch copy, guard failed (1 of 253). Spot-checked re-pointed citations (SearchTimeSlots, moveTo, dispatchOf, Network, messageTimeout): land on the named symbol. Skimmed full diff. nms.md deactivation prose (69, 89-93, 118) is stale but pre-existing (section 5 already states the retry budget) and is tracked in the filed follow-up; not introduced by this PR, so non-blocking. Guard parse-shape gap: no unparsed citation shapes today (grep equals 253), follow-up filed. validate-task-board clean. CI on head 7b2f93b7: all checks passed incl. CI summary. Docs/scripts only, no smoke."
+  }
+}

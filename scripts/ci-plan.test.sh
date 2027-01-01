@@ -55,9 +55,12 @@ fi
 
 # Pull requests: each path family triggers exactly its jobs.
 plan_case docs-only pull_request docs/x.md "$(out '[]' false false false false false)"
-plan_case go-module pull_request services/a/x.go "$(out '["services/a"]' true false false false false)"
-plan_case ui pull_request services/self-service/ui/src/a.ts "$(out '[]' false true false false false)"
-plan_case ui-lookalike pull_request services/self-service/uix/a.ts "$(out '[]' false false false false false)"
+# The citations of docs/interfaces/external are checked by the scripts job, so either side moving runs it.
+plan_case external-doc pull_request docs/interfaces/external/nms.md "$(out '[]' false false false true false)"
+plan_case external-doc-sibling pull_request docs/interfaces/externalx/nms.md "$(out '[]' false false false false false)"
+plan_case go-module pull_request services/a/x.go "$(out '["services/a"]' true false false true false)"
+plan_case ui pull_request services/self-service/ui/src/a.ts "$(out '[]' false true false true false)"
+plan_case ui-lookalike pull_request services/self-service/uix/a.ts "$(out '[]' false false false true false)"
 plan_case coverage-gate-script pull_request scripts/coverage-gate.sh "$(out '["pkg","services/a"]' true true false true false)"
 plan_case coverage-gate-test pull_request scripts/coverage-gate.test.sh "$(out '["pkg","services/a"]' true true false true false)"
 plan_case ui-external-dir pull_request services/self-service/docs/contracts/saga-status-completed.json "$(out '[]' false true false false false)"
