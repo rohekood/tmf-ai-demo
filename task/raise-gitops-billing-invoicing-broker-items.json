@@ -1,7 +1,7 @@
 {
   "title": "Raise the Billing and Invoicing broker items on the tmf-gitops board",
   "description": "releases/charts/billing-invoicing now sets RABBITMQ_URL from the broker secret (gap-025-invoicing-chart-broker). The broker side is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Complements raise-gitops-billing-invoicing-chart-items, whose own checklist is not changed.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,32 +9,32 @@
   ],
   "checklist": [
     {
-      "step": "Exchange ex.domain.billing (topic, durable) in clusters/dev/release/rabbitmq (it does not exist in tmf-gitops yet), as in scripts/rabbitmq/definitions.json; billing-invoicing publishes evt.bill.issued to it",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-invoicing-broker-items-followups: Exchange ex.domain.billing (topic, durable) in clusters/dev/release/rabbitmq (it does not exist in tmf-gitops yet), as in scripts/rabbitmq/definitions.json; billing-invoicing publishes evt.bill.issued to it",
+      "done": true
     },
     {
-      "step": "The bills queue topology, coordinated with raise-gitops-customer-engagement-chart-items (which owns the customer-engagement side): ex.domain.billing -> q.customer.engagement.bills for evt.bill.issued, queue q.customer.engagement.bills (x-dead-letter-exchange q.customer.engagement.bills.dlx), exchange q.customer.engagement.bills.dlx (fanout, durable), queue q.customer.engagement.bills.dlq and the binding q.customer.engagement.bills.dlx -> q.customer.engagement.bills.dlq (no routing key); create each object once, in whichever of the two tasks lands first",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-invoicing-broker-items-followups: The bills queue topology, coordinated with raise-gitops-customer-engagement-chart-items (which owns the customer-engagement side): ex.domain.billing -> q.customer.engagement.bills for evt.bill.issued, queue q.customer.engagement.bills (x-dead-letter-exchange q.customer.engagement.bills.dlx), exchange q.customer.engagement.bills.dlx (fanout, durable), queue q.customer.engagement.bills.dlq and the binding q.customer.engagement.bills.dlx -> q.customer.engagement.bills.dlq (no routing key); create each object once, in whichever of the two tasks lands first",
+      "done": true
     },
     {
-      "step": "The consumer topology of billing-invoicing itself: queue q.billing.invoicing (x-dead-letter-exchange q.billing.invoicing.dlx), exchange q.billing.invoicing.dlx, queue q.billing.invoicing.dlq, bindings ex.domain.order -> q.billing.invoicing for evt.order.management.termination.requested and q.billing.invoicing.dlx -> q.billing.invoicing.dlq, as in scripts/rabbitmq/definitions.json",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-invoicing-broker-items-followups: The consumer topology of billing-invoicing itself: queue q.billing.invoicing (x-dead-letter-exchange q.billing.invoicing.dlx), exchange q.billing.invoicing.dlx, queue q.billing.invoicing.dlq, bindings ex.domain.order -> q.billing.invoicing for evt.order.management.termination.requested and q.billing.invoicing.dlx -> q.billing.invoicing.dlq, as in scripts/rabbitmq/definitions.json",
+      "done": true
     },
     {
-      "step": "Broker credential for billing-invoicing: the RABBITMQ_URL key of tmf-secrets exists already and the chart reads it; if the deployment gives each service its own user, create one with publish rights on ex.domain.billing and consume rights on q.billing.invoicing (and, with passive declare, no configure rights are needed)",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-invoicing-broker-items-followups: Broker credential for billing-invoicing: the RABBITMQ_URL key of tmf-secrets exists already and the chart reads it; if the deployment gives each service its own user, create one with publish rights on ex.domain.billing and consume rights on q.billing.invoicing (and, with passive declare, no configure rights are needed)",
+      "done": true
     },
     {
-      "step": "RABBITMQ_PASSIVE_DECLARE=true for billing-invoicing in clusters/dev/release/apps/tmf-platform.yaml (billing-invoicing.env.extra), since the topology is provisioned by gitops and the service then only checks that the exchange and queue exist",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-invoicing-broker-items-followups: RABBITMQ_PASSIVE_DECLARE=true for billing-invoicing in clusters/dev/release/apps/tmf-platform.yaml (billing-invoicing.env.extra), since the topology is provisioned by gitops and the service then only checks that the exchange and queue exist",
+      "done": true
     },
     {
-      "step": "Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for billing-invoicing or the customer-engagement bills queue",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-invoicing-broker-items-followups: Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for billing-invoicing or the customer-engagement bills queue",
+      "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-invoicing-broker-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "questions": [],
@@ -44,6 +44,19 @@
       "recorded_by": "task-worker",
       "decision": "Own task instead of extending raise-gitops-billing-invoicing-chart-items.",
       "rationale": "Board rule: never edit another task's checklist; that task's items stay as filed."
+    },
+    {
+      "timestamp": "2027-01-01T21:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "All seven items are handed off as MOVED to raise-gitops-billing-invoicing-broker-items-followups (created in this PR, depends_on this task, carrying every item in full and unticked). No new tmf-gitops task or PR was raised.",
+      "rationale": "Checked tmf-gitops origin/main (7cc7792) and its open PRs (#33-#40) on 2027-01-01: there is no clusters/dev/release/rabbitmq/billing-invoicing, no ex.domain.billing, no billing-invoicing values or RABBITMQ_PASSIVE_DECLARE for it in clusters/dev/release/apps/tmf-platform.yaml, so no item meets its exact wording on gitops main and none may be ticked as delivered. The content is already on the tmf-gitops board as task/enable-billing-invoicing.json (it names this task in its folded list: exchange ex.domain.billing, q.billing.invoicing with dlx/dlq and order bindings, broker user, RABBITMQ_PASSIVE_DECLARE=true, offline check-rabbitmq-gitops-sync.sh) and task/enable-customer-engagement.json (creates the q.customer.engagement.bills objects once, bound on ex.domain.billing, as item 2 asks). A duplicate gitops task would conflict with them; rejected. Ticking is per docs/TASK_BOARD_CONVENTIONS.md: the MOVED ticks hand the work off, the work is done only when the follow-up delivers it."
+    },
+    {
+      "timestamp": "2027-01-01T21:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 3 and 4 keep their original text and are MOVED; the follow-up carries them with corrections.",
+      "rationale": "Item 3 lists only evt.order.management.termination.requested, but scripts/rabbitmq/definitions.json binds ex.domain.order -> q.billing.invoicing for evt.order.management.termination.requested, evt.order.management.completed and evt.payment.refunded (and the dlx binding); with passive declare a missing binding is silent, so the follow-up lists all three. Item 4 says the RABBITMQ_URL key of tmf-secrets exists already: that is wrong for dev, whose Secrets are <svc>-secrets (billing-invoicing-secrets, SOPS in rainoko/enercon-gitops, created by the owner per enable-billing-invoicing); tmf-gitops has no RABBITMQ_URL in its manifests (only the README), as gap-025-invoicing-chart-broker-followups item 3 already noted. The chart reads env.rabbitmq.secretName (default env.secretName) key RABBITMQ_URL (releases/charts/billing-invoicing/templates/deployment.yaml), so the correct check is against billing-invoicing-secrets. Rejected: rewording the originals (conventions forbid it) and editing gap-025-invoicing-chart-broker-followups (another task)."
     }
-  ]
+  ],
+  "stage": "in_review"
 }

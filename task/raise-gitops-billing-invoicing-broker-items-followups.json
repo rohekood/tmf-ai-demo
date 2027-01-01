@@ -1,0 +1,49 @@
+{
+  "title": "Follow-ups from raise-gitops-billing-invoicing-broker-items: the billing-invoicing broker items in tmf-gitops",
+  "description": "Carries the seven items of raise-gitops-billing-invoicing-broker-items, which that task hands off as MOVED because none is on tmf-gitops main yet (checked origin/main 7cc7792 on 2027-01-01). They are tracked on the tmf-gitops board by task/enable-billing-invoicing.json (exchange ex.domain.billing, q.billing.invoicing topology, broker user, RABBITMQ_PASSIVE_DECLARE, offline sync check) and task/enable-customer-engagement.json (the q.customer.engagement.bills objects, created once there). Items 3 and 4 are corrected: the consumer binds three order events, not one, and the dev Secret is billing-invoicing-secrets, not tmf-secrets. Done when the manifests are merged on tmf-gitops main; a broker user, if the owner wants one, and the Secret come from the owner (SOPS in rainoko/enercon-gitops).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-billing-invoicing-broker-items"
+  ],
+  "checklist": [
+    {
+      "step": "Exchange ex.domain.billing (topic, durable) in clusters/dev/release/rabbitmq (it does not exist in tmf-gitops yet), as in scripts/rabbitmq/definitions.json; billing-invoicing publishes evt.bill.issued to it",
+      "done": false
+    },
+    {
+      "step": "The bills queue topology, coordinated with raise-gitops-customer-engagement-chart-items (which owns the customer-engagement side): ex.domain.billing -> q.customer.engagement.bills for evt.bill.issued, queue q.customer.engagement.bills (x-dead-letter-exchange q.customer.engagement.bills.dlx), exchange q.customer.engagement.bills.dlx (fanout, durable), queue q.customer.engagement.bills.dlq and the binding q.customer.engagement.bills.dlx -> q.customer.engagement.bills.dlq (no routing key); create each object once, in whichever of the two tasks lands first",
+      "done": false
+    },
+    {
+      "step": "The consumer topology of billing-invoicing itself: queue q.billing.invoicing (x-dead-letter-exchange q.billing.invoicing.dlx), exchange q.billing.invoicing.dlx, queue q.billing.invoicing.dlq, bindings ex.domain.order -> q.billing.invoicing for evt.order.management.termination.requested, evt.order.management.completed and evt.payment.refunded, and q.billing.invoicing.dlx -> q.billing.invoicing.dlq, as in scripts/rabbitmq/definitions.json (corrects item 3 of raise-gitops-billing-invoicing-broker-items, which listed only the termination binding)",
+      "done": false
+    },
+    {
+      "step": "Broker credential for billing-invoicing: the Secret billing-invoicing-secrets (SOPS in rainoko/enercon-gitops, never kubectl create) carries the RABBITMQ_URL key that the chart reads (env.rabbitmq.secretName defaults to env.secretName, key RABBITMQ_URL); the dev cluster has no tmf-secrets, and tmf-gitops has no RABBITMQ_URL in its manifests yet, so confirm the key against the Secret actually used; if the deployment gives each service its own user, create one with publish rights on ex.domain.billing and consume rights on q.billing.invoicing (and, with passive declare, no configure rights are needed) (corrects item 4 of raise-gitops-billing-invoicing-broker-items)",
+      "done": false
+    },
+    {
+      "step": "RABBITMQ_PASSIVE_DECLARE=true for billing-invoicing in clusters/dev/release/apps/tmf-platform.yaml (billing-invoicing.env.extra), since the topology is provisioned by gitops and the service then only checks that the exchange and queue exist",
+      "done": false
+    },
+    {
+      "step": "Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for billing-invoicing or the customer-engagement bills queue",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR that delivers these manifests (task enable-billing-invoicing, with enable-customer-engagement for the bills queue) here once it is merged to tmf-gitops main, and close this task then (item 7 of raise-gitops-billing-invoicing-broker-items: link the PR and close when merged)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Follow-up created in the same PR as the MOVED hand-off, carrying all seven items in full and unticked; items 3 and 4 corrected.",
+      "rationale": "See the two task-worker decisions on raise-gitops-billing-invoicing-broker-items (2027-01-01T21:20:00Z). The follow-up depends on the original per docs/TASK_BOARD_CONVENTIONS.md and does not duplicate enable-billing-invoicing on the gitops board: it tracks the tmf-ai-demo side of the same manifests until they land."
+    }
+  ]
+}
