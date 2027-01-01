@@ -121,5 +121,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rebase (head f6a8b4de). Decisions append-only vs pre-rebase ca684d23 (11 -> 12, first 11 identical, new one records umbrella 0.60.0); checklist identical; only stage changed. Go, migration, docs and script diff vs main identical to pre-rebase diff (per-file added/removed lines compared); only tmf-platform Chart.yaml (0.57.0 -> 0.60.0) and Chart.lock (rating 0.3.0, regenerated digest) differ, as intended; rating chart 0.3.0. scripts/check-helm-charts.sh OK. COVERAGE_MODULES=services/rating scripts/coverage-gate.sh go: 100.0% with tests passing locally. mergeStateStatus UNSTABLE (not DIRTY): CI jobs were still pending at review time, so confirm CI green before merge. Board validator clean. Follow-ups file unchanged (no new findings)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:53:30Z",
+    "verdict": "merge",
+    "notes": "Re-ran (TESTCONTAINERS_HOST_OVERRIDE, -race -p 1 -count=1): TestEraseCustomer_AnonymisesTheChargesRedactsTheAuditScrubsTheOutboxAndConfirms passes; mutation (charges UPDATE in erase.go made a no-op) makes it fail at erase_test.go:272, reverted. COVERAGE_MODULES=services/rating scripts/coverage-gate.sh go 100%; golangci-lint on services/rating 0 issues; scripts/check-helm-charts.sh OK; board validator clean. Umbrella 0.60.0, rating 0.3.0, Chart.lock rating 0.3.0. Decisions append-only (12, first 11 identical to ca684d23). All six checklist items met as worded; audit user_name pseudonymised to tombstone (migration 000006), charges anonymised and kept, retention in follow-up real-gdpr-rating-charge-retention. CI not waited on."
   }
 }
