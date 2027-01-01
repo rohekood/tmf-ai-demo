@@ -5,6 +5,7 @@
   "stage": "in_review",
   "milestone": "M5",
   "area": "docs/interfaces/external",
+  "git": {"branch": "task/fix-wfm-doc-citation-drift", "pr_number": 1064, "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1064", "pushed_at": "2027-01-01T10:27:17Z"},
   "checklist": [
     {
       "step": "Fix the docs/interfaces/external/wfm.md citations to scheduling.go (checking each by meaning, not only the flagged one) so scripts/check-external-doc-citations.sh exits 0 with 0 bad citations.",
