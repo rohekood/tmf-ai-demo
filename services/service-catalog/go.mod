@@ -11,7 +11,7 @@ require (
 
 require (
 	github.com/golang-migrate/migrate/v4 v4.20.1
-	github.com/moby/moby/api v1.56.1
+	github.com/moby/moby/api v1.57.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
 	gorm.io/driver/postgres v1.6.3
