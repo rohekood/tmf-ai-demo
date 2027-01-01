@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-chart review",
   "description": "Non-blocking findings from the review of PR #832 (https://github.com/rohekood/tmf-ai-demo/pull/832) for gap-025-assurance-chart.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, scripts",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:47:08Z",
@@ -59,5 +58,12 @@
     "pr_number": 1254,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1254",
     "pushed_at": "2027-01-01T23:48:20Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:53:40Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1254",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Items 1 and 3 verified resolved on main (check-rabbitmq-gitops-sync.sh clean against tmf-gitops; check-helm-charts.sh comment covers appointment, assurance, customer-engagement). Item 2 is a comment under env.extra as worded; pkg/rabbitmq/consumer.go reads RABBITMQ_PASSIVE_DECLARE. Comment-only change bumped as a patch per KUBERNETES.md section 6: assurance 0.3.1, umbrella 0.57.1, Chart.lock refreshed. check-helm-charts.sh and board validator pass. No Go code changed; CI is CodeQL only."
   }
 }
