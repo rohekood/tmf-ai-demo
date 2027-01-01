@@ -1,7 +1,7 @@
 {
   "title": "CI workflow for services/order-management",
   "description": "Split from gap-002-order-management-step-followups. services/order-management has no per-service CI workflow, unlike pocv-ci.yml and shopping-cart-ci.yml built on _service-ci-template.yml. Add .github/workflows/order-management-ci.yml the same way. This touches .github/workflows/, a humanMergePaths entry, so a human must merge the PR.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": ".github/workflows",
   "depends_on": [
@@ -29,6 +29,13 @@
       "recorded_by": "task-worker",
       "decision": "Workflow file delivered by release-pipeline-remaining-services; 'runs green' left open",
       "rationale": "order-management-ci.yml was added with the other 21 services in release-pipeline-remaining-services. The workflows never ran on PR #1011 (path filters and task/ branch), so 'runs green' is not demonstrated and stays unticked until the first real merge; pr-decision reopened this task for that reason (board rule: never tick an item without its deliverable)."
+    },
+    {
+      "timestamp": "2027-01-01T23:56:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 verified delivered; item 2 (release cut + image push) still not demonstrated, left unticked",
+      "rationale": "Item 1: .github/workflows/order-management-ci.yml:1-27 calls ./.github/workflows/_service-ci-template.yml with a paths filter on services/order-management/** and pkg/**. Workflow has run on main and passed (e.g. run 53217189217, success, 2027-01-01T23:35Z), so 'runs green' holds. But in that run Semantic Release succeeded without publishing, so Resolve Version set is_release=false and 'Build and push' was skipped (_service-ci-template.yml:157-170 'No releasable commits found'); no order-management-v* tag exists (git ls-remote --tags) and no release is listed, so no ghcr.io image was pushed. Cause: main's squash-commit titles ('Follow-ups from ... review (#N)') are not conventional commits semantic-release counts, so nothing is releasable. Rejected: dispatching the workflow manually (force-patch tag 0.0.1 and pushing an image Flux may roll out is an outward action not authorised by this task) and ticking on green alone (item requires tag and image). Needs a feat:/fix: commit touching services/order-management or pkg on main, or an owner-approved workflow_dispatch; tracked by release-pipeline-remaining-services-followups."
     }
-  ]
+  ],
+  "stage": "in_review"
 }
