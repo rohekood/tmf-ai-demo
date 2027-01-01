@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-order-management-customer-id-on-order-events-followups review",
+  "description": "Non-blocking findings from the review of gap-025-order-management-customer-id-on-order-events-followups (PR #1236, https://github.com/rohekood/tmf-ai-demo/pull/1236).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/order-management, services/pocv",
+  "depends_on": [
+    "gap-025-order-management-customer-id-on-order-events-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Rewrap the comments the PR lengthened past the file's wrap width: services/pocv/internal/adapter/handler/rabbitmq_handler.go HandleOrderHeld (the first comment line is about 150 characters) and services/order-management/cmd/server/main_test.go TestRun_HoldsAndReviewsAnOrderEndToEnd (first line about 110)",
+      "done": false
+    }
+  ]
+}

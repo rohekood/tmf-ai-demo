@@ -206,7 +206,7 @@ func (h *RabbitMQHandler) HandleOrderCreated(ctx context.Context, payload []byte
 	return nil
 }
 
-// HandleOrderHeld handles evt.order.management.held {sagaId, orderId, reasons}: Order Management
+// HandleOrderHeld handles evt.order.management.held {sagaId, orderId, customerId, reasons} (pocv reads only sagaId and orderId): Order Management
 // stored the order of a referred checkout held. A reply that can never be matched to a saga (no
 // sagaId, an orderId that is no UUID) is dead-lettered, like a created reply.
 func (h *RabbitMQHandler) HandleOrderHeld(ctx context.Context, payload []byte) error {
@@ -223,8 +223,8 @@ func (h *RabbitMQHandler) HandleOrderHeld(ctx context.Context, payload []byte) e
 	return h.useCase.HandleOrderHeld(ctx, evt.SagaID, evt.OrderID)
 }
 
-// HandleOrderReviewed handles evt.order.management.reviewed {sagaId, orderId, decision, result,
-// reason?}: the answer to the operator's decision on a held order.
+// HandleOrderReviewed handles evt.order.management.reviewed {sagaId, orderId, customerId, decision, result,
+// reason?} (pocv ignores customerId): the answer to the operator's decision on a held order.
 func (h *RabbitMQHandler) HandleOrderReviewed(ctx context.Context, payload []byte) error {
 	var evt struct {
 		SagaID   string `json:"sagaId"`

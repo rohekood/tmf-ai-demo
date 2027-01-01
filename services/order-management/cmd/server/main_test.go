@@ -811,7 +811,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 // TestRun_CancelsAnOrderEndToEnd drives cmd.order.management.cancel through the real wiring: the
 // order a create made is cancelled (result cancelled, the REST API shows it), a redelivered cancel
 // is answered already_cancelled, and a cancel for an unknown order is answered not_found, each as
-// evt.order.management.cancelled {sagaId, orderId, result} with the correlation id kept.
+// evt.order.management.cancelled {sagaId, orderId, customerId, result} with the correlation id kept.
 func TestRun_CancelsAnOrderEndToEnd(t *testing.T) {
 	dbURL := newDatabase(t, "order_cancel_e2e")
 	env := func(k string) string {
@@ -1134,7 +1134,7 @@ func TestRun_PrunesPublishedOutboxRows(t *testing.T) {
 }
 
 // TestRun_HoldsAndReviewsAnOrderEndToEnd drives the credit referral through the real wiring: a hold
-// stores the order held and is answered evt.order.management.held {sagaId, orderId, reasons} (the REST
+// stores the order held and is answered evt.order.management.held {sagaId, orderId, customerId, reasons} (the REST
 // API shows it held, with the reasons as a note); the operator's approval resumes it (inProgress), is
 // answered applied, and a repeat is answered already_applied while the opposite decision is a conflict;
 // a malformed review or one for an unknown order is dead-lettered without an answer.
