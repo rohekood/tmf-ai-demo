@@ -385,6 +385,10 @@ func TestAssessReferralWhenTheBureauIgnoresItsDeadline(t *testing.T) {
 	assert.Equal(t, domain.Referred, got.Decision)
 	assert.Equal(t, []domain.Reason{domain.ReasonBureauUnavailable}, got.Reasons)
 
+	// The adapter is blocked, so the goroutine that called it must be visible in the dump; if it is
+	// not, the frame name below is stale and the wait further down would pass vacuously.
+	require.True(t, lookupGoroutineAlive(), "no lookupBureau goroutine in the stack dump while the adapter is blocked: the frame name matched by lookupGoroutineAlive is stale")
+
 	close(release)
 	select {
 	case <-finished: // the late call ended; its buffered answer is dropped with the channel
@@ -400,9 +404,14 @@ func TestAssessReferralWhenTheBureauIgnoresItsDeadline(t *testing.T) {
 // lookupGoroutineAlive reports whether a goroutine started by AssessCredit.lookupBureau still
 // exists (it is identified by its function name in the all-goroutines stack dump).
 func lookupGoroutineAlive() bool {
-	buf := make([]byte, 1<<20)
-	buf = buf[:runtime.Stack(buf, true)]
-	return strings.Contains(string(buf), "(*AssessCredit).lookupBureau.func")
+	buf := make([]byte, 1<<16)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			return strings.Contains(string(buf[:n]), "(*AssessCredit).lookupBureau.func")
+		}
+		buf = make([]byte, 2*len(buf))
+	}
 }
 
 // A caller that gives up while an adapter that ignores the context is still busy gets its error
