@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-activation-followups review",
   "description": "Non-blocking findings from the review of PR #1025 (https://github.com/rohekood/tmf-ai-demo/pull/1025), parent task gap-025-service-ordering-activation-followups.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -31,6 +31,10 @@
     {
       "step": "Make the jeopardy alert payload match TMF641 ServiceOrderJeopardyAlert (id, href?, alertDate, name, jeopardyType, exception, message, serviceOrder: ServiceOrderRef {id, href?, @referredType}): rename alertType to jeopardyType and replace the flat serviceOrderId with a serviceOrder reference (keep serviceOrderItemId/activationExternalId/state/attempts as documented extensions, or justify each deviation in a decision citing TMF641). Update events.go, docs/interfaces/service-ordering.json, ARCHITECTURE.md s.9 and the publisher/contract tests [done: renamed to jeopardyType and serviceOrder {id, @referredType}; reverting jeopardyType to alertType makes TestCompensation_AFailedResultQueuesOneJeopardyAlert fail; reverted]",
       "done": true
+    },
+    {
+      "step": "Make migration 000009's down file follow MIGRATIONS.md s.4: it DROPs activation_compensations (data), so its first line must be `-- LOSSY: <what is lost>` (the compensation rows and their retry/alert state; rolling back past 000009 needs a backup first), and the service's ARCHITECTURE.md (migration 000009 paragraph) and the PR description must say rollback past this version means restore. Keep lock_timeout in the down file; add a test or assertion that the first line starts with `-- LOSSY:` if the existing migration test style allows.",
+      "done": false
     }
   ],
   "decisions": [
@@ -74,8 +78,15 @@
   "review": {
     "reviewed_at": "2027-01-01T06:11:50Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1036",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Round 2 blocker fixed: alert is now {id, jeopardyType, exception, message, name, serviceOrder:{id,@referredType}, alertDate} plus documented extensions serviceOrderItemId, activationExternalId, state, attempts, matching TMF641 v4 ServiceOrderJeopardyAlert (id, href, alertDate, name, jeopardyType, exception, message, serviceOrder: ServiceOrderRef) from recall (no vendored spec); extensions do not collide with TMF names; doc, ARCHITECTURE s.9, contract test and publisher test agree with the Go struct; decision recorded append-only. Mutations all fail their tests: @referredType tag renamed (TestCompensation_AFailedResultQueuesOneJeopardyAlert), event key renamed (TestContractDocumentsTheCommandEventAndRoutes), lock_timeout removed (TestMigration000009_SetsALockTimeout), FOR UPDATE removed (TestFindCompensation_ForUpdateWaitsForTheTransactionHoldingTheRow). service-ordering tests per package pass with -race, coverage 100%, golangci-lint 0, vet, modules-standalone clean. CI: 37 real jobs pass, none failed; only the CI summary aggregate job was still queued. Non-blocking finding (optional href, struct/doc tie) added to gap-025-service-ordering-activation-followups-followups-followups."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "file": "services/service-ordering/internal/adapter/repository/migrations/000009_activation_compensations.down.sql",
+        "line": 1,
+        "summary": "pr-decision: services/service-ordering/internal/adapter/repository/migrations/000009_activation_compensations.down.sql:1-2 drops a table (data) without the mandatory first-line `-- LOSSY: <what is lost>` comment, and neither ARCHITECTURE.md nor the PR body says rolling back past 000009 needs a backup (MIGRATIONS.md s.4, review checklist item 4). Sibling new migrations (appointment 000007, billing 000011, rating 000003) carry it."
+      }
+    ],
+    "notes": "Round 2 blocker fixed: alert is now {id, jeopardyType, exception, message, name, serviceOrder:{id,@referredType}, alertDate} plus documented extensions serviceOrderItemId, activationExternalId, state, attempts, matching TMF641 v4 ServiceOrderJeopardyAlert (id, href, alertDate, name, jeopardyType, exception, message, serviceOrder: ServiceOrderRef) from recall (no vendored spec); extensions do not collide with TMF names; doc, ARCHITECTURE s.9, contract test and publisher test agree with the Go struct; decision recorded append-only. Mutations all fail their tests: @referredType tag renamed (TestCompensation_AFailedResultQueuesOneJeopardyAlert), event key renamed (TestContractDocumentsTheCommandEventAndRoutes), lock_timeout removed (TestMigration000009_SetsALockTimeout), FOR UPDATE removed (TestFindCompensation_ForUpdateWaitsForTheTransactionHoldingTheRow). service-ordering tests per package pass with -race, coverage 100%, golangci-lint 0, vet, modules-standalone clean. CI: 37 real jobs pass, none failed; only the CI summary aggregate job was still queued. Non-blocking finding (optional href, struct/doc tie) added to gap-025-service-ordering-activation-followups-followups-followups. | pr-decision override: the TMF641 ServiceOrderJeopardyAlert payload and lock_timeout are fine, but the down migration misses the LOSSY convention MIGRATIONS.md s.4 requires of every new data-dropping down file; small fix, sent back once."
+  },
+  "stage": "needs_work"
 }
