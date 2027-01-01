@@ -66,6 +66,19 @@ func (c *collectingAP) count(m map[string]int, bill string) int {
 	return m[bill]
 }
 
+// text reads one of the string maps (amounts, issued) under the lock.
+func (c *collectingAP) text(m map[string]string, bill string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return m[bill]
+}
+
+func (c *collectingAP) refusedCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refused
+}
+
 func (c *collectingAP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != collectionclient.Path {
 		c.fakeAccountPayment.ServeHTTP(w, r)
@@ -277,10 +290,10 @@ func TestRun_TheFirstBillIsChargedItsInstallFeePerUnitOnce(t *testing.T) {
 
 	assert.Equal(t, 1, ap.count(ap.requests, billID))
 	assert.Equal(t, 1, ap.count(ap.captures, billID))
-	assert.Equal(t, "24.00", ap.amounts[billID], "the amount due, nothing else")
+	assert.Equal(t, "24.00", ap.text(ap.amounts, billID), "the amount due, nothing else")
 	_, scope := testIssuer.Calls()
 	assert.Equal(t, "payment:collect:any", scope, "charged as the service, with the one scope it needs")
-	assert.Zero(t, ap.refused)
+	assert.Zero(t, ap.refusedCount())
 	assert.Zero(t, amountOf(t, settled, "amountDue"))
 	assert.Equal(t, "settled", settled["state"])
 	assert.Equal(t, 24.00, amountOf(t, settled, "paidAmount"))
@@ -455,7 +468,7 @@ func TestRun_ABillWithoutConsentIsSkippedNotChargedAndNotRetried(t *testing.T) {
 		assert.Equal(t, 12.00, amountOf(t, b, "amountDue"))
 		shown, err := time.Parse(time.RFC3339, b["billDate"].(string))
 		require.NoError(t, err)
-		told, err := time.Parse(time.RFC3339Nano, ap.issued[id])
+		told, err := time.Parse(time.RFC3339Nano, ap.text(ap.issued, id))
 		require.NoError(t, err)
 		assert.WithinDuration(t, shown, told, time.Second, "Account Payment was told when the bill was issued (the API shows whole seconds)")
 	}

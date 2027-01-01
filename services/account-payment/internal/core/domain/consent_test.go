@@ -17,6 +17,8 @@ func TestConsentRequestValidate(t *testing.T) {
 		"no method":         func(r *ConsentRequest) { r.PaymentMethodRef = "" },
 		"method with blank": func(r *ConsentRequest) { r.PaymentMethodRef = "a b" },
 		"method too long":   func(r *ConsentRequest) { r.PaymentMethodRef = strings.Repeat("a", 101) },
+		"erased ref":        func(r *ConsentRequest) { r.PaymentMethodRef = "erased" },
+		"erased ref form":   func(r *ConsentRequest) { r.PaymentMethodRef = "erased:tok_1" },
 		"card number":       func(r *ConsentRequest) { r.PaymentMethodRef = "4242424242424242" },
 		"no text version":   func(r *ConsentRequest) { r.TextVersion = "" },
 		"text version bad":  func(r *ConsentRequest) { r.TextVersion = "v 1" },

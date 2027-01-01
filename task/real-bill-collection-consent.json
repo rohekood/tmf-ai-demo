@@ -51,6 +51,10 @@
     {
       "step": "Review fix (round 1): erasure never collides with idx_consents_standing (per-row 'erased:<id>' ref), proven by a real-DB test of an account with several standing consents and by a mutation back to the constant",
       "done": true
+    },
+    {
+      "step": "Rework round 2: fix the data race in collection_test.go (locked accessors for every collectingAP/fakeRating field read, proven by go test -race -count=50 -run TestRun_ ./cmd/server/) and reject payment method refs starting with 'erased' in ConsentRequest.Validate (test + mutation) -- evidence: collectingAP/fakeRating reads now through locked accessors (text, refusedCount, served); go test -race -count=50 over the 9 collection TestRun_ tests passes (416s); full TestRun_ -count=50 not usable (TestRun_HoldsBackTheChargesOfAProductTheBrokerSaysEnded fails on repeat iterations, unrelated, passes single-run); erased-prefix mutation fails the test; both modules tests -race per package green, coverage 100%, lint/vet/gofmt/standalone clean",
+      "done": true
     }
   ],
   "decisions": [
@@ -101,9 +105,15 @@
       "recorded_by": "task-worker",
       "decision": "Erasure replaces each consent's payment_method_ref with 'erased:' || id (per row) instead of the constant 'erased'; no schema change, migration 000011 untouched.",
       "rationale": "A constant collides on the partial unique index idx_consents_standing (account_id, payment_method_ref, text_version, order_id) WHERE withdrawn_at IS NULL when an account has two standing consents for different cards with the same text version and order (23505, erasure rolls back forever). The id is unique, so no collision is possible and the update stays idempotent. Rejected: withdraw-on-erase (changes the proof: a withdrawal time the customer never gave), and reshaping the index (a migration for what one expression fixes; the index is right for live rows). The same card twice standing is impossible by the index; the test covers a withdrawn row next to a standing one of the same card instead."
+    },
+    {
+      "timestamp": "2027-01-01T04:11:03Z",
+      "recorded_by": "task-worker",
+      "decision": "ConsentRequest.Validate rejects any paymentMethod.id starting with 'erased' (covers 'erased' and the 'erased:<id>' form erasure writes); test pins both, mutation of the prefix fails it",
+      "rationale": "The reviewer's follow-up: an erased ref must never authorise a charge by construction, not only because an erased account is closed. Done in this PR (cheap, money safety) rather than as a follow-up; the item is removed from the followups task. Rejected: matching only 'erased:' (would allow the bare 'erased' the payments use) and rejecting in the payment method id rules of captures (out of scope here; payments themselves legitimately hold 'erased' after erasure)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/real-bill-collection-consent",
     "pr_number": 1030,

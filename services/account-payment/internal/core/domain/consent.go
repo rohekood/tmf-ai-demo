@@ -65,6 +65,8 @@ func (r ConsentRequest) Validate() error {
 	switch {
 	case r.PaymentMethodRef == "" || len(r.PaymentMethodRef) > maxMethodID || !printable(r.PaymentMethodRef):
 		return invalid("paymentMethod.id must be 1-%d visible ASCII characters", maxMethodID)
+	case strings.HasPrefix(r.PaymentMethodRef, "erased"):
+		return invalid("paymentMethod.id is the form erasure writes, never a method a consent can name")
 	case paymenttoken.LooksLikeCardNumber(r.PaymentMethodRef):
 		return invalid("paymentMethod.id must be the provider's token for the method, never a card number")
 	case len(r.TextVersion) > maxTextVersion || !textVersionPattern.MatchString(r.TextVersion):
