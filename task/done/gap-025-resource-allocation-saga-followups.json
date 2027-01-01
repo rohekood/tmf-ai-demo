@@ -1,0 +1,53 @@
+{
+  "title": "Follow-ups from gap-025-resource-allocation-saga review",
+  "description": "Non-blocking findings from the review of PR #750 (https://github.com/rohekood/tmf-ai-demo/pull/750) of gap-025-resource-allocation-saga.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-resource-allocation-saga"
+  ],
+  "checklist": [
+    {
+      "step": "Unit-test the relay's mandatory route in services/service-ordering/internal/adapter/worker: the fake publisher does not record whether the context is rabbitmq.WithMandatory, so TestProcessBatch_RoutedKeysGoToTheirOwnExchange would still pass if the mandatory marking were dropped (only the broker-backed TestRun_ResourceAllocationEndToEnd catches it); add a test that a cmd.resource.* publish is mandatory, others are not, and that an ErrUnroutable result leaves the row pending with attempts incremented and a backoff (not sent)",
+      "done": true
+    },
+    {
+      "step": "Add the broker topology of this PR (q.service.ordering.resource, its dlx/dlq and the two evt.resource.order.* bindings) to the gitops items of gap-025-service-ordering-chart when tmf-gitops work resumes (scripts/check-rabbitmq-gitops-sync.sh needs a gitops checkout and was not run)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:41:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Follow-up 1: the mandatory mark is read in the fake publisher from fmt.Sprint(ctx), which names the private key type rabbitmq.mandatoryKey. Follow-up 2 needs no edit: the gitops items were already moved to raise-gitops-service-ordering-chart-items (the chart task is closed), whose step 2 already lists q.service.ordering.resource with its .dlx/.dlq and the bindings for evt.resource.order.completed and .failed, matching scripts/rabbitmq/definitions.json; it is ticked here as delivered by that item and the task was not edited.",
+      "rationale": "rabbitmq.isMandatory and its key are unexported and pkg/ is in flight, so an exported test helper was rejected; reflection/unsafe on the key was rejected as more brittle than the description (a renamed key fails the test loudly, it cannot pass vacuously because the mandatory test asserts true for the routed command). Editing another task's checklist is not allowed and is unnecessary. check-rabbitmq-gitops-sync.sh needs a gitops checkout and was not run."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-saga-followups",
+    "pr_number": 1237,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1237",
+    "pushed_at": "2027-01-01T21:41:39Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:09:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1237",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: the fake publisher detects the mandatory mark by substring-matching fmt.Sprint(ctx) for rabbitmq.mandatoryKey. Not vacuous (mutation proved), but coupled to context String format; tracked in follow-up.",
+        "file": "services/service-ordering/internal/adapter/worker/outbox_worker_test.go",
+        "line": 49
+      }
+    ],
+    "notes": "Worker tests pass with -race; coverage gate services/service-ordering 100%; golangci-lint 0 issues, gofmt/vet clean. Mutation: removing rabbitmq.WithMandatory in outbox_worker.go makes TestProcessBatch_OnlyRoutedCommandsArePublishedMandatory fail (expected true, actual false), so a changed ctx format fails loudly, never passes silently. Item 2 verified: raise-gitops-service-ordering-chart-items step 2 lists q.service.ordering.resource with dlx/dlq and evt.resource.order.completed/.failed bindings; that task file is unchanged by this PR. CI on the PR showed only CodeQL checks pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:18:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -p 1 -count=1 ./... in services/service-ordering (pass), coverage gate services/service-ordering 100%, golangci-lint 0 issues, board validator. Repeated mutation: removing rabbitmq.WithMandatory in outbox_worker.go fails TestProcessBatch_OnlyRoutedCommandsArePublishedMandatory; reverted. Read the diff. Item 2 wording is 'add ... to the gitops items of gap-025-service-ordering-chart' (a recording item, not the gitops change); raise-gitops-service-ordering-chart-items step 2 lists q.service.ordering.resource with dlx/dlq and both evt.resource.order.* bindings, so the tick is valid. Decisions append-only, timestamps consistent with commits, follow-up task well formed."
+  }
+}

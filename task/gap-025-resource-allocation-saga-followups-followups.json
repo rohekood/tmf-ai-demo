@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-resource-allocation-saga-followups review",
+  "description": "Non-blocking findings from the review of PR #1237 (https://github.com/rohekood/tmf-ai-demo/pull/1237) of gap-025-resource-allocation-saga-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-resource-allocation-saga-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Replace the fmt.Sprint(ctx) substring match for the mandatory mark in services/service-ordering/internal/adapter/worker/outbox_worker_test.go with an exported pkg/rabbitmq helper (e.g. rabbitmq.IsMandatory(ctx)) once pkg/ is not in flight, so the test no longer depends on the context String format or the private key type name",
+      "done": false
+    }
+  ]
+}

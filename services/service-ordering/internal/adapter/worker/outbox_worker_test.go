@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ type published struct {
 	Body          string
 	User, Corr    any
 	Auth          any
+	Mandatory     bool
 }
 
 // fakePub is a rabbitmq.Publisher that records Publish calls; hook runs inside each call and its
@@ -44,6 +46,9 @@ func (f *fakePub) Publish(ctx context.Context, exchange, key string, body any) e
 		Exchange: exchange, Key: key, Body: string(raw),
 		User: ctx.Value(rabbitmq.Key(rabbitmq.HeaderUserID)), Corr: ctx.Value(rabbitmq.Key(rabbitmq.HeaderCorrelationID)),
 		Auth: ctx.Value(rabbitmq.Key(rabbitmq.HeaderAuthorization)),
+		// rabbitmq.isMandatory is unexported and its context key is a private type, so the mark is
+		// read from the context's description, which names the key type.
+		Mandatory: strings.Contains(fmt.Sprint(ctx), "rabbitmq.mandatoryKey"),
 	})
 	f.mu.Unlock()
 	if f.hook != nil {
@@ -419,6 +424,50 @@ func TestProcessBatch_RoutedKeysGoToTheirOwnExchange(t *testing.T) {
 		"cmd.resource.order.cancel":       "ex.domain.resource",
 		"cmd.service.order.create":        "ex.domain.workforce",
 	}, got, "only the prefix is rerouted")
+}
+
+// A command to Resource Allocation is published mandatory (an unbound queue must not drop it);
+// events and the erasure confirmation are not.
+func TestProcessBatch_OnlyRoutedCommandsArePublishedMandatory(t *testing.T) {
+	w, pub, db := newWorker(t)
+	w.WithRoute("cmd.resource.", "ex.domain.resource")
+	add(t, db, "cmd.resource.order.create", repository.StatusPending, "")
+	add(t, db, "evt.service.order.state.changed", repository.StatusPending, "")
+	add(t, db, erasure.ConfirmationRoutingKey, repository.StatusPending, "")
+
+	w.ProcessBatch(context.Background())
+
+	got := map[string]bool{}
+	for _, c := range pub.calls {
+		got[c.Key] = c.Mandatory
+	}
+	assert.Equal(t, map[string]bool{
+		"cmd.resource.order.create":       true,
+		"evt.service.order.state.changed": false,
+		erasure.ConfirmationRoutingKey:    false,
+	}, got)
+}
+
+// A mandatory publish the broker returns as unroutable is not sent: the row stays retryable with
+// its attempts incremented and a backoff, so it goes out once the queue is bound.
+func TestProcessBatch_UnroutableCommandStaysPendingWithBackoff(t *testing.T) {
+	w, pub, db := newWorker(t)
+	w.WithRoute("cmd.resource.", "ex.domain.resource")
+	w.SetRetryPolicy(5, func(int) time.Duration { return time.Hour })
+	e := add(t, db, "cmd.resource.order.create", repository.StatusPending, "")
+	pub.hook = func(string) error { return fmt.Errorf("publish: %w", rabbitmq.ErrUnroutable) }
+
+	w.ProcessBatch(context.Background())
+
+	got := load(t, db, e.ID)
+	assert.Equal(t, repository.StatusFailed, got.Status, "not PUBLISHED")
+	assert.Nil(t, got.ProcessedAt)
+	assert.Equal(t, 1, got.Attempts)
+	require.NotNil(t, got.NextAttemptAt)
+	assert.True(t, got.NextAttemptAt.After(time.Now().Add(30*time.Minute)))
+
+	w.ProcessBatch(context.Background()) // backing off: not retried yet
+	assert.Equal(t, 1, pub.count())
 }
 
 // The confirmation of an erase goes to privacy.events, where the completion ledger listens, and is
