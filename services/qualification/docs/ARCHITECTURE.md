@@ -54,6 +54,8 @@ The service participates in a **Request-Response via Events** flow:
 | :--- | :--- | :--- |
 | **Input (Command)** | `cmd.qual.eligibility.check` | Request to check eligibility for an address. |
 | **Output (Event)** | `evt.qual.checked` | Result of the check (Qualified/Unqualified). |
+| **Input (Event)** | `evt.customer.deleted` | GDPR erasure of a customer (s.5.10), from the service's own queue `q.qualification.customer.erasure` (off until `QUALIFICATION_ERASURE_QUEUE` is set). |
+| **Output (Event)** | `evt.privacy.customer.erased` | Confirmation of that erase, through the outbox, to `privacy.events` (an internal contract, `docs/interfaces/customer-erasure.json`; not a TM Forum event). |
 | **Dependency (Query)** | `query.gis.geography.check` | RPC to GIS Service. |
 | **Dependency (Query)** | `query.inventory.resource.capacity` | RPC to the Inventory provider: `services/resource-allocation`, from its `RS_PORT` pool (no location). |
 | **Dependency (Query)** | `query.catalog.offering.filter` | RPC to Product Catalog Service. |
@@ -381,6 +383,54 @@ CREATE TABLE qualification_sessions (
 `evt.qual.checked` is written to `outbox_events` in the transaction of the session it announces and relayed to RabbitMQ by the `OutboxWorker` (a row is claimed `IN_FLIGHT` under a lease and marked `PUBLISHED` once the broker confirmed it). **Retention**: published rows are pruned: the relay never deletes what it published, so the shared `tmf/pkg/outbox.Pruner` (started by `run`, once an hour) deletes the `PUBLISHED` rows created more than `QUALIFICATION_OUTBOX_RETENTION` ago (a Go duration parsed by `pkg/envconfig`, default `168h` (7 days), must be positive; an invalid value stops the service at start). `OutboxWorker.PruneOutbox` does the delete. Rows that are not `PUBLISHED` are never deleted, however old (`PENDING`, `IN_FLIGHT`). The age is the row's `created_at` (there is no published-at column; a row is relayed within a second of creation, so the difference is negligible). A failed pass is logged and retried on the next tick; shutdown waits for the pruner. The delete is served by the partial index `idx_outbox_published` on `created_at` `WHERE status = 'PUBLISHED'` (migration 8), so a pass reads only the rows it deletes and the index costs nothing for the unpublished ones.
 
 Configuration of the process (environment only): `POSTGRES_URL`, `RABBITMQ_URL`, `REDIS_ADDR`, `HTTP_PORT` (default 8080; the probes `/healthz`, `/readyz`, `/health`), `QUALIFICATION_OUTBOX_RETENTION` (Go duration, default `168h`, must be positive) and the `DB_*` pool settings of `pkg/dbpool`.
+
+### 5.10 GDPR erasure (`real-gdpr-erasure-qualification`)
+Contract: `docs/architecture/PERSONAL_DATA.md` section 4; event shapes `docs/interfaces/customer-erasure.json`.
+`qualification_sessions` holds the customer id and the street address the customer typed (class D1/D2:
+operational, no legal retention duty), so on erasure the customer's sessions are **deleted**, not anonymised.
+The price the customer saw is kept by the cart and the quote, which anonymise their own copies.
+
+* **Consumer.** `evt.customer.deleted` (`{"id": ...}`) on the exchange `customer.events`, on the durable queue
+  named by `QUALIFICATION_ERASURE_QUEUE` (`q.qualification.customer.erasure`, dead-letter exchange
+  `q.qualification.customer.erasure.dlx`, DLQ `.dlq`, binding `customer.events -> q.qualification.customer.erasure :
+  evt.customer.deleted`, all in `scripts/rabbitmq/definitions.json`). A malformed body is dead-lettered without
+  retries, a database failure is retried (`erasure.Handler`). **The consumer is off while the variable is unset**
+  (a warning is logged at start, and no ledger is checked): the chart and the compose file must set it together
+  with `ERASURE_REF_KEY` (and `APP_ENV` outside production), and tmf-gitops must declare the queue, because
+  production declares queues passively. That wiring is the task `real-gdpr-erasure-qualification-followups`. With
+  the consumer on, the service does not start without `ERASURE_REF_KEY` (`erasure.LoadConsumerKeys`).
+* **One transaction** (`postgres.Eraser.EraseCustomer`, as `system.qualification`, under the customer's advisory
+  lock): deletes the customer's `qualification_sessions`; redacts the customer's `audit.logged_actions` rows in
+  place (`audit.redact_subject`, migration 000010: a redacted session row keeps `id`, `status`, `created_at` and
+  `expires_at`; `address` and `qualified_offers` are dropped; `user_name` equal to the customer's id becomes the
+  tombstone id, PERSONAL_DATA.md 4.8); scrubs the `outbox_events` rows written on behalf of the customer (stored
+  header `X-User-ID` or `user` equals the customer: payload replaced by `{"redacted": true}`, the rows still
+  `PENDING`, `FAILED` or `IN_FLIGHT` become `DEAD`, which the relay never claims, and published rows younger than
+  `QUALIFICATION_OUTBOX_RETENTION`; the user is removed from the headers of every such row whatever its age);
+  writes the tombstone (`erased_customers`, migration 000009: only HMACs, so it carries no audit trigger); queues
+  `evt.privacy.customer.erased` in the outbox (no user header; the relay publishes it to `privacy.events`).
+  Outcome `erased` when anything changed, else `nothing_found`; a second delivery changes nothing and confirms
+  again. Counts: `qualification_sessions`, `audit.logged_actions`, `outbox_events`, `outbox_events.headers`.
+  The id is canonicalised (`erasure.CanonicalCustomerID`); an id that is not a uuid cannot be in the uuid column,
+  so the delete is skipped for it and the rest of the erase still runs.
+* **Late writes** (PERSONAL_DATA.md 4.5). `CheckEligibility` for an erased customer: the session repository
+  checks the ledger under the customer's lock in the transaction that would store the session, and returns
+  `domain.ErrCustomerErased`; the use case then stores **neither the session nor its `evt.qual.checked`** and
+  acknowledges the command. A write whose acting user (`X-User-ID`) is an erased customer is audited as
+  `system.qualification` and stores no user in its outbox headers (`TxManager.RunAs`). Anonymous checks
+  (no customer id) are never blocked. The outbox headers store the user in canonical form so the erase's exact
+  match finds it.
+* **Not covered here.** Sessions without a customer (anonymous checks) hold an address but no link to a
+  customer; their `expires_at` is still **not enforced** (no job deletes expired sessions, the RPC only refuses
+  to serve them). That retention job is `real-qualification-session-expiry-retention`.
+* **Migrations 000009 and 000010.** Both set `lock_timeout = '5s'`. 000009's down file drops the ledger
+  (`-- LOSSY`): rolling back past it needs a backup first, because an erased customer's late command could then
+  store a session again (`docs/architecture/MIGRATIONS.md` s.4, `docs/BACKUP_RESTORE.md`); 000010's down drops
+  the two audit functions (nothing is lost, the redaction stops working). The SQL is the kit's templates
+  rendered once (`TestErasureMigrations_AreTheKitsTemplatesRendered` fails when the template changes).
+
+Configuration of the erase: `QUALIFICATION_ERASURE_QUEUE`, `ERASURE_REF_KEY`, `APP_ENV`
+(`docs/PRODUCTION_SECRETS.md`).
 
 ## 6. Technology Stack
 - **Languages**: Go 1.23+

@@ -39,3 +39,12 @@ type OutboxRepository interface {
 	// change it announces.
 	Add(ctx context.Context, event domain.OutboxEvent) error
 }
+
+// CustomerEraser erases one customer from the service's data (docs/architecture/PERSONAL_DATA.md
+// s.4): it deletes the customer's qualification sessions, redacts the audit copies, scrubs the
+// outbox rows written on behalf of the customer, writes the tombstone and queues the confirmation,
+// all in one transaction. It is idempotent: a customer already erased, or unknown, is a success.
+// An error is a storage failure and is retried.
+type CustomerEraser interface {
+	EraseCustomer(ctx context.Context, customerID string) error
+}

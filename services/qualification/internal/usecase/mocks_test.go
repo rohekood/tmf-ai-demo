@@ -49,6 +49,7 @@ type fakeStore struct {
 	err                     error
 	addErr                  error // only the outbox write fails
 	exists                  bool  // CreateIfAbsent finds the session already stored
+	erased                  bool  // CreateIfAbsent reports the customer as erased
 	sessions                []*domain.QualificationSession
 	events                  []domain.OutboxEvent
 	ctxErr                  error
@@ -69,6 +70,9 @@ func (f *fakeStore) CreateIfAbsent(ctx context.Context, session *domain.Qualific
 	f.ctxErr = ctx.Err()
 	if f.err != nil {
 		return false, f.err
+	}
+	if f.erased {
+		return false, domain.ErrCustomerErased
 	}
 	if f.exists {
 		return false, nil

@@ -16,7 +16,7 @@ script against the code (the report of the task that wrote it names it).
 A credit bureau (a credit agency) is the external system that reports a subject's payment record:
 missed-payment defaults and overdue balances. It is built, run and owned outside this repository.
 
-The only caller is Credit Check. `Assess` (`services/credit-check/internal/usecase/assess.go:52`)
+The only caller is Credit Check. `Assess` (`services/credit-check/internal/usecase/assess.go:58`)
 scores a checkout on the facts of rules-v1 (`RuleSet`, `services/credit-check/internal/core/domain/credit.go:15`)
 and decides approved, referred or declined. Those facts come from **two separate sources**, and the
 caller of Credit Check supplies none of them:
@@ -27,7 +27,7 @@ caller of Credit Check supplies none of them:
 | The outside credit agency | `Bureau` (`services/credit-check/internal/core/ports/ports.go:30`) | the agency | defaults in the last 24 months, arrears, in the currency of the request |
 
 **Credit Check owns the credit history** (`CreditHistory`,
-`services/credit-check/internal/core/domain/credit.go:149`): it is a table of Credit Check's own
+`services/credit-check/internal/core/domain/credit.go:159`): it is a table of Credit Check's own
 database and stays Credit Check's whatever the bureau is. The bureau is not a replacement for it
 and is never written by the platform. Tenure always comes from the own history (the bureau supplies
 none). Where both know a default count or an arrears amount, **the worse figure counts** (a debt
@@ -35,7 +35,7 @@ known to either source is a debt): a bureau that says clean never improves what 
 knows, and the other way round.
 
 The bureau is asked **only for a request that will be scored**. `Scored`
-(`services/credit-check/internal/core/domain/credit.go:246`) refuses an invalid request or a
+(`services/credit-check/internal/core/domain/credit.go:247`) refuses an invalid request or a
 currency without limits first, and tells an exempt customer (approved without scoring) from a
 scored one, so a refused or exempt customer costs no bureau call (a call is billed and some
 bureaus record it on the subject's file) and an exempt customer cannot be touched by a bureau
@@ -87,7 +87,7 @@ own database table `credit_history` (`CreditHistoryTable`,
 (`services/credit-check/internal/adapter/repository/postgres_repo.go:17`). It is **not** an
 external call and has no provider contract: its failure is an internal error and the caller fails
 closed (section 4). Its customer start date is written from Customer Management's events by
-`RecordCustomerSince` (`services/credit-check/internal/adapter/repository/customer_since.go:21`),
+`RecordCustomerSince` (`services/credit-check/internal/adapter/repository/customer_since.go:32`),
 and the defaults and arrears the platform recorded itself by the operator's seed script
 (`scripts/seed/seed-credit-history.sh`). A bureau adapter never touches it.
 
@@ -102,7 +102,7 @@ reason to call once per assessment.
 ## 4. Errors and mapping
 
 There is no typed error from the adapter: any non-nil error means the bureau gave no usable answer.
-`lookupBureau` (`services/credit-check/internal/usecase/assess.go:102`) applies the deadline and
+`lookupBureau` (`services/credit-check/internal/usecase/assess.go:117`) applies the deadline and
 validates the report; `Assess` maps the outcome.
 
 | Provider outcome | Adapter returns | Platform behaviour |
@@ -116,7 +116,7 @@ validates the report; `Assess` maps the outcome.
 
 **The defined outcome of a bureau outage or timeout is a referral** (owner decision recorded on the
 task `real-credit-bureau-port`). `WithoutBureau`
-(`services/credit-check/internal/core/domain/credit.go:280`) takes the assessment made on the facts
+(`services/credit-check/internal/core/domain/credit.go:301`) takes the assessment made on the facts
 the platform holds itself and:
 
 * leaves a **decline** as it is (the own facts already refuse the order; the bureau could only add
@@ -141,7 +141,7 @@ about 3 days with the reason "review expired". **That reminder and expiry are no
 are the open task `gap-025-credit-referral-review-sla`. Until it lands, a held order waits for an
 operator, and the operator notification is the log record
 `Credit referral: order held, operator review needed`
-(`OperatorReviewLogMessage`, `services/pocv/internal/core/domain/credit.go:59`), whose reasons list
+(`OperatorReviewLogMessage`, `services/pocv/internal/core/domain/credit.go:115`), whose reasons list
 `BUREAU_UNAVAILABLE`.
 
 What every caller of Credit Check does with the outcome (all three already handle `referred` and
@@ -150,14 +150,14 @@ carry the reasons through, so no caller needed a change except the customer-faci
 | Caller | On `referred` with `BUREAU_UNAVAILABLE` |
 |---|---|
 | BFF checkout pre-check (`creditPrecheck`, `services/self-service/bff/internal/transport/http/credit_precheck.go:88`) | 202, `cmd.order.checkout.submit` carries `creditReferral {reasons}` and the saga starts with the order held. It waits at most `creditRPCTimeout` (`services/self-service/bff/internal/transport/http/credit_precheck.go:33`, 10 s) for the answer, so the bureau deadline must stay well under it |
-| POCV quote handover (`creditGate`, `services/pocv/internal/usecase/saga_lifecycle.go:187`) | the saga starts held, as for any referral |
-| Order Management, the held order's note (`"Held for credit review"`, `services/order-management/internal/adapter/handler/rest_handler.go:306`) | the note reads "Held for credit review: BUREAU_UNAVAILABLE" |
+| POCV quote handover (`creditGate`, `services/pocv/internal/usecase/saga_lifecycle.go:194`) | the saga starts held, as for any referral |
+| Order Management, the held order's note (`"Held for credit review"`, `services/order-management/internal/adapter/handler/rest_handler.go:309`) | the note reads "Held for credit review: BUREAU_UNAVAILABLE" |
 | Self-service UI (`REASON_COPY`, `services/self-service/ui/src/features/ordering/creditRefusal.ts:16`) | the order status page says "we could not reach the credit agency to complete the check" |
 
 ## 5. Timeouts and retries
 
 The call is on the checkout path, a synchronous RPC: the BFF waits 10 s and the consumer's message
-timeout is 30 s (`WithMessageTimeout`, `services/credit-check/cmd/server/main.go:150`). The
+timeout is 30 s (`WithMessageTimeout`, `services/credit-check/cmd/server/main.go:195`). The
 use case gives the call a deadline: `CREDIT_BUREAU_TIMEOUT`, default 3 s
 (`DefaultBureauTimeout`, `services/credit-check/internal/usecase/assess.go:17`), a positive Go
 duration of at most 8 s: the BFF waits 10 s, so a longer deadline would let the checkout give up
@@ -206,7 +206,7 @@ a port: the defaults and arrears of the `credit_history` row, in the asked curre
 with no row is a clean report. It makes no external call, so it exercises no deadline, throttling
 or outage by itself; for a smoke run it has two test settings. Use only in tests and staging.
 
-`readBureauConfig` (`services/credit-check/cmd/server/bureau.go:54`) reads the environment before
+`readBureauConfig` (`services/credit-check/cmd/server/bureau.go:55`) reads the environment before
 the database or the broker is opened, so a bad choice stops the start:
 
 | Variable | Meaning |
