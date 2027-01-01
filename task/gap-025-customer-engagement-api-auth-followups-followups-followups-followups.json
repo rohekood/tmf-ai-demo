@@ -1,0 +1,51 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1004).",
+  "status": "inprogress",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ARCHITECTURE.md section 8.1 says to correct loyalty_accounts.balance 'by the points of the removed row' without a direction: say whether the removed row is an accrual or a redemption and whether the points are added back or subtracted, and give one worked example with the UPDATE, so the reviewed script cannot be written with the wrong sign",
+      "done": true
+    },
+    {
+      "step": "The 000008 fallback in section 8.1 ('compare lower(btrim(customer_id))') is only an approximation of canonical_customer_id (it misses the urn:uuid:, braces and 32-hex spellings): prefer telling the operator to create the function in the session from the 000008 file, or reword it as a first look only",
+      "done": true
+    },
+    {
+      "step": "8.1 runbook: the in-session CREATE OR REPLACE FUNCTION canonical_customer_id makes the operator's role the owner; if that role is not the migration role (and not a superuser), migration 000008 (CREATE OR REPLACE, 000008.up.sql:42) fails with 'must be owner of function canonical_customer_id (42501)' (reproduced by the reviewer on Postgres 15). Fix the doc: say to run as the migration role, or to DROP FUNCTION canonical_customer_id(text) after the fix script and before restarting the pod",
+      "done": false
+    },
+    {
+      "step": "8.1 script step 2 handles a single lot: a redemption that spanned several lots (Redeem spends soonest-expiring first) cannot be given back to one lot, and the guard 'remaining + :dup_points <= points' then updates 0 rows with no error, while step 4 only compares balance and ledger, not sum(remaining). Fix the doc/script: repeat step 2 once per lot with the points it took (they must add up to the removed row's absolute value), and add sum(remaining) of the customer's accrual lots (= balance) to the step 4 verification, or check the UPDATE row count",
+      "done": false
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth-followups-followups-followups-followups",
+    "pr_number": 1014,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1014",
+    "pushed_at": "2027-01-01T00:23:37Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T00:46:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1014",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Runbook creates canonical_customer_id owned by the operator's role; if not the migration role, 000008 fails with 'must be owner of function' (42501). Run as migration role or DROP FUNCTION before restarting the pod.",
+        "file": "services/customer-engagement/docs/ARCHITECTURE.md"
+      },
+      {
+        "summary": "Step 2 gives points back to one lot only; a multi-lot redemption makes the guarded UPDATE silently affect 0 rows, and step 4 does not check sum(remaining). Repeat per lot and verify sum(remaining).",
+        "file": "services/customer-engagement/docs/ARCHITECTURE.md"
+      }
+    ],
+    "notes": "Docs-only. Ran the documented SQL with psql against Postgres 15 with migrations 1-7, then Migrate to 000008+: doc example, lot partly consumed by another redemption, expired lot, single account row; in all, balance == ledger == sum(remaining) after the script and after 000008, control customer unchanged. Redeem code confirms lots are spent soonest-expiring first. Non-blocking findings tracked in gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups. Overridden by pr-decision: follow-up items 1 and 2 are blocking (see comments)."
+  },
+  "stage": "needs_work"
+}
