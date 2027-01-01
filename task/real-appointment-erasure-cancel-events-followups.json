@@ -1,0 +1,54 @@
+{
+  "title": "Follow-ups from real-appointment-erasure-cancel-events review",
+  "description": "Non-blocking findings from the review of PR #1046 (https://github.com/rohekood/tmf-ai-demo/pull/1046), task real-appointment-erasure-cancel-events.",
+  "status": "inprogress",
+  "milestone": "M5",
+  "area": "services/appointment",
+  "depends_on": [
+    "real-appointment-erasure-cancel-events"
+  ],
+  "checklist": [
+    {
+      "step": "Update docs/architecture/PERSONAL_DATA.md (shared file, edit when the task editing it has merged): 3.6 outbox_events row says CancelForErasure writes no cancel events and no row exists for the relay; it now writes anonymised evt.appointment.cancelled and evt.workorder.cancelled that the scrub leaves (payload.anonymised) and the relay publishes. Fix any other sentence that says nothing is relayed for erased visits (4.9, section 5 appointment row if it does)",
+      "done": true
+    },
+    {
+      "step": "State in PERSONAL_DATA.md 3.6 and appointment ARCHITECTURE.md s.4/s.9 that the anonymised cancel events are anonymous only against the customer data of this service: they carry the appointment and work order ids, which a subscriber that kept the earlier evt.appointment.booked (with customerId) can join back to the customer, so subscribers must erase their copies on evt.customer.deleted (they do not learn the customer from the cancel event itself); also note technicianId in the events is the retained booking data (the technician name is staff data and not in the event)",
+      "done": true
+    },
+    {
+      "step": "Align the wording of the anonymised cancel events with PERSONAL_DATA.md 4.6 (which defines a record a subscriber can join back to the customer as pseudonymisation, not anonymisation): in PERSONAL_DATA.md 3.6, 4.9 and appointment ARCHITECTURE.md s.4/s.9 say the events are 'pseudonymous' (or 'free of this service's customer data') and that the payload.anonymised marker is a technical name; the caveat is already there, the headline word still reads as a GDPR claim of anonymity (recital 26)",
+      "done": false
+    },
+    {
+      "step": "Scope the 4.9 exception in PERSONAL_DATA.md explicitly as a per-service Match choice (erasure.OutboxScrubConfig.Match), not a kit behaviour, and say another service that adopts payload.anonymised must record a decision and a test (the general rule 'every row naming the customer is scrubbed' stays the default)",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:28:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Docs only. Checked against code (scheduling.go cancel, publisher/events.go, repository/erase.go outboxMatch): the anonymised cancel events carry ids, technicianId, slot, state and anonymised:true; the scrub skips them; the relay publishes them. Added a sentence to 4.9 and the section 5 appointment row. docs/interfaces/*.json has no appointment event contract (only order-management.json consumer text), so no contradiction and no follow-up task.",
+      "rationale": "Worded the events as this service's internal contract, not TMF: TMF646/TMF697 only define the notifications a hub subscriber expects. Rejected editing docs/interfaces/external/wfm.md (another PR) and code."
+    }
+  ],
+  "git": {
+    "branch": "task/real-appointment-erasure-cancel-events-followups",
+    "pr_number": 1065,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1065",
+    "pushed_at": "2027-01-01T10:28:32Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T11:14:42Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1065",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "PERSONAL_DATA.md 3.6 (outbox_events row), 4.9 and section 5, and services/appointment/docs/ARCHITECTURE.md s.4/s.9 headline the cancel events as 'anonymised'/'anonymous', but PERSONAL_DATA.md 4.6 (~line 399) defines data joinable across records as pseudonymisation, and the text itself admits a subscriber can join the ids back to the customer. Pseudonymous data is personal data (GDPR recital 26), so the register contradicts its own definition. Reword the new text to 'pseudonymised' / 'free of this service's customer data' and keep payload.anonymised as a code identifier with a note. Also scope the 4.9 exception as a per-service erasure.OutboxScrubConfig.Match choice requiring a decision and a test; both in this PR's own new text."
+      }
+    ],
+    "notes": "Docs only. Verified against code: publisher/events.go anonymised bodies (fields match the docs), scheduling.go cancel(..., anonymised=true) writes both events in the cancel transaction, repository/erase.go outboxMatch excludes payload.anonymised, outbox_worker.go claims PENDING/FAILED rows without payload filter and publishes them, erase_relay_test.go asserts the anonymised events are published and nothing names the customer. No other PERSONAL_DATA.md sentence says nothing is relayed. The pseudonymity caveat is present in all three places. Non-blocking findings tracked in real-appointment-erasure-cancel-events-followups-followups. CI: all jobs pass; CI summary job still queued for a runner at review time. Overridden by pr-decision: the wording finding (was follow-up 1) and the 4.9 scoping (was follow-up 3) are cheap, legally meaningful and in this PR's own new text, so they are fixed now (added as checklist items). The test rename stays in real-appointment-erasure-cancel-events-followups-followups (code)."
+  },
+  "stage": "needs_work"
+}

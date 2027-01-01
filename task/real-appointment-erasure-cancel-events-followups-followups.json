@@ -9,15 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "Align the wording of the anonymised cancel events with PERSONAL_DATA.md 4.6 (which defines a record a subscriber can join back to the customer as pseudonymisation, not anonymisation): in PERSONAL_DATA.md 3.6, 4.9 and appointment ARCHITECTURE.md s.4/s.9 say the events are 'pseudonymous' (or 'free of this service's customer data') and that the payload.anonymised marker is a technical name; the caveat is already there, the headline word still reads as a GDPR claim of anonymity (recital 26)",
-      "done": false
-    },
-    {
       "step": "Rename TestEraseCustomer_TheRelayNeverPublishesTheCancelEventsOfTheErasedCustomer in services/appointment/internal/adapter/worker/erase_relay_test.go (it now proves the relay publishes the anonymised cancel events and nothing naming the customer); the name says 'never publishes the cancel events'",
-      "done": false
-    },
-    {
-      "step": "Scope the 4.9 exception in PERSONAL_DATA.md explicitly as a per-service Match choice (erasure.OutboxScrubConfig.Match), not a kit behaviour, and say another service that adopts payload.anonymised must record a decision and a test (the general rule 'every row naming the customer is scrubbed' stays the default)",
       "done": false
     }
   ]
