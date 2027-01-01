@@ -1152,7 +1152,8 @@ const sweepBatch = 100
 // EraseDeletedParties hard-erases every party still in Deleted, the soft-deleted parties of the
 // releases before the hard erase (PERSONAL_DATA.md 3.2: no soft-deleted personal data remains). It
 // runs at start; each party is its own transaction and a failure is logged and skipped (the next start
-// retries it), so one bad row never blocks the rest. It returns how many it erased and how many failed.
+// retries it), so one bad row never blocks the rest. A party another replica erased first (its ledger
+// entry exists) is skipped, not confirmed twice. It returns how many it erased and how many failed.
 func (h *Handlers) EraseDeletedParties(ctx context.Context) (erased, failed int, err error) {
 	after := ""
 	for {
@@ -1162,12 +1163,25 @@ func (h *Handlers) EraseDeletedParties(ctx context.Context) (erased, failed int,
 		}
 		for _, id := range ids {
 			after = id
+			skipped := false
 			if err := h.tm.Run(ctx, func(txCtx context.Context) error {
-				_, err := h.repo.ErasePerson(txCtx, id, domain.PartyStatusDeleted)
+				// IsErased takes the person's lock, which the transaction keeps until it commits. A
+				// sweep on another replica that won the lock has erased (and confirmed) the party by
+				// now: its ledger entry exists, so this one skips it instead of confirming it again.
+				done, err := h.repo.IsErased(txCtx, id)
+				if err != nil || done {
+					skipped = done
+					return err
+				}
+				_, err = h.repo.ErasePerson(txCtx, id, domain.PartyStatusDeleted)
 				return err
 			}); err != nil {
 				slog.Error("failed to erase a soft-deleted party", "party_id", id, "error", err)
 				failed++
+				continue
+			}
+			if skipped {
+				slog.Info("soft-deleted party already erased by another replica", "party_id", id)
 				continue
 			}
 			erased++

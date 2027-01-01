@@ -152,9 +152,8 @@ func readMigration(t *testing.T, name string) string {
 	return string(b)
 }
 
-// auditRedactConfig is what this service decides about the audit redaction: what a redacted row of
-// each audited table keeps. Names, birth dates, genders and the href (which holds the id) are dropped.
-func auditRedactConfig() erasure.AuditRedactConfig {
+// auditRedactConfigV19 is the whitelist migration 000019 rendered: the three tables audited then.
+func auditRedactConfigV19() erasure.AuditRedactConfig {
 	return erasure.AuditRedactConfig{
 		AppRole: "CURRENT_USER", PseudonymiseActor: true,
 		Tables: []erasure.AuditTable{
@@ -165,6 +164,26 @@ func auditRedactConfig() erasure.AuditRedactConfig {
 	}
 }
 
+// auditRedactConfig is what this service decides about the audit redaction: what a redacted row of
+// each audited table keeps (migration 000021). Names, birth dates, genders, the href (which holds the
+// id), contact values and addresses, identification numbers, characteristic names and values, related
+// party names and permissions, tax certificate numbers, attachment names and references are dropped.
+func auditRedactConfig() erasure.AuditRedactConfig {
+	cfg := auditRedactConfigV19()
+	stamps := []string{"id", "created_at", "updated_at"}
+	withStamps := func(keys ...string) []string { return append(append([]string{}, stamps...), keys...) }
+	cfg.Tables = append(cfg.Tables,
+		erasure.AuditTable{Name: "party_contact_mediums", IDKeys: []string{"party_id"}, Keep: withStamps("medium_type", "preferred", "valid_for_start", "valid_for_end")},
+		erasure.AuditTable{Name: "identifications", IDKeys: []string{"party_id"}, Keep: withStamps("identification_type", "issuing_date", "valid_for_start", "valid_for_end")},
+		erasure.AuditTable{Name: "related_parties", IDKeys: []string{"party_id", "related_party_id"}, Keep: withStamps("role", "valid_for_start", "valid_for_end")},
+		erasure.AuditTable{Name: "party_characteristics", IDKeys: []string{"party_id"}, Keep: withStamps("value_type")},
+		erasure.AuditTable{Name: "external_references", IDKeys: []string{"party_id"}, Keep: withStamps("external_system_id")},
+		erasure.AuditTable{Name: "party_tax_exemptions", IDKeys: []string{"party_id"}, Keep: withStamps("valid_for_start", "valid_for_end")},
+		erasure.AuditTable{Name: "party_attachments", IDKeys: []string{"owner_id"}, Keep: withStamps("mime_type", "attachment_type", "ref_type")},
+	)
+	return cfg
+}
+
 // The committed migrations are the kit's rendering of its templates, so every service has the same
 // SQL; a hand edit or a changed template shows here.
 func TestMigrationsAreTheKitsTemplates(t *testing.T) {
@@ -173,18 +192,27 @@ func TestMigrationsAreTheKitsTemplates(t *testing.T) {
 	lossy := readMigration(t, "000017_erased_customers.down.sql")
 	assert.True(t, strings.HasPrefix(lossy, "-- LOSSY:"), "a down file that drops data says so (MIGRATIONS.md s.4)")
 	assert.Equal(t, down, lossy[strings.Index(lossy, "\n")+1:])
-	auditUp, auditDown, err := erasure.AuditRedactMigration(auditRedactConfig())
+	auditUp, auditDown, err := erasure.AuditRedactMigration(auditRedactConfigV19())
 	require.NoError(t, err)
 	assert.Equal(t, auditUp, readMigration(t, "000019_audit_redact_subject.up.sql"))
 	assert.Equal(t, auditDown, readMigration(t, "000019_audit_redact_subject.down.sql"))
 	assert.Contains(t, auditUp, "PseudonymiseActor is on", "a person's own writes carry the person's id as the actor")
+
+	// 000021 audits the child tables: the same template with the longer whitelist, and its down
+	// restores the body 000019 created.
+	up21, _, err := erasure.AuditRedactMigration(auditRedactConfig())
+	require.NoError(t, err)
+	m21 := readMigration(t, "000021_audit_child_tables.up.sql")
+	assert.Contains(t, m21, up21, "000021 holds the kit's rendering of the whitelist")
+	down21 := readMigration(t, "000021_audit_child_tables.down.sql")
+	assert.True(t, strings.HasSuffix(down21, auditUp), "000021 down restores the 000019 body")
 }
 
 // The whitelist keeps every column except the personal ones: a column added later must be decided
 // here, not leak into a redacted audit row by default.
 func TestAuditWhitelistCoversTheNonPersonalColumns(t *testing.T) {
 	db, _ := setupTestDB(t)
-	up := readMigration(t, "000019_audit_redact_subject.up.sql")
+	up := readMigration(t, "000021_audit_child_tables.up.sql")
 	start := strings.Index(up, "$cfg$") + len("$cfg$")
 	end := strings.Index(up[start:], "$cfg$") + start
 	var cfg map[string]struct {
@@ -195,6 +223,18 @@ func TestAuditWhitelistCoversTheNonPersonalColumns(t *testing.T) {
 		"parties":       {"href": true},
 		"individuals":   {"given_name": true, "family_name": true, "middle_name": true, "birth_date": true, "gender": true},
 		"organizations": {"trading_name": true},
+		"party_contact_mediums": {"value": true, "street1": true, "street2": true, "city": true, "state_or_province": true,
+			"postcode": true, "country": true},
+		"identifications":       {"identification_id": true, "issuing_authority": true},
+		"related_parties":       {"related_party_name": true, "permissions": true},
+		"party_characteristics": {"name": true, "value": true},
+		"external_references":   {"external_reference_id": true},
+		"party_tax_exemptions":  {"certificate_number": true, "issuing_jurisdiction": true},
+		"party_attachments":     {"name": true, "ref_id": true},
+	}
+	idKeys := map[string]map[string]bool{
+		"parties": {"id": true}, "individuals": {"id": true}, "organizations": {"id": true},
+		"related_parties": {"party_id": true, "related_party_id": true}, "party_attachments": {"owner_id": true},
 	}
 	for table, dropped := range personal {
 		var cols []string
@@ -204,13 +244,13 @@ func TestAuditWhitelistCoversTheNonPersonalColumns(t *testing.T) {
 			kept[k] = true
 		}
 		for _, c := range cols {
-			if c == "id" { // the subject's id key: kept, as the tombstone
+			if idKeys[table][c] || (c == "party_id" && idKeys[table] == nil) { // the subject's id key: the tombstone
 				continue
 			}
 			assert.Equal(t, !dropped[c], kept[c], "%s.%s: kept in a redacted audit row must be decided", table, c)
 		}
 	}
-	for _, table := range []string{"parties", "individuals", "organizations"} {
+	for table := range personal {
 		var audited int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger' AND tgrelid = ?::regclass AND tgenabled = 'O'`, table).Scan(&audited).Error)
 		assert.EqualValues(t, 1, audited, table)
@@ -228,10 +268,18 @@ func TestErasePerson_AuditRowsKeepOnlyTheWhitelist(t *testing.T) {
 	_, err := repo.ErasePerson(context.Background(), ind.ID, allStatuses...)
 	require.NoError(t, err)
 
+	stamps := []string{"id", "created_at", "updated_at", "redacted"}
 	allowed := map[string][]string{
-		"parties":       {"id", "type", "status", "created_at", "updated_at", "redacted"},
-		"individuals":   {"id", "redacted"},
-		"organizations": {"id", "is_legal_entity", "organization_type", "redacted"},
+		"parties":               {"id", "type", "status", "created_at", "updated_at", "redacted"},
+		"individuals":           {"id", "redacted"},
+		"organizations":         {"id", "is_legal_entity", "organization_type", "redacted"},
+		"party_contact_mediums": append([]string{"party_id", "medium_type", "preferred", "valid_for_start", "valid_for_end"}, stamps...),
+		"identifications":       append([]string{"party_id", "identification_type", "issuing_date", "valid_for_start", "valid_for_end"}, stamps...),
+		"related_parties":       append([]string{"party_id", "related_party_id", "role", "valid_for_start", "valid_for_end"}, stamps...),
+		"party_characteristics": append([]string{"party_id", "value_type"}, stamps...),
+		"external_references":   append([]string{"party_id", "external_system_id"}, stamps...),
+		"party_tax_exemptions":  append([]string{"party_id", "valid_for_start", "valid_for_end"}, stamps...),
+		"party_attachments":     append([]string{"owner_id", "mime_type", "attachment_type", "ref_type"}, stamps...),
 	}
 	for table, keys := range allowed {
 		var found []string
@@ -239,18 +287,33 @@ func TestErasePerson_AuditRowsKeepOnlyTheWhitelist(t *testing.T) {
 				SELECT jsonb_object_keys(d) AS k FROM unnest(ARRAY[a.original_data, a.new_data]) AS d WHERE d IS NOT NULL) x
 			WHERE a.table_name = ?`, table).Scan(&found).Error)
 		assert.Subset(t, keys, found, table)
+		if table != "organizations" {
+			assert.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name = ?`, table), "%s is audited", table)
+		}
+	}
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name = 'attachment_contents'`), "the attachment bytes are never copied into the audit table")
+	for _, marker := range []string{"keysonly", ind.ID} {
+		var hits []string
+		require.NoError(t, db.Raw(`SELECT DISTINCT table_name FROM audit.logged_actions x WHERE to_jsonb(x)::text ILIKE ?`, "%"+marker+"%").Scan(&hits).Error)
+		assert.Empty(t, hits, "no audit copy names %q", marker)
 	}
 	assert.Positive(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name = 'individuals'`))
 	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE query IS NOT NULL AND (original_data ->> 'id' LIKE 'erased-%' OR new_data ->> 'id' LIKE 'erased-%')`))
 	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE table_name IN ('parties','individuals') AND (original_data ->> 'id' = ? OR new_data ->> 'id' = ?)`, ind.ID, ind.ID))
 }
 
-// Migrations 000017, 000019 and 000020 walk down and up again.
+// Migrations 000017, 000019, 000020 and 000021 walk down and up again.
 func TestMigrations17And19RoundTrip(t *testing.T) {
 	db, m := newMigrationDB(t)
 	require.NoError(t, m.Up())
 	has := func(q string) bool { return countOf(t, db, q) == 1 }
 
+	require.NoError(t, m.Steps(-1)) // 21: the child tables leave the audit
+	assert.Zero(t, countOf(t, db, `SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger' AND tgrelid = 'party_contact_mediums'::regclass`))
+	assert.EqualValues(t, 3, countOf(t, db, `SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger' AND tgrelid IN ('parties'::regclass, 'individuals'::regclass, 'organizations'::regclass)`))
+	require.NoError(t, m.Steps(1))
+	assert.EqualValues(t, 1, countOf(t, db, `SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_trigger' AND tgrelid = 'party_contact_mediums'::regclass`))
+	require.NoError(t, m.Steps(-1))
 	require.NoError(t, m.Steps(-1)) // 20: the stricter canonical function, back to the previous one
 	assert.True(t, has(`SELECT count(*) FROM pg_proc WHERE proname = 'canonical_party_id'`))
 	require.NoError(t, m.Steps(-1)) // 19

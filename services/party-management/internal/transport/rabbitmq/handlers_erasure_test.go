@@ -206,6 +206,7 @@ func TestEraseDeletedParties(t *testing.T) {
 		}
 		repo.On("DeletedPartyIDs", ctx, "", sweepBatch).Return(first, nil)
 		repo.On("DeletedPartyIDs", ctx, first[sweepBatch-1], sweepBatch).Return([]string{"q1", "q2"}, nil)
+		repo.On("IsErased", ctx, testifymock.Anything).Return(false, nil)
 		repo.On("ErasePerson", ctx, "q2", []domain.PartyStatus{domain.PartyStatusDeleted}).Return(nil, errors.New("boom"))
 		repo.On("ErasePerson", ctx, testifymock.Anything, []domain.PartyStatus{domain.PartyStatusDeleted}).Return(domain.ErasureResult{Found: true}, nil)
 
@@ -214,6 +215,34 @@ func TestEraseDeletedParties(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, sweepBatch+1, erased)
 		assert.Equal(t, 1, failed)
+	})
+	t.Run("a party another replica erased first is skipped, not confirmed again", func(t *testing.T) {
+		h, repo, _ := setupHandlerWithMocks()
+		ctx := context.Background()
+		repo.On("DeletedPartyIDs", ctx, "", sweepBatch).Return([]string{"won", "mine"}, nil)
+		repo.On("IsErased", ctx, "won").Return(true, nil)
+		repo.On("IsErased", ctx, "mine").Return(false, nil)
+		repo.On("ErasePerson", ctx, "mine", []domain.PartyStatus{domain.PartyStatusDeleted}).Return(domain.ErasureResult{Found: true}, nil)
+
+		erased, failed, err := h.EraseDeletedParties(ctx)
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, erased)
+		assert.Zero(t, failed)
+		repo.AssertNotCalled(t, "ErasePerson", ctx, "won", testifymock.Anything)
+	})
+	t.Run("a failing ledger read counts as a failure and erases nothing", func(t *testing.T) {
+		h, repo, _ := setupHandlerWithMocks()
+		ctx := context.Background()
+		repo.On("DeletedPartyIDs", ctx, "", sweepBatch).Return([]string{"x"}, nil)
+		repo.On("IsErased", ctx, "x").Return(false, errors.New("ledger down"))
+
+		erased, failed, err := h.EraseDeletedParties(ctx)
+
+		require.NoError(t, err)
+		assert.Zero(t, erased)
+		assert.Equal(t, 1, failed)
+		repo.AssertNotCalled(t, "ErasePerson", ctx, "x", testifymock.Anything)
 	})
 	t.Run("nothing to do", func(t *testing.T) {
 		h, repo, _ := setupHandlerWithMocks()

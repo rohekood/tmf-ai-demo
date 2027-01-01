@@ -111,10 +111,14 @@ customer: `handlePartyDeleted` (`handlers.go:569`) only sets the status to `Clos
 | `outbox_events` (`000010_create_outbox_table.up.sql:1`) | `payload` is the party entity | D7 | relay; PUBLISHED pruned after 7 days (`cmd/server/main.go`) | scrub |
 | `audit.logged_actions` (`000003_add_audit_log.up.sql:5`) | copies of `parties`, `individuals`, `organizations` rows (names, birth date, gender) | D6 | audit | redact |
 
-Audit gap: the only trigger attachment is `000004_enable_auditing.up.sql:9`, a loop over the tables
-that existed then (`parties`, `individuals`, `organizations`); no later migration attaches one, so
-contact mediums, identifications and the rest are **not audited** (this is a standards gap, not a
-privacy risk: less is copied).
+Audit: the first trigger attachment is `000004_enable_auditing.up.sql:9`, a loop over the tables that
+existed then (`parties`, `individuals`, `organizations`). Migration `000021_audit_child_tables` (done by
+`real-gdpr-erasure-party-management-followups`) attaches the trigger to the child tables too
+(`party_contact_mediums`, `identifications`, `related_parties`, `party_characteristics`,
+`external_references`, `party_tax_exemptions`, `party_attachments`) and re-renders `audit.redact_subject`
+with their whitelists (id columns kept as the tombstone, the personal columns dropped), so the erase
+redacts their audit copies too. `attachment_contents` stays unaudited on purpose (an audit copy would
+duplicate the file bytes); `outbox_events` and `erased_customers` as before.
 
 Retention and erasure (implemented, `real-gdpr-erasure-party-management`). Finalising a party deletion
 (`cmd.party.finalize_deletion`, `HandleFinalizeDeletion`) is a **hard erase**, not a soft delete: in one
