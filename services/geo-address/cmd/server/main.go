@@ -86,6 +86,10 @@ var (
 	listen = health.Listen
 	// now is the clock of the API resources.
 	now = time.Now
+	// runPrune runs the register's retention job; tests replace it.
+	runPrune = func(ctx context.Context, job *usecase.PruneRegister, interval time.Duration) {
+		job.RunEvery(ctx, interval)
+	}
 )
 
 // defaultPort is the HTTP port unless HTTP_PORT says otherwise; a variable so tests can point it
@@ -114,6 +118,9 @@ func main() {
 // GEO_ADDRESS_ID_KEY, the secret (at least 16 bytes) the sealed address ids of the service's
 // first version were issued under. It is optional: with it those ids keep resolving (they are
 // registered on first read), without it they are unknown; no new id is sealed any more.
+// GEO_ADDRESS_RETENTION_DAYS (default 365, 7 to 3650) is how long a registered address is kept
+// after it was last validated or read, and GEO_ADDRESS_PRUNE_INTERVAL (default 1h, at least 1m)
+// how often the job that deletes the expired ones runs (retention.go).
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -144,6 +151,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err := checkGISProvider(getEnv); err != nil {
 		return err
 	}
+	retention, err := readRetentionConfig(getEnv)
+	if err != nil {
+		return err
+	}
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
 		return errors.New("DB_URL environment variable is required")
@@ -163,7 +174,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	// The only GIS adapter there is, the stand-in over the footprint and the gazetteer table;
 	// checkGISProvider has refused every configuration that asks for anything else.
 	provider := gis.NewStandIn(domain.NewFootprint(strings.Split(unserved, ",")), repository.NewGazetteer(db), strict)
-	svc := usecase.New(provider, repository.NewRegister(db), repository.NewRecords(db), legacy,
+	register := repository.NewRegister(db, repository.WithRetention(retention.period))
+	svc := usecase.New(provider, register, repository.NewRecords(db), legacy,
 		usecase.WithSpecTechnologies(specs))
 
 	pub, err := newPublisher(rabbitURL)
@@ -223,6 +235,16 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to start http server: %w", err)
 	}
 	defer srv.Close()
+
+	// The retention job of the address register runs until shutdown; the service waits for it to
+	// stop before it returns.
+	jobCtx, stopJob := context.WithCancel(ctx)
+	jobDone := make(chan struct{})
+	go func() {
+		defer close(jobDone)
+		runPrune(jobCtx, usecase.NewPruneRegister(register, logger), retention.interval)
+	}()
+	defer func() { stopJob(); <-jobDone }()
 
 	slog.Info("Geographic Address Service Started", "addr", srv.Addr())
 	<-guardCtx.Done()

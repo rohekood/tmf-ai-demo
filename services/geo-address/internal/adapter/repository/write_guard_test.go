@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -33,6 +34,33 @@ func TestWrites_AreAuditedWithTheContextUserNeverTheDatabaseLogin(t *testing.T) 
 	writes := map[string]func(ctx context.Context) error{
 		"register address": func(ctx context.Context) error {
 			_, err := reg.Register(ctx, domain.Address{Street: "Guard St " + uuid.NewString(), City: "Bonn"})
+			return err
+		},
+		"touch address": func(ctx context.Context) error {
+			a := domain.Address{Street: "Touch St " + uuid.NewString(), City: "Bonn"}
+			id, err := reg.Register(ctx, a)
+			if err != nil {
+				return err
+			}
+			if err := db.Exec(`UPDATE addresses SET last_seen_at = now() - interval '3 days' WHERE id = ?`, id).Error; err != nil {
+				return err
+			}
+			_, err = reg.Find(ctx, id)
+			return err
+		},
+		"prune addresses": func(ctx context.Context) error {
+			if err := db.Exec(`INSERT INTO addresses (id, fingerprint, street, city, last_seen_at) VALUES (?, ?, 'Old St', 'Bonn', now() - interval '3 years')`,
+				uuid.NewString(), uuid.NewString()).Error; err != nil {
+				return err
+			}
+			// The audit row of the setup insert is the test's, not the repository's.
+			if err := db.Exec(`TRUNCATE audit.logged_actions`).Error; err != nil {
+				return err
+			}
+			n, err := reg.Prune(ctx)
+			if err == nil && n != 1 {
+				err = errors.New("the prune deleted nothing")
+			}
 			return err
 		},
 		"save validation": func(ctx context.Context) error {

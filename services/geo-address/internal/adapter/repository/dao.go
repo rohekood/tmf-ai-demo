@@ -12,8 +12,11 @@ type AddressTable struct {
 	City        string `gorm:"not null"`
 	Zip         string `gorm:"not null"`
 	Country     string `gorm:"not null"`
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// LastSeenAt is when the address was last validated or read, to the day (domain.TouchAfter).
+	// Read-only for GORM: the database default stamps an insert, and touches are written by SQL.
+	LastSeenAt time.Time `gorm:"->"`
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // TableName is the addresses table.

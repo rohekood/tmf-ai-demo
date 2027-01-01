@@ -1,0 +1,28 @@
+{
+  "title": "Geographic Address: confirm the default retention period",
+  "description": "gap-025-geo-address-register-retention deletes a registered address not validated or read for GEO_ADDRESS_RETENTION_DAYS, default 365 (range 7 to 3650). TMF673 and the project's retention decisions give no period, so the value is a business call for the owner. Nothing is blocked: the service runs with the default and the value is configurable per environment. This task applies the owner's answer to the code default, the docs and the chart and gitops value.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address + tmf-gitops values",
+  "depends_on": [
+    "gap-025-geo-address-register-retention"
+  ],
+  "checklist": [
+    {
+      "step": "Owner's answer applied to the GEO_ADDRESS_RETENTION_DAYS default in the service and to the docs that state it",
+      "done": false
+    },
+    {
+      "step": "Chart value and tmf-gitops value set to the owner's answer (gitops PR opened for the owner to merge)",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-01T04:21:00Z",
+      "raised_by": "task-worker",
+      "question": "Is 365 days of idleness the right retention for a registered address (GEO_ADDRESS_RETENTION_DAYS)?",
+      "context": "Implemented with a default of 365 days, configurable from 7 to 3650. TMF673 and the existing retention decisions do not give a period. Nothing is blocked: the owner can change the default or set the value per environment."
+    }
+  ]
+}

@@ -42,12 +42,21 @@ type Registered struct {
 type Register interface {
 	// Register stores the normalized, valid address unless the register already holds it, and
 	// returns its id: a new random one, or the id the address has had since it was first
-	// registered. It is safe to call concurrently for the same address: every caller gets the
+	// registered, and counts as seeing the address (it revives one that has expired but not yet
+	// been pruned). It is safe to call concurrently for the same address: every caller gets the
 	// same id and the address is stored once.
 	Register(ctx context.Context, a domain.Address) (string, error)
 	// Find returns the address the id names, or domain.ErrUnknownAddress (also for anything
-	// that is not an id Register can have issued).
+	// that is not an id Register can have issued, and for an address that has expired: not
+	// validated or read for the retention period). A read counts as seeing the address.
 	Find(ctx context.Context, id string) (domain.Address, error)
+}
+
+// Pruner deletes what the retention period has expired.
+type Pruner interface {
+	// Prune deletes the addresses not validated or read for the retention period, with the
+	// personal data their audit copies hold, and returns how many it deleted.
+	Prune(ctx context.Context) (int64, error)
 }
 
 // GIS is the geographic information system that knows the network's footprint: the external

@@ -1,0 +1,80 @@
+{
+  "title": "Geographic Address: retention and erasure of registered addresses",
+  "description": "The address register keeps every valid address ever validated (street and number are personal data) and only grows. Decide and implement a retention policy: expire addresses not read or validated for N days (a last_seen_at column touched without adding audit noise, or a coarse bucket), plus an erasure path, and what a GET of an expired id answers (404). Also decide how the audit.logged_actions copies are handled. A policy decision on retention periods may be the owner's: raise a questions entry if the docs do not settle it. Raised by gap-025-geo-address-persistence.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-persistence"
+  ],
+  "checklist": [
+    {
+      "step": "Retention policy decided and recorded (decisions or questions), including the audit copies",
+      "done": true
+    },
+    {
+      "step": "Migration, pruner (pkg/outbox style or a dedicated worker), tests with bounded waits",
+      "done": true
+    },
+    {
+      "step": "docs updated; harness:run-checks passes; geo-address at 100% coverage",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T14:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Split off gap-025-geo-address-persistence.",
+      "rationale": "The register is append-only for now; its growth and the personal data in it need a policy of their own."
+    },
+    {
+      "timestamp": "2027-01-01T04:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Retention is by idleness: an address not validated or read for GEO_ADDRESS_RETENTION_DAYS (default 365, 7 to 3650) is deleted by an in-service job (GEO_ADDRESS_PRUNE_INTERVAL, default 1h) and a GET of an expired id answers 404 at once, before the job has run; validating the address again revives it under the same id.",
+      "rationale": "TMF673 (Geographic Address) has no lifecycle or retention for an address, so TM Forum settles no period; the project rules settle the shape: PERSONAL_DATA.md 4.6 (D1 is erased) and 3.8 (the register has no customer column and is shared across everyone who validated it, so it cannot be erased by customer, only by idleness or by id). An address is personal data only when linked to a person and the register cannot tell, so it is treated as personal. Rejected: a fixed age from creation (deletes an address still in use, and a re-validation would not extend it); a customer-keyed erase (no customer link exists); keeping forever (the table only grows)."
+    },
+    {
+      "timestamp": "2027-01-01T04:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "last_seen_at is a TIMESTAMPTZ column touched only when older than one day (domain.TouchAfter), by the conflict clause of Register and by Find; the audit trigger is split so an UPDATE that changes only last_seen_at is not audited (migration 000007).",
+      "rationale": "Meets the task's 'touched without adding audit noise, or a coarse bucket' with both: the day bucket keeps writes to once a day per address and the WHEN filter keeps the audit table from copying the street on every touch. Rejected: touching on every read (write amplification on a read path) and a coarse date-only column (a prune boundary of a whole day is not needed; timestamptz is as cheap)."
+    },
+    {
+      "timestamp": "2027-01-01T04:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The audit copies of a pruned address are redacted in place in the delete transaction with audit.redact_subject from pkg/erasure (migration 000008, whitelist id as tombstone, created_at, updated_at, last_seen_at), not deleted.",
+      "rationale": "PERSONAL_DATA.md 4.8: audit rows are redacted, never deleted, so the history that something happened stays. Replacing the id with the tombstone also severs the link to address_validations.address_id. The fingerprint is dropped because it is a guessable hash of the address. Same mechanism as credit-check, agreement and the other erased services, and real-gdpr-erasure-geo-address reuses it for removal by id. Rejected: deleting the audit rows (breaks the audit standard)."
+    },
+    {
+      "timestamp": "2027-01-01T04:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Removal of an address by id and the retention of address_validations and service_qualification_items are not done here; they stay in real-gdpr-erasure-geo-address, which already lists them. PERSONAL_DATA.md 3.8 is not edited (off limits for this task); a follow-up task carries it.",
+      "rationale": "That task's checklist already owns the operator removal by id, the stored validations and checks and the audit redaction of a by-id removal, and depends on this one; doing them here would duplicate it. The address_validations table has no foreign key to the register by design, so expiry never has to touch it."
+    },
+    {
+      "timestamp": "2027-01-01T04:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The retention period is configuration with a default of 365 days; the owner confirmation of the value is carried by gap-025-geo-address-retention-default, not by this task.",
+      "rationale": "The period is a business value no document derives (credit-check treats its 24 months the same way). It is bounded 7 to 3650 days so a typo cannot disable or gut the register, and the minimum is well above the one-day touch bucket. The question moved to its own task so this one is not blocked on it (same as gap-025-recommendation-ai-ranker-provider in PR #1031)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-geo-address-register-retention",
+    "pr_number": 1034,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1034",
+    "pushed_at": "2027-01-01T04:06:32Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T05:08:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1034",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Round-1 blocker fixed: SET LOCAL lock_timeout = '5s' is the first statement of 000007 up and down (same pattern as agreement/account-payment migrations); 000008 has only CREATE OR REPLACE FUNCTION, REVOKE/GRANT and DROP FUNCTION, no table-locking DDL. The owner question moved verbatim to task/gap-025-geo-address-retention-default.json (depends_on this task, open, well-formed); this task has no questions and its decision points at the new task. Re-run: geo-address tests per package with -race pass, coverage gate 100%, golangci-lint 0 issues, go vet and check-modules-standalone clean, validate-task-board clean (1051 files). Mutation: dropping the audit trigger WHEN filter fails TestWrites_AreAuditedWithTheContextUserNeverTheDatabaseLogin/touch_address; reverted. CI: all 40 real jobs pass (incl. Go services/geo-address); only the aggregate 'CI summary' job was still queued on a runner at review time. Non-blocking follow-ups are in gap-025-geo-address-register-retention-followups.json. No visible surface (backend retention only), so no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T06:01:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran geo-address tests per package with -race (pass), coverage gate 100%, golangci-lint 0 issues, go vet and check-modules-standalone clean, validate-task-board clean. Mutation: removed SKIP LOCKED from the pruner; TestRegisterRevivesAnAddressThePrunerIsAboutToDelete fails (deadline exceeded); reverted. Read the diff: pruner deletes only by last_seen_at cutoff; address_id in address_validations is deliberately not an FK and register ids are place refs by design; Find and Register both bump last_seen_at (day bucket); 000007 backfill uses DEFAULT now() so existing rows start their clock at migration (no mass delete); down restores the original audit trigger and drops column/index; 000008 functions only. CI all jobs and CI summary green on head."
+  }
+}
