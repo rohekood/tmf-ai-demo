@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake review",
   "description": "Non-blocking findings from the review of PR #1042 (https://github.com/rohekood/tmf-ai-demo/pull/1042), parent task pkg-rabbitmq-orphan-ack-test-flake.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -48,15 +48,14 @@
     "pushed_at": "2027-01-01T07:55:16Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T08:56:18Z",
+    "reviewed_at": "2027-01-01T10:15:28Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1052",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "Blocking (pkg/rabbitmq/consumer.go:630 awaitInFlight): pr-decision: Close now waits the full WithShutdownGrace (5s default) for a running handler even when the connection/channel is already closed, e.g. Supervisor.watch stop() after connection loss. Probe (handler blocked, conn closed, Close) measured 5.0s per consumer; a service with 4 consumers delays its reconnect by ~20s with nothing consumed, and the ack cannot succeed anyway. Regression introduced by this PR; fix in consumer.go awaitInFlight (skip when channel/conn IsClosed) plus a test."
+        "summary": "Non-blocking, tracked in followups: `case closeErr := <-c.chClosed: _ = closeErr` can be `case <-c.chClosed:`; long README line."
       }
     ],
-    "notes": "Serial dispatch (one handler in flight, prefetch>1 buffered deliveries left unacked and never handled after Close starts), no deadlock (Close from a handler waits its own grace, bounded), tests -race -count=50 stable, 4 mutations caught, coverage 100%, lint/vet/standalone clean, full CI green. Non-blocking findings tracked in pkg-rabbitmq-orphan-ack-test-flake-followups-followups: skip wait on a dead channel, Close-from-handler, service shutdown budget N x 5s. OVERRIDDEN by pr-decision: follow-up 1 (skip wait on dead channel) is blocking and pulled into this PR; Close-from-handler and shutdown budget (worst ~25s < 30s) remain follow-ups."
-  },
-  "stage": "in_review"
+    "notes": "Round-1 blocker fixed. amqp091 v1.17.0 verified: NotifyClose closes the passed chan immediately if already shut down, sends *Error then closes on abnormal loss (non-blocking send into buffer 1, background fallback otherwise), closes on graceful close; recovery not enabled. newConsumer is the only NotifyClose site and a consumer is single-use per channel (Close is terminal), so no stale notification reaches a later drain. Healthy Close still waits (select cannot fire before we close the channel ourselves). Mutations: removing the chClosed case fails both dead-connection tests (5s waitFor); forcing skip-drain fails the wait and overrun tests. New tests -race -count=30 pass; pkg/rabbitmq/... -race ok; coverage pkg 100%; golangci-lint 0 issues; vet and standalone modules clean. CI: all 40 non-summary jobs passed on head 73f6d296; only the aggregate 'CI summary' job was still pending for a runner after ~55 min (runner queue starvation, no failures)."
+  }
 }
