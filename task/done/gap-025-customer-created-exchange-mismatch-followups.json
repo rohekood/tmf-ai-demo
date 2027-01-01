@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only; CI not awaited. Items verbatim vs origin/main (only MOVED prefix, done flags). Item 1 met on tmf-gitops main: 881c994 (PR #29) Binding customer-events-to-tmf-events, exchange dest, evt.customer.#. Script gap confirmed: reverse pass (check-rabbitmq-gitops-sync.sh ~l.93) only handles destination_type queue; test has no exchange case; tracked as a separate correction item in the follow-up. Moved items carried verbatim and unticked; decisions append-only; only this task's files changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:31:33Z",
+    "verdict": "merge",
+    "notes": "Re-checked: items verbatim vs origin/main (only MOVED prefix on items 2-3). Item 1 verified on tmf-gitops origin/main: 881c994 (PR #29) Binding customer-events-to-tmf-events, source customer.events, destination tmf.events, destinationType exchange, evt.customer.#. Follow-up carries moved items verbatim, unticked, plus two separate correction items. Spot-checked decisions: check-rabbitmq-gitops-sync.sh reverse pass only handles destination_type queue, test has no exchange case; rabbitmq-setup-prod.sh sets configure empty, write/read .*. Decisions unchanged since first commit (append-only). Diff has only this task's files; validate-task-board clean. Board-only PR, no code tests applicable. Moved items ticked as hand-off per board practice."
   }
 }
