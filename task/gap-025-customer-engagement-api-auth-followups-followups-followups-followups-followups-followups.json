@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T08:42:00Z",
@@ -29,5 +29,11 @@
       "decision": "ExpirePoints skips a failing lot for the rest of the sweep via a new skip list on ports DueLots (id NOT IN), bounded at 50 failing lots, and returns an error with the count and first failure after sweeping the rest.",
       "rationale": "Rejected paging by offset (lots taken by other sweeps shift it, and poison lots sit at the front of the oldest-first order) and a cursor on expires_at (lots with equal expiry). Rejected swallowing the error: the existing main.go log line 'loyalty points expiry sweep failed' is the alert, so the error must surface. A cancelled context returns at once. Each failing lot is also logged with lotId. The next hourly sweep retries the lot."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups-followups",
+    "pr_number": 1057,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1057",
+    "pushed_at": "2027-01-01T08:50:00Z"
+  }
 }
