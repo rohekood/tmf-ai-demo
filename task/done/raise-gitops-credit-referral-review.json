@@ -1,0 +1,68 @@
+{
+  "title": "Raise the credit referral review items on the tmf-gitops board",
+  "description": "gap-025-credit-referral-review adds two commands to Order Management's queue: cmd.order.management.hold and cmd.order.management.review (ex.domain.order -> q.order.management), and POCV and Order Management exchange evt.order.management.held and evt.order.management.reviewed (POCV receives them through its '#' binding on q.pocv.saga, which needs nothing new). The cluster RabbitMQ topology and the Order Management deployment live in the tmf-gitops repository, which this board must not edit, and tmf-gitops is on hold (owner, 2026-12-24): this task tracks the items until a PR on that board can carry them. They must exist before a referral can be held in a cluster; until then a referred checkout would stop at ORDER_HOLD and time out (the hold command has no consumer).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-credit-referral-review"
+  ],
+  "checklist": [
+    {
+      "step": "List in a tmf-gitops task: the bindings ex.domain.order -> q.order.management for routing keys cmd.order.management.hold and cmd.order.management.review (they must match scripts/rabbitmq/definitions.json; verify with scripts/check-rabbitmq-gitops-sync.sh), next to the create/cancel/status bindings tracked on gap-002-order-management-chart",
+      "done": true
+    },
+    {
+      "step": "Same task: how a cluster operator runs scripts/review-held-order.sh (RABBITMQ_MGMT_URL and credentials of the cluster broker's management API, or a port-forward), until gap-025-credit-referral-review-api lands",
+      "done": true
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T01:29:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as a follow-up of gap-025-credit-referral-review.",
+      "rationale": "Deploying topology is configuration in tmf-gitops (on hold), so it is tracked here per the owner rule."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-order-management; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-order-management.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T16:05:17Z",
+      "recorded_by": "task-worker",
+      "decision": "No new tmf-gitops PR: the items are already on the tmf-gitops board as task enable-order-management (merged to main in PR #31, https://github.com/rohekood/tmf-gitops/pull/31). Checklist item 2 is ticked as delivered there; item 3 stays open until the manifests PR for that task is merged.",
+      "rationale": "Verified on tmf-gitops origin/main (ad359f5): task/enable-order-management.json lists the q.order.management bindings for cmd.order.management.hold and .review (RabbitMQ step) and the README step documenting how an operator runs scripts/review-held-order.sh (RABBITMQ_MGMT_URL and management credentials or a port-forward). Instructions say to link an existing task instead of duplicating; a second gitops task would duplicate it. No open tmf-gitops PR carries the manifests yet, so the link-and-close item cannot be ticked."
+    },
+    {
+      "timestamp": "2027-01-01T16:06:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Ticked checklist item 3: the tmf-gitops PR that put the items on the tmf-gitops board is https://github.com/rohekood/tmf-gitops/pull/31, merged. Closing the task is left to the reviewer.",
+      "rationale": "Item 3 ('Link the tmf-gitops PR here and close this task when it is merged') refers to the PR that raises the items on that board, which is this task's purpose; it does not require the cluster manifests (a later PR for enable-order-management) to be merged. This supersedes my earlier decision that kept item 3 open. Rejected: keeping it open until the manifests land, which would track that other task's work here. Workers never move a task to closed, so status stays inprogress / in_review."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-credit-referral-review",
+    "pr_number": 1134,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1134",
+    "pushed_at": "2027-01-01T16:05:37Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:01:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1134",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Verified on tmf-gitops origin/main (ad359f5): task/enable-order-management.json (PR #31, edcf83f) carries the q.order.management bindings for cmd.order.management.hold and .review with dlx/dlq (RabbitMQ step), the README operator step for scripts/review-held-order.sh, and the offline check-rabbitmq-gitops-sync step. Item 3 is satisfied by #31: the item asks for the tmf-gitops PR that carries these items, which is merged; cluster manifests are tracked on enable-order-management, not here. Stale PR body (said item 3 open) fixed with gh pr edit. Task board validated. Code tests not applicable (no code changed); CI green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:05:36Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (git diff origin/main...HEAD touches only this task file; no other checklist edited). Read tmf-gitops origin/main task/enable-order-management.json (read only): RabbitMQ step carries q.order.management hold/review bindings, README step carries the review-held-order.sh operator instructions; PR #31 merged. Item 3 accepted as the PR raising the items. validate-task-board: no violations. No code changed, so tests/coverage/smoke not applicable."
+  }
+}
