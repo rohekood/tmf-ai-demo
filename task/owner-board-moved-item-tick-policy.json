@@ -1,0 +1,31 @@
+{
+  "title": "Owner decision: is a MOVED checklist item ticked?",
+  "description": "Owner policy call. docs/TASK_BOARD_CONVENTIONS.md describes handing a checklist item to another task as 'MOVED to <task-id>: <original text>', but CLAUDE.md does not say whether that item is ticked. Raised in the review of PR #1151.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "task",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Record the owner's answer in a decisions entry on this task",
+      "done": false
+    },
+    {
+      "step": "Update CLAUDE.md through a human-merged PR to state the tick rule for MOVED items",
+      "done": false
+    },
+    {
+      "step": "Update docs/TASK_BOARD_CONVENTIONS.md (step 4 of 'Handing an item off') to match CLAUDE.md",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-01T17:38:10Z",
+      "raised_by": "task-worker",
+      "question": "Should a checklist item marked 'MOVED to <task-id>: <original text>' be ticked, on the grounds that the hand-off is its deliverable, or left unticked?",
+      "context": "The harness validator refuses to close a task with unticked items, so leaving a MOVED item unticked means the source task stays open until the receiving task is done. Ticking it lets the source task close at hand-off, with the named follow-up owning the work."
+    }
+  ],
+  "decisions": []
+}

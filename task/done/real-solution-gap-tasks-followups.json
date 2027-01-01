@@ -1,0 +1,65 @@
+{
+  "title": "Follow-ups from real-solution-gap-tasks review",
+  "description": "Non-blocking findings from PR #784 review of real-solution-gap-tasks.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "task",
+  "depends_on": [
+    "real-solution-gap-tasks"
+  ],
+  "checklist": [
+    {
+      "step": "Board has no way to close a task as superseded/wontfix: gap-008-onetime-fee-payment had to mark unimplemented items done with a '[superseded...]' prefix. Decide (harness issue or board convention) a 'superseded' marker the validator accepts, and document it [done: board convention in docs/TASK_BOARD_CONVENTIONS.md]",
+      "done": true
+    },
+    {
+      "step": "real-no-default-credentials says guest:guest is in 19 files; grep of services/*/cmd/server/main.go finds guest:guest in 17 (rest use postgres:password). Re-check the count when the task is picked up [done: re-checked, see decision]",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:14:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Superseded items are closed with a board convention, documented in docs/TASK_BOARD_CONVENTIONS.md: done=true, step prefixed '[superseded by <ref>, not implemented] ', plus a decision entry; the validator already accepts this.",
+      "rationale": "Rejected a new 'superseded' status or validator change: the validator lives in the harness plugin, outside this repo, and the existing shape checks already pass. Rejected leaving items done=false in a closed task: it breaks the closed rule. A harness feature request remains optional and is noted in the doc."
+    },
+    {
+      "timestamp": "2027-01-01T16:14:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-checked the credential-fallback count: services/*/cmd/server/main.go has guest:guest in 17 files and postgres:password in 2 more (customer-management, qualification), so 19 files in total; the 'about 19 files' in real-no-default-credentials is correct. No edit to that task.",
+      "rationale": "The review compared 17 (guest:guest only) to 19 (both patterns). Non-test Go files repo-wide with either pattern number 23, so the picking-up worker should still grep the whole tree (not only cmd/server/main.go) at the time. Did not edit the other task's description or checklist per board rules."
+    },
+    {
+      "timestamp": "2027-01-01T17:35:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Rewrote docs/TASK_BOARD_CONVENTIONS.md (review round 1): the earlier '[superseded by X, not implemented]' tick convention and the gap-008 example are gone. The doc now says never edit another task's checklist, decisions are append-only, hand-offs read 'MOVED to <task-id>: <original text>' with a decisions entry and an unticked item on the receiving task, and the MOVED item is ticked because the named open follow-up is its deliverable (as in PR #1136), without claiming the work is done. Undelivered items are never ticked; the task stays open instead.",
+      "rationale": "The earlier convention ticked undelivered work, against the owner rule and the CLAUDE.md paragraph in PR #1149. Rejected keeping the prefix for dropped work and rejected a validator change (harness plugin, out of scope). Item 1 is ticked only now that the doc is fixed."
+    },
+    {
+      "timestamp": "2027-01-01T17:38:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 2: removed from docs/TASK_BOARD_CONVENTIONS.md the claim that a MOVED item is ticked and the PR #1136 citation. The doc now says, neutrally, that ticking a MOVED item is an owner policy call tracked in the new task owner-board-moved-item-tick-policy; the rest of the MOVED rule is unchanged. This supersedes the tick wording in the round-1 decision above.",
+      "rationale": "CLAUDE.md does not settle it and #1136 is unmerged. Rejected choosing a rule myself (owner call) and rejected citing another task file (no merged example needed once the claim is gone)."
+    }
+  ],
+  "git": {
+    "branch": "task/real-solution-gap-tasks-followups",
+    "pr_number": 1151,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1151",
+    "pushed_at": "2027-01-01T16:15:20Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:39:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1151",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review. Both pr-decision findings fixed: the doc no longer claims MOVED items are ticked and no longer cites open PR #1136; it says the tick policy is an owner call tracked in owner-board-moved-item-tick-policy (open question, unanswered; created in this PR). Followups item 1 is MOVED there, unticked. Doc agrees with the CLAUDE.md paragraph on task/harness-rules-cross-task-checklist-edits (never edit another task's checklist, decisions append-only, same-PR follow-up exception, MOVED text plus decision, never tick without deliverable). PR touches only docs/TASK_BOARD_CONVENTIONS.md, this task, and tasks created by this PR. Decisions append-only (round-2 entry appended). Validator clean (1145 files), citation checker ok (253). Docs/task-only, no smoke surface, no code tests; CI shows only CodeQL jobs pending. One non-blocking wording point tracked on the followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:40:28Z",
+    "verdict": "merge",
+    "notes": "Docs/board-only change. Read docs/TASK_BOARD_CONVENTIONS.md: the MOVED-ticked claim and PR #1136 citation are gone. Step 4 states the tick rule is an open owner policy call tracked in owner-board-moved-item-tick-policy; the reviewer's non-blocking wording note (does not claim work done) is acceptable because it does not instruct ticking, and CLAUDE.md on task/harness-rules-cross-task-checklist-edits (never edit another task's checklist; never tick without deliverable; MOVED text plus decisions entry) agrees with the doc. The policy task holds the unanswered question. The PR edits no other task's checklist. validate_tasks.py: no violations across 1145 files. check-external-doc-citations.sh: ok, 253 citations."
+  }
+}
