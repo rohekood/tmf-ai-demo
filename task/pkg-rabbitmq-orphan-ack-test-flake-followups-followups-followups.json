@@ -21,5 +21,11 @@
       "decision": "Upper bound loosened from grace+1s to grace+3s.",
       "rationale": "A hang is still caught by the waitFor (5s) select timeout, and early return by the GreaterOrEqual grace assertion; grace+5s was rejected because it would exceed the select timeout and never be the binding assertion."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/pkg-rabbitmq-orphan-ack-test-flake-followups-followups-followups",
+    "pr_number": 1159,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1159",
+    "pushed_at": "2027-01-01T19:11:36Z"
+  }
 }
