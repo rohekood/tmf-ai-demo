@@ -21,5 +21,11 @@
       "decision": "Made AwaitConsumerWatchers cancel-free by replacing the sync.WaitGroup with an atomic counter that it polls until the deadline, rather than documenting the leak.",
       "rationale": "No waiter goroutine exists, so a timeout leaks nothing. Rejected a context/channel-signalled waiter as more machinery. New test TestAwaitConsumerWatchersTimeoutLeavesNoGoroutine covers it. The pkg/rabbitmq TestMain needs a RabbitMQ container, which failed locally with a keyring quota error, so the test has not run here; the checklist item stays unticked until CI's Go (pkg) job shows it passing."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 1176,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1176",
+    "pushed_at": "2027-01-01T21:05:50Z"
+  }
 }
