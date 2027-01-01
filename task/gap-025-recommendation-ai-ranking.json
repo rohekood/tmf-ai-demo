@@ -53,5 +53,11 @@
       "rationale": "Follows the existing stand-in/refuse-in-production pattern of credit-check and others. The HTTP adapter is a generic JSON contract, not a vendor SDK, so no credential or external call is added and no provider is hard-wired. Rejected: an SDK of a named vendor (provider not chosen). Touched docs/interfaces/external (outside the service) only to document the contract, as the project pattern requires."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-recommendation-ai-ranking",
+    "pr_number": 1031,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1031",
+    "pushed_at": "2027-01-01T02:59:06Z"
+  }
 }
