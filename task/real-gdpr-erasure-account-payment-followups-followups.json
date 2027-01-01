@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-account-payment-followups review",
+  "description": "Non-blocking findings from the review of PR 1092 (task real-gdpr-erasure-account-payment-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/account-payment",
+  "depends_on": [
+    "real-gdpr-erasure-account-payment-followups"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/account-payment/values.yaml: the financialYearEnd/financialYearTimezone comment points to raise-gitops-account-payment-retention-items only; mark the empty default (service default 12-31) explicitly as a placeholder awaiting the owner task real-account-payment-financial-year-end-owner, and bump the chart patch (and umbrella) with it",
+      "done": false
+    }
+  ]
+}
