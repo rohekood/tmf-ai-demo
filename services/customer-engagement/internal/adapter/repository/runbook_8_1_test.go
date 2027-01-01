@@ -355,3 +355,22 @@ func TestRunbook81_FunctionOfAnotherRoleFailsTheMigration(t *testing.T) {
 	assert.Equal(t, mig, owner, "the migration created the function again")
 	require.NoError(t, repository.Migrate(migURL), "a further start changes nothing")
 }
+
+// The last check of the script (balance = ledger sum) fires: a test-only trigger skews every balance the
+// script writes, so the script must abort with nothing committed.
+func TestRunbook81_FixScriptRefusesABalanceThatIsNotTheLedgerSum(t *testing.T) {
+	e := newRunbookEnv(t)
+	before := e.state(t)
+	require.NoError(t, e.db.Exec(`CREATE FUNCTION skew_balance() RETURNS trigger LANGUAGE plpgsql AS $f$
+		BEGIN NEW.balance := NEW.balance + 1; RETURN NEW; END $f$`).Error)
+	require.NoError(t, e.db.Exec(`CREATE TRIGGER skew_balance BEFORE UPDATE ON loyalty_accounts FOR EACH ROW EXECUTE FUNCTION skew_balance()`).Error)
+	t.Cleanup(func() {
+		_ = e.db.Exec(`DROP TRIGGER skew_balance ON loyalty_accounts`).Error
+		_ = e.db.Exec(`DROP FUNCTION skew_balance()`).Error
+	})
+
+	err := runScript(t, e.db, e.script(t, canonUpper, e.dupID, "COMMIT", e.goodPairs()))
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "balance 27 <> ledger sum 25")
+	assert.Equal(t, before, e.state(t), "nothing committed")
+}

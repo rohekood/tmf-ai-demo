@@ -33,8 +33,8 @@
       "done": true
     },
     {
-      "step": "Pin the fix script's final 'balance = ledger sum' check (ARCHITECTURE.md 8.1 step 4) with a test: mutating it to IF false THEN currently passes every TestRunbook81_* test (verified). Add a case that makes it fail, e.g. a test-only BEFORE UPDATE trigger on loyalty_accounts that adds 1 to NEW.balance (simulating a write step 3 did not account for), expect the script to abort with 'balance' in the error and nothing changed; re-run the mutation and show it is now caught. Or, if kept untestable, remove the check and reword the doc (the 'or when the final check fails' sentence and step 4 comment) to say step 3 is the guarantee",
-      "done": false
+      "step": "Pin the fix script's final 'balance = ledger sum' check (ARCHITECTURE.md 8.1 step 4) with a test: mutating it to IF false THEN currently passes every TestRunbook81_* test (verified). Add a case that makes it fail, e.g. a test-only BEFORE UPDATE trigger on loyalty_accounts that adds 1 to NEW.balance (simulating a write step 3 did not account for), expect the script to abort with 'balance' in the error and nothing changed; re-run the mutation and show it is now caught. Or, if kept untestable, remove the check and reword the doc (the 'or when the final check fails' sentence and step 4 comment) to say step 3 is the guarantee [Done: TestRunbook81_FixScriptRefusesABalanceThatIsNotTheLedgerSum (trigger skews each written balance by 1, script aborts 'balance 27 <> ledger sum 25', state unchanged). Mutation IF bal <> led -> IF false made it fail; reverted, passes.]",
+      "done": true
     }
   ],
   "decisions": [
@@ -82,5 +82,5 @@
     ],
     "notes": "Overridden by pr-decision: tests, coverage 100%, lint, vet and standalone modules re-run and pass; ExpirePoints poison-lot path confirmed pre-existing (only Redeem lowers remaining; Expire and Reverse zero it) and item 6 tick honest. Overridden only because the runbook's own safety assertion is untested in a PR whose point is a tested runbook. Follow-up items 1 and 3 remain in the follow-up task."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
