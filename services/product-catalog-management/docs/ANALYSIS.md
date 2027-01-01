@@ -42,6 +42,10 @@ erDiagram
 *   **Validation**:
     *   An Offering cannot be active if its underlying Specification is retired.
     *   Prices must have a currency and value.
+    *   A `one_time` price (an install fee) must be in the currency of the offering's first `recurring` price, because Pricing totals the fee into the cart in that currency and never converts (`ProductOffering.ValidateFeeCurrency`). A mismatch is rejected with a validation error: `one_time price currency must be the recurring price currency <CUR>`.
+        *   On create the rule is always checked.
+        *   On update it is checked only when the request replaces the prices. A rename, retire or other update that leaves the prices alone passes, so an offering stored with a mismatched fee (earlier code allowed it) can still be renamed or retired.
+        *   An offering without a `recurring` price (for example `one_time` only) is exempt.
 *   **Persistence**: PostgreSQL using GORM.
 
 ## 5. Use Cases (API Operations)
