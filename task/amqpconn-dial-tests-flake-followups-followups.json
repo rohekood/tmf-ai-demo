@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:33:06Z",
@@ -25,5 +25,11 @@
       "decision": "Keep the three per-package copies of awaitBroker/brokerReadyTimeout in services/qualification; do not add an internal/testutil package. Add the timeout-branch test to cmd/server and cmd/mock-gis.",
       "rationale": "amqp-broker-readiness-rollout uses the per-service copy of awaitBroker (qualification cmd/server is its reference), so qualification stays consistent with every other service. A non-test internal testutil package would ship a test-only helper (and an amqp dial loop) in a production module, fall under the 100% coverage gate, and be the only service diverging from the rollout. Rejected: consolidation into internal/testutil, as the duplication is ~15 lines of test code."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/amqpconn-dial-tests-flake-followups-followups",
+    "pr_number": 1076,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1076",
+    "pushed_at": "2027-01-01T12:33:48Z"
+  }
 }
