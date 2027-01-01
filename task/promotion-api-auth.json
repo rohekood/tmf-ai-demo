@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:11:20Z",
@@ -25,5 +25,11 @@
       "decision": "The scaffold already enforced 401/403 and scopes but refused to start without AUTH_ISSUER_URL/AUTH_AUDIENCE. Changed to the opt-in-never-open 503 variant of Pricing's usage endpoint: neither set means every non-probe path answers 503; only one set still refuses to start.",
       "rationale": "Task text and Pricing precedent ask for 503. Rejected keeping refuse-to-start (contradicts the checklist) and treating a half configuration as 'off' (would silently run closed when the operator meant to configure auth, hiding the typo only at request time)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/promotion-api-auth",
+    "pr_number": 1145,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1145",
+    "pushed_at": "2027-01-01T16:11:49Z"
+  }
 }
