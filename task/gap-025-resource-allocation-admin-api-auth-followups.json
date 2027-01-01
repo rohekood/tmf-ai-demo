@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-resource-allocation-admin-api-auth review",
   "description": "Non-blocking findings from the review of PR #1024 (gap-025-resource-allocation-admin-api-auth). Test-strength additions in services/resource-allocation/cmd/server/auth_test.go.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -10,11 +10,12 @@
   "checklist": [
     {
       "step": "TestRun_AuthenticatesAndAuthorisesTheAPI: add the unauthenticated and forged-token POST .../pool/{id}/resource/{resourceId}/retire to the 401 table (only add, the pool list and order routes are listed today)",
-      "done": false
+      "done": true
     },
     {
       "step": "TestRun_AuthenticatesAndAuthorisesTheAPI: assert a read-only operator (resourcepool:read:any) is 403 on add, not only on retire, and that a manage-only token is 403 on the administration list (pins that manage does not imply read, which the handler comment no longer claims)",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
