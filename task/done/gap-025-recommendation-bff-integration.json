@@ -76,5 +76,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Full review: bff race tests -p 1 pass; coverage gate bff 100%; UI vitest 2061 pass at 100% statements/branches/functions/lines; yarn lint, lint:classes, golangci-lint 0 issues, vet, gofmt, check-helm-charts OK; mutation (timeout 3s->30s) killed by test. Customer id only from verified claim; every upstream failure is a 200 with empty list (advisory, consistent with task wording); route unregistered when RECOMMENDATION_URL empty; no credential sent, gap-025-recommendation-api-auth exists; bff egress and recommendation ingress bffPods policies and umbrella guards agree. Smoke screenshots (no products, with Fiber 1000, 502 degraded, cart) match all 4 checklist items. Title rename only, no checklist wording changed. Non-blocking findings are in gap-025-recommendation-bff-integration-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:15:10Z",
+    "verdict": "merge",
+    "notes": "Re-ran: coverage-gate go (bff) 100%, coverage-gate ui 100%, yarn lint + lint:classes, golangci-lint 0 issues, check-helm-charts OK. Mutations killed by tests: handler returning 502 on Recommendation failure; customer read from a query param (both reverted). Read handler, NetworkPolicy, umbrella guards, follow-up tasks; looked at smoke screenshots (no products, with Fiber 1000, degraded, cart). Decisions are TMF680-grounded; customer id only from verified claim."
   }
 }
