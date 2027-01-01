@@ -77,7 +77,8 @@ func (h *REST) route(mux *http.ServeMux, pattern string, fn http.HandlerFunc) {
 }
 
 // reach is what the caller's token lets it touch: every billing account (an operator or a
-// service), or only owner, the customer claim (the billing account's id is the customer id).
+// service), or only owner, the customer claim: the charge's customer (billingAccount.id in a request is the
+// customer id, see ARCHITECTURE.md).
 type reach struct {
 	all   bool
 	owner string
@@ -224,6 +225,11 @@ func writeFailure(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrPriceUnavailable):
 		slog.Error("usage could not be priced", "error", err)
 		writeError(w, http.StatusBadGateway, "pricingUnavailable", "the price could not be fetched, retry later")
+	case errors.Is(err, domain.ErrNoAccount):
+		writeError(w, http.StatusUnprocessableEntity, "noBillingAccount", "the customer has no billing account")
+	case errors.Is(err, domain.ErrAccountUnavailable):
+		slog.Error("billing account could not be read", "error", err)
+		writeError(w, http.StatusBadGateway, "accountUnavailable", "the billing account could not be read, retry later")
 	case errors.Is(err, domain.ErrUsageDisabled):
 		writeError(w, http.StatusServiceUnavailable, "usageDisabled", err.Error())
 	default:

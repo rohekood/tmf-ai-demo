@@ -31,6 +31,13 @@ type UsagePricer interface {
 	PriceUsage(ctx context.Context, q domain.UsagePriceQuery) (domain.UsagePriceAnswer, error)
 }
 
+// AccountResolver finds the TMF666 billing account of a customer: Account Payment owns the
+// accounts and their ids. It returns domain.ErrNoAccount when the customer has none and an error
+// wrapping domain.ErrAccountUnavailable when it cannot answer.
+type AccountResolver interface {
+	AccountOf(ctx context.Context, customerID string) (accountID string, err error)
+}
+
 // UsageResult is the outcome of rating a usage record.
 type UsageResult struct {
 	// Charge is the record's charge (a zero charge when Free).

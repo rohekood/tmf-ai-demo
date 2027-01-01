@@ -81,6 +81,11 @@ func TestRun_RatesUsageOnceAndARedeliveryAddsNothing(t *testing.T) {
 		}
 	}))
 	defer pricing.Close()
+	// Account Payment names each customer's account "acc-<customer>".
+	accountPayment := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `[{"id":"acc-`+r.URL.Query().Get("relatedParty.id")+`"}]`)
+	}))
+	defer accountPayment.Close()
 
 	dbURL := newDatabase(t, "rating_usage")
 	probePort := boundProbePort(t)
@@ -88,7 +93,7 @@ func TestRun_RatesUsageOnceAndARedeliveryAddsNothing(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- run(ctx, envWith(map[string]string{
-			"DB_URL": dbURL, "HTTP_PORT": testProbePort, "PRICING_URL": pricing.URL,
+			"DB_URL": dbURL, "HTTP_PORT": testProbePort, "PRICING_URL": pricing.URL, "ACCOUNT_PAYMENT_URL": accountPayment.URL,
 			"AUTH_TOKEN_URL": strings.TrimRight(testIssuer.URL, "/") + "/token", "PRICING_CLIENT_ID": "rating",
 		}))
 	}()
@@ -126,6 +131,9 @@ func TestRun_RatesUsageOnceAndARedeliveryAddsNothing(t *testing.T) {
 	var created map[string]any
 	require.NoError(t, json.Unmarshal(raw, &created))
 	assert.Equal(t, "usage", created["type"])
+	assert.Equal(t, map[string]any{
+		"id": "acc-" + customer, "href": "/tmf-api/accountManagement/v4/billingAccount/acc-" + customer, "@referredType": "BillingAccount",
+	}, created["billingAccount"], "the charge names the TMF666 account, not the customer")
 	assert.Equal(t, 12.45, created["taxExcludedAmount"].(map[string]any)["value"])
 	assert.Equal(t, 14.94, created["taxIncludedAmount"].(map[string]any)["value"])
 	assert.EqualValues(t, 1, priced.Load())
@@ -199,4 +207,24 @@ func TestRun_RefusesUsageWithoutPricing(t *testing.T) {
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+}
+
+func TestAccountResolver_Configuration(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+	r, err := accountResolver(env(nil))
+	require.NoError(t, err)
+	assert.Nil(t, r, "without ACCOUNT_PAYMENT_URL charges name the customer id (and the interface is really nil)")
+
+	r, err = accountResolver(env(map[string]string{"ACCOUNT_PAYMENT_URL": "http://account-payment:8080"}))
+	require.NoError(t, err)
+	assert.NotNil(t, r)
+
+	_, err = accountResolver(env(map[string]string{"ACCOUNT_PAYMENT_URL": "account-payment:8080"}))
+	assert.Error(t, err)
+}
+
+func TestRun_RefusesToStartWithAnUnusableAccountPaymentURL(t *testing.T) {
+	err := run(context.Background(), envWith(map[string]string{"DB_URL": testDBURL, "ACCOUNT_PAYMENT_URL": "account-payment"}))
+	assert.ErrorContains(t, err, "Account Payment URL")
 }

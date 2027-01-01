@@ -25,7 +25,9 @@ func TestChargeCreatedEventIsTheReadAPIResource(t *testing.T) {
 		Net: 5, TaxRate: "0.2000", Tax: 1, Gross: 6, Currency: "EUR", UsageID: "u-1", UsageType: "data",
 		UsageDate: charged.Add(-time.Hour), RatedAt: charged,
 	}
-	for name, c := range map[string]domain.Charge{"order charge": order, "usage charge": usage} {
+	onAccount := order
+	onAccount.AccountID = "acc-1"
+	for name, c := range map[string]domain.Charge{"order charge": order, "usage charge": usage, "charge on a billing account": onAccount} {
 		t.Run(name, func(t *testing.T) {
 			svc := newSvc()
 			svc.charge = c

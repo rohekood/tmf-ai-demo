@@ -20,13 +20,48 @@ type Service struct {
 	pub  ports.EventPublisher
 	// pricer prices usage; nil when the service has no Pricing configured (usage is then refused).
 	pricer ports.UsagePricer
-	now    func() time.Time
+	// accounts resolves a customer's TMF666 billing account; nil when Account Payment is not
+	// configured (charges then name the customer id, as before).
+	accounts ports.AccountResolver
+	now      func() time.Time
 }
+
+// Option configures New.
+type Option func(*Service)
+
+// WithAccounts makes charges name the customer's TMF666 billing account (its id and href) on the
+// read API and in evt.billing.charge.created.
+func WithAccounts(a ports.AccountResolver) Option { return func(s *Service) { s.accounts = a } }
 
 // New returns the service over its repository, transaction manager and event publisher. pricer
 // prices usage and may be nil: usage rating is then refused with domain.ErrUsageDisabled.
-func New(repo ports.Repository, tm ports.TransactionManager, pricer ports.UsagePricer, pub ports.EventPublisher) *Service {
-	return &Service{repo: repo, tm: tm, pricer: pricer, pub: pub, now: time.Now}
+func New(repo ports.Repository, tm ports.TransactionManager, pricer ports.UsagePricer, pub ports.EventPublisher, opts ...Option) *Service {
+	s := &Service{repo: repo, tm: tm, pricer: pricer, pub: pub, now: time.Now}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
+}
+
+// accountFor returns the customer's billing account id, or "" when no lookup is configured. A
+// customer without an account is domain.ErrNoAccount. The account is looked up before a write's
+// transaction opens, so no transaction waits on Account Payment.
+func (s *Service) accountFor(ctx context.Context, customerID string) (string, error) {
+	if s.accounts == nil {
+		return "", nil
+	}
+	return s.accounts.AccountOf(ctx, customerID)
+}
+
+// readAccount is accountFor for a stored charge: a customer without an account (a charge stored
+// before accounts were resolved) keeps the customer id as its account reference instead of
+// failing the read.
+func (s *Service) readAccount(ctx context.Context, customerID string) (string, error) {
+	id, err := s.accountFor(ctx, customerID)
+	if errors.Is(err, domain.ErrNoAccount) {
+		return "", nil
+	}
+	return id, err
 }
 
 var _ ports.Rating = (*Service)(nil)
@@ -52,12 +87,17 @@ func (s *Service) RateOrder(ctx context.Context, e domain.OrderEvent) error {
 		slog.InfoContext(ctx, "order has nothing to charge", "orderId", e.OrderID)
 		return nil
 	}
+	accountID, err := s.accountFor(ctx, e.CustomerID)
+	if err != nil {
+		return err
+	}
 	var inserted []domain.Charge
 	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
 		if inserted, err = s.repo.CreateCharges(ctx, charges); err != nil {
 			return err
 		}
 		for _, c := range inserted {
+			c.AccountID = accountID
 			if err := s.pub.PublishChargeCreated(ctx, c); err != nil {
 				return err
 			}
@@ -75,14 +115,32 @@ func (s *Service) GetCharge(ctx context.Context, id string) (domain.Charge, erro
 	if _, err := uuid.Parse(id); err != nil {
 		return domain.Charge{}, domain.ErrNotFound
 	}
-	return s.repo.GetCharge(ctx, id)
+	c, err := s.repo.GetCharge(ctx, id)
+	if err != nil {
+		return domain.Charge{}, err
+	}
+	if c.AccountID, err = s.readAccount(ctx, c.CustomerID); err != nil {
+		return domain.Charge{}, err
+	}
+	return c, nil
 }
 
 func (s *Service) ListCharges(ctx context.Context, customerID string, offset, limit int) ([]domain.Charge, int64, error) {
 	if !domain.ValidCustomerID(customerID) {
 		return nil, 0, domain.ErrInvalidRequest
 	}
-	return s.repo.ListCharges(ctx, customerID, offset, limit)
+	items, total, err := s.repo.ListCharges(ctx, customerID, offset, limit)
+	if err != nil || len(items) == 0 {
+		return items, total, err
+	}
+	accountID, err := s.readAccount(ctx, customerID)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range items {
+		items[i].AccountID = accountID
+	}
+	return items, total, nil
 }
 
 // RateUsage rates a usage record into a usage charge. Pricing prices it (the whole quantity: net,
@@ -100,7 +158,7 @@ func (s *Service) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.Us
 		return ports.UsageResult{}, err
 	}
 	if c, err := s.repo.GetUsageCharge(ctx, u.ID); err == nil {
-		return s.rated(u, c)
+		return s.rated(ctx, u, c)
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return ports.UsageResult{}, err
 	}
@@ -113,6 +171,12 @@ func (s *Service) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.Us
 	c, err := domain.RateUsage(u, answer, s.now())
 	if err != nil {
 		return ports.UsageResult{}, err
+	}
+	// Free usage is never announced, so it needs no account.
+	if !c.Free() {
+		if c.AccountID, err = s.accountFor(ctx, u.CustomerID); err != nil {
+			return ports.UsageResult{}, err
+		}
 	}
 	var inserted bool
 	if err := s.tm.Run(ctx, func(ctx context.Context) (err error) {
@@ -134,13 +198,17 @@ func (s *Service) RateUsage(ctx context.Context, u domain.UsageRecord) (ports.Us
 	if err != nil {
 		return ports.UsageResult{}, err
 	}
-	return s.rated(u, stored)
+	return s.rated(ctx, u, stored)
 }
 
 // rated answers the stored charge of a record that was rated before, or the conflict.
-func (s *Service) rated(u domain.UsageRecord, stored domain.Charge) (ports.UsageResult, error) {
+func (s *Service) rated(ctx context.Context, u domain.UsageRecord, stored domain.Charge) (ports.UsageResult, error) {
 	if !u.Same(stored) {
 		return ports.UsageResult{}, domain.ErrUsageConflict
+	}
+	var err error
+	if stored.AccountID, err = s.readAccount(ctx, stored.CustomerID); err != nil {
+		return ports.UsageResult{}, err
 	}
 	return ports.UsageResult{Charge: stored, Free: stored.Free()}, nil
 }

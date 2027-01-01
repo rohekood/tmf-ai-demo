@@ -1,7 +1,7 @@
 {
   "title": "Rating: charges name the TMF666 billing account (its id and href), not the customer id",
   "description": "Moved from gap-025-rating-charge-created-event-followups (its billingAccount.id item). TMF678 AppliedCustomerBillingRate.billingAccount is a BillingAccountRef, and a BillingAccountRef refers to a TMF666 BillingAccount by that account's id (with href /accountManagement/v4/billingAccount/<id>). Account Payment's account has its own uuid id (relatedParty: the customer); Rating's read API, its evt.billing.charge.created event and billing-invoicing use the customer id as billingAccount.id instead. Rating cannot resolve the account id today, and changing the convention touches services/account-payment (a lookup of the account by customer, or the account id on an event) and services/billing-invoicing (which filters charges by billingAccount.id), so it is not done in the rating follow-up PR. Until this task lands the convention stays as documented in docs/interfaces/billing.json and services/rating/docs/ARCHITECTURE.md.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/rating",
   "depends_on": [
@@ -14,7 +14,7 @@
     },
     {
       "step": "Rating resolves the account of a charge's customer and returns billingAccount {id: account uuid, href, @referredType: BillingAccount} on the read API and in evt.billing.charge.created (docs/interfaces/billing.json updated, the customer id kept where the ownership check needs it); a customer with no account yet is decided and tested",
-      "done": false
+      "done": true
     },
     {
       "step": "services/billing-invoicing filters and consumes charges by the account id (or maps it back to the customer); its tests updated",
@@ -26,5 +26,37 @@
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rating names the charge's account with a TMF678 BillingAccountRef {id: TMF666 account uuid, href /tmf-api/accountManagement/v4/billingAccount/<id>, @referredType BillingAccount} on the read API and evt.billing.charge.created. Item 1 needs no new Account Payment endpoint: GET billingAccount?relatedParty.id=<customer> (TMF666 billingAccount resource, relatedParty role customer) already exists and billing-invoicing uses it.",
+      "rationale": "TMF678 AppliedCustomerBillingRate.billingAccount is a BillingAccountRef, which refers to a TMF666 BillingAccount by its id and href. Rejected: a new Account Payment event or endpoint (more surface for the same data). Service-to-service auth is not added because Account Payment's GET asks for no credential yet (gap-025-account-payment-api-auth), so Rating sends none, as billing-invoicing's client does; item 1 stays unticked for that reason."
+    },
+    {
+      "timestamp": "2027-01-01T21:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The account is looked up, not stored: Rating calls Account Payment when it rates (before the transaction) and when it reads (one call per request); the charge keeps its customer id for the ownership check and the list selector.",
+      "rationale": "Account Payment keeps one account per customer (customer_id unique), so the customer-to-account mapping never changes; a stored copy would need a migration and a backfill for existing charges for no gain. Rejected: a billing_account_id column (migration, backfill, older-image compatibility)."
+    },
+    {
+      "timestamp": "2027-01-01T21:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "A customer without an account: an order is not rated and the event is retried (redelivered until the account exists), a usage record is refused with 422 noBillingAccount, free usage needs no account, and a read of a stored charge of such a customer falls back to the customer id ref. Account Payment unreachable: orders retry, usage and reads answer 502.",
+      "rationale": "TMF666 says a charge's billingAccount is a BillingAccount that exists; naming the customer id instead would reintroduce the deviation. A fallback on reads only keeps charges stored before this change readable. Rejected: falling back to the customer id when rating (it would store charges billing-invoicing later cannot map to an account)."
+    },
+    {
+      "timestamp": "2027-01-01T21:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "ACCOUNT_PAYMENT_URL is optional; unset, charges keep naming the customer id (warning logged). The request-side selectors (the list's billingAccount.id filter, the usage record's billingAccount.id) stay the customer id, and checklist item 3 (billing-invoicing) is not done here: follow-up task gap-025-billing-invoicing-account-id-tmf666.",
+      "rationale": "Apps roll out automatically through Flux ahead of tmf-gitops config, and a required URL would crash-loop the pod. billing-invoicing keys its bills, payments and ownership on the customer id as billingAccount.id and is in flight in another task; changing Rating's filter alone would break its bill run, and the brief limits this change to services/rating and docs. Rejected: accepting either id in the filter (two id namespaces in one parameter)."
+    },
+    {
+      "timestamp": "2027-01-01T21:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests: the unit packages (usecase, handler, accounts) ran at 100% here; the container-backed packages (repository, worker, publisher, cmd/server) could not run on this host (podman 'create keyring ... Disk quota exceeded'), so CI's Go (services/rating) job is the record for them and for the coverage gate.",
+      "rationale": "Host limitation, not a code failure; nothing was weakened."
+    }
+  ],
+  "stage": "implementing"
 }
