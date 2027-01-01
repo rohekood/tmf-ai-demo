@@ -1,0 +1,38 @@
+{{- if .Values.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "customer-engagement.fullname" . }}-dlq
+  labels:
+    {{- include "customer-engagement.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ include "customer-engagement.fullname" . }}.dlq
+      rules:
+        - alert: CustomerEngagementDlqNotEmpty
+          # A message in q.customer.engagement.dlq is an order event this service dead-lettered (or a completed
+          # event it could not classify or price). Loyalty points for that order are not accrued until an operator
+          # replays it by order id, so a message waiting here is an operator's task.
+          expr: max by (queue) ({{ .Values.prometheusRule.dlq.metric }}{queue="{{ .Values.prometheusRule.dlq.orderQueue }}"}) > 0
+          for: {{ .Values.prometheusRule.for }}
+          labels:
+            severity: {{ .Values.prometheusRule.severity }}
+          annotations:
+            summary: "A dead-lettered order event is waiting in the customer-engagement DLQ"
+            description: "{{ "{{ $value }}" }} message(s) wait in {{ .Values.prometheusRule.dlq.orderQueue }}: the loyalty accrual for the orders they name is not made. Replay by order id (completedOrderDeadLetter replay). See services/customer-engagement/docs/ARCHITECTURE.md sections 4.4 and 4.5."
+        {{- if .Values.prometheusRule.dlq.billsQueue }}
+        - alert: CustomerEngagementBillsDlqNotEmpty
+          # A message in q.customer.engagement.bills.dlq is an evt.bill.issued that produced no billIssued
+          # notification. There is no replay for it (ARCHITECTURE.md section 4.4): it is only in the queue.
+          expr: max by (queue) ({{ .Values.prometheusRule.dlq.metric }}{queue="{{ .Values.prometheusRule.dlq.billsQueue }}"}) > 0
+          for: {{ .Values.prometheusRule.for }}
+          labels:
+            severity: {{ .Values.prometheusRule.billsSeverity }}
+          annotations:
+            summary: "A bill-issued event could not be announced to the customer"
+            description: "{{ "{{ $value }}" }} message(s) wait in {{ .Values.prometheusRule.dlq.billsQueue }}: the customers they name were not told of their bill. Inspect and re-drive them by hand from the broker. See services/customer-engagement/docs/ARCHITECTURE.md sections 1 and 4.4."
+        {{- end }}
+{{- end }}

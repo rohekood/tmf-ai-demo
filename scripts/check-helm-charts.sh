@@ -193,6 +193,18 @@ for c in */; do
     helm template r tmf-platform --set customer-engagement.enabled=true --set customer-engagement.env.authIssuerUrl=https://t.example/ >/dev/null 2>&1 && fail "tmf-platform renders customer-engagement without env.authAudience"
     helm template r tmf-platform --set customer-engagement.enabled=true --set customer-engagement.env.authIssuerUrl=https://t.example/ --set customer-engagement.env.authAudience=aud >"$tmp/umb.ce.yaml" || fail "tmf-platform does not render with customer-engagement on"
     grep -q '^  name: .*customer-engagement$' "$tmp/umb.ce.yaml" || fail "tmf-platform customer-engagement on: no customer-engagement workload rendered"
+    # customer-engagement prometheusRule: off by default; on it alerts on the order DLQ (metric overridable) and the bills DLQ, which can be dropped.
+    [ "$(count PrometheusRule "$tmp/customer-engagement.default.yaml")" = 0 ] || fail "customer-engagement renders a PrometheusRule by default"
+    helm template r customer-engagement --set prometheusRule.enabled=true >"$tmp/ce.rule.yaml" || fail "customer-engagement prometheusRule does not render"
+    [ "$(count PrometheusRule "$tmp/ce.rule.yaml")" = 1 ] || fail "customer-engagement prometheusRule.enabled renders no PrometheusRule"
+    grep -q 'alert: CustomerEngagementDlqNotEmpty$' "$tmp/ce.rule.yaml" || fail "customer-engagement rule lacks CustomerEngagementDlqNotEmpty"
+    grep -q 'rabbitmq_detailed_queue_messages_ready{queue="q.customer.engagement.dlq"}' "$tmp/ce.rule.yaml" || fail "customer-engagement rule does not watch q.customer.engagement.dlq"
+    grep -q 'services/customer-engagement/docs/ARCHITECTURE.md sections 4.4 and 4.5' "$tmp/ce.rule.yaml" || fail "customer-engagement rule lacks the runbook link"
+    grep -q 'alert: CustomerEngagementBillsDlqNotEmpty$' "$tmp/ce.rule.yaml" || fail "customer-engagement rule lacks the bills DLQ alert"
+    helm template r customer-engagement --set prometheusRule.enabled=true --set prometheusRule.dlq.metric=my_metric --set prometheusRule.dlq.billsQueue= >"$tmp/ce.rule2.yaml" || fail "customer-engagement prometheusRule overrides do not render"
+    grep -q 'my_metric{queue="q.customer.engagement.dlq"}' "$tmp/ce.rule2.yaml" || fail "customer-engagement prometheusRule.dlq.metric not used"
+    grep -q 'CustomerEngagementBillsDlqNotEmpty' "$tmp/ce.rule2.yaml" && fail "customer-engagement bills alert renders with billsQueue unset"
+    kc "$tmp/ce.rule.yaml"
     # product-configurator: off by default, no auth guard (its API has no authentication yet), renders when enabled.
     grep -q '^  name: .*product-configurator$' "$tmp/tmf-platform.default.yaml" && fail "tmf-platform renders product-configurator by default"
     helm template r tmf-platform --set product-configurator.enabled=true >"$tmp/umb.pc.yaml" || fail "tmf-platform does not render with product-configurator on"

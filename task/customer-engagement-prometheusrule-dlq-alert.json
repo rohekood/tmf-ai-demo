@@ -1,7 +1,7 @@
 {
   "title": "Ship a prometheusRule with a CustomerEngagementDlqNotEmpty alert in the customer-engagement chart",
   "description": "Item 1 of raise-gitops-customer-engagement-dlq-alert, carried here in full. Nothing alerts on the depth of q.customer.engagement.dlq (dead-lettered order events and unclassified completed events, replayed by order id: services/customer-engagement/docs/ARCHITECTURE.md 4.4 and 4.5). The chart releases/charts/customer-engagement has no templates/prometheusrule.yaml and no prometheusRule value, unlike order-management (templates/prometheusrule.yaml, alert OrderManagementAssuranceDlqNotEmpty, values prometheusRule.{enabled,for,severity,labels,dlq.metric,dlq.assuranceQueue}); follow that chart as the pattern. The gitops task customer-engagement-dlq-alert (tmf-gitops) waits for this chart work before it sets customer-engagement.prometheusRule.enabled. Note for whoever works it: the chart also owns q.customer.engagement.bills (dead letters to q.customer.engagement.bills.dlq, scripts/rabbitmq/definitions.json); decide whether that DLQ gets its own alert in the same rule or a recorded reason why not. Chart changes bump the chart and the umbrella releases/charts/tmf-platform/Chart.yaml together, Chart.lock refreshed (docs/KUBERNETES.md section 6).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts/customer-engagement",
   "depends_on": [
@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Chart customer-engagement ships a prometheusRule (off by default) with a CustomerEngagementDlqNotEmpty alert on rabbitmq_detailed_queue_messages_ready{queue=\"q.customer.engagement.dlq\"} (metric overridable), with a runbook link to the operator replay in services/customer-engagement/docs/ARCHITECTURE.md; helm template test and chart version bump",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -20,6 +20,19 @@
       "recorded_by": "task-worker",
       "decision": "Created as the receiver of item 1 of raise-gitops-customer-engagement-dlq-alert; the chart gap is real work in this repository, not a gitops item.",
       "rationale": "Verified that releases/charts/customer-engagement has no prometheusRule template or value. Item text kept verbatim and unticked; the umbrella bump is part of the chart bump per docs/KUBERNETES.md section 6, so it belongs in this item's 'chart version bump'. The bills DLQ is left as a decision for the implementer rather than widening the original item."
+    },
+    {
+      "timestamp": "2027-01-01T23:45:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The bills DLQ (q.customer.engagement.bills.dlq) gets its own alert CustomerEngagementBillsDlqNotEmpty in the same rule, severity warning (prometheusRule.billsSeverity), droppable by unsetting prometheusRule.dlq.billsQueue.",
+      "rationale": "ARCHITECTURE.md section 4.4 says bill dead letters have no replay and sit only in the queue, so nothing else would ever surface them; a customer not told of a bill is less urgent than an unaccrued order, hence warning not page. Rejected: no alert (silent loss) and reusing the order DLQ severity (over-pages). Chart versions: customer-engagement 0.1.0 to 0.2.0 (new template and values, minor) and umbrella 0.57.0 to 0.61.0 as directed by the orchestrator (0.58-0.60 claimed by open PRs); the later merger rebases. The helm template test lives in scripts/check-helm-charts.sh (default renders no PrometheusRule; enabled renders both alerts, metric override, bills alert droppable, runbook link). promtool was not available on this host, so the rule expression is validated by rendering only."
+    },
+    {
+      "timestamp": "2027-01-02T01:52:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-bumped the tmf-platform umbrella chart to 0.61.0 after rebasing onto main (0.58.0); customer-engagement stays 0.2.0 and Chart.lock was regenerated.",
+      "rationale": "Assigned umbrella version for this PR in the rebase batch; avoids a version clash with the other in-flight PRs."
     }
-  ]
+  ],
+  "stage": "implementing"
 }

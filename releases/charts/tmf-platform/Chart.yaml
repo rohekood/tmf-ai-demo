@@ -2,7 +2,7 @@ apiVersion: v2
 name: tmf-platform
 description: Umbrella chart for deploying all TMF platform application services
 type: application
-version: 0.58.0
+version: 0.61.0
 appVersion: "latest"
 
 dependencies:

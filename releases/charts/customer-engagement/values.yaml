@@ -181,6 +181,24 @@ networkPolicy:
     # Extra raw egress rules (list of NetworkPolicyEgressRule).
     extra: []
 
+# Alert on a message in q.customer.engagement.dlq (a dead-lettered order event or completed event: the loyalty
+# accrual for its order waits for an operator's replay by order id; runbook: services/customer-engagement/docs/
+# ARCHITECTURE.md sections 4.4 and 4.5). A second alert covers q.customer.engagement.bills.dlq (an evt.bill.issued
+# with no notification; no replay exists, so it is a hand re-drive); unset dlq.billsQueue to drop it. Needs the
+# Prometheus Operator CRDs and a scrape of the RabbitMQ Prometheus plugin's per-queue metrics (its
+# /metrics/detailed endpoint with queue_coarse_metrics, or per-object metrics for the metric you set), so it is
+# off by default. The rule is not limited to this namespace: the broker usually runs in another one.
+prometheusRule:
+  enabled: false
+  for: 5m
+  severity: page
+  billsSeverity: warning
+  labels: {}
+  dlq:
+    metric: rabbitmq_detailed_queue_messages_ready
+    orderQueue: q.customer.engagement.dlq
+    billsQueue: q.customer.engagement.bills.dlq
+
 nodeSelector: {}
 tolerations: []
 affinity: {}
