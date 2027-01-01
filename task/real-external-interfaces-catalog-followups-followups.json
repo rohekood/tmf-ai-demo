@@ -32,6 +32,12 @@
       "recorded_by": "task-worker",
       "decision": "Symbol check applies only to the form `Identifier` (`file:N-M`) (backticked identifier directly before the parenthesised citation; last part of a dotted name, whole-word match in the range). The ci-plan narrowing uses a new `--files` mode of the guard, plus a rule that any removed services/ source file also runs the scripts job; without the guard/docs in the repo it falls back to the old broad rule.",
       "rationale": "Rejected: checking every backticked word near a citation (too many false positives); narrowing by the guard list alone (a deleted cited file no longer resolves, so the job would be skipped while the doc still cites it). Running the new check found real drift in gis.md, payment-gateway.md and wfm.md (citations fixed) and two prose-vs-identifier mismatches in notification-channel.md (reworded). nms.md is edited for the stale deactivation prose (item 1), which may conflict with open PR #1109's citation line; the later merger rebases."
+    },
+    {
+      "timestamp": "2027-01-01T17:20:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased onto current origin/main; the only conflict was scripts/ci-plan.sh. Kept this PR's cited-files scripts rule and folded main's $ui_inputs alternatives into its first group so UI-input changes still trigger the scripts job.",
+      "rationale": "Taking main's plain services/.*\\.(go|ts|tsx) rule would drop the PR's intent; taking the PR's rule alone would drop main's ui_inputs. ci-plan.test.sh, the citation guard and its self-test pass; shellcheck is not installed in this environment."
     }
   ],
   "git": {
