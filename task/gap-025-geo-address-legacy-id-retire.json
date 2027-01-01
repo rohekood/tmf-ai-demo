@@ -36,5 +36,11 @@
       "rationale": "The original first item needs the counter shipped AND observed over a window, and the removal is only safe after that, so both cannot happen in one PR. Removing the codec now would break any still-held sealed link with no evidence none exist (rejected). Waiting to ship the counter first is the safe order. Counter is a fixed info log line without fields: the service has no metrics endpoint or dependency, and adding one would be a larger change in a chart-touching area; a log line meets the task's 'metric or log without the address'. The observation window length is a product number for the new task (default proposal: 30 days of zero lines in the deployed environment)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-legacy-id-retire",
+    "pr_number": 1139,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1139",
+    "pushed_at": "2027-01-01T16:06:42Z"
+  }
 }
