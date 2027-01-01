@@ -1,7 +1,7 @@
 {
   "title": "Raise tmf-gitops items for account-payment GDPR erasure (ERASURE_REF_KEY, erasure queue)",
   "description": "Split from real-gdpr-erasure-account-payment (tmf-gitops work is on hold, so nothing was changed there). The account-payment service now fails closed without ERASURE_REF_KEY (the same value in every service; docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) unless APP_ENV is a development value. It publishes evt.privacy.customer.erased on privacy.events through its outbox, so its broker user needs publish rights on that exchange. It erases from q.account.payment (already bound to customer.events for evt.customer.deleted) until ACCOUNT_PAYMENT_ERASURE_QUEUE names the contract queue q.account-payment.customer.erasure, which needs declaring first (follow-up real-gdpr-erasure-account-payment-followups, definitions.json and the gitops RabbitMQ sync, scripts/check-rabbitmq-gitops-sync.sh); the DLQ depth alert must cover its DLQ. ERASURE_EXPECTED_SERVICES of customer-management must list account-payment once the service is deployed with the key.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "tmf-gitops",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:05:00Z",
@@ -61,21 +60,10 @@
     "pushed_at": "2027-01-01T21:01:50Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T21:03:05Z",
+    "reviewed_at": "2027-01-01T21:05:37Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1171",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The new task real-account-payment-erasure-queue-definitions duplicates open task real-gdpr-erasure-account-payment-shared-followups, whose first checklist item already covers declaring q.account-payment.customer.erasure (dlx, dlq, customer.events binding) in definitions.json plus the topology tests. The premise that the closed task's tick was false is wrong: the item in done/real-gdpr-erasure-account-payment-followups.json is ticked but carries the text 'MOVED to real-gdpr-erasure-account-payment-shared-followups (definitions.json and topology tests)'. Delete the new task file, record a decision pointing at the shared-followups task as the vehicle (and correct the decision that says the tick was unsupported), and leave the items' blockers referencing it.",
-        "file": "task/real-account-payment-erasure-queue-definitions.json",
-        "line": 1
-      },
-      {
-        "summary": "Decision 2 says definitions.json lacks the queue 'though ... ticked that item'; reword to state the item was moved to real-gdpr-erasure-account-payment-shared-followups and is still open there.",
-        "file": "task/raise-gitops-account-payment-erasure-items.json",
-        "line": 38
-      }
-    ],
-    "notes": "Verified on origin/main: definitions.json has no account-payment.customer entry (0 matches), so the finding that the queue is missing is true, and the three unticked items are correctly left unticked like the siblings (#1168-#1170), with no other task's checklist edited. But the tick in the done task was a move, not a false claim, and an open task already owns the definitions.json work; a second task would let two workers edit the same file. Board-only PR: validate-task-board run; CI tests not applicable."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework verified: duplicate task real-account-payment-erasure-queue-definitions removed with a decision naming real-gdpr-erasure-account-payment-shared-followups; correcting decision appended, decision 2 unedited; three items MOVED verbatim, ticked (as #1169/#1170) and carried in full unticked on raise-gitops-account-payment-erasure-items-followups; no other task's checklist edited; validate-task-board clean. Board-only PR. tmf-gitops PR #39 checked: precondition repointed, q.shopping-cart.customer.erasure exists in clusters/dev/release/rabbitmq/shopping-cart, DLQ rule described as planned (rabbitmq-queue-metrics-dlq-alerts)."
   }
 }
