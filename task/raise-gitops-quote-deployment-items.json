@@ -50,5 +50,11 @@
       "rationale": "Checked tmf-gitops origin/main (ad359f5), task/, pending/ and done/ on 2027-01-01: task/enable-quote.json (added by tmf-gitops PR #31, https://github.com/rohekood/tmf-gitops/pull/31) already lists q.quote.cart.priced, q.quote.cart.updated (each with dlx/dlq and the ex.domain.commerce bindings; plus q.quote.customer.erasure), notes ex.domain.sales and the evt.quote.accepted binding are already on gitops main, sets quote.enabled=true with no ingress or gateway mapping, adds quote to the tmf.yaml network-policy allow-lists (chart networkPolicy stays off in dev), and states the pricingSource=pricing ordering note. Same triage rule as item 1 (content carried by a board task on gitops main). A duplicate task would conflict with it; rejected. Item 5 (link the PR that delivers the manifests and close on merge) stays unticked: the manifests are not on tmf-gitops main yet, and enable-quote itself touches a humanMergePath so the owner merges that PR."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-quote-deployment-items",
+    "pr_number": 1136,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1136",
+    "pushed_at": "2027-01-01T16:05:53Z"
+  }
 }
