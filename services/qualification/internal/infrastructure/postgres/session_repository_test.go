@@ -70,7 +70,7 @@ func TestSessionRepository(t *testing.T) {
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").
 				WithOccurrence(2).
-				WithStartupTimeout(5*time.Second)),
+				WithStartupTimeout(60*time.Second)),
 	)
 	if err != nil {
 		t.Fatalf("cannot start container (no container runtime?): %v", err)

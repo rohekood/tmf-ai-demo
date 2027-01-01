@@ -104,3 +104,7 @@ func WithoutUser(h json.RawMessage) json.RawMessage { return withoutUser(h) }
 func Erased(ctx context.Context, keys *erasure.Keys, tx DBTX, id string) (bool, error) {
 	return erased(ctx, keys, tx, id)
 }
+
+// PruneOn runs one pruning batch on ctx as it is, to show it refuses a context without a
+// transaction (production always reaches it through RunAs).
+func (p *SessionPruner) PruneOn(ctx context.Context) ([]string, error) { return p.pruneOn(ctx) }

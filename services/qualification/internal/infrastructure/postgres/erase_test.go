@@ -587,15 +587,16 @@ func TestErasureMigrations_AreTheKitsTemplatesRendered(t *testing.T) {
 	assert.Equal(t, lock+auditDown, read("000010_audit_redact.down.sql"))
 }
 
-func TestMigrations000009And000010_DownThenUpRoundTrip(t *testing.T) {
+func TestMigrations000009To000011_DownThenUpRoundTrip(t *testing.T) {
 	db, url := startPG(t)
 	m, err := migrate.New("file://migrations", url)
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = m.Close() })
-	require.NoError(t, m.Steps(-2), "000010 and 000009 down")
-	assert.Zero(t, count(t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'redact_subject'`))
+	require.NoError(t, m.Steps(-3), "000011, 000010 and 000009 down")
+	assert.Zero(t, count(t, db, `SELECT count(*) FROM pg_proc WHERE proname IN ('redact_subject', 'redact_sessions')`))
 	assert.Zero(t, count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'erased_customers'`))
-	require.NoError(t, m.Steps(2), "000009 and 000010 up again")
+	require.NoError(t, m.Steps(3), "000009 to 000011 up again")
+	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'redact_sessions'`))
 	assert.Equal(t, 1, count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'erased_customers'`))
 }
 

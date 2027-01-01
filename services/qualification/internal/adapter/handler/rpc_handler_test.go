@@ -116,12 +116,9 @@ func TestRPCHandler(t *testing.T) {
 		ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "replyQ")
 		ctx = context.WithValue(ctx, rabbitmq.ContextKeyAMQPCorrelationID, "corr1")
 
-		session := &domain.QualificationSession{
-			ID:        "sess-1",
-			ExpiresAt: time.Now().UTC().Add(-1 * time.Hour),
-		}
-		repo.On("Get", ctx, "sess-1").Return(session, nil)
-		pub.On("PublishToQueue", ctx, "replyQ", "corr1", mock.Anything).Return(nil)
+		// The repository decides (with the database clock): it refuses an expired session.
+		repo.On("Get", ctx, "sess-1").Return(nil, fmt.Errorf("%w: sess-1", domain.ErrSessionExpired))
+		pub.On("PublishToQueue", ctx, "replyQ", "corr1", map[string]string{"error": "session expired", "code": "NOT_FOUND"}).Return(nil)
 
 		payload := []byte(`{"sessionId":"sess-1"}`)
 		err := h.HandleGetSession(ctx, payload)
@@ -205,16 +202,15 @@ func TestRPCHandler(t *testing.T) {
 // raw repository text (SQL, hostnames) and that the raw error is logged instead.
 func TestRPCHandler_ErrorRepliesAreSafe(t *testing.T) {
 	cases := []struct {
-		name    string
-		getErr  error
-		expires time.Time
-		want    map[string]string
+		name   string
+		getErr error
+		want   map[string]string
 	}{
-		{"not found", fmt.Errorf("%w: sess-1", domain.ErrSessionNotFound), time.Time{},
+		{"not found", fmt.Errorf("%w: sess-1", domain.ErrSessionNotFound),
 			map[string]string{"error": "session not found", "code": "NOT_FOUND"}},
-		{"expired", nil, time.Now().UTC().Add(-time.Hour),
+		{"expired", fmt.Errorf("%w: sess-1", domain.ErrSessionExpired),
 			map[string]string{"error": "session expired", "code": "NOT_FOUND"}},
-		{"database failure", errors.New("failed to get session: pq: connection refused 10.0.0.9:5432"), time.Time{},
+		{"database failure", errors.New("failed to get session: pq: connection refused 10.0.0.9:5432"),
 			map[string]string{"error": "internal error", "code": "INTERNAL"}},
 	}
 	for _, c := range cases {
@@ -226,11 +222,7 @@ func TestRPCHandler_ErrorRepliesAreSafe(t *testing.T) {
 			h := handler.NewRPCHandler(repo, pub, logger)
 			ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyReplyTo, "replyQ")
 			ctx = context.WithValue(ctx, rabbitmq.ContextKeyAMQPCorrelationID, "corr-77")
-			if c.getErr != nil {
-				repo.On("Get", ctx, "sess-1").Return(nil, c.getErr)
-			} else {
-				repo.On("Get", ctx, "sess-1").Return(&domain.QualificationSession{ID: "sess-1", ExpiresAt: c.expires}, nil)
-			}
+			repo.On("Get", ctx, "sess-1").Return(nil, c.getErr)
 			var sent any
 			pub.On("PublishToQueue", ctx, "replyQ", "corr-77", mock.Anything).Run(func(a mock.Arguments) { sent = a.Get(3) }).Return(nil)
 

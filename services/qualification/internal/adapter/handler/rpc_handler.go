@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"tmf/pkg/rabbitmq"
-	"tmf/services/qualification/internal/core/domain"
 	"tmf/services/qualification/internal/core/ports"
 )
 
@@ -40,21 +38,12 @@ func (h *RPCHandler) HandleGetSession(ctx context.Context, payload []byte) error
 
 	h.logger.InfoContext(ctx, "Getting qualification session", "sessionId", req.SessionID)
 
-	// Get session from database
+	// Get session from database: an expired one comes back as domain.ErrSessionExpired (the
+	// database decides, with the clock the retention job uses)
 	session, err := h.sessionRepo.Get(ctx, req.SessionID)
 	if err != nil {
 		h.logger.ErrorContext(ctx, "Failed to get session", "sessionId", req.SessionID, "error", err)
 		return h.replyError(ctx, err)
-	}
-
-	// Validate not expired
-	if time.Now().UTC().After(session.ExpiresAt) {
-		h.logger.WarnContext(ctx, "Session expired",
-			"sessionId", req.SessionID,
-			"expiresAt", session.ExpiresAt,
-			"now", time.Now().UTC(),
-		)
-		return h.replyError(ctx, domain.ErrSessionExpired)
 	}
 
 	// Send RPC reply

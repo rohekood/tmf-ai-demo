@@ -19,3 +19,10 @@ type SessionRepository interface {
 	// FindExpired returns all sessions that have expired
 	FindExpired(ctx context.Context) ([]*domain.QualificationSession, error)
 }
+
+// SessionPruner is the retention of the sessions (docs/ARCHITECTURE.md, "Retention of the
+// sessions"): it deletes those that expired longer ago than the grace period and returns how
+// many it deleted.
+type SessionPruner interface {
+	Prune(ctx context.Context) (int64, error)
+}

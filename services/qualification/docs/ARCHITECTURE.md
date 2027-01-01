@@ -382,7 +382,7 @@ CREATE TABLE qualification_sessions (
 ### 5.9 Outbox and its retention
 `evt.qual.checked` is written to `outbox_events` in the transaction of the session it announces and relayed to RabbitMQ by the `OutboxWorker` (a row is claimed `IN_FLIGHT` under a lease and marked `PUBLISHED` once the broker confirmed it). **Retention**: published rows are pruned: the relay never deletes what it published, so the shared `tmf/pkg/outbox.Pruner` (started by `run`, once an hour) deletes the `PUBLISHED` rows created more than `QUALIFICATION_OUTBOX_RETENTION` ago (a Go duration parsed by `pkg/envconfig`, default `168h` (7 days), must be positive; an invalid value stops the service at start). `OutboxWorker.PruneOutbox` does the delete. Rows that are not `PUBLISHED` are never deleted, however old (`PENDING`, `IN_FLIGHT`). The age is the row's `created_at` (there is no published-at column; a row is relayed within a second of creation, so the difference is negligible). A failed pass is logged and retried on the next tick; shutdown waits for the pruner. The delete is served by the partial index `idx_outbox_published` on `created_at` `WHERE status = 'PUBLISHED'` (migration 8), so a pass reads only the rows it deletes and the index costs nothing for the unpublished ones.
 
-Configuration of the process (environment only): `POSTGRES_URL`, `RABBITMQ_URL`, `REDIS_ADDR`, `HTTP_PORT` (default 8080; the probes `/healthz`, `/readyz`, `/health`), `QUALIFICATION_OUTBOX_RETENTION` (Go duration, default `168h`, must be positive) and the `DB_*` pool settings of `pkg/dbpool`.
+Configuration of the process (environment only): `POSTGRES_URL`, `RABBITMQ_URL`, `REDIS_ADDR`, `HTTP_PORT` (default 8080; the probes `/healthz`, `/readyz`, `/health`), `QUALIFICATION_OUTBOX_RETENTION` (Go duration, default `168h`, must be positive), `QUALIFICATION_SESSION_GRACE` (Go duration, default `24h`, must be positive) and `QUALIFICATION_SESSION_PRUNE_INTERVAL` (Go duration, default `1h`, must be positive) (section 5.11), and the `DB_*` pool settings of `pkg/dbpool`.
 
 ### 5.10 GDPR erasure (`real-gdpr-erasure-qualification`)
 Contract: `docs/architecture/PERSONAL_DATA.md` section 4; event shapes `docs/interfaces/customer-erasure.json`.
@@ -421,8 +421,8 @@ The price the customer saw is kept by the cart and the quote, which anonymise th
   (no customer id) are never blocked. The outbox headers store the user in canonical form so the erase's exact
   match finds it.
 * **Not covered here.** Sessions without a customer (anonymous checks) hold an address but no link to a
-  customer; their `expires_at` is still **not enforced** (no job deletes expired sessions, the RPC only refuses
-  to serve them). That retention job is `real-qualification-session-expiry-retention`.
+  customer; an erase cannot reach them. The retention job of section 5.11 deletes them (and every other
+  session) once they have expired.
 * **Migrations 000009 and 000010.** Both set `lock_timeout = '5s'`. 000009's down file drops the ledger
   (`-- LOSSY`): rolling back past it needs a backup first, because an erased customer's late command could then
   store a session again (`docs/architecture/MIGRATIONS.md` s.4, `docs/BACKUP_RESTORE.md`); 000010's down drops
@@ -431,6 +431,40 @@ The price the customer saw is kept by the cart and the quote, which anonymise th
 
 Configuration of the erase: `QUALIFICATION_ERASURE_QUEUE`, `ERASURE_REF_KEY`, `APP_ENV`
 (`docs/PRODUCTION_SECRETS.md`).
+
+### 5.11 Retention of the sessions (`real-qualification-session-expiry-retention`)
+A session is created with `expires_at` = 24 hours after the check (TMF679 has no lifecycle for a qualification
+beyond its validity, so the period is this service's decision). The row holds the street address the customer
+typed (PERSONAL_DATA.md 3.8), so it must not outlive its usefulness:
+
+* **Refused on read.** `SessionRepository.Get` (the `query.qual.session.get` RPC) returns
+  `domain.ErrSessionExpired` (reply `NOT_FOUND`, "session expired") for a session whose `expires_at` has passed.
+  The database decides, with `now() AT TIME ZONE 'UTC'` (the columns are `TIMESTAMP`, UTC wall clock), the same
+  expression the pruner uses, so a session the RPC refuses is exactly one the pruner will delete once the grace
+  period has passed, whatever the clock of a replica says. `FindExpired` uses the same clock.
+* **Deleted after a grace period.** The job (`usecase.PruneSessions`, over `postgres.SessionPruner`) deletes the
+  sessions whose `expires_at` is older than `QUALIFICATION_SESSION_GRACE` (a Go duration parsed by
+  `pkg/envconfig`, default `24h`, must be positive; an invalid value stops the service at start), at start and
+  every `QUALIFICATION_SESSION_PRUNE_INTERVAL` (default `1h`, must be positive). The grace period is a
+  recommendation, not a decided business value (nothing needs a session after it is refused; a day lets an
+  operator look at a session a customer complained about), so it is configuration. A session with a customer id
+  and an anonymous one (no customer id) are treated alike. The delete is served by
+  `idx_qualification_sessions_expires_at`.
+* **Short transactions.** 200 sessions per transaction, as `system.qualification` (`TxManager.RunAs`), the rows
+  locked `FOR UPDATE SKIP LOCKED` so replicas do not wait for each other. The same transaction redacts the audit
+  copies of what it deleted: `audit.redact_sessions` (migration 000011, `SECURITY DEFINER`, one pass over
+  `audit.logged_actions` per batch) finds them by the session's own id (an anonymous session has no customer id
+  for `audit.redact_subject` to find), keeps `status`, `created_at` and `expires_at` and replaces the id by a
+  tombstone id, exactly the whitelist of the erase (`address`, `qualified_offers` and `customer_id` are dropped,
+  `query` is nulled). A session is never deleted with its audit copy left behind: if the redaction fails the
+  batch rolls back. The audit rows' `user_name` is not touched (a customer's own writes carry their id there):
+  the erase of that customer, when it comes, pseudonymises it.
+* **Failure and shutdown.** A failed run is logged (`session retention job failed`) and retried at the next tick
+  (the job is idempotent); the log line of a successful run holds a count, never an address. Shutdown cancels the
+  job's context and `run` waits for it.
+* **Migration 000011** only adds the function (`lock_timeout = '5s'`); its down file drops it. Old code on the new
+  schema is unaffected, new code on the old schema would fail the prune (the redaction function is missing) and
+  not delete anything.
 
 ## 6. Technology Stack
 - **Languages**: Go 1.23+

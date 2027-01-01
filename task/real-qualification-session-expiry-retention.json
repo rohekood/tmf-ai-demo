@@ -1,7 +1,7 @@
 {
   "title": "qualification: enforce the session expiry and delete expired sessions",
   "description": "Priority: P2. qualification_sessions.expires_at is set to 24 hours but never enforced by storage: the RPC refuses to serve an expired session, yet the row, with the typed street address (personal data, docs/architecture/PERSONAL_DATA.md 3.8), stays for ever, and so do the anonymous ones (no customer id) that a customer erasure cannot reach. Split from real-gdpr-erasure-qualification, which deletes a customer's sessions on evt.customer.deleted. The period between expiry and deletion is a retention value (see real-data-retention-policy); the recommendation is to delete a session as soon as it has expired plus a short grace period (default 24 hours, configuration).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification",
   "skill": "service-architecture-review",
@@ -11,15 +11,48 @@
   "checklist": [
     {
       "step": "A retention job in the service deletes sessions whose expires_at is older than QUALIFICATION_SESSION_GRACE (Go duration, default 24h, must be positive), at start and every QUALIFICATION_SESSION_PRUNE_INTERVAL (default 1h), in a short transaction as system.qualification (audit rows of the delete are redacted by the same whitelist as the erase); shutdown waits for it",
-      "done": false
+      "done": true
     },
     {
       "step": "Tests cover: expired rows deleted, live rows kept, the grace period boundary, a failing delete is logged and retried on the next tick; every Go file touched at 100% statement coverage (scripts/coverage-gate.sh go)",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs: services/qualification/docs/ARCHITECTURE.md (configuration, retention) and the qualification_sessions row of docs/architecture/PERSONAL_DATA.md 3.8 (retention today)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:22:58Z",
+      "recorded_by": "task-worker",
+      "decision": "The grace period keeps the recommended default of 24h (QUALIFICATION_SESSION_GRACE, configuration, positive Go duration); interval default 1h (QUALIFICATION_SESSION_PRUNE_INTERVAL).",
+      "rationale": "No decided business value exists in docs/ or the owner decisions for sessions (address retention is 365 days but is the register's, not a 24h-valid quote). TMF679/TMF645 define no lifecycle after validity, so the period is the service's own recommendation, kept configurable as the task says. Rejected: a question task, because a configurable default does not block anything."
+    },
+    {
+      "timestamp": "2027-01-01T13:22:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Expiry is refused on read by the database: SessionRepository.Get selects expires_at < (now() AT TIME ZONE 'UTC') and returns domain.ErrSessionExpired; the handler's Go-clock check is removed; FindExpired uses the same clock.",
+      "rationale": "The pruner must use the same clock as the read filter (as geo-address does with now()). The columns are TIMESTAMP (UTC wall clock), so now() is converted with AT TIME ZONE 'UTC'. Rejected: keeping the replica-clock check in the handler, which could disagree with the pruner."
+    },
+    {
+      "timestamp": "2027-01-01T13:22:58Z",
+      "recorded_by": "task-worker",
+      "decision": "New migration 000011 adds audit.redact_sessions(ids, tombstones), which redacts the audit copies of deleted sessions by the session's own id (whitelist id tombstone, status, created_at, expires_at, same as the erase), restricted to table_name qualification_sessions.",
+      "rationale": "audit.redact_subject (000010) finds rows by customer_id, so it cannot reach anonymous sessions (customer_id NULL), which are the point of this task. geo-address solved the same with a batch function (redact_subjects); this follows it. Rejected: editing 000010 (merged migrations are immutable, MIGRATIONS.md s.2) and redacting by customer id (misses anonymous rows)."
+    },
+    {
+      "timestamp": "2027-01-01T13:22:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Existing tests that step migrations down from the top (TestMigrationOutboxDownUp, the 000009/000010 round trip) now step past 000011 (3 steps instead of 2), and TestSessionRepository's 5s postgres start timeout is raised to 60s like startPG.",
+      "rationale": "The tests assumed 000010 is the latest migration. The 5s timeout failed twice on this loaded machine before any assertion ran; a longer container start wait does not weaken any assertion."
+    },
+    {
+      "timestamp": "2027-01-01T13:22:58Z",
+      "recorded_by": "task-worker",
+      "decision": "docs/architecture/PERSONAL_DATA.md (a listed in-flight area) is edited only in the two qualification rows (3.8 sessions, audit), because the task's checklist requires it.",
+      "rationale": "Minimal, row-local edit to avoid conflicts with the other PERSONAL_DATA.md work."
     }
   ]
 }
