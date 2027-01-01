@@ -1,8 +1,10 @@
 package privacy_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -69,6 +71,24 @@ func TestTheLedgerIsPrunedOnlyBeyondTheRetentionAndAsTheSystemUser(t *testing.T)
 	r.store.errs["PruneLedger"] = errors.New("delete failed")
 	_, err = r.svc.PruneLedger(ctx, time.Hour)
 	assert.EqualError(t, err, "delete failed")
+}
+
+// An unset retention and an explicit zero both keep the ledger for ever; the operator is told, naming
+// the setting (the runbook and PRODUCTION_SECRETS.md promise the warning).
+func TestLedgerPrunerWarnsNamingTheSettingWhenNoRetentionIsSet(t *testing.T) {
+	for _, retention := range []time.Duration{0, -time.Hour} {
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		r := newRig(t)
+		r.svc.LedgerPruner(ctx, retention, time.Millisecond)
+		slog.SetDefault(prev)
+
+		assert.Contains(t, buf.String(), "level=WARN", retention.String())
+		assert.Contains(t, buf.String(), "erasure ledger retention is not set", retention.String())
+		assert.Contains(t, buf.String(), "setting=ERASURE_LEDGER_RETENTION", retention.String())
+		assert.Empty(t, r.store.pruned)
+	}
 }
 
 func TestLedgerPrunerRunsPassesUntilTheContextEndsAndNeverWithoutARetention(t *testing.T) {

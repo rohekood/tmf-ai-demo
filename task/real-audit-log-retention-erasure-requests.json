@@ -1,0 +1,20 @@
+{
+  "title": "Cover erasure_requests audit rows in the audit.logged_actions retention decision (customer-management)",
+  "description": "Split from real-gdpr-erasure-customer-management-followups-followups. The erasure_requests audit trigger (customer-management migration 17) writes audit.logged_actions rows, including the DELETE rows the ledger pruner now produces. real-audit-log-retention decides retention per service but does not mention erasure_requests. Cover these rows in customer-management's per-service audit retention once that task has landed (the MOVED item 'audit copies of erasure_requests rows follow the 13 month audit period').",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/customer-management",
+  "depends_on": [
+    "real-audit-log-retention"
+  ],
+  "checklist": [
+    {
+      "step": "customer-management's audit retention (from real-audit-log-retention) explicitly covers audit.logged_actions rows of table erasure_requests, INSERT/UPDATE and the pruner's DELETE rows, with a test and a line in the service docs",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ]
+}
