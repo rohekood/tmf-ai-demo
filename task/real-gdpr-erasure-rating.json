@@ -97,6 +97,12 @@
       "rationale": "Conflict was textual only. Rewrote the PR own check lines in main style (grep -q ... < <(grep -A ...)) for consistency with the adjacent lines rather than keeping the pipe form. check-helm-charts, rabbitmq-gitops-sync, external-doc-citations, golangci-lint (services/rating), modules-standalone passed locally; no containers run, CI is the test record."
     },
     {
+      "timestamp": "2027-01-01T19:09:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Rating's 000005 up and down files carry SET LOCAL lock_timeout = '5s'; the shared pkg/erasure ledger template is not changed here, and the rating test pins the kit body as lock_timeout line + rendered template (down: LOSSY line, lock_timeout, template). The kit change is split into follow-up task real-gdpr-erasure-kit-lock-timeout.",
+      "rationale": "MIGRATIONS.md s.3 and s.5 item 5 require lock_timeout on any file that touches a table (000005 creates and drops one); 000006 is function plus GRANT only and stays exempt. Rejected: editing pkg/erasure in this PR (other services render the same template, so it needs its own change and regeneration there) and dropping the byte-equality assertion (it is what detects template drift)."
+    },
+    {
       "timestamp": "2027-01-01T23:42:17Z",
       "recorded_by": "task-worker",
       "decision": "Umbrella releases/charts/tmf-platform is bumped to 0.60.0 (not 0.56.0 as in the earlier decision); rating chart stays 0.3.0; Chart.lock regenerated with helm dependency update on a temp copy.",
@@ -122,5 +128,5 @@
     ],
     "notes": "Re-review after the rebase at 64396cdf. The earlier blocker (merge conflicts in PERSONAL_DATA.md and check-helm-charts.sh) is resolved: the diff against origin/main shows only the rating rows (charges, audit, outbox, status tables) and the rating ERASURE_REF_KEY/env.erasure checks, and no main hunk is reverted. Chart versions: rating 0.2.0 to 0.3.0, tmf-platform 0.55.1 to 0.56.0 (main is 0.2.0 and 0.55.1); if #1092 merges first with 0.56.0, a later rebase is not a finding. Local shellcheck v0.12.0 -x on scripts/check-helm-charts.sh clean. CI at 64396cdf green including Go (services/rating) race tests and the 100% gate (test and coverage record). Earlier clean findings hold: migrations 000005/000006 are still the next free numbers, consumer gated by RATING_ERASURE_QUEUE (unset = off), scripts/rabbitmq/definitions.json unchanged since the clean sync check. Only tasks created or owned by this PR are edited. No new non-blocking findings; existing follow-ups in real-gdpr-erasure-rating-followups stand. OVERRIDE by pr-decision: the accept missed the missing lock_timeout on 000005 up and down (MIGRATIONS.md s.3). Everything else re-verified: golangci-lint services/rating 0 issues, check-helm-charts OK, check-rabbitmq-gitops-sync OK, external-doc-citations 253 ok, shellcheck v0.12.0 clean, check-modules-standalone OK, chart versions rating 0.3.0 and umbrella 0.56.0, erased guards in CreateCharges/CreateUsageCharge, outbox exchange routing and RATING_ERASURE_QUEUE gate read and correct."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

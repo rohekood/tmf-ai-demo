@@ -34,12 +34,19 @@ func TestErasureMigrations_AreTheKitsTemplatesRendered(t *testing.T) {
 		return string(b)
 	}
 	up, down := erasure.LedgerMigration()
-	assert.Equal(t, up, read("000005_erased_customers.up.sql"))
+	// MIGRATIONS.md s.3/s.5: a migration that locks a table sets lock_timeout first. The kit's
+	// template has none yet (follow-up task), so the file is that line plus the template, byte for byte.
+	const lockTimeout = "SET LOCAL lock_timeout = '5s';\n"
+	upFile := read("000005_erased_customers.up.sql")
+	assert.True(t, strings.HasPrefix(upFile, lockTimeout), "the up file sets lock_timeout first")
+	assert.Equal(t, lockTimeout+up, upFile)
 	// The down file drops the ledger, so MIGRATIONS.md s.4 wants a first-line `-- LOSSY:` comment;
 	// the kit's template has none, so the file is that one line plus the template, byte for byte.
 	lossy := read("000005_erased_customers.down.sql")
 	require.True(t, strings.HasPrefix(lossy, "-- LOSSY:"), "a down file that drops data says so (MIGRATIONS.md s.4)")
-	assert.Equal(t, down, lossy[strings.Index(lossy, "\n")+1:], "below the marker the down file is the kit's template, unedited")
+	afterMarker := lossy[strings.Index(lossy, "\n")+1:]
+	assert.True(t, strings.HasPrefix(afterMarker, lockTimeout), "lock_timeout follows the LOSSY marker")
+	assert.Equal(t, lockTimeout+down, afterMarker, "below the marker the down file is lock_timeout plus the kit's template, unedited")
 
 	auditUp, auditDown, err := erasure.AuditRedactMigration(auditRedactConfig())
 	require.NoError(t, err)
