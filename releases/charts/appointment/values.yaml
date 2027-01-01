@@ -56,7 +56,12 @@ readinessProbe:
 # tmf-secrets). The service publishes evt.appointment.booked, evt.workorder.created and
 # evt.workorder.completed to ex.domain.workforce through its transactional outbox
 # (q.workforce.completed, bound to the completion event, is consumed by Order Management). It
-# consumes no queue itself.
+# consumes q.appointment.order.cancel (evt.order.management.cancelled) and
+# q.appointment.customer.erasure (evt.customer.deleted on customer.events, with a dead-letter
+# exchange and queue; it cancels the customer's live visits and anonymises their data,
+# docs/architecture/PERSONAL_DATA.md s.3.6) and publishes the erasure confirmation through the
+# outbox. The broker topology is provisioned externally (GitOps): set RABBITMQ_PASSIVE_DECLARE=true
+# under env.extra there, so the consumers only check that their queues exist.
 env:
   secretName: tmf-secrets
   rabbitmq:
@@ -77,6 +82,13 @@ env:
   # APP_ENV, empty = not set in the pod. "production" (or "prod") makes the service refuse the
   # stand-in workforce system and the stand-in crew seed (below) unless explicitly allowed.
   appEnv: ""
+  # ERASURE_REF_KEY (GDPR erasure), hex, at least 32 bytes, the same value in every service
+  # (docs/PRODUCTION_SECRETS.md). The pod does not start without it unless appEnv is a development
+  # value (dev, development, test, local). Delivered through SOPS in the gitops repository; keep it
+  # out of values.
+  erasure:
+    secretName: ""
+    secretKey: ERASURE_REF_KEY
   # The field workforce system (WFM, docs/interfaces/external/wfm.md). Each is empty by default and
   # then NOT set in the pod (the service defaults apply). The stand-in (the service's own
   # technician tables) is the only adapter, a test double.

@@ -490,6 +490,15 @@
       "arguments": {}
     },
     {
+      "name": "q.appointment.customer.erasure.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.credit-check.customer.erasure.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1340,6 +1349,22 @@
     },
     {
       "name": "q.agreement.customer.erasure.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.appointment.customer.erasure",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.appointment.customer.erasure.dlx"
+      }
+    },
+    {
+      "name": "q.appointment.customer.erasure.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2695,6 +2720,22 @@
       "source": "q.agreement.customer.erasure.dlx",
       "vhost": "/",
       "destination": "q.agreement.customer.erasure.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.appointment.customer.erasure",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.deleted",
+      "arguments": {}
+    },
+    {
+      "source": "q.appointment.customer.erasure.dlx",
+      "vhost": "/",
+      "destination": "q.appointment.customer.erasure.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

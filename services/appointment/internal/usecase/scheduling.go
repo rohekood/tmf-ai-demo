@@ -252,6 +252,20 @@ func (s *Scheduling) Book(ctx context.Context, r ports.BookingRequest) (*domain.
 // so a cancel racing either of them serialises behind it. Cancelling a cancelled appointment changes
 // nothing and records nothing; a completed one is refused (domain.ErrInvalidTransition).
 func (s *Scheduling) Cancel(ctx context.Context, id string) (*domain.Appointment, error) {
+	return s.cancel(ctx, id, true)
+}
+
+// CancelForErasure is Cancel for a visit of a customer whose erase is running (EraseCustomer, phase 1):
+// the same transaction, work order, slot and dispatch withdrawal, but it records no outbox row. The
+// events carry the customer (evt.appointment.cancelled) and the order and work order ids, and a row
+// committed here would wait PENDING for the erase transaction to scrub it, where the relay could
+// publish it first. Nothing is relayed for it (PERSONAL_DATA.md 3.6).
+func (s *Scheduling) CancelForErasure(ctx context.Context, id string) (*domain.Appointment, error) {
+	return s.cancel(ctx, id, false)
+}
+
+// cancel is Cancel; publish says whether the two cancel events are recorded.
+func (s *Scheduling) cancel(ctx context.Context, id string, publish bool) (*domain.Appointment, error) {
 	var out *domain.Appointment
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
 		w, err := s.repo.LockWorkOrderByAppointment(ctx, id)
@@ -277,6 +291,9 @@ func (s *Scheduling) Cancel(ctx context.Context, id string) (*domain.Appointment
 			return err
 		}
 		a.Status, a.UpdatedAt = domain.AppointmentCancelled, next.UpdatedAt
+		if !publish {
+			return nil
+		}
 		if err := s.events.PublishAppointmentCancelled(ctx, *a); err != nil {
 			return err
 		}

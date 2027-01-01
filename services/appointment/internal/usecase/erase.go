@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -38,29 +39,54 @@ func NewEraseCustomer(store ports.ErasureStore, tm ports.TransactionManager, can
 	return &EraseCustomer{store: store, tm: tm, cancel: cancel, keys: keys, now: now}
 }
 
-// EraseCustomer implements ports.ErasureUseCase, PERSONAL_DATA.md 4.3 to 4.10 and 4.6 for appointments:
+// ErrLiveVisitAppeared is returned, and the message retried, when a visit of the customer was booked
+// after the erase cancelled the live ones and before it took the customer's lock: its dispatch is
+// not withdrawn yet, so the erase does not anonymise it. The retry cancels it. Booking a visit for a
+// customer whose deletion is in flight is the only way to get here.
+var ErrLiveVisitAppeared = errors.New("a visit of the customer was booked during the erase")
+
+// EraseCustomer implements ports.ErasureUseCase, PERSONAL_DATA.md 4.3 to 4.10 and 4.6 for appointments,
+// in two phases:
 //
-//  1. the customer's lock is taken, so a booking racing the erase either commits first (and is erased) or
-//     sees the ledger and books nothing;
-//  2. every confirmed appointment of the customer is cancelled (work order, slot and dispatch at the
-//     workforce system), since a visit to a customer who no longer exists cannot happen;
-//  3. the outbox rows naming the customer are scrubbed, the customer, order and place links of the
-//     appointments and work orders are removed (the slot stays as an anonymous booking) and the audit
-//     rows are redacted;
-//  4. the tombstone ledger gets the customer and the confirmation is queued in the outbox.
+//  1. every confirmed appointment of the customer is cancelled (work order, slot and dispatch at the
+//     workforce system), since a visit to a customer who no longer exists cannot happen. Each is its
+//     own transaction (Scheduling.CancelForErasure), outside the erase transaction: a call to the workforce
+//     system may take up to the workforce timeout (5 s) and a customer with several live visits, or a
+//     slow provider, would otherwise hold the erase transaction (and the customer's lock) past the
+//     consumer's message timeout and roll the whole erase back, over and over. Done this way, what is
+//     cancelled stays cancelled and a retry carries on with the rest, so the erase converges;
+//  2. one transaction: the customer's lock is taken (a booking racing the erase either commits first
+//     and is then cancelled by a retry, see ErrLiveVisitAppeared, or sees the ledger and books
+//     nothing), the outbox rows naming the customer are scrubbed, the customer, order and place links
+//     of the appointments and work orders are removed (the slot stays as an anonymous booking), the
+//     audit rows are redacted, the tombstone ledger gets the customer and the confirmation is queued
+//     in the outbox.
 //
-// All of it commits or none of it does. The erase runs as the system user whatever user the
-// message carried.
+// Phase 2 commits or nothing of it does. A failure of either phase returns the error and the message
+// is redelivered; both phases are idempotent (a cancelled visit is not live, and CancelDispatch is
+// idempotent by work order id, wfm.md s.3), including the window where the workforce system
+// withdrew a job but its transaction did not commit: the visit is still confirmed and the retry
+// withdraws it again. The cancelled count of the confirmation is the visits cancelled by the
+// delivery that commits the erase. The erase runs as the system user whatever user the message carried.
 func (u *EraseCustomer) EraseCustomer(ctx context.Context, customerID string) error {
 	customerID = domain.CanonicalCustomerID(customerID)
 	ctx = context.WithValue(ctx, rabbitmq.ContextKeyUserID, systemUser)
+	cancelled, completed, err := u.cancelLive(ctx, customerID)
+	if err != nil {
+		return err
+	}
 	return u.tm.Run(ctx, func(ctx context.Context) error {
 		if err := u.store.LockCustomer(ctx, customerID); err != nil {
 			return err
 		}
-		cancelled, err := u.cancelLive(ctx, customerID)
+		left, err := u.store.LiveAppointmentIDs(ctx, customerID)
 		if err != nil {
 			return err
+		}
+		for _, id := range left {
+			if !completed[id] {
+				return fmt.Errorf("%w: appointment %s", ErrLiveVisitAppeared, id)
+			}
 		}
 		res, err := u.store.Anonymise(ctx, customerID, erasure.NewTombstoneID())
 		if err != nil {
@@ -82,25 +108,27 @@ func (u *EraseCustomer) EraseCustomer(ctx context.Context, customerID string) er
 	})
 }
 
-// cancelLive cancels the customer's confirmed appointments and returns how many it cancelled. One
-// whose work order is already completed cannot be cancelled (the installation happened): it stays
-// and is anonymised like the finished ones.
-func (u *EraseCustomer) cancelLive(ctx context.Context, customerID string) (int64, error) {
+// cancelLive cancels the customer's confirmed appointments, each in its own transaction, and returns
+// how many it cancelled and which it left: one whose work order is already completed cannot be
+// cancelled (the installation happened), it stays and is anonymised like the finished ones.
+func (u *EraseCustomer) cancelLive(ctx context.Context, customerID string) (int64, map[string]bool, error) {
 	ids, err := u.store.LiveAppointmentIDs(ctx, customerID)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	var n int64
+	completed := map[string]bool{}
 	for _, id := range ids {
-		_, err := u.cancel.Cancel(ctx, id)
+		_, err := u.cancel.CancelForErasure(ctx, id)
 		if errors.Is(err, domain.ErrInvalidTransition) {
 			slog.WarnContext(ctx, "appointment of an erased customer is already completed and stays", "appointmentId", id)
+			completed[id] = true
 			continue
 		}
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		n++
 	}
-	return n, nil
+	return n, completed, nil
 }

@@ -189,10 +189,10 @@ idempotency is the unique keys (`communication_messages_order_type_key`, `000001
 
 | Table | Personal data | Class | Purpose | Retention today | Erase |
 |---|---|---|---|---|---|
-| `appointments` (`appointment/000001_init_schema.up.sql:13`; `place_city`, `place_postcode` `000005_technician_availability.up.sql:32-33`) | `customer_id`, `order_id`, `place_id` (a geo-address id), city and postcode of the booked place | D1 (location), D2 | the visit | none | delete the `customer_id` link and place fields; keep the slot as an anonymous booking until the work order's retention ends |
-| `work_orders` (`:36`) | `order_id` | D2 | the technician's job | none | follows its appointment |
+| `appointments` (`appointment/000001_init_schema.up.sql:13`; `place_city`, `place_postcode` `000005_technician_availability.up.sql:32-33`) | `customer_id`, `order_id`, `place_id` (a geo-address id), city and postcode of the booked place | D1 (location), D2 | the visit | none | **implemented** (`real-gdpr-erasure-appointment`): live visits are cancelled and withdrawn from the WFM, then `customer_id`, `order_id`, `place_id`, city and postcode are set to `''` (the slot stays as an anonymous booking until the work order's retention ends) |
+| `work_orders` (`:36`) | `order_id` | D2 | the technician's job | none | `order_id` set to `''`; the work order audit rows (keyed by order id) are redacted by order id |
 | `technicians` (`:3`), `technician_shifts`, `technician_areas` (`000005_technician_availability.up.sql:4`, `:16`) | technician `name` | **staff data**, a different data subject | roster | none | **out of scope** of customer erasure (staff data policy) |
-| `outbox_events` (`000003_outbox_events.up.sql:7`) | event payloads (customer, order, place ids) | D7 | relay | PUBLISHED pruned after 7 days (`cmd/server/main.go:68`) | scrub PENDING, FAILED, DEAD |
+| `outbox_events` (`000003_outbox_events.up.sql:7`) | event payloads (customer, order, place ids) | D7 | relay | PUBLISHED pruned after 7 days (`cmd/server/main.go:68`) | scrub PENDING, FAILED, DEAD; the erase cancels the live visits with `Scheduling.CancelForErasure`, which writes no cancel events at all, so no row naming the customer exists for the relay between the cancels and the scrub |
 | `audit.logged_actions` | triggers `000002_audit.up.sql:62-66`, `000005_technician_availability.up.sql:35,37` | D6 | audit | none | redact |
 
 Does **not** consume the event.
@@ -553,6 +553,14 @@ nothing. The trail of **who did what and when** is wanted; the **content of the 
 
 ### 4.10 Confirmation and reporting (decided shape)
 
+* **Decided (2026-12-31, `real-gdpr-erasure-appointment-followups`): the outcome of a rerun is
+  `nothing_found`, for every service.** A delivery after the one that performed the erase finds nothing
+  to change and reports `nothing_found`, even when the first delivery's confirmation was never seen.
+  This is safe because the completion ledger counts a service as confirmed on any outcome, and a
+  service with an outbox queues the first confirmation (outcome `erased`) in the erase transaction, so
+  it cannot be lost after the commit; a service that publishes after the commit and again on every
+  redelivery reports `nothing_found` only when the first publication was lost, which still completes
+  the ledger. The outcome is therefore not derived from the tombstone ledger.
 * Each service publishes one event when its erase transaction commits, **through its outbox when
   it has one** (in the same transaction), otherwise directly after the commit and again on every
   redelivery (idempotent). Exchange `privacy.events`, routing key `evt.privacy.customer.erased`,
@@ -810,7 +818,7 @@ accepts a client-supplied id (`payload.ID`), so a ref written from a non-canonic
 change (upper case, braced, unhyphenated) would no longer match its ledger row. Erasure merged on
 2026-12-29 and no ledger holds production rows yet, so nothing is migrated; a ledger that did would
 need its refs recomputed from the canonical id. A service whose id column is a `uuid` passes the
-canonical id to its statements too (`erasure.CanonicalCustomerID`).
+canonical id to its statements too (`erasure.CanonicalCustomerID`). Appointment adopted it the same way (`Book`, the list filter, the token's customer and the erase use `domain.CanonicalCustomerID`; migration `000009` rewrites the stored rows and adds a trigger).
 
 ```go
 func (s *Svc) Erase(ctx context.Context, customerID string) error {
@@ -885,7 +893,7 @@ concurrent transactions.
 | account-payment | yes (3.3) | closes only | `real-gdpr-erasure-account-payment` |
 | credit-check | yes (3.4) | yes: deletes exemptions and a clean history, keeps and restricts a history with open arrears or a recent default (retention job), redacts audit, confirms (`retained` when kept) | `real-gdpr-erasure-credit-check` |
 | customer-engagement | yes (3.5) | no | `real-gdpr-erasure-customer-engagement` |
-| appointment | yes (3.6) | no | `real-gdpr-erasure-appointment` |
+| appointment | yes (3.6) | yes: cancels the live visits and withdraws their dispatch from the WFM (each in its own transaction, before the erase transaction, so a slow provider cannot roll the erase back; a retry carries on), then in one transaction sets the customer, order and place links to empty, redacts audit (work orders by order id), scrubs the outbox, writes the ledger and confirms through the outbox; a late booking is refused (`customerErased`, 409) | `real-gdpr-erasure-appointment`, `real-gdpr-erasure-appointment-followups` |
 | order-management | yes (3.7) | yes: anonymises orders, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-order-management` |
 | quote | yes (3.7) | yes: deletes unaccepted quotes and priced carts, anonymises accepted quotes, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-quote` |
 | shopping-cart | yes (3.7) | yes: deletes carts and items, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-shopping-cart` |

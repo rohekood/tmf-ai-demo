@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"testing"
 	"time"
 
@@ -43,6 +44,8 @@ type fakeStore struct {
 	confirm []erasure.Confirmation
 	// user is the user of the context of the first call: the erase must run as the system.
 	user any
+	// liveFn, when set, answers LiveAppointmentIDs instead of live.
+	liveFn func() []string
 }
 
 func (s *fakeStore) note(ctx context.Context, name string) error {
@@ -60,6 +63,9 @@ func (s *fakeStore) LockCustomer(ctx context.Context, id string) error {
 	return s.note(ctx, "lock:"+id)
 }
 func (s *fakeStore) LiveAppointmentIDs(ctx context.Context, id string) ([]string, error) {
+	if s.liveFn != nil {
+		return s.liveFn(), s.note(ctx, "live")
+	}
 	return s.live, s.note(ctx, "live")
 }
 func (s *fakeStore) Anonymise(ctx context.Context, id, tombstone string) (domain.ErasureResult, error) {
@@ -78,17 +84,50 @@ func (s *fakeStore) QueueConfirmation(ctx context.Context, c erasure.Confirmatio
 
 var _ ports.ErasureStore = (*fakeStore)(nil)
 
+// txKey marks the context of a transaction of txTM.
+type txKey struct{}
+
+// txTM is a transaction manager whose transaction is visible in the context.
+type txTM struct{ fakeTM }
+
+func (m *txTM) Run(ctx context.Context, fn func(context.Context) error) error {
+	m.runs++
+	return fn(context.WithValue(ctx, txKey{}, true))
+}
+
+// fakeCanceller cancels like the scheduling use case: a cancelled visit is no longer live in the store.
 type fakeCanceller struct {
 	ids  []string
 	errs map[string]error
+	// inTx records, per call, whether it ran inside a transaction of txTM.
+	inTx []bool
+	// store, when set, drops the visit from its live list once cancelled.
+	store *fakeStore
+	// after runs after each call (the id), e.g. to book a visit in the meantime.
+	after func(id string)
 }
 
-func (c *fakeCanceller) Cancel(_ context.Context, id string) (*domain.Appointment, error) {
+func (c *fakeCanceller) CancelForErasure(ctx context.Context, id string) (*domain.Appointment, error) {
 	c.ids = append(c.ids, id)
-	return &domain.Appointment{ID: id}, c.errs[id]
+	c.inTx = append(c.inTx, ctx.Value(txKey{}) != nil)
+	err := c.errs[id]
+	if err == nil && c.store != nil {
+		var left []string
+		for _, l := range c.store.live {
+			if l != id {
+				left = append(left, l)
+			}
+		}
+		c.store.live = left
+	}
+	if c.after != nil {
+		c.after(id)
+	}
+	return &domain.Appointment{ID: id}, err
 }
 
 func newEraser(store *fakeStore, c *fakeCanceller, tm ports.TransactionManager, t *testing.T) *usecase.EraseCustomer {
+	c.store = store
 	return usecase.NewEraseCustomer(store, tm, c, eraseKeys(t), func() time.Time { return now })
 }
 
@@ -103,7 +142,7 @@ func TestEraseCustomer_RunsTheStepsInOrderInOneTransaction(t *testing.T) {
 
 	require.NoError(t, uc.EraseCustomer(ctx, " "+upperID+" "))
 
-	assert.Equal(t, []string{"lock:" + lowerID, "live", "anonymise:" + lowerID, "record:" + lowerID, "confirm"}, store.calls)
+	assert.Equal(t, []string{"live", "lock:" + lowerID, "live", "anonymise:" + lowerID, "record:" + lowerID, "confirm"}, store.calls)
 	assert.Equal(t, []string{"a1", "a2"}, canceller.ids)
 	assert.Equal(t, 1, tm.runs)
 	assert.Equal(t, "system.appointment", store.user, "a self-service deletion carries the customer's own id: the erase is the system's")
@@ -164,7 +203,8 @@ func TestEraseCustomer_RefusesAnIdTheConfirmationCannotCarry(t *testing.T) {
 }
 
 // With the real scheduling use case: the live appointment is cancelled with its work order, the
-// dispatch is withdrawn from the workforce system, and the events carry the system user.
+// dispatch is withdrawn from the workforce system, and no cancel event is recorded (it would name
+// the customer and wait for the erase transaction to scrub it, with the relay running meanwhile).
 func TestEraseCustomer_CancelsTheVisitAndWithdrawsTheDispatch(t *testing.T) {
 	uc, repo, ev, tm := setup()
 	ctx := context.Background()
@@ -172,12 +212,20 @@ func TestEraseCustomer_CancelsTheVisitAndWithdrawsTheDispatch(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, lowerID, a.CustomerID, "stored under the canonical id")
 	repo.wfm.calls = nil
-	store := &fakeStore{live: []string{a.ID}, res: domain.ErasureResult{Appointments: 1}}
+	store := &fakeStore{res: domain.ErasureResult{Appointments: 1}}
+	store.liveFn = func() []string {
+		if repo.apps[a.ID].Status == domain.AppointmentCancelled {
+			return nil
+		}
+		return []string{a.ID}
+	}
 
 	require.NoError(t, usecase.NewEraseCustomer(store, tm, uc, eraseKeys(t), func() time.Time { return now }).EraseCustomer(ctx, lowerID))
 
 	assert.Equal(t, []string{"cancel:" + w.ID}, repo.wfm.calls, "the dispatch is withdrawn from the workforce system")
-	assert.Contains(t, ev.log, "appointment-cancelled")
+	assert.Equal(t, domain.AppointmentCancelled, repo.apps[a.ID].Status)
+	assert.NotContains(t, ev.log, "appointment-cancelled")
+	assert.NotContains(t, ev.log, "workorder-cancelled")
 }
 
 // Book checks the tombstone ledger inside its transaction: an erased customer is refused and nothing
@@ -240,4 +288,158 @@ func TestListAppointments_FiltersByTheCanonicalCustomerId(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, ports.AppointmentFilter{CustomerID: lowerID}, repo.filterSeen)
+}
+
+// The workforce calls of the cancels happen before the erase transaction opens, each visit in its own
+// (PR #993 review): the erase transaction, with the customer's lock, never waits for the provider, so
+// a customer with many live visits cannot outlast the consumer's message timeout inside it.
+func TestEraseCustomer_CancelsRunOutsideTheEraseTransaction(t *testing.T) {
+	store := &fakeStore{live: []string{"a1", "a2", "a3", "a4", "a5", "a6", "a7"}, res: domain.ErasureResult{Appointments: 7}}
+	canceller := &fakeCanceller{}
+	tm := &txTM{}
+
+	require.NoError(t, newEraser(store, canceller, tm, t).EraseCustomer(context.Background(), "c"))
+
+	assert.Len(t, canceller.ids, 7)
+	assert.Equal(t, make([]bool, 7), canceller.inTx, "no cancel runs inside the erase transaction")
+	assert.Equal(t, 1, tm.runs, "one transaction: the erase itself")
+	assert.EqualValues(t, 7, store.confirm[0].Counts["appointments_cancelled"])
+}
+
+// A cancel that fails midway (the provider is slow or down, or the message timeout cut it off) leaves
+// the visits cancelled before it cancelled, and the erase writes nothing; the redelivery cancels only
+// the rest and completes, so an erase of a customer with many slow visits converges.
+func TestEraseCustomer_ARetryCarriesOnWithTheRemainingVisits(t *testing.T) {
+	store := &fakeStore{live: []string{"a1", "a2", "a3"}, res: domain.ErasureResult{Appointments: 3}}
+	canceller := &fakeCanceller{errs: map[string]error{"a3": domain.ErrWorkforceUnavailable}}
+	uc := newEraser(store, canceller, &txTM{}, t)
+
+	err := uc.EraseCustomer(context.Background(), "c")
+
+	assert.ErrorIs(t, err, domain.ErrWorkforceUnavailable)
+	assert.Equal(t, []string{"a3"}, store.live, "the first two stay cancelled")
+	assert.NotContains(t, store.calls, "anonymise:c")
+	assert.Empty(t, store.confirm)
+
+	delete(canceller.errs, "a3")
+	canceller.ids = nil
+	require.NoError(t, uc.EraseCustomer(context.Background(), "c"))
+
+	assert.Equal(t, []string{"a3"}, canceller.ids, "only the remaining visit is cancelled again")
+	require.Len(t, store.confirm, 1)
+}
+
+// A visit booked for the customer after the cancels and before the customer's lock is not anonymised
+// with its dispatch still out: the erase fails with ErrLiveVisitAppeared (writing nothing) and the
+// retry cancels it. A visit left because it is completed does not count.
+func TestEraseCustomer_AVisitBookedDuringTheEraseIsCancelledByTheRetry(t *testing.T) {
+	store := &fakeStore{live: []string{"a1"}, res: domain.ErasureResult{Appointments: 2}}
+	canceller := &fakeCanceller{}
+	canceller.after = func(id string) {
+		if id == "a1" {
+			store.live = append(store.live, "late")
+		}
+	}
+	uc := newEraser(store, canceller, &txTM{}, t)
+
+	err := uc.EraseCustomer(context.Background(), "c")
+
+	assert.ErrorIs(t, err, usecase.ErrLiveVisitAppeared)
+	assert.NotContains(t, store.calls, "anonymise:c")
+	assert.Empty(t, store.confirm)
+
+	canceller.after = nil
+	require.NoError(t, uc.EraseCustomer(context.Background(), "c"))
+	assert.Equal(t, []string{"a1", "late"}, canceller.ids)
+	require.Len(t, store.confirm, 1)
+}
+
+func TestEraseCustomer_ACompletedVisitThatStaysLiveDoesNotBlockTheErase(t *testing.T) {
+	store := &fakeStore{live: []string{"done"}, res: domain.ErasureResult{Appointments: 1}}
+	canceller := &fakeCanceller{errs: map[string]error{"done": fmt.Errorf("%w: completed", domain.ErrInvalidTransition)}}
+
+	require.NoError(t, newEraser(store, canceller, &txTM{}, t).EraseCustomer(context.Background(), "c"))
+
+	require.Len(t, store.confirm, 1)
+}
+
+// commitFailTM fails the commit of its first transaction after the function ran: whatever the function
+// wrote is restored from a snapshot of the repository, as a database would.
+type commitFailTM struct {
+	repo *fakeRepo
+	// armed makes the next successful transaction fail its commit.
+	armed bool
+}
+
+func (m *commitFailTM) Run(ctx context.Context, fn func(context.Context) error) error {
+	works, apps, statuses := maps.Clone(m.repo.works), maps.Clone(m.repo.apps), maps.Clone(m.repo.statuses)
+	err := fn(ctx)
+	if err == nil && m.armed {
+		m.armed = false
+		m.repo.works, m.repo.apps, m.repo.statuses = works, apps, statuses
+		return errBoom
+	}
+	return err
+}
+
+// The window PR #993 review named: the workforce system withdrew the job (CancelDispatch succeeded)
+// and the transaction then failed to commit, so the visit is still confirmed in the database with
+// its job gone. The erase returns the error, the message is redelivered, and the retry withdraws the
+// job again (idempotent by work order id), commits the cancellation and completes the erase.
+func TestEraseCustomer_RedeliveryConvergesAfterACommitFailureFollowingTheWorkforceCancel(t *testing.T) {
+	repo, ev := newRepo(), &fakeEvents{fail: map[string]error{}}
+	rtm := &commitFailTM{repo: repo}
+	uc := usecase.New(repo, rtm, ev, repo.wfm, usecase.WithClock(func() time.Time { return now }),
+		usecase.WithCalendar(domain.DefaultCalendar()), usecase.WithLocalCrew())
+	ctx := context.Background()
+	a, w, err := uc.Book(ctx, ports.BookingRequest{Start: tue10, End: tue10.Add(2 * time.Hour), CustomerID: lowerID, OrderID: "po-1"})
+	require.NoError(t, err)
+	repo.wfm.calls = nil
+	rtm.armed = true
+	store := &fakeStore{res: domain.ErasureResult{Appointments: 1}}
+	store.liveFn = func() []string {
+		if repo.apps[a.ID].Status == domain.AppointmentCancelled {
+			return nil
+		}
+		return []string{a.ID}
+	}
+	eraser := usecase.NewEraseCustomer(store, rtm, uc, eraseKeys(t), func() time.Time { return now })
+
+	err = eraser.EraseCustomer(ctx, lowerID)
+
+	assert.ErrorIs(t, err, errBoom, "the delivery fails and the message is redelivered")
+	assert.Equal(t, []string{"cancel:" + w.ID}, repo.wfm.calls, "the job was withdrawn")
+	assert.NotEqual(t, domain.AppointmentCancelled, repo.apps[a.ID].Status, "but the visit is still confirmed in the database")
+	assert.Empty(t, store.confirm)
+
+	require.NoError(t, eraser.EraseCustomer(ctx, lowerID))
+
+	assert.Equal(t, []string{"cancel:" + w.ID, "cancel:" + w.ID}, repo.wfm.calls, "the retry withdraws the job again")
+	assert.Equal(t, domain.AppointmentCancelled, repo.apps[a.ID].Status)
+	require.Len(t, store.confirm, 1)
+	assert.EqualValues(t, 1, store.confirm[0].Counts["appointments_cancelled"])
+}
+
+// flakyLiveStore fails the second read of the live visits, the one under the customer's lock.
+type flakyLiveStore struct {
+	*fakeStore
+	reads int
+}
+
+func (s *flakyLiveStore) LiveAppointmentIDs(ctx context.Context, id string) ([]string, error) {
+	s.reads++
+	if s.reads == 2 {
+		return nil, errBoom
+	}
+	return s.fakeStore.LiveAppointmentIDs(ctx, id)
+}
+
+func TestEraseCustomer_TheRecheckOfTheLiveVisitsFailsTheErase(t *testing.T) {
+	store := &flakyLiveStore{fakeStore: &fakeStore{}}
+	uc := usecase.NewEraseCustomer(store, &txTM{}, &fakeCanceller{}, eraseKeys(t), func() time.Time { return now })
+
+	err := uc.EraseCustomer(context.Background(), "c")
+
+	assert.ErrorIs(t, err, errBoom)
+	assert.Empty(t, store.confirm)
 }
