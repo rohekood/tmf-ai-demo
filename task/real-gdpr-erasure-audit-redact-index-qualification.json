@@ -21,7 +21,7 @@
       "done": false
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:02:29Z",
@@ -35,5 +35,18 @@
     "pr_number": 1174,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1174",
     "pushed_at": "2027-01-01T21:04:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:07:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1174",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "TestMigrations000012To000015_IndexesOnExistingAuditRowsKeepTheEraseTheSame fails deterministically (CI job 164776913524 and locally with -race -p 1 -count=1): expected int(2), actual int64(4) for Counts[\"audit.logged_actions\"] vs wantRows. wantRows is counted before the erase, but the erase's own deletes/updates write further audit rows carrying the customer id, which the function also redacts; the assertion compares unlike quantities. Fix the expectation (e.g. count the redacted rows with the scanning function 000010 on an identical twin customer, or count after the erase's own writes) so it proves indexed == scanning. Not a flake and not fixed on main.",
+        "file": "services/qualification/internal/infrastructure/postgres/erase_test.go",
+        "line": 642
+      }
+    ],
+    "notes": "Go (services/qualification) failed in 'Race tests and coverage gate' on the PR's own new test; reproduced locally. Branch merges cleanly with main and with PR #1241 (gap-025 touches no migrations; only ARCHITECTURE.md overlaps, merge-tree clean). Checklist items 2 and 3 stay unticked until the test and coverage gate pass."
   }
 }
