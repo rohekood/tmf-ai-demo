@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T10:03:20Z",
@@ -35,5 +35,11 @@
       "decision": "Item 3 (check done/ before adding a prioritisation item) is harness follow-up-generation guidance; handed off by creating the new task harness-rules-followup-check-closed-target, NOT by adding a checklist item to harness-rules-cross-task-checklist-edits.",
       "rationale": "Although that task is open (no PR), its answered question records the owner ruling of 2026-12-24: never edit another task's checklist; create a follow-up task referencing it instead. The owner rule overrides the suggested option of adding an item there. The rule text lives in CLAUDE.md (humanMergePath), so the new task is for a human-merged change."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-product-inventory-api-auth-followups-followups-followups",
+    "pr_number": 1061,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1061",
+    "pushed_at": "2027-01-01T10:06:48Z"
+  }
 }
