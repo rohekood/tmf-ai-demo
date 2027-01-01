@@ -35,7 +35,9 @@ func runTests(m *testing.M) int {
 		pgContainer.WithUsername("postgres"),
 		pgContainer.WithPassword("password"),
 		// Ready means a query over the published port succeeds (the initial throw-away server only
-		// listens on a unix socket, and the host mapping can lag the log line), polled until the timeout.
+		// listens on a unix socket, and the host mapping can lag the log line), polled until the
+		// timeout. The ForSQL wait is an unproven mitigation for a one-off 64s startup failure (not
+		// reproduced); if it recurs elsewhere, move the wait into one shared test helper.
 		testcontainers.WithWaitStrategy(
 			wait.ForSQL("5432/tcp", "pgx", func(host string, port network.Port) string {
 				return fmt.Sprintf("postgres://postgres:password@%s:%s/admin_db?sslmode=disable", host, port.Port())
