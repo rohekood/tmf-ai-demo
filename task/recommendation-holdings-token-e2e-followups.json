@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:05:27Z",
@@ -29,5 +29,11 @@
       "decision": "Implemented the third item (record every token scope) by adding Issuer.Scopes() to pkg/apiauth/apiauthtest, and kept Calls() unchanged.",
       "rationale": "The item says 'consider'; the change is small, additive and covered by a unit test, so it is done rather than deferred. It touches pkg/ (shared area, other work in flight) but only adds a method, so no conflict is expected. Rejected: changing Calls()'s signature, which would break existing callers."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/recommendation-holdings-token-e2e-followups",
+    "pr_number": 1141,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1141",
+    "pushed_at": "2027-01-01T16:07:45Z"
+  }
 }
