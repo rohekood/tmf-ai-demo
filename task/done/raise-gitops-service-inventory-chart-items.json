@@ -1,7 +1,7 @@
 {
   "title": "Raise the Service Inventory chart items on the tmf-gitops board",
   "description": "releases/charts/service-inventory and the tmf-platform umbrella wiring (service-inventory.enabled, default false) landed in gap-025-service-inventory-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -56,11 +56,17 @@
       "rationale": "Code and docs: services/service-inventory/cmd/server/main.go calls erasure.LoadConsumerKeys and refuses to start without ERASURE_REF_KEY unless APP_ENV is dev/development/test/local, and consumes evt.customer.deleted on q.service-inventory.customer.erasure (ERASURE_QUEUE); the chart values.yaml comment 'reads no ERASURE_REF_KEY' is stale (tracked by real-gdpr-erasure-service-inventory-followups, open, not duplicated here; its topology item adds q.service-inventory.customer.erasure to scripts/rabbitmq/definitions.json, which the sync check then requires in gitops). Item 1's '(no ERASURE_REF_KEY needed)' therefore no longer holds; the ticked item 1 is left untouched and the correction lives in the follow-up. Git tag service-inventory-v1.0.0 and .github/workflows/service-inventory-ci.yml exist, so enable-service-inventory's claim (2026-12-31) that there is no tag or workflow is stale. Per tmf-gitops board rules the chart networkPolicy values stay off in dev; the egress rules are pod entries in clusters/dev/release/infra/network-policies/tmf.yaml (enable-service-inventory). No new tmf-ai-demo code task: the chart gap is already open as real-gdpr-erasure-service-inventory-followups and gap-025-service-inventory-api-auth-chart-env."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-service-inventory-chart-items",
     "pr_number": 1212,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1212",
     "pushed_at": "2027-01-01T21:26:16Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:27:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1212",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; CI not awaited by instruction. Items 2-5 verbatim with only the MOVED prefix; follow-up carries them verbatim unticked plus separate correction items; decisions append-only; only this task's two files changed. Claims verified: service-inventory-secrets on gitops main (enable-service-inventory), main.go calls erasure.LoadConsumerKeys, q.service-inventory.customer.erasure absent from definitions.json, tag service-inventory-v1.0.0 and service-inventory-ci.yml exist, no service-inventory manifests on gitops main, no duplicate gitops PR; chart-comment and topology gaps tracked by real-gdpr-erasure-service-inventory-followups (open) and gap-025-service-inventory-api-auth-chart-env (open, auth env). No non-blocking findings."
   }
 }
