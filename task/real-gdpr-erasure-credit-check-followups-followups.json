@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:20:00Z",
@@ -41,5 +41,11 @@
       "decision": "No operator backfill for pre-000012 credit-check ledger rows with NULL outcome; documented in docs/interfaces/customer-erasure.json instead.",
       "rationale": "The completion ledger ignores the outcome (retained/erased/nothing_found all complete a request), so a wrong nothing_found on a legacy redelivery has no functional effect; a backfill would need to guess an outcome from current rows. TMF has no say in internal erasure confirmations. Rejected: backfill script (risk and maintenance for a cosmetic field)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-credit-check-followups-followups",
+    "pr_number": 1097,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1097",
+    "pushed_at": "2027-01-01T13:24:00Z"
+  }
 }
