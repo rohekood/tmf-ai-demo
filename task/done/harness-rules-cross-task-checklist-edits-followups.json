@@ -1,0 +1,35 @@
+{
+  "title": "Follow-ups from harness-rules-cross-task-checklist-edits review",
+  "description": "Non-blocking findings from the review of harness-rules-cross-task-checklist-edits (PR #1149). CLAUDE.md is a humanMergePaths path, so a human merges any change.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "CLAUDE.md (harness rules block)",
+  "skill": null,
+  "depends_on": [
+    "harness-rules-cross-task-checklist-edits"
+  ],
+  "checklist": [
+    {
+      "step": "CLAUDE.md 'Other tasks' checklists and decisions' paragraph states the owner's full MOVED rule: a moved item keeps its original text, is marked 'MOVED to <task-id>' and is never deleted (currently only implied by 'its text ... says MOVED'); do this together with harness-rules-followup-check-closed-target to avoid conflicting hunks",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/harness-rules-cross-task-checklist-edits-followups",
+    "pr_number": 1175,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1175",
+    "pushed_at": "2027-01-01T21:05:22Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:05:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1175",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only change. CLAUDE.md wording matches docs/TASK_BOARD_CONVENTIONS.md (original text kept, MOVED to <task-id>: prefix, never deleted, decisions entry naming the receiving task); no other rule changed; the MOVED tick policy (owner-board-moved-item-tick-policy) is left unsettled. harness-rules-followup-check-closed-target is closed and merged (#1163) so no hunk conflict; no other open PR touches CLAUDE.md. validate-task-board passes."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:06:42Z",
+    "verdict": "merge",
+    "notes": "Read CLAUDE.md diff: one sentence reworded, matches docs/TASK_BOARD_CONVENTIONS.md MOVED rule (original text kept, 'MOVED to <task-id>: ' prefix, never deleted, decisions entry); no other owner rule changed; MOVED tick policy (owner-board-moved-item-tick-policy) not settled. Checklist item fully delivered. Diff touches only CLAUDE.md and this task file, no other task checklist edited. validate-task-board passes. Docs-only, no code so tests/smoke not applicable. Orchestrator merges (humanMergePaths)."
+  }
+}
