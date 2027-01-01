@@ -1,11 +1,11 @@
 {
-  "title": "Raise the Order Management deployment items on the tmf-gitops board",
-  "description": "services/order-management and releases/charts/order-management exist (gap-002-order-management-chart) and the umbrella has order-management.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Without Order Management a deployed checkout saga cannot reach COMPLETED, and Product Inventory gets no products (it consumes evt.order.management.completed). The topology below is cross-checked against scripts/rabbitmq/definitions.json and the consumers in services/order-management/cmd/server/main.go.",
+  "title": "Follow-ups from raise-gitops-order-management-chart-items",
+  "description": "Follow-up of raise-gitops-order-management-chart-items: carries its seven items verbatim (unticked) because no order-management manifest is on tmf-gitops main yet. The gitops board task that delivers them is enable-order-management (tmf-gitops PR #31); it touches humanMergePaths, so the owner merges its PR. The last items correct details of the carried ones (stale Secret name, network policy location, topology additions); the carried text is unchanged.",
   "status": "open",
   "milestone": "M2",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
-    "gap-002-order-management-chart"
+    "raise-gitops-order-management-chart-items"
   ],
   "checklist": [
     {
@@ -35,15 +35,27 @@
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
+    },
+    {
+      "step": "Correction to the Secret items: in the dev cluster the Secret is order-management-secrets (ORDER_MANAGEMENT_DB_URL, RABBITMQ_URL), SOPS-encrypted in rainoko/enercon-gitops and never created with kubectl, with order-management.env.secretName set to it (the chart default is tmf-secrets); ERASURE_REF_KEY is read from customer-management-erasure via order-management.env.erasure.secretName; the BFF's ORDER_MANAGEMENT_CLIENT_SECRET goes in bff-secrets",
+      "done": false
+    },
+    {
+      "step": "Correction to the network policy item: the dev chart-level networkPolicy stays off, so the egress and ingress rules (Postgres, broker, 443 for JWKS and token endpoint, bff to order-management:8080) are added to the allow-lists of clusters/dev/release/infra/network-policies/tmf.yaml instead",
+      "done": false
+    },
+    {
+      "step": "Correction to the RabbitMQ topology item: also create q.order.management.assurance on ex.domain.assurance (raise-gitops-order-management-assurance-queue); each queue has x-dead-letter-exchange <queue>.dlx as in scripts/rabbitmq/definitions.json; q.workforce.completed is created by enable-appointment, so do not duplicate it",
+      "done": false
     }
   ],
   "questions": [],
   "decisions": [
     {
-      "timestamp": "2026-12-29T23:54:18Z",
+      "timestamp": "2027-01-01T21:25:53Z",
       "recorded_by": "task-worker",
-      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
-      "rationale": "Same pattern as raise-gitops-billing-invoicing-chart-items: this board must not edit tmf-gitops and gitops work is on hold, so the original checklist step of gap-002-order-management-chart (open a tmf-gitops PR) cannot be done now. The list is wider than that step: definitions.json also binds cmd.order.management.hold and .review, and the service consumes three more queues (fulfilment, workforce completed, customer erasure), each needing topology, and it needs ERASURE_REF_KEY."
+      "decision": "Carried items are verbatim; corrections are separate items.",
+      "rationale": "Follow-up wording rule: never reword a MOVED item. The order:create:any scope of the BFF's order-management client is not carried here: it is tracked by raise-gitops-bff-order-management-wiring-items-followups and owner-auth0-bff-m2m-order-create-any."
     }
   ]
 }
