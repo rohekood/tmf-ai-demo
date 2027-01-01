@@ -1,0 +1,68 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-credit-check-followups review",
+  "description": "Non-blocking findings from the review of PR 1041 (task real-gdpr-erasure-credit-check-followups).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/credit-check",
+  "depends_on": [
+    "real-gdpr-erasure-credit-check-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Migration 000011 (and the kit template AuditRedactMigration, so quote 000008, agreement 000007, product-inventory 000008 alike) has no SET LOCAL lock_timeout, while docs/architecture/MIGRATIONS.md s.3 asks for it on DDL that locks. CREATE OR REPLACE FUNCTION locks only the function, so the risk is small; decide whether the template should carry lock_timeout (a new higher migration per service would be needed for applied ones) or whether MIGRATIONS.md should state that function-only migrations are exempt, and record it",
+      "done": true
+    },
+    {
+      "step": "Checklist items 1 and 5 of real-gdpr-erasure-credit-check-followups say 'MOVED: ... to <task>' rather than 'MOVED to <task>'; harmless, but when the move wording is checked mechanically use the literal form 'MOVED to <task-id>' in future tasks",
+      "done": true
+    },
+    {
+      "step": "A credit-check ledger row written before migration 000012 has a NULL outcome and its redelivery still derives nothing_found from the run; accepted and documented. Decide whether a one-off operator backfill (outcome from the current rows, for customers whose erase is not yet confirmed) is worth it, or state in customer-erasure.json that legacy redeliveries can report nothing_found",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Function-only migrations (CREATE OR REPLACE FUNCTION, as the AuditRedactMigration template renders) are exempt from lock_timeout; docs/architecture/MIGRATIONS.md s.3 and s.5 item 5 now say so. Template and migrations 000011/000008/000007/000008 unchanged.",
+      "rationale": "CREATE OR REPLACE FUNCTION takes no table lock, so a lock_timeout guards nothing. Rejected: adding SET LOCAL to the template (would need a pkg/ edit, out of scope, and new higher migrations in four services for zero protection). Any file that also touches a table, trigger, constraint or index still needs it."
+    },
+    {
+      "timestamp": "2027-01-01T13:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (literal 'MOVED to <task-id>' wording) is a convention for future tasks; this task uses the literal form and the parent task's checklist is not edited.",
+      "rationale": "Editing another task's checklist is forbidden; the parent is closed and the wording was harmless. Nothing in code to change."
+    },
+    {
+      "timestamp": "2027-01-01T13:20:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No operator backfill for pre-000012 credit-check ledger rows with NULL outcome; documented in docs/interfaces/customer-erasure.json instead.",
+      "rationale": "The completion ledger ignores the outcome (retained/erased/nothing_found all complete a request), so a wrong nothing_found on a legacy redelivery has no functional effect; a backfill would need to guess an outcome from current rows. TMF has no say in internal erasure confirmations. Rejected: backfill script (risk and maintenance for a cosmetic field)."
+    },
+    {
+      "timestamp": "2027-01-01T13:27:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrects the earlier 'no functional effect' rationale: a nothing_found redelivery replaces a stored retained/erased outcome (AddConfirmation in erasure_store.go overwrites unconditionally); completion is unaffected. docs/interfaces/customer-erasure.json now says so. Also the lock_timeout exemption is worded as CREATE OR REPLACE FUNCTION plus GRANT on schemas or functions (catalog-only, see audit_redact.up.sql.tmpl:84-85).",
+      "rationale": "pr-decision verified both against the code. Whether the ledger should keep the first non-nothing_found outcome is a design question left in the follow-up task."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-credit-check-followups-followups",
+    "pr_number": 1097,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1097",
+    "pushed_at": "2027-01-01T13:24:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:28:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1097",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of b1e087ae. MIGRATIONS.md s.3 and s.5 now name CREATE OR REPLACE FUNCTION plus GRANT on schemas or functions (matches audit_redact.up.sql.tmpl:84-85), still excluding anything touching a table, trigger, constraint or index. customer-erasure.json states that a redelivery's nothing_found replaces the stored outcome (matches AddConfirmation, erasure_store.go:200). Correcting decision appended; earlier decisions untouched (git diff 3b5395aa HEAD). Design question remains in real-gdpr-erasure-credit-check-followups-followups-followups. check-external-doc-citations ok (253), pkg/erasure tests ok, JSON valid, validate-task-board clean. No smoke surface (docs only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T13:29:10Z",
+    "verdict": "merge",
+    "notes": "Re-ran check-external-doc-citations (ok 253), pkg/erasure tests (ok), JSON valid, validate-task-board clean, merge-tree with origin/main clean. Diff 3b5395aa..HEAD: decisions append-only. MIGRATIONS.md s.3/s.5 exemption names CREATE OR REPLACE FUNCTION plus GRANT and excludes table/trigger/constraint/index; matches audit_redact.up.sql.tmpl (template also has REVOKE ALL FROM PUBLIC, also catalog-only; not named, harmless). customer-erasure.json states nothing_found replaces stored outcome; matches erasure_store.go:200."
+  }
+}
