@@ -471,6 +471,27 @@ func TestABillShowsHowItsCollectionWent(t *testing.T) {
 	assert.Equal(t, "PaymentMethodDeclined", got["collection"].(map[string]any)["failureReason"], "a failed collection is recorded on the bill")
 }
 
+func TestABillShowsItsOverdueRecordAndKeepsTheTMF678State(t *testing.T) {
+	read := func(d *domain.DunningRecord) map[string]any {
+		b := bill()
+		b.Dunning = d
+		return decode[map[string]any](t, do(serve(&fakeSvc{get: b}), http.MethodGet, handler.BillPath+"/b1", ""))
+	}
+	assert.NotContains(t, read(nil), "dunning", "a bill that never was overdue shows none")
+
+	got := read(&domain.DunningRecord{State: domain.DunningOverdue, OverdueAt: at})
+	assert.Equal(t, map[string]any{"state": "overdue", "overdueSince": "2026-12-10T08:00:00Z", "remindersSent": 0.0}, got["dunning"],
+		"no reminder, suspension or resolution is shown before it happened")
+	assert.Equal(t, bill().State, got["state"], "CustomerBill.state stays a TMF678 value: TMF678 has no overdue state")
+
+	got = read(&domain.DunningRecord{State: domain.DunningResolved, OverdueAt: at, RemindersSent: 2, LastReminderAt: at.Add(time.Hour),
+		SuspensionRequestedAt: at.Add(2 * time.Hour), ResolvedAt: at.Add(3 * time.Hour)})
+	assert.Equal(t, map[string]any{
+		"state": "resolved", "overdueSince": "2026-12-10T08:00:00Z", "remindersSent": 2.0, "lastReminderAt": "2026-12-10T09:00:00Z",
+		"suspensionRequestedAt": "2026-12-10T10:00:00Z", "resolvedAt": "2026-12-10T11:00:00Z",
+	}, got["dunning"])
+}
+
 func TestPaymentAllocation_AnOperatorAllocatesTheLaterPaymentsOfAnAccount(t *testing.T) {
 	svc := &fakeSvc{alloc: domain.AllocationResult{
 		Allocated: []domain.Allocation{{PaymentID: "p1", BillID: "b1", Kind: domain.AllocBill, Amount: 700, AllocatedAt: at}},

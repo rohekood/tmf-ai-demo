@@ -1,0 +1,46 @@
+{
+  "title": "Owner decision: dunning schedule (terms, grace, reminders, suspension threshold)",
+  "description": "Split from real-dunning-overdue-bills, which built the dunning (overdue bills, reminders, a suspension-request event) with placeholder settings because the business values are the owner's. TM Forum does not settle them (TMF678 has a paymentDueDate but no terms, and defines no dunning). Until answered the service keeps the placeholders of domain.DefaultDunningPolicy and DUNNING_ENABLED stays off. The answer is applied by setting the DUNNING_* values (chart and gitops: real-dunning-raise-gitops); no code change unless the answer needs a new kind of rule. Do not block PRs on this task.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "real-dunning-overdue-bills"
+  ],
+  "checklist": [
+    {
+      "step": "Owner answers the questions on this task; each answer is recorded as a decision citing the owner",
+      "done": false
+    },
+    {
+      "step": "The answers are written into docs (services/billing-invoicing/docs/ARCHITECTURE.md s.4c) and into the defaults of domain.DefaultDunningPolicy if they are to be the defaults (the placeholder wording removed), with tests",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-01T13:41:26Z",
+      "raised_by": "task-worker",
+      "question": "Payment terms: how many days after the bill date is a bill due (placeholder DUNNING_PAYMENT_TERMS_DAYS=14), and how many days of grace after the due date before it counts as overdue (placeholder DUNNING_GRACE_DAYS=3)?",
+      "context": "Billing had no payment terms before (evt.bill.issued carries no due date on purpose). Terms may also need a legal or contractual basis per customer type (B2C or B2B). The grace should stay longer than the collection retries (up to about 8 attempts over a few hours) so a bill still being charged is not chased."
+    },
+    {
+      "timestamp": "2027-01-01T13:41:26Z",
+      "raised_by": "task-worker",
+      "question": "Reminder schedule: on which days after a bill became overdue is the customer reminded, and how many reminders (placeholder DUNNING_REMINDER_DAYS=3,10), and what should the wording and channel be?",
+      "context": "Reminders are published as evt.bill.reminder (reminderNumber); the notification itself is real-dunning-event-consumers and uses the notification channel port. Wording with legal content (fees, consequences) is the owner's or legal's."
+    },
+    {
+      "timestamp": "2027-01-01T13:41:26Z",
+      "raised_by": "task-worker",
+      "question": "Suspension: after how many days overdue is a suspension asked for (placeholder DUNNING_SUSPEND_AFTER_DAYS=30, 0 = never), for what minimum amount due (placeholder DUNNING_SUSPEND_MIN_AMOUNT=0 cents, any amount), and is suspension wanted at all for every customer type?",
+      "context": "Billing only publishes evt.bill.suspension.requested; the service that owns the account status decides and acts. Suspending a broadband customer can have legal limits (notice periods, emergency services, consumer law): legal policy. Lifting is automatic when the last overdue bill is resolved (evt.bill.overdue.resolved)."
+    },
+    {
+      "timestamp": "2027-01-01T13:41:26Z",
+      "raised_by": "task-worker",
+      "question": "When DUNNING_ENABLED is first switched on, what happens to bills that are already unpaid and old (they become overdue at once, the reminders catch up with only the latest one, and bills beyond the suspension threshold are asked to suspend at once)? Should the backlog be exempted (a cut-off date) or reviewed by an operator first?",
+      "context": "Bills made before collection existed are never chased (predatesCollection). Unpaid bills of consent-less customers (skipped collections) are chased, because nobody will charge them."
+    }
+  ]
+}

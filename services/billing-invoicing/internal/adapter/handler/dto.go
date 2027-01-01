@@ -96,11 +96,15 @@ type billDTO struct {
 	CarriedTo           *ref  `json:"carriedTo,omitempty"`
 	// Collection is how the charge of the bill went (an addition to TMF678); absent for a bill read
 	// without it.
-	Collection                 *collectionDTO `json:"collection,omitempty"`
-	TaxItem                    []tax          `json:"taxItem"`
-	BillingAccount             ref            `json:"billingAccount"`
-	AppliedCustomerBillingRate []lineDTO      `json:"appliedCustomerBillingRate"`
-	AtType                     string         `json:"@type"`
+	Collection *collectionDTO `json:"collection,omitempty"`
+	// Dunning says the bill is overdue (an addition to TMF678, which has no overdue state: its
+	// state values say what was paid, and lateness is paymentDueDate against remainingAmount);
+	// absent for a bill that never was.
+	Dunning                    *dunningDTO `json:"dunning,omitempty"`
+	TaxItem                    []tax       `json:"taxItem"`
+	BillingAccount             ref         `json:"billingAccount"`
+	AppliedCustomerBillingRate []lineDTO   `json:"appliedCustomerBillingRate"`
+	AtType                     string      `json:"@type"`
 }
 
 // collectionDTO is the collection of a bill through Account Payment: state is pending (not yet
@@ -117,6 +121,37 @@ type collectionDTO struct {
 	Payment       *ref   `json:"payment,omitempty"`
 	FailureReason string `json:"failureReason,omitempty"`
 	LastUpdate    string `json:"lastUpdate"`
+}
+
+// dunningDTO is the overdue record of a bill: state is overdue (the bill owes money past its due date
+// plus grace; overdueSince is when that began) or resolved (it owes nothing any more; resolvedAt
+// says when). remindersSent counts the payment reminders published, suspensionRequestedAt is when
+// Billing asked for the customer's service to be suspended (absent until then).
+type dunningDTO struct {
+	State                 string `json:"state"`
+	OverdueSince          string `json:"overdueSince"`
+	RemindersSent         int    `json:"remindersSent"`
+	LastReminderAt        string `json:"lastReminderAt,omitempty"`
+	SuspensionRequestedAt string `json:"suspensionRequestedAt,omitempty"`
+	ResolvedAt            string `json:"resolvedAt,omitempty"`
+}
+
+// rfc3339 formats t, or "" for the zero time.
+func rfc3339(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format(time.RFC3339)
+}
+
+func fromDunning(d *domain.DunningRecord) *dunningDTO {
+	if d == nil {
+		return nil
+	}
+	return &dunningDTO{
+		State: d.State, OverdueSince: d.OverdueAt.Format(time.RFC3339), RemindersSent: d.RemindersSent,
+		LastReminderAt: rfc3339(d.LastReminderAt), SuspensionRequestedAt: rfc3339(d.SuspensionRequestedAt), ResolvedAt: rfc3339(d.ResolvedAt),
+	}
 }
 
 func fromCollection(c *domain.Collection, currency string) *collectionDTO {
@@ -243,6 +278,7 @@ func fromBill(b domain.Bill) billDTO {
 		CarriedFrom:                carriedFrom,
 		CarriedTo:                  carriedTo,
 		Collection:                 fromCollection(b.Collection, b.Currency),
+		Dunning:                    fromDunning(b.Dunning),
 		TaxExcludedAmount:          decimal(b.Net, b.Currency),
 		TaxIncludedAmount:          decimal(b.Gross, b.Currency),
 		TaxItem:                    taxItems,

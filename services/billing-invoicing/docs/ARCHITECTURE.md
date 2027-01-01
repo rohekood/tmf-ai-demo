@@ -378,7 +378,65 @@ A bill nobody charges is only a document, so each issued bill is charged through
   and updating the method are not built (`real-recurring-bill-collection-followups`).
 * **No retry after a decline.** A declined bill is `failed` for good and is not charged again until a
   dunning policy is decided: asking a card again and again has a cost for the customer and the merchant,
-  and the policy (when, how often, how the customer is told) is the owner's.
+  and the policy (when, how often, how the customer is told) is the owner's. Overdue bills are chased by section 4c, which reminds and never charges.
+
+## 4c. Overdue bills: dunning (decision, `real-dunning-overdue-bills`)
+An unpaid bill used to stay `new` for ever and nobody was told. Billing now notices a bill that is
+past its due date, says so with events and, later, asks for the customer's service to be suspended.
+It **charges nothing**: collection (section 4b) is the only thing that moves money and only under the
+customer's consent. A bill the collection skipped for lack of consent (`noConsent`, `consentWithdrawn`,
+`consentAfterBill`) is never charged automatically, so it is exactly a bill the customer has to pay
+themselves, and dunning chases it like any other. A customer who paid late is refunded nothing (refunds
+happen only on request, owner decision).
+
+* **TMF678 has no overdue state.** `CustomerBill.state` takes the values that say what was paid (`new`,
+  `partiallyPaid`, `settled`, ...), and lateness is expressed by `paymentDueDate` set against
+  `remainingAmount`; suspension and dunning belong to no TMF678 operation (TMF666 has the account's
+  `paymentStatus`, TMF670 the payment method; neither defines a dunning process). So `bills.state` is left
+  to `BillState` and the overdue fact is a record of its own, `bill_dunning` (migration 000012), shown on the
+  bill as `dunning` (an addition to TMF678). Rejected: a new `overdue` value in `state` (outside TMF678's
+  values, and it would hide whether the bill was new or partially paid) and a boolean on `bills` (no place
+  for the reminders and the suspension request).
+* **The schedule is a placeholder.** The owner has not decided these numbers (task
+  `real-dunning-schedule-owner-decision`); they are settings with marked defaults, validated at start
+  (`domain.DunningPolicy`): `DUNNING_PAYMENT_TERMS_DAYS` (14: the due date, TMF678 `paymentDueDate`, is the
+  bill date plus this), `DUNNING_GRACE_DAYS` (3: the bill is overdue this long after its due date; it also
+  outlasts the collection worker's retries, so a bill still being charged is not chased),
+  `DUNNING_REMINDER_DAYS` (`3,10`: days after the bill became overdue; `none` for no reminders),
+  `DUNNING_SUSPEND_AFTER_DAYS` (30; `0` never asks for a suspension) and `DUNNING_SUSPEND_MIN_AMOUNT` (cents, 0:
+  any amount). `DUNNING_ENABLED` (default `false`) starts the worker and `DUNNING_INTERVAL` (default 1h) is
+  its period; an unparsable value stops the service at start. **Off by default**: on a database with old
+  unpaid bills, turning it on makes them overdue at once (the schedule counts from the bill date) and asks to
+  suspend those past the threshold, so review the backlog first; bills made before collection existed
+  (`predatesCollection`) are never chased.
+* **The record.** `bill_dunning`, one row per bill (primary key), state `overdue` or `resolved`, `overdue_at`
+  (bill date + terms + grace, so reminders count from when it really became overdue, not from when a pass
+  noticed), `reminders_sent`, `suspension_requested_at`, `resolved_at`. Audited like the other tables.
+  Additive: the previous release ignores it.
+* **The worker.** When enabled every replica runs a `DunningWorker`: `Service.DunningPass` records the unpaid
+  bills past `terms + grace` (`NewOverdue`), then works every open case by `DunningPolicy.Plan`: **resolve**
+  an overdue bill that owes nothing any more (paid, credited), **reopen** a resolved one that owes money again
+  (a payment Account Payment voided or refunded, section 4a), send the **reminder** that is due and ask for the
+  **suspension** that is due. A reminder left due by a long pause is sent once, as the latest number, never
+  three at once. Every step is one guarded write (`state = ... AND reminders_sent = n`, `suspension_requested_at
+  IS NULL`, the primary key) together with its event in one transaction, so two replicas or two passes change
+  and publish a step once. A bill that is paid is `resolved` and nothing more is sent.
+* **Events** (transactional outbox, `ex.domain.billing`, contract `docs/interfaces/billing-invoicing.json`):
+  `evt.bill.overdue` (also when a resolved bill becomes due again), `evt.bill.reminder` (`reminderNumber`),
+  `evt.bill.suspension.requested` (the suspension hook) and `evt.bill.overdue.resolved` (carries
+  `suspensionRequested` and `remainingOverdueBills`: the consumer lifts a suspension it made for this bill
+  only when it is 0). The payload holds the opaque customer id, amounts and dates, no personal data. The
+  routing keys are constants of the publisher adapter (`pkg/rabbitmq` is shared and not touched here).
+* **Nothing consumes them yet, on purpose.** No queue is bound: the broker drops an unbound event and the
+  record is the table and the bill's `dunning`, so nothing is lost that a consumer could not read from the
+  API. The consumers are other services' work and need a queue, its dead-letter chain and gitops topology
+  (`RABBITMQ_PASSIVE_DECLARE=true` in the apps): the reminder notification in Customer Engagement and the
+  suspension in the service that owns the account status (`real-dunning-event-consumers`). The hook is the
+  event, not a call into another service, so Billing does not depend on who suspends.
+* **Rejected.** Charging again at each reminder (consent first, and asking a card again and again costs the
+  customer); a separate overdue flag per bill in Rating or Account Payment (Billing owns the bill);
+  publishing every reminder that a pause skipped; a due date column on `bills` (it would freeze today's
+  placeholder terms into every bill before the owner decides them).
 
 ## 5. API (bearer token, `gap-025-invoicing-api-auth`)
 Every path but a GET of the probes (`/healthz`, `/readyz`, `/health`; any other method on them, such as `POST /healthz`, is a 401) needs a valid bearer JWT (`pkg/apiauth`, see
@@ -430,12 +488,12 @@ the bare connection). `credit_notes` (migration 000006, audited; section 9), `bi
 negative and its prepaid amount may exceed its gross (credit lines outweigh the charges): the checks of non-negative totals and of
 `prepaid <= gross` moved to the lines, where `prepaid <= gross` still holds for every charge line. `order_sagas` (migration 000008, audited: the checkout saga that paid for an order), `payment_allocations` (migration 000008, audited:
 a payment applied to a bill; primary key payment and bill, a unique index on the payment for later payments; section 4a) and `bills.paid_minor`
-(what later payments paid; `amountDue` subtracts it). `bill_collections` (migration 000011, audited: one row per bill, the state machine of section 4b, `amount_minor` fixed before each charge (and re-fixed on a retry when the amount due changed and nothing was captured), `claimed_until` the lease; `CHECK`s tie a charged row to its amount and payment and a failed one to its reason). The down file of 000011 is `-- LOSSY:` (it drops `bill_collections`, the record of which bills were charged and how it went; the payments stay in Account Payment and the allocations here): rolling back past 000011 needs a backup first (docs/architecture/MIGRATIONS.md s.4). Migration 000011 is tested from version 10 with bills in place (each gets a `skipped` / `predatesCollection` row). `outbox_events` (migration 000004) is the transactional outbox; it is the one
+(what later payments paid; `amountDue` subtracts it). `bill_collections` (migration 000011, audited: one row per bill, the state machine of section 4b, `amount_minor` fixed before each charge (and re-fixed on a retry when the amount due changed and nothing was captured), `claimed_until` the lease; `CHECK`s tie a charged row to its amount and payment and a failed one to its reason). The down file of 000011 is `-- LOSSY:` (it drops `bill_collections`, the record of which bills were charged and how it went; the payments stay in Account Payment and the allocations here): rolling back past 000011 needs a backup first (docs/architecture/MIGRATIONS.md s.4). Migration 000011 is tested from version 10 with bills in place (each gets a `skipped` / `predatesCollection` row). `bill_dunning` (migration 000012, audited: one row per overdue bill, section 4c; the down file is `-- LOSSY:` and both files start with `SET LOCAL lock_timeout = '5s'`). `outbox_events` (migration 000004) is the transactional outbox; it is the one
 table without the audit trigger, on purpose (transient relay bookkeeping, the bill it reports is
 audited on its own table).
 
 ## 7. Operation
-Environment: optional `ORDER_MANAGEMENT_URL` (an http(s) URL: with it a bill run backfills the saga of orders completed before they were recorded, section 4a; `ORDER_MANAGEMENT_CLIENT_ID` is then required, with `AUTH_TOKEN_URL` and `AUTH_AUDIENCE`, and `ORDER_MANAGEMENT_CLIENT_SECRET` may be empty with the dev-auth issuer; the application needs the `order:read:any` scope only); `ACCOUNT_PAYMENT_CLIENT_ID` (required; `ACCOUNT_PAYMENT_CLIENT_SECRET` may be empty with the dev-auth issuer) is the credential the collection worker charges bills with (section 4b) and `BILL_COLLECTION_ENABLED` (default `false`: the worker does not start and nothing is charged until it is `true`, section 4b) and `BILL_COLLECTION_INTERVAL` (default 15s) how often each replica looks for bills to charge; `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the base URL of Account Payment, section 2), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
+Environment: optional `ORDER_MANAGEMENT_URL` (an http(s) URL: with it a bill run backfills the saga of orders completed before they were recorded, section 4a; `ORDER_MANAGEMENT_CLIENT_ID` is then required, with `AUTH_TOKEN_URL` and `AUTH_AUDIENCE`, and `ORDER_MANAGEMENT_CLIENT_SECRET` may be empty with the dev-auth issuer; the application needs the `order:read:any` scope only); `ACCOUNT_PAYMENT_CLIENT_ID` (required; `ACCOUNT_PAYMENT_CLIENT_SECRET` may be empty with the dev-auth issuer) is the credential the collection worker charges bills with (section 4b) and `BILL_COLLECTION_ENABLED` (default `false`: the worker does not start and nothing is charged until it is `true`, section 4b) and `BILL_COLLECTION_INTERVAL` (default 15s) how often each replica looks for bills to charge; `DUNNING_ENABLED` (default `false`) and the `DUNNING_*` schedule of section 4c; `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the base URL of Account Payment, section 2), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
 (default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
 `pkg/dbpool`. Compose: service `billing-invoicing`, port
 8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).

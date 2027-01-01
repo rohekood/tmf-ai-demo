@@ -430,11 +430,22 @@ func (r *Repo) withLines(ctx context.Context, rows []BillModel) ([]domain.Bill, 
 	for _, c := range collections {
 		collectionOf[c.BillID] = c.toDomain()
 	}
+	var dunning []DunningModel
+	if err := GetTx(ctx, r.db).Where("bill_id IN ?", ids).Find(&dunning).Error; err != nil {
+		return nil, err
+	}
+	dunningOf := map[string]domain.DunningRecord{}
+	for _, d := range dunning {
+		dunningOf[d.BillID] = d.toDomain()
+	}
 	out := make([]domain.Bill, len(rows))
 	for i, m := range rows {
 		out[i] = m.toDomain(byBill[m.ID])
 		if c, ok := collectionOf[m.ID]; ok {
 			out[i].Collection = &c
+		}
+		if d, ok := dunningOf[m.ID]; ok {
+			out[i].Dunning = &d
 		}
 		out[i].CarriedFrom = from[m.ID]
 		for _, a := range paid[m.ID] {
