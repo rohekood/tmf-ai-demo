@@ -1,0 +1,29 @@
+{
+  "title": "Follow-ups from raise-gitops-geo-address-strict-default: strict gazetteer values in tmf-gitops",
+  "description": "Follow-up of raise-gitops-geo-address-strict-default. The geo-address chart and service default to strict (env.gazetteerStrict=true, GEO_GAZETTEER_STRICT unset = true, env.unservedCities empty; owner decision), so an environment that has not loaded the gazetteer (tmf_geo_address_db, gazetteer_ranges) serves no address. geo-address is not deployed in dev and no geo-address manifests are on tmf-gitops main; the enabling change is the tmf-gitops board task enable-geo-address, which lists the gazetteer data as an owner prerequisite and a README item but has no values item naming gazetteerStrict. Whoever enables geo-address in an environment must, in the same gitops change, load the gazetteer or set env.gazetteerStrict=false explicitly. This board does not edit tmf-gitops.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-geo-address-strict-default"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops dev/test/staging values for the tmf-platform release: either load the gazetteer for the addresses the environment qualifies (scripts/seed/seed-gazetteer.sh against the geo-address database; GAZETTEER_OPERATOR names the person) or set geo-address.env.gazetteerStrict=false explicitly as a documented test-only opt-in; remove any geo-address.env.unservedCities=Nowhere override that only mirrored the old default",
+      "done": false
+    },
+    {
+      "step": "Link the GitOps PRs here and close this task when they are merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:13:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Carry both MOVED items in full, unticked.",
+      "rationale": "Required by docs/TASK_BOARD_CONVENTIONS.md: the manifests are not on tmf-gitops main. The items are delivered by the enable-geo-address gitops PR (or a later values change); link it here when merged."
+    }
+  ]
+}
