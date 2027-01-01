@@ -12,5 +12,13 @@
       "step": "Charts default probes.enabled=false; customer-management and party-management charts have unconditional probes. Once the tmf-gitops enable task (tmf-gitops board) has rolled the images and enabled them, decide whether to flip the default to true (or drop the flag) so all charts are consistent",
       "done": false
     }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-01T23:42:15Z",
+      "raised_by": "task-worker",
+      "question": "Has the dev cluster been verified with the probes enabled (tmf-gitops task dev-values-probes-erasure-services, last checklist item: pods Ready with 0 restarts)? Only then decide whether to flip the charts' probes.enabled default to true (or drop the flag).",
+      "context": "tmf-gitops PR #28 merged 2026-12-31T23:33:04Z and the task is still inprogress/in_review with its post-merge cluster check (bff, product-catalog-management, qualification, shopping-cart, pocv Ready, 0 restarts) unticked; it needs someone with cluster access. Until that evidence exists, flipping the default would crash-loop any release still pinned to an older image. Also still default false with no tmf-gitops enable task: credit-check and pricing. No chart changed, so no version bump."
+    }
   ]
 }
