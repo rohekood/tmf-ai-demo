@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review at cb2061ef. Full account-payment tests (-race -p 1 -count=1) pass; coverage gate 100%; golangci-lint 0 issues; gofmt/vet clean. Mutation (drop 'OR new_data->>account_id' from the indexed function in 000018) makes TestTheAuditLookupMigrationsKeepTheEraseResult fail (residue 3, audit row count 8 vs twin 11) and the kit-rendering test fail; reverted. Items 2 and 3 proven; ARCHITECTURE.md note present; decisions append-only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:40:49Z",
+    "verdict": "merge",
+    "notes": "Re-ran at 87d54513: TestTheAuditLookupMigrationsKeepTheEraseResult passes (-race -p 1); coverage gate account-payment 100%; golangci-lint 0 issues; board validator clean. Mutation (dropped new_data account_id predicate from 000018 redaction WHERE) fails the test (audit rows 8 vs 11), reverted. Items 2 and 3 met (test applies from v12 with twin comparison, ARCHITECTURE.md documents indexes and rollback); decisions append-only with real timestamps."
   }
 }
