@@ -55,5 +55,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review: PR title, task title, description and step 1 now name only mock-gis and mock-billing; decision recorded; diff since eba92602 touches only the task JSON. Earlier verification of the workflows stands (template backward compatible, both images built locally, actionlint clean, tag prefixes distinct). Human-merge path (.github/workflows). Follow-ups in gap-028-mock-images-ci-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T12:39:59Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff; actionlint clean on mock-providers-ci, _service-ci-template, qualification-ci; build_args optional with '' default so all 30 existing callers unaffected (none pass it); both Dockerfiles declare ARG CMD_PATH; built mock-gis image locally with CMD_PATH=./cmd/mock-gis/main.go (removed after); permissions contents/packages write only, no pull_request trigger so no fork secrets; stale-image follow-up is non-harmful (workflow_dispatch forces a patch release) and is tracked in gap-028-mock-images-ci-followups."
   }
 }
