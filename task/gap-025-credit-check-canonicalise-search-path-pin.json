@@ -18,7 +18,7 @@
     },
     {
       "step": "Add a test that migrates credit-check into a non-public application schema and inserts into both tables (also under a hostile search_path); it must fail against 000007's function (git stash-free check: temporarily make 000009 a no-op) and pass with 000009",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -27,6 +27,12 @@
       "recorded_by": "task-worker",
       "decision": "000009 down restores 000007's trigger function; the hostile-path test asserts only behaviour (inserts into both tables under a hostile search_path), no pin text or proconfig scan.",
       "rationale": "000008 did not touch canonicalise_customer_id(), so 000007 is the previous definition. Mutation (pin line removed) makes the test fail with 'hijacked' stored, proving the behavioural half stands alone; rejected a proconfig text assertion because it would mask a regression."
+    },
+    {
+      "timestamp": "2027-01-01T00:41:24Z",
+      "recorded_by": "task-worker",
+      "decision": "New test TestMigration000009_NonPublicApplicationSchema runs the real migrations through golang-migrate with search_path=app in the connection URL (fresh schema in a fresh database), then inserts into app.credit_history and app.credit_exemptions on plain connections with search_path 'app' and 'hostile, app'. The existing hostile-path test is kept.",
+      "rationale": "The migrations need no change to run outside public: the only hard-coded public. is 000007's function body, which is exactly what 000009 replaces. Mutation: with 000009 up replaced by 'SELECT 1;' the new test fails with 'function public.canonical_customer_id(character varying) does not exist'; with 000009 it passes. The older hostile-path test passes on 000007 too (pr-decision was right), so it stays only as a regression guard for the pin. Rejected: a proconfig or function-text assertion, since behaviour is what matters."
     }
   ],
   "git": {
@@ -48,5 +54,5 @@
     ],
     "notes": "Accept overridden by pr-decision: the reviewer's follow-up 2 (test cannot tell 000009 from 000007) is blocking, not non-blocking, because it leaves the task's whole goal (non-public schema) unproven and the fix is cheap (one test migrating into an app schema). Follow-up 1 (first-row catalog lookup) stays a non-blocking follow-up. Tests (all credit-check packages, -race), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone pass. Mutations: pin removed fails; pin to hostile schema fails ('hijacked' stored). Down restores 000007 function: pg_get_functiondef identical before/after up+down. Consistent with customer-engagement and agreement 000009. Non-blocking findings tracked in gap-025-credit-check-canonicalise-search-path-pin-followups."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

@@ -2,10 +2,13 @@ package repository_test
 
 import (
 	"context"
+	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/golang-migrate/migrate/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -304,5 +307,58 @@ func TestMigration000009_TriggerIgnoresAHostileSearchPath(t *testing.T) {
 		}
 		require.NoError(t, conn.QueryRowContext(t.Context(), q, upperID).Scan(&stored), table)
 		assert.Equal(t, lowerID, stored, "%s: the trigger called the real function, not the one first on the path", table)
+	}
+}
+
+// Migration 000009 in a deployment whose application schema is not public. 000007's function called the
+// hard-coded public.canonical_customer_id, which does not exist there, so every insert failed; 000009
+// reads the schema of canonical_customer_id from the catalog and pins it. The migrations run on a
+// connection whose search_path is a fresh schema "app", and both tables are then written, also under a
+// hostile session search_path (a same-named function first on it must not be called).
+func TestMigration000009_NonPublicApplicationSchema(t *testing.T) {
+	const name = "canon_app_schema"
+	base := strings.TrimSpace(dbURL)
+	admin := openGorm(t, base)
+	require.NoError(t, admin.Exec("CREATE DATABASE "+name).Error)
+	t.Cleanup(func() { _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)").Error })
+	u, err := url.Parse(base)
+	require.NoError(t, err)
+	u.Path = "/" + name
+	plain := openGorm(t, u.String())
+	require.NoError(t, plain.Exec(`CREATE SCHEMA app`).Error)
+	require.NoError(t, plain.Exec(`CREATE SCHEMA hostile`).Error)
+	require.NoError(t, plain.Exec(`CREATE FUNCTION hostile.canonical_customer_id(id text) RETURNS text LANGUAGE sql AS $$ SELECT 'hijacked' $$`).Error)
+
+	q := u.Query()
+	q.Set("search_path", "app")
+	u.RawQuery = q.Encode()
+	m, err := migrate.New(migrationsDir, u.String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	require.NoError(t, m.Up())
+
+	assert.Zero(t, count(t, plain, `SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+		WHERE p.proname = 'canonical_customer_id' AND n.nspname = 'public'`), "the migrations really ran outside public")
+	assert.EqualValues(t, 1, count(t, plain, `SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+		WHERE p.proname = 'canonical_customer_id' AND n.nspname = 'app'`))
+
+	sqlDB, err := plain.DB()
+	require.NoError(t, err)
+	for _, path := range []string{"app", "hostile, app"} {
+		conn, err := sqlDB.Conn(t.Context())
+		require.NoError(t, err)
+		_, err = conn.ExecContext(t.Context(), `SET search_path = `+path)
+		require.NoError(t, err)
+		for table, ins := range map[string]string{
+			"credit_history":    `INSERT INTO app.credit_history (customer_id) VALUES ($1) RETURNING customer_id`,
+			"credit_exemptions": `INSERT INTO app.credit_exemptions (customer_id, currency, reason, granted_by, valid_from) VALUES ($1, 'ALL', 'r', 'op-1', now()) RETURNING customer_id`,
+		} {
+			var stored string
+			require.NoError(t, conn.QueryRowContext(t.Context(), ins, upperID).Scan(&stored), "%s under %q", table, path)
+			assert.Equal(t, lowerID, stored, "%s under %q", table, path)
+			_, err = conn.ExecContext(t.Context(), `DELETE FROM app.`+table)
+			require.NoError(t, err)
+		}
+		require.NoError(t, conn.Close())
 	}
 }
