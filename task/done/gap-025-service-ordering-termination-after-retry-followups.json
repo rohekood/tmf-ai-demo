@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-termination-after-retry review",
   "description": "Non-blocking findings from the review of PR 945 (https://github.com/rohekood/tmf-ai-demo/pull/945) of gap-025-service-ordering-termination-after-retry.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T09:05:23Z",
@@ -41,5 +40,19 @@
     "pr_number": 1059,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1059",
     "pushed_at": "2027-01-01T09:05:52Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T09:52:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1059",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "ARCHITECTURE.md Deactivate bullet says target_external_id is stored in activation_requests; no such column exists. Tracked in the followups task."
+      },
+      {
+        "summary": "Only the newest live order is terminated; an older completed retry's services survive if a newer retry also completes. Tracked in the followups task."
+      }
+    ],
+    "notes": "Tests (-race, -p 1), coverage gate 100%, golangci-lint, go vet, modules-standalone all pass; CI green. Mutations (first-in-list, drop completed preference, externalId reversed, older wins) all killed at -count=5, first-in-list also killed through Postgres."
   }
 }
