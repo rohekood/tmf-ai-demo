@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-created-exchange-mismatch-followups",
   "description": "Hand-offs from gap-025-customer-created-exchange-mismatch-followups. The customer.events -> tmf.events binding (evt.customer.#) is already on tmf-gitops main (PR #29, commit 881c994), so the remaining items are tmf-ai-demo script/test and production-broker checks. The two carried items keep their original wording; corrections are separate items.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "scripts/rabbitmq, scripts/rabbitmq-setup-prod.sh",
   "depends_on": [
@@ -46,7 +46,6 @@
       "rationale": "Review round 1 rejected ticking items that require live broker access without the deliverable. Rejected leaving them unticked (blocks this PR on access no worker has) and rewording them (board rules forbid rewording except the MOVED prefix)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-created-exchange-mismatch-followups-followups",
     "pr_number": 1253,
@@ -54,16 +53,10 @@
     "pushed_at": "2027-01-01T23:47:47Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T23:48:37Z",
+    "reviewed_at": "2027-01-01T23:51:04Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1253",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Checklist items 3 and 4 are ticked without their deliverable. Item 3 says 'confirm against the applied user' and item 4 says 'confirm the permissions against the applied production user now'. Both need the applied user's permissions on the live broker (GET /api/permissions/tmf/<user>). The decision records that the broker was not queried and calls the live check 'an operator spot check'. Reading rabbitmq-setup-prod.sh only shows what the script would apply. Untick both and either do the live check or hand them off with the original wording kept verbatim (MOVED to a named task), per the board rule against ticking without the deliverable and the no-rewording rule for carried items.",
-        "file": "task/gap-025-customer-created-exchange-mismatch-followups-followups.json",
-        "line": 0
-      }
-    ],
-    "notes": "Items 1 and 2 are met: the script, shellcheck -x, the test script (18 ok), the real tmf-gitops main check (in sync, no false positives), the mutation (removing the reverse exchange check fails e2e-reverse-missing-from-gitops) and a real-data negative (deleting customer-events-to-tmf-events from a gitops copy is reported) all pass. Board validator passes. CI was still pending (only Analyze jobs) at review time."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Items 3 and 4 are now MOVED hand-offs: text after the prefix is byte-identical to main's; new task rabbitmq-prod-user-permissions-live-check carries both verbatim, unticked, well formed; third decision appended, earlier ones untouched. Script changes unchanged since round 1 (shellcheck -x clean, test script all ok, mutation earlier failed as expected). Board validator passes. CI: only CodeQL Analyze jobs exist and were pending; no Go module touched, shell tests run locally."
   }
 }
