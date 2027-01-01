@@ -39,6 +39,12 @@
       "recorded_by": "task-worker",
       "decision": "No operator backfill for pre-000012 credit-check ledger rows with NULL outcome; documented in docs/interfaces/customer-erasure.json instead.",
       "rationale": "The completion ledger ignores the outcome (retained/erased/nothing_found all complete a request), so a wrong nothing_found on a legacy redelivery has no functional effect; a backfill would need to guess an outcome from current rows. TMF has no say in internal erasure confirmations. Rejected: backfill script (risk and maintenance for a cosmetic field)."
+    },
+    {
+      "timestamp": "2027-01-01T13:27:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrects the earlier 'no functional effect' rationale: a nothing_found redelivery replaces a stored retained/erased outcome (AddConfirmation in erasure_store.go overwrites unconditionally); completion is unaffected. docs/interfaces/customer-erasure.json now says so. Also the lock_timeout exemption is worded as CREATE OR REPLACE FUNCTION plus GRANT on schemas or functions (catalog-only, see audit_redact.up.sql.tmpl:84-85).",
+      "rationale": "pr-decision verified both against the code. Whether the ledger should keep the first non-nothing_found outcome is a design question left in the follow-up task."
     }
   ],
   "git": {
@@ -65,5 +71,5 @@
     ],
     "notes": "Docs only. Exemption verified in a throwaway postgres:16: an open transaction holding a row insert that fires a trigger calling f() did not block CREATE OR REPLACE FUNCTION + GRANT EXECUTE under lock_timeout 2s (0.6 s). customer-management ignores outcome for completion (MissingServices checks keys only). check-external-doc-citations ok (253), JSON valid, pkg/erasure and customer-management privacy tests pass. Overridden by pr-decision: both non-blocking wording findings were verified against the code and are real inaccuracies in a repo-wide rule doc and a contract doc, so they are fixed in this PR instead of deferred. Re-ran: check-external-doc-citations ok (253); pkg/erasure tests pass except the two real-broker tests, which fail here only for the testcontainers host override."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
