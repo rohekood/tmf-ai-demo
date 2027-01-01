@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:08:27Z",
@@ -33,5 +33,11 @@
       "decision": "Symbol check applies only to the form `Identifier` (`file:N-M`) (backticked identifier directly before the parenthesised citation; last part of a dotted name, whole-word match in the range). The ci-plan narrowing uses a new `--files` mode of the guard, plus a rule that any removed services/ source file also runs the scripts job; without the guard/docs in the repo it falls back to the old broad rule.",
       "rationale": "Rejected: checking every backticked word near a citation (too many false positives); narrowing by the guard list alone (a deleted cited file no longer resolves, so the job would be skipped while the doc still cites it). Running the new check found real drift in gis.md, payment-gateway.md and wfm.md (citations fixed) and two prose-vs-identifier mismatches in notification-channel.md (reworded). nms.md is edited for the stale deactivation prose (item 1), which may conflict with open PR #1109's citation line; the later merger rebases."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-external-interfaces-catalog-followups-followups",
+    "pr_number": 1142,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1142",
+    "pushed_at": "2027-01-01T16:12:00Z"
+  }
 }
