@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from e2e-order-state-completed-after-saga-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1053 (https://github.com/rohekood/tmf-ai-demo/pull/1053) for task e2e-order-state-completed-after-saga-followups-followups-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "tests/e2e",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:19:18Z",
@@ -31,5 +30,12 @@
     "pr_number": 1096,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1096",
     "pushed_at": "2027-01-01T13:19:29Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:22:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1096",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Mutations (remove FNR reset; drop rune tracking; disable // strip) each fail new tests on mawk 1.3.4. Full self-test suite and real tests/e2e pass on mawk and GNU Awk 5.2.1. Empty dir fails fast without stdin hang. shellcheck 0.10.0 clean. No non-blocking findings."
   }
 }
