@@ -9,6 +9,10 @@
   ],
   "checklist": [
     {
+      "step": "MOVED to amqp-broker-readiness-rollout-helper-proposal: The decision to keep per-package awaitBroker copies cites amqp-broker-readiness-rollout as already using the per-service copy, but that task is still open and its first checklist item (decide per-service copy vs shared pkg/ helper) is undecided. When that decision lands, confirm it is per-service copy; if it chooses a shared pkg/ helper, revisit the three qualification copies.",
+      "done": true
+    },
+    {
       "step": "Record, in this task's own decisions, the basis for keeping the three per-package awaitBroker copies in services/qualification without waiting for the rollout task's per-service-versus-shared decision (done: see decisions). No other task's file is edited.",
       "done": true
     },
@@ -30,6 +34,12 @@
       "recorded_by": "task-worker",
       "decision": "Rework round 1: reverted task/amqp-broker-readiness-rollout.json to origin/main, reworded the decision to stop claiming the rollout task records it, and replaced the original checklist item (confirm once the rollout decides) with two items whose deliverables exist in this PR; the confirmation moves to a new follow-up task.",
       "rationale": "A task must not edit another task's file, and the confirm-when-it-lands item cannot be ticked before the rollout decides, so ticking it would be a tick without a deliverable. Rejected: leaving the item ticked (no deliverable), and keeping the edit to the rollout file (forbidden, and pre-empts its owner)."
+    },
+    {
+      "timestamp": "2027-01-01T17:51:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Restored the original checklist item verbatim in first position, prefixed MOVED to amqp-broker-readiness-rollout-helper-proposal, and carried its full text unticked in that follow-up task. Ticked on this task only because the work is handed over, not done here.",
+      "rationale": "Items are never deleted or reworded smaller. The item cannot be completed in this task because it waits on the rollout owner's decision, so it moves to a task that can wait. Rejected: leaving it unticked here (would block this task on another task's open decision) and keeping my earlier replacement text (reworded the original)."
     }
   ],
   "git": {
