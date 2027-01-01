@@ -1,0 +1,45 @@
+{
+  "title": "Follow-ups from raise-gitops-service-ordering-assurance-queue",
+  "description": "Items handed off by raise-gitops-service-ordering-assurance-queue, which asked for the Service Ordering assurance queue (q.service.ordering.assurance, consumed for evt.troubleticket.resolved, gap-025-assurance-resume-failed-service-order) to be deployed through tmf-gitops. On tmf-gitops origin/main (b8cd851, 2027-01-01) none of it exists: there is no clusters/dev/release/rabbitmq/service-ordering folder and no ex.domain.assurance. The tmf-gitops board already carries it in enable-service-ordering (tmf-gitops PR #31; its RabbitMQ item lists q.service.ordering.assurance and its item 1 covers the broker user) and enable-assurance (creates ex.domain.assurance); this task is closed by linking those tasks' merged PRs, and no new gitops task is needed. The first three items are carried verbatim from the original; corrections are separate items. The chart items of service-ordering are in raise-gitops-service-ordering-chart-items (PR #1213), not here.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-service-ordering-assurance-queue"
+  ],
+  "checklist": [
+    {
+      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq/service-ordering), as in scripts/rabbitmq/definitions.json. Exchange: q.service.ordering.assurance.dlx (fanout, durable). Queues: q.service.ordering.assurance (durable, x-dead-letter-exchange q.service.ordering.assurance.dlx) and q.service.ordering.assurance.dlq (durable). Bindings: ex.domain.assurance -> q.service.ordering.assurance (evt.troubleticket.resolved) and q.service.ordering.assurance.dlx -> q.service.ordering.assurance.dlq (no routing key). ex.domain.assurance is declared by the Assurance items (raise-gitops-assurance-chart-items). Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for service-ordering",
+      "done": false
+    },
+    {
+      "step": "RabbitMQ user permissions: the service-ordering user's read pattern must match q.service.ordering.assurance (it consumes the queue; the service runs with RABBITMQ_PASSIVE_DECLARE=true, so the queue must exist before the release); check the user's configure/write/read patterns in gitops and extend them where they list queue names explicitly (the compose broker's guest user has .*)",
+      "done": false
+    },
+    {
+      "step": "Deploy order matters: the Assurance topology (ex.domain.assurance, raise-gitops-assurance-chart-items) before the service-ordering queue binding, and the queue before the service-ordering release that consumes it (a passive declare of a missing queue fails the consumer, and the readiness probe reports it)",
+      "done": false
+    },
+    {
+      "step": "Correction to item 2: tmf-gitops declares no rabbitmq.com User or Permission objects (clusters/ holds only the messaging-topology-operator CRDs), so the service-ordering broker user and its permissions are an owner prerequisite outside the repository, listed in item 1 of tmf-gitops task enable-service-ordering (the user consumes the five q.service.ordering* queues). Confirm with the owner that the user's read pattern matches q.service.ordering.assurance (the service consumes it; no read on the .dlq is needed, the broker dead-letters) and record the confirmation on that task",
+      "done": false
+    },
+    {
+      "step": "Correction to item 1: the service-ordering topology is one folder carrying all five q.service.ordering* queues (enable-service-ordering), not only the assurance queue; when it merges, scripts/check-rabbitmq-gitops-sync.sh must report nothing for service-ordering, and the service-ordering release must set RABBITMQ_PASSIVE_DECLARE=true and use the Secret service-ordering-secrets (SOPS in rainoko/enercon-gitops, never kubectl create), not tmf-secrets",
+      "done": false
+    },
+    {
+      "step": "Correction to item 3: the order is enable-assurance (ex.domain.assurance), enable-service-ordering topology, then the service-ordering release; enable-service-ordering depends on enable-assurance on the tmf-gitops board, so check that dependency is declared there",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:29:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Carried items are verbatim; corrections are separate items; no new tmf-gitops task.",
+      "rationale": "Follow-up wording rule of the raise-gitops siblings. The gitops board already has enable-service-ordering and enable-assurance covering the topology, so the follow-up tracks confirmation there instead of duplicating."
+    }
+  ]
+}
