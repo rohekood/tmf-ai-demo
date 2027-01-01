@@ -63,6 +63,27 @@ Never push tags from a scratch clone.
 Requiring a conventional prefix in PR titles (a CI title lint) would make the minor/patch split meaningful.
 It needs the harness agents to title PRs that way, and that lives in `.claude/`, a human-merge path.
 
+## First release of the 22 later services
+
+Twenty-two of the 28 template services gained their workflow after the others, so they have no earlier tag.
+Their first merge to `main` that touches `services/<name>/**` cuts `<name>-v1.0.0` (semantic-release's first
+version when no tag exists) and pushes `ghcr.io/rohekood/<name>:<name>-v1.0.0` plus `latest`. A forced release
+through `workflow_dispatch` gives `<name>-v0.0.1` instead; prefer a normal merge so the first tag is `v1.0.0`.
+Their charts stay disabled in tmf-gitops until that image exists. For example `quote` and `service-catalog` have
+no `quote-v*` or `service-catalog-v*` tag yet, so gitops cannot enable them.
+
+A change to `pkg/**` matches the path filter of every one of the 28 workflows, so 28 runs start at once. The
+monorepo plugin counts only commits that touch the service directory, so a `pkg/`-only change starts 28 runs
+but releases only self-service (see "What triggers a release"); the other 27 end without building an image.
+
+To cut the first release of a service (owner action; tags and releases are never created by hand or by agents):
+
+1. Merge any change under `services/<name>/` to `main`, or run `<name>-ci.yml` from the Actions tab on `main`
+   (gives `v0.0.1`).
+2. Confirm the run went green, the tag `<name>-v1.0.0` exists, and `ghcr.io/rohekood/<name>:<name>-v1.0.0` is
+   pullable.
+3. Enable the chart in tmf-gitops and add the ImagePolicy for the service (`^<name>-v(.*)$`).
+
 ## Rollout: what merging the release pipeline sets off
 
 Read this before merging the PR that introduced this section (and before the first merge to `main` that
@@ -87,10 +108,6 @@ ImagePolicies to `ghcr.io/rohekood/self-service` with the `^self-service-v(.*)-(
 ghcr, and not before the gateway route is verified. This repository does not edit tmf-gitops.
 
 ### 2. Six gitops-tracked services will auto-deploy a large jump
-
-The 22 services that gained a workflow later (see the table at the top) have no earlier tag: their first merge to
-`main` that touches their directory cuts `<name>-v1.0.0` (semantic-release's first version when there is no
-tag; a forced release via `workflow_dispatch` gives `<name>-v0.0.1`), and their charts stay disabled in tmf-gitops until that image exists.
 
 After this merges, each of customer-management, party-management, pocv, product-catalog-management,
 qualification and shopping-cart cuts a patch release on its next merge to `main` that touches its directory.

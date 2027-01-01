@@ -14,7 +14,15 @@
     },
     {
       "step": "docs/RELEASING.md: the new paragraph about the 22 later services (first release <name>-v1.0.0) was inserted under the heading '2. Six gitops-tracked services will auto-deploy a large jump' and so reads as part of that section; move it under the table at the top or give it its own heading, and note that a change to pkg/** triggers every one of the 28 workflows (28 builds at once)",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:09:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 1 (confirm the 22 workflows went green after the first merge to main and fix failures) is left unticked; only item 2 (docs) is done in this PR. Added a 'First release of the 22 later services' section to docs/RELEASING.md with the owner steps for cutting the first release (quote, service-catalog named).",
+      "rationale": "Item 1 can only be verified after this PR merges and a service/pkg change reaches main, and cutting tags or releases is an outward owner action, so an agent cannot complete it now. Rejected ticking it (no deliverable) and creating tags myself (outward action). Also corrected the pkg/** note: 28 runs start but only self-service releases, since the monorepo plugin filters by service directory."
     }
   ]
 }
