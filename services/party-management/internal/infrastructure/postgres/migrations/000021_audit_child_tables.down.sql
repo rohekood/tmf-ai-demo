@@ -1,3 +1,4 @@
+SET LOCAL lock_timeout = '5s';
 DO $$
 DECLARE
     t text;

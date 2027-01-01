@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:41:27Z",
@@ -78,6 +78,12 @@
       "recorded_by": "task-worker",
       "decision": "Sweep duplicates are avoided by reading the ledger (IsErased) inside the party's own transaction and skipping a party whose entry exists, not by a pg_try_advisory_lock for the whole sweep.",
       "rationale": "IsErased takes the per-person xact lock the erase uses, so a loser of the race sees the winner's ledger entry after the winner commits and skips, with no interface change and no session-level lock on a pooled connection. Tests: skip and failing-ledger-read cases in handlers_erasure_test.go."
+    },
+    {
+      "timestamp": "2027-01-01T13:15:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework 1: added SET LOCAL lock_timeout = '5s' as the first statement of migration 000021 up and down, as 000020 and other services do. In the up file it sits before the header comment block, not next to the CREATE FUNCTION, because TestMigrationsAreTheKitsTemplates requires the kit rendering to appear contiguously in the file.",
+      "rationale": "MIGRATIONS.md s.3/s.5 require the lock timeout. Placing it mid-rendering would break the kit-template equality test; editing the test to tolerate it was rejected as weakening it. Each migration file runs as one multi-statement simple query (an implicit transaction), as for the other migrations, so SET LOCAL takes effect."
     }
   ],
   "git": {

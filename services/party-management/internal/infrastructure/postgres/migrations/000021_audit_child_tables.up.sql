@@ -1,3 +1,4 @@
+SET LOCAL lock_timeout = '5s';
 -- Audit the child tables of the person (standards gap: POSTGRES_STANDARDS.md s.5 wants an audit trigger on
 -- every public table but the outbox). Migration 000004 ran before these tables existed. The trigger is
 -- the one 000004 applied to parties, individuals and organizations. attachment_contents is the one
