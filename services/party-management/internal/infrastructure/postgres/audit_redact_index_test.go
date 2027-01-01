@@ -81,7 +81,7 @@ func TestAuditRedactIndexMigrations_RedactTheSameRowsAsBefore(t *testing.T) {
 	before := redactAll()
 	assert.NotEmpty(t, before)
 	for _, id := range ids {
-		assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions WHERE to_jsonb(audit.logged_actions)::text LIKE ?`, "%"+id+"%"), "nothing names the subject")
+		assert.Zero(t, countOf(t, db, `SELECT count(*) FROM audit.logged_actions a WHERE to_jsonb(a)::text LIKE ?`, "%"+id+"%"), "nothing names the subject")
 	}
 
 	reset()
