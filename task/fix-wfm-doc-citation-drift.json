@@ -1,0 +1,18 @@
+{
+  "title": "Fix wfm.md citation drift that fails main's Scripts job",
+  "description": "Priority high. Main's CI Scripts job fails at 'External interface doc citations': scripts/check-external-doc-citations.sh reports docs/interfaces/external/wfm.md citing services/appointment/internal/usecase/scheduling.go:290, now a brace line. scheduling.go changed in #1046 after the checker from #1047 was written; both merged, so every open PR that runs the Scripts job is blocked. Docs-only fix: repoint the wfm.md citations to scheduling.go to the lines that hold what the prose describes. Code is not changed.",
+  "status": "inprogress",
+  "stage": "in_review",
+  "milestone": "M5",
+  "area": "docs/interfaces/external",
+  "checklist": [
+    {
+      "step": "Fix the docs/interfaces/external/wfm.md citations to scheduling.go (checking each by meaning, not only the flagged one) so scripts/check-external-doc-citations.sh exits 0 with 0 bad citations.",
+      "done": true
+    },
+    {
+      "step": "Confirm no other external interface doc drifted: the checker reports no bad citation in any doc, and its self-test (if any) passes.",
+      "done": true
+    }
+  ]
+}
