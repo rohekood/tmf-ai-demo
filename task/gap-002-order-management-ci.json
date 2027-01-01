@@ -37,5 +37,11 @@
       "rationale": "Item 1: .github/workflows/order-management-ci.yml:1-27 calls ./.github/workflows/_service-ci-template.yml with a paths filter on services/order-management/** and pkg/**. Workflow has run on main and passed (e.g. run 53217189217, success, 2027-01-01T23:35Z), so 'runs green' holds. But in that run Semantic Release succeeded without publishing, so Resolve Version set is_release=false and 'Build and push' was skipped (_service-ci-template.yml:157-170 'No releasable commits found'); no order-management-v* tag exists (git ls-remote --tags) and no release is listed, so no ghcr.io image was pushed. Cause: main's squash-commit titles ('Follow-ups from ... review (#N)') are not conventional commits semantic-release counts, so nothing is releasable. Rejected: dispatching the workflow manually (force-patch tag 0.0.1 and pushing an image Flux may roll out is an outward action not authorised by this task) and ticking on green alone (item requires tag and image). Needs a feat:/fix: commit touching services/order-management or pkg on main, or an owner-approved workflow_dispatch; tracked by release-pipeline-remaining-services-followups."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-002-order-management-ci",
+    "pr_number": 1259,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1259",
+    "pushed_at": "2027-01-01T23:56:52Z"
+  }
 }
