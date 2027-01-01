@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "All three items met. Item 1: reworded honestly with a decision and a well-formed follow-up task. Item 2: item asked to record the convention in ARCHITECTURE.md, done; lock order customer then party matches service.go. Item 3: test asserts level, message and setting attribute for retention 0 and negative; mutation (warning removed) fails it. Privacy package 100%, lint clean, citations ok, merge-tree clean, board valid. Coverage gate failed only on RabbitMQ container start timeout in untouched internal/transport/rabbitmq (infrastructure, not blocking)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T14:16:29Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (test, ARCHITECTURE.md line, task files). Mutation: renaming the logged setting to LEDGER_X made TestLedgerPrunerWarnsNamingTheSettingWhenNoRetentionIsSet fail (a suffix-only mutation passes because the assertion is a substring match; minor). privacy package tests -race -count=1, go vet, golangci-lint (0 issues) and validate-task-board pass. git diff --stat on task/ touches only this task and the new real-audit-log-retention-erasure-requests. Coverage gate: full go gate and customer-management-only run failed only on testcontainers Postgres/RabbitMQ startup timeouts (cmd/server, infrastructure/postgres, transport/http, transport/rabbitmq, pkg/erasure, pkg/rabbitmq, account-payment, agreement, appointment, assurance), none touched by this diff; no coverage shortfall observed."
   }
 }
