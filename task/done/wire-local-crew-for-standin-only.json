@@ -1,7 +1,7 @@
 {
   "title": "Wire WithLocalCrew only for the WFM stand-in and test the 501 path",
   "description": "ErrNotSupported (501 notSupported) for the technician admin API is unreachable from services/appointment/cmd/server because main always passes usecase.WithLocalCrew. When the first real WFM adapter is added, wire WithLocalCrew only for the stand-in. Split from real-wfm-port-followups, which had no real adapter to wire.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:38:11Z",
@@ -27,5 +26,12 @@
     "pr_number": 1080,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1080",
     "pushed_at": "2027-01-01T12:40:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:48:55Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1080",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full appointment suite by package, coverage gate 100%, golangci-lint 0 issues, vet/gofmt clean. Mutation (WithLocalCrew always passed) fails TestRun_TheTechnicianAdminAPIAnswers501WithARealAdapter and TestWorkforceOptions. 501 uses the existing ErrNotSupported mapping. ARCHITECTURE.md line 420 already states the 501. Non-blocking: see wire-local-crew-for-standin-only-followups."
   }
 }
