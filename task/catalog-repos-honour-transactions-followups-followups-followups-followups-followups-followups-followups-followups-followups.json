@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T01:49:55Z",
@@ -21,5 +21,11 @@
       "decision": "Replaced the activeWatchers sync.WaitGroup in progress.go with a nil-by-default watcherLifecycle(started bool) seam; export_test.go installs it in init and keeps the WaitGroup (testWatchers).",
       "rationale": "Production never waits on watchers (shutdown does not need them bounded), so the WaitGroup was test-only state. The seam is captured under the registry lock at arming, like watcherDone, so it is race-clean. Rejected keeping the WaitGroup with a comment: no production use justifies it. Mutation (dropping the exit call) makes the progress_test.go watcher tests fail."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 1023,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1023",
+    "pushed_at": "2027-01-01T01:52:00Z"
+  }
 }
