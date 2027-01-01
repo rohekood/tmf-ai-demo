@@ -50,5 +50,11 @@
       "rationale": "Verified on tmf-gitops origin/main (11f95f6) on 2027-01-01: only task/enable-resource-inventory.json (PR #31, edcf83f) exists; clusters/dev has no resource-inventory values block, image policy, RabbitMQ topology or network-policy entry, and no open gitops PR covers it (open PRs #33-#40 are other services). So none of items 2-5 is met on gitops main. Ticking a MOVED item does not claim the work done (docs/TASK_BOARD_CONVENTIONS.md, owner-board-moved-item-tick-policy). Item 1 stays ticked under the earlier triage decision. No new gitops task is needed: enable-resource-inventory already covers the content (rejected: a duplicate gitops task). Item 4 is technically wrong for dev: the dev cluster keeps the chart networkPolicy values off and uses clusters/dev/release/infra/network-policies/tmf.yaml (enable-resource-inventory description and checklist); the secret is resource-inventory-secrets, not tmf-secrets (chart default env.secretName is tmf-secrets, releases/charts/resource-inventory/values.yaml:71). The original text is kept and the correct checks are separate items in the follow-up. No tmf-ai-demo code or chart gap found: the chart reads RESOURCE_INVENTORY_DB_URL/RABBITMQ_URL via env.secretName/env.postgres.secretKey, the topology matches scripts/rabbitmq/definitions.json, and the service checks scope resource:read:any (services/resource-inventory/internal/adapter/handler/rest_handler.go:33)."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-resource-inventory-chart-items",
+    "pr_number": 1208,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1208",
+    "pushed_at": "2027-01-01T21:25:29Z"
+  }
 }
