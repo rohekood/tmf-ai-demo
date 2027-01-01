@@ -1,0 +1,31 @@
+{
+  "title": "Raise the Order Decomposition deployment items on the tmf-gitops board",
+  "description": "Superseded by raise-gitops-order-decomposition-chart-items (complete list of cluster items, including the service catalog access, the catalog queue topology and the termination binding). Kept only as a pointer so the gitops work is raised once.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-order-decomposition-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Superseded: the tmf-gitops work is tracked once, in raise-gitops-order-decomposition-chart-items",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T21:28:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops deployment items tracked as their own raise-gitops task.",
+      "rationale": "Same pattern as raise-gitops-agreement-deployment-items: this board must not edit tmf-gitops."
+    },
+    {
+      "timestamp": "2027-01-01T12:33:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Closed as a pointer to raise-gitops-order-decomposition-chart-items and trimmed its four gitops items.",
+      "rationale": "The older task predates the catalog replica (no catalog queue, no SERVICE_CATALOG_URL, no termination binding); the newer one lists every item. Rejected: keeping both open (gitops work raised twice) and merging the missing items into the older one (the newer is the complete list)."
+    }
+  ]
+}

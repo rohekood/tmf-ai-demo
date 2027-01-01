@@ -1,0 +1,51 @@
+{
+  "title": "Follow-ups from gap-025-order-decomposition-chart review",
+  "description": "Non-blocking findings from the review of gap-025-order-decomposition-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/864). Each item edits a different task's checklist or description, which the chart task could not do; do them as board housekeeping.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "task board",
+  "depends_on": [
+    "gap-025-order-decomposition-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Reconcile raise-gitops-order-decomposition-deployment-items (older, narrower: no catalog queue, no SERVICE_CATALOG_URL, no termination binding) with raise-gitops-order-decomposition-chart-items (complete list of cluster items): close or trim the older one to a pointer to the newer, so the gitops work is raised once",
+      "done": true
+    },
+    {
+      "step": "gap-025-order-decomposition-chart-no-fiber-env: the chart now has no DECOMPOSITION_FIBER_OFFERING_IDS (value, template or doc; check-helm-charts.sh asserts it): verify and close it, or fold it into this PR's merge",
+      "done": true
+    },
+    {
+      "step": "gap-025-order-decomposition-catalog-rules-deployment: its first checklist item (SERVICE_CATALOG_URL value, egress to the catalog, service-catalog ingress) is delivered by gap-025-order-decomposition-chart; tick it, and trim its two gitops items so they point at raise-gitops-order-decomposition-chart-items instead of repeating them",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:33:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (no-fiber-env) needed no work: that task is already closed (PR #882, in task/done).",
+      "rationale": "Nothing to verify or fold in. No chart change was needed anywhere in this task, so no chart follow-up item and no version bump."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-order-decomposition-chart-followups",
+    "pr_number": 1072,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1072",
+    "pushed_at": "2027-01-01T12:33:36Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:35:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1072",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR. The edits to raise-gitops-order-decomposition-deployment-items (closed as pointer to raise-gitops-order-decomposition-chart-items, whose 5 items are a superset) and gap-025-order-decomposition-catalog-rules-deployment (chart item ticked, gitops items pointed at the newer task, depends_on added) are each explicitly requested by this task's own checklist, which is the follow-up the #864 review created for them (the 2026-12-24 ruling's follow-up route), and each edit has an append-only decision. Chart keys verified: env.serviceCatalogUrl, networkPolicy.egress.serviceCatalog, service-catalog networkPolicy.ingress.orderDecompositionPods. Board validator clean (1096 files). No code change; CI checks were still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T12:36:10Z",
+    "verdict": "merge",
+    "notes": "Re-ran validate-task-board (1096 files, clean). Board-only PR, no code. Checklist wording explicitly asks for all three edits. Compared the 4 original items of raise-gitops-order-decomposition-deployment-items (origin/main) with raise-gitops-order-decomposition-chart-items: image/db/secrets, RabbitMQ topology, enabled=true, link PR are all covered (superset). Chart keys verified: env.serviceCatalogUrl (rendered as SERVICE_CATALOG_URL in deployment.yaml), networkPolicy.egress.serviceCatalog, service-catalog networkPolicy.ingress.orderDecompositionPods. Decisions append-only on all three edited tasks (diff only adds). Skipped coverage/smoke: no code change."
+  }
+}
