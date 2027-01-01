@@ -127,6 +127,10 @@
     {
       "step": "Per touched service: COVERAGE_MODULES=<module> scripts/coverage-gate.sh go stays at 100%, golangci-lint, gofmt, go vet and scripts/check-modules-standalone.sh pass; re-grep `grep -rlE 'modules/rabbitmq' --include=*.go .` and confirm no listed file was missed.",
       "done": false
+    },
+    {
+      "step": "Carried from amqpconn-dial-tests-flake-followups (item 4): if an AMQP broker test suite flakes again after the handshake poll, capture the failing CI log text in this task before changing anything else (root cause of the original flake on PR #961 was inferred, its log was never found). Tick with 'no recurrence' once every suite above has the poll and a reasonable period has passed, or record the log.",
+      "done": false
     }
   ]
 }
