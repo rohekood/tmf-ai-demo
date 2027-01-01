@@ -161,7 +161,18 @@ func TestConsumer_AcksMessageWithoutRegisteredHandler(t *testing.T) {
 	assert.Equal(t, `"ok"`, string(d.body), "the loop keeps going after an unroutable message")
 
 	require.NoError(t, c.Close())
-	assert.Equal(t, 0, readyMessages(t, ch, q), "the orphan message was acknowledged, not requeued")
+	// Close does not drain: the "ok" handler has returned, but its ack may not have reached the
+	// broker yet, so that message can legitimately come back (redelivered) when the channel
+	// closes. Only the orphan must be gone, because its ack was sent before "ok" was delivered.
+	for {
+		m, ok, err := ch.Get(q, true)
+		require.NoError(t, err)
+		if !ok {
+			break
+		}
+		assert.NotEqual(t, "orphan", string(m.Body), "the orphan message was acknowledged, not requeued")
+		assert.True(t, m.Redelivered, "only the in-flight %q message may come back, redelivered", m.Body)
+	}
 }
 
 func TestConsumer_MultipleSubscriptionsShareOneQueueConsumer(t *testing.T) {
