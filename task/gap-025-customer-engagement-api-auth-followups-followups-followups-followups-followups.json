@@ -37,12 +37,12 @@
       "done": true
     },
     {
-      "step": "Pin the 8.1 fix script's step 4 'IF rem <> want THEN' (sum(remaining) check) with a test: mutating it to IF false THEN passes every TestRunbook81_* today (verified). E.g. a test-only trigger on loyalty_transactions that changes remaining; expect abort with 'sum(remaining)' in the error and state unchanged; show the mutation is now caught",
-      "done": false
+      "step": "Pin the 8.1 fix script's step 4 'IF rem <> want THEN' (sum(remaining) check) with a test: mutating it to IF false THEN passes every TestRunbook81_* today (verified). E.g. a test-only trigger on loyalty_transactions that changes remaining; expect abort with 'sum(remaining)' in the error and state unchanged; show the mutation is now caught [Done: TestRunbook81_FixScriptRefusesARemainingThatIsNotWhatItShouldBe (test-only BEFORE UPDATE trigger adds 1 to each accrual lot written; aborts 'sum(remaining) 27 <> expected 25', state unchanged). IF false mutation now fails it.]",
+      "done": true
     },
     {
-      "step": "Pin the 8.1 fix script's step 3 'the customer has no loyalty account row to update' check with a test: mutating count < 1 to < 0 passes every TestRunbook81_* today (verified). Use a database where the customer has no account row; expect abort with that message and state unchanged; show the mutation is now caught. (If the check is unreachable because an earlier step aborts first, remove it and reword the doc instead)",
-      "done": false
+      "step": "Pin the 8.1 fix script's step 3 'the customer has no loyalty account row to update' check with a test: mutating count < 1 to < 0 passes every TestRunbook81_* today (verified). Use a database where the customer has no account row; expect abort with that message and state unchanged; show the mutation is now caught. (If the check is unreachable because an earlier step aborts first, remove it and reword the doc instead) [Done: TestRunbook81_FixScriptRefusesACustomerWithoutAnAccountRow (all account rows deleted; aborts with the message, state unchanged). The check is reachable, kept. < 0 mutation now fails it.]",
+      "done": true
     }
   ],
   "decisions": [
@@ -69,6 +69,12 @@
       "recorded_by": "task-worker",
       "decision": "The recovery UPDATE is wrapped in a DO block that raises unless exactly one row was rewound (WHERE version = 8 AND dirty, GET DIAGNOSTICS), instead of only saying to check the row count.",
       "rationale": "A check the operator must remember is weaker than one that aborts; psql prints DO on success. Rejected: a bare guarded UPDATE with text saying to check UPDATE 1."
+    },
+    {
+      "timestamp": "2027-01-01T05:53:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept both checks (no-account-row and sum(remaining)) and pinned them with tests; full guard sweep: G1 count(fix_removed)<>1 -> FixScriptRefusesWhatDoesNotAddUp (other customer, not-a-redemption); G2 count(fix_lots)<>count(give_back) -> same test (exceed points, other customer, missing lot, forfeited lot); G3 sum(pts)<>removed -> same test (pairs not summing); G4 fix_accounts<1 -> FixScriptRefusesACustomerWithoutAnAccountRow; G5 bal<>led -> FixScriptRefusesABalanceThatIsNotTheLedgerSum; G6 rem<>want -> FixScriptRefusesARemainingThatIsNotWhatItShouldBe; recovery n<>1 -> RecoveryRefusesAnyOtherState. Each mutated to IF false (G4: <0) and run with go test -run TestRunbook81: all 7 killed, mutations reverted. Non-RAISE guards: end_cmd unset (syntax error case in the same table test), give_back PK/CHECK pts>0 (DDL constraints, not aborts).",
+      "rationale": "Both are reachable: the no-account check fires when the customer has no account row (it fires before the final balance check, so the message tells them apart); the sum(remaining) check is unreachable through the pair list alone (step 2 guarantees the arithmetic) but catches any side effect or concurrent write on the lots, so it is tested with a trigger. Rejected: removing the remaining check, since it is the only guard against writes step 2 did not account for."
     }
   ],
   "git": {
@@ -90,5 +96,5 @@
     ],
     "notes": "Re-review after rework round 1. TestRunbook81_FixScriptRefusesABalanceThatIsNotTheLedgerSum: mutation IF bal <> led -> IF false makes it fail ('An error is expected but got nil'); each test uses its own CREATE DATABASE (newDatabaseURL, dropped WITH FORCE in cleanup), so the test-only trigger cannot leak; -count=5 of TestRunbook81 passes. Per-package tests with -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone ok. Non-blocking: the sum(remaining) check and the no-account-row check of the script are also untested (mutations survive); filed in the open follow-ups task. CI run 53091741161 on 2ec026ce was still queued (runner backlog, never started) after 45 minutes, so CI is NOT confirmed for this head. OVERRIDE by pr-decision: the review filed the two untested checks as follow-ups, but they are new aborts in the same new script, so they are pulled into this task."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

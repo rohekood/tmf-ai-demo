@@ -374,3 +374,37 @@ func TestRunbook81_FixScriptRefusesABalanceThatIsNotTheLedgerSum(t *testing.T) {
 	assert.ErrorContains(t, err, "balance 27 <> ledger sum 25")
 	assert.Equal(t, before, e.state(t), "nothing committed")
 }
+
+// Step 3's guard: a customer with no account row at all. The script has nothing to recompute the balance
+// into and aborts there, before the final check, with nothing committed.
+func TestRunbook81_FixScriptRefusesACustomerWithoutAnAccountRow(t *testing.T) {
+	e := newRunbookEnv(t)
+	require.NoError(t, e.db.Exec(`DELETE FROM loyalty_accounts`).Error)
+	before := e.state(t)
+	require.Zero(t, before.Accounts)
+
+	err := runScript(t, e.db, e.script(t, canonUpper, e.dupID, "COMMIT", e.goodPairs()))
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "the customer has no loyalty account row to update")
+	assert.Equal(t, before, e.state(t), "nothing committed")
+}
+
+// The sum(remaining) check of step 4. Once the pairs pass step 2 it can only fail when something else
+// changes a lot's remaining inside the transaction (a concurrent writer, a trigger): a test-only trigger
+// adds 1 to every accrual lot the script updates, so the script must abort with nothing committed.
+func TestRunbook81_FixScriptRefusesARemainingThatIsNotWhatItShouldBe(t *testing.T) {
+	e := newRunbookEnv(t)
+	before := e.state(t)
+	require.NoError(t, e.db.Exec(`CREATE FUNCTION skew_remaining() RETURNS trigger LANGUAGE plpgsql AS $f$
+		BEGIN IF NEW.type = 'accrual' THEN NEW.remaining := NEW.remaining + 1; END IF; RETURN NEW; END $f$`).Error)
+	require.NoError(t, e.db.Exec(`CREATE TRIGGER skew_remaining BEFORE UPDATE ON loyalty_transactions FOR EACH ROW EXECUTE FUNCTION skew_remaining()`).Error)
+	t.Cleanup(func() {
+		_ = e.db.Exec(`DROP TRIGGER skew_remaining ON loyalty_transactions`).Error
+		_ = e.db.Exec(`DROP FUNCTION skew_remaining()`).Error
+	})
+
+	err := runScript(t, e.db, e.script(t, canonUpper, e.dupID, "COMMIT", e.goodPairs()))
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "sum(remaining) 27 <> expected 25")
+	assert.Equal(t, before, e.state(t), "nothing committed")
+}

@@ -636,7 +636,8 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
      two account rows, 15 and 5), runs the script with `ROLLBACK` and then `COMMIT`, and checks that the
      balance and the ledger are 25, that the lots hold 25, and that 000008 then merges the accounts into
      one of 25. It also pins a pair list that does not add up, a lot past its `remaining` room, a lot
-     of another customer and a forfeited lot (each aborts, nothing changed), and an unset `end_cmd`.
+     of another customer and a forfeited lot (each aborts, nothing changed), a customer with no account row,
+     a `sum(remaining)` that a side effect moved, a balance that is not the ledger sum, and an unset `end_cmd`.
 
      ```sql
      -- fix.sql: psql -v ON_ERROR_STOP=1 -v cust=<customer id> -v dup_id=<id of the redemption to remove>
