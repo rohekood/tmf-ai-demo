@@ -1,7 +1,7 @@
 {
   "title": "Decide and document whether a worker may amend another open task's checklist",
   "description": "Raised by the review of ui-004-router-error-and-not-found-followups (PR #297): a worker moved a checklist item to another open task and recorded a decision, claiming the harness allows it, but the harness rules block in CLAUDE.md is silent. CLAUDE.md is a humanMergePaths path, so the wording change must be made and merged by a human.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "CLAUDE.md (harness rules block)",
   "skill": null,
@@ -22,7 +22,6 @@
       "answered_at": "2026-12-24T22:09:16Z"
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:13:13Z",
@@ -36,5 +35,18 @@
     "pr_number": 1149,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1149",
     "pushed_at": "2027-01-01T16:13:39Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:11:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1149",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: paragraph only implies (does not state) that a moved item keeps its text and is never deleted; tracked in harness-rules-cross-task-checklist-edits-followups",
+        "file": "CLAUDE.md",
+        "line": 120
+      }
+    ],
+    "notes": "Single paragraph added to CLAUDE.md; nothing else changed. Owner-aligned wording (2026-12-24 answer: never edit another task's checklist, create a follow-up task) satisfies the checklist; the suggested move-with-decisions-on-both wording correctly rejected. Sibling harness-rules-followup-check-closed-target not pre-empted. Docs-only; CI green at 35baaff7."
   }
 }
