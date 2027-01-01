@@ -1,7 +1,7 @@
 {
   "title": "Raise the Order Management DLQ alert wiring on the tmf-gitops board",
   "description": "The chart order-management ships the alert OrderManagementAssuranceDlqNotEmpty (prometheusRule, off by default; runbook in services/order-management/docs/ARCHITECTURE.md s.1.3.2). It never fires in the dev cluster until the cluster scrapes the RabbitMQ Prometheus plugin's per-queue metrics and the rule is enabled. That is configuration in the tmf-gitops repository, which this board must not edit (and tmf-gitops work is on hold). This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -42,5 +42,11 @@
       "rationale": "Verified on tmf-gitops origin/main on 2027-01-01: the only gitops deliverables are board tasks (order-management-dlq-alert, rabbitmq-queue-metrics-dlq-alerts, monitoring-stack-prometheus-operator, enable-order-management), all status open with every checklist item unticked. No PrometheusRule or ServiceMonitor exists on main, no monitoring stack is installed, and prometheusRule.enabled is not set for order-management in clusters/dev/release/apps/tmf-platform.yaml, so item 2's wording is not met. Item 3 needs a merged gitops PR. No new gitops task was created: order-management-dlq-alert already covers item 2 and depends on monitoring-stack-prometheus-operator (CRDs) and rabbitmq-queue-metrics-dlq-alerts (scrape), so duplicating would be wrong. Rejected leaving them unticked: that would keep this task open on work the gitops board now owns. Ticking a MOVED item does not claim the work is done (owner-board-moved-item-tick-policy)."
     }
   ],
-  "stage": "in_review"
+  "review": {
+    "reviewed_at": "2027-01-01T21:14:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1186",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Item 1 verbatim and unchanged; items 2-3 verbatim with MOVED prefix, carried unticked in the follow-up; decisions append-only; claims verified on tmf-gitops main 3bcb3d6 and the order-management chart (templates/prometheusrule.yaml, alert OrderManagementAssuranceDlqNotEmpty, queue and DLQ q.order.management.assurance.dlq, enabled=false by default)."
+  }
 }
