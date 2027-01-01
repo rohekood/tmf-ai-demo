@@ -22,5 +22,11 @@
       "rationale": "Adding a second workflow would duplicate the publish job. Chart is untouched so no chart or umbrella bump is needed."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-account-payment-chart-followups",
+    "pr_number": 1256,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1256",
+    "pushed_at": "2027-01-01T23:52:57Z"
+  }
 }
