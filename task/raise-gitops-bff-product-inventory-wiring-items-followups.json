@@ -27,12 +27,16 @@
     {
       "step": "Correct check (values and dev network policy): bff.env.productInventory.url http://tmf-platform-product-inventory:8080, clientId and clientSecretKey PRODUCT_INVENTORY_CLIENT_SECRET in clusters/dev/release/apps/tmf-platform.yaml, together with product-inventory.enabled=true (the umbrella refuses a bff url while product-inventory.enabled=false unless external=true); since chart networkPolicy stays off in dev, clusters/dev/release/infra/network-policies/tmf.yaml lets the bff pods reach product-inventory:8080 (egress on bff, ingress on product-inventory) instead of bffPods; no PRODUCT_INVENTORY_* left in bff.env.extra; helm template of releases/charts/tmf-platform with those values renders without a guard failure",
       "done": false
+    },
+    {
+      "step": "Check that the Auth0 API behind the bff product:read:any machine-to-machine application is the Product Inventory API audience (enable-product-inventory item 1 lists the scopes and applications but does not name the audience), so the parent's ticked item 1 is met in full",
+      "done": false
     }
   ],
   "questions": [],
   "decisions": [
     {
-      "timestamp": "2027-01-01T21:30:00Z",
+      "timestamp": "2027-01-01T21:30:11Z",
       "recorded_by": "task-worker",
       "decision": "This task carries items 2-4 of raise-gitops-bff-product-inventory-wiring-items verbatim and unticked, plus two separate correction items (bff-secrets instead of tmf-secrets; dev network policy via tmf.yaml and product-inventory.enabled).",
       "rationale": "See the parent's decisions: gitops main has no BFF product-inventory values, the dev Secret is bff-secrets, and dev enforces network policy through tmf.yaml rather than chart networkPolicy. Rejected: rewording the carried items, which the board rules forbid."

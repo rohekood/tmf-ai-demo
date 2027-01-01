@@ -1,7 +1,7 @@
 {
   "title": "Raise the BFF to Product Inventory wiring items on the tmf-gitops board",
   "description": "releases/charts/bff now has env.productInventory and the umbrella guards agree it with product-inventory.networkPolicy.ingress.bffPods (gap-008-bff-product-inventory-chart-wiring). Configuring them in the cluster is in the tmf-gitops repository, which this board must not edit (and which is on hold); this task tracks getting the items onto the tmf-gitops board (a task file there, done through its own pipeline).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -34,17 +34,23 @@
       "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-product-inventory.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
     },
     {
-      "timestamp": "2027-01-01T21:30:00Z",
+      "timestamp": "2027-01-01T21:30:11Z",
       "recorded_by": "task-worker",
       "decision": "Items 2, 3 and 4 are handed off as MOVED to raise-gitops-bff-product-inventory-wiring-items-followups (created in this PR, depends_on this task, carrying them verbatim and unticked). Item 1 stays ticked. Corrections for the dev cluster are separate items in the follow-up.",
       "rationale": "Verified on tmf-gitops origin/main b8cd851 (2027-01-01): clusters/dev/release/apps/tmf-platform.yaml has no bff.env.productInventory and no product-inventory block, there is no product-inventory image or rabbitmq dir, and the only related work is the board task enable-product-inventory (PR #31), which folds this task and lists the BFF wiring as open. Item 1 is true as worded: services/self-service/bff/cmd/server/main.go:70 (productInventoryScope = product:read:any) and releases/charts/bff/values.yaml (env.productInventory) ask the client credentials grant for product:read:any only, and enable-product-inventory item 1 lists that application. Item 2 names tmf-secrets, but the dev bff reads bff-secrets (tmf-platform.yaml lines 21-23), SOPS-encrypted in rainoko/enercon-gitops. Item 3 sets product-inventory.networkPolicy.ingress.bffPods, but tmf-gitops keeps chart networkPolicy off in dev, so the equivalent is rules in clusters/dev/release/infra/network-policies/tmf.yaml; the umbrella guard also refuses a bff url while product-inventory.enabled=false unless external=true, so the wiring lands with enable-product-inventory. Item 4 waits on the manifests PR. Ticked as MOVED per the board-only raise-gitops siblings; the work is done only when the follow-up delivers it. No new tmf-ai-demo code task (no code or chart gap found) and no new gitops task (enable-product-inventory already folds this task). Rejected: leaving items unticked, which would hold this task open on work the gitops board already tracks; rewording the carried items, which the board rules forbid."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-bff-product-inventory-wiring-items",
     "pr_number": 1222,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1222",
     "pushed_at": "2027-01-01T21:30:26Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:31:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1222",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR; CI not awaited by instruction. Items 2-4 verbatim with MOVED prefix; follow-up carries them verbatim unticked plus two separate correction items. Decision claims verified on tmf-gitops origin/main b8cd851 (no bff product-inventory values, bff-secrets, tmf.yaml, no product-inventory rabbitmq dir, enable-product-inventory from PR #31 commit edcf83f). Item 1 tick matches the recorded 12:38:08Z decision. Decision timestamps 21:30:00Z replaced by the real commit time 21:30:11Z. Non-blocking finding tracked in the follow-up task."
   }
 }
