@@ -84,4 +84,4 @@ provider; a real provider's sandbox must pass the same request and response shap
 ## 11. Not implemented by the current mock
 
 A real model's notion of relevance: the mock uses price only. No provider, account or budget
-exists yet (open question on `gap-025-recommendation-ai-ranking`).
+exists yet (open question on `gap-025-recommendation-ai-ranker-provider`).
