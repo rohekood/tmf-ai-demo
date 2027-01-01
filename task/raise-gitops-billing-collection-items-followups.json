@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from raise-gitops-billing-collection-items",
+  "description": "Follow-up of raise-gitops-billing-collection-items. Its items 2 and 3 are handed off here: the billing collection items are on the tmf-gitops board as enable-billing-invoicing (tmf-gitops PR #31, merged) but no billing-invoicing manifests are on tmf-gitops main yet, and that task waits on enable-rating, enable-account-payment, enable-order-management and a billing-invoicing release image. Owner rule 2026-12-31: consent at checkout and proof before charging; pre-consent bills are not auto-charged, so the collection worker (env.collectionEnabled, BILL_COLLECTION_ENABLED, default false in chart billing-invoicing 0.5.0) must stay off in gitops until the consent flow is live. The tmf-gitops owner merges the PRs.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-billing-collection-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same task: allow billing-invoicing egress to account-payment's port (networkPolicy.egress) if it is not open already, and set env.collectionInterval only if 15s is not wanted.",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops: the billing-invoicing release values leave env.collectionEnabled unset (false) until the customer consent to off-session charges is recorded at checkout with proof (real-bill-collection-consent-checkout, real-recurring-bill-collection-followups item 1); turning it on is a separate owner-approved gitops PR",
+      "done": false
+    }
+  ]
+}

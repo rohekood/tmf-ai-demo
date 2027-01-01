@@ -1,7 +1,7 @@
 {
   "title": "Raise the billing collection deployment items on the tmf-gitops board",
   "description": "real-recurring-bill-collection makes billing-invoicing charge each bill as itself through Account Payment, which needs a second machine-to-machine credential in the cluster. Deploying it is configuration in tmf-gitops, which this board must not edit (and tmf-gitops work is on hold unless the owner says otherwise). This task tracks getting it onto that board. Chart: billing-invoicing 0.5.0 (env.accountPayment.clientId, ACCOUNT_PAYMENT_CLIENT_SECRET secret key, optional env.collectionInterval); the umbrella refuses to render billing-invoicing without env.accountPayment.clientId.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -13,12 +13,12 @@
       "done": true
     },
     {
-      "step": "Same task: allow billing-invoicing egress to account-payment's port (networkPolicy.egress) if it is not open already, and set env.collectionInterval only if 15s is not wanted.",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-collection-items-followups: Same task: allow billing-invoicing egress to account-payment's port (networkPolicy.egress) if it is not open already, and set env.collectionInterval only if 15s is not wanted.",
+      "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "step": "MOVED to raise-gitops-billing-collection-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "decisions": [
@@ -27,6 +27,13 @@
       "recorded_by": "raise-gitops triage agent",
       "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-billing-invoicing; the manifests and the remaining items stay open.",
       "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-billing-invoicing.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T21:16:04Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2 and 3 are handed off as MOVED to the new task raise-gitops-billing-collection-items-followups (created in this PR, depends on this task, carries both unticked and in full). Item 1 stays ticked as the earlier triage recorded.",
+      "rationale": "Checked tmf-gitops origin/main (6fa6bae) and open PRs (#33-#40) on 2027-01-01. enable-billing-invoicing (tmf-gitops PR #31, merged) already covers this task: its owner prerequisite names the collection M2M application (only payment:collect:any) and ACCOUNT_PAYMENT_CLIENT_SECRET in billing-invoicing-secrets (SOPS in enercon, as the chart's clientSecretKey expects; the dev cluster uses <svc>-secrets, not tmf-secrets), its values item sets env.accountPaymentUrl, env.accountPayment.clientId and collectionInterval only if 15s is not wanted, and its network item opens billing-invoicing to account-payment:8080. So no new gitops task is needed (a duplicate avoided). But no billing-invoicing manifests exist on gitops main (clusters/dev has none), so items 2 and 3 cannot be ticked as delivered; the MOVED tick is a hand-off only, per docs/TASK_BOARD_CONVENTIONS.md. Code and chart checked, nothing edited: chart billing-invoicing 0.5.0 has env.accountPayment.clientId (required, umbrella refuses without it), ACCOUNT_PAYMENT_CLIENT_SECRET via secretKeyRef, env.collectionEnabled (BILL_COLLECTION_ENABLED, default false) and env.collectionInterval (service default 15s). Owner rule 2026-12-31 (consent at checkout, proof before charging, pre-consent bills not auto-charged) is met by the default: the collection worker does not start unless collectionEnabled is true, and the service itself skips a bill with no consent (domain CollectNoConsent/CollectConsentWithdrawn, state skipped). The gitops items never mention collectionEnabled, so the follow-up adds the rule that gitops leaves it unset/false until the consent flow (real-bill-collection-consent-checkout, real-recurring-bill-collection-followups item 1) is live. Dunning: the chart exposes no DUNNING_* values, already tracked by real-dunning-raise-gitops, so no new code task was created. Rejected: ticking items 2 and 3 on the strength of the board task alone (they ask for manifests and a merged PR), and editing another task's checklist."
     }
-  ]
+  ],
+  "stage": "in_review"
 }
