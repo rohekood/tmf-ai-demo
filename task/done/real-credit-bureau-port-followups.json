@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-bureau-port review",
   "description": "Non-blocking findings from the review of PR #799 (https://github.com/rohekood/tmf-ai-demo/pull/799), task real-credit-bureau-port.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check, docs/interfaces/external",
   "depends_on": [
@@ -66,22 +66,16 @@
     "pushed_at": "2027-01-01T10:08:06Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T11:13:35Z",
+    "reviewed_at": "2027-01-01T11:48:10Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1062",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
         "summary": "Non-blocking: no smoke scenario for the HELD / BUREAU_UNAVAILABLE screen. Tracked in real-credit-bureau-port-followups-followups.",
         "file": "services/self-service/ui/smoke/run.mjs",
         "line": 644
-      },
-      {
-        "summary": "Blocking (pr-decision override, round 2): lookupGoroutineAlive never asserts the bureau goroutine was seen alive, so the wait passes vacuously if the closure frame name changes. I reproduced it: renaming the matched string to a non-matching name AND making the channel unbuffered, TestAssessReferralWhenTheBureauIgnoresItsDeadline still passes. The test's only purpose is the buffered-channel guarantee, and this repo allows no vacuous tests. Required: (1) after the Assess referral returns and BEFORE close(release), require.True(t, lookupGoroutineAlive(), ...) (the goroutine is blocked inside the adapter, so it must be in the dump); (2) make lookupGoroutineAlive grow its buffer until runtime.Stack returns less than len(buf), so a big dump is not truncated; (3) re-run both mutations (make(chan answer) must fail; a renamed frame string must fail at the alive assertion) and record them.",
-        "file": "services/credit-check/internal/usecase/assess_test.go",
-        "line": 396
       }
     ],
-    "notes": "pr-decision override of the round-1 accept: the lookupGoroutineAlive hardening was filed as a non-blocking follow-up but is what makes the new test non-vacuous, so it is pulled into this PR (rework round 2 of 3). Everything else re-verified: tests by package -race pass; the unbuffered mutation fails the current test."
-  },
-  "stage": "in_review"
+    "notes": "Round 3 re-review at 6fbd8bf4. Mutations run by the reviewer: (a) unbuffered channel fails at the post-release Eventually; (b) stale frame name fails at the new alive assertion; (c) both together fails at the alive assertion. -race -count=50 on usecase passes. The alive check cannot race: the goroutine is started before the select and the 50 ms deadline elapses first, so it is in the dump (blocked in the adapter). credit-check tests -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone pass. CI: Scripts job fails only on wfm.md citation (appointment scheduling.go:290, main's issue, PR #1064); Go (services/credit-check) and Go modules build standalone pass; other Go jobs were still queued when reviewed."
+  }
 }
