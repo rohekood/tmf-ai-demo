@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from release-pipeline-remaining-services review",
   "description": "Non-blocking findings from the review of PR #1011 (https://github.com/rohekood/tmf-ai-demo/pull/1011), task release-pipeline-remaining-services.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": ".github/workflows, docs",
   "depends_on": [
@@ -24,5 +24,12 @@
       "decision": "Checklist item 1 (confirm the 22 workflows went green after the first merge to main and fix failures) is left unticked; only item 2 (docs) is done in this PR. Added a 'First release of the 22 later services' section to docs/RELEASING.md with the owner steps for cutting the first release (quote, service-catalog named).",
       "rationale": "Item 1 can only be verified after this PR merges and a service/pkg change reaches main, and cutting tags or releases is an outward owner action, so an agent cannot complete it now. Rejected ticking it (no deliverable) and creating tags myself (outward action). Also corrected the pkg/** note: 28 runs start but only self-service releases, since the monorepo plugin filters by service directory."
     }
-  ]
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/release-pipeline-remaining-services-followups",
+    "pr_number": 1143,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1143",
+    "pushed_at": "2027-01-01T16:11:00Z"
+  }
 }
