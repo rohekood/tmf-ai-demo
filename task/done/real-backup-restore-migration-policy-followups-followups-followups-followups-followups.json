@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-backup-restore-migration-policy-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy-followups-followups-followups-followups (PR #1068, https://github.com/rohekood/tmf-ai-demo/pull/1068).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "docs",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:22:17Z",
@@ -27,5 +26,12 @@
     "pr_number": 1098,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1098",
     "pushed_at": "2027-01-01T13:25:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:26:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1098",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Comment-only change. Re-ran the pg_depend query on postgres:17.12: only range (r) and multirange (m) types have 'i' dependencies from pg_proc rows. Tags 15.20, 16.6, 17.12, 18.7 exist. pg-backup.test.sh passes, shellcheck v0.10.0 (CI version) clean, validate-task-board clean."
   }
 }
