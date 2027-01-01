@@ -1,7 +1,7 @@
 {
   "title": "Fix stale mock-inventory wording in gap-028-mock-images-ci and gap-025-checkout-capacity-hold-followups",
   "description": "Follow-up of gap-025-mock-inventory-retired-board-cleanup. mock-inventory was retired (cmd/mock-inventory, services/mock-inventory and releases/charts/mock-inventory are gone; resource-allocation answers both the saga and the capacity query, and releases/charts/resource-allocation exists). Two open tasks still carry stale wording. Whoever owns each task applies the fix when no other agent is editing it; this task tracks that it gets done so the cleanup is not lost when the parent task closes.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "task",
   "depends_on": [
@@ -38,11 +38,17 @@
       "rationale": "It rewords another task's checklist (gap-025-checkout-capacity-hold-followups), which a worker must not edit, and its deliverable lives in releases/charts/tmf-platform, which is in flight. The coordinator declined to authorise the edit and asked for a new task carrying the README/values statement. Rejected: editing the other checklist, and leaving the item unticked."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-mock-inventory-retired-board-cleanup-followups",
     "pr_number": 1135,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1135",
     "pushed_at": "2027-01-01T16:05:36Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T16:59:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1135",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Item 1 verified on main: task/done/gap-028-mock-images-ci.json names only mock-gis and mock-billing (title, step 1, CMD_PATH), mock-inventory only as explanatory history. Item 2 ticked with explicit MOVED wording plus a decision explaining it; new task checkout-saga-requires-resource-allocation-note is well-formed (depends_on parent, area releases/charts/tmf-platform, two checklist items, open). No other task checklist edited (diff touches only the parent and the new task). Decision 2 (left unticked) is superseded by decision 3; append-only respected. No code, no smoke surface."
   }
 }
