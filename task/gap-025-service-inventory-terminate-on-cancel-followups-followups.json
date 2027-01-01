@@ -26,5 +26,11 @@
       "rationale": "The task explicitly requires the PERSONAL_DATA s.3 note; a localized insertion minimises conflicts. The validator rejects an unticked item on a closed task, so the step stays ticked with wording that says MOVED and nothing is in gitops. Rejected: un-ticking (validation fails)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-inventory-terminate-on-cancel-followups-followups",
+    "pr_number": 1075,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1075",
+    "pushed_at": "2027-01-01T12:33:44Z"
+  }
 }
