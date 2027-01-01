@@ -270,6 +270,8 @@ func TestMigration000007_IsIdempotentAndWalksDown(t *testing.T) {
 	db, m := freshDB(t, "canon_migration_idem")
 	require.NoError(t, m.Up())
 	seedHistory(t, db, lowerID, 1, 1)
+	require.NoError(t, m.Steps(-1)) // 000012: the ledger outcome column
+	require.NoError(t, m.Steps(-1)) // 000011: the actor pseudonymisation
 	require.NoError(t, m.Steps(-1)) // 000010: the (text)-signature lookup, back to the name-only one
 	require.NoError(t, m.Steps(-1)) // 000009: the catalog-derived pin, back to pg_catalog, pg_temp and public.
 	require.NoError(t, m.Steps(-1)) // 000008: the stricter function, back to the previous one

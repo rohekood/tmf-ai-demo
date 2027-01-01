@@ -1,0 +1,24 @@
+{
+  "title": "audit.redact_subject scans the whole audit table on every erase",
+  "description": "Found while doing real-gdpr-erasure-credit-check-followups (item 5). audit.redact_subject (pkg/erasure template audit_redact.up.sql.tmpl, a shared area) finds the subject's rows with a sequential scan of audit.logged_actions and a jsonb lookup per row: measured on PostgreSQL 15 in a container, one call that matches nothing takes 2.9 s over 600 000 audit rows, linear in the table, and the erase runs it inside the erase transaction, under the per-customer advisory lock, for every customer deleted and in every service. credit-check's migration 000007 (applied, not editable) did two unindexed scans plus a rewrite of every audit copy of an upper-case id: 51 s for 600 000 audit rows (300 000 rewritten twice), all inside one transaction.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "pkg/, services",
+  "depends_on": [
+    "real-gdpr-erasure-credit-check-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide how redact_subject finds the rows without scanning the table: an expression index per service on the id keys of the whitelist ((original_data ->> 'customer_id'), (new_data ->> 'customer_id')) created by a new migration (MIGRATIONS.md: CREATE INDEX CONCURRENTLY cannot run in a migration transaction, so decide between a plain index with lock_timeout on the small audit tables and an out-of-band step), or a GIN index on the jsonb columns; measure on at least 1 000 000 audit rows",
+      "done": false
+    },
+    {
+      "step": "Render the chosen index from the kit (AuditRedactMigration) so every service gets the same, and add a query-plan test that the redact statement uses it",
+      "done": false
+    },
+    {
+      "step": "Decide whether the user_name match of PseudonymiseActor needs its own index (audit.logged_actions.user_name) and record the write-amplification cost of the indexes on the audit trigger",
+      "done": false
+    }
+  ]
+}

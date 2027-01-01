@@ -35,9 +35,15 @@ type fakeErasure struct {
 	ids []string
 }
 
+// EraseCustomer reports the outcome of the rows it found unless the test sets one, as the store does
+// for the first delivery of a customer.
 func (f *fakeErasure) EraseCustomer(_ context.Context, id string) (domain.ErasureResult, error) {
 	f.ids = append(f.ids, id)
-	return f.res, f.err
+	res := f.res
+	if res.Outcome == "" {
+		res.Outcome = res.RunOutcome()
+	}
+	return res, f.err
 }
 
 type fakeConfirmations struct {
@@ -158,4 +164,22 @@ func TestEraseCustomer_UsesTheCanonicalCustomerID(t *testing.T) {
 	assert.Equal(t, []string{"0a1b2c3d-0000-4000-8000-abcdef012345"}, store.ids)
 	require.Len(t, conf.got, 1)
 	assert.Equal(t, testKeys.CustomerRef("0a1b2c3d-0000-4000-8000-abcdef012345"), conf.got[0].CustomerRef)
+}
+
+// A confirmation lost after the commit is published again on the redelivery, with the outcome of the
+// first delivery: the store reports it from the tombstone ledger, although the redelivery itself
+// deleted nothing. The outcome is the store's, never derived here from this run's counts.
+func TestEraseCustomer_RedeliveryAfterALostConfirmationReportsTheFirstOutcome(t *testing.T) {
+	boom := errors.New("broker down")
+	store := &fakeErasure{res: domain.ErasureResult{Outcome: erasure.OutcomeErased}} // nothing deleted in this run
+	conf := &fakeConfirmations{err: boom}
+	uc := usecase.NewEraseCustomer(store, testKeys, conf, time.Now)
+
+	require.ErrorIs(t, uc.EraseCustomer(context.Background(), "c-1"), boom, "the publish failed: the message is redelivered")
+	conf.err = nil
+	require.NoError(t, uc.EraseCustomer(context.Background(), "c-1"))
+
+	require.Len(t, conf.got, 2)
+	assert.Equal(t, erasure.OutcomeErased, conf.got[0].Outcome)
+	assert.Equal(t, erasure.OutcomeErased, conf.got[1].Outcome, "not nothing_found")
 }

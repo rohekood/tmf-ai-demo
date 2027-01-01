@@ -34,23 +34,17 @@ func NewEraseCustomer(store ports.ErasureStore, keys *erasure.Keys, confirmation
 	return &EraseCustomer{store: store, keys: keys, confirmations: confirmations, now: now}
 }
 
-// EraseCustomer implements ports.ErasureUseCase. The outcome is retained when a credit-history row
-// is kept (open arrears or a recent default, 4.7), erased when something was deleted, otherwise
-// nothing_found.
+// EraseCustomer implements ports.ErasureUseCase. The outcome is the store's: retained when a
+// credit-history row is kept (open arrears or a recent default, 4.7), erased when something was
+// deleted, otherwise nothing_found, and on a redelivery the one of the first delivery (the ledger
+// keeps it), so a confirmation lost after the commit is answered with the same outcome.
 func (u *EraseCustomer) EraseCustomer(ctx context.Context, customerID string) error {
 	customerID = domain.CanonicalCustomerID(customerID)
 	res, err := u.store.EraseCustomer(ctx, customerID)
 	if err != nil {
 		return err
 	}
-	outcome := erasure.OutcomeNothingFound
-	switch {
-	case res.Retained():
-		outcome = erasure.OutcomeRetained
-	case res.Found():
-		outcome = erasure.OutcomeErased
-	}
-	c, err := erasure.NewConfirmation(u.keys, serviceName, customerID, outcome, u.now(), map[string]int64{
+	c, err := erasure.NewConfirmation(u.keys, serviceName, customerID, res.Outcome, u.now(), map[string]int64{
 		"credit_history":       res.HistoryDeleted,
 		"credit_history_kept":  res.HistoryRetained,
 		"credit_exemptions":    res.Exemptions,

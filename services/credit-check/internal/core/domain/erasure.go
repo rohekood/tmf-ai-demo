@@ -1,6 +1,10 @@
 package domain
 
-import "errors"
+import (
+	"errors"
+
+	"tmf/pkg/erasure"
+)
 
 // ErrCustomerErased is the answer to a write that would store data of a customer who has been
 // erased (docs/architecture/PERSONAL_DATA.md 4.5): the erase must not be undone by a late write.
@@ -17,6 +21,22 @@ type ErasureResult struct {
 	Exemptions int64
 	// AuditRows is the audit rows redacted.
 	AuditRows int64
+	// Outcome is the confirmation outcome of the customer's first erase, as the tombstone ledger
+	// holds it: a redelivery after a lost confirmation reports the same outcome although it deleted
+	// nothing itself. The store sets it (RunOutcome for the first delivery).
+	Outcome erasure.Outcome
+}
+
+// RunOutcome is the outcome of the rows of this one run: retained when a credit-history row is
+// kept, erased when something was deleted, otherwise nothing_found.
+func (r ErasureResult) RunOutcome() erasure.Outcome {
+	switch {
+	case r.Retained():
+		return erasure.OutcomeRetained
+	case r.Found():
+		return erasure.OutcomeErased
+	}
+	return erasure.OutcomeNothingFound
 }
 
 // Retained reports whether a credit-history row is kept: the confirmation outcome is then retained.
