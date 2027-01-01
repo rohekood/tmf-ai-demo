@@ -71,5 +71,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Savepoint-per-round fix is sound: rows locked by SKIP LOCKED/FOR UPDATE are released by ROLLBACK TO SAVEPOINT before and after the wait, lock_timeout restored by the rollback, success path releases the savepoint. Citation check passes (253 ok) and the stricter checker of PR 1142 reports no failure for network-inventory.md (its 6 failures are in gis, notification-channel, payment-gateway, wfm docs). Non-blocking findings in resource-allocation-concurrent-allocate-deadlock-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:05:50Z",
+    "verdict": "merge",
+    "notes": "Read the full diff (allocation_repo.go savepoint-per-round, tests, citation repoint). golangci-lint 0 issues, check-external-doc-citations 253 ok, validate-task-board clean. Tests and the 100% gate rest on CI at 59226aed (no containers run locally; git diff --stat 59226aed HEAD is task JSON only). The -count=100 stress (4 x 25) rests on the worker's recorded 100/100 result; checklist item 5 names the command and the decision records the result, so accepted. The pre-wait rollback is guarded only by a probabilistic test; the deterministic test is in the follow-up task, acceptable as non-blocking because the code is correct by reasoning and the behaviour is covered by the savepoint error-path tests."
   }
 }
