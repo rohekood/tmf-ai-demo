@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1. TestMigration000009_NonPublicApplicationSchema verified by mutation: 000009 as 'SELECT 1;' fails (public.canonical_customer_id does not exist); pin kept but public.-qualified call fails; pin pg_catalog, pg_temp only with unqualified call fails (canonical_customer_id does not exist); real 000009 passes, -count=3 stable. Fresh DB dropped in t.Cleanup. All credit-check packages pass with -race, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone pass, CI summary pass. Non-blocking finding remains tracked in gap-025-credit-check-canonicalise-search-path-pin-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T01:47:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran credit-check tests with -race (adapter and other packages), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. Own mutations: 000009 as SELECT 1 fails TestMigration000009_NonPublicApplicationSchema; pin kept with public.-qualified call fails it; real 000009 passes. Fresh DB dropped in t.Cleanup (DROP DATABASE WITH FORCE). CI incl. CI summary green on head 2c8223fe."
   }
 }
