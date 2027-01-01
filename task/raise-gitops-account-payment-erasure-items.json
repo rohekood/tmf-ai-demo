@@ -35,5 +35,11 @@
       "decision": "Items 1-3 stay unticked; they need manifests on tmf-gitops main (PR #39 then its implementation). Created tmf-ai-demo task real-account-payment-erasure-queue-definitions because scripts/rabbitmq/definitions.json has no q.account-payment.customer.erasure.",
       "rationale": "Verified on origin/main: the queue, its dlx/dlq and the customer.events binding are absent from definitions.json though real-gdpr-erasure-account-payment-followups ticked that item. Gitops cannot mirror a queue the contract does not declare (check-rabbitmq-gitops-sync.sh), and definitions.json is in another worker's area, so a follow-up task, not an edit. Not a product question, so no questions entry."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/raise-gitops-account-payment-erasure-items",
+    "pr_number": 1171,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1171",
+    "pushed_at": "2027-01-01T21:01:50Z"
+  }
 }
