@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T06:58:44Z",
@@ -21,5 +21,11 @@
       "decision": "A customer erase relays anonymised evt.appointment.cancelled and evt.workorder.cancelled for the visits it cancels: same routing keys, written through the outbox in the cancel transaction (Scheduling.CancelForErasure) already anonymised, body limited to the ids, technician, slot and new state plus an additive anonymised:true marker; the erase's outbox scrub (outboxMatch) skips rows carrying the marker.",
       "rationale": "TMF646 sends AppointmentStateChangeEvent on every appointment state change and TMF697 does the same for a work order, so a subscriber expects the cancellation; the erase must not hide it. Rejected: (a) relaying nothing (the earlier decision: leaves a future subscriber with a live visit it never hears cancelled); (b) deriving the cancellation from evt.customer.deleted (couples every subscriber to a customer event and exposes that the customer id is related to a visit); (c) writing the ordinary events and relying on the scrub (a PENDING row naming the customer is publishable before the scrub). Technician and slot are kept because they are the booking the row keeps anonymously after the erase and identify no customer. The repo's event envelope is the service's own body shape ({appointment}/{workOrder}), not the TMF eventType/event wrapper, as for every other event of this service, so no TMF envelope is claimed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-appointment-erasure-cancel-events",
+    "pr_number": 1046,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1046",
+    "pushed_at": "2027-01-01T06:59:38Z"
+  }
 }
