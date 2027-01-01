@@ -9,14 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "The ledger-retention floor has no boundary test: mutating the check in cmd/server/erasure.go to `retention < privacy.MinLedgerRetention-1` (accepting 90 days minus 1ns) passes every test. Add cases for exactly 2160h (accepted) and 2160h-1ns (refused), so an off-by-one on the legal floor fails",
-      "done": false
-    },
-    {
-      "step": "ERASURE_LEDGER_RETENTION=0 (or 0s) is accepted and silently means 'unset, keep for ever' (loadErasureSettings treats retention 0 like unset; only the LedgerPruner warning, which the operator sees, says so). Either refuse an explicit zero (a set-but-zero value is almost certainly a mistake that the 90 day floor is meant to catch) or state in PRODUCTION_SECRETS.md that 0 disables pruning, with a test",
-      "done": false
-    },
-    {
       "step": "The MOVED item 'audit copies of erasure_requests rows follow the 13 month audit period' points at real-audit-log-retention, but that task (task/real-audit-log-retention.json) does not mention erasure_requests: add a checklist item or a sentence to its description so the audit.logged_actions rows that the erasure_requests audit trigger (migration 17) writes, including the DELETE rows the new pruner now produces, are covered by its per-service retention decision",
       "done": false
     },
