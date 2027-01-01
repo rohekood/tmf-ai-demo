@@ -15,6 +15,10 @@
     {
       "step": "Customer is not told when the cancel refund is refused by the gateway (dead-lettered for an operator) or the cluster runs without sagaPayment/gitops binding; add a customer notice or an operator alert so the refund promise cannot silently fail (real-payment-refund-on-cancel-followups covers the notice)",
       "done": false
+    },
+    {
+      "step": "Tidy the CancelOrderSection.tsx doc comment: 'refunds the checkout payment of a cancelled order in full (not bills already collected) (no fee, ...' has two adjacent parentheticals; merge into one sentence",
+      "done": false
     }
   ]
 }
