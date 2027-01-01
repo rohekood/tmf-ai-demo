@@ -1,7 +1,7 @@
 {
   "title": "Raise the Appointment deployment items on the tmf-gitops board",
   "description": "services/appointment and releases/charts/appointment exist (gap-025-appointment-chart) and the umbrella has appointment.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,32 +9,32 @@
   ],
   "checklist": [
     {
-      "step": "Database tmf_appointment_db and its role (as in scripts/db-init.sql); the chart's service reads APPOINTMENT_DB_URL from tmf-secrets",
-      "done": false
+      "step": "MOVED to raise-gitops-appointment-chart-items-followups: Database tmf_appointment_db and its role (as in scripts/db-init.sql); the chart's service reads APPOINTMENT_DB_URL from tmf-secrets",
+      "done": true
     },
     {
-      "step": "Secret keys in tmf-secrets: APPOINTMENT_DB_URL, and APPOINTMENT_CLIENT_SECRET (the BFF's client secret, read by the bff chart as env.appointment.clientSecretKey); RABBITMQ_URL already exists",
-      "done": false
+      "step": "MOVED to raise-gitops-appointment-chart-items-followups: Secret keys in tmf-secrets: APPOINTMENT_DB_URL, and APPOINTMENT_CLIENT_SECRET (the BFF's client secret, read by the bff chart as env.appointment.clientSecretKey); RABBITMQ_URL already exists",
+      "done": true
     },
     {
-      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq): exchange ex.domain.workforce (topic, durable), queue q.workforce.completed with q.workforce.completed.dlx exchange and q.workforce.completed.dlq queue, binding for evt.workorder.completed, as in scripts/rabbitmq/definitions.json; the user needs publish rights on ex.domain.workforce",
-      "done": false
+      "step": "MOVED to raise-gitops-appointment-chart-items-followups: RabbitMQ topology (clusters/dev/release/rabbitmq): exchange ex.domain.workforce (topic, durable), queue q.workforce.completed with q.workforce.completed.dlx exchange and q.workforce.completed.dlq queue, binding for evt.workorder.completed, as in scripts/rabbitmq/definitions.json; the user needs publish rights on ex.domain.workforce",
+      "done": true
     },
     {
-      "step": "Auth0: an API with scopes appointment:read:any and appointment:create:any (plus the work order and technician scopes in services/appointment/docs/ARCHITECTURE.md s.2) and a machine-to-machine application for the BFF allowed only appointment:read:any and appointment:create:any",
-      "done": false
+      "step": "MOVED to raise-gitops-appointment-chart-items-followups: Auth0: an API with scopes appointment:read:any and appointment:create:any (plus the work order and technician scopes in services/appointment/docs/ARCHITECTURE.md s.2) and a machine-to-machine application for the BFF allowed only appointment:read:any and appointment:create:any",
+      "done": true
     },
     {
-      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: appointment.enabled=true, appointment.env.authIssuerUrl (the exact issuer, trailing slash) and authAudience (the render fails without them), bff.env.appointment.url (http://<release>-appointment:8080), clientId and the secret key; ORDER_MANAGEMENT_URL and its client credentials for the BFF (via bff.env.extra) because the BFF appointment routes need them; appointment.env.appEnv=production with wfmAllowStandin=true only as a conscious pilot decision (the stand-in WFM is refused in production otherwise)",
-      "done": false
+      "step": "MOVED to raise-gitops-appointment-chart-items-followups: Values in clusters/dev/release/apps/tmf-platform.yaml: appointment.enabled=true, appointment.env.authIssuerUrl (the exact issuer, trailing slash) and authAudience (the render fails without them), bff.env.appointment.url (http://<release>-appointment:8080), clientId and the secret key; ORDER_MANAGEMENT_URL and its client credentials for the BFF (via bff.env.extra) because the BFF appointment routes need them; appointment.env.appEnv=production with wfmAllowStandin=true only as a conscious pilot decision (the stand-in WFM is refused in production otherwise)",
+      "done": true
     },
     {
-      "step": "Enable networkPolicy for appointment and bff with the other charts (see raise-gitops-netpol-enablement-items): ingress to appointment is the bff pods only; pin egress to Postgres, RabbitMQ and the issuer",
-      "done": false
+      "step": "MOVED to raise-gitops-appointment-chart-items-followups: Enable networkPolicy for appointment and bff with the other charts (see raise-gitops-netpol-enablement-items): ingress to appointment is the bff pods only; pin egress to Postgres, RabbitMQ and the issuer",
+      "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "step": "MOVED to raise-gitops-appointment-chart-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "questions": [],
@@ -44,6 +44,19 @@
       "recorded_by": "task-worker",
       "decision": "Gitops deployment items tracked as their own raise-gitops task.",
       "rationale": "Same pattern as raise-gitops-credit-check-deployment-items: this board must not edit tmf-gitops, so the items are listed here until a PR on that board carries them."
+    },
+    {
+      "timestamp": "2027-01-01T21:19:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Raised the Appointment deployment items on the tmf-gitops board as enable-appointment (already on gitops main, 7cc7792); every checklist item is handed off as MOVED to raise-gitops-appointment-chart-items-followups, which this PR creates and which carries them in full, unticked.",
+      "rationale": "Verified on tmf-gitops origin/main (7cc7792) and open gitops PRs (#33-#40) on 2027-01-01: task/enable-appointment.json exists and folds this task by name, but no appointment manifest is on gitops main (no clusters/dev/images/appointment, no clusters/dev/release/rabbitmq/appointment, no appointment values in clusters/dev/release/apps/tmf-platform.yaml, nothing in network-policies/tmf.yaml, no ex.domain.workforce). No item's exact wording is met there, so none is done; a duplicate gitops task would conflict with enable-appointment and was rejected, and no manifests were edited. Ticking a MOVED item does not claim the work is done (TASK_BOARD_CONVENTIONS.md, owner-board-moved-item-tick-policy). Items 1, 2, 4, 5 and 6 are also technically stale against the code and enable-appointment, so their corrected checks are in the follow-up (see the next decision)."
+    },
+    {
+      "timestamp": "2027-01-01T21:19:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1, 2, 4, 5 and 6 keep their original text here, are MOVED, and the follow-up carries the corrected checks; items 3 and 7 move verbatim.",
+      "rationale": "Item 1 and 2 say the keys live in tmf-secrets: the dev cluster uses per-service Secrets (appointment-secrets, and APPOINTMENT_CLIENT_SECRET in bff-secrets), SOPS-encrypted in rainoko/enercon-gitops, per enable-appointment and the workspace rule that Secrets go through SOPS; the chart default secretName is tmf-secrets (releases/charts/appointment/values.yaml) and is overridden by env.secretName. Item 4 lists only read and create for the Appointment API and the BFF application: the BFF now also needs appointment:update:any (releases/charts/bff/values.yaml env.appointment comment, releases/charts/tmf-platform/values.yaml appointment note, raise-gitops-appointment-order-cancel). Item 5 puts ORDER_MANAGEMENT_URL and its client in bff.env.extra: the bff chart has first-class env.orderManagement (url, clientId, clientSecretKey; releases/charts/bff/templates/deployment.yaml), and enable-appointment deliberately leaves it to enable-order-management. Item 6 asks to enable the chart networkPolicy: dev keeps chart networkPolicy off (dev-network-policies decision); the rules belong in clusters/dev/release/infra/network-policies/tmf.yaml. Rejected: rewording the items here (never reword smaller) and ticking them as done."
     }
-  ]
+  ],
+  "stage": "in_review"
 }
