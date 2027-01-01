@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/core/domain"
 	"tmf/services/qualification/internal/core/ports"
 )
@@ -26,6 +27,9 @@ func (r *outboxRepository) Add(ctx context.Context, event domain.OutboxEvent) er
 	headers := event.Headers
 	if len(headers) == 0 {
 		headers = json.RawMessage(`{}`)
+	}
+	if actorErased(ctx) {
+		headers = withoutUser(headers)
 	}
 	status := event.Status
 	if status == "" {
@@ -47,4 +51,17 @@ func (r *outboxRepository) Add(ctx context.Context, event domain.OutboxEvent) er
 		return fmt.Errorf("failed to insert outbox event: %w", err)
 	}
 	return nil
+}
+
+// withoutUser drops the acting user from stored propagation headers (the correlation id stays).
+// Headers that are not a JSON object are stored as they are.
+func withoutUser(headers json.RawMessage) json.RawMessage {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(headers, &m); err != nil {
+		return headers
+	}
+	delete(m, rabbitmq.HeaderUser)
+	delete(m, rabbitmq.HeaderUserID)
+	out, _ := json.Marshal(m) // a map of raw JSON values cannot fail to marshal
+	return out
 }

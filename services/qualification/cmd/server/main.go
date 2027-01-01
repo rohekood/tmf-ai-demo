@@ -14,6 +14,7 @@ import (
 
 	"tmf/pkg/dbpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
@@ -46,6 +47,20 @@ const (
 	publisherConnectionName  = "tmf-qualification-publisher"
 	gisRPCConnectionName     = "tmf-qualification-gis-rpc"
 	catalogRPCConnectionName = "tmf-qualification-catalog-rpc"
+)
+
+// The GDPR erasure consumer (docs/architecture/PERSONAL_DATA.md s.4.3): evt.customer.deleted on the
+// exchange customer.events, on the service's own durable queue (a queue per service, so one
+// service's failure never blocks another's erasure) named by QUALIFICATION_ERASURE_QUEUE, normally
+// q.qualification.customer.erasure, with its dead-letter exchange and DLQ in
+// scripts/rabbitmq/definitions.json. It is off while the variable is unset: the chart and compose
+// must provision ERASURE_REF_KEY and the queue first (services/qualification/docs/ARCHITECTURE.md,
+// "GDPR erasure"), because the broker declares queues passively and a queue missing there would
+// stop the consumers.
+const (
+	erasureQueueEnv    = "QUALIFICATION_ERASURE_QUEUE"
+	erasureExchange    = "customer.events"
+	evtCustomerDeleted = "evt.customer.deleted"
 )
 
 // Seams for tests: the process exit and the infrastructure constructors.
@@ -116,6 +131,21 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	// With the erasure consumer on, the erasure keys are required: without ERASURE_REF_KEY the
+	// service does not start, unless APP_ENV is one of dev, development, test or local (then the
+	// public development key is used and a warning logged).
+	erasureQueue := getEnv(erasureQueueEnv)
+	var erasureKeys *erasure.Keys
+	var dbOpts []postgres.Option
+	if erasureQueue != "" {
+		if erasureKeys, err = erasure.LoadConsumerKeys(getEnv); err != nil {
+			return err
+		}
+		dbOpts = append(dbOpts, postgres.WithErasureKeys(erasureKeys))
+	} else {
+		logger.Warn(erasureQueueEnv + " is not set: evt.customer.deleted is not consumed, a deleted customer's qualification sessions are not erased")
+	}
+
 	rabbitURL := getEnv("RABBITMQ_URL")
 	if rabbitURL == "" {
 		rabbitURL = "amqp://guest:guest@localhost:5672/"
@@ -150,8 +180,8 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	logger.Info("Connected to PostgreSQL")
 
-	sessionRepo := postgres.NewSessionRepository(db)
-	txManager := postgres.NewTxManager(db)
+	sessionRepo := postgres.NewSessionRepository(db, dbOpts...)
+	txManager := postgres.NewTxManager(db, dbOpts...)
 
 	// evt.qual.checked is written to outbox_events in the same transaction as
 	// the session and relayed to RabbitMQ by this worker.
@@ -259,6 +289,23 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		if err := rpcHandler.BindRPCHandlers(rpcConsumer); err != nil {
 			stop()
 			return nil, fmt.Errorf("failed to bind RPC handlers: %w", err)
+		}
+
+		if erasureKeys != nil {
+			// evt.customer.deleted: erase the customer's sessions, audit rows and outbox rows in one
+			// transaction. A malformed body is dead-lettered without retries, a database failure is
+			// retried.
+			eraser := postgres.NewEraser(db, erasureKeys, retention)
+			erasureConsumer, err := newConsumerFunc(conn, erasureExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+			if err != nil {
+				stop()
+				return nil, fmt.Errorf("failed to create erasure Consumer: %w", err)
+			}
+			consumers = append(consumers, erasureConsumer)
+			if err := erasureConsumer.Subscribe(evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)); err != nil {
+				stop()
+				return nil, fmt.Errorf("failed to subscribe erasure: %w", err)
+			}
 		}
 		return stop, nil
 	}

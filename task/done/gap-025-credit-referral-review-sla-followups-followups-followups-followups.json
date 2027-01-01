@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups-followups (PR #1033, https://github.com/rohekood/tmf-ai-demo/pull/1033).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/pocv, docs",
+  "depends_on": [
+    "gap-025-credit-referral-review-sla-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Rewrap the over-long rollback bullet in services/pocv/docs/RELEASE_NOTES.md (000014 entry, 'Rolling back is not a data-free step...').",
+      "done": true
+    },
+    {
+      "step": "Bound releaseNoteSQL in services/pocv/internal/infrastructure/postgres/migrate_test.go to the 'Re-running the cleanup' section (stop at the next heading) so an edit cannot make it pick a later sql block.",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-sla-followups-followups-followups-followups",
+    "pr_number": 1056,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1056",
+    "pushed_at": "2027-01-01T08:29:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:45:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1056",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: the section bound cuts at any line starting with '#', including deeper sub-headings; tracked in gap-025-credit-referral-review-sla-followups-followups-followups-followups-followups."
+      }
+    ],
+    "notes": "Release-note wording unchanged (word-diff is whitespace only). Real notes SQL still runs in TestReleaseNoteCleanupMatchesMigration000014 (breaking the SQL makes it fail). Mutations: removing the bound fails 'later section block ignored'; cutting at first newline fails 'own block' and 'unterminated'. pocv tests, coverage gate 100%, lint, vet, modules-standalone pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T09:30:57Z",
+    "verdict": "merge",
+    "notes": "Re-ran pocv tests by package (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. Skimmed diff: RELEASE_NOTES change is whitespace-only rewrap; cleanupSQLFromNotes bounded at next line starting with '#'. Own experiment: '#' line inside the sql block gives 'unterminated sql block' (fails loudly), a '####' sub-heading before the block gives 'lacks the sql block' (fails loudly), inline '#' mid-line is fine. Real notes have no '#'-leading lines in sql blocks. Follow-up followups x5 accepted as tracked. CI all green incl. CI summary on head 46d8db04."
+  }
+}
