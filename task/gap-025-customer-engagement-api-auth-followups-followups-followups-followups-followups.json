@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1014), all about services/customer-engagement/docs/ARCHITECTURE.md section 8.1.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -35,6 +35,14 @@
     {
       "step": "Pin the fix script's final 'balance = ledger sum' check (ARCHITECTURE.md 8.1 step 4) with a test: mutating it to IF false THEN currently passes every TestRunbook81_* test (verified). Add a case that makes it fail, e.g. a test-only BEFORE UPDATE trigger on loyalty_accounts that adds 1 to NEW.balance (simulating a write step 3 did not account for), expect the script to abort with 'balance' in the error and nothing changed; re-run the mutation and show it is now caught. Or, if kept untestable, remove the check and reword the doc (the 'or when the final check fails' sentence and step 4 comment) to say step 3 is the guarantee [Done: TestRunbook81_FixScriptRefusesABalanceThatIsNotTheLedgerSum (trigger skews each written balance by 1, script aborts 'balance 27 <> ledger sum 25', state unchanged). Mutation IF bal <> led -> IF false made it fail; reverted, passes.]",
       "done": true
+    },
+    {
+      "step": "Pin the 8.1 fix script's step 4 'IF rem <> want THEN' (sum(remaining) check) with a test: mutating it to IF false THEN passes every TestRunbook81_* today (verified). E.g. a test-only trigger on loyalty_transactions that changes remaining; expect abort with 'sum(remaining)' in the error and state unchanged; show the mutation is now caught",
+      "done": false
+    },
+    {
+      "step": "Pin the 8.1 fix script's step 3 'the customer has no loyalty account row to update' check with a test: mutating count < 1 to < 0 passes every TestRunbook81_* today (verified). Use a database where the customer has no account row; expect abort with that message and state unchanged; show the mutation is now caught. (If the check is unreachable because an earlier step aborts first, remove it and reword the doc instead)",
+      "done": false
     }
   ],
   "decisions": [
@@ -72,8 +80,15 @@
   "review": {
     "reviewed_at": "2027-01-01T05:45:10Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1037",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Re-review after rework round 1. TestRunbook81_FixScriptRefusesABalanceThatIsNotTheLedgerSum: mutation IF bal <> led -> IF false makes it fail ('An error is expected but got nil'); each test uses its own CREATE DATABASE (newDatabaseURL, dropped WITH FORCE in cleanup), so the test-only trigger cannot leak; -count=5 of TestRunbook81 passes. Per-package tests with -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone ok. Non-blocking: the sum(remaining) check and the no-account-row check of the script are also untested (mutations survive); filed in the open follow-ups task. CI run 53091741161 on 2ec026ce was still queued (runner backlog, never started) after 45 minutes, so CI is NOT confirmed for this head."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision: the two remaining untested abort checks in the 8.1 fix script must be covered here, for the same reason as the balance check: the runbook exists to be tested, and these are new safety aborts no test reaches. Confirmed: in services/customer-engagement/docs/ARCHITECTURE.md, 'IF rem <> want THEN' -> 'IF false THEN' (line 714) and 'FROM fix_accounts) < 1 THEN' -> '< 0' (line 697) each still pass every TestRunbook81_*. The balance-check mutation (IF bal <> led -> IF false) does fail TestRunbook81_FixScriptRefusesABalanceThatIsNotTheLedgerSum, so that rework is confirmed. Not run: the full merge gates (tests by package, coverage, lint, CI), skipped because the verdict is changed.",
+        "file": "services/customer-engagement/docs/ARCHITECTURE.md",
+        "line": 714
+      }
+    ],
+    "notes": "Re-review after rework round 1. TestRunbook81_FixScriptRefusesABalanceThatIsNotTheLedgerSum: mutation IF bal <> led -> IF false makes it fail ('An error is expected but got nil'); each test uses its own CREATE DATABASE (newDatabaseURL, dropped WITH FORCE in cleanup), so the test-only trigger cannot leak; -count=5 of TestRunbook81 passes. Per-package tests with -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone ok. Non-blocking: the sum(remaining) check and the no-account-row check of the script are also untested (mutations survive); filed in the open follow-ups task. CI run 53091741161 on 2ec026ce was still queued (runner backlog, never started) after 45 minutes, so CI is NOT confirmed for this head. OVERRIDE by pr-decision: the review filed the two untested checks as follow-ups, but they are new aborts in the same new script, so they are pulled into this task."
+  },
+  "stage": "needs_work"
 }
