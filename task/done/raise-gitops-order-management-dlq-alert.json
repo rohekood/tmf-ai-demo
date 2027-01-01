@@ -48,5 +48,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. Item 1 verbatim and unchanged; items 2-3 verbatim with MOVED prefix, carried unticked in the follow-up; decisions append-only; claims verified on tmf-gitops main 3bcb3d6 and the order-management chart (templates/prometheusrule.yaml, alert OrderManagementAssuranceDlqNotEmpty, queue and DLQ q.order.management.assurance.dlq, enabled=false by default)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:15:42Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (2 task files). Items 2-3 verbatim vs origin/main with only the MOVED prefix; follow-up carries them in full, unticked. Decisions append-only. Checked tmf-gitops origin/main 6fa6bae: no PrometheusRule/ServiceMonitor files, the four gitops board tasks open with nothing ticked, and prometheusRule.enabled not set for order-management; chart prometheusrule.yaml has alert OrderManagementAssuranceDlqNotEmpty and prometheusRule.enabled=false by default. validate-task-board passes."
   }
 }
