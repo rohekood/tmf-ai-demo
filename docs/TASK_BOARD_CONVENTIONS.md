@@ -3,23 +3,46 @@
 Rules the harness validator (`harness:validate-task-board`) does not encode itself. The board
 format is in the harness block of `CLAUDE.md`.
 
-## Closing a task as superseded or won't-do
+## Work that will not be done in this task
 
 The board has no `superseded` or `wontfix` status. `closed` means every checklist item is done and
-no question is open, so an item that will never be implemented cannot stay `done: false` in a
-closed task. Convention, which the validator already accepts (it checks shape, not wording):
+no question is open. The rule that governs everything below: **never tick a checklist item whose
+deliverable is not in the change.** An item that is superseded, abandoned or never implemented is
+not done, and is never ticked, prefixed or reworded to look done.
 
-1. Set the item's `done` to `true` and start its `step` with
-   `[superseded by <task id or owner decision and date>, not implemented] `, followed by the
-   original text. Never use the prefix for an item that was implemented.
-2. Append a `decisions` entry on the task saying which items were superseded, by what, and why
-   closing honestly is acceptable (nothing was delivered for them).
-3. If the replacement work is another task, name it in the prefix and make sure that task exists
-   on the board.
-4. Move the file to `task/done/` in the same commit, as for any closed task.
+### Never edit another task's checklist
 
-Reviewers: an item with the `[superseded ...` prefix needs a matching decision; without one, send
-the task back. Example: `task/done/gap-008-onetime-fee-payment.json`.
+A worker or reviewer never edits another task's checklist: not to add, reword, remove, move or
+tick an item. When work belongs to another open task, create a follow-up task instead (naming the
+other task by id in the description and, where useful, in `depends_on`). `decisions` are
+append-only on every task: to correct one, append a new entry. The one exception is a follow-up
+task created by the same PR, which that PR may keep editing. (Same rule as the `CLAUDE.md`
+paragraph "Other tasks' checklists and decisions".)
+
+### Handing an item off: MOVED
+
+To hand an item to another task:
+
+1. The item keeps its original text, prefixed `MOVED to <task-id>: <original text>`. Never delete
+   an item, and never reword it smaller.
+2. The receiving task (an existing open task, or a follow-up task created in the same PR) carries
+   the item unticked, with its full original scope.
+3. Append a `decisions` entry on the original task naming the receiving task and why.
+4. The MOVED item is ticked. Its deliverable is the hand-off itself: a named, open follow-up that
+   now owns the work (established practice, e.g. PR #1136). Ticking it does **not** claim the work
+   is done; the work is done only when the receiving task delivers it.
+
+### Work that is dropped rather than moved
+
+If an item will never be implemented and no task takes it over, do not tick it. Keep the task
+open and raise a `questions` entry or get the owner's decision; if the owner decides to drop it,
+record that decision and hand the item off as MOVED to a task that states the drop. If the
+validator blocks closing because an item is unticked, keep the task open or hand the item off as
+MOVED. Never tick around the validator.
+
+Reviewers: send a task back if an item is ticked without its deliverable in the change, if a
+hand-off lacks the `MOVED to <task-id>:` text, the matching `decisions` entry or the unticked item
+on the receiving task, or if a PR edits another task's checklist.
 
 A first-class `superseded` marker in the validator would need a change in the harness plugin
 (`rainoko/harness`); until then this convention applies.

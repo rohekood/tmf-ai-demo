@@ -30,9 +30,15 @@
       "recorded_by": "task-worker",
       "decision": "Re-checked the credential-fallback count: services/*/cmd/server/main.go has guest:guest in 17 files and postgres:password in 2 more (customer-management, qualification), so 19 files in total; the 'about 19 files' in real-no-default-credentials is correct. No edit to that task.",
       "rationale": "The review compared 17 (guest:guest only) to 19 (both patterns). Non-test Go files repo-wide with either pattern number 23, so the picking-up worker should still grep the whole tree (not only cmd/server/main.go) at the time. Did not edit the other task's description or checklist per board rules."
+    },
+    {
+      "timestamp": "2027-01-01T17:35:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Rewrote docs/TASK_BOARD_CONVENTIONS.md (review round 1): the earlier '[superseded by X, not implemented]' tick convention and the gap-008 example are gone. The doc now says never edit another task's checklist, decisions are append-only, hand-offs read 'MOVED to <task-id>: <original text>' with a decisions entry and an unticked item on the receiving task, and the MOVED item is ticked because the named open follow-up is its deliverable (as in PR #1136), without claiming the work is done. Undelivered items are never ticked; the task stays open instead.",
+      "rationale": "The earlier convention ticked undelivered work, against the owner rule and the CLAUDE.md paragraph in PR #1149. Rejected keeping the prefix for dropped work and rejected a validator change (harness plugin, out of scope). Item 1 is ticked only now that the doc is fixed."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/real-solution-gap-tasks-followups",
     "pr_number": 1151,
