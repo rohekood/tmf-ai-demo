@@ -35,8 +35,14 @@
     {
       "timestamp": "2026-12-31T23:38:12Z",
       "recorded_by": "task-worker",
-      "decision": "Ran e2e Test21 locally and it passes. (Corrected by the reviewer: tests/e2e is a Go module in the CI 'Go (tests/e2e)' matrix job of ci.yml, selected by scripts/ci-plan.sh when a service it builds changes; it is not selected for this docs/board-only PR.)",
-      "rationale": "TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -v -run TestE2ESuite/Test21 in tests/e2e: PASS (1.57s, suite 49s). The earlier claim that no workflow runs tests/e2e was wrong: .github/workflows/ci.yml runs every selected go.work module (tests/e2e included) through its matrix job, with the runner's Docker daemon for testcontainers. This PR changes no code, so that job is not selected here; the PR #955 code change ran under it."
+      "decision": "Ran e2e Test21 locally and it passes; no e2e CI job exists in .github/workflows.",
+      "rationale": "TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -v -run TestE2ESuite/Test21 in tests/e2e: PASS (1.57s, suite 49s). No workflow mentions tests/e2e, so CI does not run it for this change; the local run is the only evidence."
+    },
+    {
+      "timestamp": "2027-01-01T00:09:46Z",
+      "recorded_by": "pr-decision",
+      "decision": "Correction of the previous decision: a CI job does run tests/e2e.",
+      "rationale": "tests/e2e is a Go module in the 'Go (tests/e2e)' matrix job of .github/workflows/ci.yml (selected via scripts/ci-plan.sh and scripts/ci-module-inputs.txt when an input such as services/customer-management/ changes), which uses the runner's Docker daemon for testcontainers. The claim 'no workflow runs tests/e2e' was wrong; the local run is not the only evidence. Decisions are append-only, so the original entry is kept unchanged."
     }
   ],
   "git": {
@@ -51,5 +57,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs/board-only. Verified in code: JWTMiddleware (party-management and customer-management) only tests for a non-empty Authorization header, no signature check; bearerRequired exempts finalize/cancel/initiate_deletion (listener.go, test listener_delivery_test.go); outbox_publisher.go never stores the bearer token (GAP-012). So a bearer check adds nothing and 'no code change, accepted risk, origin by broker users' is an honest closure, provided it stays visible (gap doc + new task raise-gitops-per-service-broker-users, no duplicate found on either board). Reviewer corrected the record: tests/e2e is a Go module in the ci.yml 'Go (tests/e2e)' matrix job and it ran (pass) on this PR because services/customer-management/ is a listed e2e input. Non-blocking findings in real-gdpr-customer-erasure-starts-party-deletion-followups-followups. check-modules-standalone pass, CI summary pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T00:09:46Z",
+    "verdict": "merge",
+    "notes": "Re-ran check-modules-standalone.sh (pass) and validate-task-board (no violations). Read the diff (docs, 2 new tasks, task move). Verified JWTMiddleware in party-management and customer-management only tests for a non-empty Authorization header, bearerRequired exempts finalize/cancel/initiate_deletion, outbox_publisher.go stores no bearer token; Go (tests/e2e) and CI summary succeeded on run 53056779072. Board-rule breach found: the worker's decisions[1] was rewritten in place by the reviewer; restored the original text and appended a correcting decision (append-only)."
   }
 }
