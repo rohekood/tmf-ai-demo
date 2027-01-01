@@ -120,6 +120,9 @@ env:
     templates: ""
     # Name of an existing ConfigMap holding the templates file under templatesKey (used when
     # templates is empty).
+    # NOTE: there is no checksum annotation for an existing ConfigMap, so editing it does NOT roll the
+    # pods: the file is only re-read on a restart (kubectl rollout restart deployment/<release>). Inline
+    # templates above do roll the pods on change.
     templatesConfigMap: ""
     templatesKey: templates.json
     templatesMountPath: /etc/service-activation/nms
