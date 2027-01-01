@@ -263,7 +263,9 @@ func TestChargeCreatedPayloadMatchesTheInterfaceDocument(t *testing.T) {
 	assert.Contains(t, string(entry), handler.ChargePath+"/<id>")
 
 	db := newDB(t)
-	charges := []domain.Charge{orderCharge(), usageCharge()}
+	withAccount := orderCharge()
+	withAccount.AccountID = uuid.NewString()
+	charges := []domain.Charge{orderCharge(), usageCharge(), withAccount}
 	require.NoError(t, repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
 		for _, c := range charges {
 			if err := publisher.NewOutboxPublisher().PublishChargeCreated(ctx, c); err != nil {
@@ -274,9 +276,12 @@ func TestChargeCreatedPayloadMatchesTheInterfaceDocument(t *testing.T) {
 	}))
 	var rows []repository.OutboxEventModel
 	require.NoError(t, db.Find(&rows).Error)
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 3)
 	published := map[string]bool{}
-	byID := map[string]domain.Charge{charges[0].ID: charges[0], charges[1].ID: charges[1]}
+	byID := map[string]domain.Charge{}
+	for _, c := range charges {
+		byID[c.ID] = c
+	}
 	for _, r := range rows {
 		dec := json.NewDecoder(strings.NewReader(string(r.Payload)))
 		dec.UseNumber()
@@ -288,6 +293,11 @@ func TestChargeCreatedPayloadMatchesTheInterfaceDocument(t *testing.T) {
 		id, _ := rate["id"].(string)
 		require.Contains(t, byID, id)
 		assert.Equal(t, handler.ChargePath+"/"+id, rate["href"], "the href is the read API's address of the charge")
+		if acc := byID[id].AccountID; acc != "" {
+			ref := rate["billingAccount"].(map[string]any)
+			assert.Equal(t, acc, ref["id"])
+			assert.Equal(t, "/tmf-api/accountManagement/v4/billingAccount/"+acc, ref["href"])
+		}
 	}
 	documented := map[string]bool{}
 	flatten("", any(doc.Payload), documented)

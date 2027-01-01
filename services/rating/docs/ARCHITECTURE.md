@@ -65,14 +65,27 @@ order item (`itemKey` = the item's id, `#<position>` for an item without one), t
 quantity, unit amount, net, VAT rate, tax, gross (cents), currency, `billed` (false) and `ratedAt`.
 A `usage` charge has no order or item but a `usageId`, `usageType` and `usageDate` (section 7).
 
-**The billing account is the customer id.** Account Payment keeps one billing account per customer
-(`billing_accounts.customer_id` is unique) in its own database, and Rating reads no other service's
-database, so a charge names its account by the customer id (`billingAccount.id`).
-This is a deviation from TMF678, whose `billingAccount` (a `BillingAccountRef`) refers to a TMF666
-`BillingAccount` by that account's own id and href (`/accountManagement/v4/billingAccount/<id>`).
-Aligning needs an account lookup in Account Payment and a change in billing-invoicing, so it is the
-task `gap-025-rating-billing-account-id-tmf666`; until then the customer id is the convention, in the
-API, the event and billing-invoicing alike.
+**The billing account is Account Payment's TMF666 account.** A charge's `billingAccount` is a TMF678
+`BillingAccountRef` to the customer's `BillingAccount` by that account's own uuid and href
+(`/tmf-api/accountManagement/v4/billingAccount/<id>`, `@referredType` `BillingAccount`), in the read API and
+in `evt.billing.charge.created`. Account Payment keeps one account per customer in its own database and
+Rating reads no other service's database, so Rating asks it over HTTP (`internal/adapter/accounts`:
+`GET .../billingAccount?relatedParty.id=<customer>`, the lookup Billing and Invoicing already uses; the API
+asks for no credential yet, `gap-025-account-payment-api-auth`). The account is **not stored**: the customer
+has one account for good, so Rating looks it up when it rates (before the transaction opens, so no
+transaction waits on Account Payment) and when it reads, one call per request. The charge keeps its
+customer id, which the ownership check and the list's selector use.
+* A customer without an account is not rated: an order is retried (the event is redelivered until the
+  account exists, then dead-lettered like any failure), a usage record is refused (`422 noBillingAccount`).
+  Free usage needs no account: it is never announced. A read of an already stored charge whose customer has
+  no account (stored before this lookup) names the customer id, without an href, instead of failing.
+* Account Payment unreachable: an order is retried, a usage record or a read is `502 accountUnavailable`.
+* `ACCOUNT_PAYMENT_URL` (absolute http(s) URL) is optional so the image rolls out ahead of its
+  configuration: unset, charges name the customer id as before (a warning is logged).
+* The request side still names the customer: the list's `billingAccount.id` filter, the usage record's
+  `billingAccount.id` and Billing and Invoicing's `billRun` are the customer id (see section 4), because
+  billing-invoicing keys its bills on it; moving them is tracked in
+  `gap-025-billing-invoicing-account-id-tmf666`.
 
 An order is rated **as a whole or not at all**: an item that cannot be rated (a malformed or
 negative amount, a quantity that is not a positive integer, a priced (non-free) entry without `taxRate`, a
@@ -92,7 +105,8 @@ between 0 and 1, a positive quantity, a known type).
 ## 4. REST API (`internal/adapter/handler`)
 Read-only (plus the usage ingest of section 7), on the same port as the probes (`HTTP_PORT`, default 8080):
 * `GET /tmf-api/customerBillManagement/v4/appliedCustomerBillingRate?billingAccount.id=<customer id>[&offset=&limit=]`
-  newest first, `X-Total-Count`; `billingAccount.id` is required (1-128 characters).
+  newest first, `X-Total-Count`; `billingAccount.id` is required (1-128 characters). The filter takes the
+  customer id (section 2); the `billingAccount` each charge returns is the TMF666 account ref.
 * `GET .../appliedCustomerBillingRate/{id}`.
 
 Amounts are TMF `Money` (`{"unit":"EUR","value":119.98}`, always two decimals).
@@ -104,7 +118,7 @@ is checked before the query string or the id is read.
 
 | Scope | Allows |
 | --- | --- |
-| `charge:read` | a customer's own charges: the token needs the customer claim, and the billing account is the one whose id is that customer id (one account per customer) |
+| `charge:read` | a customer's own charges: the token needs the customer claim, and the charges are those of that customer (its one billing account) |
 | `charge:read:any` | the charges of every billing account: operators and calling services. Billing and Invoicing holds a client-credentials token with it to read the account it bills, so that credential can read every customer's charges: keep its secret to that service |
 
 Ownership: a customer lists its own account (the `billingAccount.id` filter may be left out); naming another account is `403`
@@ -154,6 +168,7 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   usage charge (`-- LOSSY:` first line), so take a backup first (`docs/BACKUP_RESTORE.md`,
   `docs/architecture/MIGRATIONS.md` s.4). The up file sets `lock_timeout = '5s'` and is tested as an
   upgrade from version 2 with order charges in place.
+* Optional `ACCOUNT_PAYMENT_URL` (absolute http(s) URL of Account Payment): charges name the customer's TMF666 billing account (section 2).
 * Optional `PRICING_URL` (absolute http(s) URL of Pricing) enables usage rating; with it `AUTH_TOKEN_URL`,
   `AUTH_AUDIENCE` and `PRICING_CLIENT_ID` (and `PRICING_CLIENT_SECRET`) are required, else the service does
   not start. Without it the usage endpoint answers `503` and everything else works as before.
@@ -227,6 +242,8 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
 | `409` | the id was used with other content |
 | `422` | Pricing has no usage price for the offering and type |
 | `502` | Pricing could not answer; nothing stored, resend |
+| `422` `noBillingAccount` | the customer has no billing account |
+| `502` `accountUnavailable` | Account Payment could not be asked |
 | `503` | usage rating is not configured (`PRICING_URL` unset) |
 
 The scope is checked before the body is read. The audit user of the insert is the token's subject (the

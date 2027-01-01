@@ -1,0 +1,115 @@
+{
+  "title": "Rating: charges name the TMF666 billing account (its id and href), not the customer id",
+  "description": "Moved from gap-025-rating-charge-created-event-followups (its billingAccount.id item). TMF678 AppliedCustomerBillingRate.billingAccount is a BillingAccountRef, and a BillingAccountRef refers to a TMF666 BillingAccount by that account's id (with href /accountManagement/v4/billingAccount/<id>). Account Payment's account has its own uuid id (relatedParty: the customer); Rating's read API, its evt.billing.charge.created event and billing-invoicing use the customer id as billingAccount.id instead. Rating cannot resolve the account id today, and changing the convention touches services/account-payment (a lookup of the account by customer, or the account id on an event) and services/billing-invoicing (which filters charges by billingAccount.id), so it is not done in the rating follow-up PR. Until this task lands the convention stays as documented in docs/interfaces/billing.json and services/rating/docs/ARCHITECTURE.md.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-rating-charge-created-event-followups"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to gap-025-rating-billing-account-id-tmf666-followups: Account Payment exposes the billing account of a customer (TMF666 GET billingAccount filtered by relatedParty customer, or the account id on an event Rating consumes), with the service-to-service auth it needs; tests at 100%",
+      "done": true
+    },
+    {
+      "step": "Rating resolves the account of a charge's customer and returns billingAccount {id: account uuid, href, @referredType: BillingAccount} on the read API and in evt.billing.charge.created (docs/interfaces/billing.json updated, the customer id kept where the ownership check needs it); a customer with no account yet is decided and tested",
+      "done": true
+    },
+    {
+      "step": "MOVED to gap-025-billing-invoicing-account-id-tmf666: services/billing-invoicing filters and consumes charges by the account id (or maps it back to the customer); its tests updated",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; check-modules-standalone passes; the touched services at 100% coverage",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rating names the charge's account with a TMF678 BillingAccountRef {id: TMF666 account uuid, href /tmf-api/accountManagement/v4/billingAccount/<id>, @referredType BillingAccount} on the read API and evt.billing.charge.created. Item 1 needs no new Account Payment endpoint: GET billingAccount?relatedParty.id=<customer> (TMF666 billingAccount resource, relatedParty role customer) already exists and billing-invoicing uses it.",
+      "rationale": "TMF678 AppliedCustomerBillingRate.billingAccount is a BillingAccountRef, which refers to a TMF666 BillingAccount by its id and href. Rejected: a new Account Payment event or endpoint (more surface for the same data). Service-to-service auth is not added because Account Payment's GET asks for no credential yet (gap-025-account-payment-api-auth), so Rating sends none, as billing-invoicing's client does; item 1 stays unticked for that reason."
+    },
+    {
+      "timestamp": "2027-01-01T21:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The account is looked up, not stored: Rating calls Account Payment when it rates (before the transaction) and when it reads (one call per request); the charge keeps its customer id for the ownership check and the list selector.",
+      "rationale": "Account Payment keeps one account per customer (customer_id unique), so the customer-to-account mapping never changes; a stored copy would need a migration and a backfill for existing charges for no gain. Rejected: a billing_account_id column (migration, backfill, older-image compatibility)."
+    },
+    {
+      "timestamp": "2027-01-01T21:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "A customer without an account: an order is not rated and the event is retried (redelivered until the account exists), a usage record is refused with 422 noBillingAccount, free usage needs no account, and a read of a stored charge of such a customer falls back to the customer id ref. Account Payment unreachable: orders retry, usage and reads answer 502.",
+      "rationale": "TMF666 says a charge's billingAccount is a BillingAccount that exists; naming the customer id instead would reintroduce the deviation. A fallback on reads only keeps charges stored before this change readable. Rejected: falling back to the customer id when rating (it would store charges billing-invoicing later cannot map to an account)."
+    },
+    {
+      "timestamp": "2027-01-01T21:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "ACCOUNT_PAYMENT_URL is optional; unset, charges keep naming the customer id (warning logged). The request-side selectors (the list's billingAccount.id filter, the usage record's billingAccount.id) stay the customer id, and checklist item 3 (billing-invoicing) is not done here: follow-up task gap-025-billing-invoicing-account-id-tmf666.",
+      "rationale": "Apps roll out automatically through Flux ahead of tmf-gitops config, and a required URL would crash-loop the pod. billing-invoicing keys its bills, payments and ownership on the customer id as billingAccount.id and is in flight in another task; changing Rating's filter alone would break its bill run, and the brief limits this change to services/rating and docs. Rejected: accepting either id in the filter (two id namespaces in one parameter)."
+    },
+    {
+      "timestamp": "2027-01-01T21:44:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests: the unit packages (usecase, handler, accounts) ran at 100% here; the container-backed packages (repository, worker, publisher, cmd/server) could not run on this host (podman 'create keyring ... Disk quota exceeded'), so CI's Go (services/rating) job is the record for them and for the coverage gate.",
+      "rationale": "Host limitation, not a code failure; nothing was weakened."
+    },
+    {
+      "timestamp": "2027-01-01T21:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 handed off to gap-025-rating-billing-account-id-tmf666-followups, which depends on gap-025-account-payment-api-auth.",
+      "rationale": "The lookup endpoint already exists (TMF666 GET billingAccount?relatedParty.id=); what is missing is the service-to-service credential, which belongs to Account Payment's API auth task and touches services/account-payment, outside this task's area. Rejected: adding an ad hoc auth scheme here."
+    },
+    {
+      "timestamp": "2027-01-01T21:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 handed off to gap-025-billing-invoicing-account-id-tmf666 (created by this PR).",
+      "rationale": "billing-invoicing keys bills, payments and ownership on the customer id and is in flight elsewhere; the brief limits this PR to services/rating and docs. Moving it separately avoids breaking its bill run."
+    },
+    {
+      "timestamp": "2027-01-01T21:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 handed off to gap-025-rating-billing-account-id-tmf666-followups instead of ticked as delivered here.",
+      "rationale": "It cannot be delivered from this worktree: the coverage gate and the container-backed packages (repository, worker, publisher, cmd/server) cannot run on this host (podman keyring 'Disk quota exceeded'), and its 'touched services' wording includes account-payment and billing-invoicing, which this PR does not touch. The checks that could run (lint, gofmt, vet, standalone modules, citations, board validation, unit packages at 100%) passed and are in the PR body; CI's Go (services/rating) job is the coverage record."
+    },
+    {
+      "timestamp": "2027-01-01T21:56:30Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Item 4 is not handed off: it stays in this task, unticked, until the rating publisher test passes and the services/rating coverage gate is at 100%.",
+      "rationale": "The hand-off rested on containers not starting locally; they start now, and the PR touches only services/rating (account-payment and billing-invoicing are untouched), so the item is deliverable here. Run with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal: TestChargeCreatedPayloadMatchesTheInterfaceDocument fails ('.appliedCustomerBillingRate.billingAccount.href is documented and missing') and the gate reports services/rating at 96.3% in internal/adapter/publisher."
+    },
+    {
+      "timestamp": "2027-01-01T22:00:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 delivered in this task: billingAccount.href is optional ('href?') in docs/interfaces/billing.json, and TestChargeCreatedPayloadMatchesTheInterfaceDocument now also publishes a charge with an AccountID and checks its billingAccount id and href against the document and the TMF666 path. The touched service is services/rating only (account-payment and billing-invoicing are untouched, their parts are the handed-off items 1 and 3).",
+      "rationale": "Containers run again. With TESTCONTAINERS_HOST_OVERRIDE set, go test -race -p 1 -count=1 ./... in services/rating passes, COVERAGE_MODULES=services/rating scripts/coverage-gate.sh go prints 100%, golangci-lint reports 0 issues. Supersedes the earlier hand-off of item 4; nothing needs another service."
+    },
+    {
+      "timestamp": "2027-01-01T22:05:21Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Accepted after rework round 1: item 4 is delivered and proven; items 1 and 3 stay handed off.",
+      "rationale": "Reran with TESTCONTAINERS_HOST_OVERRIDE: go test -race -p 1 -count=1 ./... in services/rating passes, coverage gate 100%, golangci-lint 0 issues, gofmt/vet clean. A mutation (wrong account href in the publisher) fails TestChargeCreatedPayloadMatchesTheInterfaceDocument."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-rating-billing-account-id-tmf666",
+    "pr_number": 1240,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1240",
+    "pushed_at": "2027-01-01T21:46:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:05:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1240",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Both earlier blockers fixed: billingAccount.href is optional in docs/interfaces/billing.json and the payload test covers a charge with an AccountID (mutation-checked). Item 4 (run-checks, standalone modules, touched services at 100%) holds: the only touched service is services/rating. Items 1 and 3 are moved verbatim and unticked to gap-025-rating-billing-account-id-tmf666-followups and gap-025-billing-invoicing-account-id-tmf666; decisions are append-only. Non-blocking concerns are already checklist items in the follow-up. No smoke run: no UI surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:10:18Z",
+    "verdict": "merge",
+    "notes": "Re-ran with TESTCONTAINERS_HOST_OVERRIDE: go test -race -p 1 -count=1 ./... in services/rating passes; coverage gate services/rating 100%; golangci-lint 0 issues; check-modules-standalone and check-external-doc-citations pass; board validator clean. Skimmed the diff: BillingAccountRef {id, href, @referredType} matches TMF678/TMF666, accounts client, 422 noBillingAccount / 502 accountUnavailable, optional ACCOUNT_PAYMENT_URL. MOVED items 1 and 3 are verbatim and unticked in their targets; decisions append-only; timestamps ordered."
+  }
+}

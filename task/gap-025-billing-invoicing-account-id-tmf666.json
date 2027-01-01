@@ -1,0 +1,30 @@
+{
+  "title": "Billing and Invoicing: key charges, bills and bill runs on the TMF666 billing account id, not the customer id",
+  "description": "Split from gap-025-rating-billing-account-id-tmf666 (its checklist item 3). Rating now returns billingAccount {id: Account Payment's account uuid, href} on every charge and in evt.billing.charge.created, but its list filter billingAccount.id, its usage record's billingAccount.id and billing-invoicing's billRun / customerBill / paymentAllocation billingAccount.id are still the customer id, because billing-invoicing keys bills, payments and ownership on it. TMF678/TMF666 make billingAccount.id the account's own id. Move billing-invoicing (and Rating's filter and ownership check, which map the account id back to the customer through Account Payment's GET billingAccount/{id}) to the account id, with tests at 100%.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-rating-billing-account-id-tmf666"
+  ],
+  "checklist": [
+    {
+      "step": "services/billing-invoicing filters and consumes charges by the account id (or maps it back to the customer); its tests updated",
+      "done": false
+    },
+    {
+      "step": "billing-invoicing's billRun, paymentAllocation, customerBill and credit note APIs take and return the TMF666 account id as billingAccount.id (href included), with the customer claim mapped to its account for ownership; tests updated at 100%",
+      "done": false
+    },
+    {
+      "step": "Rating's appliedCustomerBillingRate billingAccount.id filter and the usage record's billingAccount.id take the account id (mapped back to the customer for ownership); docs/interfaces and both ARCHITECTURE.md files updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; check-modules-standalone passes; the touched services at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

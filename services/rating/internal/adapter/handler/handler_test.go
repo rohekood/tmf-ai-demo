@@ -138,6 +138,25 @@ func TestGetCharge_IsATMF678AppliedCustomerBillingRate(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `"value":20.00`, "amounts keep their two decimals")
 }
 
+// billingAccount is a TMF666 BillingAccountRef: the account's own id and href, not the customer id,
+// which stays the ownership check's (a customer reads its charge, another customer gets a 404).
+func TestGetCharge_NamesTheTMF666BillingAccount(t *testing.T) {
+	svc := newSvc()
+	svc.charge.AccountID = "acc-1"
+	h := serve(svc)
+	rec := get(h, handler.ChargePath+"/ch-1")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(),
+		`"billingAccount":{"id":"acc-1","href":"/tmf-api/accountManagement/v4/billingAccount/acc-1","@referredType":"BillingAccount"}`)
+
+	assert.Equal(t, http.StatusOK, getAs(h, customerToken("cust-1", handler.ScopeChargeRead), handler.ChargePath+"/ch-1").Code)
+	assert.Equal(t, http.StatusNotFound, getAs(h, customerToken("cust-2", handler.ScopeChargeRead), handler.ChargePath+"/ch-1").Code)
+
+	rec = get(h, handler.ChargePath+"?billingAccount.id=cust-1")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"billingAccount":{"id":"acc-1","href":`)
+}
+
 func TestMoneyIsADecimalWithTwoDigits(t *testing.T) {
 	svc := newSvc()
 	svc.charge.Net, svc.charge.Tax, svc.charge.Gross = 5, 105, 110

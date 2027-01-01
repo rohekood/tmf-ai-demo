@@ -27,6 +27,10 @@ var (
 	ErrNotFound       = errors.New("not found")
 	ErrInvalidEvent   = errors.New("invalid event")
 	ErrInvalidRequest = errors.New("invalid request")
+	// ErrNoAccount: Account Payment has no billing account of the customer.
+	ErrNoAccount = errors.New("no billing account")
+	// ErrAccountUnavailable: Account Payment could not say which account the customer has.
+	ErrAccountUnavailable = errors.New("billing account unavailable")
 )
 
 // Charge types. A recurring charge is the item's price for one billing period; a oneTime charge
@@ -55,9 +59,14 @@ const (
 // price without VAT, Tax the VAT, Gross their sum. It is unique per (OrderID, ItemKey, Type).
 type Charge struct {
 	ID string
-	// CustomerID names the billing account: Account Payment keeps one account per customer.
+	// CustomerID is the customer the charge is for: the ownership check and the charge's selector
+	// (Account Payment keeps one account per customer).
 	CustomerID string
-	OrderID    string
+	// AccountID is the id of the customer's TMF666 billing account in Account Payment. It is not
+	// stored: the use cases fill it (empty when no account lookup is configured or a stored
+	// charge's customer has no account).
+	AccountID string
+	OrderID   string
 	// ItemKey is the order item's id, or "#<position>" for an item without one.
 	ItemKey    string
 	OfferingID string

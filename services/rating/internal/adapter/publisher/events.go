@@ -26,8 +26,8 @@ const (
 // the read API returns for the charge, minus what Rating does not know (appliedTax is kept;
 // product and bill are left out: a charge names its offering in a characteristic, and a new
 // charge is on no bill). Amounts are Money with a decimal value, never floats. The body is not
-// free of personal data: billingAccount.id is the customer id, personal data (D7 in
-// docs/architecture/PERSONAL_DATA.md), and the outbox headers carry the acting user. Fields that
+// free of personal data: billingAccount.id is the account uuid, or the customer id (personal data,
+// D7 in docs/architecture/PERSONAL_DATA.md) when no account lookup is configured, and the outbox headers carry the acting user. Fields that
 // do not apply to the charge's kind are left out of the characteristics.
 type chargeCreated struct {
 	Rate rate `json:"appliedCustomerBillingRate"`
@@ -59,11 +59,23 @@ type tax struct {
 	TaxAmount money       `json:"taxAmount"`
 }
 
-// ref is a TMF BillingAccountRef. Account Payment's account has its own id; Rating names the
-// account by the customer id, so no href is given.
+// ref is a TMF BillingAccountRef: the TMF666 account's id and href in Account Payment.
 type ref struct {
 	ID           string `json:"id"`
+	Href         string `json:"href,omitempty"`
 	ReferredType string `json:"@referredType"`
+}
+
+// accountPath is Account Payment's TMF666 billing account collection: the href of an account.
+const accountPath = "/tmf-api/accountManagement/v4/billingAccount"
+
+// accountRef names the charge's account by its id and href. A charge whose account is unknown (no
+// account lookup configured) names the customer id, without an href, as before.
+func accountRef(c domain.Charge) ref {
+	if c.AccountID == "" {
+		return ref{ID: c.CustomerID, ReferredType: "BillingAccount"}
+	}
+	return ref{ID: c.AccountID, Href: accountPath + "/" + c.AccountID, ReferredType: "BillingAccount"}
 }
 
 type characteristic struct {
@@ -77,7 +89,7 @@ func toChargeCreated(c domain.Charge) chargeCreated {
 		Date: c.RatedAt.UTC().Format(time.RFC3339), Description: "order " + c.OrderID + " item " + c.ItemKey,
 		TaxExcludedAmount: amount(c.Net, c.Currency), TaxIncludedAmount: amount(c.Gross, c.Currency),
 		AppliedTax:     []tax{{TaxRate: json.Number(c.TaxRate), TaxAmount: amount(c.Tax, c.Currency)}},
-		BillingAccount: ref{ID: c.CustomerID, ReferredType: "BillingAccount"},
+		BillingAccount: accountRef(c),
 		Characteristic: []characteristic{
 			{Name: "orderId", Value: c.OrderID},
 			{Name: "itemId", Value: c.ItemKey},

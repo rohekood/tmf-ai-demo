@@ -32,9 +32,9 @@ type characteristic struct {
 	Value string `json:"value"`
 }
 
-// chargeDTO is a TMF678 AppliedCustomerBillingRate: the charge on the billing account of the
-// customer (billingAccount.id is the customer id, Account Payment keeps one account per
-// customer). type is the charge type, recurring or oneTime; taxExcludedAmount is the net,
+// chargeDTO is a TMF678 AppliedCustomerBillingRate: the charge on the customer's billing account
+// (billingAccount is a TMF666 BillingAccountRef: the account's id and href in Account Payment; the
+// customer id only for a customer whose account Rating cannot name). type is the charge type, recurring or oneTime; taxExcludedAmount is the net,
 // taxIncludedAmount the gross.
 type chargeDTO struct {
 	ID                string           `json:"id"`
@@ -49,6 +49,18 @@ type chargeDTO struct {
 	BillingAccount    ref              `json:"billingAccount"`
 	Characteristic    []characteristic `json:"characteristic"`
 	AtType            string           `json:"@type"`
+}
+
+// accountPath is Account Payment's TMF666 billing account collection: the href of an account.
+const accountPath = "/tmf-api/accountManagement/v4/billingAccount"
+
+// accountRef is the charge's TMF666 BillingAccountRef. A charge whose account is unknown (no
+// account lookup configured, or a customer without an account) names the customer id, as before.
+func accountRef(c domain.Charge) ref {
+	if c.AccountID == "" {
+		return ref{ID: c.CustomerID, ReferredType: "BillingAccount"}
+	}
+	return ref{ID: c.AccountID, Href: accountPath + "/" + c.AccountID, ReferredType: "BillingAccount"}
 }
 
 // decimal formats an amount in cents as a decimal with two fraction digits.
@@ -70,7 +82,7 @@ func fromCharge(c domain.Charge) chargeDTO {
 		TaxExcludedAmount: decimal(c.Net, c.Currency),
 		TaxIncludedAmount: decimal(c.Gross, c.Currency),
 		AppliedTax:        []tax{{TaxRate: json.Number(c.TaxRate), TaxAmount: decimal(c.Tax, c.Currency)}},
-		BillingAccount:    ref{ID: c.CustomerID, ReferredType: "BillingAccount"},
+		BillingAccount:    accountRef(c),
 		Characteristic: []characteristic{
 			{Name: "orderId", Value: c.OrderID},
 			{Name: "itemId", Value: c.ItemKey},

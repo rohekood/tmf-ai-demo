@@ -26,6 +26,7 @@ import (
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
 	"tmf/pkg/rabbitmq"
+	"tmf/services/rating/internal/adapter/accounts"
 	"tmf/services/rating/internal/adapter/handler"
 	"tmf/services/rating/internal/adapter/pricing"
 	"tmf/services/rating/internal/adapter/publisher"
@@ -144,7 +145,15 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), pricer, publisher.NewOutboxPublisher())
+	resolver, err := accountResolver(getEnv)
+	if err != nil {
+		return err
+	}
+	var opts []usecase.Option
+	if resolver != nil {
+		opts = append(opts, usecase.WithAccounts(resolver))
+	}
+	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), pricer, publisher.NewOutboxPublisher(), opts...)
 	events := handler.NewEvents(uc)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
@@ -206,6 +215,18 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	<-ctx.Done()
 	slog.Info("Shutting down...")
 	return nil
+}
+
+// accountResolver builds the client of Account Payment that names a charge's TMF666 billing
+// account, from ACCOUNT_PAYMENT_URL (an absolute http or https URL). Without it the service starts
+// and charges name the customer id, as before the lookup existed.
+func accountResolver(getEnv func(string) string) (ports.AccountResolver, error) {
+	base := getEnv("ACCOUNT_PAYMENT_URL")
+	if base == "" {
+		slog.Warn("ACCOUNT_PAYMENT_URL is not set: charges name the customer id, not the TMF666 billing account")
+		return nil, nil
+	}
+	return accounts.New(base, nil)
 }
 
 // usagePricer builds the client of Pricing that usage rating needs, from PRICING_URL (an absolute

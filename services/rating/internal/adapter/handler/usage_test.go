@@ -121,6 +121,8 @@ func TestPostUsage_MapsTheFailures(t *testing.T) {
 		"reused id":      {domain.ErrUsageConflict, http.StatusConflict},
 		"no price":       {domain.ErrNoUsagePrice, http.StatusUnprocessableEntity},
 		"pricing down":   {domain.ErrPriceUnavailable, http.StatusBadGateway},
+		"no account":     {domain.ErrNoAccount, http.StatusUnprocessableEntity},
+		"account down":   {domain.ErrAccountUnavailable, http.StatusBadGateway},
 		"not configured": {domain.ErrUsageDisabled, http.StatusServiceUnavailable},
 		"anything else":  {errors.New("db down"), http.StatusInternalServerError},
 	} {
