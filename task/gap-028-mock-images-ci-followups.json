@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-028-mock-images-ci review",
   "description": "Non-blocking findings from the review of gap-028-mock-images-ci (PR https://github.com/rohekood/tmf-ai-demo/pull/1078).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": ".github/workflows",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Build both mock images in PR CI without publishing: add a pull_request path (e.g. a docker build job in ci.yml or a push:false input on _service-ci-template.yml) so a change to the mock Dockerfiles/CMD_PATH is caught before merge; today only push to main/feature/feat/fix branches runs mock-providers-ci.yml, and it pushes to ghcr.",
-      "done": false
+      "done": true
     },
     {
       "step": "Releases of mock-gis/mock-billing are cut only when a commit touches services/*/cmd/mock-*/ (semantic-release-monorepo scopes to service_path); changes to the Dockerfile, go.mod/go.sum or pkg/** trigger the workflow but release nothing, so the published image goes stale. Decide and document (or adjust) how those changes reach a new image, e.g. a workflow_dispatch note in releases/README.md.",
-      "done": false
+      "done": true
     },
     {
       "step": "Pin the actions used by _service-ci-template.yml (checkout, docker/*, cycjimmy/semantic-release-action) by commit SHA if the project wants SHA pins; they are referenced by tag today (pre-existing, no repo policy found).",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T15:08:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Pin the six third-party actions in _service-ci-template.yml by commit SHA with a version comment.",
+      "rationale": "ci.yml already pins actions/checkout, setup-go, setup-node, golangci-lint-action and setup-helm by SHA with '# vX' comments, so SHA pinning is the project practice; the template was the outlier. Rejected leaving tags: mutable tags on a workflow that holds packages:write."
+    },
+    {
+      "timestamp": "2027-01-01T15:08:13Z",
+      "recorded_by": "task-worker",
+      "decision": "PR build via a pull_request trigger on mock-providers-ci.yml with the same paths; the shared template skips ghcr login and sets push:false when event_name is pull_request.",
+      "rationale": "Smallest change, no new input, no other caller has a pull_request trigger so they are unaffected. Rejected a job in ci.yml (PR #1084 edits ci.yml, and it would duplicate the build args). Both platforms are still built so arm64 breakage is caught."
+    },
+    {
+      "timestamp": "2027-01-01T15:08:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Document workflow_dispatch on main as the way to release Dockerfile/go.mod/pkg changes; no change to release scoping.",
+      "rationale": "The template's dispatch path already force-cuts a patch tag and pushes. Widening semantic-release scope would create releases for unrelated pkg/** changes. Documented in releases/README.md and the workflow header."
     }
   ]
 }
