@@ -9,11 +9,11 @@
   ],
   "checklist": [
     {
-      "step": "tmf-gitops (on hold, do when it resumes): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.quote.customer.erasure with x-dead-letter-exchange q.quote.customer.erasure.dlx, that fanout exchange, the queue q.quote.customer.erasure.dlq and its binding, and the binding customer.events -> q.quote.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes. Also add ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) to the tmf-secrets of every environment that enables quote (chart quote 0.3.0 refuses to start the pod without it) and set env.appEnv to the real environment name [tracked by task raise-gitops-quote-erasure-items; no tmf-gitops edit here]",
+      "step": "MOVED to task raise-gitops-quote-erasure-items: tmf-gitops (on hold, do when it resumes): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.quote.customer.erasure with x-dead-letter-exchange q.quote.customer.erasure.dlx, that fanout exchange, the queue q.quote.customer.erasure.dlq and its binding, and the binding customer.events -> q.quote.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes. Also add ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) to the tmf-secrets of every environment that enables quote (chart quote 0.3.0 refuses to start the pod without it) and set env.appEnv to the real environment name",
       "done": true
     },
     {
-      "step": "Delete the anonymised accepted quotes (customer_id erased-*) and their audit rows when the 7-year period ends: the retention job belongs to real-data-retention-policy; add quote's quotes table (clock: accepted_at) to its table list, and prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4 [tracked by task real-data-retention-quote-accepted]",
+      "step": "MOVED to task real-data-retention-quote-accepted: Delete the anonymised accepted quotes (customer_id erased-*) and their audit rows when the 7-year period ends: the retention job belongs to real-data-retention-policy; add quote's quotes table (clock: accepted_at) to its table list, and prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4",
       "done": true
     },
     {
@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:40:00Z",
@@ -72,6 +72,12 @@
       "recorded_by": "task-worker",
       "decision": "docs/architecture/PERSONAL_DATA.md is not edited for the 'REST never puts a user into the context' rewording.",
       "rationale": "It is in the in-flight list of other work; its quote rows say only that a changed anonymised quote is audited as system.quote 'never as the caller, who may be the customer', which stays true as defence in depth. The accurate wording is in quote's ARCHITECTURE.md s.8."
+    },
+    {
+      "timestamp": "2027-01-01T12:41:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist items 1 and 2 are MOVED to tasks raise-gitops-quote-erasure-items and real-data-retention-quote-accepted, not done here.",
+      "rationale": "Their deliverables (tmf-gitops RabbitMQ/ERASURE_REF_KEY mirror; quote retention job) are not built by this task. They are ticked only as hand-off, with step text saying MOVED, as the reviewer required; this supersedes the earlier wording that they were ticked as tracked. Rejected: leaving them unticked, which would block closing a task whose remaining work lives on the other tasks."
     }
   ],
   "git": {
