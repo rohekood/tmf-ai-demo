@@ -44,6 +44,12 @@ func declareEventExchanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, b := range EventBindings {
+		// Drop a leftover of another test first (deleting an absent exchange is a
+		// no-op): a non-durable one would make the durable declare fail with
+		// PRECONDITION_FAILED, which must not depend on the order or repeat count.
+		if err := ch.ExchangeDelete(b.Exchange, false, false); err != nil {
+			t.Fatal(err)
+		}
 		if err := ch.ExchangeDeclare(b.Exchange, "topic", true, false, false, false, nil); err != nil {
 			t.Fatal(err)
 		}
