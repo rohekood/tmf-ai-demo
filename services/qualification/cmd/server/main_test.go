@@ -262,12 +262,15 @@ type fakeConsumer struct {
 	subscribeErr error
 	subscribed   atomic.Int32
 	closed       atomic.Int32
+	key          string
+	handler      rabbitmq.ConsumerHandler
 }
 
-func (f *fakeConsumer) Subscribe(string, rabbitmq.ConsumerHandler) error {
+func (f *fakeConsumer) Subscribe(key string, h rabbitmq.ConsumerHandler) error {
 	if f.subscribeErr != nil {
 		return f.subscribeErr
 	}
+	f.key, f.handler = key, h
 	f.subscribed.Add(1)
 	return nil
 }
@@ -285,6 +288,7 @@ type fakes struct {
 	consumerFailAt  int
 	cmdSubscribeErr error
 	rpcSubscribeErr error
+	erasureSubErr   error
 	pubURL          string
 }
 
@@ -332,6 +336,8 @@ func (f *fakes) install(t *testing.T) {
 			c.subscribeErr = f.cmdSubscribeErr
 		case "q.qual.rpc":
 			c.subscribeErr = f.rpcSubscribeErr
+		case erasureQueueName:
+			c.subscribeErr = f.erasureSubErr
 		}
 		f.consumers = append(f.consumers, c)
 		return c, nil
@@ -675,6 +681,15 @@ func TestRun_Errors(t *testing.T) {
 		{"command subscribe", func(_ *testing.T, f *fakes, _ map[string]string) { f.cmdSubscribeErr = errBoom }, "failed to subscribe command"},
 		{"rpc consumer", func(_ *testing.T, f *fakes, _ map[string]string) { f.consumerFailAt = 2 }, "failed to create RPC Consumer"},
 		{"rpc bind", func(_ *testing.T, f *fakes, _ map[string]string) { f.rpcSubscribeErr = errBoom }, "failed to bind RPC handlers"},
+		{"erasure keys missing", func(_ *testing.T, _ *fakes, v map[string]string) {
+			v[erasureQueueEnv] = erasureQueueName
+		}, "ERASURE_REF_KEY"},
+		{"erasure consumer", func(_ *testing.T, f *fakes, v map[string]string) {
+			v[erasureQueueEnv], v["APP_ENV"], f.consumerFailAt = erasureQueueName, "test", 3
+		}, "failed to create erasure Consumer"},
+		{"erasure subscribe", func(_ *testing.T, f *fakes, v map[string]string) {
+			v[erasureQueueEnv], v["APP_ENV"], f.erasureSubErr = erasureQueueName, "test", errBoom
+		}, "failed to subscribe erasure"},
 		{"health port taken", func(t *testing.T, _ *fakes, v map[string]string) {
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {

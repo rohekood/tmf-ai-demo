@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"tmf/pkg/audituser"
+	"tmf/pkg/erasure"
 )
 
 // SystemUser is the audit identity of the qualification service's own workers (outbox relay)
@@ -52,10 +53,22 @@ func WriteTx(ctx context.Context) (DBTX, error) {
 // TxManager implements ports.TransactionManager on database/sql. It is the single place that
 // opens a transaction and sets the audit user.
 type TxManager struct {
-	db *sql.DB
+	db   *sql.DB
+	keys *erasure.Keys // nil: no ledger check (the erasure consumer is off)
 }
 
-func NewTxManager(db *sql.DB) *TxManager { return &TxManager{db: db} }
+func NewTxManager(db *sql.DB, opts ...Option) *TxManager {
+	return &TxManager{db: db, keys: apply(opts).keys}
+}
+
+type actorErasedKey struct{}
+
+// actorErased reports whether RunAs replaced the acting user of ctx's transaction by the system
+// user because that user is an erased customer.
+func actorErased(ctx context.Context) bool {
+	v, _ := ctx.Value(actorErasedKey{}).(bool)
+	return v
+}
 
 // Run executes fn in one transaction acting for the user on ctx (the system user when ctx has
 // none); see RunAs.
@@ -79,10 +92,24 @@ func (m *TxManager) RunAs(ctx context.Context, user string, fn func(ctx context.
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// A write made by an erased customer (a late command of theirs) is audited as the system and
+	// stores no user in its outbox headers: the customer's id must not come back where no later
+	// erase would redact it. The check holds the customer's lock until the commit.
+	ctx = context.WithValue(ctx, txContextKey{}, tx)
+	if user != SystemUser {
+		gone, err := erased(ctx, m.keys, tx, user)
+		if err != nil {
+			return err
+		}
+		if gone {
+			user = SystemUser
+			ctx = context.WithValue(ctx, actorErasedKey{}, true)
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.current_user', $1, true)`, user); err != nil {
 		return fmt.Errorf("failed to set audit user: %w", err)
 	}
-	if err := fn(context.WithValue(ctx, txContextKey{}, tx)); err != nil {
+	if err := fn(ctx); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
