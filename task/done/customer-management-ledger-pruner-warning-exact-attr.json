@@ -31,5 +31,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only change; asserts level, msg and setting by equality on a parsed JSON slog record. Mutation ERASURE_LEDGER_RETENTIONX makes it fail (run locally, reverted). CI green at fb416099. No other task edited."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:51:54Z",
+    "verdict": "merge",
+    "notes": "Read the test-only diff (followups_test.go: JSON slog handler, equality on level, msg, setting). Re-ran the test locally (passes, no containers), golangci-lint on services/customer-management (0 issues), validate-task-board (clean). fb416099..HEAD touches task JSON only; branch diff is the test file plus this task file, no other task edited. worker.go:78 emits the asserted msg and setting."
   }
 }
