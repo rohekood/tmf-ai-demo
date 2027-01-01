@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. TestDo_ABurstOf401sForOneTokenCostsTheIssuerOneRefreshWithTheRealClientCredentials uses the real tmf/pkg/apiauth.ClientCredentials; the API stub holds every 401 until all 50 requests carry tok-1, and tok-2 exists only after an Invalidate, which needs a 401, so no goroutine can get token 2 early. Mutations fail it (unconditional Invalidate: issuer saw 45-51; mutex removed from ClientCredentials: 51 issuer requests). -race -count=20 passes. Billing tests, coverage 100%, lint, vet, standalone modules all pass. Non-blocking: see follow-ups for the 5 s bound."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T01:45:51Z",
+    "verdict": "merge",
+    "notes": "Re-ran TestDo_ABurstOf401s... with -race -count=20 (stable). Own mutations: unconditional Invalidate (generation compare disabled) fails the real-ClientCredentials test; ClientCredentials mutex removed fails it (counts, plus race detector). Billing-invoicing tests -race -p 1 pass (adapter and rest); coverage gate 100%; golangci-lint 0 issues; go vet; check-modules-standalone; validate-task-board clean; CI incl. CI summary green on head. The 5s barrier timeout is a fail-not-hang guard: an early release only happens after a 5s stall and then the issuer/call counts still fail a weakened implementation, so not blocking; reviewer follow-up covers raising it."
   }
 }
