@@ -42,5 +42,11 @@
       "rationale": "All three of its items are verifiably delivered (values and deployment env, umbrella guard, check-helm-charts.sh cases, gitops items recorded). The raise-gitops task's wording about the mock in production became stale with this change; another task's checklist is not edited, so a follow-up carries it."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-service-activation-chart-followups",
+    "pr_number": 1148,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1148",
+    "pushed_at": "2027-01-01T16:13:36Z"
+  }
 }
