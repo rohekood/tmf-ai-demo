@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T02:44:18Z",
@@ -25,5 +25,11 @@
       "decision": "Fixed credit-check with a new migration 000010, not an edit of 000009; split customer-engagement and agreement into a new task.",
       "rationale": "000009 is merged to main and immutable (MIGRATIONS.md s.2), so a new file is required. The lookup uses to_regprocedure('canonical_customer_id(text)'), which returns the single function the search_path resolves: with the signature fixed, 'more than one schema' cannot occur (a same-signature twin is shadowed), so the clear error is for the missing function only; rejected an extra count check as unreachable code. The worker was scoped to services/credit-check, so the other two services are a separate task."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-check-canonicalise-search-path-pin-followups",
+    "pr_number": 1028,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1028",
+    "pushed_at": "2027-01-01T02:46:00Z"
+  }
 }
