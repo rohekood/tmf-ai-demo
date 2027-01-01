@@ -58,5 +58,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. 4 items verbatim with only the MOVED prefix; follow-up carries them verbatim unticked with corrections as separate items; decisions append-only; only this task's files changed. Verified: definitions.json has three q.billing.invoicing bindings (termination.requested, completed, payment.refunded); billing-invoicing deployment.yaml reads env.accountPayment.clientId and ACCOUNT_PAYMENT_CLIENT_SECRET and the umbrella guards.yaml requires them; tmf-gitops origin/main (b8cd851) has no billing-invoicing in apps, infra or rabbitmq; enable-billing-invoicing is open and folds this task (PR #31 merged); no overlap with #1225 (order-management Secret, different files and keys). Board-only, no CI wait."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:38:08Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (3 files vs merge base). Four items verbatim vs origin/main with only MOVED prefix; follow-up carries them verbatim, unticked, with corrections as separate items. Ticked MOVED items are hand-offs per current board practice, recorded in a decision. Spot-checked: tmf-gitops origin/main b8cd851 has no billing-invoicing in clusters; guards.yaml and deployment.yaml require accountPayment clientId/ACCOUNT_PAYMENT_CLIENT_SECRET; definitions.json has three q.billing.invoicing bindings; dev-network-policies exists in tmf.yaml. Decisions append-only (3 earlier, 3 now). validate-task-board clean."
   }
 }
