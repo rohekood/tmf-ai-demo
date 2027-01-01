@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-solution-gap-tasks-followups review",
+  "description": "Non-blocking findings from PR #1151 review of real-solution-gap-tasks-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "task",
+  "depends_on": [
+    "real-solution-gap-tasks-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/TASK_BOARD_CONVENTIONS.md says a MOVED item is ticked (hand-off is its deliverable) but the CLAUDE.md paragraph (PR #1149) says only 'never tick unless the deliverable is in the change' and is silent on MOVED. A reader could take a ticked MOVED item as done. Decide and state in CLAUDE.md (human-merged PR) whether MOVED items are ticked, then make the doc match",
+      "done": false
+    },
+    {
+      "step": "docs/TASK_BOARD_CONVENTIONS.md cites PR #1136 as established practice for ticked MOVED items, but #1136 is still open. Cite a merged task file that shows the MOVED form instead",
+      "done": false
+    }
+  ]
+}

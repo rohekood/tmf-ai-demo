@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-solution-gap-tasks review",
   "description": "Non-blocking findings from PR #784 review of real-solution-gap-tasks.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "task",
   "depends_on": [
@@ -38,7 +38,6 @@
       "rationale": "The earlier convention ticked undelivered work, against the owner rule and the CLAUDE.md paragraph in PR #1149. Rejected keeping the prefix for dropped work and rejected a validator change (harness plugin, out of scope). Item 1 is ticked only now that the doc is fixed."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-solution-gap-tasks-followups",
     "pr_number": 1151,
@@ -46,26 +45,10 @@
     "pushed_at": "2027-01-01T16:15:20Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T17:34:34Z",
+    "reviewed_at": "2027-01-01T17:36:20Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1151",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Convention ticks undelivered work: docs/TASK_BOARD_CONVENTIONS.md step 1 sets done=true on items that are 'not implemented'. This breaks the owner rule 'never tick an item without its deliverable' and the CLAUDE.md paragraph from PR #1149 ('Never tick a checklist item unless its deliverable is in the change'). Rewrite the convention so no undelivered item is ticked; handed-off items keep the original text as 'MOVED to <task-id>: <original text>' with a decision naming the receiving task; never delete or reword smaller; never edit another task's checklist",
-        "file": "docs/TASK_BOARD_CONVENTIONS.md",
-        "line": 12
-      },
-      {
-        "summary": "Doc contradicts itself with #1149: it does not mention MOVED, and step 3 (name a replacement task in the prefix) is not the MOVED form",
-        "file": "docs/TASK_BOARD_CONVENTIONS.md",
-        "line": 17
-      },
-      {
-        "summary": "Example points at task/done/gap-008-onetime-fee-payment.json, which has 6 items ticked with '[superseded ...]' and no deliverable; do not cite it as a model",
-        "file": "docs/TASK_BOARD_CONVENTIONS.md",
-        "line": 21
-      }
-    ],
-    "notes": "CI green; docs-only change. Decision on the convention: conflicts with owner rules. Also, item 1 of this task is ticked on the strength of that doc, so it is not delivered until the doc is fixed. Item 2 (count recheck) is fine."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 1 finding fixed: docs/TASK_BOARD_CONVENTIONS.md no longer ticks undelivered work; gap-008 example gone; says never edit another task's checklist, decisions append-only, same-PR follow-ups editable, MOVED to <id>: <original> with decision and unticked item on receiving task, never delete or reword smaller. Matches the CLAUDE.md paragraph in #1149. The MOVED-ticked wording states it does not claim the work is done. Validator clean, citation checker ok (253). Docs-only, no smoke surface. Non-blocking points tracked on real-solution-gap-tasks-followups-followups."
   }
 }
