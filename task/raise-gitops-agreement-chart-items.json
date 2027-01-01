@@ -1,7 +1,7 @@
 {
   "title": "Raise the Agreement deployment items on the tmf-gitops board (from the chart)",
   "description": "services/agreement and releases/charts/agreement exist (gap-025-agreement-chart) and the umbrella has agreement.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold per owner 2026-12-24). This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. It overlaps raise-gitops-agreement-deployment-items, created before the chart existed; do one of the two and close the other as a duplicate.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,28 +9,28 @@
   ],
   "checklist": [
     {
-      "step": "Database tmf_agreement_db (scripts/db-init.sql only has CREATE DATABASE tmf_agreement_db and no role: gitops creates the role) and secret key AGREEMENT_DB_URL in tmf-secrets (postgres://<role>:<password>@<host>:5432/tmf_agreement_db, sslmode as the others); RABBITMQ_URL already exists and its broker credential must be allowed to consume q.agreement. The service migrates its schema at start",
-      "done": false
+      "step": "MOVED to raise-gitops-agreement-chart-items-followups: Database tmf_agreement_db (scripts/db-init.sql only has CREATE DATABASE tmf_agreement_db and no role: gitops creates the role) and secret key AGREEMENT_DB_URL in tmf-secrets (postgres://<role>:<password>@<host>:5432/tmf_agreement_db, sslmode as the others); RABBITMQ_URL already exists and its broker credential must be allowed to consume q.agreement. The service migrates its schema at start",
+      "done": true
     },
     {
-      "step": "Broker topology in clusters/dev/release/rabbitmq/agreement, cross-checked against scripts/rabbitmq/definitions.json: queue q.agreement (durable, x-dead-letter-exchange q.agreement.dlx), fanout exchange q.agreement.dlx, queue q.agreement.dlq (durable), binding ex.domain.order -> q.agreement with routing key evt.order.management.completed, and binding q.agreement.dlx -> q.agreement.dlq. Set RABBITMQ_PASSIVE_DECLARE=true under agreement.env.extra since the topology is external",
-      "done": false
+      "step": "MOVED to raise-gitops-agreement-chart-items-followups: Broker topology in clusters/dev/release/rabbitmq/agreement, cross-checked against scripts/rabbitmq/definitions.json: queue q.agreement (durable, x-dead-letter-exchange q.agreement.dlx), fanout exchange q.agreement.dlx, queue q.agreement.dlq (durable), binding ex.domain.order -> q.agreement with routing key evt.order.management.completed, and binding q.agreement.dlx -> q.agreement.dlq. Set RABBITMQ_PASSIVE_DECLARE=true under agreement.env.extra since the topology is external",
+      "done": true
     },
     {
-      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: agreement.enabled=true once the items above exist; optional agreement.env.agreementValidity (default 720h). With the networkPolicies enabled (raise-gitops-netpol-enablement-items) pin Postgres and the broker with ipBlock; no egress to order-management is needed (the service calls nobody). Expose the API through no ingress or gateway mapping (it has no authentication until gap-025-agreement-read-api-auth)",
-      "done": false
+      "step": "MOVED to raise-gitops-agreement-chart-items-followups: Values in clusters/dev/release/apps/tmf-platform.yaml: agreement.enabled=true once the items above exist; optional agreement.env.agreementValidity (default 720h). With the networkPolicies enabled (raise-gitops-netpol-enablement-items) pin Postgres and the broker with ipBlock; no egress to order-management is needed (the service calls nobody). Expose the API through no ingress or gateway mapping (it has no authentication until gap-025-agreement-read-api-auth)",
+      "done": true
     },
     {
-      "step": "Auth scopes: none now (the API is unauthenticated); when gap-025-agreement-read-api-auth lands, create its Auth0 API scopes and set agreement.env.authIssuerUrl/authAudience as that task defines",
-      "done": false
+      "step": "MOVED to raise-gitops-agreement-chart-items-followups: Auth scopes: none now (the API is unauthenticated); when gap-025-agreement-read-api-auth lands, create its Auth0 API scopes and set agreement.env.authIssuerUrl/authAudience as that task defines",
+      "done": true
     },
     {
-      "step": "After the folder exists run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> and confirm it reports nothing for Agreement",
-      "done": false
+      "step": "MOVED to raise-gitops-agreement-chart-items-followups: After the folder exists run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> and confirm it reports nothing for Agreement",
+      "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "step": "MOVED to raise-gitops-agreement-chart-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "questions": [],
@@ -40,6 +40,19 @@
       "recorded_by": "task-worker",
       "decision": "Gitops deployment items for Agreement tracked as their own raise-gitops task.",
       "rationale": "Same pattern as raise-gitops-rating-chart-items: this board must not edit tmf-gitops and gitops work is on hold per owner 2026-12-24."
+    },
+    {
+      "timestamp": "2027-01-01T21:19:56Z",
+      "recorded_by": "task-worker",
+      "decision": "All six items handed off as MOVED to raise-gitops-agreement-chart-items-followups (created in this PR, depends_on this task, carrying each item in full and unticked, with the corrected checks for items 1-3). This task's purpose, getting the items onto the tmf-gitops board, is delivered by tmf-gitops task enable-agreement (PR #31, merged 2026-12-31).",
+      "rationale": "Verified on tmf-gitops origin/main (2027-01-01): task/enable-agreement.json exists and folds this task (raise-gitops-agreement-chart-items). No agreement manifests are on gitops main: no clusters/dev/release/rabbitmq/agreement folder, no agreement block in clusters/dev/release/apps/tmf-platform.yaml, no clusters/dev/images/agreement, no agreement in network-policies/tmf.yaml; the open gitops PRs (#33-#40) do not add them either. So no item's exact wording is met on gitops main and none may be ticked as done; they are handed off (ticking a MOVED item claims no delivery, docs/TASK_BOARD_CONVENTIONS.md). Rejected: ticking items as done because the gitops task exists (the items ask for manifests, secrets or a merged PR); editing enable-agreement's checklist or the gitops manifests (not allowed here)."
+    },
+    {
+      "timestamp": "2027-01-01T21:19:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1, 2 and 3 are technically incomplete or wrong for the dev cluster and keep their original text; the follow-up carries the corrected checks.",
+      "rationale": "Checked against releases/charts/agreement (values.yaml, templates/deployment.yaml), scripts/rabbitmq/definitions.json (lines 1241-1250, 1369-1378, 2589-2597, 2789-2797) and tmf-gitops task/enable-agreement. (1) The dev cluster uses a per-service SOPS Secret agreement-secrets (env.secretName), not tmf-secrets, and the pod also needs ERASURE_REF_KEY (chart 0.2.0 fails closed without it unless appEnv is a development value) from Secret customer-management-erasure (env.erasure.secretName), and the broker user needs consume on q.agreement.customer.erasure and publish on privacy.events. (2) The topology also has q.agreement.customer.erasure with q.agreement.customer.erasure.dlx and .dlq, bound on customer.events with evt.customer.deleted; item 2 lists only the order queue. (3) gitops keeps the chart networkPolicy values off (dev-network-policies decision); the pod is instead added to the allow-rabbitmq-egress and allow-postgres-egress lists in clusters/dev/release/infra/network-policies/tmf.yaml, and appEnv must be a non-development value. Item 4 (auth scopes none now) is still true: gap-025-agreement-read-api-auth is open, so it is carried unchanged."
     }
-  ]
+  ],
+  "stage": "in_review"
 }
