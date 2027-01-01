@@ -707,6 +707,7 @@ func TestAllocate_WaitErrors(t *testing.T) {
 	for name, tc := range map[string]func(sql string) bool{
 		"the count of free-looking resources": func(sql string) bool { return strings.Contains(sql, "SELECT count(*)") },
 		"setting the wait bound":              func(sql string) bool { return strings.Contains(sql, "lock_timeout") },
+		"opening the round's savepoint":       func(sql string) bool { return strings.HasPrefix(sql, "SAVEPOINT") },
 		"the wait itself": func(sql string) bool {
 			return strings.Contains(sql, "FOR UPDATE") && !strings.Contains(sql, "SKIP LOCKED")
 		},
@@ -723,6 +724,42 @@ func TestAllocate_WaitErrors(t *testing.T) {
 			assert.NotErrorIs(t, err, domain.ErrAllocationContended)
 		})
 	}
+}
+
+// A failure to roll a waiting round back to its savepoint is returned as it is, whether it is the
+// rollback before the wait (1) or the one when the wait has ended (2).
+func TestAllocate_RollingTheRoundBackFailureIsReturned(t *testing.T) {
+	for _, failing := range []int{1, 2} {
+		t.Run(fmt.Sprint("rollback ", failing), func(t *testing.T) {
+			db := newDB(t)
+			repo := repository.NewRepo(db)
+			takeAll(t, db, repo, 1)
+			release, held := holdOne(t, db, repo, "holder")
+			calls := 0
+			boom := failOnSQL(db, func(sql string) bool {
+				if strings.HasPrefix(sql, "ROLLBACK TO SAVEPOINT") {
+					calls++
+					return calls == failing
+				}
+				return false
+			})
+			go func() { time.Sleep(300 * time.Millisecond); release() }()
+
+			err := allocateOnce(db, repo, "waiter")
+
+			assert.ErrorIs(t, err, boom)
+			assert.Error(t, <-held)
+		})
+	}
+}
+
+// A failure to release the savepoint of the round that took a resource is returned as it is.
+func TestAllocate_ReleasingTheRoundSavepointFailureIsReturned(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	boom := failOnSQL(db, func(sql string) bool { return strings.HasPrefix(sql, "RELEASE SAVEPOINT") })
+
+	assert.ErrorIs(t, allocateOnce(db, repo, "free"), boom)
 }
 
 func showLockTimeout(t *testing.T, tx *gorm.DB) string {
@@ -798,38 +835,6 @@ func TestAllocate_LockTimeoutDoesNotLeakToThePooledConnection(t *testing.T) {
 		release()
 		require.Error(t, <-held)
 	})
-}
-
-func TestAllocate_RestoringLockTimeoutFailureIsReturned(t *testing.T) {
-	db := newDB(t)
-	repo := repository.NewRepo(db)
-	takeAll(t, db, repo, 1)
-	release, held := holdOne(t, db, repo, "holder")
-	calls := 0
-	boom := failOnSQL(db, func(sql string) bool {
-		if strings.Contains(sql, "set_config") {
-			calls++
-			return calls == 2 // the bound is set (1) and put back (2)
-		}
-		return false
-	})
-	go func() { time.Sleep(300 * time.Millisecond); release() }()
-
-	err := allocateOnce(db, repo, "waiter")
-
-	assert.ErrorIs(t, err, boom)
-	assert.Error(t, <-held)
-}
-
-func TestAllocate_ReadingTheLockTimeoutFailureIsReturned(t *testing.T) {
-	db := newDB(t)
-	repo := repository.NewRepo(db)
-	takeAll(t, db, repo, 1)
-	release, held := holdOne(t, db, repo, "holder")
-	defer func() { release(); assert.Error(t, <-held) }()
-	boom := failOnSQL(db, func(sql string) bool { return strings.Contains(sql, "current_setting") })
-
-	assert.ErrorIs(t, allocateOnce(db, repo, "waiter"), boom)
 }
 
 // The wait never outlives the caller's deadline.
@@ -929,4 +934,67 @@ func TestAllocate_IsIdempotentPerItem(t *testing.T) {
 	})
 	require.ErrorIs(t, err, domain.ErrInvalidRequest)
 	assert.ErrorContains(t, err, "already holds a resource of RS_PORT")
+}
+
+// holdOneEnding is holdOne whose transaction commits when commit is true.
+func holdOneEnding(t *testing.T, db *gorm.DB, repo *repository.Repo, external string, commit bool) (release func(), done <-chan error) {
+	t.Helper()
+	o := order(external, "RS_ONT")
+	holding, end, result := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		result <- repository.NewTransactionManager(db).Run(context.Background(), func(ctx context.Context) error {
+			if _, _, err := repo.CreateOrder(ctx, o); err != nil {
+				return err
+			}
+			if _, err := repo.Allocate(ctx, o.Items[0].UID, "RS_ONT", t0); err != nil {
+				return err
+			}
+			close(holding)
+			<-end
+			if commit {
+				return nil
+			}
+			return errors.New("rolled back")
+		})
+	}()
+	<-holding
+	return func() { close(end) }, result
+}
+
+// Allocations that wait for contenders never deadlock with each other: every pool resource is held
+// by an open transaction, waiters queue up behind them, and the holders then end (every other one
+// rolls back, the rest commit). A waiter must end with a resource or pool exhausted, never with a
+// deadlock (ErrAllocationContended): a wait must not keep the row locks it took while waiting.
+func TestAllocate_WaitersNeverDeadlockWithEachOther(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	const holders, waiters = 8, 16
+	var releases [holders]func()
+	var held [holders]<-chan error
+	for i := 0; i < holders; i++ {
+		releases[i], held[i] = holdOneEnding(t, db, repo, fmt.Sprint("holder-", i), i%2 == 0)
+	}
+	results := make(chan error, waiters)
+	for i := 0; i < waiters; i++ {
+		go func() { results <- allocateOnce(db, repo, fmt.Sprint("waiter-", i)) }()
+	}
+	time.Sleep(300 * time.Millisecond) // let the waiters queue up behind the holders
+	for i := 0; i < holders; i++ {
+		releases[i]()
+		err := <-held[i]
+		assert.Equal(t, i%2 != 0, err != nil, "holder %d: %v", i, err)
+	}
+	var won, empty int
+	for i := 0; i < waiters; i++ {
+		switch err := <-results; {
+		case err == nil:
+			won++
+		case errors.Is(err, domain.ErrPoolExhausted):
+			empty++
+		default:
+			t.Errorf("a waiter ended with %v", err)
+		}
+	}
+	assert.Equal(t, holders/2, won, "every resource the holders gave up was taken")
+	assert.Equal(t, waiters-holders/2, empty)
 }

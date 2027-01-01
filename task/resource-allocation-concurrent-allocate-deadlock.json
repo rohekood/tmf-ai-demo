@@ -1,0 +1,51 @@
+{
+  "title": "Concurrent allocations can deadlock instead of failing with pool exhausted",
+  "description": "CI on PR #1061 (run 53127298156, job 164518359791) failed TestAllocate_ConcurrentTransactionsNeverShareAResource: expected 'pool exhausted', got 'allocation contended: ERROR: deadlock detected (SQLSTATE 40P01)'. A waiter blocks with FOR UPDATE on the oldest free-looking pool row; Postgres keeps that row lock until the transaction ends even when the row no longer qualifies after the contender committed, so waiters that hold the rows they passed can wait for each other in a cycle. A deadlock is a production failure (the order is retried or the command redelivered), not only a flaky test. Fix the code: a wait must not keep the locks it took.",
+  "status": "inprogress",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "services/resource-allocation/internal/adapter/repository/allocation_repo.go: every round of Allocate (take a resource, or wait for a contender) runs in a savepoint; a round that takes nothing rolls back to it before it waits and again when the wait ends, so no row lock taken on the way (the SKIP LOCKED statement's, the FOR UPDATE wait's) outlives the round and waiters cannot wait for each other in a cycle; a round that takes a resource releases the savepoint; maxRounds raised to 64 because a waiter now needs one round per contender; lock_timeout is put back by the rollback",
+      "done": true
+    },
+    {
+      "step": "TestAllocate_WaitersNeverDeadlockWithEachOther (allocation_repo_test.go): every resource held by an open transaction, 16 waiters queued, holders commit or roll back alternately; every waiter ends with a resource or ErrPoolExhausted, never ErrAllocationContended",
+      "done": true
+    },
+    {
+      "step": "Error paths covered: opening, releasing and rolling back (before the wait, after the wait) the round's savepoint fail with the injected error, not ErrAllocationContended (TestAllocate_WaitErrors, TestAllocate_ReleasingTheRoundSavepointFailureIsReturned, TestAllocate_RollingTheRoundBackFailureIsReturned)",
+      "done": true
+    },
+    {
+      "step": "The 'pool exhausted' contract and the existing wait tests (rollback of the contender, commit of the contender, timeout, rounds, context deadline, retirement) still pass",
+      "done": true
+    },
+    {
+      "step": "go test -race -count=100 of TestAllocate_ConcurrentTransactionsNeverShareAResource and TestAllocate_WaitersNeverDeadlockWithEachOther passes (run as 4 x 25); coverage gate for services/resource-allocation at 100%; golangci-lint, gofmt, go vet and validate-task-board clean",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T14:26:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Root cause: row locks that outlive the statement that took them. A SELECT ... FOR UPDATE (SKIP LOCKED or waiting) keeps its lock on a row that a concurrent transaction committed an allocation of, even though the row no longer qualifies (it follows the update chain, locks the new version, then skips it). Allocate took such locks in allocateSQL and again in the waitSQL, and kept them while it waited for the next contender, so two waiters could each hold a row the other waited for (pg deadlock detail: a waiter queueing for a row's tuple lock, blocked by a waiter whose held row another needs). Evidence: the pg deadlock detail of a failing run (a waiter queueing for a row's tuple lock, blocked by a waiter that holds a row another one needs) and the dedicated test (all 8 resources held, 16 waiters, holders commit and roll back alternately) deadlocked in 1 to 3 of 100 runs against the intermediate fixes that released only some of the locks (which is how the allocateSQL locks were found); it passes 100 of 100 with the final fix.",
+      "rationale": "The CI failure of TestAllocate_ConcurrentTransactionsNeverShareAResource (PR #1061) did not reproduce in about 150 local runs of the unchanged code (24 racers; also 96), nor did the dedicated test in 30 runs of the unchanged code; it is timing-dependent and appeared only under heavy host load. The dedicated test was kept because it reproduces the mechanism. Order of lock acquisition cannot be made consistent because each statement visits rows in the order of its own snapshot."
+    },
+    {
+      "timestamp": "2027-01-01T14:26:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix: each round of Allocate runs in a savepoint; a round that takes nothing rolls back to the savepoint before waiting and again when the wait ends (which releases the stale row locks and puts lock_timeout back); a round that takes a resource releases the savepoint. The wait only blocks until the contender ends; the next round takes the resource with SKIP LOCKED. maxRounds is 64 instead of 5 because a waiter now needs a round per contender (with 5, 16 waiters behind 8 holders got ErrAllocationContended 'kept changing').",
+      "rationale": "Rejected: retrying 40P01 at the repository (a deadlock aborts the transaction, a retry needs the whole transaction, which the use case already does up to 3 times; it hides the cause). Rejected: polling with SKIP LOCKED and a sleep (replaces every wait test and adds latency). Rejected: keeping the lock of a wait that found a free row (the next statement may take another row, leaving that lock stale: a deadlock still occurred 6 times in 100). Rejected: an advisory lock per specification (a multi-item order that holds a row and waits for the advisory lock held by a waiter for that row is a cycle again). The 'pool exhausted' contract is unchanged (free-looking count of 0 after the rollback). An order with several items can still deadlock with another that holds what it waits for; that stays ErrAllocationContended and is retried by the use case (TestAllocate_ADeadlockedWaitIsContendedForTheVictim)."
+    },
+    {
+      "timestamp": "2027-01-01T14:26:07Z",
+      "recorded_by": "task-worker",
+      "decision": "The coverage gate of services/resource-allocation could not be run at the end: the host's container runtime failed with 'crun: create keyring ... Disk quota exceeded' (leaked testcontainers), so the last gate result is unverified and that checklist item is left undone. The package tests passed on the final code before the runtime filled up.",
+      "rationale": "Not ticking an item without its evidence."
+    }
+  ],
+  "stage": "implementing"
+}
