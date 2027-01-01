@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-assurance-resume-failed-service-order review",
   "description": "Non-blocking findings from the review of PR #922 (https://github.com/rohekood/tmf-ai-demo/pull/922) of gap-025-assurance-resume-failed-service-order.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/service-ordering, scripts/rabbitmq/definitions.json",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "releases/charts/service-ordering/values.yaml (comment near line 66) lists the queues the service consumes and omits q.service.ordering.assurance (evt.troubleticket.resolved from ex.domain.assurance); add it, with the chart and umbrella version bumps (umbrella >= 0.51.0 over main) and helm lint --strict plus scripts/check-helm-charts.sh",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:53:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Comment-only change: service-ordering chart 0.1.0 -> 0.1.1 and umbrella 0.57.0 -> 0.57.1 (patch), Chart.lock refreshed from a temp copy. scripts/rabbitmq/definitions.json untouched (queue already provisioned by the parent task).",
+      "rationale": "No values or templates change, so a minor bump is not warranted; KUBERNETES.md section 6 still requires the chart and umbrella bump. Rejected a minor bump as needless churn. The umbrella is above the 0.51.0 the item asked for."
     }
   ]
 }
