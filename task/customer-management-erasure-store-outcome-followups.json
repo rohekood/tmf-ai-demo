@@ -1,0 +1,20 @@
+{
+  "title": "customer-management erasure store: pin empty-outcome guard and use typed nothing_found constant",
+  "description": "Split from real-gdpr-erasure-credit-check-followups-followups-followups-followups, whose two items both edit services/customer-management and were deferred while PR #1154 is open there. Review findings from PR 1137.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/customer-management",
+  "depends_on": [
+    "real-gdpr-erasure-credit-check-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/customer-management erasure_store_test: add a case where the stored outcome is empty (pre-migration NULL) and a nothing_found arrives, so the `prev.Outcome != \"\"` guard in AddConfirmation is pinned (deleting it currently survives)",
+      "done": false
+    },
+    {
+      "step": "services/customer-management erasure_store.go: use the typed constant erasure.OutcomeNothingFound (tmf/pkg/erasure) instead of the local string const outcomeNothingFound, or record why the postgres package avoids the dependency",
+      "done": false
+    }
+  ]
+}

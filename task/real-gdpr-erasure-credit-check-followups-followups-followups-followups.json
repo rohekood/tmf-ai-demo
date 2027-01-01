@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-credit-check-followups-followups-followups review",
   "description": "Non-blocking findings from the review of PR 1137 (task real-gdpr-erasure-credit-check-followups-followups-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [
@@ -9,12 +9,21 @@
   ],
   "checklist": [
     {
-      "step": "services/customer-management erasure_store_test: add a case where the stored outcome is empty (pre-migration NULL) and a nothing_found arrives, so the `prev.Outcome != \"\"` guard in AddConfirmation is pinned (deleting it currently survives)",
+      "step": "MOVED to customer-management-erasure-store-outcome-followups: services/customer-management erasure_store_test: add a case where the stored outcome is empty (pre-migration NULL) and a nothing_found arrives, so the `prev.Outcome != \"\"` guard in AddConfirmation is pinned (deleting it currently survives)",
       "done": false
     },
     {
-      "step": "services/customer-management erasure_store.go: use the typed constant erasure.OutcomeNothingFound (tmf/pkg/erasure) instead of the local string const outcomeNothingFound, or record why the postgres package avoids the dependency",
+      "step": "MOVED to customer-management-erasure-store-outcome-followups: services/customer-management erasure_store.go: use the typed constant erasure.OutcomeNothingFound (tmf/pkg/erasure) instead of the local string const outcomeNothingFound, or record why the postgres package avoids the dependency",
       "done": false
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T20:05:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Both checklist items edit services/customer-management (erasure_store.go and its test), not services/credit-check. I moved them to new task customer-management-erasure-store-outcome-followups instead of editing them here.",
+      "rationale": "customer-management is busy (PR #1154 open there), so editing it here would conflict. Rejected: doing the edits anyway (conflict risk, out of assigned area) and dropping the items (they are real review findings). The MOVED items are left unticked because this task delivers no code for them; whether a MOVED item counts as ticked is an open owner policy question (task owner-board-moved-item-tick-policy)."
     }
   ]
 }
