@@ -8,7 +8,10 @@
 //   - handler.go: the consumer wrapper that maps a malformed body to rabbitmq.Permanent and any
 //     other failure to a retry (4.3);
 //   - sql.go and sql/: the migration snippets and statements (tombstone ledger, audit redaction,
-//     outbox scrub and its terminal status) (4.5, 4.8, 4.9), tested against real Postgres;
+//     outbox scrub and its terminal status) (4.5, 4.8, 4.9), tested against real Postgres. The
+//     audit redaction has an opt-in indexed lookup: AuditRedactIndexMigrations renders the
+//     single-statement CREATE INDEX CONCURRENTLY files and AuditRedactConfig.IndexedLookup re-renders
+//     the function to use them;
 //   - confirmation.go: the evt.privacy.customer.erased event and its publisher (4.10);
 //   - journal.go, replay.go, guard.go: the erasure journal writer, the replay reader and the
 //     void-versus-retry guard (4.11), over the ObjectAppender and ObjectReader ports. The adapter

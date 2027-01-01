@@ -167,3 +167,76 @@ func TestOutboxScrubStatementRendersTheDefaults(t *testing.T) {
 		assert.Contains(t, stmt, want)
 	}
 }
+
+func TestAuditRedactIndexMigrationsRenderOneConcurrentStatementPerIndex(t *testing.T) {
+	cfg := erasure.AuditRedactConfig{AppRole: "app", Tables: []erasure.AuditTable{
+		{Name: "orders"}, {Name: "customers", IDKeys: []string{"id"}}, {Name: "tax", IDKeys: []string{"customer_id", "party_id"}},
+	}}
+	ms, err := erasure.AuditRedactIndexMigrations(cfg)
+	require.NoError(t, err)
+	var names []string
+	for _, m := range ms {
+		names = append(names, m.Name)
+		assert.Equal(t, 1, strings.Count(m.Up, ";"), "one statement, no transaction: "+m.Name)
+		assert.Equal(t, 1, strings.Count(m.Down, ";"), m.Name)
+		assert.Contains(t, m.Up, "CREATE INDEX CONCURRENTLY IF NOT EXISTS "+m.Name+" ON audit.logged_actions (")
+		assert.Contains(t, m.Down, "DROP INDEX CONCURRENTLY IF EXISTS audit."+m.Name+";")
+		assert.NotContains(t, m.Up, "BEGIN")
+		assert.NotContains(t, m.Up, "SET LOCAL", "a SET LOCAL would make the file a transaction")
+	}
+	assert.Equal(t, []string{
+		"audit_redact_original_customer_id", "audit_redact_new_customer_id",
+		"audit_redact_original_id", "audit_redact_new_id",
+		"audit_redact_original_party_id", "audit_redact_new_party_id",
+	}, names, "customer_id always, then every id key of a listed table, sorted; no user_name index by default")
+	assert.Contains(t, ms[0].Up, "((original_data ->> 'customer_id'))")
+	assert.Contains(t, ms[1].Up, "((new_data ->> 'customer_id'))")
+
+	cfg.PseudonymiseActor = true
+	ms, err = erasure.AuditRedactIndexMigrations(cfg)
+	require.NoError(t, err)
+	last := ms[len(ms)-1]
+	assert.Equal(t, "audit_redact_user_name", last.Name)
+	assert.Contains(t, last.Up, "ON audit.logged_actions (user_name);")
+
+	ms, err = erasure.AuditRedactIndexMigrations(erasure.AuditRedactConfig{AppRole: "app"})
+	require.NoError(t, err)
+	assert.Len(t, ms, 2, "a service with no whitelist is matched by customer_id")
+
+	_, err = erasure.AuditRedactIndexMigrations(erasure.AuditRedactConfig{AppRole: "a b"})
+	assert.Error(t, err, "the config is validated as AuditRedactMigration does")
+}
+
+func TestIndexedLookupIsOptInAndLeavesTheDefaultRenderingAlone(t *testing.T) {
+	cfg := erasure.AuditRedactConfig{AppRole: "app", Tables: []erasure.AuditTable{{Name: "customers", IDKeys: []string{"id"}}}}
+	plain, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	assert.NotContains(t, plain, "Indexed lookup")
+	assert.Contains(t, plain, "        WHERE EXISTS (\n", "the default WHERE is exactly what services already applied")
+
+	cfg.IndexedLookup = true
+	idx, down, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	assert.Contains(t, idx, "WHERE (a.original_data ->> 'customer_id' = p_subject OR a.new_data ->> 'customer_id' = p_subject OR a.original_data ->> 'id' = p_subject OR a.new_data ->> 'id' = p_subject) AND EXISTS (")
+	assert.NotContains(t, idx, "user_name = p_subject")
+	assert.Contains(t, down, "DROP FUNCTION")
+
+	cfg.PseudonymiseActor = true
+	both, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	assert.Contains(t, both, "WHERE a.original_data ->> 'customer_id' = p_subject OR a.new_data ->> 'customer_id' = p_subject OR a.original_data ->> 'id' = p_subject OR a.new_data ->> 'id' = p_subject OR a.user_name = p_subject\n")
+}
+
+func TestAuditRedactProbeSQLIsTheFunctionsCandidateQuery(t *testing.T) {
+	cfg := erasure.AuditRedactConfig{AppRole: "app", PseudonymiseActor: true}
+	probe, err := erasure.AuditRedactProbeSQL(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, "SELECT a.ctid FROM audit.logged_actions AS a WHERE a.original_data ->> 'customer_id' = $1::text OR a.new_data ->> 'customer_id' = $1::text OR a.user_name = $1::text", probe)
+	cfg.IndexedLookup = true
+	up, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	assert.Contains(t, up, strings.ReplaceAll(strings.TrimPrefix(probe, "SELECT a.ctid FROM audit.logged_actions AS a WHERE "), "$1::text", "p_subject"))
+
+	_, err = erasure.AuditRedactProbeSQL(erasure.AuditRedactConfig{AppRole: "a b"})
+	assert.Error(t, err)
+}

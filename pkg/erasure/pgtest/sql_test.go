@@ -279,6 +279,173 @@ func TestAuditRedactSubjectPseudonymisesTheCustomersOwnUserName(t *testing.T) {
 	assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE new_data->>'id' = 'o-4' AND new_data ? 'redacted'`), "another customer's data is not projected")
 }
 
+// ---- audit redaction lookup indexes --------------------------------------------------------------
+
+// applyIndexed creates the indexes of AuditRedactIndexMigrations, one file each as a service would,
+// then the function rendered with IndexedLookup.
+func applyIndexed(t *testing.T, db *sql.DB, cfg erasure.AuditRedactConfig) []erasure.AuditIndexMigration {
+	t.Helper()
+	cfg.IndexedLookup = false
+	first, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	mustExec(t, db, first)
+	ms, err := erasure.AuditRedactIndexMigrations(cfg)
+	require.NoError(t, err)
+	for _, m := range ms {
+		mustExec(t, db, m.Up)
+		mustExec(t, db, m.Up) // IF NOT EXISTS: a rerun is harmless
+	}
+	cfg.IndexedLookup = true
+	second, _, err := erasure.AuditRedactMigration(cfg)
+	require.NoError(t, err)
+	mustExec(t, db, second)
+	return ms
+}
+
+func TestAuditRedactIndexesCreateAndDropConcurrently(t *testing.T) {
+	db, _ := auditFixture(t, "auditidx1")
+	cfg := auditConfig("auditidx1_app")
+	cfg.PseudonymiseActor = true
+	ms := applyIndexed(t, db, cfg)
+	indexes := func() int {
+		return count(t, db, `SELECT count(*) FROM pg_indexes WHERE schemaname = 'audit' AND tablename = 'logged_actions' AND indexname LIKE 'audit_redact_%'`)
+	}
+	assert.Equal(t, len(ms), indexes())
+	assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'audit_redact_%' AND NOT i.indisvalid`))
+	for _, m := range ms {
+		mustExec(t, db, m.Down)
+		mustExec(t, db, m.Down) // IF EXISTS
+	}
+	assert.Zero(t, indexes())
+}
+
+// seedAuditRows writes n audit rows for about n/20 customers, the way the trigger would, in bulk.
+func seedAuditRows(t *testing.T, db *sql.DB, n int) {
+	t.Helper()
+	mustExec(t, db, `INSERT INTO audit.logged_actions (schema_name, table_name, user_name, transaction_id, action, original_data, new_data, query)
+		SELECT 'public', 'orders', 'staff.' || (g % 7), g, CASE WHEN g % 2 = 0 THEN 'U' ELSE 'I' END,
+		       CASE WHEN g % 2 = 0 THEN jsonb_build_object('id', 'o-' || g, 'customer_id', 'cust-' || (g % ($1::int / 20)), 'state', 'OPEN') END,
+		       jsonb_build_object('id', 'o-' || g, 'customer_id', 'cust-' || (g % ($1::int / 20)), 'state', 'NEW', 'contact_email', 'x' || g || '@example.com'),
+		       'UPDATE orders ...'
+		FROM generate_series(1, $1::int) AS g`, n)
+	mustExec(t, db, `ANALYZE audit.logged_actions`)
+}
+
+// The query-plan test: with enough rows for the planner to care, the candidate query of the indexed
+// function is a BitmapOr of the expression indexes (no sequential scan of the audit table), and running
+// the function itself reads the table through them: the statistics views count no sequential scan.
+func TestAuditRedactSubjectFindsItsRowsThroughTheIndexes(t *testing.T) {
+	db, app := auditFixture(t, "auditidx2")
+	cfg := auditConfig("auditidx2_app")
+	cfg.PseudonymiseActor = true
+	applyIndexed(t, db, cfg)
+	seedAuditRows(t, db, 200000)
+	mustExec(t, db, `INSERT INTO audit.logged_actions (schema_name, table_name, user_name, transaction_id, action, new_data)
+		VALUES ('public', 'orders', 'cust-42', 1, 'I', '{"id": "o-x", "customer_id": "cust-other"}')`)
+
+	probe, err := erasure.AuditRedactProbeSQL(cfg)
+	require.NoError(t, err)
+	var planJSON string
+	require.NoError(t, db.QueryRow(`EXPLAIN (FORMAT JSON) `+strings.ReplaceAll(probe, "$1", "'cust-42'")).Scan(&planJSON))
+	var plan []struct{ Plan map[string]any }
+	require.NoError(t, json.Unmarshal([]byte(planJSON), &plan))
+	var nodes []map[string]any
+	var walk func(n map[string]any)
+	walk = func(n map[string]any) {
+		nodes = append(nodes, n)
+		kids, _ := n["Plans"].([]any)
+		for _, k := range kids {
+			walk(k.(map[string]any))
+		}
+	}
+	walk(plan[0].Plan)
+	types := map[string]int{}
+	used := map[string]bool{}
+	for _, n := range nodes {
+		types[n["Node Type"].(string)]++
+		if name, ok := n["Index Name"].(string); ok {
+			used[name] = true
+		}
+	}
+	assert.Zero(t, types["Seq Scan"], "the audit table is not read in full: %s", planJSON)
+	assert.Equal(t, 1, types["BitmapOr"], planJSON)
+	for _, name := range []string{"audit_redact_original_customer_id", "audit_redact_new_customer_id", "audit_redact_user_name"} {
+		assert.True(t, used[name], "the plan uses %s: %s", name, planJSON)
+	}
+
+	// The function itself: no sequential scan is counted. The statistics are flushed by the
+	// session a moment after it goes idle, so wait for the index scans to show.
+	stat := func() (seq, idx int) {
+		require.NoError(t, db.QueryRow(`SELECT coalesce(sum(seq_scan), 0)::int FROM pg_stat_all_tables WHERE relid = 'audit.logged_actions'::regclass`).Scan(&seq))
+		require.NoError(t, db.QueryRow(`SELECT coalesce(sum(idx_scan), 0)::int FROM pg_stat_all_indexes WHERE relid = 'audit.logged_actions'::regclass`).Scan(&idx))
+		return seq, idx
+	}
+	time.Sleep(2 * time.Second)
+	seq0, idx0 := stat()
+	var n int
+	require.NoError(t, app.QueryRow(erasure.AuditRedactSQL, "cust-42", "erased-0042").Scan(&n))
+	assert.Equal(t, 21, n, "20 rows carry the customer id, one carries it as the actor")
+
+	var seq1, idx1 int
+	require.Eventually(t, func() bool { seq1, idx1 = stat(); return idx1 > idx0 }, 15*time.Second, 500*time.Millisecond,
+		"the function read the audit table through an index")
+	assert.Equal(t, seq0, seq1, "the function made no sequential scan of the audit table")
+	assert.Equal(t, 21, count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE new_data->>'customer_id' = 'erased-0042' OR user_name = 'erased-0042'`))
+}
+
+// The indexed function finds and rewrites exactly what the scanning one does: the same fixtures in two
+// databases, one with each rendering, end in the same rows.
+func TestIndexedRedactSubjectEqualsTheScanningOne(t *testing.T) {
+	for name, actor := range map[string]bool{"auditidx3": false, "auditidx4": true} {
+		t.Run(name, func(t *testing.T) {
+			cfg := auditConfig(name + "_app")
+			cfg.PseudonymiseActor = actor
+			plainDB, plainApp := auditFixture(t, name+"p")
+			plainCfg := cfg
+			plainCfg.AppRole = name + "p_app"
+			up, _, err := erasure.AuditRedactMigration(plainCfg)
+			require.NoError(t, err)
+			mustExec(t, plainDB, up)
+			idxDB, idxApp := auditFixture(t, name+"i")
+			cfg.AppRole = name + "i_app"
+			applyIndexed(t, idxDB, cfg)
+
+			dump := func(db *sql.DB) []string {
+				rows, err := db.Query(`SELECT table_name || '|' || coalesce(user_name, '') || '|' || coalesce(original_data::text, '-') || '|' || coalesce(new_data::text, '-') || '|' || coalesce(query, '-')
+				                       FROM audit.logged_actions ORDER BY action_tstamp_clk, transaction_id`)
+				require.NoError(t, err)
+				defer func() { _ = rows.Close() }()
+				var out []string
+				for rows.Next() {
+					var l string
+					require.NoError(t, rows.Scan(&l))
+					out = append(out, l)
+				}
+				return out
+			}
+			for _, db := range []*sql.DB{plainDB, idxDB} {
+				insertAudit(t, db, "orders", "U", map[string]any{"id": "o-1", "customer_id": "cust-1", "state": "OPEN", "contact_email": "a@example.com"},
+					map[string]any{"id": "o-1", "customer_id": "cust-1", "state": "SHIPPED"})
+				insertAudit(t, db, "orders", "I", nil, map[string]any{"id": "o-2", "customer_id": "cust-2", "contact_email": "b@example.com"})
+				insertAudit(t, db, "customers", "D", map[string]any{"id": "cust-1", "name": "Alice", "state": "ACTIVE"}, nil)
+				insertAudit(t, db, "customers", "D", map[string]any{"id": "cust-2", "name": "Bob", "state": "ACTIVE"}, nil)
+				insertAudit(t, db, "tax_exemptions", "I", nil, map[string]any{"id": "t-1", "party_id": "cust-1"})
+				insertAudit(t, db, "unlisted", "I", nil, map[string]any{"customer_id": "cust-1", "id": 7})
+				insertAudit(t, db, "unlisted", "I", nil, map[string]any{"owner": "cust-1"})
+				insertAudit(t, db, "orders", "I", nil, map[string]any{"id": "cust-1", "customer_id": "cust-2"}) // the id key is not one of orders' keys
+				mustExec(t, db, `INSERT INTO audit.logged_actions (schema_name, table_name, user_name, transaction_id, action, new_data, query)
+				                 VALUES ('public', 'orders', 'cust-1', 43, 'I', '{"id": "o-9", "customer_id": "cust-2"}', 'q')`)
+			}
+			var a, b int
+			require.NoError(t, plainApp.QueryRow(erasure.AuditRedactSQL, "cust-1", "erased-0001").Scan(&a))
+			require.NoError(t, idxApp.QueryRow(erasure.AuditRedactSQL, "cust-1", "erased-0001").Scan(&b))
+			assert.Equal(t, a, b)
+			assert.Positive(t, a)
+			assert.Equal(t, dump(plainDB), dump(idxDB))
+		})
+	}
+}
+
 // ---- outbox status and scrub -------------------------------------------------------------------
 
 func outboxFixture(t *testing.T, name string) *sql.DB {
