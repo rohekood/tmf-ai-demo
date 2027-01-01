@@ -1,7 +1,7 @@
 {
   "title": "Raise the Resource Allocation chart items on the tmf-gitops board",
   "description": "releases/charts/resource-allocation and the tmf-platform umbrella wiring (resource-allocation.enabled, default false) landed in gap-025-resource-allocation-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -56,11 +56,17 @@
       "rationale": "tmf-gitops task enable-resource-allocation (gitops main, PR #31) records the dev facts: the chart networkPolicy values stay off (dev-network-policies decision) so the rules go into clusters/dev/release/infra/network-policies/tmf.yaml, and the Secret is resource-allocation-secrets (env.secretName; chart default is tmf-secrets, releases/charts/resource-allocation/values.yaml), SOPS-encrypted in rainoko/enercon-gitops. Item 2 to 4 wording is carried unchanged; the corrections (Secret name, dev netpol via tmf.yaml incl. Auth0 HTTPS 443 egress, image precondition) are new items. No tmf-ai-demo code or chart gap found; the missing resource-allocation release tag and cancelled first build (run 53185349517) await the owner and are the image precondition in enable-resource-allocation, so no new code task was created (no duplicate)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-resource-allocation-chart-items",
     "pr_number": 1209,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1209",
     "pushed_at": "2027-01-01T21:25:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:26:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1209",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Items 2-5 verbatim with only the MOVED prefix; follow-up carries them verbatim and unticked plus three separate correction items; decisions append-only; claims verified on tmf-gitops origin/main 11f95f6 and tmf-ai-demo code (guards.yaml 126-129, scope constants in handler.go, seedPools refused and allowStandin required under production in cmd/server/inventory.go, chart default secretName tmf-secrets, allow-bff-auth0-egress 443 in tmf.yaml). No resource-allocation gitops manifests or duplicate gitops PR. erase.go/ERASURE_RUNBOOK not applicable. No non-blocking findings. CI not awaited (board-only)."
   }
 }
