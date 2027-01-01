@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-backup-restore-migration-policy-followups-followups review",
   "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy-followups-followups (PR #980, https://github.com/rohekood/tmf-ai-demo/pull/980).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "docs",
   "depends_on": [
@@ -10,7 +10,16 @@
   "checklist": [
     {
       "step": "range_only reports 'got 6' in the real-Postgres case: the range type's constructor functions (and the multirange's) are counted as functions on top of the type. Harmless for the refusal gate, but the 'N objects' in the refusal message overstates; either note it in the test or accept it explicitly.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T06:59:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed object_count to exclude range/multirange constructor functions (pg_proc rows with an internal pg_depend on a pg_type) instead of only noting the overcount in the test.",
+      "rationale": "An accurate N in the refusal message is cheap and the gate is unchanged (the range type itself and user functions still count; proven by mutation). Rejected: just documenting 'got 6', which keeps the misleading message."
     }
   ]
 }
