@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after pr-decision more_work round 1. Diff vs f266149c is task files only (workflows and docs unchanged). gap-002-order-management-ci and gap-025-appointment-ci now open with run-green item unticked, depending on release-pipeline-remaining-services-followups (consistent with the followups item). Own checklist claims all delivered; none claims a workflow ran green. Board validates clean. actionlint binary not installed in this worktree, but workflow files are byte-identical to the accepted review where actionlint was clean. CI summary was still pending at review time; only task JSON changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T01:29:01Z",
+    "verdict": "merge",
+    "notes": "Diff since earlier review is task files only. gap-002-order-management-ci and gap-025-appointment-ci open, tick only delivered items, run-green unticked and depend on release-pipeline-remaining-services-followups. Release task items all delivered. actionlint clean on order-management, appointment, quote, rating workflows; validate-task-board clean; check-modules-standalone.sh passes. CI run 53059881537 on head 1b302c10: all jobs green incl. CI summary after one rerun of the failed self-service/bff job (payment_method_test.go refusal-echo check matches '4111' in a random id, a flake unrelated to this PR, which changes no Go code)."
   }
 }
