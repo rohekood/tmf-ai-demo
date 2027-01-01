@@ -1,0 +1,45 @@
+{
+  "title": "Follow-ups from raise-gitops-billing-rating-client-items",
+  "description": "Receiving task for the three items MOVED from raise-gitops-billing-rating-client-items (the Billing and Invoicing credential for Rating: Auth0 machine-to-machine application with only charge:read:any, the RATING_CLIENT_SECRET Secret key, and the tokenUrl/clientId values). None is on tmf-gitops main yet; they are planned in the tmf-gitops board task enable-billing-invoicing (tmf-gitops PR #31), which is done through its own pipeline and is blocked on rating and on a billing-invoicing-v* image. Items 1 to 3 are carried verbatim from the original; items 4 to 6 are corrections and extra scope, separate on purpose.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-billing-rating-client-items"
+  ],
+  "checklist": [
+    {
+      "step": "Auth0 machine-to-machine application for Billing and Invoicing, authorised on the platform API (the audience billing-invoicing.env.authAudience names) with ONLY the scope charge:read:any (no bill:read, no other scope); its client id goes to billing-invoicing.env.rating.clientId",
+      "done": false
+    },
+    {
+      "step": "Secret key RATING_CLIENT_SECRET in tmf-secrets (or billing-invoicing.env.rating.secretName/clientSecretKey) holding that application's client secret, created before billing-invoicing is enabled (a secretKeyRef to a missing key keeps the pod from starting)",
+      "done": false
+    },
+    {
+      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: billing-invoicing.env.rating.tokenUrl (https://<tenant>/oauth/token of the issuer that issues the tokens) and rating.clientId next to ratingUrl, authIssuerUrl and authAudience; the umbrella refuses to render without them. If billing-invoicing.networkPolicy is enabled, the HTTPS 443 egress to the issuer already covers the token endpoint",
+      "done": false
+    },
+    {
+      "step": "Correction to item 2: in the dev cluster the Secret is billing-invoicing-secrets (SOPS in rainoko/enercon-gitops, never kubectl create), not tmf-secrets; the key RATING_CLIENT_SECRET goes there and env.secretName is billing-invoicing-secrets (tmf-gitops task enable-billing-invoicing)",
+      "done": false
+    },
+    {
+      "step": "Correction to item 3: the dev cluster keeps the chart networkPolicy values off and enforces policy in clusters/dev/release/infra/network-policies/tmf.yaml, so the public-address HTTPS 443 egress to the issuer's token endpoint for the billing-invoicing pod is a rule in tmf.yaml (as allow-bff-auth0-egress does for the bff), not the chart's networkPolicy egress; confirm it covers AUTH_TOKEN_URL, not only the JWKS",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR that delivers these (enable-billing-invoicing manifests on tmf-gitops main) here and close this follow-up when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:25:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Carried items 1 to 3 verbatim and unticked; corrections are separate items 4 and 5.",
+      "rationale": "Follow-up wording rule: never reword a carried item. The Secret name tmf-secrets and the chart-level networkPolicy wording do not match the dev cluster (tmf-gitops enable-billing-invoicing description: Secrets are <svc>-secrets via enercon SOPS; chart networkPolicy values stay off per dev-network-policies), so they are corrected next to, not inside, the carried text."
+    }
+  ]
+}

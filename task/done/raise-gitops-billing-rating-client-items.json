@@ -1,0 +1,50 @@
+{
+  "title": "Raise the Billing client credential for Rating on the tmf-gitops board",
+  "description": "releases/charts/billing-invoicing now sets AUTH_TOKEN_URL, RATING_CLIENT_ID and RATING_CLIENT_SECRET (gap-025-rating-api-auth-chart-env): Billing and Invoicing reads Rating with a client-credentials token and the service does not start without the token URL and the client id; the umbrella refuses billing-invoicing.enabled=true without billing-invoicing.env.rating.tokenUrl and clientId. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. It complements raise-gitops-billing-invoicing-chart-items and raise-gitops-rating-chart-items, whose checklists are not edited by this task.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-rating-api-auth-chart-env"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to raise-gitops-billing-rating-client-items-followups: Auth0 machine-to-machine application for Billing and Invoicing, authorised on the platform API (the audience billing-invoicing.env.authAudience names) with ONLY the scope charge:read:any (no bill:read, no other scope); its client id goes to billing-invoicing.env.rating.clientId",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-billing-rating-client-items-followups: Secret key RATING_CLIENT_SECRET in tmf-secrets (or billing-invoicing.env.rating.secretName/clientSecretKey) holding that application's client secret, created before billing-invoicing is enabled (a secretKeyRef to a missing key keeps the pod from starting)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-billing-rating-client-items-followups: Values in clusters/dev/release/apps/tmf-platform.yaml: billing-invoicing.env.rating.tokenUrl (https://<tenant>/oauth/token of the issuer that issues the tokens) and rating.clientId next to ratingUrl, authIssuerUrl and authAudience; the umbrella refuses to render without them. If billing-invoicing.networkPolicy is enabled, the HTTPS 443 egress to the issuer already covers the token endpoint",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:25:00Z",
+      "recorded_by": "task-worker",
+      "decision": "All three items are handed off as MOVED to raise-gitops-billing-rating-client-items-followups, ticked; the follow-up carries each verbatim and unticked.",
+      "rationale": "Verified on tmf-gitops origin/main (7cc7792): none of these deliverables exists. clusters/dev/release/apps/tmf-platform.yaml has no billing-invoicing block (no rating.tokenUrl/clientId), the Auth0 application and the RATING_CLIENT_SECRET Secret key are not there, and there is no network-policy rule for billing-invoicing. The items are already planned on the gitops board as task/enable-billing-invoicing (merged via tmf-gitops PR #31; its description folds this task, and its checklist item 1 names the three machine-to-machine applications incl. rating with only charge:read:any, item 4 the env.rating.tokenUrl and rating.clientId values, item 5 the tmf.yaml rules). No new gitops task is needed and no gitops PR is opened, to avoid duplicating it. Ticking a MOVED item does not claim the work is done (docs/TASK_BOARD_CONVENTIONS.md, owner-board-moved-item-tick-policy); the follow-up tracks delivery."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-billing-rating-client-items",
+    "pr_number": 1202,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1202"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:23:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1202",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. The 3 items are verbatim with only the MOVED prefix; the follow-up carries them verbatim and unticked, with corrections as separate items 4 and 5 (Secret billing-invoicing-secrets, dev netpol via tmf.yaml). Decision claims hold on tmf-gitops origin/main: no billing-invoicing block in tmf-platform.yaml, no rabbitmq/billing-invoicing, task/enable-billing-invoicing (PR #31) folds this task and names the same items; no duplicate gitops task or PR. Decisions append-only, no other task edited. No non-blocking findings. git.pr_number added."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:24:18Z",
+    "verdict": "merge",
+    "notes": "Re-checked: 3 MOVED items verbatim vs origin/main with only the prefix; ticked as hand-off per board practice, follow-up carries them verbatim, unticked, corrections as separate items 4-5 plus a link item; decisions append-only (original empty); tmf-gitops origin/main has no billing-invoicing/rating values, RATING_CLIENT_SECRET or tokenUrl, and task/enable-billing-invoicing exists and folds this task, allow-bff-auth0-egress exists in tmf.yaml; chart sets AUTH_TOKEN_URL/RATING_CLIENT_ID; diff is only this task's 3 files; validate-task-board passes."
+  }
+}
