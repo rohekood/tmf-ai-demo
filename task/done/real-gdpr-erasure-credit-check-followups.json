@@ -91,5 +91,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests (split by package, -race), coverage gate 100%, golangci-lint, go vet, standalone modules and CI (all jobs incl. CI summary) pass. Claims for items 3,4,6,7 verified against tests on main. Mutations (ignore ledger outcome, write wrong outcome, drop actor pseudonymisation in 000011) each fail tests. 000011 equals the kit template with the opt-in and matches quote 000008 except the table config; down equals 000006 up. 000012 CHECK values match erasure.Outcome constants. Non-blocking findings in real-gdpr-erasure-credit-check-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T06:24:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran credit-check tests per package (-race -p 1), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board: all clean. Skimmed the diff. CI green on head incl. CI summary (41 pass, 5 skipped). Non-blocking findings judged: (1) 000011 lacks lock_timeout: MIGRATIONS.md s.3 requires it only for DDL needing ACCESS EXCLUSIVE; CREATE OR REPLACE FUNCTION does not, 000012 (ALTER TABLE) has it, quote 000008 and agreement 000007 lack it too, so follow-up is fine. (2) MOVED wording: no validator or doc rule requires the literal form; done tasks use both, follow-up fine. (3) NULL outcome on pre-000012 ledger rows: documented and decided, follow-up fine. (4) Item 7 tick verified: TestMigration000009_NonPublicApplicationSchema in canonical_test.go:321, migrations 000009/000010 on main (fafac3f1, #1028)."
   }
 }
