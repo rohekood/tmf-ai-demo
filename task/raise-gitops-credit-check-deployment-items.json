@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Same tmf-gitops task, ordering: credit-check.enabled=true and its RabbitMQ topology must be live BEFORE the BFF is given CREDIT_PRECHECK_ENABLED=true (bff.env.creditPrecheckEnabled, default false in the chart; gap-025-credit-check-checkout-precheck): with it on, the checkout fails closed (504) without Credit Check. Flipping it on is the last item, after credit-check is deployed and healthy there",
-      "done": false
+      "done": true
     },
     {
       "step": "Open a PR on the tmf-gitops board adding a task for the credit-check image (ghcr.io/rohekood/credit-check) and the RABBITMQ_URL key the chart reads from tmf-secrets",
@@ -18,11 +18,11 @@
     },
     {
       "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): exchange ex.domain.sales (topic, durable), queue q.credit.rpc with its q.credit.rpc.dlx exchange and q.credit.rpc.dlq queue, binding ex.domain.sales -> q.credit.rpc with cmd.credit.check.assess, as in scripts/rabbitmq/definitions.json (the consumer declares the queue passively there)",
-      "done": false
+      "done": true
     },
     {
       "step": "Same tmf-gitops task: set credit-check.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist (and CREDIT_EXEMPT_CUSTOMER_IDS via exemptCustomerIds if wanted), and the networkPolicy egress for the credit-check pods if network policies are on",
-      "done": false
+      "done": true
     },
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
@@ -59,13 +59,32 @@
       "recorded_by": "task-worker",
       "decision": "Raised one new tmf-gitops board task, enable-credit-check-auth-and-probes (tmf-gitops PR #37, board-only, owner merges); no other gitops task created. Checklist items other than item 2 stay open.",
       "rationale": "Compared releases/charts/credit-check values/deployment and services/credit-check with tmf-gitops origin/main task/enable-credit-check.json (PR #31). It already covers the image, the RABBITMQ_URL/DB/ERASURE keys in credit-check-secrets, the three queues with dlx/dlq and bindings, network-policy allow-lists and the BFF ordering. It omits env.authIssuerUrl/authAudience (the service does not start without them), the opt-in probes and the retention/pool values, which the new task lists; no open gitops PR or task covered them. Rejected: editing enable-credit-check (another task's checklist) and a duplicate enable task. Note for readers: this task's description says Credit Check has no database and names tmf-secrets; both are stale (the chart has CREDIT_CHECK_DB_URL, gitops uses credit-check-secrets, and the database is tracked by raise-gitops-credit-check-history-database). Items 1, 3 and 4 ask for manifests in cluster state and stay unticked until those land; the ordering (BFF flag last) is item 5 of enable-credit-check."
+    },
+    {
+      "timestamp": "2027-01-01T20:07:09Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Ticked items 1 (BFF ordering), 3 (RabbitMQ topology) and 4 (enabled=true, exemptCustomerIds, network policy) as raised on the tmf-gitops board; item 5 (link the tmf-gitops PR and close) stays open until tmf-gitops PR #37 is merged.",
+      "rationale": "Same framing as merged sibling raise-gitops-credit-referral-review (#1134): this task's deliverable is that the items are raised on the gitops board, not deployed. Verified on tmf-gitops main (PR #31) task/enable-credit-check.json: the BFF-last ordering step, the q.credit.rpc/q.credit.customer/erasure queues with dlx/dlq and bindings, the values step (enabled=true, exemptCustomerIds if wanted, dbPool) and the network-policy step in tmf.yaml. tmf-gitops PR #37 (open, board-only) adds enable-credit-check-auth-and-probes (authIssuerUrl/authAudience, probes, restrictedRetention, dbPool and exemptCustomerIds). Auth claim verified: services/credit-check/cmd/server/main.go calls apiauth.FromEnv, and pkg/apiauth ConfigFromEnv returns an error without AUTH_ISSUER_URL or AUTH_AUDIENCE and refuses a plain-http issuer in Kubernetes. Item 5 asks for the merged gitops PR; #37 is open and owner-merged, so it cannot be ticked yet. No other task's checklist was edited in either repo."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/raise-gitops-credit-check-deployment-items",
     "pr_number": 1165,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1165",
     "pushed_at": "2027-01-01T20:06:11Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T20:07:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1165",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Item 5 (link the tmf-gitops PR and close) is not deliverable until tmf-gitops PR #37 (raises enable-credit-check-auth-and-probes) is merged by the owner. Once merged, tick item 5 citing #31 and #37 and resubmit; nothing else to change.",
+        "file": "task/raise-gitops-credit-check-deployment-items.json",
+        "line": 1
+      }
+    ],
+    "notes": "Board-only. Items 1, 3, 4 ticked by the reviewer as raised in enable-credit-check (#31) and #37. Auth claim verified in code. #37 file accurate. Only this task file changed in tmf-ai-demo; #37 adds one new file only."
   }
 }
