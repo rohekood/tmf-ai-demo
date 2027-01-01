@@ -18,11 +18,11 @@
     },
     {
       "step": "Release note for the no-op down of migration 000014 (MIGRATIONS.md s.4: a deliberate no-op down is stated in the release notes; precedent services/party-management/docs/RELEASE_NOTES.md). Create services/pocv/docs/RELEASE_NOTES.md (newest first) with an entry for 000014: the up removes ref-less credit-review-expiry-requested marks and their -resent/-stuck entries from HELD sagas, the down is a deliberate no-op, there is nothing to restore (rollback means restore from backup); the monitor re-queues the expiry with a ref on its next tick.",
-      "done": false
+      "done": true
     },
     {
       "step": "Document the mixed-version window in services/pocv/docs/ARCHITECTURE.md (and docs/design/04_order_capture_saga.md s.7 if it fits one line): a pod older than PR #1016 still running after 000014 can write a ref-less mark again; the new code classifies its answer as CREDIT_REVIEW_REJECTED (saga still FAILED); state whether the operator re-runs the migration statement after the rollout or the rollout must finish old pods first.",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -37,6 +37,12 @@
       "recorded_by": "task-worker",
       "decision": "newExpiryRef returns the crypto/rand error; the monitor's review transaction fails with it (nothing marked or queued, retried next tick). Seam: package var randRead.",
       "rationale": "Failing the tick is safer than logging and continuing with a guessable ref; rejected: panic (would take the monitor down)."
+    },
+    {
+      "timestamp": "2027-01-01T04:04:40Z",
+      "recorded_by": "task-worker",
+      "decision": "No narrowing of migration 000014's UPDATE: a saga cannot hold both a ref-less and a ref'd expiry mark, so dropping every expiry-requested/-resent/-stuck entry of a saga with a ref-less mark loses no ref'd entry. Stated in the migration comment.",
+      "rationale": "The only writer of credit-review-expiry-requested is TimeoutMonitor.review (usecase/review_sla.go), which writes it only when reviewAction, re-decided under GetForUpdate, finds no such entry at all (hasHistoryEvent ignores the ref), so a second mark is never appended; -resent and -stuck are only written after a mark exists. Old pods (pre-#1016) use the same guard. Hence no test case with both and no mutation is possible. Rejected: narrowing to ref-less entries (dead complexity, and resent/stuck entries carry no ref to filter on)."
     }
   ],
   "git": {
@@ -62,5 +68,5 @@
     ],
     "notes": "Tests (pocv all packages, -race -p 1), coverage gate 100%, golangci-lint, go vet, gofmt, check-modules-standalone pass. Mutations (drop HELD filter, drop non-empty-ref guard, ignore rand error) each fail a test. Migration is an UPDATE of history (audit trigger fires as U with OLD/NEW, correct), SET LOCAL lock_timeout, idempotent, HELD-only, ref'd marks untouched. CI was still running at review time. pr-decision override 2027-01-01: the two non-blocking findings are moved into this task's checklist; the -followups task file created by this PR was removed as a duplicate."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
