@@ -1,6 +1,7 @@
 package publisher
 
 import (
+	"encoding/json"
 	"strconv"
 	"time"
 
@@ -8,45 +9,97 @@ import (
 )
 
 // RoutingKeyChargeCreated is the routing key of the charge-created event, published to
-// ExchangeBilling (docs/interfaces/billing.json). It follows evt.<domain>.<entity>.<action> and
-// is TMF678's AppliedCustomerBillingRateCreateEvent in the project's naming.
+// ExchangeBilling (docs/interfaces/billing.json). It follows evt.<domain>.<entity>.<action>. Its
+// body is a TMF678 AppliedCustomerBillingRate resource in the project's event envelope (the
+// resource under a named key, as the other services' events do); it is not TMF678's notification
+// envelope (eventId, eventType, event), which the project's events do not use.
 const (
 	RoutingKeyChargeCreated = "evt.billing.charge.created"
 	ExchangeBilling         = "ex.domain.billing"
+
+	// chargePath is the read API's collection (the handler package's ChargePath): href is the
+	// charge's address there.
+	chargePath = "/tmf-api/customerBillManagement/v4/appliedCustomerBillingRate"
 )
 
-// chargeCreated is the payload of evt.billing.charge.created. Amounts are decimal strings with two
-// fraction digits, never floats. It carries what a consumer needs to pick the charge up and
-// nothing personal: the customer is the opaque id. Fields that do not apply to the charge's kind
-// (an order for a usage charge, a usage record for an order charge) are left out.
+// chargeCreated is the payload of evt.billing.charge.created: the same AppliedCustomerBillingRate
+// the read API returns for the charge, minus what Rating does not know (appliedTax is kept;
+// product and bill are left out: a charge names its offering in a characteristic, and a new
+// charge is on no bill). Amounts are Money with a decimal value, never floats. The body is not
+// free of personal data: billingAccount.id is the customer id, personal data (D7 in
+// docs/architecture/PERSONAL_DATA.md), and the outbox headers carry the acting user. Fields that
+// do not apply to the charge's kind are left out of the characteristics.
 type chargeCreated struct {
-	ChargeID string `json:"chargeId"`
-	// BillingAccountID and CustomerID are the same value: Account Payment keeps one billing account
-	// per customer and Rating names it by the customer id.
-	BillingAccountID string `json:"billingAccountId"`
-	CustomerID       string `json:"customerId"`
-	Type             string `json:"type"`
-	OfferingID       string `json:"offeringId,omitempty"`
-	OrderID          string `json:"orderId,omitempty"`
-	ItemKey          string `json:"itemKey,omitempty"`
-	UsageID          string `json:"usageId,omitempty"`
-	UsageType        string `json:"usageType,omitempty"`
-	Quantity         int64  `json:"quantity"`
-	Currency         string `json:"currency"`
-	Net              string `json:"net"`
-	TaxRate          string `json:"taxRate"`
-	Tax              string `json:"tax"`
-	Gross            string `json:"gross"`
-	RatedAt          string `json:"ratedAt"`
+	Rate rate `json:"appliedCustomerBillingRate"`
+}
+
+type rate struct {
+	ID                string           `json:"id"`
+	Href              string           `json:"href"`
+	AtType            string           `json:"@type"`
+	Type              string           `json:"type"`
+	Date              string           `json:"date"`
+	IsBilled          bool             `json:"isBilled"`
+	Description       string           `json:"description"`
+	TaxExcludedAmount money            `json:"taxExcludedAmount"`
+	TaxIncludedAmount money            `json:"taxIncludedAmount"`
+	AppliedTax        []tax            `json:"appliedTax"`
+	BillingAccount    ref              `json:"billingAccount"`
+	Characteristic    []characteristic `json:"characteristic"`
+}
+
+// money is a TMF Money.
+type money struct {
+	Unit  string      `json:"unit"`
+	Value json.Number `json:"value"`
+}
+
+type tax struct {
+	TaxRate   json.Number `json:"taxRate"`
+	TaxAmount money       `json:"taxAmount"`
+}
+
+// ref is a TMF BillingAccountRef. Account Payment's account has its own id; Rating names the
+// account by the customer id, so no href is given.
+type ref struct {
+	ID           string `json:"id"`
+	ReferredType string `json:"@referredType"`
+}
+
+type characteristic struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 func toChargeCreated(c domain.Charge) chargeCreated {
-	return chargeCreated{
-		ChargeID: c.ID, BillingAccountID: c.CustomerID, CustomerID: c.CustomerID, Type: c.Type,
-		OfferingID: c.OfferingID, OrderID: c.OrderID, ItemKey: c.ItemKey, UsageID: c.UsageID, UsageType: c.UsageType,
-		Quantity: c.Quantity, Currency: c.Currency, Net: decimal(c.Net), TaxRate: c.TaxRate, Tax: decimal(c.Tax),
-		Gross: decimal(c.Gross), RatedAt: c.RatedAt.UTC().Format(time.RFC3339),
+	r := rate{
+		ID: c.ID, Href: chargePath + "/" + c.ID, AtType: "AppliedCustomerBillingRate", Type: c.Type,
+		Date: c.RatedAt.UTC().Format(time.RFC3339), Description: "order " + c.OrderID + " item " + c.ItemKey,
+		TaxExcludedAmount: amount(c.Net, c.Currency), TaxIncludedAmount: amount(c.Gross, c.Currency),
+		AppliedTax:     []tax{{TaxRate: json.Number(c.TaxRate), TaxAmount: amount(c.Tax, c.Currency)}},
+		BillingAccount: ref{ID: c.CustomerID, ReferredType: "BillingAccount"},
+		Characteristic: []characteristic{
+			{Name: "orderId", Value: c.OrderID},
+			{Name: "itemId", Value: c.ItemKey},
+			{Name: "offeringId", Value: c.OfferingID},
+			{Name: "quantity", Value: strconv.FormatInt(c.Quantity, 10)},
+		},
 	}
+	if c.Type == domain.TypeUsage {
+		r.Description = "usage " + c.UsageID
+		r.Characteristic = []characteristic{
+			{Name: "usageId", Value: c.UsageID},
+			{Name: "usageType", Value: c.UsageType},
+			{Name: "usageDate", Value: c.UsageDate.UTC().Format(time.RFC3339Nano)},
+			{Name: "offeringId", Value: c.OfferingID},
+			{Name: "quantity", Value: strconv.FormatInt(c.Quantity, 10)},
+		}
+	}
+	return chargeCreated{Rate: r}
+}
+
+func amount(minor int64, currency string) money {
+	return money{Unit: currency, Value: json.Number(decimal(minor))}
 }
 
 // decimal renders cents as a decimal string with two fraction digits (amounts are never negative).

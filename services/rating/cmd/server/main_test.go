@@ -516,7 +516,7 @@ func TestRun_EndToEnd(t *testing.T) {
 	chargeEvents := func(customerID string) []sent {
 		var out []sent
 		for _, ev := range testPublisher.snapshot() {
-			if ev.Key == "evt.billing.charge.created" && strings.Contains(ev.Body, `"customerId":"`+customerID+`"`) {
+			if ev.Key == "evt.billing.charge.created" && strings.Contains(ev.Body, `"billingAccount":{"id":"`+customerID+`"`) {
 				assert.Equal(t, "ex.domain.billing", ev.Exchange)
 				out = append(out, ev)
 			}

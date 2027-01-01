@@ -27,11 +27,11 @@
     },
     {
       "step": "Reword docs/interfaces/billing.json evt.billing.charge.created and the chargeCreated comment in services/rating/internal/adapter/publisher/events.go: the payload is not free of personal data; customerId and billingAccountId are opaque ids treated as D7 personal data in docs/architecture/PERSONAL_DATA.md and the outbox headers carry the acting user; the retention/erasure row stays in the follow-up task",
-      "done": false
+      "done": true
     },
     {
       "step": "Reconcile evt.billing.charge.created with TMF678 AppliedCustomerBillingRate / AppliedCustomerBillingRateCreateEvent: either align the payload or record a decision on this task citing the TMF678 source that justifies the flat project shape (no href/@type, amounts as decimal strings not Money, no billingAccount/bill/product refs, like the project's other evt.* payloads), and do not call the payload TMF678's event in billing.json, events.go and docs/ANALYSIS.md unless it is",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -47,6 +47,12 @@
       "recorded_by": "task-worker",
       "decision": "Free usage (net 0, stored as a zero charge already billed) is not announced; CreateCharges now inserts one statement per charge and returns the inserted charges.",
       "rationale": "The read API hides zero charges and there is nothing to bill, so an event would be noise; announcing every stored row was rejected. A batched INSERT .. ON CONFLICT DO NOTHING cannot say which rows it skipped (RETURNING maps positionally in GORM), and an event must never exist for a skipped charge, so the per-charge insert on the same transaction was chosen over a batch with RETURNING. The routing key and exchange constants live in services/rating (pkg/ is off limits for this task)."
+    },
+    {
+      "timestamp": "2027-01-01T05:34:09Z",
+      "recorded_by": "task-worker",
+      "decision": "Align the event body with TMF678's AppliedCustomerBillingRate: {\"appliedCustomerBillingRate\": {id, href, @type, type, date, isBilled, description, taxExcludedAmount and taxIncludedAmount as Money {unit,value}, appliedTax [{taxRate, taxAmount Money}], billingAccount {id, @referredType}, characteristic [{name,value}]}}. It is the same shape as Rating's own read API (services/rating/internal/adapter/handler/dto.go, TMF678 AppliedCustomerBillingRate), put under a named key like the project's other events (evt.troubleticket.* carries {troubleTicket: {...}}). Nothing consumes the event yet, so no compatibility shim for the earlier flat payload is needed.",
+      "rationale": "Source: TMF678 Customer Bill Management, resource AppliedCustomerBillingRate (id, href, @type, type, date, isBilled, taxIncludedAmount/taxExcludedAmount Money, appliedTax, billingAccount BillingAccountRef, bill, product, characteristic) and the repo's own TMF678 read API, which I reused so producer and API agree. Deviations, each justified: (1) no TMF678 notification envelope (eventId, eventType, event.appliedCustomerBillingRate): no project event uses it, the relay publishes the body as is and the routing key names the event type, so the resource under a named key follows the project envelope; the docs no longer call it TMF678's AppliedCustomerBillingRateCreateEvent. (2) no product ref: TMF678's product is a product instance, and a charge knows only the product offering, which goes in a characteristic like the read API; (3) no bill ref: a new charge is on no bill, isBilled is false; (4) billingAccount has no href: Rating names the account by the customer id, not Account Payment's account id, so a href to /accountManagement/v4/billingAccount/<id> would be wrong (the read API omits it too). customerId and the duplicate billingAccountId field are dropped: billingAccount.id is the customer id. Rejected: keeping the flat shape with a deviation note (nothing consumes it, aligning costs nothing now and is costly once a consumer exists). Personal data: billingAccount.id is D7 and the headers carry the acting user; the wording in billing.json and events.go now says so, the PERSONAL_DATA.md row and erasure scrub stay in gap-025-rating-charge-created-event-followups."
     }
   ],
   "git": {
@@ -69,5 +75,5 @@
     ],
     "notes": "Rating tests (race, per package), coverage gate 100%, golangci-lint, go vet, modules-standalone and CI summary all pass. Mutations (publish free usage; count skipped rows as inserted) are caught by tests. Whole order insert plus outbox rows run in one TransactionManager.Run transaction. No smoke run: no user-visible surface. OVERRIDE by pr-decision: the accept did not hold for two items filed as follow-ups; both are pulled into this PR (checklist). The rest of the review (atomicity in one TransactionManager.Run, confirmed by reading the diff) was not re-run."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

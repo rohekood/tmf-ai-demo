@@ -242,9 +242,11 @@ instead of polling `appliedCustomerBillingRate`.
   is built; `TestDefinitionsDeclareTheBillingExchangeForTheChargeEvent` then fails on purpose, so the
   contract and that test are updated with it. Exchange: the existing topic exchange `ex.domain.billing`
   (where `evt.bill.issued` is published), already in `definitions.json`: the charge is a billing fact.
-  Key: `evt.billing.charge.created`, in the project's `evt.<domain>.<entity>.<action>` form; it is TMF678's
-  `AppliedCustomerBillingRateCreateEvent` (the charge is the `appliedCustomerBillingRate`). Contract:
-  `docs/interfaces/billing.json`.
+  Key: `evt.billing.charge.created`, in the project's `evt.<domain>.<entity>.<action>` form. The body
+  is a TMF678 `AppliedCustomerBillingRate` (the resource the read API returns) under the key
+  `appliedCustomerBillingRate`, in the project's event envelope, not TMF678's notification envelope
+  (`eventId`, `eventType`, `event`). It is not free of personal data: `billingAccount.id` is the customer
+  id (D7) and the outbox headers carry the acting user. Contract: `docs/interfaces/billing.json`.
 * **Transactional outbox.** `RateOrder` and `RateUsage` record the event in the same transaction as the
   insert (`ports.EventPublisher`, adapter `internal/adapter/publisher`, written on the transaction of the
   context). A charge and its outbox row commit or roll back together; a charge the unique key skipped
@@ -252,7 +254,7 @@ instead of polling `appliedCustomerBillingRate`.
   redelivered order, a replayed usage record and a racing replica announce nothing. The relay
   (`internal/adapter/worker`, the pattern of `services/billing-invoicing`: `FOR UPDATE SKIP LOCKED`
   batches, retry with backoff, `DEAD` after 8 failures reported at error level) publishes the rows
-  at-least-once, so a consumer is idempotent on `chargeId`; `pkg/outbox`'s pruner deletes the `PUBLISHED`
+  at-least-once, so a consumer is idempotent on `appliedCustomerBillingRate.id`; `pkg/outbox`'s pruner deletes the `PUBLISHED`
   rows older than `RATING_OUTBOX_RETENTION` (default 168h). Only `X-User-ID` and `X-Correlation-ID` are
   stored with a row, never a credential. `outbox_events` is migration 000004 and is not audited (transient
   relay bookkeeping).

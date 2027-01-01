@@ -55,24 +55,44 @@
     }
   },
   "evt.billing.charge.created": {
-    "description": "Published by services/rating to ex.domain.billing (declared in scripts/rabbitmq/definitions.json) once per charge record it stores: each recurring and one-time charge of a completed order (evt.order.management.completed, one per order item and type) and each billable usage charge (TMF635 usage rated by Pricing's answer). It is TMF678's AppliedCustomerBillingRateCreateEvent in the project's evt.<domain>.<entity>.<action> naming. It is written to the outbox_events table in the transaction that inserts the charge (transactional outbox, relayed at-least-once, so a consumer must be idempotent on chargeId): a rolled-back rating publishes nothing, and a charge the database's unique key skipped (a redelivered order, a replayed usage record, a second replica) publishes nothing more. Free usage (priced at zero, stored as a zero charge that is already billed) is not published: there is nothing to bill and the read API hides it. The intended consumer is services/billing-invoicing (a bill run that is told of new charges instead of polling appliedCustomerBillingRate); it does not consume the event yet and reads the charges over Rating's API, so no queue is bound to this key yet: the broker drops a message no queue is bound for, and the consumer that needs the event declares its queue and binding in scripts/rabbitmq/definitions.json (and tmf-gitops) when it is built. The payload holds no personal data: the customer is the opaque id.",
+    "description": "Published by services/rating to ex.domain.billing (declared in scripts/rabbitmq/definitions.json) once per charge record it stores: each recurring and one-time charge of a completed order (evt.order.management.completed, one per order item and type) and each billable usage charge (TMF635 usage rated by Pricing's answer). Its body is a TMF678 AppliedCustomerBillingRate (the same resource Rating's read API returns) under the key appliedCustomerBillingRate, in the project's event envelope (as evt.troubleticket.* does); it is not TMF678's notification envelope (eventId, eventType, event), which no project event uses, and the routing key follows the project's evt.<domain>.<entity>.<action> naming. It is written to the outbox_events table in the transaction that inserts the charge (transactional outbox, relayed at-least-once, so a consumer must be idempotent on appliedCustomerBillingRate.id): a rolled-back rating publishes nothing, and a charge the database's unique key skipped (a redelivered order, a replayed usage record, a second replica) publishes nothing more. Free usage (priced at zero, stored as a zero charge that is already billed) is not published: there is nothing to bill and the read API hides it. The intended consumer is services/billing-invoicing (a bill run that is told of new charges instead of polling appliedCustomerBillingRate); it does not consume the event yet and reads the charges over Rating's API, so no queue is bound to this key yet: the broker drops a message no queue is bound for, and the consumer that needs the event declares its queue and binding in scripts/rabbitmq/definitions.json (and tmf-gitops) when it is built. The payload is not free of personal data: billingAccount.id is the customer id, personal data (D7 in docs/architecture/PERSONAL_DATA.md), and the outbox headers (X-User-ID) carry the acting user; the outbox row's retention and erasure scrub are tracked in the follow-up task gap-025-rating-charge-created-event-followups (and the PERSONAL_DATA.md row). Against TMF678's AppliedCustomerBillingRate, product and bill are left out (a charge names its offering in a characteristic; a new charge is on no bill), and billingAccount has no href (Rating names the account by the customer id, not by Account Payment's account id).",
     "payload": {
-      "chargeId": "uuid (the charge record, TMF678 appliedCustomerBillingRate id; the idempotency key)",
-      "billingAccountId": "string (the billing account of the charge; Account Payment keeps one account per customer and Rating names it by the customer id, so it equals customerId)",
-      "customerId": "string (opaque customer id, 1-128 characters)",
-      "type": "string: recurring | oneTime | usage",
-      "offeringId": "string (the product offering; absent when the order item carried none)",
-      "orderId": "uuid (the completed product order; order charges only)",
-      "itemKey": "string (the order item's id, or #<position>; order charges only)",
-      "usageId": "string (the usage source's record id; usage charges only)",
-      "usageType": "string (the kind of usage; usage charges only)",
-      "quantity": "integer (units of the order item, or of the usage)",
-      "currency": "string (ISO 4217, three capital letters)",
-      "net": "decimal string with two fraction digits (the charge without VAT)",
-      "taxRate": "string (VAT rate as a fraction with four decimals, \"0.2000\")",
-      "tax": "decimal string with two fraction digits (the VAT)",
-      "gross": "decimal string with two fraction digits (net plus tax)",
-      "ratedAt": "date-time (RFC 3339, UTC)"
+      "appliedCustomerBillingRate": {
+        "id": "uuid (the charge record; the idempotency key)",
+        "href": "string (the charge in Rating's read API: /tmf-api/customerBillManagement/v4/appliedCustomerBillingRate/<id>)",
+        "@type": "string: AppliedCustomerBillingRate",
+        "type": "string: recurring | oneTime | usage",
+        "date": "date-time (RFC 3339, UTC; when the charge was rated)",
+        "isBilled": "boolean (always false: a new charge is on no bill)",
+        "description": "string (order <orderId> item <itemKey>, or usage <usageId>)",
+        "taxExcludedAmount": {
+          "unit": "string (ISO 4217, three capital letters)",
+          "value": "decimal number with two fraction digits (the charge without VAT)"
+        },
+        "taxIncludedAmount": {
+          "unit": "string (ISO 4217, three capital letters)",
+          "value": "decimal number with two fraction digits (net plus tax)"
+        },
+        "appliedTax": [
+          {
+            "taxRate": "decimal number (VAT rate as a fraction with four decimals, 0.2000)",
+            "taxAmount": {
+              "unit": "string (ISO 4217, three capital letters)",
+              "value": "decimal number with two fraction digits (the VAT)"
+            }
+          }
+        ],
+        "billingAccount": {
+          "id": "string (the billing account of the charge; Account Payment keeps one account per customer and Rating names it by the customer id: opaque customer id, 1-128 characters)",
+          "@referredType": "string: BillingAccount"
+        },
+        "characteristic": [
+          {
+            "name": "string (order charges: orderId, itemId, offeringId, quantity; usage charges: usageId, usageType, usageDate, offeringId, quantity)",
+            "value": "string (the name's value; offeringId is empty when the order item carried none)"
+          }
+        ]
+      }
     }
   }
 }

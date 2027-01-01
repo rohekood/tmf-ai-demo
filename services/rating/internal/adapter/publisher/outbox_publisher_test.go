@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,9 +60,14 @@ func TestPublishChargeCreated_WritesOneOutboxRowOnTheTransactionWithUserAndCorre
 	assert.Equal(t, "evt.billing.charge.created", rows[0].RoutingKey)
 	assert.Equal(t, repository.StatusPending, rows[0].Status)
 	assert.JSONEq(t, `{"X-User-ID":"alice","X-Correlation-ID":"corr-1"}`, string(rows[0].Headers))
-	assert.JSONEq(t, `{"chargeId":"`+c.ID+`","billingAccountId":"cust-1","customerId":"cust-1","type":"recurring",
-		"offeringId":"off-1","orderId":"6f1c1d1e-0000-4000-8000-000000000002","itemKey":"i1","quantity":2,"currency":"EUR",
-		"net":"20.00","taxRate":"0.2000","tax":"4.00","gross":"24.00","ratedAt":"2026-12-25T09:00:00Z"}`, string(rows[0].Payload))
+	assert.JSONEq(t, `{"appliedCustomerBillingRate":{"id":"`+c.ID+`",
+		"href":"/tmf-api/customerBillManagement/v4/appliedCustomerBillingRate/`+c.ID+`","@type":"AppliedCustomerBillingRate",
+		"type":"recurring","date":"2026-12-25T09:00:00Z","isBilled":false,"description":"order `+c.OrderID+` item i1",
+		"taxExcludedAmount":{"unit":"EUR","value":20.00},"taxIncludedAmount":{"unit":"EUR","value":24.00},
+		"appliedTax":[{"taxRate":0.2000,"taxAmount":{"unit":"EUR","value":4.00}}],
+		"billingAccount":{"id":"cust-1","@referredType":"BillingAccount"},
+		"characteristic":[{"name":"orderId","value":"`+c.OrderID+`"},{"name":"itemId","value":"i1"},
+		{"name":"offeringId","value":"off-1"},{"name":"quantity","value":"2"}]}}`, string(rows[0].Payload))
 }
 
 func TestPublishChargeCreated_AUsageChargeNamesTheUsageRecordNotTheOrder(t *testing.T) {
@@ -72,9 +78,14 @@ func TestPublishChargeCreated_AUsageChargeNamesTheUsageRecordNotTheOrder(t *test
 	}))
 	var row repository.OutboxEventModel
 	require.NoError(t, db.First(&row).Error)
-	assert.JSONEq(t, `{"chargeId":"`+c.ID+`","billingAccountId":"cust-1","customerId":"cust-1","type":"usage","offeringId":"off-1",
-		"usageId":"u-1","usageType":"data","quantity":500,"currency":"EUR","net":"0.05","taxRate":"0.2000","tax":"0.01",
-		"gross":"0.06","ratedAt":"2026-12-25T10:00:00Z"}`, string(row.Payload))
+	assert.JSONEq(t, `{"appliedCustomerBillingRate":{"id":"`+c.ID+`",
+		"href":"/tmf-api/customerBillManagement/v4/appliedCustomerBillingRate/`+c.ID+`","@type":"AppliedCustomerBillingRate",
+		"type":"usage","date":"2026-12-25T10:00:00Z","isBilled":false,"description":"usage u-1",
+		"taxExcludedAmount":{"unit":"EUR","value":0.05},"taxIncludedAmount":{"unit":"EUR","value":0.06},
+		"appliedTax":[{"taxRate":0.2000,"taxAmount":{"unit":"EUR","value":0.01}}],
+		"billingAccount":{"id":"cust-1","@referredType":"BillingAccount"},
+		"characteristic":[{"name":"usageId","value":"u-1"},{"name":"usageType","value":"data"},
+		{"name":"usageDate","value":"2026-12-25T09:00:00Z"},{"name":"offeringId","value":"off-1"},{"name":"quantity","value":"500"}]}}`, string(row.Payload))
 	assert.JSONEq(t, `{}`, string(row.Headers), "no user or correlation id: none stored")
 }
 
@@ -116,10 +127,12 @@ func eventChargeIDs(t *testing.T, db *gorm.DB) map[string]bool {
 	for _, r := range rows {
 		assert.Equal(t, "evt.billing.charge.created", r.RoutingKey)
 		var p struct {
-			ChargeID string `json:"chargeId"`
+			Rate struct {
+				ID string `json:"id"`
+			} `json:"appliedCustomerBillingRate"`
 		}
 		require.NoError(t, json.Unmarshal(r.Payload, &p))
-		ids[p.ChargeID] = true
+		ids[p.Rate.ID] = true
 	}
 	return ids
 }
@@ -226,7 +239,7 @@ func TestRateUsage_AnnouncesTheChargeOnceAndFreeUsageNever(t *testing.T) {
 	assert.EqualValues(t, 2, count(t, db, &repository.ChargeModel{}), "but it is stored")
 }
 
-// The payload is what docs/interfaces/billing.json documents: the same fields, for both kinds of
+// The payload is what docs/interfaces/billing.json documents: the same field paths, for both kinds of
 // charge (an order field or a usage field is only present for its kind), and the document names
 // the publisher and the exchange.
 func TestChargeCreatedPayloadMatchesTheInterfaceDocument(t *testing.T) {
@@ -237,8 +250,8 @@ func TestChargeCreatedPayloadMatchesTheInterfaceDocument(t *testing.T) {
 	entry, ok := iface[publisher.RoutingKeyChargeCreated]
 	require.True(t, ok)
 	var doc struct {
-		Description string            `json:"description"`
-		Payload     map[string]string `json:"payload"`
+		Description string         `json:"description"`
+		Payload     map[string]any `json:"payload"`
 	}
 	require.NoError(t, json.Unmarshal(entry, &doc))
 	assert.Contains(t, doc.Description, "services/rating")
@@ -258,19 +271,28 @@ func TestChargeCreatedPayloadMatchesTheInterfaceDocument(t *testing.T) {
 	require.Len(t, rows, 2)
 	published := map[string]bool{}
 	for _, r := range rows {
-		var fields map[string]any
+		var fields any
 		require.NoError(t, json.Unmarshal(r.Payload, &fields))
-		for k := range fields {
-			published[k] = true
+		flatten("", fields, published)
+	}
+	documented := map[string]bool{}
+	flatten("", any(doc.Payload), documented)
+	assert.Equal(t, documented, published)
+}
+
+// flatten collects the path of every field: objects join their keys with ".", an array's
+// elements (any of them) are named "[]". An optional key of the document ends in "?".
+func flatten(prefix string, v any, out map[string]bool) {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, child := range x {
+			flatten(prefix+"."+strings.TrimSuffix(k, "?"), child, out)
 		}
+	case []any:
+		for _, child := range x {
+			flatten(prefix+"[]", child, out)
+		}
+	default:
+		out[prefix] = true
 	}
-	documented := make([]string, 0, len(doc.Payload))
-	for k := range doc.Payload {
-		documented = append(documented, k)
-	}
-	union := make([]string, 0, len(published))
-	for k := range published {
-		union = append(union, k)
-	}
-	assert.ElementsMatch(t, documented, union)
 }
