@@ -54,5 +54,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. All three items verbatim plus MOVED prefix; follow-up carries them unticked; decisions append-only; only this task's two files changed; validate-task-board clean. Claims verified: gitops main 7cc7792 (only flux image commits since ad359f5) has no account-payment manifests (tmf-platform.yaml mention is a comment, no images/rabbitmq dir, tmf.yaml has none); enable-account-payment (PR #31, edcf83f) states RabbitMQ topology, account-payment-secrets via SOPS, and tmf.yaml netpol; chart values use RABBITMQ_URL secretKey. CI not awaited (board-only). One non-blocking finding added to the follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:21:38Z",
+    "verdict": "merge",
+    "notes": "Board-only PR. Items verbatim vs origin/main with only the MOVED prefix (board hand-off tick practice); follow-up carries the originals verbatim and unticked plus a separate corrected item 1; decisions append-only; only this task's 3 files in diff; validate-task-board clean. Spot-checked on tmf-gitops origin/main: no account-payment images/rabbitmq/tmf.yaml entries, tmf-platform.yaml mention is a comment only, enable-account-payment task exists and names this task; chart values confirm RABBITMQ_URL secretKey and networkPolicy.enabled false. Code tests not applicable."
   }
 }
