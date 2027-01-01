@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round-2 item fixed: resource-inventory and resource-allocation 0.2.0, tmf-platform 0.55.0 (origin/main umbrella is still 0.54.1, charts 0.1.0), Chart.lock pins 0.2.0 with new digest, no .tgz committed, only those files plus the task JSON changed since 9e6509c7, one decision appended. scripts/check-helm-charts.sh OK. Tests by package -race green, coverage gate 100%, golangci-lint 0 issues, go vet and check-modules-standalone clean, validate-task-board clean. CI: all jobs green except Scripts (External interface doc citations), which fails on origin/main too (wfm.md cites a blank line in appointment scheduling.go:290) and is unrelated; tracked as a follow-up. Go (services/recommendation) was still queued at last look; resource-allocation and resource-inventory jobs passed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T11:11:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran resource-allocation tests by package with -race (all ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, check-helm-charts OK. Read the full diff: migrations 000007 (NOT VALID, lock_timeout, down drops) and 000008 (backfill + VALIDATE, down re-adds NOT VALID, lossless) match MIGRATIONS.md s.3/s.4; no resource-allocation tag exists on origin and tmf-gitops has no resource-allocation manifest (only board tasks), so the no-released-older-image claim in RELEASING.md s.5 / ARCHITECTURE.md s.4 holds. Chart bumps 0.2.0/0.2.0/umbrella 0.55.0 and Chart.lock consistent; decisions append-only (main had none). Mutations: dropping NOT VALID in 000007, deleting the 000008 backfill, and deleting VALIDATE each make migrate tests fail. Note: TestMigrate_TheCancelledCheckIsAddedNotValid alone passes when NOT VALID is dropped from 000007 (it observes the state via 000008 down); the backfill test catches it. Removed the duplicate wfm.md citation item from the -followups task (tracked by fix-wfm-doc-citation-drift, PR #1064). CI Scripts job failure is only main's wfm.md citation."
   }
 }

@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from gap-025-resource-allocation-delete-action-followups review",
-  "description": "Non-blocking findings from the review of PR #1060 (https://github.com/rohekood/tmf-ai-demo/pull/1060), parent task gap-025-resource-allocation-delete-action-followups.",
+  "description": "Non-blocking finding from the review of PR #1060 (https://github.com/rohekood/tmf-ai-demo/pull/1060), parent task gap-025-resource-allocation-delete-action-followups. The wfm.md citation drift on main is tracked by fix-wfm-doc-citation-drift (PR #1064).",
   "status": "open",
   "milestone": "M6",
   "area": "services/resource-allocation",
@@ -10,10 +10,6 @@
   "checklist": [
     {
       "step": "The PR added a deploy-order sentence to the description of task/raise-gitops-resource-inventory-chart-items.json, an unrelated task; prefer that a task's own agent carries such a note as a checklist item or decision. Verify the sentence is carried into the tmf-gitops PR when that task runs, and do not repeat the practice",
-      "done": false
-    },
-    {
-      "step": "CI Scripts job fails on origin/main itself (not caused by PR #1060): scripts/check-external-doc-citations.sh reports docs/interfaces/external/wfm.md citing services/appointment/internal/usecase/scheduling.go:290, a blank/brace-only line. Fix the citation so the Scripts job is green on main",
       "done": false
     }
   ],
