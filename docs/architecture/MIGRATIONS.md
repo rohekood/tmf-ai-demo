@@ -96,6 +96,10 @@ as a checklist for a migration PR:
   The rule applies to migrations written from now on: applied migrations are never edited (the
   file's checksum is its identity in every database that ran it), so earlier files that alter a
   table without it stay as they are. geo-address `000005` and `000006` predate the rule.
+  A migration that only runs `CREATE OR REPLACE FUNCTION` (for example the `audit.redact_row` and
+  `audit.redact_subject` rewrites of the erasure kit, rendered by `erasure.AuditRedactMigration`) takes
+  no table lock, so it is exempt from `lock_timeout`; a file that also touches a table, trigger,
+  constraint or index is not.
 * **Outbox and events**: the schema of `outbox_events` rows and of events is a contract with other
   services; an event payload change follows the same expand/contract steps (add fields, never
   repurpose one).
@@ -135,7 +139,7 @@ maintenance window agreed with the owner, and a note in the PR that rollback mea
 2. Next free version on the current `main`, `.up.sql` and `.down.sql` both present.
 3. Safe for the previous release of the code (s.3); destructive steps are in a later release.
 4. `-- LOSSY:` comment on a data-dropping down file; operator step documented.
-5. Audit trigger on new tables; `lock_timeout` on DDL that locks.
+5. Audit trigger on new tables; `lock_timeout` on DDL that locks (function-only migrations exempt).
 6. The service's migration test applies the files on a real Postgres from scratch (the existing
    `migrate_test.go` of each service) and, for a data-changing migration, from the previous version
    with rows in place.
