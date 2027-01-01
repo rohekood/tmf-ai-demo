@@ -18,7 +18,7 @@
     },
     {
       "step": "Checks and coverage pass; smoke shows a discounted cart line with its alteration",
-      "done": false
+      "done": true
     }
   ],
   "stage": "in_review",
@@ -64,6 +64,12 @@
       "recorded_by": "task-worker",
       "decision": "Checklist item 3 (compose smoke) stays unticked: the compose smoke was not run.",
       "rationale": "The full docker compose stack (dozens of services built from source) does not fit this host: load average is about 14-19 and other workers own running containers and ports in the shared podman. Not run rather than half-run. Verified instead: the full tests of shopping-cart, quote, pocv and order-management pass with -race -p 1 (the integration tests run Postgres in testcontainers), the coverage gate printed 100.0% for all four, and golangci-lint reports 0 issues on each. The carry-through is covered by the tests of 000011, the repository round trip, and the quote and order mappers; a compose run of a discounted line is still owed."
+    },
+    {
+      "timestamp": "2027-01-01T22:52:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose smoke ran and passed; checklist item 3 ticked. Supersedes the earlier 'smoke not run' decision.",
+      "rationale": "Ran a dedicated compose project (cartpa: rabbitmq, postgres, product-catalog-management, shopping-cart, pricing, pocv, mock-billing, resource-allocation, order-management, and the dev-auth token issuer) and drove a real checkout: a 10% campaign event on a 100 EUR offering; Pricing priced the cart line to unitPrice 90 with itemPrice[0].priceAlteration [{name 'New Year 10', priceType recurring, dutyFreeAmount -10 EUR}]; the checkout saga COMPLETED; GET productOrder on Order Management (bearer token from the dev issuer) returned the same priceAlteration on the order item. Evidence: /tmp/claude-1000/s/137115921679/scratchpad/cart-order-price-alteration/smoke.log, cart-priced-event.json, order-create-cmd.json, order.json, service-*.log (no errors), smoke.sh, override.yml. Not exercised: the quote path, and the BFF and UI (no screenshot: this task changes no UI, and the BFF was not started, so the login through the BFF was not done; the issuer token was used directly against Order Management). Rejected the full stack because the host is loaded. The stack was torn down with down -v and its images removed."
     }
   ],
   "git": {
