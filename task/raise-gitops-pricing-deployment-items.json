@@ -69,5 +69,11 @@
       "rationale": "Facts checked against tmf-ai-demo code and tmf-gitops main: (a) the Secret on the dev cluster is pricing-secrets (SOPS in rainoko/enercon-gitops), not tmf-secrets (chart default env.secretName in releases/charts/pricing/values.yaml is tmf-secrets, so env.secretName must be overridden); keys PRICING_DB_URL (env.postgres.secretKey) and RABBITMQ_URL; (b) dev network policies are off in the chart and enforced by clusters/dev/release/infra/network-policies/tmf.yaml, so the egress in item 5 is a tmf.yaml allow-list change; (c) the queue item 2 is mirrored in clusters/dev/release/rabbitmq/pricing/ and listed in the rabbitmq kustomization; (d) gitops task enable-pricing (PR #31) already carries these items; q.pricing.customer.erasure is a separate gitops item of real-gdpr-erasure-pricing-followups, out of scope here."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-pricing-deployment-items",
+    "pr_number": 1203,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1203",
+    "pushed_at": "2027-01-01T21:24:02Z"
+  }
 }
