@@ -146,6 +146,24 @@ func forbidden(w http.ResponseWriter, scope, message string) {
 	writeError(w, http.StatusForbidden, "forbidden", message)
 }
 
+// mayRunBills is the gate of the bill run and the payment allocation: the token needs
+// ScopeBillRunCreateAny and must carry no customer claim. The scope is an operator's or the
+// scheduler's, so a token holding both is an issuer misconfiguration (the scope on a customer-facing
+// credential) and is refused (403), never served. It also keeps the token subject, which becomes the
+// audit user and the X-User-ID of evt.bill.issued, from ever being a customer.
+func mayRunBills(w http.ResponseWriter, r *http.Request) bool {
+	p, _ := apiauth.PrincipalFrom(r.Context())
+	if !p.HasScope(ScopeBillRunCreateAny) {
+		forbidden(w, ScopeBillRunCreateAny, "the token does not allow this: it needs the "+ScopeBillRunCreateAny+" scope")
+		return false
+	}
+	if p.CustomerID != "" {
+		forbidden(w, ScopeBillRunCreateAny, "the token does not allow this: "+ScopeBillRunCreateAny+" is for operators and services, not a token issued to a customer")
+		return false
+	}
+	return true
+}
+
 type billRunRequest struct {
 	BillingAccount struct {
 		ID string `json:"id"`
@@ -156,8 +174,7 @@ type billRunRequest struct {
 // runBill triggers the bill run of one billing account: 201 with the bills it created, 200 when the
 // period was already billed (the existing bills) or there was nothing to bill.
 func (h *REST) runBill(w http.ResponseWriter, r *http.Request) {
-	if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(ScopeBillRunCreateAny) {
-		forbidden(w, ScopeBillRunCreateAny, "the token does not allow this: it needs the "+ScopeBillRunCreateAny+" scope")
+	if !mayRunBills(w, r) {
 		return
 	}
 	var req billRunRequest
@@ -183,8 +200,7 @@ func (h *REST) runBill(w http.ResponseWriter, r *http.Request) {
 // same operation a bill run starts with): operators only, like the bill run, as it changes what bills
 // ask.
 func (h *REST) allocatePayments(w http.ResponseWriter, r *http.Request) {
-	if p, _ := apiauth.PrincipalFrom(r.Context()); !p.HasScope(ScopeBillRunCreateAny) {
-		forbidden(w, ScopeBillRunCreateAny, "the token does not allow this: it needs the "+ScopeBillRunCreateAny+" scope")
+	if !mayRunBills(w, r) {
 		return
 	}
 	var req billRunRequest

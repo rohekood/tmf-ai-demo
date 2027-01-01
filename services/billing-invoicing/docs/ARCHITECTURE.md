@@ -447,7 +447,7 @@ Every path but a GET of the probes (`/healthz`, `/readyz`, `/health`; any other 
 | --- | --- |
 | `bill:read` | a customer's own bills and credit notes: the token needs the customer claim, and the billing account is the one whose id is that customer id (section 2: one account per customer, `billingAccount.id` is the customer id, as in Rating) |
 | `bill:read:any` | the bills and credit notes of every billing account (operators, a calling service) |
-| `billrun:create:any` | the bill run and the payment allocation: operators only, no customer variant. A bill run makes bills and publishes `evt.bill.issued`, which tells the customer, and an allocation changes what a bill asks, so grant it to named operators or the scheduler of `gap-025-invoicing-periodic-run`, never to a customer-facing credential |
+| `billrun:create:any` | the bill run and the payment allocation: operators only, no customer variant. A token that also carries the customer claim is refused `403`, so the subject relayed on `evt.bill.issued` is never a customer. A bill run makes bills and publishes `evt.bill.issued`, which tells the customer, and an allocation changes what a bill asks, so grant it to named operators or the scheduler of `gap-025-invoicing-periodic-run`, never to a customer-facing credential |
 
 Ownership: a customer lists its own account's records (the `billingAccount.id` filter may be left out), naming another account is
 `403` whether or not it has records, an empty `billingAccount.id=` is `400` (never "everyone"). A bill or credit note by id of another
