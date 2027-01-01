@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-quote",
   "description": "Things the quote erasure leaves for other repositories or tasks (parent task real-gdpr-erasure-quote). None blocks its merge.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/quote, releases, tmf-gitops",
   "depends_on": [
@@ -41,7 +41,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:40:00Z",
@@ -87,16 +86,10 @@
     "pushed_at": "2027-01-01T12:45:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T12:41:00Z",
+    "reviewed_at": "2027-01-01T12:42:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1081",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Checklist items 1 and 2 are ticked done with only '[tracked by task ...]'. The deliverables (gitops mirror, retention job) are not built, so the ticks must say explicitly 'MOVED to task <id>' (step text reworded, e.g. 'MOVED to raise-gitops-quote-erasure-items: ...'); the existing decision may stay but should use the same 'moved' wording instead of 'ticked as tracked'. Everything else verified.",
-        "file": "task/real-gdpr-erasure-quote-followups.json",
-        "line": 1
-      }
-    ],
-    "notes": "Verified: migration 000008 test and quote erase tests pass (run); ARCHITECTURE.md 8.1 SQL matches quote (quotes.id/cart_id/state/customer_id/accepted_at, outbox_events.topic/status) and pocv (saga_instances.id, saga_aliases.alias_id/saga_id) schemas; saga id = quote id in saga_lifecycle.go; handover starts saga with empty payment token so no charge; DEAD-cancels-hand-over is consistent with PERSONAL_DATA.md 4.5.3 and erasure intent; correlation-id non-build reasoning accepted; new tasks well-formed, depends_on resolve, no other task checklist edited; validate-task-board clean."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review: checklist items 1 and 2 now read 'MOVED to task <id>: ...' (raise-gitops-quote-erasure-items, real-data-retention-quote-accepted, both exist); decision appended (append-only, verified by git diff bb0371ce HEAD); only the task JSON changed; validate-task-board clean. Earlier verification of code, tests, SQL and docs stands. No non-blocking findings, so no followups task."
   }
 }
