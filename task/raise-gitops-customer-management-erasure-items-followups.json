@@ -1,0 +1,34 @@
+{
+  "title": "Follow-up for customer-management GDPR erasure in tmf-gitops (overdue alert routed to the on-call)",
+  "description": "Follow-up of raise-gitops-customer-management-erasure-items, which hands item 3 off (MOVED). Items 1 and 2 are met on tmf-gitops main (erasure journal, SOPS Secret customer-management-erasure, expectedServices, confirmation queue and DLQ in the gitops RabbitMQ sync). The alert is tracked in tmf-gitops by customer-management-erasure-overdue-alert, which depends on monitoring-stack-prometheus-operator (CRDs, Prometheus, Alertmanager; the on-call receiver is the owner's choice). Tick once the manifests are on tmf-gitops main. Also check that the generic DLQ depth alert (rabbitmq-queue-metrics-dlq-alerts) covers q.customer.management.erasure.confirmations.dlq, and that expectedServices still lists only services whose confirmation carries the customer ref (today shopping-cart; docs/ERASURE_RUNBOOK.md 8.1).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "raise-gitops-customer-management-erasure-items"
+  ],
+  "checklist": [
+    {
+      "step": "The overdue alert is enabled and routed to the on-call (runbook docs/ERASURE_RUNBOOK.md)",
+      "done": false
+    },
+    {
+      "step": "Off-host journal backup is not operative on tmf-gitops main: the CronJob in clusters/dev/release/infra/erasure-journal/backup.yaml ships suspended and the target Secret erasure-journal-backup does not exist (owner question open on tmf-gitops dev-erasure-journal-curl-backup). The parent description asks for the bucket next to off-host backups; track that the owner sets the target and unsuspends it",
+      "done": false
+    },
+    {
+      "step": "Secrets customer-management-erasure and erasure-journal-s3 are committed SOPS in rainoko/enercon-gitops, but tmf-gitops clusters/dev/secrets/README.md (2026-12-31) says the live ones were created with kubectl before the SOPS rule; confirm the cluster Secrets are now the SOPS-managed ones",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops dev runs erasure.appEnv staging (not production, as the parent description names for production); record that production values are set when a production cluster exists",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops PR #24 (journal backup, 17c8fd5) was merged by the raino-agent account, not rainoko; the parent's owner-approval clause rests on #20 and #28 (merged by rainoko); confirm the owner accepts #24",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}

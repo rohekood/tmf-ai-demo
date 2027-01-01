@@ -1,0 +1,62 @@
+{
+  "title": "Raise tmf-gitops items for customer-management GDPR erasure (secrets, journal bucket, values, alert)",
+  "description": "Split from real-gdpr-erasure-customer-management (tmf-gitops is on hold, so nothing was changed there). customer-management 0.5.0 (chart) fails closed without: the Secret customer-management-erasure (ERASURE_REF_KEY, ERASURE_LEDGER_KEY, ERASURE_JOURNAL_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY, optional ERASURE_LEDGER_KEY_VERSION, ERASURE_LEDGER_KEYS_PREVIOUS, ERASURE_JOURNAL_REGION; docs/PRODUCTION_SECRETS.md), values erasure.appEnv (production), erasure.expectedServices (the services that really confirm), the write-once journal bucket next to the off-host backups with an append-only credential for the services and a separate read-only credential for erasure-replay, egress to the bucket (networkPolicy.egress.journal), and prometheusRule.enabled (alert customer_erasures_overdue > 0; needs the Prometheus Operator CRDs) once the rule is wanted. The RabbitMQ topology (q.customer.management.erasure.confirmations, privacy.events) is already in scripts/rabbitmq/definitions.json and must be in the gitops RabbitMQ sync (scripts/check-rabbitmq-gitops-sync.sh).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "real-gdpr-erasure-customer-management"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: Secret reference (sealed or external), values and the journal bucket for customer-management; the tmf-gitops owner lifts the hold or approves this item first",
+      "done": true
+    },
+    {
+      "step": "scripts/check-rabbitmq-gitops-sync.sh passes with the confirmation queue and its DLQ",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-customer-management-erasure-items-followups: The overdue alert is enabled and routed to the on-call (runbook docs/ERASURE_RUNBOOK.md)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:11:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 ticked: the Secret reference, values and journal bucket for customer-management are on tmf-gitops main.",
+      "rationale": "Checked tmf-gitops origin/main (3bcb3d6) on 2027-01-01. Journal bucket: clusters/dev/release/infra/erasure-journal (SeaweedFS with COMPLIANCE object lock, append-only journal-writer identity, off-node backup with a separate read-only identity) from PRs #20 (a9017f4, merged by rainoko 2026-12-30) and #24 (17c8fd5). Secret: customer-management-erasure is SOPS-delivered from rainoko/enercon-gitops (clusters/dev/secrets/README.md), with ERASURE_REF_KEY, ERASURE_LEDGER_KEY, journal endpoint, bucket, region and writer credentials; nothing secret in plain text. Values: tmf-platform.yaml customer-management.erasure.appEnv staging and expectedServices [shopping-cart] (PR #28, 99e0729, merged by rainoko 2026-12-31), plus ERASURE_JOURNAL_INSECURE for the in-cluster HTTP journal. Egress to the bucket: NetworkPolicy allow-customer-management-to-erasure-journal in infra/network-policies/tmf.yaml. The owner-approval clause is met: PRs #20 and #28 were merged by the owner's own account. Rejected: leaving it unticked, since every named deliverable is on main."
+    },
+    {
+      "timestamp": "2027-01-01T21:11:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 ticked: scripts/check-rabbitmq-gitops-sync.sh passes on tmf-gitops main with the confirmation queue and its DLQ.",
+      "rationale": "Ran the script against an export of tmf-gitops origin/main (3bcb3d6) clusters/ tree: exit 0, 'definitions.json and gitops cover each other for every deployed service'. The gitops customer-management folder has q.customer.management.erasure.confirmations with x-dead-letter-exchange q.customer.management.erasure.confirmations.dlx, the queue .dlq, the privacy.events binding with evt.privacy.customer.erased and the dlx-to-dlq binding (ad359f5, #32 and earlier #19), so the reverse pass covers the whole chain."
+    },
+    {
+      "timestamp": "2027-01-01T21:11:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 handed off as MOVED to raise-gitops-customer-management-erasure-items-followups, ticked here, and carried unticked and in full by the follow-up created in this PR.",
+      "rationale": "The alert manifests are not on tmf-gitops main: customer-management.prometheusRule.enabled is unset, and there is no monitoring stack (CRDs, Prometheus, Alertmanager; task monitoring-stack-prometheus-operator, open, and its on-call receiver is an owner choice). The gitops task customer-management-erasure-overdue-alert (on main, depends on monitoring-stack-prometheus-operator) already carries the alert, scrape, routing with the runbook link docs/ERASURE_RUNBOOK.md, offline validation and a post-merge check, and names this item; a duplicate gitops task was rejected, and no gitops PR was needed. Ticking it as delivered was rejected (TASK_BOARD_CONVENTIONS). The follow-up also notes that the alert is meaningful only while expectedServices lists services that really confirm (today [shopping-cart], correct: party-management's confirmation carries the party ref, ERASURE_RUNBOOK 8.1), and that the generic .dlq depth alert (rabbitmq-queue-metrics-dlq-alerts) must cover q.customer.management.erasure.confirmations.dlq."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-customer-management-erasure-items",
+    "pr_number": 1184,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1184",
+    "pushed_at": "2027-01-01T21:11:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:12:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1184",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Verified on tmf-gitops main 3bcb3d6: #20 (a9017f4) and #28 (99e0729) merged by rainoko; #24 (17c8fd5) merged by raino-agent; journal, SOPS Secrets in enercon-gitops, appEnv staging, expectedServices [shopping-cart], netpol egress all present; check-rabbitmq-gitops-sync.sh exits 0 on an export of gitops main; item 3 MOVED, carried unticked in the follow-up; decisions append-only; board validates. Four non-blocking findings added to the follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:13:56Z",
+    "verdict": "merge",
+    "notes": "Items verbatim vs origin/main with only the MOVED prefix on item 3; follow-up carries item 3 unticked and in full; decisions append-only (original had none). gh confirms tmf-gitops #20 and #28 merged by rainoko, #24 by raino-agent (follow-up tracks owner acceptance). Re-ran scripts/check-rabbitmq-gitops-sync.sh on an export of gitops main 3bcb3d6: exit 0. Spot-checked expectedServices [shopping-cart] in apps/tmf-platform.yaml, netpol allow-customer-management-to-erasure-journal, no prometheusRule on gitops main (alert correctly moved), backup CronJob suspend: true (noted in follow-up), ERASURE_RUNBOOK 8.1 exists. Diff is only this task's board files; validate-task-board passes."
+  }
+}
