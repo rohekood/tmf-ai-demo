@@ -21,7 +21,7 @@
       "done": false
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:02:18Z",
@@ -35,5 +35,18 @@
     "pr_number": 1173,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1173",
     "pushed_at": "2027-01-01T21:02:41Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:07:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1173",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "TestAuditRedactIndexMigrations_RedactTheSameRowsAsBefore fails deterministically (CI and local, 12.9s run): the query `SELECT count(*) FROM audit.logged_actions WHERE to_jsonb(audit.logged_actions)::text LIKE ?` is invalid in Postgres (whole-row reference cannot be schema-qualified): ERROR missing FROM-clause entry for table \"audit\" (SQLSTATE 42P01). Alias the table (FROM audit.logged_actions a WHERE to_jsonb(a)::text LIKE ?), as redactAll already does.",
+        "file": "services/party-management/internal/infrastructure/postgres/audit_redact_index_test.go",
+        "line": 84
+      }
+    ],
+    "notes": "Not a flake: reproduced locally with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal -race -p 1 -count=1. The test fails before reaching the index-validity and same-rows assertions, so checklist items 2 and 3 stay unticked. Branch is 30 commits behind main: rebase after the fix. Full suite, coverage gate, lint not run further since the blocking failure is in the PR's own new test."
   }
 }
