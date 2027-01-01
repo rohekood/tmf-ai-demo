@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only; verdict written without waiting for CI. Items verbatim with MOVED prefix; follow-up carries all three unticked and verbatim, corrections are separate items; decisions append-only; claims verified (setup-prod.sh 7 users write/read .*; topic permissions; 22 enable-* tasks list broker user as owner prerequisite; no User objects on gitops main 'b8cd851'). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:30:27Z",
+    "verdict": "merge",
+    "notes": "Re-ran validate-task-board (no violations, 1199 files). Checked programmatically that all three items are verbatim vs origin/main with only the MOVED prefix, and that the follow-up carries them verbatim and unticked with corrections as separate items. Diff holds only this task's three files. Decisions are append-only (original had none). Spot-checked against tmf-gitops origin/main b8cd851 (no per-service broker permissions or User objects; RABBITMQ_URL per-service SOPS Secrets in README) and tmf-ai-demo (scripts/rabbitmq-setup-prod.sh creates 7 tmf_* users; finalize/cancel constants only in customer-management). Ticked MOVED items are hand-offs per board practice and the follow-up carries them unticked with a decision recording the hand-off."
   }
 }
