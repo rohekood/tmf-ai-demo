@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T05:50:11Z",
@@ -31,5 +31,11 @@
       "decision": "Root cause: TestDebugConsumer_HandleMessages, _Raw and _OrderingExchanges (debug_consumer_test.go) started `go consumer.handleMessages(nil, msgs, nil)` and only close(msgs) at the end, never joining. The loop then runs closeReason(nil), whose select reads package-level closeReasonWait (debug_consumer.go:357) asynchronously, while the next fanout tests write it (fanout_consumer_test.go:252/268/292). Repro: `cd services/self-service/bff && TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -race -count=3 -run 'TestDebugConsumer|TestFanoutConsumer' ./internal/transport/rabbitmq` -> WARNING: DATA RACE, Write by TestFanoutConsumer_BrokerDropReportsLossWithReason (fanout_consumer_test.go:252) vs Previous read in closeReason (debug_consumer.go:357) from goroutine started at debug_consumer_test.go:94 (_Raw) and :179 (_OrderingExchanges). count=1 of the whole package passed by luck on this run. Fix: test-only helper startHandleMessages that closes msgs and joins the loop in t.Cleanup, passing an already-closed NotifyClose channel so the loop returns immediately instead of waiting closeReasonWait. No assertion weakened.",
       "rationale": "Not a production bug: the variable is only a test seam and production never writes it, so no production change. Rejected making closeReasonWait injectable on DebugConsumer (larger change, unneeded once goroutines are joined) and rejected a mutex around the var (hides the leak). The durable-exchange PRECONDITION_FAILED on -count>1 still hits the three fanout broker tests; that belongs to bff-payment-method-refusal-echo-test-flake-followups, so the -count=5 race run skips EveryInstance|QueueDisappears|PassiveRequires. Unrelated to pkg/rabbitmq #1042 (non-draining Close)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-rabbitmq-debug-consumer-test-race",
+    "pr_number": 1044,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1044",
+    "pushed_at": "2027-01-01T05:57:50Z"
+  }
 }
