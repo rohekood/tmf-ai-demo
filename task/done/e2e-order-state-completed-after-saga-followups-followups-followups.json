@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Guard on repo ok; ci-changed-modules.test.sh passes; shellcheck v0.10.0 clean on both scripts; check-modules-standalone ok; CI summary pass. Mutations: old script fails trailing-comment-with-quotes case; quote toggle broken fails slashes-in-string case. Escaped quotes handled. Go raw strings containing // or quote are not handled (fails loud, false FAIL); a // inside a /* */ block comment truncates the line, so a real call after it on the same line is dropped (false pass, contrived, non-gofmt). Both tracked as follow-ups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T03:01:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran guard on repo (ok, 9 services), scripts/ci-changed-modules.test.sh (all pass), shellcheck v0.10.0 on both scripts (clean), check-modules-standalone.sh (ok), validate-task-board (clean). Mutations: quote toggle disabled and removing the !q guard both fail slashes-in-string-kept; reverted. Skimmed full diff. Reviewer's finding (// inside /* */ on a line with a real call, contrived under gofmt) accepted as non-blocking; tracked in the -followups task with a backtick-string follow-up. CI all green on head incl. CI summary."
   }
 }
