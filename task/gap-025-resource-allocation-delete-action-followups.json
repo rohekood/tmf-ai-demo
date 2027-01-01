@@ -1,7 +1,8 @@
 {
   "title": "Follow-ups from gap-025-resource-allocation-delete-action review",
   "description": "Non-blocking findings of the review of PR #943 (https://github.com/rohekood/tmf-ai-demo/pull/943) for gap-025-resource-allocation-delete-action.",
-  "status": "open",
+  "status": "inprogress",
+  "stage": "implementing",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -10,19 +11,33 @@
   "checklist": [
     {
       "step": "Record the deploy order (resource-inventory before resource-allocation: an older resource-inventory retires the whole order on a partial evt.resource.order.cancelled) in docs/RELEASING.md and the resource-inventory/resource-allocation chart notes, and in the raise-gitops resource-inventory task; today it is only in the two ARCHITECTURE.md files and the event contract",
-      "done": false
+      "done": true
     },
     {
       "step": "Add the contract-step migration CHECK ((state='cancelled') = (cancelled_at IS NOT NULL)) on resource_order_items (NOT VALID then VALIDATE) once the delete-action release is on every replica; the decision names it a followup but no task existed",
-      "done": false
+      "done": true
     },
     {
       "step": "Record the rejected literal TMF652 delete form (new order with a delete item) in the docs/ANALYSIS.md row, not only in services/resource-allocation/docs/ARCHITECTURE.md s.4",
-      "done": false
+      "done": true
     },
     {
       "step": "Fix the comment above TestDeleteAction_RacingTheCancellationOfTheOrderNeverFreesAResourceTwice in outbox_publisher_test.go: it says one event per released item, but a whole-order cancel releases several items in one event (the test asserts each item is announced once)",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T09:26:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The contract step is two migrations: 000007 adds resource_order_items_cancelled_at_check NOT VALID, 000008 backfills any cancelled item left without a date and VALIDATEs it; 000008's down drops and re-adds it NOT VALID.",
+      "rationale": "MIGRATIONS.md s.3 puts VALIDATE in a later file than ADD CONSTRAINT NOT VALID. The backfill in 000008 covers rows a previous-release pod stored between 000006 and 000007, which would otherwise fail VALIDATE on every replica start. Rejected: one file with both statements (against s.3), and a down that does nothing (it would leave a validated constraint where 000007 left an unvalidated one). Every image built before #943 writes cancelled items without a date (no resource-allocation-v* tag exists), so 000007 must ship only after the delete-action release is on every replica; documented in ARCHITECTURE.md s.4 and RELEASING.md s.5."
+    },
+    {
+      "timestamp": "2027-01-01T09:26:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The deploy order is recorded in docs/RELEASING.md s.5, the service ARCHITECTURE.md and the raise-gitops-resource-inventory-chart-items task description; chart notes under releases/charts are not edited.",
+      "rationale": "charts are off-limits for this task; the chart notes stay a follow-up for the chart owner."
     }
   ]
 }

@@ -470,7 +470,7 @@ func TestConstraints_RefuseADoubleAllocation(t *testing.T) {
 	assert.ErrorContains(t, err, "pool_items_allocation_check")
 
 	// A cancelled item no longer counts as live: its resource can be held again.
-	require.NoError(t, db.Exec("UPDATE resource_order_items SET state = 'cancelled' WHERE id = ?", first.Items[0].UID).Error)
+	require.NoError(t, db.Exec("UPDATE resource_order_items SET state = 'cancelled', cancelled_at = now() WHERE id = ?", first.Items[0].UID).Error)
 	require.NoError(t, db.Exec("UPDATE resource_order_items SET pool_item_id = ? WHERE id = ?", poolItem, second.Items[0].UID).Error)
 }
 
