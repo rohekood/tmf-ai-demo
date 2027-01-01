@@ -71,5 +71,11 @@
       "rationale": "Each depends on something not yet decided or built (the first real WFM provider's API, the retention period of real-data-retention-policy, a consumer of the cancel events). TMF697 and TMF646 define no erase operation on a work order or appointment and no retention, so TMF does not settle them; wfm.md section 9 already states the provider retention (at most 90 days)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-gdpr-erasure-appointment-followups",
+    "pr_number": 1018,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1018",
+    "pushed_at": "2027-01-01T00:53:00Z"
+  }
 }
