@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-rating-charge-created-event review",
   "description": "Non-blocking findings from the review of PR #1040 (https://github.com/rohekood/tmf-ai-demo/pull/1040), parent task gap-025-rating-charge-created-event.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/rating",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T08:48:15Z",
@@ -59,5 +58,22 @@
     "pr_number": 1058,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1058",
     "pushed_at": "2027-01-01T08:54:15Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:59:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1058",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Tests (race, by package), coverage gate (services/rating 100%), golangci-lint, go vet, check-modules-standalone pass. Payload test passes at -count=20 -race. Mutations caught: @type, @referredType, isBilled true, Money fraction digits, href constant, tax rate digits, currency unit (each fails the payload test; all but the two digit-format ones also fail the API-alignment test)."
+      },
+      {
+        "summary": "MOVED items each carry explicit MOVED wording and a decision; the three target tasks exist with the item, depends_on and a real checklist. billingAccount.id decision matches TMF678 (BillingAccountRef to a TMF666 account); ARCHITECTURE.md calls the customer-id convention a deviation."
+      },
+      {
+        "summary": "Non-blocking finding tracked in gap-025-rating-charge-created-event-followups-followups: docs/interfaces/billing.json still points at this task for the outbox retention and erasure scrub, which moved to gap-025-rating-outbox-personal-data-row."
+      }
+    ],
+    "notes": "No visible surface (event payload, tests and docs only), so no smoke run."
   }
 }
