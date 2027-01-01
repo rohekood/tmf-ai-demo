@@ -50,7 +50,7 @@ var ErrLiveVisitAppeared = errors.New("a visit of the customer was booked during
 //
 //  1. every confirmed appointment of the customer is cancelled (work order, slot and dispatch at the
 //     workforce system), since a visit to a customer who no longer exists cannot happen. Each is its
-//     own transaction (Scheduling.Cancel), outside the erase transaction: a call to the workforce
+//     own transaction (Scheduling.CancelForErasure), outside the erase transaction: a call to the workforce
 //     system may take up to the workforce timeout (5 s) and a customer with several live visits, or a
 //     slow provider, would otherwise hold the erase transaction (and the customer's lock) past the
 //     consumer's message timeout and roll the whole erase back, over and over. Done this way, what is
@@ -119,7 +119,7 @@ func (u *EraseCustomer) cancelLive(ctx context.Context, customerID string) (int6
 	var n int64
 	completed := map[string]bool{}
 	for _, id := range ids {
-		_, err := u.cancel.Cancel(ctx, id)
+		_, err := u.cancel.CancelForErasure(ctx, id)
 		if errors.Is(err, domain.ErrInvalidTransition) {
 			slog.WarnContext(ctx, "appointment of an erased customer is already completed and stays", "appointmentId", id)
 			completed[id] = true

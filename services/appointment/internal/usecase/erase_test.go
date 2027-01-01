@@ -107,7 +107,7 @@ type fakeCanceller struct {
 	after func(id string)
 }
 
-func (c *fakeCanceller) Cancel(ctx context.Context, id string) (*domain.Appointment, error) {
+func (c *fakeCanceller) CancelForErasure(ctx context.Context, id string) (*domain.Appointment, error) {
 	c.ids = append(c.ids, id)
 	c.inTx = append(c.inTx, ctx.Value(txKey{}) != nil)
 	err := c.errs[id]
@@ -203,7 +203,8 @@ func TestEraseCustomer_RefusesAnIdTheConfirmationCannotCarry(t *testing.T) {
 }
 
 // With the real scheduling use case: the live appointment is cancelled with its work order, the
-// dispatch is withdrawn from the workforce system, and the events carry the system user.
+// dispatch is withdrawn from the workforce system, and no cancel event is recorded (it would name
+// the customer and wait for the erase transaction to scrub it, with the relay running meanwhile).
 func TestEraseCustomer_CancelsTheVisitAndWithdrawsTheDispatch(t *testing.T) {
 	uc, repo, ev, tm := setup()
 	ctx := context.Background()
@@ -222,7 +223,9 @@ func TestEraseCustomer_CancelsTheVisitAndWithdrawsTheDispatch(t *testing.T) {
 	require.NoError(t, usecase.NewEraseCustomer(store, tm, uc, eraseKeys(t), func() time.Time { return now }).EraseCustomer(ctx, lowerID))
 
 	assert.Equal(t, []string{"cancel:" + w.ID}, repo.wfm.calls, "the dispatch is withdrawn from the workforce system")
-	assert.Contains(t, ev.log, "appointment-cancelled")
+	assert.Equal(t, domain.AppointmentCancelled, repo.apps[a.ID].Status)
+	assert.NotContains(t, ev.log, "appointment-cancelled")
+	assert.NotContains(t, ev.log, "workorder-cancelled")
 }
 
 // Book checks the tombstone ledger inside its transaction: an erased customer is refused and nothing

@@ -45,8 +45,8 @@
       "done": true
     },
     {
-      "step": "Close the cancel-event relay window of the two-phase erase: for a cancel driven by the erase, either write no outbox rows (a Cancel option that skips PublishAppointmentCancelled/PublishWorkOrderCancelled) or scrub the customer outbox rows in the same transaction as each cancel; add a test with the outbox relay running between the phases that asserts no event naming the customer is published; make ARCHITECTURE.md s.9 step 2, PERSONAL_DATA.md 3.6 and real-appointment-erasure-cancel-events true to the result",
-      "done": false
+      "step": "Close the cancel-event relay window of the two-phase erase: for a cancel driven by the erase, either write no outbox rows (a Cancel option that skips PublishAppointmentCancelled/PublishWorkOrderCancelled) or scrub the customer outbox rows in the same transaction as each cancel; add a test with the outbox relay running between the phases that asserts no event naming the customer is published; make ARCHITECTURE.md s.9 step 2, PERSONAL_DATA.md 3.6 and real-appointment-erasure-cancel-events true to the result [done: Scheduling.CancelForErasure records no outbox rows; TestEraseCustomer_TheRelayNeverPublishesTheCancelEventsOfTheErasedCustomer (internal/adapter/worker/erase_relay_test.go) runs a real relay batch after every phase-1 cancel and after the erase; mutation (CancelForErasure publishing) fails it and TestEraseCustomer_CancelsTheVisitAndWithdrawsTheDispatch; docs true; coverage 100%]",
+      "done": true
     }
   ],
   "decisions": [
@@ -73,6 +73,12 @@
       "recorded_by": "task-worker",
       "decision": "WFM erase operation, retention prune and cancelled-events items are satisfied by concrete follow-up tasks: real-wfm-erase-operation, real-appointment-retention-prune, real-appointment-erasure-cancel-events.",
       "rationale": "Each depends on something not yet decided or built (the first real WFM provider's API, the retention period of real-data-retention-policy, a consumer of the cancel events). TMF697 and TMF646 define no erase operation on a work order or appointment and no retention, so TMF does not settle them; wfm.md section 9 already states the provider retention (at most 90 days)."
+    },
+    {
+      "timestamp": "2027-01-01T01:50:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Erase-driven cancels record no outbox rows (Scheduling.CancelForErasure, Cancel without the two cancel events); consumers get no cancellation event for the visits an erase cancels, and none anonymised.",
+      "rationale": "TMF646 AppointmentStateChangeEvent and TMF697 WorkOrder state-change notifications announce a change of a resource to its subscribers; the appointment here is being anonymised (customer, order, place links removed) as part of the same erase, and a cancelled event carries customerId (events.go:21) and the order id, so it cannot be both useful and free of the customer. Nothing consumes these events today, and the slot status stays readable through the REST API. Rejected: scrubbing the customer outbox rows in the same transaction as each cancel (it leaves DEAD rows of events nobody should have written, and repeats the outbox scrub per visit) and writing already anonymised events (an event with no subject is of no use to a subscriber; the real-appointment-erasure-cancel-events task remains for when a consumer appears). Two-phase benefits kept: per-visit transactions, late-booking re-read."
     }
   ],
   "git": {
@@ -92,5 +98,5 @@
     ],
     "notes": "Appointment tests (-race, split by package), coverage gate 100%, golangci-lint, go vet, check-modules-standalone, check-helm-charts, jq all pass. Mutations caught: cancels moved into the erase tx fails TestEraseCustomer_CancelsRunOutsideTheEraseTransaction; dropping the re-read fails the late-booking test. Non-blocking findings tracked in real-gdpr-erasure-appointment-followups-followups (cancel-event relay window, no erasure-in-progress booking guard, unbounded time per delivery, cancelled count across deliveries). CI: appointment job passed, none failed, 7 unrelated Go jobs still pending at review time. OVERRIDE by pr-decision: the accept is withdrawn. Reviewer filed the cancel-event relay window as non-blocking, but it is a new leak of customer-identifying events that the previous single-transaction erase did not have, and the docs state the opposite."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

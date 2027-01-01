@@ -1,6 +1,6 @@
 {
   "title": "Decide whether an appointment erase relays anonymised cancel events",
-  "description": "Split from real-gdpr-erasure-appointment-followups. The evt.appointment.cancelled and evt.workorder.cancelled events of a live visit cancelled by a customer erase are scrubbed with the rest of the customer's outbox rows and never relayed. No service consumes them today (the BFF reads the REST API; order management consumes only evt.workorder.completed). TMF646 notifies AppointmentStateChangeEvent for every state change, so a future subscriber would expect the cancellation; this task applies when such a consumer appears.",
+  "description": "Split from real-gdpr-erasure-appointment-followups. The evt.appointment.cancelled and evt.workorder.cancelled events of a live visit cancelled by a customer erase are never written (Scheduling.CancelForErasure records no outbox row, so no row naming the customer can be relayed before the erase transaction scrubs the rest). No service consumes them today (the BFF reads the REST API; order management consumes only evt.workorder.completed). TMF646 notifies AppointmentStateChangeEvent for every state change, so a future subscriber would expect the cancellation; this task applies when such a consumer appears.",
   "status": "open",
   "milestone": "M5",
   "area": "services/appointment",
@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "When a consumer of the cancel events exists, decide and implement relaying anonymised cancel events (no customer, order or place) for the visits an erase cancels, with a test, or record that the consumer derives the cancellation from evt.customer.deleted",
+      "step": "When a consumer of the cancel events exists, decide and implement relaying anonymised cancel events (no customer, order or place; written already anonymised by CancelForErasure) for the visits an erase cancels, with a test, or record that the consumer derives the cancellation from evt.customer.deleted",
       "done": false
     }
   ]

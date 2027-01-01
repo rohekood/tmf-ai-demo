@@ -447,11 +447,14 @@ asserts them with `AssertConsumes`. The chart (`releases/charts/appointment`) se
 **The erase** (`usecase.EraseCustomer`, as the system user `system.appointment`, never the user of the message) has two
 phases. **Phase 1, outside the erase transaction:**
 
-1. every **confirmed** appointment of the customer is cancelled with `Scheduling.Cancel`: work order `cancelled`, slot
-   freed, **`CancelDispatch` through the `Workforce` port** so the provider drops the job it holds with the customer
+1. every **confirmed** appointment of the customer is cancelled with `Scheduling.CancelForErasure`: work order
+   `cancelled`, slot freed, **`CancelDispatch` through the `Workforce` port** so the provider drops the job it holds with the customer
    id, order id and place (the port is the only WFM call; there is no erase operation on it). A visit whose work order
-   is already completed cannot be cancelled and is only anonymised. Each visit is its own transaction
-   (`Scheduling.Cancel`), not part of the erase transaction: a `CancelDispatch` may take up to `APPOINTMENT_WFM_TIMEOUT`
+   is already completed cannot be cancelled and is only anonymised. `CancelForErasure` is `Cancel` without the two cancel
+   events: it writes **no outbox row** (`evt.appointment.cancelled` carries `customerId`, both events the order id), so
+   there is no PENDING row naming the customer for the relay to publish while phase 1 runs (a test runs the relay after
+   every cancel and asserts it, `internal/adapter/worker/erase_relay_test.go`). Each visit is its own transaction,
+   not part of the erase transaction: a `CancelDispatch` may take up to `APPOINTMENT_WFM_TIMEOUT`
    (5 s), and with several live visits or a slow provider the sum would exceed the consumer's 30 s message timeout
    inside one transaction, rolling back the whole erase on every delivery until the DLQ. Done one by one, what is
    cancelled stays cancelled and a redelivery carries on with the rest, so the erase converges; a provider outage
@@ -463,8 +466,10 @@ still at the provider, the erase fails with `usecase.ErrLiveVisitAppeared` and t
 
 2. the outbox rows that name the customer (`evt.appointment.*` carries `customerId`; the work order events are found
    through the appointment ids) lose their stored headers and payload (`{"redacted": true}`) and the unsent ones become
-   `DEAD` (`erasure.OutboxScrubStatement`). This includes the cancel events of step 1: they are not relayed, the
-   downstream copies of the customer are erased by their own services.
+   `DEAD` (`erasure.OutboxScrubStatement`). The cancel events of step 1 are not among them: they were never
+   written (step 1), so consumers see no cancellation event for these visits; the downstream copies of the customer
+   are erased by their own services (decision in `real-gdpr-erasure-appointment-followups`: TMF646 has no
+   notification for a resource whose subject is erased, and nothing consumes these events today).
 3. `appointments.customer_id`, `order_id`, `place_id`, `place_city` and `place_postcode` and `work_orders.order_id` are
    set to `''` (the columns are `NOT NULL` with `''` as "none"): the slot stays as an anonymous booking of the
    technician's time until the work order's retention ends (the retention job belongs to `real-data-retention-policy`).

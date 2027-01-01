@@ -257,9 +257,11 @@ type ErasureStore interface {
 	QueueConfirmation(ctx context.Context, c erasure.Confirmation) error
 }
 
-// AppointmentCanceller cancels one appointment with its work order (Scheduling.Cancel).
+// AppointmentCanceller cancels one appointment with its work order for an erase
+// (Scheduling.CancelForErasure): like Cancel, but it records no outbox event, since the events would
+// carry the customer being erased.
 type AppointmentCanceller interface {
-	Cancel(ctx context.Context, id string) (*domain.Appointment, error)
+	CancelForErasure(ctx context.Context, id string) (*domain.Appointment, error)
 }
 
 // ErasureUseCase is what the evt.customer.deleted consumer needs.
