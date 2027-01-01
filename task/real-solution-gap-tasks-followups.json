@@ -32,11 +32,34 @@
       "rationale": "The review compared 17 (guest:guest only) to 19 (both patterns). Non-test Go files repo-wide with either pattern number 23, so the picking-up worker should still grep the whole tree (not only cmd/server/main.go) at the time. Did not edit the other task's description or checklist per board rules."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/real-solution-gap-tasks-followups",
     "pr_number": 1151,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1151",
     "pushed_at": "2027-01-01T16:15:20Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:34:34Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1151",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Convention ticks undelivered work: docs/TASK_BOARD_CONVENTIONS.md step 1 sets done=true on items that are 'not implemented'. This breaks the owner rule 'never tick an item without its deliverable' and the CLAUDE.md paragraph from PR #1149 ('Never tick a checklist item unless its deliverable is in the change'). Rewrite the convention so no undelivered item is ticked; handed-off items keep the original text as 'MOVED to <task-id>: <original text>' with a decision naming the receiving task; never delete or reword smaller; never edit another task's checklist",
+        "file": "docs/TASK_BOARD_CONVENTIONS.md",
+        "line": 12
+      },
+      {
+        "summary": "Doc contradicts itself with #1149: it does not mention MOVED, and step 3 (name a replacement task in the prefix) is not the MOVED form",
+        "file": "docs/TASK_BOARD_CONVENTIONS.md",
+        "line": 17
+      },
+      {
+        "summary": "Example points at task/done/gap-008-onetime-fee-payment.json, which has 6 items ticked with '[superseded ...]' and no deliverable; do not cite it as a model",
+        "file": "docs/TASK_BOARD_CONVENTIONS.md",
+        "line": 21
+      }
+    ],
+    "notes": "CI green; docs-only change. Decision on the convention: conflicts with owner rules. Also, item 1 of this task is ticked on the strength of that doc, so it is not delivered until the doc is fixed. Item 2 (count recheck) is fine."
   }
 }
