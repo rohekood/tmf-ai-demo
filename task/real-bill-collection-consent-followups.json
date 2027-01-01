@@ -34,11 +34,11 @@
     },
     {
       "step": "docs/interfaces/account-payment.json (consent route, ~ the unknownPaymentMethod sentence) and services/account-payment/docs/ARCHITECTURE.md 3c: tell a caller what to do on 422 unknownPaymentMethod: the checkout answers 202 and the payment is captured later by the saga, so a caller that records the consent right after placing the order gets 422 because the payment is not there yet; it must record only after the order's payment is done, and may retry a 422 for a short bounded time, then surface it (nothing was stored, a retry is safe)",
-      "done": false
+      "done": true
     },
     {
       "step": "Same docs (pulled in from real-bill-collection-consent-followups-followups): state explicitly that a voided or refunded payment still counts as proof of the method (only declined does not), and that the proof is the token on the customer's own account, so a PSP that reused one token across customers would need a provider-side binding (none of the supported providers does)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -91,5 +91,5 @@
     ],
     "notes": "Tests -race -p 1 for account-payment and billing-invoicing pass, coverage gate 100% both, vet, golangci-lint, standalone modules clean. Mutations (skew removed, broad erased prefix, ownership check dropped, HasPaymentMethod counting declined) each caught by tests. Erasure writes 'erased' (payments) and 'erased:<consent id>' (consents); 'erased-<uuid>' is the customer/account tombstone id, never a method ref, so the narrowed guard does not let a real tombstone through. Payments are only done/declined/voided/refunded (no pending). Non-blocking follow-ups in real-bill-collection-consent-followups-followups (checkout is async: consent must be recorded after the payment is observed done). All 37 needed CI jobs passed; the final 'CI summary' aggregator job was still queued for a runner at review time. pr-decision override: code, tests and the erased guard hold (erasure writes 'erased' for payments and 'erased:<id>' for consents only), but the new 422 is a caller-facing contract and does not tell callers what to do; small doc fix sent back. The bff checkout ordering stays a follow-up for the owner-blocked checkout task."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

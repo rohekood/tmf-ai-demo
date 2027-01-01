@@ -491,8 +491,10 @@ wording itself is not stored and the backend does not depend on it), the channel
   account's payments the gateway did not decline carries the token, otherwise 422 `unknownPaymentMethod` and nothing is stored. TMF670 ties a
   payment method to the party and the account it belongs to, and a mandate for a method that is not the account's is not a mandate of the
   customer; a token with `paymentconsent:write` for the own customer could otherwise record consents for any token (an authorisation gap, even if
-  harmless for charging, which uses the account's own method on file). Consequence for the checkout: the consent is recorded after the checkout
-  payment it names, not before. Rejected: accepting it as a property (the record would be false evidence) and a declined payment as proof (a
+  harmless for charging, which uses the account's own method on file). A payment with that token on the customer's own account in any status except declined (done, voided, refunded) proves the method; a payment
+  provider reusing one token across customers would need a provider-side binding. Consequence for the checkout: checkout answers 202 and the saga
+  captures the payment later, so a consent recorded right after placing the order gets 422 `unknownPaymentMethod` and nothing is stored; the
+  caller records the consent once the payment is done (after the payment-done event or the order state) or retries a 422 for a bounded time. Rejected: accepting it as a property (the record would be false evidence) and a declined payment as proof (a
   declined token proved nothing about the method, as for the method on file).
 * **Recording races a withdrawal.** `SaveConsent` reads the standing consent back when its insert was a repeat; if that consent was withdrawn
   in between, the insert is tried once more (it now succeeds); a consent that keeps vanishing is `domain.ErrConsentChanged`, 409 `consentChanged`
