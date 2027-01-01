@@ -1,0 +1,63 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-termination-after-retry review",
+  "description": "Non-blocking findings from the review of PR 945 (https://github.com/rohekood/tmf-ai-demo/pull/945) of gap-025-service-ordering-termination-after-retry.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-termination-after-retry"
+  ],
+  "checklist": [
+    {
+      "step": "Add a Postgres integration test of the retry-aware termination target resolution (failed original plus a completed retry through the real repository), not only the fake plus the generic ListOrders newest-first test; the newest-first rule then covers the real query for this use",
+      "done": true
+    },
+    {
+      "step": "created_at ties: ListOrders orders 'created_at DESC, id' and the id is a random uuid, so two orders of one product order created in the same instant resolve non-deterministically; decide and document (or order by a monotonic column) for the termination target",
+      "done": true
+    },
+    {
+      "step": "Document in services/service-ordering/docs/ARCHITECTURE.md the race window: Order Management checks only its own fulfilment state when the termination is requested, so a retry that starts between the check and the delete order fails the delete order 'not at the end of its fulfilment'; state what the operator does then",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T09:05:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Tie at created_at is resolved by an explicit rule in the use case (preferredOver: newest created_at, at the same instant the completed order over a running one, then the greater externalId), independent of ListOrders' row order. No migration, no sequence column.",
+      "rationale": "TMF641 defines no ranking or sequence between service orders of one product order (ServiceOrder has externalId, orderDate and state as facts), so the rule is service-internal and follows the state: completed is the order whose services exist. Rejected: a monotonic sequence column (a migration and a backfill for a case needing two tickets resolved in the same instant; every tied candidate is a legitimate target, only determinism is required); changing ListOrders' tie-break to externalId (would leave the choice implicit in a query other callers share, and not prefer the completed order); random id tie-break (the bug)."
+    },
+    {
+      "timestamp": "2027-01-01T09:05:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The race window with Order Management is documented (ARCHITECTURE.md, Termination) with the operator's action, not closed in code.",
+      "rationale": "Closing it needs Order Management to ask this service or share a fulfilment lock; services/order-management is off-limits here (open PR). TMF641 leaves the service order state the only shared fact, which is what the existing 'not at the end of its fulfilment' failure already reports."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-termination-after-retry-followups",
+    "pr_number": 1059,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1059",
+    "pushed_at": "2027-01-01T09:05:52Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T09:52:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1059",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "ARCHITECTURE.md Deactivate bullet says target_external_id is stored in activation_requests; no such column exists. Tracked in the followups task."
+      },
+      {
+        "summary": "Only the newest live order is terminated; an older completed retry's services survive if a newer retry also completes. Tracked in the followups task."
+      }
+    ],
+    "notes": "Tests (-race, -p 1), coverage gate 100%, golangci-lint, go vet, modules-standalone all pass; CI green. Mutations (first-in-list, drop completed preference, externalId reversed, older wins) all killed at -count=5, first-in-list also killed through Postgres."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T10:24:51Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-ordering tests by package (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean; CI green incl. CI summary. Skimmed full diff. Own mutation (externalId tie-break reversed) killed by TestCreateOrder_ATerminationOfRetriesCreatedAtTheSameInstantIsDeterministic. Follow-up (a): false target_external_id doc line is pre-existing, one line, tracked in followups task. Follow-up (b): Assurance opens one ticket per failed service order (source key idempotent), REST tickets are forced source=manual, and RetryFailedOrder only acts on a failed order, so a second retry cannot start after one completed (later retries chain only off failed retries); not realistic, acceptable as tracked follow-up."
+  }
+}

@@ -2,6 +2,7 @@ package usecase_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -589,4 +590,48 @@ func TestCreateOrder_ATerminationOfAnAcknowledgedOrderWithAResourceRequestFailsA
 	req.ExternalID = "term-2"
 	_, _, err = svc.CreateOrder(ctx, req)
 	assert.ErrorIs(t, err, errBoom)
+}
+
+// The second retry is placed a second retry at the very instant of the first (a completed one), the
+// case a created_at sort cannot tell apart, and the orders are listed in both directions.
+func TestCreateOrder_ATerminationOfRetriesCreatedAtTheSameInstantIsDeterministic(t *testing.T) {
+	for _, oldestFirst := range []bool{false, true} {
+		for _, tc := range []struct {
+			name           string
+			completeSecond bool // the second retry completes too (else it is still running)
+			wantFirst      bool // the first retry's activation is the target
+		}{
+			{"a completed retry beats a running one", false, true},
+			{"two completed retries: the greater externalId", true, false},
+		} {
+			t.Run(fmt.Sprintf("%s/oldestFirst=%t", tc.name, oldestFirst), func(t *testing.T) {
+				svc, repo, pub, original, first := retriedFibre(t)
+				second := retried(t, svc, repo, original.ID, retryTicket2, first.CreatedAt)
+				if tc.completeSecond {
+					activated(t, svc, repo, second.ID)
+				}
+				require.Equal(t, first.CreatedAt, repo.orders[second.ID].CreatedAt)
+				repo.listOldestFirst = oldestFirst
+				pub.events, pub.commands = nil, nil
+
+				o, _, err := svc.CreateOrder(context.Background(), terminationOf())
+
+				require.NoError(t, err)
+				require.Equal(t, domain.StateInProgress, o.State, o.Reason)
+				target := second.ID
+				if tc.wantFirst {
+					target = first.ID
+				}
+				var want string
+				for _, a := range repo.activations {
+					if a.ServiceOrderID == target {
+						want = a.ExternalID
+					}
+				}
+				require.NotEmpty(t, want)
+				require.Len(t, deactivations(pub), 1)
+				assert.Equal(t, want, deactivations(pub)[0].activation.TargetExternalID)
+			})
+		}
+	}
 }
