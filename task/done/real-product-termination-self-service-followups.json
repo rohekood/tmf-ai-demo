@@ -63,5 +63,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Wording matches owner decision 2026-12-28 and current billing behaviour; CI (Self-service UI: lint, build, vitest, 100% gate) green at ae1867c6; end-product-confirm smoke passed locally and the screenshot shows the new text. owner-auth0-bff-m2m-order-create-any is well-formed and depends on this task; items 3 and 4 claims verified (ci.yml module matrix includes services/self-service/bff; credit-text task closed in done/). No other task checklist edited. Non-blocking findings tracked in real-product-termination-self-service-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T15:31:20Z",
+    "verdict": "merge",
+    "notes": "Diff ae1867c6..HEAD is task JSON only (CI UI job green at ae1867c6). Read full diff: wording matches owner decision 2026-12-28 (credit on next bill, refund on request via support). Mutation: restored 'The credit appears on your next bill.' in MyProductsPage.tsx, vitest src/features/products failed (1 failed), reverted, 35/35 pass. Screenshot end-product-confirm-open.png shows the new text. validate-task-board: no violations. Non-blocking findings (firm up wording, support channel) tracked in real-product-termination-self-service-followups-followups."
   }
 }
