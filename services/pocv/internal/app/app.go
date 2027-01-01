@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"os"
 	"time"
 
 	"tmf/pkg/dbpool"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
@@ -50,6 +52,12 @@ const (
 	// to replay, instead of the consumer's default of about 3.5 s.
 	QuoteMaxRetries   = 6
 	QuoteRetryBackoff = 2 * time.Second
+
+	// The erasure consumer (docs/architecture/PERSONAL_DATA.md s.4.3): evt.customer.deleted from
+	// Customer Management, on a queue of its own so no other service's failure blocks this erase.
+	ErasureExchange   = "customer.events"
+	ErasureQueue      = "q.pocv.customer.erasure"
+	ErasureBindingKey = "evt.customer.deleted"
 )
 
 // Constructors of the RabbitMQ components that can fail after the publisher is
@@ -63,7 +71,10 @@ var (
 	// can observe it. outboxPruneInterval is how often it looks, a variable so a test can shorten it.
 	runOutboxPruner     = func(ctx context.Context, p *outbox.Pruner) { p.Start(ctx) }
 	outboxPruneInterval = time.Hour
-	dialRabbit          = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
+	// loadErasureKeys reads ERASURE_REF_KEY: the service does not start without it unless APP_ENV is
+	// dev, development, test or local (pkg/erasure).
+	loadErasureKeys = func() (*erasure.Keys, error) { return erasure.LoadConsumerKeys(os.Getenv) }
+	dialRabbit      = func(url string) (*amqp.Connection, error) { return rabbitmq.DialNamed(url, connectionName) }
 	// rabbitRetryDelay is the pause between attempts to re-establish the consumers' connection.
 	rabbitRetryDelay = 2 * time.Second
 	// listenProbes binds the probe server; tests wrap it to rewrite the porttest Sentinel to port 0
@@ -105,6 +116,9 @@ type Config struct {
 	// DBPool bounds the database connection pool (pkg/dbpool). The zero value means the
 	// dbpool defaults, never an unbounded pool.
 	DBPool dbpool.Config
+	// ErasureKeys are the keys of the tombstone ledger and the confirmation. Nil means Run loads them
+	// from the environment (ERASURE_REF_KEY) and refuses to start without the key.
+	ErasureKeys *erasure.Keys
 }
 
 // DefaultConfig returns a Config with default local values.
@@ -157,6 +171,13 @@ func Run(ctx context.Context, cfg Config) error {
 			return err
 		}
 	}
+	erasureKeys := cfg.ErasureKeys
+	if erasureKeys == nil {
+		var err error
+		if erasureKeys, err = loadErasureKeys(); err != nil {
+			return err
+		}
+	}
 	db, sqlDB, err := openDB(gormPostgres.Open(cfg.DatabaseURL), cfg.DBPool)
 	if err != nil {
 		return err
@@ -185,7 +206,7 @@ func Run(ctx context.Context, cfg Config) error {
 	defer func() { _ = rpcClient.Close() }()
 
 	// Application layers
-	repo := repository.NewSagaRepository(db)
+	repo := repository.NewSagaRepository(db, repository.WithErasureKeys(erasureKeys))
 	cartClient := rpc.NewCartClient(rpcClient)
 	tm := repository.NewTransactionManager(db)
 	uc := usecase.NewSagaUseCase(repo, tm, cartClient, usecase.WithCreditClient(rpc.NewCreditClient(rpcClient)))
@@ -194,6 +215,11 @@ func Run(ctx context.Context, cfg Config) error {
 
 	// Outbox Worker
 	outboxWorker := worker.NewOutboxWorker(db, rmqPub, cfg.Exchange)
+	retention := cfg.OutboxRetention
+	if retention <= 0 {
+		retention = DefaultOutboxRetention
+	}
+	eraser := repository.NewEraser(db, erasureKeys, retention)
 	// The workers stop only on their context. workCtx is cancelled by the single defer below
 	// before it waits for them, so an early return (a failed broker dial or Supervise) ends
 	// them instead of blocking on a ctx the caller never cancels.
@@ -206,10 +232,6 @@ func Run(ctx context.Context, cfg Config) error {
 
 	// Outbox pruner: the relay never deletes what it published, so this removes the PUBLISHED
 	// rows older than the retention; it stops with workCtx.
-	retention := cfg.OutboxRetention
-	if retention <= 0 {
-		retention = DefaultOutboxRetention
-	}
 	prunerDone := make(chan struct{})
 	go func() {
 		defer close(prunerDone)
@@ -283,6 +305,20 @@ func Run(ctx context.Context, cfg Config) error {
 		if err := quoteConsumer.Subscribe(QuoteBindingKey, h.HandleQuoteAccepted); err != nil {
 			stop()
 			return nil, fmt.Errorf("failed to subscribe to quotes: %w", err)
+		}
+
+		// evt.customer.deleted: erase the customer's sagas, audit rows and outbox rows in one
+		// transaction. A malformed body is dead-lettered without retries, a database failure is retried.
+		erasureConsumer, err := newConsumer(conn, ErasureExchange, ErasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to create erasure consumer: %w", err)
+		}
+		consumers = append(consumers, erasureConsumer)
+
+		if err := erasureConsumer.Subscribe(ErasureBindingKey, erasure.Handler(eraser.EraseCustomer)); err != nil {
+			stop()
+			return nil, fmt.Errorf("failed to subscribe to customer erasure: %w", err)
 		}
 		return stop, nil
 	}

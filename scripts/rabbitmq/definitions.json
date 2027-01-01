@@ -553,6 +553,15 @@
       "arguments": {}
     },
     {
+      "name": "q.pocv.customer.erasure.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "ex.domain.workforce",
       "vhost": "/",
       "type": "topic",
@@ -1470,6 +1479,22 @@
     },
     {
       "name": "q.pocv.quote.accepted.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.pocv.customer.erasure",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.pocv.customer.erasure.dlx"
+      }
+    },
+    {
+      "name": "q.pocv.customer.erasure.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2857,6 +2882,22 @@
       "source": "q.pocv.quote.accepted.dlx",
       "vhost": "/",
       "destination": "q.pocv.quote.accepted.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.pocv.customer.erasure",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.deleted",
+      "arguments": {}
+    },
+    {
+      "source": "q.pocv.customer.erasure.dlx",
+      "vhost": "/",
+      "destination": "q.pocv.customer.erasure.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

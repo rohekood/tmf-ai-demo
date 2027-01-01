@@ -31,6 +31,7 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `evt.payment.transaction.authorized` | `PaymentAuthorizedEvt` | Billing | Payment captured. For a `TIMED_OUT` saga it queues `cmd.payment.void` instead (section 6.2). |
 | `evt.payment.transaction.declined` | `PaymentDeclinedEvt` | Billing | Payment rejected. |
 | `evt.inventory.resource.released` | `{"sagaId"}` | Inventory | Compensation confirmed: the reserved resource is free again. Ends the saga `FAILED`. |
+| `evt.customer.deleted` | `{"id"}` | Customer Management | Erase the customer (section 5.3). Consumed on `q.pocv.customer.erasure` (exchange `customer.events`, dead-letter exchange and DLQ like the other consumers): a malformed body is dead-lettered without retries, a database failure is retried. |
 | `evt.quote.accepted` | `AcceptedQuote` (docs/interfaces/quote.json) | Quote | Start the checkout saga from an accepted quote (section 2.2). |
 | `evt.order.management.held` | `{"sagaId", "orderId", "customerId", "reasons"}` | ProductOrdering | The order of a referred checkout was stored held (section 2.3). The saga becomes `HELD` and records `orderId`. For a `TIMED_OUT` saga it queues `cmd.order.management.cancel` instead. |
 | `evt.order.management.reviewed` | `{"sagaId", "orderId", "customerId", "decision", "result", "reason"?}` | ProductOrdering | The operator's decision on a held order (section 2.3): `approved` (`applied` / `already_applied`) resumes a `HELD` saga, `rejected` fails it (`CREDIT_REVIEW_EXPIRED` only when the saga carries the history mark `credit-review-expiry-requested` and `reason` is the monitor's `review expired (ref <ref>)` with the mark's ref; the reason text alone never makes an expiry); a `conflict` ends it `CREDIT_REVIEW_CONFLICT`. |
@@ -47,6 +48,7 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `cmd.order.management.cancel` | `{"sagaId", "orderId", "reason"}` | ProductOrdering | **Compensation** for a late `evt.order.management.created` or `.held` on a `TIMED_OUT` saga, and for the order of a saga resumed from a held order that later fails or times out (reasons `PaymentDeclined`, `InventoryFailed`, `SagaTimedOut`): cancel that order. Answered `evt.order.management.cancelled`, which pocv has no handler for (see section 6.2). |
 | `cmd.payment.void` | `{"sagaId", "reason"}` | Billing | **Compensation** for a payment of a `TIMED_OUT` saga: queued with the timeout's release when it happened in `PAYMENT` or `ORDER_CREATION`, and again for a late `evt.payment.transaction.authorized`; voids the authorisation. Answered `evt.payment.voided`, which pocv has no handler for (see section 6.2). |
 | `evt.saga.lifecycle.update` | `SagaStatus` | BFF/UI | WebSocket progress updates. |
+| `evt.privacy.customer.erased` | confirmation (docs/interfaces/customer-erasure.json) | Customer Management | Queued in the erase transaction and relayed to `privacy.events` with a context that holds no identity (section 5.3). |
 
 ### 2.2 Accepted-quote handover (`evt.quote.accepted`)
 
@@ -215,7 +217,7 @@ internal/
 | :--- | :--- | :--- |
 | `id` | UUID | PK (Saga ID) |
 | `cart_id` | UUID | Unique Index (Idempotency) |
-| `customer_id` | UUID | |
+| `customer_id` | TEXT | Usually empty: the checkout keeps the customer on the cart snapshot (`payload.customerId`). Text since migration 000015, so an anonymised row can hold a tombstone id (`erased-<uuid>`) |
 | `current_step` | VARCHAR | e.g., "RESERVING_STOCK" |
 | `status` | VARCHAR | PENDING, IN_PROGRESS, COMPENSATING, COMPLETED, FAILED, TIMED_OUT |
 | `payload` | JSONB | Deep copy of the Cart |
@@ -256,6 +258,37 @@ No claims or scopes are stored. The relay (`relayedHeaders` in `outbox_worker.go
 **Ordering after a retry.** A row that failed is republished after later rows of the same saga were published (a retried row is parked for its backoff while the rows behind it go out), so the relay does not preserve per-saga order. In particular a retried `evt.order.saga.status.changed` can reach the BFF after a newer status event of the same saga, and the BFF may briefly show the older status until the next event (the saga row stays the source of truth). Saga steps are reply-driven, so commands do not depend on that order; stale commands are removed by the guard above. Consumers must not assume status events arrive in order.
 
 To replay `DEAD` rows after fixing the cause: `UPDATE outbox_events SET status = 'PENDING', attempts = 0, next_attempt_at = NULL, processed_at = NULL WHERE status = 'DEAD';`. The guard applies to replayed rows too: a `DEAD` step command whose saga has since timed out or ended is not published but ends `SKIPPED_STALE`, so the recipe is safe to run without checking the sagas. Delivery stays at-least-once; consumers must be idempotent.
+
+### 5.3 Erasing a customer (`real-gdpr-erasure-pocv`)
+
+Contract: `docs/architecture/PERSONAL_DATA.md` section 4 (and 3.10 for the rows). `evt.customer.deleted` is
+consumed with `erasure.Handler` from `pkg/erasure`; `repository.Eraser.EraseCustomer` does the whole erase in
+one transaction whose first statement sets the audit user to `system.pocv`:
+
+1. The customer's advisory lock, then the customer's sagas (by `customer_id` or `payload->>'customerId'`)
+   locked `FOR UPDATE`. A reply that is committing as the erase runs finishes first.
+2. **Finished sagas** (`COMPLETED`, `FAILED`, `TIMED_OUT`) are anonymised in place by `domain.AnonymisePayload`
+   and `domain.AnonymiseHistory` (whitelists: a new cart field is dropped, never copied through): customer link
+   to one tombstone id per run, `user_id` emptied, token null.
+3. **Running sagas finish first** (PERSONAL_DATA.md 4.5). Only their payment token is cleared; the PAYMENT step
+   then fails for the missing token and compensates (no erased customer is charged). When such a saga reaches a
+   terminal state, `SagaRepository.Update` sees the customer in the tombstone ledger and anonymises the row as it
+   saves it (`lateErase`), scrubs the saga's outbox rows that name the customer, removes the user from its rows'
+   headers and redacts its audit copies. The saga row lock makes this race-free: the erase and the reply wait for
+   each other and one sees the other's commit.
+4. **Late checkouts**: `SagaRepository.Create` checks the ledger (customer's advisory lock held) and stores
+   nothing, no saga and no command, for an erased customer (a checkout command or a quote handover that arrives
+   after the erase).
+5. **Outbox**: rows that name the customer and belong to a finished saga are scrubbed (kit statement, plus a
+   `SKIPPED_STALE` one); the user is removed from the headers of a finished saga's rows. The relay keeps sending
+   the compensation commands, which name no customer.
+6. **Audit**: `audit.redact_subject` (migration 000017, user_name pseudonymised) for the customer id and each
+   finished saga id.
+7. The tombstone ledger (`erased_customers`, migration 000016, keyed by `ERASURE_REF_KEY`) and the confirmation
+   row (`evt.privacy.customer.erased`, outcome `erased` or `nothing_found`, counts per table, no headers).
+
+The relay publishes that row to `privacy.events` with a context that holds no values. `ERASURE_REF_KEY` is
+required (the service does not start without it unless `APP_ENV` is `dev`, `development`, `test` or `local`).
 
 ## 6. Error Handling & Recovery
 

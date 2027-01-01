@@ -390,6 +390,8 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	// Run loads ERASURE_REF_KEY and refuses to start without it unless APP_ENV is a development one.
+	_ = os.Setenv("APP_ENV", "test")
 	code := m.Run()
 	if sharedRabbit != nil {
 		_ = sharedRabbit.Terminate(context.Background())
@@ -458,6 +460,8 @@ func TestRun_RabbitComponentFailures(t *testing.T) {
 		{"bind", nil, consumers(ok, fakeConsumer{errInjected}), "failed to bind rpc handlers"},
 		{"quote consumer", nil, consumers(ok, ok, nil), "failed to create quote consumer"},
 		{"quote subscribe", nil, consumers(ok, ok, fakeConsumer{errInjected}), "failed to subscribe to quotes"},
+		{"erasure consumer", nil, consumers(ok, ok, ok, nil), "failed to create erasure consumer"},
+		{"erasure subscribe", nil, consumers(ok, ok, ok, fakeConsumer{errInjected}), "failed to subscribe to customer erasure"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -564,6 +568,7 @@ func TestRun_SetupFailsAtLaterStepReturnsPromptly(t *testing.T) {
 		{"subscribe", 0, "failed to subscribe"},
 		{"bind", 1, "failed to bind rpc handlers"},
 		{"quote subscribe", 2, "failed to subscribe to quotes"},
+		{"erasure subscribe", 3, "failed to subscribe to customer erasure"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1026,5 +1031,17 @@ func TestRun_PrunesPublishedOutboxRows(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestRun_RefusesToStartWithoutTheErasureKey: the ledger and the confirmation are keyed by
+// ERASURE_REF_KEY, so without it (and outside a development APP_ENV) the service does not start, and
+// it says so before it opens the database.
+func TestRun_RefusesToStartWithoutTheErasureKey(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("ERASURE_REF_KEY", "")
+	err := app.Run(context.Background(), app.Config{DatabaseURL: "postgres://unused", RabbitMQURL: "amqp://unused"})
+	if err == nil || !strings.Contains(err.Error(), "ERASURE_REF_KEY") {
+		t.Fatalf("got %v, want an error naming ERASURE_REF_KEY", err)
 	}
 }

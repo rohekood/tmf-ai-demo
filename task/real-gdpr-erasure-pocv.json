@@ -16,23 +16,79 @@
     },
     {
       "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: saga_instances: terminal sagas anonymised (customer_id tombstoned, user_id cleared, place data stripped from payload and history), in-flight sagas finished first then anonymised, payment_method_token nulled if still set (#800); a second delivery changes nothing and still confirms; unknown customer is nothing_found",
-      "done": false
+      "done": true
     },
     {
       "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
-      "done": false
+      "done": true
     },
     {
       "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated in the same PR: services/pocv/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the pocv rows of docs/architecture/PERSONAL_DATA.md",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
       "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:38:29Z",
+      "recorded_by": "task-worker",
+      "decision": "A saga still running when evt.customer.deleted arrives is finished first (PERSONAL_DATA.md 4.5) and anonymised by the repository when it reaches a terminal state; the erase itself only clears its payment token and leaves its payload, user and outbox rows.",
+      "rationale": "4.5 lets a running saga finish. Clearing the token makes its PAYMENT step fail for the missing token and compensate (inventory released), so an erased customer is never charged; a free cart carries on to its order. Rejected: scrubbing a running saga's outbox rows (its next commands would be lost and the saga stuck), and leaving the token (charges a deleted customer). The late anonymisation sits in SagaRepository.Update, where the saga row is already locked by the caller and by the erase (row lock, no advisory lock there, so the two never wait for each other in opposite orders); Create takes the customer's advisory lock. Rejected: a periodic sweep job (leaves personal data for an unbounded time and adds a worker)."
+    },
+    {
+      "timestamp": "2027-01-01T13:38:29Z",
+      "recorded_by": "task-worker",
+      "decision": "saga_instances.customer_id becomes text (migration 000015) and the customer is found by the column or by payload->>'customerId', with an index on each.",
+      "rationale": "An erasure tombstone id (erased-<uuid>) is not a uuid, so the uuid column could not hold it. The checkout does not fill the column (the customer is on the cart snapshot), so matching the column alone would erase nothing. Rejected: backfilling the column from the payload (rewrites every row and writes an audit row each) and writing the tombstone only into the payload (the column link would stay)."
+    },
+    {
+      "timestamp": "2027-01-01T13:38:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit redaction runs audit.redact_subject for the customer id and for the id of each finished saga; the table is whitelisted with id keys customer_id and id and keeps id, cart_id, order_id, current_step, status, compensation_attempts and the timestamps; PseudonymiseActor is on from the first migration (000017).",
+      "rationale": "Most audit rows of a saga have no customer_id (it is in the payload), so they are only found by the saga id; the saga id becomes the tombstone in those rows, which unlinks them. user_name equal to the customer becomes the tombstone (owner decision 2026-12-29). Rejected: a second migration for the opt-in as quote did (this service had not rendered the function yet)."
+    },
+    {
+      "timestamp": "2027-01-01T13:38:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Payment records: pocv stores no payment record. What it keeps of a finished checkout (an anonymised saga with status, totals, currency, cart id, order id and the history codes) is the pseudonymised link to the payment trail that account-payment and billing keep for 7 years from the end of the financial year (owner decision); the payment token is removed from every saga, and the payment commands that name the customer are scrubbed. No deletion job for the kept sagas is added here: it belongs to real-data-retention-policy, like the other anonymised legal records.",
+      "rationale": "Keeps exactly what the payment trail needs to be joined, without the person. Bill collection consent (owner decision 2026-12-31) is charged by account-payment and billing, not by pocv, so nothing in this task changes it."
+    },
+    {
+      "timestamp": "2027-01-01T13:38:29Z",
+      "recorded_by": "task-worker",
+      "decision": "A checkout for an erased customer that arrives after the erase (a cmd.order.checkout.submit or an evt.quote.accepted handover) stores nothing: SagaRepository.Create drops the saga and its commands (a warning without the customer id) and the message is acknowledged.",
+      "rationale": "PERSONAL_DATA.md 4.5 (3): a record that is not a legal one (a saga without an order) is dropped, not re-created under the real id. Rejected: storing it FAILED under a tombstone id (an order attempt of a deleted customer is not a legal record) and returning an error (would dead-letter a valid message forever)."
+    },
+    {
+      "timestamp": "2027-01-01T13:38:29Z",
+      "recorded_by": "task-worker",
+      "decision": "The erase scrubs the outbox rows that name the customer only for finished sagas (kit statement with a Match that excludes running sagas, plus a SKIPPED_STALE pass), and removes only the user and X-User-ID keys from the headers of the finished sagas' rows; the compensation commands and status events (no customer in the payload) stay relayable.",
+      "rationale": "Compensation commands of a TIMED_OUT saga are queued on a terminal saga and must still reach Order Management, Billing and Inventory; scrubbing them would leave an order or payment behind. They name no customer (PERSONAL_DATA.md 4.5: 'carry no personal data'); removing the user header keeps the correlation id and stops the identity being relayed."
+    },
+    {
+      "timestamp": "2027-01-01T13:38:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Outcome of the confirmation is erased when anything was changed, else nothing_found; the counts include saga_instances_pending (running sagas left to finish).",
+      "rationale": "4.10 decided nothing_found for every rerun and the completion ledger counts a service as confirmed on any outcome. Rejected: outcome retained for a running saga (that value is defined for legally kept records and a rerun must be nothing_found anyway)."
+    },
+    {
+      "timestamp": "2027-01-01T13:38:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared files edited for this task, each limited to pocv's own lines: scripts/rabbitmq/definitions.json (q.pocv.customer.erasure, its .dlx and .dlq, the customer.events binding and the dlx binding, inserted next to pocv's other entries), docker-compose.yml (pocv service: APP_ENV defaults to local and ERASURE_REF_KEY, as party-management does, because the service now refuses to start without the key), releases/charts/tmf-platform (Chart.yaml 0.55.0 to 0.56.0 and the Chart.lock pocv entry, required by docs/KUBERNETES.md s.6 and check-helm-charts.sh for the pocv chart 0.5.0). The gitops mirror is covered by the new task raise-gitops-pocv-erasure-items.",
+      "rationale": "The compose and chart changes are needed for the service to start; the definitions lines are the topology the drift tests read. Other erasure tasks edit the same files in other hunks, so a rebase conflict is expected to be mechanical (the version numbers and the lock digest are the only overlapping lines; the digest is regenerated with helm dependency update on a temp copy)."
+    },
+    {
+      "timestamp": "2027-01-01T13:38:29Z",
+      "recorded_by": "task-worker",
+      "decision": "Run() loads ERASURE_REF_KEY itself when Config.ErasureKeys is nil (seam loadErasureKeys); app tests set APP_ENV=test.",
+      "rationale": "The zero Config of the many existing app tests keeps working and production still fails closed at start-up (tested). Rejected: requiring the keys in cmd/server only (a second entry point could start without them)."
     }
   ]
 }

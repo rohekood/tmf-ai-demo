@@ -81,3 +81,13 @@ type SagaUseCase interface {
 type CreditClient interface {
 	Assess(ctx context.Context, req domain.CreditRequest) (domain.CreditAssessment, error)
 }
+
+// CustomerEraser erases one customer from the service's data (docs/architecture/PERSONAL_DATA.md
+// s.4): it anonymises the customer's finished sagas (legal records of the checkout), clears the
+// payment token of the running ones (which are anonymised when they end), redacts the audit copies,
+// scrubs the outbox rows that name the customer, writes the tombstone and queues the confirmation,
+// all in one transaction. It is idempotent: a customer already erased, or unknown, is a success. An
+// error is a storage failure and is retried.
+type CustomerEraser interface {
+	EraseCustomer(ctx context.Context, customerID string) error
+}

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/services/pocv/internal/core/domain"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -17,10 +19,25 @@ var terminalStatuses = []string{string(domain.SagaStatusCompleted), string(domai
 
 type SagaRepository struct {
 	db *gorm.DB
+	// keys, when set, make every write that could recreate an erased customer's data check the
+	// tombstone ledger first (docs/architecture/PERSONAL_DATA.md s.4.5); see WithErasureKeys.
+	keys *erasure.Keys
 }
 
-func NewSagaRepository(db *gorm.DB) *SagaRepository {
-	return &SagaRepository{db: db}
+// Option configures a SagaRepository.
+type Option func(*SagaRepository)
+
+// WithErasureKeys turns on the tombstone ledger checks: a saga created for an erased customer is
+// dropped, and a saga of an erased customer that reaches a terminal state is anonymised as it is
+// saved. The service always sets it; without it (unit tests on another database) nothing is checked.
+func WithErasureKeys(keys *erasure.Keys) Option { return func(r *SagaRepository) { r.keys = keys } }
+
+func NewSagaRepository(db *gorm.DB, opts ...Option) *SagaRepository {
+	r := &SagaRepository{db: db}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
 }
 
 // getDB is the transaction the use case opened (TransactionManager.Run) when ctx carries one,
@@ -77,6 +94,14 @@ func (r *SagaRepository) Create(ctx context.Context, saga *domain.SagaInstance, 
 	if err != nil {
 		return err
 	}
+	// A checkout of an erased customer (a command or a quote handover that arrived after the
+	// erase) stores nothing: no saga, no command for a provider (PERSONAL_DATA.md s.4.5).
+	if erased, err := r.erasedCustomer(tx, saga, true); err != nil || erased {
+		if erased {
+			slog.WarnContext(ctx, "Saga not stored: its customer was erased", "sagaId", saga.ID, "cartId", saga.CartID)
+		}
+		return err
+	}
 	if err := tx.Create(dao).Error; err != nil {
 		if isActiveCartViolation(err) {
 			return fmt.Errorf("%w: %w", domain.ErrActiveSagaExists, err)
@@ -123,11 +148,23 @@ func (r *SagaRepository) Update(ctx context.Context, saga *domain.SagaInstance, 
 	if err != nil {
 		return err
 	}
+	// A saga of an erased customer that reaches a terminal state is anonymised as it is saved: the
+	// erase let it finish first (PERSONAL_DATA.md s.4.5). The saga row is locked by the caller, and
+	// the erase locks it too, so one of the two sees the other's commit.
+	late, err := r.lateErase(tx, saga, dao)
+	if err != nil {
+		return err
+	}
 	if err := tx.Save(dao).Error; err != nil {
 		return err
 	}
 	if len(outbox) > 0 {
-		return tx.Create(&outbox).Error
+		if err := tx.Create(&outbox).Error; err != nil {
+			return err
+		}
+	}
+	if late != nil {
+		return late.finish(tx)
 	}
 	return nil
 }

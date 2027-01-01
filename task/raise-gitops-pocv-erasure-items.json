@@ -1,0 +1,24 @@
+{
+  "title": "Raise tmf-gitops items for pocv GDPR erasure (ERASURE_REF_KEY, erasure queue, expected services)",
+  "description": "Split from real-gdpr-erasure-pocv (tmf-gitops is on hold: open the gitops PR, the owner merges it). pocv chart 0.5.0 (tmf-platform 0.56.0) fails closed without ERASURE_REF_KEY (env.erasureRefKey: key ERASURE_REF_KEY of tmf-secrets, the same value in every service; docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) unless env.appEnv is a development value. The queue q.pocv.customer.erasure (bound to customer.events with evt.customer.deleted) with its dead-letter exchange q.pocv.customer.erasure.dlx and DLQ q.pocv.customer.erasure.dlq is in scripts/rabbitmq/definitions.json (only pocv's own entries were added there, other erasure tasks edit the same file) and must be in the gitops RabbitMQ sync (scripts/check-rabbitmq-gitops-sync.sh); the DLQ depth alert must cover it. The pocv database migrations 000015 to 000017 run at start-up (customer_id becomes text, erased_customers ledger, audit.redact_subject); the database role needs no new privilege (the function is SECURITY DEFINER and granted to current_user). customer-management's ERASURE_EXPECTED_SERVICES must list pocv once the service is deployed with the key (service name in the confirmation: pocv).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "real-gdpr-erasure-pocv"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: pocv release values (env.erasureRefKey secret reference through SOPS, appEnv left empty in production); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": false
+    },
+    {
+      "step": "scripts/check-rabbitmq-gitops-sync.sh passes with q.pocv.customer.erasure, its dead-letter exchange and DLQ, and the DLQ depth alert covers it",
+      "done": false
+    },
+    {
+      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes pocv",
+      "done": false
+    }
+  ]
+}

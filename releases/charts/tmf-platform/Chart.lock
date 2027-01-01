@@ -49,7 +49,7 @@ dependencies:
   version: 0.5.0
 - name: pocv
   repository: file://../pocv
-  version: 0.4.0
+  version: 0.5.0
 - name: pricing
   repository: file://../pricing
   version: 0.3.1
@@ -95,5 +95,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.6.0
-digest: sha256:a80cef26940e61cb2b45e582a57c05bb6d648b2124e71f506d56e9c4d545ce1d
-generated: "2027-01-01T10:20:04.460196278Z"
+digest: sha256:70161bb6c19c1ca5579948d0c16434504e4e2fd129c1a3502369b151c9cdd14d
+generated: "2027-01-01T13:10:52.44222179Z"

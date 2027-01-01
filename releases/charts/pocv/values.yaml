@@ -64,6 +64,15 @@ env:
   postgres:
     secretName: ""
     secretKey: POCV_DB_URL
+  # ERASURE_REF_KEY (GDPR erasure: the service consumes evt.customer.deleted on
+  # q.pocv.customer.erasure, customer.events). Hex, at least 32 bytes, the same value in every
+  # service; see docs/PRODUCTION_SECRETS.md. The pod does not start without it.
+  erasureRefKey:
+    secretName: ""
+    secretKey: ERASURE_REF_KEY
+  # APP_ENV, empty = not set in the pod (the key above is then required). Only dev, development, test
+  # or local let the service fall back to the public development key.
+  appEnv: ""
   # POCV_OUTBOX_RETENTION: how long a PUBLISHED outbox row is kept before it is pruned (a Go
   # duration; service default 168h, 7 days). Rows that are not PUBLISHED are never pruned.
   extra:

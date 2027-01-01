@@ -2,11 +2,13 @@ package app_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/porttest"
 	"tmf/pkg/rabbitmq"
 	"tmf/pkg/rabbitmq/topologytest"
@@ -35,7 +37,7 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- app.Run(ctx, cfg) }()
 
-	if !rec.Await(3, 60*time.Second) {
+	if !rec.Await(4, 60*time.Second) {
 		t.Fatalf("consumers recorded: %v", rec.Queues())
 	}
 	cancel()
@@ -43,5 +45,13 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 		t.Fatalf("Run returned %v", err)
 	}
 
-	topologytest.AssertConsumes(t, &rec, "q.pocv.quote.accepted", "q.pocv.rpc", "q.pocv.saga")
+	topologytest.AssertConsumes(t, &rec, "q.pocv.customer.erasure", "q.pocv.quote.accepted", "q.pocv.rpc", "q.pocv.saga")
+	// evt.customer.deleted reaches pocv's own erasure queue (with its dead-letter chain), and the
+	// confirmation it publishes reaches Customer Management's completion ledger.
+	if got := topologytest.Routes(t, app.ErasureExchange, app.ErasureBindingKey); !slices.Contains(got, app.ErasureQueue) {
+		t.Errorf("%s/%s routes to %v, want %s among them", app.ErasureExchange, app.ErasureBindingKey, got, app.ErasureQueue)
+	}
+	if got := topologytest.Routes(t, erasure.ConfirmationExchange, erasure.ConfirmationRoutingKey); !slices.Equal(got, []string{"q.customer.management.erasure.confirmations"}) {
+		t.Errorf("the confirmation routes to %v", got)
+	}
 }

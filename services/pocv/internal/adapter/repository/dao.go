@@ -9,7 +9,7 @@ import (
 type SagaTable struct {
 	ID         string  `gorm:"primaryKey;type:uuid"`
 	CartID     string  `gorm:"not null;type:uuid;uniqueIndex:uq_saga_instances_active_cart,where:status <> 'COMPLETED' AND status <> 'FAILED' AND status <> 'TIMED_OUT'"`
-	CustomerID *string `gorm:"type:uuid"` // Pointer for NULL support
+	CustomerID *string `gorm:"type:text"` // Pointer for NULL support; text so the erasure tombstone id fits (migration 000015)
 	OrderID    *string `gorm:"type:uuid"` // Set when Order Management created the order
 	// UserID is the user (X-User-ID) that started the saga; '' when unknown.
 	UserID      string `gorm:"type:text;not null;default:''"`

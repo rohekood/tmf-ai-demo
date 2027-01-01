@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/pocv/internal/adapter/repository"
 	"tmf/services/pocv/internal/core/domain"
@@ -242,6 +243,21 @@ func (w *OutboxWorker) skipIfStale(ctx context.Context, tx *gorm.DB, evt *reposi
 	return true, tx.Save(evt).Error
 }
 
+// publish sends one event to the service's own exchange, except the confirmation of an erase, which
+// goes to privacy.events (docs/interfaces/customer-erasure.json) where Customer Management's
+// completion ledger listens. The confirmation is published with a context that holds no values at all
+// (cancellation only): the broker layer copies X-User-ID, user and Authorization from the context
+// into the headers, and the confirmation of a customer's erasure must carry none of them.
+func (w *OutboxWorker) publish(pubCtx, ctx context.Context, evt *repository.OutboxEventModel) error {
+	if evt.Topic != erasure.ConfirmationRoutingKey {
+		return w.publisher.Publish(pubCtx, w.exchangeName, evt.Topic, json.RawMessage(evt.Payload))
+	}
+	bare, cancel := context.WithCancel(context.Background())
+	stop := context.AfterFunc(ctx, cancel)
+	defer func() { stop(); cancel() }()
+	return w.publisher.Publish(bare, erasure.ConfirmationExchange, evt.Topic, json.RawMessage(evt.Payload))
+}
+
 // publishEvent publishes one claimed event and saves its outcome in tx. A failed publish is
 // saved as FAILED with a retry time, or DEAD once maxAttempts is reached; a publish cut short by
 // shutdown is not saved at all (the row stays claimable and no attempt is burnt). An error is
@@ -262,7 +278,7 @@ func (w *OutboxWorker) publishEvent(ctx context.Context, tx *gorm.DB, evt *repos
 		}
 	}
 
-	err := w.publisher.Publish(pubCtx, w.exchangeName, evt.Topic, json.RawMessage(evt.Payload))
+	err := w.publish(pubCtx, ctx, evt)
 
 	now := time.Now().UTC()
 	if err != nil {
