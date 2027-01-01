@@ -17,7 +17,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:40:00Z",
@@ -31,5 +31,11 @@
       "decision": "Item 2 left unticked: the one-off FAIL (no visible failure line, 68s) could not be reproduced or diagnosed because no container could start on this host (keyring quota). No speculative fix made.",
       "rationale": "A cause cannot be claimed without the full output. Needs a host where testcontainers start: run go test -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' ./internal/transport/rabbitmq with output captured to a file."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-appointment-area-log-test-flake-followups-followups",
+    "pr_number": 1232,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1232",
+    "pushed_at": "2027-01-01T21:40:22Z"
+  }
 }
