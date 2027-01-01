@@ -428,6 +428,17 @@ The price the customer saw is kept by the cart and the quote, which anonymise th
   store a session again (`docs/architecture/MIGRATIONS.md` s.4, `docs/BACKUP_RESTORE.md`); 000010's down drops
   the two audit functions (nothing is lost, the redaction stops working). The SQL is the kit's templates
   rendered once (`TestErasureMigrations_AreTheKitsTemplatesRendered` fails when the template changes).
+* **Migrations 000012 to 000015: the audit lookup indexes.** `audit.redact_subject` (000010) read every row of
+  `audit.logged_actions` on each erase (4 to 6 s over 1 000 000 audit rows, under the customer's advisory
+  lock). 000012 to 000014 are one `CREATE INDEX CONCURRENTLY IF NOT EXISTS` file each (no `lock_timeout`, no
+  transaction: `docs/architecture/MIGRATIONS.md` s.3): expression indexes on `original_data ->> 'customer_id'`,
+  `new_data ->> 'customer_id'` and `user_name` (the actor is pseudonymised). 000015 re-renders the function with
+  `IndexedLookup` (13 to 24 ms over the same rows); its down restores the 000010 rendering. Rolling back past 000015
+  needs nothing: the older function is correct with the indexes in place, only slow; the index downs drop
+  indexes only (no data is lost). A failed concurrent build leaves an `INVALID` index that `IF NOT EXISTS`
+  would skip: `DROP INDEX CONCURRENTLY audit.<name>` and rerun. The files are the kit's rendering
+  (`TestErasureMigrations_AreTheKitsTemplatesRendered`); the older image still works after the up (the files add
+  indexes and swap a function with the same signature and result).
 
 Configuration of the erase: `QUALIFICATION_ERASURE_QUEUE`, `ERASURE_REF_KEY`, `APP_ENV`
 (`docs/PRODUCTION_SECRETS.md`).
