@@ -340,3 +340,34 @@ func TestStoredRecordIndexIsUsedByThePruner(t *testing.T) {
 	require.NoError(t, db.Raw(`SELECT count(*) FROM pg_indexes WHERE indexname = 'idx_address_validations_validation_date'`).Scan(&n).Error)
 	assert.Equal(t, 1, n)
 }
+
+// A validation or check older than the retention period answers "unknown" (404) before the job has
+// deleted it, aged exactly as Prune ages it: a record a minute inside the period is served, one a
+// minute outside is not, and the row is still there (only the job deletes).
+func TestExpiredValidationAndCheckAreUnknownBeforeThePrunerRuns(t *testing.T) {
+	db := migratedDB(t, "geo_rec_expired_get")
+	recs := repository.NewRecords(db, repository.WithRecordsRetention(retention30))
+	ctx := context.Background()
+	insideV, insideC := recordsFixture(t, db, "Insideweg", "30 days")
+	require.NoError(t, db.Exec(`UPDATE address_validations SET validation_date = now() - interval '30 days' + interval '1 minute' WHERE id = ?`, insideV).Error)
+	require.NoError(t, db.Exec(`UPDATE service_qualification_checks SET effective_date = now() - interval '30 days' + interval '1 minute' WHERE id = ?`, insideC).Error)
+	outsideV, outsideC := recordsFixture(t, db, "Outsideweg", "30 days")
+	require.NoError(t, db.Exec(`UPDATE address_validations SET validation_date = now() - interval '30 days' - interval '1 minute' WHERE id = ?`, outsideV).Error)
+	require.NoError(t, db.Exec(`UPDATE service_qualification_checks SET effective_date = now() - interval '30 days' - interval '1 minute' WHERE id = ?`, outsideC).Error)
+
+	_, err := recs.FindValidation(ctx, insideV)
+	assert.NoError(t, err, "just inside the period")
+	c, err := recs.FindCheck(ctx, insideC)
+	require.NoError(t, err, "just inside the period")
+	assert.Len(t, c.Items, 2)
+	_, err = recs.FindValidation(ctx, outsideV)
+	assert.ErrorIs(t, err, domain.ErrUnknownResource, "just outside the period")
+	_, err = recs.FindCheck(ctx, outsideC)
+	assert.ErrorIs(t, err, domain.ErrUnknownResource, "just outside the period")
+	assert.Equal(t, 2, count(t, db, `SELECT count(*) FROM address_validations`), "reading deletes nothing")
+	assert.Equal(t, 2, count(t, db, `SELECT count(*) FROM service_qualification_checks`))
+
+	n, err := recs.Prune(ctx)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, n, "the job deletes exactly what the read refused")
+}

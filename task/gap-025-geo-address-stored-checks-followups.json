@@ -20,6 +20,10 @@
     {
       "step": "List cost: X-Total-Count runs an unbounded count over all matching checks (about 20 ms at 50 000 checks, grows linearly), and the filter index (specification_id, result, check_id) cannot serve a qualificationResult-only filter (seq scan on items). Decide whether to cap or estimate the count and whether to add an (result, check_id) index once volumes are known; record the decision [DONE: measured, decided (no cap, no estimate, no index), see decisions and ARCHITECTURE.md section 1b]",
       "done": true
+    },
+    {
+      "step": "Review round 1: (a) TestRun_ExpiredAddressAnswers404AndIsPruned waits until addresses, validations, checks and items are all empty and the audit leak count is zero, then asserts (proved with -race -count=30, and the cmd/server package 3 times, no failure); (b) a by-id GET of an expired validation or check answers 404 like the register's expired address (TMF645/TMF673: a deleted resource is 404), aged as Prune ages it, with boundary tests and a mutation; docs updated; the list route is unchanged",
+      "done": true
     }
   ],
   "questions": [],
@@ -33,7 +37,7 @@
     {
       "timestamp": "2027-01-01T10:14:30Z",
       "recorded_by": "task-worker",
-      "decision": "Validations and checks age from when they were made (validation_date, effective_date), not from last read; a GET of an expired record answers 200 until the job deletes it.",
+      "decision": "Validations and checks age from when they were made (validation_date, effective_date), not from last read. (A GET by id of an expired record now answers 404: superseded by the decision of review round 1 below; the list still shows unpruned expired rows.)",
       "rationale": "An answer is a record; unlike a register address it has no 'seen again'. A date filter on every read and on the list would change list counts and pages for no protection the hourly job does not already give, and the task allows no API behaviour change without need. Rejected: last_seen_at on records (a write on every GET of an unauthenticated resource) and created_at (timestamp without zone, session-dependent)."
     },
     {
@@ -59,9 +63,15 @@
       "recorded_by": "task-worker",
       "decision": "List cost: keep the exact X-Total-Count, add no (result, check_id) index, no estimate, no cap. Revisit at about 1.5 million checks or when operators filter by result alone on a large table.",
       "rationale": "Measured on Postgres 15: unfiltered count 6 ms at 100k checks and 27 ms at 400k; spec filter 29 and 107 ms; result-only 41-69 and 96-182 ms; the page is under 1 ms. The (result, check_id) index halved only the rare value (41 to 22 ms) and did nothing for the common one. A cap does not help selective filters and changes what TMF630 X-Total-Count means; reltuples is wrong for any filter. Retention now bounds the table. Recorded finding: a page of a filter that matches few checks walks the date index (about 250 ms at 100k, 1.1 s at 400k for a filter with no match), not fixable by an index on items."
+    },
+    {
+      "timestamp": "2027-01-01T10:29:06Z",
+      "recorded_by": "task-worker",
+      "decision": "A GET by id of a validation or check older than the retention period answers 404 at once (same TMF error shape as the register's expired-address 404), before the job deletes it. The age filter is in FindValidation and FindCheck only; the list route is unchanged.",
+      "rationale": "TMF settles it: TMF645 (checkServiceQualification GET by id) and TMF673 (geographicAddressValidation GET by id) answer 404 for a resource that does not exist, and a record past retention is deleted as far as the client is concerned; it also matches the register (Find). Age is measured as Prune measures it: the same column (validation_date / effective_date), the database clock now() and the same period (GEO_ADDRESS_RETENTION_DAYS via WithRecordsRetention), so the read refuses exactly what the job deletes; boundary test one minute inside and outside. Rejected: a 200 for up to one prune interval (my earlier choice; inconsistent with the register and with TMF) and filtering the list (cost item stays a follow-up)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-stored-checks-followups",
     "pr_number": 1063,

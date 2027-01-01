@@ -61,13 +61,15 @@ func encodeList[T any](l []T) string {
 }
 
 // FindValidation returns the validation; an id that is not a canonical UUID is unknown without
-// asking the database.
+// asking the database, and so is an expired one (made longer ago than the retention period),
+// whether or not the pruner has deleted it yet. Age is measured as Prune measures it: from
+// validation_date, against the database clock, with the same period.
 func (r *Records) FindValidation(ctx context.Context, id string) (domain.Validation, error) {
 	if !domain.IsResourceID(id) {
 		return domain.Validation{}, domain.ErrUnknownResource
 	}
 	var row ValidationTable
-	err := r.db.WithContext(ctx).First(&row, "id = ?", id).Error
+	err := r.db.WithContext(ctx).First(&row, "id = ? AND validation_date >= now() - make_interval(secs => ?)", id, r.retention.Seconds()).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return domain.Validation{}, domain.ErrUnknownResource
 	}
@@ -129,13 +131,14 @@ func (r *Records) SaveCheck(ctx context.Context, c domain.Check) (domain.Check, 
 }
 
 // FindCheck returns the check with its items; an id that is not a canonical UUID is unknown
-// without asking the database.
+// without asking the database, and so is an expired one (effective_date older than the retention
+// period, measured as Prune does), whether or not the pruner has deleted it yet.
 func (r *Records) FindCheck(ctx context.Context, id string) (domain.Check, error) {
 	if !domain.IsResourceID(id) {
 		return domain.Check{}, domain.ErrUnknownResource
 	}
 	var row CheckTable
-	err := r.db.WithContext(ctx).First(&row, "id = ?", id).Error
+	err := r.db.WithContext(ctx).First(&row, "id = ? AND effective_date >= now() - make_interval(secs => ?)", id, r.retention.Seconds()).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return domain.Check{}, domain.ErrUnknownResource
 	}

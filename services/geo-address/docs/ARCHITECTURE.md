@@ -219,10 +219,17 @@ stored: it keeps answering from the footprint and gazetteer alone, and its reply
   logged and does not stop the next. Validations have no foreign key to the register, so the two
   expire independently: a validation outlives the address it names or the other way round, and
   `address_id` of a deleted address is simply not served again (a `GET` of the validation still
-  returns what was answered). Unlike `Find` of the register, a `GET` of an expired validation or
-  check answers 200 until the job has deleted it (at most one interval, plus the time the job
-  needs after a long outage); the alternative, a date filter on every read and on the list, was
-  rejected: it changes the list's count and pages for no protection the hourly job does not give.
+  returns what was answered). Like `Find` of the register, a `GET` by id of an expired
+  validation or check is **404 at once** (`FindValidation` and `FindCheck` select only rows made
+  within the period, the TMF error shape of the register's 404), whether or not the job has deleted
+  the row yet: TMF645 and TMF673 treat a deleted resource as not found on `GET` by id, and the
+  record is, for the client, deleted once its retention ends. Age is measured exactly as `Prune`
+  measures it: from `validation_date` / `effective_date`, against the database clock (`now()`),
+  with the same period (`WithRecordsRetention`); a record a minute inside the period is served, one
+  a minute outside is not (`TestExpiredValidationAndCheckAreUnknownBeforeThePrunerRuns`, and end to
+  end `TestRun_ExpiredAddressAnswers404AndIsPruned`). The age filter is on the by-id reads only (one
+  row): **the list route is unchanged** and still counts and pages the rows the job has not yet
+  deleted (at most one interval, plus the time the job needs after a long outage).
 * **Erasure path of the stored records**: the pruner **is** the erasure path, and the audit copies
   are treated as for the register (`docs/architecture/PERSONAL_DATA.md` 4.6 and 4.8: the data is
   erased, its `audit.logged_actions` copies are **redacted in place, never deleted**). Migration
