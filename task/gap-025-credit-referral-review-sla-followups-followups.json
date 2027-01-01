@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T00:29:00Z",
@@ -25,5 +25,11 @@
       "decision": "The monitor's expiry command now carries reason 'review expired (ref <16 hex>)'; the ref is random, stored in the credit-review-expiry-requested mark and repeated on re-sends. POCV treats a rejection as the expiry only when the mark exists and the reason equals that text. A mark without a ref (written before this change) is matched by the bare text.",
       "rationale": "TMF622 keeps an operator's rejection and a system expiry as distinct state-change reasons, so the classification must not rest on free text an operator can type. A command id in evt.order.management.reviewed would need an Order Management change (rejected: outside this task; the echoed reason field already round-trips unchanged). Only documenting the race ('without the mark') was rejected because it leaves operator rejections misclassified. The ref is unguessable, so an operator's 'review expired' cannot match, even racing the mark. No Order Management change and no follow-up task needed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-sla-followups-followups",
+    "pr_number": 1016,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1016",
+    "pushed_at": "2027-01-01T00:32:00Z"
+  }
 }
