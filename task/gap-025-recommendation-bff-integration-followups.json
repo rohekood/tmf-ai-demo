@@ -25,12 +25,20 @@
       "done": false
     },
     {
-      "step": "Task gap-025-recommendation-bff-chart-wiring (open) describes the bff/recommendation/umbrella wiring that PR #1244 already delivered (bff 0.11.0, recommendation 0.2.0, umbrella 0.57.0 with guards); reconcile it through its own pipeline (close it or narrow it to what is left, recording a decision), not from this task",
+      "step": "Task gap-025-recommendation-bff-chart-wiring (open) describes the bff/recommendation/umbrella wiring that PR #1244 already delivered (bff 0.11.0, recommendation 0.2.0, umbrella 0.58.0 with guards); reconcile it through its own pipeline (close it or narrow it to what is left, recording a decision), not from this task",
       "done": false
     },
     {
       "step": "Umbrella chart version 0.57.0 in PR #1244 collides with #1147 (also 0.57.0); whichever merges second rebases and bumps to the next minor, with Chart.lock refreshed",
       "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:24:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Umbrella version collision with #1147 resolved as 0.58.0.",
+      "rationale": "#1147 merged first at 0.57.0; #1244 rebased, bumped the umbrella to 0.58.0 and refreshed Chart.lock. Left the checklist item unticked since it is a merge-time note for the reviewer; the rebase satisfies it."
     }
   ]
 }
