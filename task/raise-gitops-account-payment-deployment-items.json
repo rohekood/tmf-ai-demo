@@ -42,5 +42,11 @@
       "rationale": "Verified on tmf-gitops origin/main (ad359f5): task/enable-account-payment.json exists (tmf-gitops PR #31, commit edcf83f) and folds this task, but clusters/dev/release/apps/tmf-platform.yaml has no account-payment block, and there is no clusters/dev/images/account-payment, rabbitmq/account-payment or network-policy entry, so items 2 and 3 are not met on gitops main. Item 1 is technically wrong in three places, checked against releases/charts/account-payment/values.yaml and the gitops task: (a) the service does need RabbitMQ topology and RABBITMQ_URL (env.rabbitmq.secretKey RABBITMQ_URL; queues q.account.payment and q.account.payment.saga; see raise-gitops-account-payment-rabbitmq-topology); (b) dev has no tmf-secrets for new services, the Secret is account-payment-secrets, SOPS-encrypted in rainoko/enercon-gitops; (c) networkPolicy.egress.postgres.to does not apply because dev keeps the chart networkPolicy off and uses rules in clusters/dev/release/infra/network-policies/tmf.yaml (dev-network-policies decision). Rejected: deleting or rewording item 1 (board rule) and leaving it ticked as met (its wording is not). The new gitops task was not needed: enable-account-payment covers it, and no gitops PR is opened."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-account-payment-deployment-items",
+    "pr_number": 1193,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1193",
+    "pushed_at": "2027-01-01T21:22:00Z"
+  }
 }
