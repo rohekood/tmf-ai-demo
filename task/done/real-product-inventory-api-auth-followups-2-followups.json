@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-inventory-api-auth-followups-2 review",
   "description": "Non-blocking findings from the review of real-product-inventory-api-auth-followups-2 (PR #1003).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T23:27:45Z",
@@ -35,5 +34,12 @@
     "pr_number": 1009,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1009",
     "pushed_at": "2026-12-31T23:28:10Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T00:04:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1009",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "setBearer/errNoTokenSource move verified pure (bodies identical). Dropping the in-handler Authorization assert keeps coverage: wrong-bearer and missing-Authorization mutations in the inventory adapter both fail TestRun_ServesRecommendationsEndToEnd via holdingsAuth. Failing-test-name item verified already met: coverage-gate.sh prints a failure-lines section, coverage-gate.test.sh case failing-test-named asserts it (self-test passes), and ci.yml runs Go tests only through the gate. Tests with -race, 100% coverage gate for bff and recommendation, golangci-lint, go vet, check-modules-standalone all pass; CI green."
   }
 }
