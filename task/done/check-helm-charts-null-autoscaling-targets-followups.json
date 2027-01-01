@@ -36,5 +36,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Both-null render runs for all 30 hpa charts and asserts the guard message; structural grep is comment-foolable but backstopped by that render check (mutation-verified). Script passes, shellcheck clean. Non-blocking: see -followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T06:23:15Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (helm charts OK), shellcheck v0.10.0 clean, validate-task-board clean; skimmed the diff (script only plus task files). 30 charts carry the guard and the both-null render assertion covers all 30. Own mutation: turned rating's guard into a template comment; the structural grep passed but the both-null render check failed ('rating: renders an HPA with null CPU and memory targets'), then reverted. The comment-foolable grep is acceptable as a follow-up (render check is the real gate; follow-up task exists). CI green on head ed622f7b incl. CI summary."
   }
 }
