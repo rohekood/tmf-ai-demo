@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from bff-appointment-area-log-test-flake-followups review",
   "description": "Non-blocking findings from the review of PR #1093 (task bff-appointment-area-log-test-flake-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [
@@ -13,11 +13,10 @@
       "done": true
     },
     {
-      "step": "Review run with -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' on ./internal/transport/rabbitmq failed once with no visible test failure line (FAIL, 68s) and passed on immediate re-run (83s). Reproduce, capture the full output and find the cause (container start or a timing flake).",
-      "done": false
+      "step": "MOVED to bff-appointment-area-log-test-flake-followups-followups-followups: Review run with -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' on ./internal/transport/rabbitmq failed once with no visible test failure line (FAIL, 68s) and passed on immediate re-run (83s). Reproduce, capture the full output and find the cause (container start or a timing flake).",
+      "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:40:00Z",
@@ -30,6 +29,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 2 left unticked: the one-off FAIL (no visible failure line, 68s) could not be reproduced or diagnosed because no container could start on this host (keyring quota). No speculative fix made.",
       "rationale": "A cause cannot be claimed without the full output. Needs a host where testcontainers start: run go test -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' ./internal/transport/rabbitmq with output captured to a file."
+    },
+    {
+      "timestamp": "2027-01-01T22:32:00Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Item 2 moved to bff-appointment-area-log-test-flake-followups-followups-followups, not diagnosed. Reviewer ran go test -race -p 1 -count=3 on ./internal/transport/rabbitmq four times (12 iterations, all pass, 48-60s each) with containers starting, plus a full bff test run through the coverage gate; the one-off FAIL did not reproduce.",
+      "rationale": "No failure output exists to diagnose and the reviewer cannot claim a cause. Run instructions carried to the follow-up: go test -race -count=3 -skip 'EveryInstance|QueueDisappears|PassiveRequires' ./internal/transport/rabbitmq (the -skip is no longer needed after this PR), output captured to a file, repeated under host load (load average 80-120 on 2027-01-01 when it failed)."
     }
   ],
   "git": {
@@ -37,5 +42,12 @@
     "pr_number": 1232,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1232",
     "pushed_at": "2027-01-01T21:40:22Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:33:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1232",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Item 1: rabbitmq package -race -count=3 passed 4 times (12 iterations); full bff tests and coverage gate 100% passed; golangci-lint 0 issues; gofmt and vet clean. Mutation: reverting the pre-delete still passes at -count=3 because PR #1102 cleanup already removes the exchanges, so the new guard is defence in depth (tracked in follow-up). Item 2 not reproducible, moved to follow-up."
   }
 }
