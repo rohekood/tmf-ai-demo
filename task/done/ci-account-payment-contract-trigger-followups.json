@@ -65,5 +65,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "ci-changed-modules.test.sh, ci-plan.test.sh, check-e2e-module-inputs.sh pass; shellcheck 0.12.0 clean. Every file pkg and pocv tests read under services/ or tests/ was traced: guards are Go-only, pocv fixtures have their own rule, rating domain.go is Go, own-module embeds/migrations select via the module directory, testdata/ and scripts/ are shared inputs. Go job CI was still pending at review time (scripts-only change, no Go code)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:46:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran ci-changed-modules.test.sh, ci-plan.test.sh, check-e2e-module-inputs.sh (all pass) and validate_tasks.py (no violations). shellcheck is not installed in this container, so not re-run (reviewer reported 0.12.0 clean; CI runs it). Read the full scripts diff. Spot-checked go-only rules: pkg import guards walk .go only (pkg/rabbitmq/import_guard_test.go); pocv reads services/self-service/docs/contracts fixtures (own rule kept), scripts/rabbitmq/definitions.json (scripts/ is a shared input), rating domain.go (Go), own-module migrations/RELEASE_NOTES (own directory). No bar lowered. Decisions append-only, timestamps precede pushed_at and reviewed_at, follow-up task well formed."
   }
 }
