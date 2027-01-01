@@ -64,5 +64,11 @@
       "rationale": "assurance has .github/workflows/assurance-ci.yml (release_title: Assurance) and is listed in docs/RELEASING.md as releasing <name>-v<semver> images, so the release pipeline exists; only the first assurance-v* tag is missing (git tag -l 'assurance-v*' is empty), a release action rather than a code gap."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-assurance-chart-items",
+    "pr_number": 1197,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1197",
+    "pushed_at": "2027-01-01T21:20:21Z"
+  }
 }
