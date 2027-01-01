@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-bureau-port-followups review",
   "description": "Non-blocking findings from the review of PR #1062 (https://github.com/rohekood/tmf-ai-demo/pull/1062), task real-credit-bureau-port-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check, services/self-service/ui, docs/interfaces/external",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T19:15:37Z",
@@ -27,5 +26,12 @@
     "pr_number": 1162,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1162",
     "pushed_at": "2027-01-01T19:27:34Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:05:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1162",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Smoke run for held|referred passed, all three screenshots inspected; assertions mutation-tested (changing the 'Nothing has been reserved or charged' copy fails both notice scenarios). Full smoke twice: run 1 failed once in the pre-existing 'checkout' scenario (test card group), run 2 passed. statuses option defaults to 200 so existing scenarios are unchanged. No other task checklist edited. Non-blocking findings tracked in real-credit-bureau-port-followups-followups-followups."
   }
 }
