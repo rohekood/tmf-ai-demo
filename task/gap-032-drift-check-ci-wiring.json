@@ -24,6 +24,12 @@
       "recorded_by": "task-worker",
       "decision": "Added the drift script as a step of the existing Scripts job (the self-test was already there), and made scripts/ci-plan.sh run that job when any Dockerfile changes.",
       "rationale": "Without the plan rule, a Dockerfile-only PR (the very thing the guard protects) would skip the Scripts job, so the wiring would not catch drift. Rejected a new job: the Scripts job already has Go and shellcheck and a separate job adds runner cost."
+    },
+    {
+      "timestamp": "2027-01-01T17:20:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased onto current origin/main. The only conflict was the scripts= line in scripts/ci-plan.sh: main had moved to a double-quoted pattern with $ui_inputs, so I kept that and appended the Dockerfile alternation to it.",
+      "rationale": "Keeps main's UI-input handling and this PR's Dockerfile trigger; ci-plan.test.sh dockerfile cases pass. Rejected reverting to the single-quoted form because it would drop $ui_inputs."
     }
   ],
   "git": {
