@@ -2,7 +2,7 @@
   "title": "account-payment: index the audit redaction lookup",
   "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in account-payment (services/account-payment/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
   "milestone": "M5",
   "area": "services/account-payment",
   "depends_on": [
@@ -29,5 +29,11 @@
       "decision": "Migrations 000013-000017 are the five index files (account_id and customer_id on original_data and new_data, then user_name), 000018 the indexed function re-render; no chart change.",
       "rationale": "Follows the kit's AuditRedactIndexMigrations order with the service's current config (000012 whitelist, PseudonymiseActor). Migrations ship in the image and are applied by the service itself, so no chart or umbrella bump is needed; rejected: touching the chart, which would contend for the umbrella bump. The upgrade test walks a separate database from version 12 to the top and back, so the shared test database stays untouched."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-account-payment",
+    "pr_number": 1172,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1172",
+    "pushed_at": "2027-01-01T21:02:22Z"
+  }
 }
