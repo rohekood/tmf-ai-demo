@@ -50,5 +50,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Ran locally (containers up): services/resource-allocation go test -race -p 1 -count=1 ./... all ok; coverage gate 100%; golangci-lint 0 issues; gofmt/vet clean; board validator clean. Mutation: removing NOT VALID from 000007 up.sql alone fails TestMigrate_TheCancelledCheckIsAddedNotValid (convalidated should be false); reverted. Item 1 MOVED verbatim and unticked to gap-025-resource-allocation-delete-action-followups-followups-followups, plus a separate check item. No visible surface, no smoke."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:21:29Z",
+    "verdict": "merge",
+    "notes": "Re-ran with containers: go test -race -p 1 -count=1 ./... in services/resource-allocation all ok; coverage gate 100%; golangci-lint 0 issues; board validator clean. Mutation (NOT VALID dropped from 000007 up) fails TestMigrate_TheCancelledCheckIsAddedNotValid at migrate_test.go:190; reverted. Item 2 met as worded (migrates to 6 then steps +1 only). Item 1 MOVED verbatim and unticked to the -followups-followups-followups task, plus a separate check item. Decisions append-only with timestamps before reviewed_at."
   }
 }
