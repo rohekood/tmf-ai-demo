@@ -1,7 +1,7 @@
 {
   "title": "Raise the Quote Management deployment items on the tmf-gitops board",
   "description": "services/quote and releases/charts/quote exist (gap-025-quote-management, gap-025-quote-chart) and the umbrella has quote.enabled: false. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Related: raise-gitops-quote-accepted-handover-items (added on branch task/gap-025-quote-accepted-order-handover) covers the q.pocv.quote.accepted queue that consumes the evt.quote.accepted this service publishes; the two gitops tasks can be one tmf-gitops PR. The quote API is unauthenticated (gap-025-quote-api-authentication): keep it ClusterIP with no ingress or gateway mapping.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -69,16 +69,10 @@
     "pushed_at": "2027-01-01T16:05:53Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T17:02:20Z",
+    "reviewed_at": "2027-01-01T17:10:03Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1136",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Blocking: Checklist item 5 ('Link the tmf-gitops PR here and close this task when it is merged') was deleted from task/raise-gitops-quote-deployment-items.json instead of being kept. A moved item must stay on the checklist, ticked, worded 'MOVED to raise-gitops-quote-deployment-items-followups: <original text>', with the decision kept; deleting it loses the trace and edits the checklist. Fix: restore item 5 as 'MOVED to raise-gitops-quote-deployment-items-followups: Link the tmf-gitops PR here and close this task when it is merged', done true; keep the pr-reviewer decision of 2027-01-01T17:02:20Z.",
-        "file": "task/raise-gitops-quote-deployment-items.json"
-      }
-    ],
-    "notes": "Board-only. Items 2-4 verified as carried by tmf-gitops task/enable-quote.json on origin/main (PR #31): q.quote.cart.priced/.updated (+ q.quote.customer.erasure) with dlx/dlq and ex.domain.commerce bindings, quote.enabled=true with no ingress, tmf.yaml allow-lists, pricingSource=pricing ordering note; ex.domain.sales and the evt.quote.accepted binding are already on gitops main (pocv/exchanges.yaml, bindings.yaml). Item 5 not ticked (no manifests deliverable); moved to the follow-up with a decision. Board validated; CI green. pr-decision override 2027-01-01: accept does not hold only because item 5 was removed rather than marked MOVED. Items 2-4 verified as carried by tmf-gitops origin/main task/enable-quote.json (RabbitMQ step, Values step, network-policies step, pricingSource ordering note); no other task edited; board validated. Everything else stands."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only, re-review after rework round 1. Item 5 restored in last position as 'MOVED to raise-gitops-quote-deployment-items-followups: Link the tmf-gitops PR here and close this task when it is merged', ticked; decisions append-only (original triage and pr-reviewer decisions untouched, task-worker decision appended); the follow-up task carries the link-the-PR item and the quote image unblock item; items 2-4 verified as carried by tmf-gitops origin/main task/enable-quote.json (RabbitMQ step, values and quote.enabled, tmf.yaml network-policy step, pricingSource ordering note); PR changes only this task and its followups file, no other task's checklist edited; board validated. Only CodeQL Analyze jobs were still pending, irrelevant to a board-only change."
+  }
 }
