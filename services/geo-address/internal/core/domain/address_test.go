@@ -52,3 +52,10 @@ func TestValidateFlagsControlCharacters(t *testing.T) {
 		{Field: "country", Reason: "contains a control character"},
 	}, got)
 }
+
+func TestErasedNone(t *testing.T) {
+	assert.True(t, domain.Erased{}.None())
+	assert.False(t, domain.Erased{Addresses: 1}.None())
+	assert.False(t, domain.Erased{Validations: 1}.None())
+	assert.False(t, domain.Erased{Checks: 1}.None())
+}

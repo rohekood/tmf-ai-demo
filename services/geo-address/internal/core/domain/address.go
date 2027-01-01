@@ -82,3 +82,14 @@ func checkText(out []Failure, field, value string, required bool) []Failure {
 	}
 	return out
 }
+
+// Erased says what an operator's erasure of an address deleted.
+type Erased struct {
+	// Addresses is 1 when the register row was deleted, else 0.
+	Addresses int
+	// Validations and Checks are the stored validations and checks deleted.
+	Validations, Checks int
+}
+
+// None reports that nothing was deleted: the address was unknown, or already erased.
+func (e Erased) None() bool { return e.Addresses+e.Validations+e.Checks == 0 }

@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-geo-address review",
+  "description": "Non-blocking findings from the review of PR #1086 (https://github.com/rohekood/tmf-ai-demo/pull/1086) of task real-gdpr-erasure-geo-address.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "real-gdpr-erasure-geo-address"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ERASURE_RUNBOOK.md has no step for the geo-address operator erasure: add it (enable GEO_ADDRESS_OPERATOR_PORT through the chart env.extra, port-forward, DELETE, 204/404, turn it off again), and document the env.extra route in releases/charts/geo-address/values.yaml (chart version bump per docs/KUBERNETES.md section 6)",
+      "done": false
+    },
+    {
+      "step": "Decide and document that erasing an address deletes whole stored checks and validations of other people who typed the same address (the typed address is the only link); acceptable as they are ephemeral records, but say so in PERSONAL_DATA.md 3.8 or narrow the deletion to items",
+      "done": false
+    },
+    {
+      "step": "services/geo-address internal/adapter/peerguard tests fail in this devcontainer (RabbitMQ testcontainer never logs 'Server startup complete', twice): check whether it is environmental or a real regression on main",
+      "done": false
+    },
+    {
+      "step": "The docs say 'kubectl port-forward ... then curl' but give no exact curl line: put the full command (curl -X DELETE http://127.0.0.1:<local>/operator/v1/geographicAddress/<id>, expect 204, then 404) in docs/ERASURE_RUNBOOK.md alongside the runbook step",
+      "done": false
+    }
+  ]
+}

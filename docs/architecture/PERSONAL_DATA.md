@@ -223,15 +223,17 @@ order-management consumes the event (`q.order-management.customer.erasure`, `rea
 | `qualification_sessions` (`qualification/000001_init_schema.up.sql:4`; `customer_id` nullable `000004_customer_id_nullable.up.sql:3`) | `customer_id`, `address` JSONB (the street address typed), `qualified_offers` | D1, D2 | `expires_at` is set to 24 hours; **no job deletes expired sessions** (`real-qualification-session-expiry-retention`) | delete. **Done** (`real-gdpr-erasure-qualification`): the customer's sessions are deleted in the erase transaction; a late command of an erased customer stores neither session nor event |
 | `outbox_events` (`000005_create_outbox_events.up.sql:3`) | payload, `headers` | D7 | PUBLISHED pruned after 7 days (`cmd/server/main.go:81`) | scrub. **Done**: rows whose stored `X-User-ID` or `user` header is the customer lose their payload and the user, relayable ones (`PENDING`, `FAILED`, `IN_FLIGHT`) become `DEAD`; the confirmation is queued here and relayed to `privacy.events` |
 | `audit.logged_actions` | loop `000003_enable_auditing.up.sql:9` (copies sessions including the address) | D6 | none | redact. **Done**: `audit.redact_subject` (migration 000010): `qualification_sessions` rows are found by `customer_id` and keep `id`, `status`, `created_at`, `expires_at` (`address` and `qualified_offers` are dropped); `user_name` equal to the customer becomes the tombstone |
-| `addresses` (`geo-address/000001_init_schema.up.sql:6`) | `street`, `number`, `city`, `zip`, `country`; **shared register keyed by a fingerprint, no customer column** | D1 | none | cannot be driven by a customer id (task `gap-025-geo-address-register-retention` owns the register) |
-| `address_validations` (`000004_stored_checks.up.sql:7`) | the typed address and the validation result | D1 | none | same: no customer link |
-| `service_qualification_items` (`000004_stored_checks.up.sql:37`) | the typed address per item | D1 | none | same |
+| `addresses` (`geo-address/000001_init_schema.up.sql:6`) | `street`, `number`, `city`, `zip`, `country`; **shared register keyed by a fingerprint, no customer column** | D1 | 365 days after the address was last validated or read (`GEO_ADDRESS_RETENTION_DAYS`, `gap-025-geo-address-register-retention`) | expiry job, and by id: `DELETE /operator/v1/geographicAddress/{id}` on a loopback-only listener, reached by `kubectl port-forward` and curl (distroless image). **Done** (`real-gdpr-erasure-geo-address`): 204, then 404; cannot be driven by a customer id |
+| `address_validations` (`000004_stored_checks.up.sql:7`) | the typed address and the validation result | D1 | 365 days from `validation_date` (same setting) | expiry job; the operator erasure of the address also deletes the validations that name it (by `address_id` or the typed address) |
+| `service_qualification_items` (`000004_stored_checks.up.sql:37`) | the typed address per item | D1 | 365 days from `effective_date` (same setting) | expiry job; the operator erasure also deletes the checks that hold an item with the address (the whole check) |
 | `gazetteer_ranges` (`000003_gazetteer.up.sql:15`) | street ranges (reference data) | none | n/a | nothing |
-| `audit.logged_actions` | triggers `000002_add_audit.up.sql:61`, `000004_stored_checks.up.sql:61-63` | D6 | none | redact |
+| `audit.logged_actions` | triggers `000002_add_audit.up.sql:61`, `000004_stored_checks.up.sql:61-63` | D6 | none | redact. **Done**: the operator erase and the expiry jobs call `audit.redact_subjects` (migrations 000009, 000010) for the address, validation and check ids |
 
 Geo-address does not consume the event and cannot: nothing in its schema says whose address a row
-is. Its erasure is by retention and by address id (`gap-025-geo-address-register-retention`, and
-this contract's task `real-gdpr-erasure-geo-address`).
+is. Its erasure is by retention (365 days, `gap-025-geo-address-register-retention`) and by address
+id (`real-gdpr-erasure-geo-address`: an operator call on a loopback-only port reached by `kubectl port-forward`, off unless
+`GEO_ADDRESS_OPERATOR_PORT` is set through the chart's `env.extra`). `audit.user_name` is the service's, not a person's: nothing to
+pseudonymise.
 
 ### 3.9 billing-invoicing and rating (the legal ledger)
 
@@ -904,7 +906,7 @@ concurrent transactions.
 | quote | yes (3.7) | yes: deletes unaccepted quotes and priced carts, anonymises accepted quotes, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-quote` |
 | shopping-cart | yes (3.7) | yes: deletes carts and items, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-shopping-cart` |
 | qualification | yes (3.8) | yes, when `QUALIFICATION_ERASURE_QUEUE` is set (off until the chart, compose and gitops set it, `real-gdpr-erasure-qualification-followups`): deletes the customer's sessions, redacts audit, scrubs outbox, confirms through the outbox; a late command is dropped | `real-gdpr-erasure-qualification` |
-| geo-address | yes, not customer-keyed (3.8) | cannot | `real-gdpr-erasure-geo-address` (with `gap-025-geo-address-register-retention`) |
+| geo-address | yes, not customer-keyed (3.8) | cannot: erased by retention and by address id, an operator call | `real-gdpr-erasure-geo-address` (with `gap-025-geo-address-register-retention`) |
 | rating | yes (3.9) | no | `real-gdpr-erasure-rating` |
 | billing-invoicing | outbox only (3.9) | no | `real-gdpr-erasure-billing-invoicing` |
 | pocv | yes (3.10) | no | `real-gdpr-erasure-pocv` |

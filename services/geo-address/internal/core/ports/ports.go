@@ -59,6 +59,16 @@ type Pruner interface {
 	Prune(ctx context.Context) (int64, error)
 }
 
+// Eraser removes an address by its id (GDPR erasure by an operator: a register address is not
+// keyed by customer, so evt.customer.deleted cannot drive it).
+type Eraser interface {
+	// Erase deletes the address, the stored validations that name it, the stored checks that
+	// hold it, and the personal data of their audit copies, in one transaction. It is idempotent:
+	// an unknown, malformed or already erased id deletes nothing and is not an error
+	// (domain.Erased.None).
+	Erase(ctx context.Context, id string) (domain.Erased, error)
+}
+
 // GIS is the geographic information system that knows the network's footprint: the external
 // system (docs/interfaces/external/gis.md) the service asks whether an address is served. The
 // use cases only see this port; the adapter is chosen by configuration (cmd/server): the

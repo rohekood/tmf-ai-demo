@@ -126,7 +126,7 @@ PostgreSQL adapter already strips parameters from its errors (`services/geo-addr
 
 * **Per call:** the adapter enforces a deadline of 2 seconds per `Coverage` and per `StreetRanges`
   call, below the 30-second message timeout of the consumer
-  (`services/geo-address/cmd/server/main.go:192`). It also honours the caller's context.
+  (`services/geo-address/cmd/server/main.go:200`). It also honours the caller's context.
 * **Retries:** the adapter makes at most one immediate retry of a connection failure or a 502,
   503 or 504, within the same deadline budget; it does not retry other errors. Beyond that the
   error goes to the caller, and for the geography query the broker redelivers.

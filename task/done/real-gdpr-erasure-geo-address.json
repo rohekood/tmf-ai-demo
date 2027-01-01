@@ -1,0 +1,90 @@
+{
+  "title": "GDPR erasure: geo-address removal of an address and its stored checks (not customer-keyed)",
+  "description": "Priority: P3. The register keeps every validated address (street and number) and the stored validation and qualification checks keep the typed addresses, none keyed by customer, so evt.customer.deleted cannot drive their erasure. gap-025-geo-address-register-retention owns expiry of the register; this task adds what the erasure contract needs on top: removal by address id (the id a person's other records hold as place_id), the stored checks, and audit redaction. Evidence: docs/architecture/PERSONAL_DATA.md section 3.8; services/geo-address/internal/infrastructure/postgres/migrations/000004_stored_checks.up.sql:7. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "gap-025-geo-address-register-retention"
+  ],
+  "checklist": [
+    {
+      "step": "An operator-only path removes an address by id (addresses row, address_validations and service_qualification_items naming it) idempotently, and answers 404 afterwards, aligned with the retention policy decided in gap-025-geo-address-register-retention",
+      "done": true
+    },
+    {
+      "step": "Audit rows of the removed address redacted (audit.logged_actions copies street, number, city, zip); the decision for expiry-driven deletion matches",
+      "done": true
+    },
+    {
+      "step": "Stored address_validations and service_qualification_items have a retention (typed addresses are not a register)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: service ARCHITECTURE.md and docs/architecture/PERSONAL_DATA.md section 3.8",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:52:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The operator path is DELETE /operator/v1/geographicAddress/{id} on a separate listener bound to 127.0.0.1 (GEO_ADDRESS_OPERATOR_PORT, off when empty), not on the public mux.",
+      "rationale": "The public API is unauthenticated (gap-025-geo-address-api-auth), so access control has to be the network: loopback inside the pod is reachable by kubectl exec/port-forward only. Rejected: a public route (anyone could erase); a RabbitMQ erasure command (the pkg/erasure consumer is customer-keyed and a queue means a shared scripts/rabbitmq/definitions.json and gitops change for an action with no programmatic caller). So no queue or binding was added and no raise-gitops task is needed; chart and gitops need nothing because the port is off by default and never exposed by a Service."
+    },
+    {
+      "timestamp": "2027-01-01T12:52:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Erase answers 204 when something was deleted and 404 when nothing was (unknown, malformed, expired and pruned, or already erased); the deleted address then answers 404 on GET.",
+      "rationale": "Idempotent and matches the checklist ('answers 404 afterwards'). Rejected: 204 on every call (hides a mistyped id from the operator)."
+    },
+    {
+      "timestamp": "2027-01-01T12:52:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Validations are matched by address_id or by the same typed address; checks are matched by an item with the same typed address and deleted whole, not item by item.",
+      "rationale": "Items and failed validations hold the typed (normalized) address and carry no register id, so the typed fields of the register row are the only link. Whole-check deletion matches how retention prunes checks; leaving a check with its other items missing one would be an inconsistent TMF645 resource. If the register row is already gone only validations carrying the id can be found; the rest wait for retention (365 days)."
+    },
+    {
+      "timestamp": "2027-01-01T12:52:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No new migration and no audit.user_name pseudonymisation here.",
+      "rationale": "Migrations 000009/000010 already whitelist addresses, validations, checks and items for audit.redact_subjects, and the operator erase reuses them. Pseudonymising user_name (owner decision 2026-12-29) concerns a customer as actor; here there is no customer and the actor is system.geo-address."
+    },
+    {
+      "timestamp": "2027-01-01T12:52:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Retention item is satisfied by the merged #1063 (GEO_ADDRESS_RETENTION_DAYS, default 365, covers the register, stored validations and checks); no code change for it.",
+      "rationale": "Owner decision: 365 days; the task only needed to confirm and document it in PERSONAL_DATA.md 3.8 and the service ARCHITECTURE.md."
+    },
+    {
+      "timestamp": "2027-01-01T13:22:50Z",
+      "recorded_by": "task-worker",
+      "decision": "The operator API is reached by `kubectl port-forward pod/<pod> <local>:<GEO_ADDRESS_OPERATOR_PORT>` plus curl from the operator's machine; every kubectl exec instruction was removed from the code comments, the service ARCHITECTURE.md and PERSONAL_DATA.md. The docs say the port is enabled through the chart's env.extra. The gis.md citation of main.go moved from line 192 to 200 (the consumer timeout line, shifted by earlier edits in this PR).",
+      "rationale": "The image is distroless (gcr.io/distroless/static-debian12): no shell or curl, so exec cannot work. Rejected: adding a debug image or a shell to the image (larger attack surface). The runbook step and chart values stay in the follow-up tasks."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-geo-address",
+    "pr_number": 1086,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1086",
+    "pushed_at": "2027-01-01T12:58:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:24:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1086",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of rework round 1 (head 8d279139). Diff since c9d9ab91 is docs, comments and task JSON only; decisions append-only (one added). No exec instruction remains (only 'no shell or curl to exec into'). Listener binds 127.0.0.1:<GEO_ADDRESS_OPERATOR_PORT> (main.go:251) so port-forward reaches it; env.extra exists in the chart (values.yaml:102, deployment.yaml:76); gis.md citation main.go:200 is the WithMessageTimeout line. gofmt clean, golangci-lint 0, check-external-doc-citations ok (253), board valid. Earlier code verification stands. Non-blocking: exact curl line not in docs, tracked in real-gdpr-erasure-geo-address-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T13:24:50Z",
+    "verdict": "merge",
+    "notes": "Re-check of head 0775ba61: no kubectl exec instruction remains (docs and comments say port-forward + curl, distroless); geo-address main.go binds 127.0.0.1:<operatorPort> and chart env.extra exists (releases/charts/geo-address/values.yaml:102, deployment.yaml:76); exact curl line tracked in real-gdpr-erasure-geo-address-followups.json; git diff c9d9ab91 HEAD is docs, comments and task JSON only; merge-tree with origin/main clean; gofmt, golangci-lint (0 issues), check-external-doc-citations (253 ok), validate-task-board clean. Earlier test, coverage and mutation results stand (no code change)."
+  }
+}

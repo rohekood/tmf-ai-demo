@@ -84,6 +84,8 @@ var (
 	peerCheckInterval = 5 * time.Second
 	// listen binds the HTTP server; tests wrap it to learn the port the kernel assigned.
 	listen = health.Listen
+	// listenOperator binds the operator API, on the loopback interface; tests wrap it too.
+	listenOperator = health.Listen
 	// now is the clock of the API resources.
 	now = time.Now
 	// runPrune runs the register's retention job; tests replace it.
@@ -120,7 +122,8 @@ func main() {
 // registered on first read), without it they are unknown; no new id is sealed any more.
 // GEO_ADDRESS_RETENTION_DAYS (default 365, 7 to 3650) is how long a registered address is kept
 // after it was last validated or read, and GEO_ADDRESS_PRUNE_INTERVAL (default 1h, at least 1m)
-// how often the job that deletes the expired ones runs (retention.go).
+// how often the job that deletes the expired ones runs (retention.go). GEO_ADDRESS_OPERATOR_PORT
+// (default empty: off) opens the operator API that erases one address by id (operator.go).
 func run(ctx context.Context, getEnv func(string) string) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -152,6 +155,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 	retention, err := readRetentionConfig(getEnv)
+	if err != nil {
+		return err
+	}
+	operatorPort, err := readOperatorPort(getEnv)
 	if err != nil {
 		return err
 	}
@@ -236,6 +243,17 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return fmt.Errorf("failed to start http server: %w", err)
 	}
 	defer srv.Close()
+
+	// The operator API: its own listener on the loopback interface, never on the public mux.
+	if operatorPort != "" {
+		opMux := http.NewServeMux()
+		handler.NewOperator(usecase.NewEraseAddress(repository.NewEraser(db), logger)).Register(opMux)
+		opSrv, err := listenOperator("127.0.0.1:"+operatorPort, opMux)
+		if err != nil {
+			return fmt.Errorf("failed to start operator http server: %w", err)
+		}
+		defer opSrv.Close()
+	}
 
 	// The retention job (the address register, the stored validations and checks) runs until shutdown; the service waits for it to
 	// stop before it returns.
