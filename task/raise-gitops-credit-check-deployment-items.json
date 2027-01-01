@@ -14,7 +14,7 @@
     },
     {
       "step": "Open a PR on the tmf-gitops board adding a task for the credit-check image (ghcr.io/rohekood/credit-check) and the RABBITMQ_URL key the chart reads from tmf-secrets",
-      "done": false
+      "done": true
     },
     {
       "step": "Same tmf-gitops task: RabbitMQ topology (clusters/dev/release/rabbitmq): exchange ex.domain.sales (topic, durable), queue q.credit.rpc with its q.credit.rpc.dlx exchange and q.credit.rpc.dlq queue, binding ex.domain.sales -> q.credit.rpc with cmd.credit.check.assess, as in scripts/rabbitmq/definitions.json (the consumer declares the queue passively there)",
@@ -47,6 +47,12 @@
       "recorded_by": "task-worker",
       "decision": "Rollout ordering reworded: the BFF pre-check is now behind CREDIT_PRECHECK_ENABLED (default off), so a new BFF image no longer breaks checkout; the gitops change must enable credit-check first and set bff.env.creditPrecheckEnabled=true afterwards.",
       "rationale": "Review of the pre-check PR found the auto-bumped BFF image would have failed every live checkout; the switch decouples the image rollout from the credit-check deployment."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 2 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-credit-check; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-credit-check.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
     }
   ]
 }

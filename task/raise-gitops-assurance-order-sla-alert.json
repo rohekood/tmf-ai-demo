@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Open a PR on the tmf-gitops board adding a task to scrape assurance's /metrics on the service port in the dev cluster (a ServiceMonitor or PodMonitor selecting the assurance Service, or a scrape config), so that assurance_order_sla_pending_oldest_age_seconds returns a series; with networkPolicy enabled, list the Prometheus namespace under assurance.networkPolicy.ingress.from (see releases/charts/assurance/values.yaml)",
-      "done": false
+      "done": true
     },
     {
       "step": "Same tmf-gitops task: set assurance.prometheusRule.enabled=true in clusters/dev/release/apps/tmf-platform.yaml (tunable: pendingOrderAgeSeconds, for, severity, labels); this depends on the Prometheus Operator CRDs (PrometheusRule, ServiceMonitor) being installed in the cluster, so the task must install them first or depend on the task that does",
@@ -22,5 +22,12 @@
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task assurance-order-sla-alert; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/assurance-order-sla-alert.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    }
+  ]
 }

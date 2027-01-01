@@ -11,7 +11,7 @@
   "checklist": [
     {
       "step": "List in a tmf-gitops task: create the database tmf_credit_check_db on the cluster Postgres (as scripts/db-init.sql does for compose); the service runs its own migrations (000001 credit_history, 000002 audit) at pod start, so the login needs DDL rights on that database",
-      "done": false
+      "done": true
     },
     {
       "step": "Same tmf-gitops task: the CREDIT_CHECK_DB_URL key in tmf-secrets (the chart's env.postgres.secretKey; env.postgres.secretName overrides the secret), a Postgres URL for that database",
@@ -40,6 +40,12 @@
       "recorded_by": "task-worker",
       "decision": "Created as a follow-up of gap-025-credit-history-source.",
       "rationale": "tmf-gitops is on hold; per the owner rule the items are a new task, not an edit of raise-gitops-credit-check-deployment-items (whose 'no database' statement this task supersedes)."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-credit-check; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-credit-check.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
     }
   ]
 }

@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Open a PR on the tmf-gitops board for: Auth0 machine-to-machine application for the BFF allowed only product:read:any on the Product Inventory API audience (it may be the same application as the BFF's order-management client if the audience matches)",
-      "done": false
+      "done": true
     },
     {
       "step": "Same tmf-gitops task: secret key PRODUCT_INVENTORY_CLIENT_SECRET in tmf-secrets (the key bff env.productInventory.clientSecretKey reads)",
@@ -26,5 +26,12 @@
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-product-inventory; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-product-inventory.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    }
+  ]
 }

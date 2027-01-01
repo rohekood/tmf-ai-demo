@@ -10,7 +10,7 @@
   "checklist": [
     {
       "step": "Open a PR on the tmf-gitops board adding a task for the account-payment image (ghcr.io/rohekood/account-payment), the tmf_account_payment_db database and role, and ACCOUNT_PAYMENT_DB_URL in tmf-secrets (the key the chart's env.postgres.secretKey reads; the service needs no RabbitMQ topology and no RABBITMQ_URL). The database must accept up to dbPool.maxOpenConns (default 10) connections per replica: a payment capture holds one connection for its whole duration. If networkPolicy is enabled in the cluster, pin networkPolicy.egress.postgres.to to the database (it is open to any destination on 5432 by default)",
-      "done": false
+      "done": true
     },
     {
       "step": "Same tmf-gitops task: set account-payment.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist; the API stays cluster-internal (no ingress) until gap-025-account-payment-api-auth",
@@ -28,6 +28,12 @@
       "recorded_by": "task-worker",
       "decision": "Gitops deployment items tracked as their own raise-gitops task.",
       "rationale": "Same pattern as raise-gitops-agreement-deployment-items: this board must not edit tmf-gitops."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-account-payment; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-account-payment.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
     }
   ]
 }
