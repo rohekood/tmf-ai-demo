@@ -23,6 +23,10 @@
     {
       "step": "Same tmf-gitops task, ordering note: the cart publishes evt.cart.session.priced only with the shopping-cart release value env.pricingSource=pricing, which depends on Pricing being deployed (raise-gitops-pricing-deployment-items); until then Quote receives no priced carts",
       "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-quote-deployment-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "questions": [],
@@ -50,6 +54,12 @@
       "recorded_by": "pr-reviewer",
       "decision": "Closed this task with checklist item 5 (link the tmf-gitops PR that delivers the quote manifests and close when merged) moved to raise-gitops-quote-deployment-items-followups, reworded, instead of being ticked.",
       "rationale": "This task's purpose is to get the quote items onto the tmf-gitops board, done by enable-quote (tmf-gitops PR #31, verified on origin/main ad359f5: RabbitMQ queues and bindings, quote.enabled and network policy, pricing ordering note). The manifests are not on gitops main (no quote queues under clusters/dev/release/rabbitmq, no clusters/dev/images/quote) and enable-quote is blocked on the missing quote image, so item 5 has no deliverable yet and must not be ticked; keeping this task open for it would duplicate enable-quote tracking. Rejected: ticking item 5 on PR #31 (it is not the manifests PR) and leaving the task open indefinitely."
+    },
+    {
+      "timestamp": "2027-01-01T17:06:42Z",
+      "recorded_by": "task-worker",
+      "decision": "Restored checklist item 5 in its original last position as a ticked 'MOVED to raise-gitops-quote-deployment-items-followups: ...' item; all earlier decisions kept, including the pr-reviewer one of 2027-01-01T17:02:20Z.",
+      "rationale": "Review round 1 (pr-decision) found item 5 had been deleted, losing the trace. A moved item stays on the checklist, ticked and marked MOVED, pointing at the follow-up task that carries it (which still has the link-the-PR-and-close item). Rejected: leaving it deleted, and leaving it unticked (it is no longer this task's deliverable)."
     }
   ],
   "git": {
@@ -70,5 +80,5 @@
     ],
     "notes": "Board-only. Items 2-4 verified as carried by tmf-gitops task/enable-quote.json on origin/main (PR #31): q.quote.cart.priced/.updated (+ q.quote.customer.erasure) with dlx/dlq and ex.domain.commerce bindings, quote.enabled=true with no ingress, tmf.yaml allow-lists, pricingSource=pricing ordering note; ex.domain.sales and the evt.quote.accepted binding are already on gitops main (pocv/exchanges.yaml, bindings.yaml). Item 5 not ticked (no manifests deliverable); moved to the follow-up with a decision. Board validated; CI green. pr-decision override 2027-01-01: accept does not hold only because item 5 was removed rather than marked MOVED. Items 2-4 verified as carried by tmf-gitops origin/main task/enable-quote.json (RabbitMQ step, Values step, network-policies step, pricingSource ordering note); no other task edited; board validated. Everything else stands."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
