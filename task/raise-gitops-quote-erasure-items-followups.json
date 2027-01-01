@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from raise-gitops-quote-erasure-items review",
-  "description": "Created by raise-gitops-quote-erasure-items. Carries the four items that need manifests on tmf-gitops main. They are tracked on the tmf-gitops board by enable-quote (on gitops main 3bcb3d6, folds real-gdpr-erasure-quote-followups) and rabbitmq-queue-metrics-dlq-alerts (DLQ depth alert for every .*\\.dlq). enable-quote is blocked on a missing quote-v* image, see raise-gitops-quote-deployment-items-followups, whose items (link the enable-quote PR for queues/values/network policy, publish the image) are not repeated here except item 4 below, which is about the erasure parts of the same PR. Correction on item 2: the dev cluster does not use tmf-secrets; ERASURE_REF_KEY comes from the SOPS Secret customer-management-erasure (rainoko/enercon-gitops), and the quote chart wires it through env.erasureRefKey.secretName, not env.erasure.secretName as enable-quote says (see the decision).",
+  "description": "Created by raise-gitops-quote-erasure-items. Carries the four items (plus a corrected check for item 2, and the review follow-ups) that need manifests on tmf-gitops main. They are tracked on the tmf-gitops board by enable-quote (on gitops main 3bcb3d6, folds real-gdpr-erasure-quote-followups) and rabbitmq-queue-metrics-dlq-alerts (DLQ depth alert for every .*\\.dlq). enable-quote is blocked on a missing quote-v* image, see raise-gitops-quote-deployment-items-followups, whose items (link the enable-quote PR for queues/values/network policy, publish the image) are not repeated here except item 4 below, which is about the erasure parts of the same PR. Correction on item 2: the dev cluster does not use tmf-secrets; ERASURE_REF_KEY comes from the SOPS Secret customer-management-erasure (rainoko/enercon-gitops), and the quote chart wires it through env.erasureRefKey.secretName, not env.erasure.secretName as enable-quote says (see the decision).",
   "status": "open",
   "milestone": "M5",
   "area": "tmf-gitops (separate repository)",
@@ -27,6 +27,22 @@
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
+    },
+    {
+      "step": "tmf-ai-demo: align the quote chart with every other service chart (agreement, appointment, account-payment, party-management, order-management all expose env.erasure.secretName/secretKey; quote alone uses env.erasureRefKey): accept env.erasure.* in releases/charts/quote (deployment.yaml and values.yaml) with a fallback to env.erasureRefKey for compatibility, bump the chart version per docs/KUBERNETES.md section 6, scripts/check-helm-charts.sh passes and a helm template test renders ERASURE_REF_KEY from env.erasure.secretName. Alternative if the chart stays as is: fix the wording in tmf-gitops task enable-quote (env.erasure.secretName -> env.erasureRefKey.secretName); the owner decides, prefer the chart change",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops enable-quote values step says env.erasure.secretName, which the quote chart ignores today (the pod would read ERASURE_REF_KEY from quote-secrets). Whichever fix lands (chart alias above or enable-quote wording), the enable-quote PR must set the key the deployed chart version reads; the helm template check of the correct-check item above proves it",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:30:00Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Item 5 (link the PR) of the parent, carried here as the last item, is the same enable-quote PR as item 1 of raise-gitops-quote-deployment-items-followups; kept in full here anyway.",
+      "rationale": "The board rule is to carry each moved item verbatim and unticked. Both tasks close by linking the one enable-quote PR; this one covers the erasure parts (RabbitMQ erasure queue, ERASURE_REF_KEY, appEnv). Verified: quote is the odd one out in the chart key name (other charts use env.erasure), so the chart alignment item is tracked here."
     }
   ]
 }
