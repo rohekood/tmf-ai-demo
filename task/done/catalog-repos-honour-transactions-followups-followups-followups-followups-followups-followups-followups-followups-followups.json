@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/721).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T01:49:55Z",
@@ -27,5 +26,12 @@
     "pr_number": 1023,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1023",
     "pushed_at": "2027-01-01T01:52:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T02:46:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1023",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg/rabbitmq -race -count=3 pass; coverage gate pkg 100%; lint, vet, gofmt, standalone modules clean; mutation (no exit hook) fails 2 watcher tests; seam read under registry lock; no callers outside pkg/rabbitmq; 1 follow-up filed. No visible surface, smoke not applicable."
   }
 }
