@@ -43,6 +43,9 @@
     }
   ],
   "git": {
-    "branch": "task/raise-gitops-customer-management-erasure-items"
+    "branch": "task/raise-gitops-customer-management-erasure-items",
+    "pr_number": 1184,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1184",
+    "pushed_at": "2027-01-01T21:11:27Z"
   }
 }
