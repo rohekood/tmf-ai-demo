@@ -1,7 +1,7 @@
 {
   "title": "Raise the Credit Check deployment items on the tmf-gitops board",
   "description": "services/credit-check and releases/charts/credit-check exist (gap-025-credit-check) and the umbrella has credit-check.enabled: false. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Credit Check has no database, so there is no database or DB secret item.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -53,6 +53,16 @@
       "recorded_by": "raise-gitops triage agent",
       "decision": "Checklist item 2 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-credit-check; the manifests and the remaining items stay open.",
       "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-credit-check.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T20:05:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Raised one new tmf-gitops board task, enable-credit-check-auth-and-probes (tmf-gitops PR #37, board-only, owner merges); no other gitops task created. Checklist items other than item 2 stay open.",
+      "rationale": "Compared releases/charts/credit-check values/deployment and services/credit-check with tmf-gitops origin/main task/enable-credit-check.json (PR #31). It already covers the image, the RABBITMQ_URL/DB/ERASURE keys in credit-check-secrets, the three queues with dlx/dlq and bindings, network-policy allow-lists and the BFF ordering. It omits env.authIssuerUrl/authAudience (the service does not start without them), the opt-in probes and the retention/pool values, which the new task lists; no open gitops PR or task covered them. Rejected: editing enable-credit-check (another task's checklist) and a duplicate enable task. Note for readers: this task's description says Credit Check has no database and names tmf-secrets; both are stale (the chart has CREDIT_CHECK_DB_URL, gitops uses credit-check-secrets, and the database is tracked by raise-gitops-credit-check-history-database). Items 1, 3 and 4 ask for manifests in cluster state and stay unticked until those land; the ordering (BFF flag last) is item 5 of enable-credit-check."
     }
-  ]
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-credit-check-deployment-items"
+  }
 }
