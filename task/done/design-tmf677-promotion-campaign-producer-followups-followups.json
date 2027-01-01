@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs/board-only. Only task files from #1007/#1021 edited. Tombstone statement matches newerThan (strict <, used by UpsertCampaign and RemoveCampaign) and the doc ordering section. Sources list keeps every fact of the old paragraph. jq OK. CI at review time: Analyze go and js-ts passed, Detect changes and Analyze (actions) still pending. One non-blocking follow-up filed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T03:27:23Z",
+    "verdict": "merge",
+    "notes": "Docs/board-only. Re-checked: git log per file shows only files created by #1007/#1021 edited; old sources paragraph diffed against the new list and no fact dropped; tombstone wording matches newerThan (strict <) in services/pricing/internal/adapter/repository/postgres_repo.go; jq . OK on all changed JSON; validate_tasks.py reports no violations; CI all green on head bdc2fdd9 including CI summary. Coverage/smoke not applicable (no code change)."
   }
 }
