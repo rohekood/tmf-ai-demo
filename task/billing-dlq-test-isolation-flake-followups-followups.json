@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:39:28Z",
@@ -29,5 +29,11 @@
       "decision": "Container start: timeout raised to 3 minutes for both containers (RabbitMQ waits on the 'Server startup complete' log only) and one retry after terminating the failed container, via a generic startContainer helper.",
       "rationale": "Both options in the item were cheap and compose; rejected only a longer timeout (a start that errors outright, e.g. runtime error, would still fail the package) and only a retry (a slow start would retry with the same short timeout). The parallel guard is a package flag released on cleanup, taking a testing.TB so a recording fake can test the refusal. Container-backed tests could not run locally (keyring quota error); CI is the test record."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/billing-dlq-test-isolation-flake-followups-followups",
+    "pr_number": 1231,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1231",
+    "pushed_at": "2027-01-01T21:39:49Z"
+  }
 }
