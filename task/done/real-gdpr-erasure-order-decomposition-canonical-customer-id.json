@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI green at 7b86a985 (Go order-decomposition race tests + 100% gate, modules standalone, scripts). Migration 000008: lock_timeout in up and down; down is a stated data no-op (drops only triggers/functions); canonical ids and triggers are safe for the previous image during a rolling deploy; backup + maintenance window documented in the migration header, ARCHITECTURE.md and the PR. Backfill is single-statement, not batched (accepted given the documented window; tracked as follow-up). Tests compare SQL against Go over many id forms and run the migration from v7 with rows. No other task checklist edited."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:49:30Z",
+    "verdict": "merge",
+    "notes": "Read migration 000008 up/down and MIGRATIONS.md s.3/s.4: lock_timeout 5s in both; down drops only triggers/functions (no data dropped), so the -- LOSSY: rule (drops data) does not apply, it is a stated data no-op (first-line wording tracked in follow-ups). Old image safe: triggers canonicalise old pods' writes. Backup and maintenance window documented in migration header, ARCHITECTURE.md. Unbatched backfill acceptable given lock_timeout and window; follow-up file has 3 items (measure/batch, search_path + down header, rollout test). SQL canonical_customer_id matches erasure.CanonicalCustomerID, TestCanonicalCustomerID_SQLAgreesWithGo compares them (local container run blocked by keyring quota; CI green at 7b86a985 is the record). golangci-lint order-decomposition 0 issues; validate-task-board clean; diff 7b86a985..HEAD is task JSON only; no other checklist edited."
   }
 }
