@@ -19,6 +19,10 @@
     {
       "step": "Tidy the CancelOrderSection.tsx doc comment: 'refunds the checkout payment of a cancelled order in full (not bills already collected) (no fee, ...' has two adjacent parentheticals; merge into one sentence",
       "done": false
+    },
+    {
+      "step": "Refund wording for a free cart: there is no checkout payment, so change the cancel dialog and the cancelled-order confirmation sentence to \"Any payment taken at checkout for this order is refunded in full to the payment method it was taken from.\" in CancelOrderSection.tsx, OrderConfirmationPage.tsx, smoke/run.mjs and ANALYSIS_ORDERING.md, with a free-cart test",
+      "done": false
     }
   ]
 }
