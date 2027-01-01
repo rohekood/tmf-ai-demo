@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:33:40Z",
@@ -37,5 +37,11 @@
       "decision": "Added optional build_args input to _service-ci-template.yml forwarded to docker/build-push-action build-args; no new third-party action added, existing action refs left unchanged.",
       "rationale": "Needed for CMD_PATH. The template currently references actions by tag (not SHA); re-pinning is unrelated to this task and is left to a separate change. Validated with actionlint (go install) and a YAML parse: both clean."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-028-mock-images-ci",
+    "pr_number": 1078,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1078",
+    "pushed_at": "2027-01-01T12:34:46Z"
+  }
 }
