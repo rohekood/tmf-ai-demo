@@ -15,7 +15,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T08:12:10Z",
@@ -23,5 +23,11 @@
       "decision": "Each broker-publishing test that reads or shares queue state gets its own RabbitMQ virtual host (isolatedBroker helper in main_test.go, rabbitmqctl via the container), applied to the DLQ test and the two refund/bill-payment tests that publish to the shared exchange.",
       "rationale": "Purging the DLQ at start would still let another test's leftovers in q.billing.invoicing reach this test's service and would drop messages a concurrent reader expects; a per-test vhost makes queues start empty and leaves nothing behind. Rejected: purge-only (leaks through the main queue), a new container per test (about 10s each)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/billing-dlq-test-isolation-flake",
+    "pr_number": 1054,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1054",
+    "pushed_at": "2027-01-01T08:12:45Z"
+  }
 }
