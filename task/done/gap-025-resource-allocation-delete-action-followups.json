@@ -1,8 +1,7 @@
 {
   "title": "Follow-ups from gap-025-resource-allocation-delete-action review",
   "description": "Non-blocking findings of the review of PR #943 (https://github.com/rohekood/tmf-ai-demo/pull/943) for gap-025-resource-allocation-delete-action.",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -59,26 +58,10 @@
     "pushed_at": "2027-01-01T09:26:59Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T10:19:06Z",
+    "reviewed_at": "2027-01-01T11:04:52Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1060",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docs/KUBERNETES.md s.6: every change under releases/charts/<chart>/ bumps that chart's version; a new template is a minor bump. resource-inventory (0.1.0) and resource-allocation (0.1.0) gained templates/NOTES.txt without a bump (expect 0.2.0), and the tmf-platform umbrella (0.54.1) must bump minor (0.55.0) with releases/charts/tmf-platform/Chart.lock refreshed in the same PR (procedure in s.6, on a temp copy, commit only Chart.lock).",
-        "file": "releases/charts/resource-inventory/Chart.yaml",
-        "line": 5
-      },
-      {
-        "summary": "Same rule for resource-allocation: bump version 0.1.0 to 0.2.0 for the new templates/NOTES.txt.",
-        "file": "releases/charts/resource-allocation/Chart.yaml",
-        "line": 5
-      },
-      {
-        "summary": "Umbrella bump to 0.55.0 and Chart.lock refresh (s.6).",
-        "file": "releases/charts/tmf-platform/Chart.yaml",
-        "line": 5
-      }
-    ],
-    "notes": "Round-1 item fixed: NOTES.txt renders on helm install --dry-run for both charts with accurate text; check-helm-charts.sh passes; no resource-allocation-v* tag exists (git ls-remote), so the docs claim holds; decisions append-only verified vs main and vs 83cd3292 (one decision added). Tests by package -race green, coverage gate 100%, golangci-lint 0 issues, go vet and check-modules-standalone clean. CI run 53120557655 was starved of runners for ~40 min; at last look Helm charts, modules-standalone, pocv, pkg, bff and resource-allocation jobs succeeded, tests/e2e still running. Only the version bump is blocking."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round-2 item fixed: resource-inventory and resource-allocation 0.2.0, tmf-platform 0.55.0 (origin/main umbrella is still 0.54.1, charts 0.1.0), Chart.lock pins 0.2.0 with new digest, no .tgz committed, only those files plus the task JSON changed since 9e6509c7, one decision appended. scripts/check-helm-charts.sh OK. Tests by package -race green, coverage gate 100%, golangci-lint 0 issues, go vet and check-modules-standalone clean, validate-task-board clean. CI: all jobs green except Scripts (External interface doc citations), which fails on origin/main too (wfm.md cites a blank line in appointment scheduling.go:290) and is unrelated; tracked as a follow-up. Go (services/recommendation) was still queued at last look; resource-allocation and resource-inventory jobs passed."
   }
 }
