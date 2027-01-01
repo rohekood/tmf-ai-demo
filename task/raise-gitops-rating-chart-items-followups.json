@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from raise-gitops-rating-chart-items",
-  "description": "Follow-up of raise-gitops-rating-chart-items (its six items are handed off here as MOVED, in full and unticked). The Rating items are on the tmf-gitops board as enable-rating (and rating-dlq-alert for the alert), but none of the manifests are on tmf-gitops main (checked 2027-01-01: no clusters/dev/release/rabbitmq/rating, no clusters/dev/images/rating, no rating values, no rating network-policy rules). The tmf-gitops dev cluster differs from the wording of two parent items: the Secret is rating-secrets (env.secretName), not tmf-secrets, scripts/db-init.sql only creates the database and not a role, and the chart networkPolicy values stay off (rules go in clusters/dev/release/infra/network-policies/tmf.yaml). Those corrections are in the items below. Billing and Invoicing (raise-gitops-billing-invoicing-chart-items) cannot run until Rating is deployed. Each item is delivered only when it is on tmf-gitops main.",
+  "description": "Follow-up of raise-gitops-rating-chart-items (its six items are handed off here as MOVED, in full and unticked, with the parent's original wording). The Rating items are on the tmf-gitops board as enable-rating (and rating-dlq-alert for the alert), but none of the manifests are on tmf-gitops main (checked 2027-01-01: no clusters/dev/release/rabbitmq/rating, no clusters/dev/images/rating, no rating values, no rating network-policy rules). The tmf-gitops dev cluster differs from the wording of two parent items; those dev-cluster corrections are separate items in the checklist below. Billing and Invoicing (raise-gitops-billing-invoicing-chart-items) cannot run until Rating is deployed. Each item is delivered only when it is on tmf-gitops main.",
   "status": "open",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
@@ -13,7 +13,7 @@
       "done": false
     },
     {
-      "step": "Database tmf_rating_db and its role (as in scripts/db-init.sql); the service migrates its schema at start. Secret key RATING_DB_URL in tmf-secrets (postgres://<role>:<password>@<host>:5432/tmf_rating_db, sslmode as the others); RABBITMQ_URL already exists and the broker credential must be allowed to consume q.rating (the chart sets no RABBITMQ_PASSIVE_DECLARE: set it under env.extra in the tmf-platform values when the topology is provisioned externally) (correction for the dev cluster: scripts/db-init.sql only has CREATE DATABASE tmf_rating_db and no role, so gitops creates the role; the dev Secret is rating-secrets with keys RATING_DB_URL and RABBITMQ_URL, SOPS in rainoko/enercon-gitops as in enable-rating, not tmf-secrets)",
+      "step": "Database tmf_rating_db and its role (as in scripts/db-init.sql); the service migrates its schema at start. Secret key RATING_DB_URL in tmf-secrets (postgres://<role>:<password>@<host>:5432/tmf_rating_db, sslmode as the others); RABBITMQ_URL already exists and the broker credential must be allowed to consume q.rating (the chart sets no RABBITMQ_PASSIVE_DECLARE: set it under env.extra in the tmf-platform values when the topology is provisioned externally)",
       "done": false
     },
     {
@@ -21,7 +21,7 @@
       "done": false
     },
     {
-      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: rating.enabled=true, rating.env.authIssuerUrl (exact issuer, trailing slash) and authAudience (the umbrella refuses to render without them), env.appEnv=production where applicable, and with the networkPolicies enabled (raise-gitops-netpol-enablement-items) rating.networkPolicy.ingress.billingPods=true plus ipBlock pins for Postgres and the broker. Deploy shopping-cart migration 000006 (cart_items.tax_rate) before enabling Rating. Billing's billing-invoicing.env.ratingUrl is explicit, http://<release>-rating:8080 (the umbrella does not default it). The API is behind a bearer token but still expose it through no ingress or gateway mapping (correction for the dev cluster: the chart networkPolicy values stay off in dev, so the billing ingress and the Postgres/broker/Auth0 egress are rules in clusters/dev/release/infra/network-policies/tmf.yaml, as enable-rating and enable-billing-invoicing state; the image precondition in enable-rating is now satisfiable, tag rating-v1.0.0 exists)",
+      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: rating.enabled=true, rating.env.authIssuerUrl (exact issuer, trailing slash) and authAudience (the umbrella refuses to render without them), env.appEnv=production where applicable, and with the networkPolicies enabled (raise-gitops-netpol-enablement-items) rating.networkPolicy.ingress.billingPods=true plus ipBlock pins for Postgres and the broker. Deploy shopping-cart migration 000006 (cart_items.tax_rate) before enabling Rating. Billing's billing-invoicing.env.ratingUrl is explicit, http://<release>-rating:8080 (the umbrella does not default it). The API is behind a bearer token but still expose it through no ingress or gateway mapping",
       "done": false
     },
     {
@@ -35,6 +35,14 @@
     {
       "step": "Refresh the stale wording in tmf-gitops task/enable-rating.json (image precondition item): it says tmf-ai-demo has no rating-v* tag and no rating CI workflow (written 2026-12-31), but tag rating-v1.0.0 exists and .github/workflows/rating-ci.yml has a build-and-push job, so the precondition is satisfiable",
       "done": false
+    },
+    {
+      "step": "Correction to the database item: in the dev cluster the Secret is rating-secrets (env.secretName) with keys RATING_DB_URL and RABBITMQ_URL, not tmf-secrets, delivered through SOPS in rainoko/enercon-gitops as in enable-rating. scripts/db-init.sql only runs CREATE DATABASE tmf_rating_db and creates no role, so the database role is created gitops-side",
+      "done": false
+    },
+    {
+      "step": "Correction to the values item: the chart networkPolicy values stay off in dev, so the billing ingress and the Postgres, broker and Auth0 egress rules for Rating go in clusters/dev/release/infra/network-policies/tmf.yaml, as enable-rating and enable-billing-invoicing state. The image precondition in enable-rating is satisfiable: the rating-v1.0.0 tag exists",
+      "done": false
     }
   ],
   "questions": [],
@@ -44,6 +52,12 @@
       "recorded_by": "task-worker",
       "decision": "Items carried here in full from raise-gitops-rating-chart-items; items 2 and 4 get a dev-cluster correction appended in parentheses.",
       "rationale": "docs/TASK_BOARD_CONVENTIONS.md: a MOVED item keeps its full original scope on the receiving task. The parent items 2 and 4 describe tmf-secrets and chart networkPolicy values, which tmf-gitops does not use in dev (see the parent decisions); the original text is kept and the correct check appended rather than reworded smaller."
+    },
+    {
+      "timestamp": "2027-01-01T21:22:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Reverted items 2 and 4 to the parent's verbatim wording and moved the dev-cluster corrections into their own unticked items.",
+      "rationale": "A MOVED item must keep the parent's original text; appending parentheses altered it. Separate correction items keep the scope intact and the corrections checkable. Rejected: leaving the parentheses, which rewrote moved wording."
     }
   ]
 }
