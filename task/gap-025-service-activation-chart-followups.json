@@ -46,6 +46,12 @@
       "recorded_by": "task-worker",
       "decision": "Rebased onto main and fixed the Scripts job failure: the check-helm-charts.sh conflict was resolved by keeping main's `grep -q ... < <(grep ...)` form (main #1084, shellcheck SC2337) for the service-activation DB_URL/RABBITMQ_URL assertions, with only the env-override render using appEnv=staging (production is now refused). Chart bumps stay service-activation 0.2.0 (main 0.1.1) and umbrella 0.56.0 (main 0.55.1), Chart.lock regenerated.",
       "rationale": "The pre-rebase branch had the pipe form that main had just cleaned up, the likely shellcheck failure (CI log not readable yet; shellcheck and pg-backup.test need containers and could not run locally). Rejected rewriting the checks or disabling SC2337. All other Scripts steps pass locally."
+    },
+    {
+      "timestamp": "2027-01-01T18:33:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the Scripts job by making sa_prod in scripts/check-helm-charts.sh a bash array ('\"${sa_prod[@]}\"') and quoting \"$e\".",
+      "rationale": "Real failure, from the CI Scripts job log for head 6a838432 (run 53173290245), shellcheck step: 'In scripts/check-helm-charts.sh line 861: helm template r service-activation $sa_prod --set env.appEnv=$e ... SC2086 (info): Double quote to prevent globbing and word splitting' (also lines 862, 863, 865, 867). Rejected a targeted disable: an array is the correct fix and needs no suppression. Helm lint passes locally (scripts/check-helm-charts.sh: helm charts OK). PR was not DIRTY (merge-tree clean); main umbrella is 0.55.1 and the PR is 0.56.0, so no rebase."
     }
   ],
   "stage": "in_review",

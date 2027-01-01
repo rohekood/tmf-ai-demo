@@ -856,15 +856,15 @@ for c in */; do
       [ "$(env_value "$tmp/sa.env.yaml" SERVICE_ACTIVATION_MOCK_FAIL_TEST)" = worse ] || fail "service-activation env.mockNms.failTest not rendered"
       [ "$(env_value "$tmp/sa.env.yaml" SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK)" = mock-nms:x ] || fail "service-activation env.mockNms.failRollback not rendered"
       # The mock NMS is refused in production (the service refuses it too) unless env.mockNms.allow=true; the test hooks always.
-      sa_prod="--set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud"
+      sa_prod=(--set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud)
       for e in production prod; do
-        helm template r service-activation $sa_prod --set env.appEnv=$e >/dev/null 2>&1 && fail "service-activation renders the mock NMS with appEnv=$e"
-        helm template r service-activation $sa_prod --set env.appEnv=$e --set-string env.mockNms.allow=false >/dev/null 2>&1 && fail "service-activation renders the mock NMS with appEnv=$e and allow=false"
-        helm template r service-activation $sa_prod --set env.appEnv=$e --set-string env.mockNms.allow=true --set env.mockNms.failApply=x >/dev/null 2>&1 && fail "service-activation renders the mock failure hooks with appEnv=$e"
+        helm template r service-activation "${sa_prod[@]}" --set env.appEnv="$e" >/dev/null 2>&1 && fail "service-activation renders the mock NMS with appEnv=$e"
+        helm template r service-activation "${sa_prod[@]}" --set env.appEnv="$e" --set-string env.mockNms.allow=false >/dev/null 2>&1 && fail "service-activation renders the mock NMS with appEnv=$e and allow=false"
+        helm template r service-activation "${sa_prod[@]}" --set env.appEnv="$e" --set-string env.mockNms.allow=true --set env.mockNms.failApply=x >/dev/null 2>&1 && fail "service-activation renders the mock failure hooks with appEnv=$e"
       done
-      helm template r service-activation $sa_prod --set env.appEnv=production --set-string env.mockNms.allow=true >"$tmp/sa.allow.yaml" || fail "service-activation allowed mock does not render in production"
+      helm template r service-activation "${sa_prod[@]}" --set env.appEnv=production --set-string env.mockNms.allow=true >"$tmp/sa.allow.yaml" || fail "service-activation allowed mock does not render in production"
       [ "$(env_value "$tmp/sa.allow.yaml" SERVICE_ACTIVATION_ALLOW_MOCK_NMS)" = true ] || fail "service-activation env.mockNms.allow not rendered as SERVICE_ACTIVATION_ALLOW_MOCK_NMS"
-      helm template r service-activation $sa_prod --set env.appEnv=production --set env.nms.url=https://nms.example --set env.nms.templatesConfigMap=tpl >/dev/null || fail "service-activation with a real NMS does not render in production"
+      helm template r service-activation "${sa_prod[@]}" --set env.appEnv=production --set env.nms.url=https://nms.example --set env.nms.templatesConfigMap=tpl >/dev/null || fail "service-activation with a real NMS does not render in production"
       grep -q "name: SERVICE_ACTIVATION_ALLOW_MOCK_NMS\$" "$tmp/service-activation.default.yaml" && fail "service-activation default renders SERVICE_ACTIVATION_ALLOW_MOCK_NMS"
     fi
     if [ "$c" = resource-inventory ]; then
