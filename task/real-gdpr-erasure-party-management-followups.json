@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:41:27Z",
@@ -79,5 +79,11 @@
       "decision": "Sweep duplicates are avoided by reading the ledger (IsErased) inside the party's own transaction and skipping a party whose entry exists, not by a pg_try_advisory_lock for the whole sweep.",
       "rationale": "IsErased takes the per-person xact lock the erase uses, so a loser of the race sees the winner's ledger entry after the winner commits and skips, with no interface change and no session-level lock on a pooled connection. Tests: skip and failing-ledger-read cases in handlers_erasure_test.go."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-party-management-followups",
+    "pr_number": 1083,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1083",
+    "pushed_at": "2027-01-01T12:41:54Z"
+  }
 }
