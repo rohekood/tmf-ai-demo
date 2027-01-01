@@ -50,5 +50,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. Item 1 verified on main: task/done/gap-028-mock-images-ci.json names only mock-gis and mock-billing (title, step 1, CMD_PATH), mock-inventory only as explanatory history. Item 2 ticked with explicit MOVED wording plus a decision explaining it; new task checkout-saga-requires-resource-allocation-note is well-formed (depends_on parent, area releases/charts/tmf-platform, two checklist items, open). No other task checklist edited (diff touches only the parent and the new task). Decision 2 (left unticked) is superseded by decision 3; append-only respected. No code, no smoke surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:02:03Z",
+    "verdict": "merge",
+    "notes": "Re-checked diff stat (only parent moved to done plus new task; no other task checklist edited), MOVED wording and decision 3, new task well-formed, gap-028 done task names only mock-gis/mock-billing with mock-inventory as history, validate_tasks.py clean (1144 files). Board-only; no code tests or smoke applicable."
   }
 }
