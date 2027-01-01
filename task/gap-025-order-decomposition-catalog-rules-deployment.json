@@ -6,19 +6,20 @@
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
     "gap-025-order-decomposition-catalog-rules",
-    "gap-025-order-decomposition-chart"
+    "gap-025-order-decomposition-chart",
+    "raise-gitops-order-decomposition-chart-items"
   ],
   "checklist": [
     {
       "step": "releases/charts/order-decomposition (from gap-025-order-decomposition-chart) sets SERVICE_CATALOG_URL from a value, and its networkPolicy egress allows the service-catalog Service; releases/charts/service-catalog networkPolicy.ingress.from accepts the order-decomposition pods; helm lint passes",
+      "done": true
+    },
+    {
+      "step": "When tmf-gitops work resumes: the RabbitMQ topology of q.order.decomposition.catalog and service-catalog deployed first are raised once, in raise-gitops-order-decomposition-chart-items (do not repeat them here); this step closes when that task's tmf-gitops PR is merged. Until then it stays open (owner rule 2026-12-24: tmf-gitops on hold)",
       "done": false
     },
     {
-      "step": "When tmf-gitops work resumes: open a PR on the tmf-gitops board for the RabbitMQ topology of q.order.decomposition.catalog (queue, dlx, dlq, three bindings on ex.domain.service) and for service-catalog deployed before order-decomposition; scripts/check-rabbitmq-gitops-sync.sh passes against it. Until then this step stays open (owner rule 2026-12-24: tmf-gitops on hold)",
-      "done": false
-    },
-    {
-      "step": "harness:run-checks passes; link the tmf-gitops PR here and close when merged",
+      "step": "harness:run-checks passes; the tmf-gitops PR is linked from raise-gitops-order-decomposition-chart-items; close when merged",
       "done": false
     }
   ],
@@ -29,6 +30,12 @@
       "recorded_by": "task-worker",
       "decision": "Deployment bindings of the catalog replica are their own task, not edits of gap-025-order-decomposition-chart or a tmf-gitops change.",
       "rationale": "Owner rule 2026-12-24: never edit another task's checklist, and tmf-gitops is on hold. Rejected: adding items to gap-025-order-decomposition-chart (another task's checklist) and raising a raise-gitops-* task (gitops paused)."
+    },
+    {
+      "timestamp": "2027-01-01T12:33:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Ticked the chart item and pointed both gitops items at raise-gitops-order-decomposition-chart-items.",
+      "rationale": "Verified in releases/charts: order-decomposition has env.serviceCatalogUrl rendered as SERVICE_CATALOG_URL, networkPolicy.egress.serviceCatalog, and service-catalog has networkPolicy.ingress.orderDecompositionPods; delivered by gap-025-order-decomposition-chart (#864). Rejected: ticking the gitops items (nothing raised) or deleting them (they remain to be done, tracked by the newer task)."
     }
   ]
 }

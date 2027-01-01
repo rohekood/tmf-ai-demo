@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-decomposition-chart review",
   "description": "Non-blocking findings from the review of gap-025-order-decomposition-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/864). Each item edits a different task's checklist or description, which the chart task could not do; do them as board housekeeping.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "task board",
   "depends_on": [
@@ -10,17 +10,28 @@
   "checklist": [
     {
       "step": "Reconcile raise-gitops-order-decomposition-deployment-items (older, narrower: no catalog queue, no SERVICE_CATALOG_URL, no termination binding) with raise-gitops-order-decomposition-chart-items (complete list of cluster items): close or trim the older one to a pointer to the newer, so the gitops work is raised once",
-      "done": false
+      "done": true
     },
     {
       "step": "gap-025-order-decomposition-chart-no-fiber-env: the chart now has no DECOMPOSITION_FIBER_OFFERING_IDS (value, template or doc; check-helm-charts.sh asserts it): verify and close it, or fold it into this PR's merge",
-      "done": false
+      "done": true
     },
     {
       "step": "gap-025-order-decomposition-catalog-rules-deployment: its first checklist item (SERVICE_CATALOG_URL value, egress to the catalog, service-catalog ingress) is delivered by gap-025-order-decomposition-chart; tick it, and trim its two gitops items so they point at raise-gitops-order-decomposition-chart-items instead of repeating them",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:33:14Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (no-fiber-env) needed no work: that task is already closed (PR #882, in task/done).",
+      "rationale": "Nothing to verify or fold in. No chart change was needed anywhere in this task, so no chart follow-up item and no version bump."
+    }
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-order-decomposition-chart-followups"
+  }
 }
