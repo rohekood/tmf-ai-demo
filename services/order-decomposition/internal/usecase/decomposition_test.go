@@ -22,9 +22,9 @@ type fakeRepo struct {
 	err    error
 }
 
-func (f *fakeRepo) SaveDecomposition(_ context.Context, d domain.Decomposition, evt *domain.OutboxEvent) (bool, error) {
+func (f *fakeRepo) SaveDecomposition(_ context.Context, d domain.Decomposition, build func(domain.Decomposition) *domain.OutboxEvent) (bool, error) {
 	f.saved = append(f.saved, d)
-	f.events = append(f.events, evt)
+	f.events = append(f.events, build(d))
 	return f.stored, f.err
 }
 
@@ -448,4 +448,18 @@ func TestTerminationRequested_QueuesAServiceOrderOfDeleteItems(t *testing.T) {
 	assert.Equal(t, "item-7.1", so.Items[0].Terminates.ItemID)
 
 	assert.ErrorIs(t, uc.TerminationRequested(context.Background(), domain.OrderCompletedEvent{OrderID: "x"}), domain.ErrInvalidEvent)
+}
+
+// The customer id is stored and matched in its canonical form (PERSONAL_DATA.md s.4.13), so the erase
+// and the audit redaction find it.
+func TestOrderCompleted_StoresTheCanonicalCustomerId(t *testing.T) {
+	repo := &fakeRepo{stored: true}
+	uc := usecase.NewDecompositionUseCase(repo, broadband())
+	e := evt(`[{"id":"1","offeringId":"PO_FIBER_1G_BUNDLE"}]`)
+	e.CustomerID = "{3F2504E0-4F89-41D3-9A0C-0305E82C3301}"
+
+	require.NoError(t, uc.OrderCompleted(context.Background(), e))
+
+	assert.Equal(t, "3f2504e0-4f89-41d3-9a0c-0305e82c3301", repo.saved[0].CustomerID)
+	assert.Equal(t, "3f2504e0-4f89-41d3-9a0c-0305e82c3301", repo.saved[0].ServiceOrder.CustomerID)
 }

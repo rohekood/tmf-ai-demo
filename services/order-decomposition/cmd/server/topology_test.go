@@ -26,13 +26,19 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, testEnv) }()
+	env := func(k string) string {
+		if k == erasureQueueEnv {
+			return "q.order-decomposition.customer.erasure"
+		}
+		return erasureTestEnv(k)
+	}
+	go func() { done <- run(ctx, env) }()
 
-	require.True(t, rec.Await(2, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.order.decomposition", "q.order.decomposition.catalog")
+	topologytest.AssertConsumes(t, &rec, "q.order.decomposition", "q.order.decomposition.catalog", "q.order-decomposition.customer.erasure")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone
@@ -69,6 +75,8 @@ func TestDefinitionsBindTheDecompositionFlow(t *testing.T) {
 		"ex.domain.service -> q.order.decomposition.catalog : evt.service.specification.updated",
 		"ex.domain.service -> q.order.decomposition.catalog : evt.service.specification.deleted",
 		"q.order.decomposition.catalog.dlx -> q.order.decomposition.catalog.dlq : ",
+		"customer.events -> q.order-decomposition.customer.erasure : evt.customer.deleted",
+		"q.order-decomposition.customer.erasure.dlx -> q.order-decomposition.customer.erasure.dlq : ",
 	} {
 		assert.True(t, got[want], "definitions.json lacks the binding %s", want)
 	}
@@ -82,6 +90,9 @@ func TestDefinitionsBindTheDecompositionFlow(t *testing.T) {
 	require.Contains(t, queues, "q.order.decomposition.catalog")
 	assert.Equal(t, "q.order.decomposition.catalog.dlx", queues["q.order.decomposition.catalog"]["x-dead-letter-exchange"])
 	assert.Contains(t, queues, "q.order.decomposition.catalog.dlq")
+	require.Contains(t, queues, "q.order-decomposition.customer.erasure")
+	assert.Equal(t, "q.order-decomposition.customer.erasure.dlx", queues["q.order-decomposition.customer.erasure"]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, "q.order-decomposition.customer.erasure.dlq")
 	exchanges := map[string]bool{}
 	for _, e := range defs.Exchanges {
 		exchanges[e.Name] = true
@@ -90,4 +101,5 @@ func TestDefinitionsBindTheDecompositionFlow(t *testing.T) {
 	assert.True(t, exchanges["ex.domain.service"])
 	assert.True(t, exchanges["q.order.decomposition.dlx"])
 	assert.True(t, exchanges["q.order.decomposition.catalog.dlx"])
+	assert.True(t, exchanges["q.order-decomposition.customer.erasure.dlx"])
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tmf/pkg/erasure"
 	"tmf/services/order-decomposition/internal/core/domain"
 	"tmf/services/order-decomposition/internal/core/ports"
 )
@@ -42,6 +43,8 @@ func (u *decompositionUseCase) decompose(ctx context.Context, evt domain.OrderCo
 	if err := evt.Validate(); err != nil {
 		return err
 	}
+	// The form the erase, the ledger and the audit redaction match (PERSONAL_DATA.md s.4.13).
+	evt.CustomerID = erasure.CanonicalCustomerID(evt.CustomerID)
 	now := u.now()
 	catalog, err := u.catalog.LoadCatalog(ctx)
 	if err != nil {
@@ -51,11 +54,7 @@ func (u *decompositionUseCase) decompose(ctx context.Context, evt domain.OrderCo
 	if err != nil {
 		return err
 	}
-	out := serviceOrderCommand(d)
-	if len(d.ServiceOrder.Items) == 0 {
-		out = nothingToFulfilEvent(d)
-	}
-	stored, err := u.repo.SaveDecomposition(ctx, d, out)
+	stored, err := u.repo.SaveDecomposition(ctx, d, outboxEvent)
 	if err != nil {
 		return err
 	}
@@ -66,6 +65,15 @@ func (u *decompositionUseCase) decompose(ctx context.Context, evt domain.OrderCo
 		slog.Info("order already decomposed", "orderId", d.OrderID)
 	}
 	return nil
+}
+
+// outboxEvent is the event queued with the decomposition as stored: the service-order command, or
+// the completed state change of an order with no service item.
+func outboxEvent(d domain.Decomposition) *domain.OutboxEvent {
+	if len(d.ServiceOrder.Items) == 0 {
+		return nothingToFulfilEvent(d)
+	}
+	return serviceOrderCommand(d)
 }
 
 // nothingToFulfilEvent is evt.service.order.state.changed for an order with no service item: a

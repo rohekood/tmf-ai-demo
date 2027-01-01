@@ -189,3 +189,31 @@ func TestDecompose_ADeleteItemWithoutARuleIsUnmappedAndOneThatNamesNothingIsInva
 		assert.ErrorIs(t, err, domain.ErrInvalidEvent, items)
 	}
 }
+
+func TestDecomposition_AnonymisedReplacesTheCustomerAndStripsThePlaceId(t *testing.T) {
+	siteChar := domain.ServiceCharacteristic{Name: domain.SiteIDCharacteristic, Value: "place-1"}
+	qos := domain.ServiceCharacteristic{Name: "QoS", Value: "BE"}
+	d := domain.Decomposition{
+		ID: "d1", OrderID: "o1", SagaID: "s1", CustomerID: "cust",
+		ServiceOrder: domain.ServiceOrder{OrderID: "o1", CustomerID: "cust", Items: []domain.ServiceOrderItem{
+			{ID: "1.1", Service: domain.ServiceRefOrValue{ServiceCharacteristic: []domain.ServiceCharacteristic{qos, siteChar}}},
+			{ID: "1.2", Service: domain.ServiceRefOrValue{ServiceCharacteristic: []domain.ServiceCharacteristic{siteChar}}},
+			{ID: "1.3"},
+		}},
+	}
+
+	got := d.Anonymised("erased-x")
+
+	assert.Equal(t, "erased-x", got.CustomerID)
+	assert.Equal(t, "erased-x", got.ServiceOrder.CustomerID)
+	assert.Equal(t, []domain.ServiceCharacteristic{qos}, got.ServiceOrder.Items[0].Service.ServiceCharacteristic)
+	assert.Empty(t, got.ServiceOrder.Items[1].Service.ServiceCharacteristic)
+	assert.Nil(t, got.ServiceOrder.Items[2].Service.ServiceCharacteristic)
+	assert.Equal(t, "o1", got.OrderID)
+	raw, err := json.Marshal(got.ServiceOrder)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "place-1")
+	assert.NotContains(t, string(raw), "cust\"")
+	assert.Equal(t, "cust", d.CustomerID, "the original is left as it was")
+	assert.Len(t, d.ServiceOrder.Items[0].Service.ServiceCharacteristic, 2)
+}

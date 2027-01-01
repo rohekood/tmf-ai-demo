@@ -11,9 +11,12 @@ import (
 // Repository is the secondary port: the stored decompositions and the transactional outbox.
 type Repository interface {
 	// SaveDecomposition stores d unless one already exists for the same OrderID and, only then and
-	// in the same transaction, queues evt (when not nil), so a redelivered event stores and queues
-	// nothing twice. It reports whether d was stored.
-	SaveDecomposition(ctx context.Context, d domain.Decomposition, evt *domain.OutboxEvent) (bool, error)
+	// in the same transaction, queues the event build returns for the decomposition as stored (when
+	// not nil), so a redelivered event stores and queues nothing twice. It reports whether d was
+	// stored. When the customer was erased (the tombstone ledger, docs/architecture/PERSONAL_DATA.md
+	// s.4.5) the decomposition is stored anonymised, under a tombstone id of its own, and build is
+	// given that one: the event never names the erased customer.
+	SaveDecomposition(ctx context.Context, d domain.Decomposition, build func(domain.Decomposition) *domain.OutboxEvent) (bool, error)
 	// PruneOutbox deletes the PUBLISHED outbox rows created before the cutoff and returns how many
 	// it removed; PENDING rows are never deleted.
 	PruneOutbox(ctx context.Context, before time.Time) (int64, error)

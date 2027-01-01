@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-order-decomposition",
+  "description": "Things the order-decomposition erasure leaves for shared files, other repositories or other tasks (parent task real-gdpr-erasure-order-decomposition). The consumer ships off (ORDER_DECOMPOSITION_ERASURE_QUEUE unset) until the first item lands: the queue, its DLQ and the bindings are already in scripts/rabbitmq/definitions.json, but the parent was scoped to services/order-decomposition and the shared entries. None blocks the parent's merge.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-decomposition, releases, tmf-gitops, docs",
+  "depends_on": [
+    "real-gdpr-erasure-order-decomposition"
+  ],
+  "checklist": [
+    {
+      "step": "Turn the consumer on: in the order-decomposition chart and docker-compose.yml set ORDER_DECOMPOSITION_ERASURE_QUEUE=q.order-decomposition.customer.erasure and ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) and env.appEnv; bump the chart and umbrella versions; add a test that fails if the chart or compose name a queue that is not in scripts/rabbitmq/definitions.json; then drop the 'when ORDER_DECOMPOSITION_ERASURE_QUEUE is set' qualifier from the order-decomposition row of docs/architecture/PERSONAL_DATA.md section 5",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops (owner merges): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json (queue q.order-decomposition.customer.erasure with x-dead-letter-exchange q.order-decomposition.customer.erasure.dlx, that fanout exchange, the queue q.order-decomposition.customer.erasure.dlq and its binding, and the binding customer.events -> q.order-decomposition.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes), add ERASURE_REF_KEY to the tmf-secrets of every environment that enables order-decomposition, and add order-decomposition to customer-management's ERASURE_EXPECTED_SERVICES only after the consumer is on",
+      "done": false
+    },
+    {
+      "step": "List the order-decomposition erasure queue and DLQ in docs/ERASURE_RUNBOOK.md if it is not generated",
+      "done": false
+    },
+    {
+      "step": "Prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4; the job belongs to real-data-retention-policy, add order-decomposition to its table list",
+      "done": false
+    }
+  ]
+}

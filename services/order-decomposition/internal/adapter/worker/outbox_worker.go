@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/order-decomposition/internal/adapter/repository"
 	"tmf/services/order-decomposition/internal/core/domain"
@@ -108,13 +109,19 @@ func (w *OutboxWorker) processEvents(ctx context.Context) {
 			// Publish mandatory: every command this service relays must reach a consumer. Without
 			// it a command published while no queue is bound (Service Ordering Management is not
 			// deployed yet) is dropped by the broker, acked, and the row marked PUBLISHED.
-			err := w.publisher.Publish(rabbitmq.WithMandatory(publishContext(ctx, evt.Headers)), w.exchangeName, evt.Topic, json.RawMessage(evt.Payload))
+			// The confirmation of an erase goes to privacy.events (docs/interfaces/customer-erasure.json),
+			// never with a user: whatever its row holds, no identity is attached.
+			exchange, pubCtx := w.exchangeName, publishContext(ctx, evt.Headers)
+			if evt.Topic == erasure.ConfirmationRoutingKey {
+				exchange, pubCtx = erasure.ConfirmationExchange, ctx
+			}
+			err := w.publisher.Publish(rabbitmq.WithMandatory(pubCtx), exchange, evt.Topic, json.RawMessage(evt.Payload))
 			if errors.Is(err, rabbitmq.ErrUnroutable) {
 				// Expected until a queue is bound: the row stays PENDING and is retried after
 				// holdBackoff; the warning is rate-limited per routing key.
 				if log, rows, age := w.heldLog.held(evt.Topic, evt.ID, evt.CreatedAt, w.now()); log {
 					slog.Warn("No queue bound for outbox event, holding it", "id", evt.ID, "topic", evt.Topic,
-						"exchange", w.exchangeName, "held_rows", rows, "oldest_held_age", age.Round(time.Second).String())
+						"exchange", exchange, "held_rows", rows, "oldest_held_age", age.Round(time.Second).String())
 				}
 				if err := backoff(tx, evt.ID); err != nil {
 					return err

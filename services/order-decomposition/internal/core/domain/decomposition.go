@@ -138,6 +138,29 @@ type Decomposition struct {
 	CreatedAt     time.Time
 }
 
+// Anonymised returns d as it is stored for an erased customer (docs/architecture/PERSONAL_DATA.md
+// s.4.6): the customer link replaced by tombstone, in the decomposition and in its service order, and
+// the SiteID characteristic (the place id) removed from every item. d itself is left as it was.
+func (d Decomposition) Anonymised(tombstone string) Decomposition {
+	d.CustomerID = tombstone
+	d.ServiceOrder.CustomerID = tombstone
+	items := make([]ServiceOrderItem, len(d.ServiceOrder.Items))
+	for i, it := range d.ServiceOrder.Items {
+		if chars := it.Service.ServiceCharacteristic; chars != nil {
+			kept := make([]ServiceCharacteristic, 0, len(chars))
+			for _, c := range chars {
+				if c.Name != SiteIDCharacteristic {
+					kept = append(kept, c)
+				}
+			}
+			it.Service.ServiceCharacteristic = kept
+		}
+		items[i] = it
+	}
+	d.ServiceOrder.Items = items
+	return d
+}
+
 // Decompose decomposes the items of a completed order with the rules of the catalog
 // (docs/ANALYSIS_BROADBAND.md s.5.2): per product order item with a rule, one service order item
 // for the service the offering is (a CFS) that relies on one item per RFS of the rule, and the

@@ -88,6 +88,11 @@ func newEvent(orderID string) *domain.OutboxEvent {
 	}
 }
 
+// eventOf is the builder of a fixed event.
+func eventOf(evt *domain.OutboxEvent) func(domain.Decomposition) *domain.OutboxEvent {
+	return func(domain.Decomposition) *domain.OutboxEvent { return evt }
+}
+
 func outboxRows(t *testing.T, db *gorm.DB, orderID string) []repository.OutboxTable {
 	t.Helper()
 	var rows []repository.OutboxTable
@@ -103,7 +108,7 @@ func TestSaveDecomposition_StoresTheDecompositionAndQueuesTheCommand(t *testing.
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUserID, "auth0|u1")
 	ctx = context.WithValue(ctx, rabbitmq.ContextKeyCorrelationID, "corr-1")
 
-	stored, err := repo.SaveDecomposition(ctx, d, newEvent(orderID))
+	stored, err := repo.SaveDecomposition(ctx, d, eventOf(newEvent(orderID)))
 
 	require.NoError(t, err)
 	assert.True(t, stored)
@@ -125,10 +130,10 @@ func TestSaveDecomposition_RedeliveryStoresAndQueuesNothing(t *testing.T) {
 	db := setupDB(t)
 	repo := repository.NewRepository(db)
 	orderID := uuid.NewString()
-	_, err := repo.SaveDecomposition(context.Background(), newDecomposition(orderID), newEvent(orderID))
+	_, err := repo.SaveDecomposition(context.Background(), newDecomposition(orderID), eventOf(newEvent(orderID)))
 	require.NoError(t, err)
 
-	stored, err := repo.SaveDecomposition(context.Background(), newDecomposition(orderID), newEvent(orderID))
+	stored, err := repo.SaveDecomposition(context.Background(), newDecomposition(orderID), eventOf(newEvent(orderID)))
 
 	require.NoError(t, err)
 	assert.False(t, stored)
@@ -144,7 +149,7 @@ func TestSaveDecomposition_WithoutACommand(t *testing.T) {
 	db := setupDB(t)
 	orderID := uuid.NewString()
 
-	stored, err := repository.NewRepository(db).SaveDecomposition(context.Background(), newDecomposition(orderID), nil)
+	stored, err := repository.NewRepository(db).SaveDecomposition(context.Background(), newDecomposition(orderID), eventOf(nil))
 
 	require.NoError(t, err)
 	assert.True(t, stored)
@@ -156,7 +161,7 @@ func TestSaveDecomposition_LegacyUserKeyAndAuditUser(t *testing.T) {
 	orderID := uuid.NewString()
 	ctx := context.WithValue(context.Background(), rabbitmq.ContextKeyUser, "legacy-user")
 
-	_, err := repository.NewRepository(db).SaveDecomposition(ctx, newDecomposition(orderID), newEvent(orderID))
+	_, err := repository.NewRepository(db).SaveDecomposition(ctx, newDecomposition(orderID), eventOf(newEvent(orderID)))
 
 	require.NoError(t, err)
 	rows := outboxRows(t, db, orderID)
@@ -178,7 +183,7 @@ func TestSaveDecomposition_Failures(t *testing.T) {
 			failWhen(t, db, tc.kind, tc.table)
 			orderID := uuid.NewString()
 
-			stored, err := repository.NewRepository(db).SaveDecomposition(context.Background(), newDecomposition(orderID), newEvent(orderID))
+			stored, err := repository.NewRepository(db).SaveDecomposition(context.Background(), newDecomposition(orderID), eventOf(newEvent(orderID)))
 
 			require.ErrorIs(t, err, errInjected)
 			assert.Contains(t, err.Error(), "db save decomposition failed")
