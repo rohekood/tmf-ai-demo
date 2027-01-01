@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI Scripts job log at 5a9878a6 shows the self-test and then OK: 31 Dockerfiles. Local mutation (account-payment GO_VERSION=1.25.1) fails rc=1, reverted. ci-plan.test.sh passes incl. dockerfile cases; harness.json valid; shellcheck v0.12.0 clean. Only this task file edited. Human-merge paths (.github/workflows, .claude). Possible trivial textual conflict with #1138 in the ci.yml Scripts job."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T19:51:01Z",
+    "verdict": "merge",
+    "notes": "Read diff (ci.yml step, ci-plan.sh Dockerfile trigger + tests, harness.json check). Re-ran ci-plan.test.sh (all pass), check-dockerfile-go-version.sh (OK 31 Dockerfiles) and its self-test, shellcheck v0.12.0 clean, jq valid, validate-task-board clean. Diff 5a9878a6..HEAD is task JSON only; no other task file edited."
   }
 }
