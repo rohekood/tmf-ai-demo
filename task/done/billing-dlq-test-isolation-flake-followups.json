@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from billing-dlq-test-isolation-flake review",
+  "description": "Non-blocking findings from the review of PR #1054 (task billing-dlq-test-isolation-flake).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "billing-dlq-test-isolation-flake"
+  ],
+  "checklist": [
+    {
+      "step": "isolatedBroker mutates the package-level brokerURL, so it is unsafe under t.Parallel; document this on the helper (or pass the URL to startServiceOn instead of a global) before anyone parallelises TestRun_",
+      "done": true
+    },
+    {
+      "step": "Only three tests opt in to isolatedBroker; the other TestRun_ tests that start the service (EndToEnd, ConcurrentRuns, credit tests, Backfill) still share the default vhost queues and are exposed if they ever publish or assert on queue contents. Consider making startServiceOn/startServiceWith isolate by default",
+      "done": true
+    },
+    {
+      "step": "isolatedBroker cleanup ignores delete_vhost errors and the test container's vhosts are never checked for leaks; log a failed delete_vhost with t.Logf so a leaked vhost is visible",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:12:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 documented on isolatedBroker (not parallel-safe, brokerURL global) rather than threading the URL through startServiceWith; item 2 done by calling isolatedBroker from startServiceWith, made idempotent per test.",
+      "rationale": "Passing the URL explicitly would need the newPublisher stand-in and envWith reworked (larger change, no parallelism wanted now). Rejected isolating only in startServiceOn since startServiceWith is the common path. Idempotency keeps explicit earlier calls and restarts on one vhost; the three explicit calls were removed as redundant."
+    }
+  ],
+  "git": {
+    "branch": "task/billing-dlq-test-isolation-flake-followups",
+    "pr_number": 1094,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1094",
+    "pushed_at": "2027-01-01T13:13:01Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:57:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1094",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Every publisher (publishTermination, publishOrderCompleted, publishPaymentRefunded) runs after startService* and reads the global brokerURL, so it shares the service vhost; the idempotency guard is keyed on *testing.T with cleanup delete; cmd/server passed twice with -race -p 1 (one earlier run failed with the cause cut off by tail, and later runs hit RabbitMQ/Postgres start timeouts at host load ~85). golangci-lint, gofmt, vet and validate-task-board clean. Coverage gate not completed: the cmd/server container start timed out under load in 4 attempts; the change touches only _test.go so production statement coverage is unchanged. Mutation (skip isolation) judged by reading, not run: no test asserts isolation, tracked as follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T14:09:39Z",
+    "verdict": "merge",
+    "notes": "Read full diff: test-only (main_test.go + task JSON, git diff --stat confirms). All broker-touching tests (publishTermination/publishOrderCompleted/publishPaymentRefunded, amqp.Dial in the termination test) run after startService*, which now isolates, so they share the service vhost; the restart test at main_test.go:960 uses its own container. golangci-lint 0 issues; validate-task-board clean. Follow-up task exists for the unpinned isolation/parallel guard. Relied on CI (not finished when checked: only Analyze pending, Go (services/billing-invoicing) job not yet reported): the cmd/server test run and coverage gate. Local cmd/server run failed on RabbitMQ container start timeout (Server startup complete matched 0 times) at host load ~85, output in /tmp/claude-1000/s/137115921679/scratchpad/cmdserver.out."
+  }
+}
