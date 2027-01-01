@@ -1,0 +1,54 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1004).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ARCHITECTURE.md section 8.1 says to correct loyalty_accounts.balance 'by the points of the removed row' without a direction: say whether the removed row is an accrual or a redemption and whether the points are added back or subtracted, and give one worked example with the UPDATE, so the reviewed script cannot be written with the wrong sign",
+      "done": true
+    },
+    {
+      "step": "The 000008 fallback in section 8.1 ('compare lower(btrim(customer_id))') is only an approximation of canonical_customer_id (it misses the urn:uuid:, braces and 32-hex spellings): prefer telling the operator to create the function in the session from the 000008 file, or reword it as a first look only",
+      "done": true
+    },
+    {
+      "step": "8.1 runbook: the in-session CREATE OR REPLACE FUNCTION canonical_customer_id makes the operator's role the owner; if that role is not the migration role (and not a superuser), migration 000008 (CREATE OR REPLACE, 000008.up.sql:42) fails with 'must be owner of function canonical_customer_id (42501)' (reproduced by the reviewer on Postgres 15). Fix the doc: say to run as the migration role, or to DROP FUNCTION canonical_customer_id(text) after the fix script and before restarting the pod Evidence: section 8.1 now says to connect as the migration role and end the session with DROP FUNCTION canonical_customer_id(text). Verified on Postgres 15 (testcontainers) with a non-superuser operator role and a separate non-superuser migration owner: as the migration role + DROP, 000008+9 as the owner succeed; operator-created function without DROP reproduces 'must be owner of function canonical_customer_id'; operator-created then DROP as the operator, 000008+9 succeed. Evidence: ARCHITECTURE.md 8.1 now says a failed 000008 leaves schema_migrations dirty at 8 and is not retried; the DROP no longer called a safety net; a Recovery step (UPDATE schema_migrations SET version = 7, dirty = false; CLI equivalent migrate force 7; the image has no CLI, migrations run in-process) precedes the restart; 000008 header pointer reworded. Verified on Postgres 15 (testcontainers, throwaway test, deleted): wrong-role function -> startup error 'must be owner of function canonical_customer_id (42501)', schema_migrations 8|dirty; second start 'Dirty database version 8. Fix and force version.'; after DROP + documented UPDATE -> 7|clean; next Migrate reaches 9|clean; a further run is a no-op.",
+      "done": true
+    },
+    {
+      "step": "8.1 script step 2 handles a single lot: a redemption that spanned several lots (Redeem spends soonest-expiring first) cannot be given back to one lot, and the guard 'remaining + :dup_points <= points' then updates 0 rows with no error, while step 4 only compares balance and ledger, not sum(remaining). Fix the doc/script: repeat step 2 once per lot with the points it took (they must add up to the removed row's absolute value), and add sum(remaining) of the customer's accrual lots (= balance) to the step 4 verification, or check the UPDATE row count Evidence: the script now takes (lot, points) pairs, checks the row count of the DELETE, the per-lot UPDATEs (count and sum equal the removed points) and the account UPDATE, and ends in a DO block asserting balance = ledger and sum(remaining) = before + removed points. Verified on Postgres 15 by running the documented SQL extracted from the doc: the doc example (25/25/25, then 000008 merges to 25), two lots (13), a partly consumed lot (4), a lot expired since (4), and aborts with nothing changed for a single-lot give-back of a two-lot redemption, short pairs and an unknown lot. Evidence: 8.1 now says plainly the script checks only that the pairs sum to the removed points and fit each lot (not that they are the lots Redeem used), and that the split rests on the operator's replay of the candidate-lot query.",
+      "done": true
+    },
+    {
+      "step": "8.1 runbook leaves the operator stuck on a dirty migration: the new text says to DROP FUNCTION canonical_customer_id as a 'safety net' and 'restart the pod afterwards' (the migration 'creates the function again'), and the text says a failed 000008 is retried on the next start. Reproduced by the re-review reviewer with golang-migrate on Postgres 15: after 000008 fails (duplicate-reference guard, or a function owned by the wrong role) schema_migrations stays dirty at version 8 and the next start fails with 'Dirty database version 8. Fix and force version.', even after the rows are fixed or the function dropped. Fix the doc (8.1 and the 000008 header wording): the last step before the restart is to reset schema_migrations to version 7, dirty = false (migrate force 7, or an UPDATE by a person), and the 'retries' / 'safety net' wording is corrected to say so. Origin task text: 8.1 (and the 000008 header) say a failed 000008 is 'retried on the next pod start', and that DROP FUNCTION is a safety net after using the wrong role because 'the migration creates the function again'. Reproduced by the reviewer on Postgres 15 with golang-migrate: after 000008 fails (wrong-role function, or the duplicate-reference guard) schema_migrations is left dirty and the next Migrate returns 'Dirty database version 8. Fix and force version.', even after the DROP or after the rows are fixed. Document the last step: after fixing, set schema_migrations to version 7, dirty = false (migrate force 7, or an UPDATE by a person) before restarting the pod, and correct the 'retries' wording in 8.1 Evidence (round 3 review): reproduced on Postgres 15 (throwaway testcontainers test, deleted) with migration role mig and operator role op that pre-created the function: first start fails with 42501, schema_migrations = 8|t (one row); second start 'Dirty database version 8. Fix and force version.'; DROP as op alone still dirty; the runbook UPDATE (1 row) then the next start reaches 9|f, a third start is a no-op. 000008 .up.sql diff is comment-only; golang-migrate keeps only version+dirty, no checksums.",
+      "done": true
+    },
+    {
+      "step": "8.1 script step 2 accepts (lot, points) pairs that sum right but name the wrong lots (e.g. the whole 9 on one lot instead of 3 and 6 over two), leaving sum(remaining) right but the per-lot remaining wrong; the doc says only that the script 'refuses to run when it does not add up'. State plainly in 8.1 that the per-lot split rests on the operator's replay of the redemptions and is not verified by the script (or add a check), and have the rehearsal print each lot's remaining before and after Evidence (round 3 review): ARCHITECTURE.md 8.1 states the pairs are checked only for sum and lot fit, not that they are the lots Redeem used, and that the split rests on the operator's replay; verified in the diff.",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth-followups-followups-followups-followups",
+    "pr_number": 1014,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1014",
+    "pushed_at": "2027-01-01T00:23:37Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T02:25:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1014",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 2 (docs plus a comment-only SQL change). Reproduced the runbook on Postgres 15 (testcontainers, throwaway test, deleted): non-owner role pre-creates canonical_customer_id, 000008 fails with 42501, schema_migrations 8|t, second start 'Dirty database version 8', DROP alone does not clear it, the documented UPDATE (1 row) then restart reaches 9|f and a further start is a no-op. Migration diff is comment-only; golang-migrate has no checksums. No remaining retry/safety-net claim in 8.1; the per-lot caveat is stated. customer-engagement tests -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues. Non-blocking findings tracked in gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T03:07:59Z",
+    "verdict": "merge",
+    "notes": "Re-ran customer-engagement tests (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues, validate-task-board clean; .sql diff is comment-only; CI 46/46 green incl. CI summary. Read section 8.1 end to end: no false statement found. The unguarded UPDATE schema_migrations is not unsafe as documented: the runbook requires SELECT to show '8 | t' first and restricts it to a failed-and-rolled-back 000008; the table has one row. A WHERE version = 8 AND dirty guard is hardening, not blocking; tracked as follow-up."
+  }
+}

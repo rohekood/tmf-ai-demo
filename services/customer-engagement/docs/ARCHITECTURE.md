@@ -551,16 +551,159 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
 
 * **Failing path: a redemption reference under two spellings of one customer.** The migration raises
   `canonical_customer_id: N redemption reference(s) of loyalty_transactions exist under two spellings`
-  and applies nothing, so the pod does not start (the next start retries, and fails the same way until
-  the rows are fixed). Find the rows (the migration has not run, so look at the raw ids):
+  and applies nothing, so the pod does not start. The rows are rolled back, but golang-migrate has
+  already marked `schema_migrations` **dirty at version 8**, and a dirty database is never retried: every
+  later start fails at once with `Dirty database version 8. Fix and force version.`, whatever was done to
+  the rows, until a person resets it (the recovery step after the script below). Find the rows (the migration has not run, so look at the raw ids):
   `SELECT canonical_customer_id(customer_id) AS customer, reference, count(*), array_agg(id), array_agg(customer_id), array_agg(points), array_agg(created_at) FROM loyalty_transactions WHERE reference IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1;`
-  (`canonical_customer_id` exists only once 000008 has been applied or tried; if the migration failed
-  and rolled back, define it in the session from the migration file, or compare `lower(btrim(customer_id))`).
+  `canonical_customer_id` exists only once 000008 has been applied or tried. If the migration failed
+  and rolled back it does not exist: create it in the session with the `CREATE OR REPLACE FUNCTION
+  canonical_customer_id ... $fn$;` statement copied unchanged from
+  `internal/adapter/repository/migrations/000008_canonical_customer_id.up.sql`, not with a lookalike (the
+  same definition is then replaced by the migration). **Connect as the role that owns the schema and
+  runs the migrations (the migration role), not as a separate operator role, and end the session with
+  `DROP FUNCTION canonical_customer_id(text);` before the pod restarts.** A function created by
+  another role is owned by it, and 000008 (`CREATE OR REPLACE` of the same function) then fails with
+  `must be owner of function canonical_customer_id (42501)` and the pod does not start. If the wrong
+  role was used, run the `DROP` as that role or as a superuser and then do the recovery step after the
+  script below (the `DROP` alone does not clear the dirty mark); the migration creates the function
+  again. Do not use `lower(btrim(customer_id))` to decide
+  anything: it is only a first look and misses the `urn:uuid:`, braced and 32-hex spellings, so it
+  hides duplicates the migration will find.
   Then decide per group which row is the real redemption (check the order or checkout that carries the
-  reference), and in a reviewed, reversible script run by a person, never by the app: delete the other
-  row or give it a distinct reference, and correct `loyalty_accounts.balance` of that customer by the
-  points of the removed row (the balance stays the sum of the ledger). Take a backup first
-  (`BACKUP_RESTORE.md`), keep the script in the change record, and restart the pod.
+  reference), and in a reviewed, reversible script run by a person, never by the app, delete the other
+  row (or give it a distinct reference). Take a backup first (`BACKUP_RESTORE.md`), keep the script in
+  the change record, rehearse it once ending in `ROLLBACK`, do the recovery step after the script below, and only then
+  restart the pod.
+
+  The direction: a redemption is stored with negative points (`loyalty_transactions_sign` in
+  migration 000004: only an accrual is >= 0), and the balance must equal the sum of the customer's
+  ledger. Removing a redemption of -5 therefore raises the ledger sum by 5, and the balance must go up
+  by 5 (points are given back, never subtracted). Do not adjust the balance by hand: recompute it from
+  the ledger inside the same transaction.
+
+  The points the removed redemption spent came off the `remaining` of one or more accrual lots, and the
+  row does not say which. `Redeem` (`engagement_repo.go`) takes the customer's accrual lots with
+  `remaining > 0` that had not expired at the redemption's `created_at`, in the order
+  `expires_at NULLS LAST, created_at, seq` (soonest-expiring first), and takes `min(need, remaining)`
+  from each until the need is met. So a redemption of 5 over lots A (3 left) and B (10 left) took 3
+  from A and 2 from B, and giving 5 back to one lot would be wrong (A cannot exceed its `points`, and
+  B would be 3 too high). Give the points back **per lot**: list the lots in that order with
+  `SELECT id, points, remaining, expires_at, created_at, seq FROM loyalty_transactions WHERE type = 'accrual' AND canonical_customer_id(customer_id) = canonical_customer_id('<customer>') AND created_at <= '<created_at of the removed redemption>' AND (expires_at IS NULL OR expires_at > '<created_at of the removed redemption>') ORDER BY expires_at NULLS LAST, created_at, seq;`
+  and replay the customer's redemptions in `created_at` order over it (each took the soonest lots first;
+  every lot it touched except the last was emptied). A lot that has expired since the redemption still
+  gets its share back (it was spent from that lot): the expiry job forfeits it again on its next run
+  (an `expiry` row and a lower balance), so the balance is briefly higher, by design. A lot that had
+  already expired at the redemption was not touched by it and gets nothing. The script takes the
+  result as a list of (lot, points) pairs and refuses to run when it does not add up. It checks only
+  that the points of the pairs sum to the removed redemption and that each pair fits its lot (an accrual
+  of this customer whose `remaining` plus the points stays within its `points`). It does **not** check
+  that these are the lots `Redeem` actually used: pairs that sum right and fit but name the wrong lots
+  pass. The per-lot split rests entirely on the operator's replay of the candidate-lot query above, so
+  have the replay reviewed with the change record.
+
+  If the customer has two account rows (two spellings), the earliest receives the sum and the others 0,
+  because the migration then sums the rows. Run with psql, e.g. `psql -v ON_ERROR_STOP=1 -v
+  dup_id=<id of the row to remove> -v cust=<customer id> -f fix.sql`, after editing the `give_back`
+  values. Every step checks its row count, and the script aborts (and the transaction cannot commit)
+  when a guarded statement changed fewer rows than expected, when the pairs do not add up to the
+  removed points, or when the final check fails: `ON_ERROR_STOP` makes psql stop at the first error,
+  and a transaction left open by it is rolled back when the session ends. Verified against a Postgres 15 with
+  migrations 1 to 7 applied: the seeded example (accrual +20, redemption -5 under one spelling, accrual
+  +10 and the same redemption reference -5 under another; accounts 15 and 5: balance and ledger 25,
+  and after 000008 the merged account holds 25), a redemption spanning two lots, a partly consumed lot,
+  a lot that expired since, a pair list that does not add up (aborts, nothing changed), and the role
+  case (the operator role follows the notes above, 000008 to 000009 then run as the migration owner).
+
+  ```sql
+  BEGIN;
+  SET LOCAL lock_timeout = '5s';
+
+  -- 0. The customer, and what sum(remaining) must be at the end: now, plus the removed points.
+  CREATE TEMP TABLE fix_cust ON COMMIT DROP AS SELECT canonical_customer_id(:'cust') AS id;
+  CREATE TEMP TABLE fix_before ON COMMIT DROP AS
+    SELECT COALESCE(sum(remaining), 0) AS remaining FROM loyalty_transactions, fix_cust
+    WHERE type = 'accrual' AND canonical_customer_id(customer_id) = fix_cust.id;
+
+  -- 1. The redemption row to remove. Exactly one row, or the script aborts.
+  CREATE TEMP TABLE fix_removed ON COMMIT DROP AS
+    WITH d AS (DELETE FROM loyalty_transactions WHERE id = :'dup_id' AND type = 'redemption' AND points < 0
+               AND canonical_customer_id(customer_id) = (SELECT id FROM fix_cust) RETURNING id, points)
+    SELECT * FROM d;
+  DO $check$ BEGIN
+    IF (SELECT count(*) FROM fix_removed) <> 1 THEN
+      RAISE EXCEPTION 'expected to remove exactly 1 redemption, removed %', (SELECT count(*) FROM fix_removed);
+    END IF;
+  END $check$;
+
+  -- 2. The lots it spent and how much of the redemption each took (edit this list: the seeded example
+  --    is a redemption of 5 over two lots). The pairs must add up to the removed points.
+  CREATE TEMP TABLE give_back (lot_id uuid PRIMARY KEY, pts bigint NOT NULL CHECK (pts > 0)) ON COMMIT DROP;
+  INSERT INTO give_back VALUES ('11111111-1111-1111-1111-111111111111', 3), ('22222222-2222-2222-2222-222222222222', 2);
+  CREATE TEMP TABLE fix_lots ON COMMIT DROP AS
+    WITH u AS (UPDATE loyalty_transactions l SET remaining = l.remaining + g.pts
+               FROM give_back g, fix_cust
+               WHERE l.id = g.lot_id AND l.type = 'accrual' AND canonical_customer_id(l.customer_id) = fix_cust.id
+                 AND l.remaining + g.pts <= l.points
+               RETURNING l.id, g.pts)
+    SELECT * FROM u;
+  DO $check$ BEGIN
+    IF (SELECT count(*) FROM fix_lots) <> (SELECT count(*) FROM give_back) THEN
+      RAISE EXCEPTION 'gave back to % lot(s), expected %: a lot is missing, belongs to another customer, or would exceed its points',
+        (SELECT count(*) FROM fix_lots), (SELECT count(*) FROM give_back);
+    END IF;
+    IF (SELECT sum(pts) FROM fix_lots) <> -(SELECT points FROM fix_removed) THEN
+      RAISE EXCEPTION 'the lots got % points back, the removed redemption was %',
+        (SELECT sum(pts) FROM fix_lots), -(SELECT points FROM fix_removed);
+    END IF;
+  END $check$;
+
+  -- 3. Recompute the balance from the ledger; never adjust it by hand. If the customer has two account
+  --    rows (two spellings) the earliest gets the whole sum and the others 0, so that the merge of 000008
+  --    (which sums them) ends at the ledger sum, not at twice of it. At least one account row must change.
+  CREATE TEMP TABLE fix_accounts ON COMMIT DROP AS
+    WITH total AS (SELECT COALESCE(sum(points), 0) AS points FROM loyalty_transactions, fix_cust WHERE canonical_customer_id(customer_id) = fix_cust.id),
+         keep AS (SELECT a.id FROM loyalty_accounts a, fix_cust WHERE canonical_customer_id(a.customer_id) = fix_cust.id ORDER BY a.created_at, a.id LIMIT 1),
+         u AS (UPDATE loyalty_accounts a
+               SET balance = CASE WHEN a.id = (SELECT id FROM keep) THEN (SELECT points FROM total) ELSE 0 END, updated_at = now()
+               FROM fix_cust WHERE canonical_customer_id(a.customer_id) = fix_cust.id RETURNING a.id)
+    SELECT * FROM u;
+  DO $check$ BEGIN
+    IF (SELECT count(*) FROM fix_accounts) < 1 THEN
+      RAISE EXCEPTION 'the customer has no loyalty account row to update';
+    END IF;
+  END $check$;
+
+  -- 4. Verify before committing; a failure raises and the transaction cannot commit: balance = ledger sum
+  --    and sum(remaining) = what it was plus the removed points. (Also run the group query above: empty.)
+  DO $check$
+  DECLARE bal bigint; led bigint; rem bigint; want bigint;
+  BEGIN
+    SELECT COALESCE(sum(balance), 0) INTO bal FROM loyalty_accounts, fix_cust WHERE canonical_customer_id(customer_id) = fix_cust.id;
+    SELECT COALESCE(sum(points), 0) INTO led FROM loyalty_transactions, fix_cust WHERE canonical_customer_id(customer_id) = fix_cust.id;
+    SELECT COALESCE(sum(remaining), 0) INTO rem FROM loyalty_transactions, fix_cust WHERE type = 'accrual' AND canonical_customer_id(customer_id) = fix_cust.id;
+    SELECT fix_before.remaining - fix_removed.points INTO want FROM fix_before, fix_removed;
+    IF bal <> led THEN RAISE EXCEPTION 'balance % <> ledger sum %', bal, led; END IF;
+    IF rem <> want THEN RAISE EXCEPTION 'sum(remaining) % <> expected %', rem, want; END IF;
+    RAISE NOTICE 'ok: balance = ledger = %, sum(remaining) = %', bal, rem;
+  END $check$;
+
+  COMMIT; -- or ROLLBACK for a rehearsal
+  ```
+
+  **Recovery step (required before the restart; the last step of this runbook).** This service runs its
+  migrations in the process at startup (`repository.Migrate`, golang-migrate `Up`), and the image has no
+  `migrate` CLI, so clear the dirty mark with SQL, as the migration role, once the rows are fixed and
+  `canonical_customer_id` is dropped or owned by the migration role. 000008 failed as a whole and rolled
+  back, so the schema is at version 7. `SELECT version, dirty FROM schema_migrations;` must show `8 | t`;
+  then run `UPDATE schema_migrations SET version = 7, dirty = false;` (the table has one row; the CLI
+  equivalent is `migrate -path <dir> -database <dsn> force 7`). Restart the pod: it applies 000008 and
+  000009 and leaves `9 | f`. Do this only for a 000008 that failed and rolled back, never to get past a
+  migration that is half applied. Verified against a Postgres 15 with a migration role and a separate
+  operator role that had created the function: the first start failed with `must be owner of function
+  canonical_customer_id (42501)`, `schema_migrations` showed `8 | t`, a second start without the
+  recovery failed with `Dirty database version 8. Fix and force version.`, and after the `DROP` and the
+  `UPDATE` the next start reached `9 | f` and a further start changed nothing.
 * **The account merge is not audited.** `loyalty_accounts` rows that differ only in spelling are
   deleted and re-inserted as one with the audit trigger disabled, so `audit.logged_actions` has no row
   stating the merge itself (and none is written: an audit row per merged account would only copy the old
@@ -573,7 +716,8 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
   when re-enabling it, then creating the safety-net triggers), with `lock_timeout = 5s`. The accrual
   transaction of the app touches `loyalty_accounts`, `loyalty_accruals` and `loyalty_transactions` in
   its own order, so a lock wait during a rolling deploy fails the migration (not a deadlock that
-  never ends) and it is retried on the next pod start. Before applying: stop the consumers of the order
+  never ends); like any failed 000008 it leaves `schema_migrations` dirty at version 8, so a restart does
+  **not** retry it: do the recovery step of the failing-path notes above first. Before applying: stop the consumers of the order
   and bill events (scale the service to zero, or pause the queues `q.customer.engagement*`), apply in the
   agreed window, and afterwards check that the new pod started (`schema_migrations.version >= 8`, not
   dirty) and that the queues drain. If the pod keeps restarting with a lock timeout, find the holder

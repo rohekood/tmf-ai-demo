@@ -29,7 +29,7 @@
 -- the exact id finds them. ALTER TABLE ... DISABLE TRIGGER takes a SHARE ROW EXCLUSIVE lock on the
 -- tables for the whole transaction, and the audit UPDATEs scan audit.logged_actions once each (no
 -- index on table_name): measure on a realistic volume before the maintenance window. Lock order, the
--- maintenance window and the retry: docs/ARCHITECTURE.md section 8.1.
+-- maintenance window and the recovery after a failure (schema_migrations is left dirty at 8): docs/ARCHITECTURE.md section 8.1.
 --
 -- The merge of the loyalty_accounts rows is not itself audited: the rows are deleted and re-inserted
 -- with the audit trigger off, so audit.logged_actions holds no row saying "accounts A and B were merged".
