@@ -1,8 +1,7 @@
 {
   "title": "account-payment: index the audit redaction lookup",
   "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in account-payment (services/account-payment/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/account-payment",
   "depends_on": [
@@ -43,16 +42,10 @@
     "pushed_at": "2027-01-01T21:02:22Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T23:19:53Z",
+    "reviewed_at": "2027-01-01T23:38:05Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1172",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "TestTheAuditLookupMigrationsKeepTheEraseResult fails deterministically (CI and local, -race -p 1 -count=1): 'redacted in place, never deleted' expected 4 actual 8. wantAudit := auditOf(after) is counted BEFORE EraseCustomer, but the erase's own UPDATEs fire the audit trigger and add audit rows for the same ids, so the count after is larger. Count after a baseline that includes the erase's own writes, or assert the count is >= the pre-erase count (never fewer) and that no row was deleted, not equality.",
-        "file": "services/account-payment/internal/adapter/repository/audit_index_migrations_test.go",
-        "line": 127
-      }
-    ],
-    "notes": "Only this one test in ./internal/adapter/repository fails; everything else there passes. The to_jsonb whole-row pattern from #1173 is not present. Full review (coverage gate, lint, diff, ARCHITECTURE.md) to resume after the test is fixed; checklist items 2 and 3 stay unticked until then."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at cb2061ef. Full account-payment tests (-race -p 1 -count=1) pass; coverage gate 100%; golangci-lint 0 issues; gofmt/vet clean. Mutation (drop 'OR new_data->>account_id' from the indexed function in 000018) makes TestTheAuditLookupMigrationsKeepTheEraseResult fail (residue 3, audit row count 8 vs twin 11) and the kit-rendering test fail; reverted. Items 2 and 3 proven; ARCHITECTURE.md note present; decisions append-only."
   }
 }
