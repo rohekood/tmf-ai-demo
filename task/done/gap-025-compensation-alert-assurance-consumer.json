@@ -1,7 +1,7 @@
 {
   "title": "Bind and consume the service order jeopardy alert for a failed compensating deactivation",
   "description": "Service Ordering (gap-025-service-ordering-activation-followups-followups) now publishes evt.service.order.jeopardy.alert.created (a TMF641 ServiceOrderJeopardyAlert: alertType compensationFailed, exception deactivationFailed|deactivationUnanswered, serviceOrderId, serviceOrderItemId, activationExternalId) when a compensating deactivation fails or is abandoned, so a configuration stays on the network. No queue is bound for it, so the broker drops it and only the Error log and the activation_compensations row show it. The binding and the consumer are in shared areas (scripts/rabbitmq/definitions.json, Assurance), so they were split out of that task. Contract: services/service-ordering/docs/ARCHITECTURE.md s.9, 'Compensating deactivations'.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/assurance",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:58:13Z",
@@ -67,16 +66,10 @@
     "pushed_at": "2027-01-01T12:58:58Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T13:11:04Z",
+    "reviewed_at": "2027-01-01T17:28:15Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1090",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Migration 000008 (up and down) drops and re-adds the trouble_tickets CHECK constraint, DDL that needs ACCESS EXCLUSIVE, without SET LOCAL lock_timeout = '5s'. docs/architecture/MIGRATIONS.md s.3 (Locks) and s.5 item 5 require it in migrations written from now on. Add it as the first statement of both files.",
-        "file": "services/assurance/internal/adapter/repository/migrations/000008_ticket_source_compensation_alert.up.sql",
-        "line": 3
-      }
-    ],
-    "notes": "Everything else passes: assurance tests by package (-race), coverage 100%, golangci-lint, go vet, gofmt, check-modules-standalone, check-external-doc-citations (253), check-rabbitmq-gitops-sync against tmf-gitops; mutation (idempotency source key made unique per delivery) fails TestCompensationAlert_Request and TestEvents_JeopardyAlert. Deployment safety: assurance is not deployed in tmf-gitops (no assurance in clusters/, enable-assurance task is open, umbrella assurance.enabled false), so the new queue cannot break dev. Non-blocking findings are in gap-025-compensation-alert-assurance-consumer-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at 8885e04a. CI green (Go services/assurance and service-catalog, race tests and 100% gate). Rework round 1 verified: migration 000008 up and down start with SET LOCAL lock_timeout; consumer gated off by ASSURANCE_SERVICE_ALERT_QUEUE with on/off tests. The service-catalog allow-list addition is correct: scripts/rabbitmq/definitions.json really binds ex.domain.service -> q.assurance.service.alert on evt.service.order.jeopardy.alert.created, the binding this task's checklist item 1 adds, with dlx and dlq. No other task's checklist edited, decisions append-only, no chart change so no version bump. Non-blocking findings stay in gap-025-compensation-alert-assurance-consumer-followups."
   }
 }
