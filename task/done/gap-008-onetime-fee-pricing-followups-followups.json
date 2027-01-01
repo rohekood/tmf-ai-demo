@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-008-onetime-fee-pricing-followups review",
   "description": "Non-blocking findings from the review of gap-008-onetime-fee-pricing-followups (PR #999).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "services/product-catalog-management, docs/interfaces",
   "depends_on": [
@@ -13,7 +13,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2026-12-31T23:50:14Z",
@@ -27,5 +26,12 @@
     "pr_number": 1013,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1013",
     "pushed_at": "2026-12-31T23:50:40Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T00:17:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1013",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Every sentence in ANALYSIS.md section 4 verified against offering.go ValidateFeeCurrency, Validate (create, always checked) and update_offering.go (checked only when input.Prices != nil). First recurring price is the reference, no recurring price exempts, error text exact. docs/interfaces has no product-catalog file. Board validated clean. CI: CodeQL and Analyze passed; Go jobs still running at review time."
   }
 }
