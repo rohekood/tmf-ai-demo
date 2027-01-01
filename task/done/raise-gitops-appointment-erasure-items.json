@@ -1,7 +1,7 @@
 {
   "title": "Raise tmf-gitops items for appointment GDPR erasure (ERASURE_REF_KEY, erasure queue)",
   "description": "Split from real-gdpr-erasure-appointment (tmf-gitops work is on hold, so nothing was changed there). The appointment service now fails closed without ERASURE_REF_KEY (key ERASURE_REF_KEY of tmf-secrets, the same value in every service; docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) unless APP_ENV is a development value. It consumes evt.customer.deleted from q.appointment.customer.erasure (bound to customer.events; override APPOINTMENT_ERASURE_QUEUE) with dead-letter exchange q.appointment.customer.erasure.dlx and DLQ q.appointment.customer.erasure.dlq: these must be in scripts/rabbitmq/definitions.json (item in real-gdpr-erasure-appointment-followups) and in the gitops RabbitMQ sync (scripts/check-rabbitmq-gitops-sync.sh); the DLQ depth alert must cover it. The pod's outbox relay now publishes evt.privacy.customer.erased on privacy.events, so its broker user needs publish rights on that exchange. ERASURE_EXPECTED_SERVICES of customer-management must list appointment once the service is deployed.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "tmf-gitops",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:11:00Z",
@@ -53,5 +52,12 @@
     "pr_number": 1182,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1182",
     "pushed_at": "2027-01-01T21:11:06Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:11:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1182",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. All three items verbatim plus MOVED prefix; follow-up carries them in full, unticked. Claims verified on tmf-gitops origin/main 3bcb3d6: no appointment values/rabbitmq/images, expectedServices only shopping-cart, enable-appointment folds this task and carries all three, rabbitmq-queue-metrics-dlq-alerts exists, no open duplicate PR. erase.go ServiceName=appointment with customer-ref HMAC confirmation matches ERASURE_RUNBOOK 8.1/3. Decisions append-only, no other task edited. Reviewer fixed the follow-up description PR reference."
   }
 }
