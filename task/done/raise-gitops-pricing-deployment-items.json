@@ -1,7 +1,7 @@
 {
   "title": "Raise the Pricing service deployment items on the tmf-gitops board",
   "description": "services/pricing and releases/charts/pricing exist (gap-023-pricing-service) and the umbrella has pricing.enabled: false. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -69,11 +69,17 @@
       "rationale": "Facts checked against tmf-ai-demo code and tmf-gitops main: (a) the Secret on the dev cluster is pricing-secrets (SOPS in rainoko/enercon-gitops), not tmf-secrets (chart default env.secretName in releases/charts/pricing/values.yaml is tmf-secrets, so env.secretName must be overridden); keys PRICING_DB_URL (env.postgres.secretKey) and RABBITMQ_URL; (b) dev network policies are off in the chart and enforced by clusters/dev/release/infra/network-policies/tmf.yaml, so the egress in item 5 is a tmf.yaml allow-list change; (c) the queue item 2 is mirrored in clusters/dev/release/rabbitmq/pricing/ and listed in the rabbitmq kustomization; (d) gitops task enable-pricing (PR #31) already carries these items; q.pricing.customer.erasure is a separate gitops item of real-gdpr-erasure-pricing-followups, out of scope here."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-pricing-deployment-items",
     "pr_number": 1203,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1203",
     "pushed_at": "2027-01-01T21:24:02Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:24:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1203",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; CI not awaited. Item 4 verified on tmf-gitops origin/main (11f95f6): shopping-cart/bindings.yaml Binding cart-commands-price-update, source ex.domain.commerce, destination q.cart.commands, routingKey cmd.cart.price.update, added by commit 8d13e97 (PR #19), ancestor of main. Moved items verbatim with MOVED prefix only; follow-up carries them verbatim unticked with corrections as separate items; decisions append-only; no other task edited; no duplicate gitops task (enable-pricing exists)."
   }
 }
