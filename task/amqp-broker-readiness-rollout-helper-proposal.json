@@ -1,0 +1,20 @@
+{
+  "title": "Propose per-service awaitBroker copies for the AMQP readiness rollout and confirm qualification",
+  "description": "Follow-up from amqpconn-dial-tests-flake-followups-followups-followups review. The rollout task amqp-broker-readiness-rollout has an open first item: per-service copy of awaitBroker versus one shared test helper under pkg/. Proposal: per-service copies. Reasons: a pkg/ helper needs its own non-parallel PR in a shared area and couples the 27 services to one change; the rollout names services/qualification as its reference implementation, which is a per-service copy; an internal/testutil package would ship test code in a production module under the coverage gate. TMF has no bearing on test helpers. services/qualification currently keeps three per-package awaitBroker copies on this assumption. This task takes the proposal to the owner of the rollout and records the outcome.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "depends_on": [
+    "amqpconn-dial-tests-flake-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Rollout owner's decision on per-service copy versus shared pkg/ helper is recorded (by the rollout task's own PR or owner) and this proposal is referenced from it.",
+      "done": false
+    },
+    {
+      "step": "If the decision is a shared pkg/ helper, migrate the three awaitBroker copies in services/qualification to it; if per-service copy, confirm here and close with no code change.",
+      "done": false
+    }
+  ]
+}
