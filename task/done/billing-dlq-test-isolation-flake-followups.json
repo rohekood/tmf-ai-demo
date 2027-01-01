@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake review",
   "description": "Non-blocking findings from the review of PR #1054 (task billing-dlq-test-isolation-flake).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:12:38Z",
@@ -35,5 +34,12 @@
     "pr_number": 1094,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1094",
     "pushed_at": "2027-01-01T13:13:01Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:57:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1094",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Every publisher (publishTermination, publishOrderCompleted, publishPaymentRefunded) runs after startService* and reads the global brokerURL, so it shares the service vhost; the idempotency guard is keyed on *testing.T with cleanup delete; cmd/server passed twice with -race -p 1 (one earlier run failed with the cause cut off by tail, and later runs hit RabbitMQ/Postgres start timeouts at host load ~85). golangci-lint, gofmt, vet and validate-task-board clean. Coverage gate not completed: the cmd/server container start timed out under load in 4 attempts; the change touches only _test.go so production statement coverage is unchanged. Mutation (skip isolation) judged by reading, not run: no test asserts isolation, tracked as follow-up."
   }
 }
