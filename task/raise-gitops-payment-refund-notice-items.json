@@ -1,7 +1,7 @@
 {
   "title": "Raise the Account Payment refund notice items on the tmf-gitops board",
   "description": "gap-025-invoicing-payment-reversal-trigger added an authenticated operator refund of a bill payment to Account Payment and a Billing consumer of its evt.payment.refunded: a new binding ex.domain.order -> q.billing.invoicing for evt.payment.refunded in scripts/rabbitmq/definitions.json, and new REQUIRED env for account-payment (AUTH_ISSUER_URL and AUTH_AUDIENCE: chart env.authIssuerUrl and env.authAudience, enforced by the tmf-platform guard; HTTPS egress 443 to the issuer's JWKS with networkPolicy.egress.auth). The deployment is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board through its own pipeline. Complements raise-gitops-account-payment-deployment-items and raise-gitops-billing-invoicing-payment-items, whose checklists are not changed.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -59,8 +59,14 @@
   "review": {
     "reviewed_at": "2027-01-01T21:17:50Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1192",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Items verbatim with only the MOVED prefix; follow-up carries all five unticked (items 2, 4, 5 corrected and documented); decisions append-only; gitops claims verified on tmf-gitops main 6fa6bae (no rabbitmq account-payment/billing-invoicing folders, tmf-platform.yaml has no account-payment values, issuer egress pattern in network-policies/tmf.yaml, PR #31 merged with the content on enable-account-payment/enable-billing-invoicing); refunds only via the operator route (payment:refund:any) and the order-cancel saga, no scheduler; real-payment-refund-on-cancel-followups tracks 'Nothing consumes evt.payment.refunded'. Board-only; CI not awaited per orchestrator."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision: follow-up item 2 is reworded smaller, not carried verbatim. The original 'with networkPolicies on, networkPolicy.egress.auth.to pinned for the issuer's JWKS on 443' condition and the chart-version parenthetical are dropped (task/raise-gitops-payment-refund-notice-items-followups.json checklist item 2). Carry the original item 2 verbatim and add the dev tmf.yaml egress correction as a separate item; items 4 and 5 keep their full scope and are fine.",
+        "file": "task/raise-gitops-payment-refund-notice-items-followups.json"
+      }
+    ],
+    "notes": "Items verbatim with only the MOVED prefix; follow-up carries all five unticked (items 2, 4, 5 corrected and documented); decisions append-only; gitops claims verified on tmf-gitops main 6fa6bae (no rabbitmq account-payment/billing-invoicing folders, tmf-platform.yaml has no account-payment values, issuer egress pattern in network-policies/tmf.yaml, PR #31 merged with the content on enable-account-payment/enable-billing-invoicing); refunds only via the operator route (payment:refund:any) and the order-cancel saga, no scheduler; real-payment-refund-on-cancel-followups tracks 'Nothing consumes evt.payment.refunded'. Board-only; CI not awaited per orchestrator. | pr-decision override: accept withdrawn, see comments. Everything else verified: refunds only via operator route (refund.go:47) and order-cancel saga (saga.go:202); items verbatim with MOVED prefix; decisions append-only; diff is only this task's files."
+  },
+  "stage": "needs_work"
 }
