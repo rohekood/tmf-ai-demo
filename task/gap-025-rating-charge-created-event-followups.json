@@ -34,7 +34,7 @@
     },
     {
       "step": "docs/interfaces/billing.json (evt.billing.charge.created description) says the outbox row's retention and erasure scrub are tracked in gap-025-rating-charge-created-event-followups; that item moved to gap-025-rating-outbox-personal-data-row in this PR, so point the text there (the PR created the stale pointer); keep TestChargeCreatedPayloadMatchesTheInterfaceDocument green",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -83,5 +83,5 @@
     ],
     "notes": "No visible surface (event payload, tests and docs only), so no smoke run. pr-decision override: accept withdrawn for the stale task pointer in billing.json; rest of the review (payload test, alignment test, MOVED items with decisions and existing targets) looked sound on the diff skim."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
