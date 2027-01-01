@@ -21,7 +21,7 @@
       "done": true
     },
     {
-      "step": "tmf-gitops mirror (on hold): q.service.inventory.cancel, its .dlx/.dlq and the ex.domain.order binding for evt.order.management.cancelled must be added to the gitops topology before service-inventory is deployed from a chart; scripts/check-rabbitmq-gitops-sync.sh must pass against that checkout (not run in this review: gitops paused). Fold into gap-025-service-inventory-chart",
+      "step": "MOVED to task/raise-gitops-service-inventory-chart-items.json (step 2 carries q.service.inventory.cancel, its .dlx/.dlq, the ex.domain.order binding for evt.order.management.cancelled and the scripts/check-rabbitmq-gitops-sync.sh run); nothing is in tmf-gitops yet: this is a hand-off, not a completed step. Was: tmf-gitops mirror (on hold) of the cancel queue topology",
       "done": true
     }
   ],

@@ -11,6 +11,10 @@
       "done": false
     },
     {
+      "step": "Exclusion: service-inventory's cancelled_product_orders and terminated_service_items are kept forever by decision (services/service-inventory/docs/ARCHITECTURE.md s.1); the sweep and prune jobs do not add a prune for them",
+      "done": false
+    },
+    {
       "step": "Prune jobs for payment_voids and other dedupe/tombstone/processed-event tables, configurable",
       "done": false
     },
