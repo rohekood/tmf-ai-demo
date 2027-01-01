@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1037), about ExpirePoints robustness and the section 8.1 runbook test.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -40,17 +40,10 @@
     "pushed_at": "2027-01-01T08:50:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T08:47:49Z",
+    "reviewed_at": "2027-01-01T09:50:05Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1057",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: the surviving mutation is not a niche gap. Replacing (taken == 0 && failedHere == 0) with taken == 0 in ExpirePoints (internal/usecase/engagement.go) passes all tests (reproduced). It is the core behaviour of this PR: the test TestExpirePoints_PagesPastPoisonLotsWithoutRetryingThem (engagement_test.go ~1076) says 'one fails and the rest take nothing' but gives p1 a take of 1, so the batch takes points and the failure half of the condition is never exercised. Fix is in the test: drop p1 from expireTakes and expect total 7. Verified: with that change the mutant fails the test (and the real code then only needs total 7).",
-        "file": "services/customer-engagement/internal/usecase/engagement_test.go",
-        "line": 1076
-      }
-    ],
-    "notes": "Tests (-race, all packages), coverage gate 100%, golangci-lint 0 issues, go vet, modules-standalone pass. Skip list SQL is parameterised (gorm expands id NOT IN ?), guarded for an empty list, id is a non-null PK, at most 50 ids. Expire is one transaction under the account lock, so a failing lot leaves no partial state and a concurrent sweep sees remaining 0. Mutations: doc PRIMARY KEY, CHECK (pts>0), l.type=accrual removed all caught; Go mutations (return at first error, drop skip list, raise bound) caught; replacing (taken==0 && failedHere==0) with taken==0 survives (follow-up). Follow-ups tracked in gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups-followups-followups. OVERRIDE by pr-decision: verdict changed to needs_work because the progress-condition mutation survives and the repo rule requires a test that fails when a guard is removed; the PR's own paging test misstates its scenario (p1 takes 1). Fix belongs in this PR (one-line test change). Follow-up items 2 and 3 stay in the follow-ups task (runbook for a poison lot, accrual guard decision)."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. The round-1 item is fixed: p1 dropped from expireTakes, total 7. Mutation (taken == 0 && failedHere == 0) -> taken == 0 now fails TestExpirePoints_PagesPastPoisonLotsWithoutRetryingThem (reverted). Own mutation, DueLots skip list passed as nil, also fails that test (reverted). The test still checks the failing lot p0 is not retried (countOf 1, dueSkips[1]==[p0]) and that the later lot is read. Tests -race all packages pass, coverage gate 100%, golangci-lint 0 issues, go vet clean, modules-standalone pass. CI: every job incl. Go (services/customer-engagement) and standalone build passed; the CI summary job was still pending at review time. No new findings; the open follow-ups (poison-lot runbook, accrual guard decision) are in the x7 followups task."
+  }
 }
