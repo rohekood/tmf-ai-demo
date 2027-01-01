@@ -1,7 +1,7 @@
 {
   "title": "Raise the Service Catalog deployment items on the tmf-gitops board",
   "description": "services/service-catalog and releases/charts/service-catalog exist (gap-025-service-catalog-management) and the umbrella has service-catalog.enabled: false. Deploying it to the cluster is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting those items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Service Catalog publishes its events through the transactional outbox (gap-025-service-catalog-events), so it needs the RABBITMQ_URL secret key and the ex.domain.service exchange as well.",
-  "status": "open",
+  "status": "closed",
   "milestone": "M4",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -44,5 +44,12 @@
       "decision": "Items 2-4 handed off as MOVED to raise-gitops-service-catalog-deployment-items-followups (created in this PR, carrying them in full and unticked); item 1 stays ticked.",
       "rationale": "Verified on tmf-gitops origin/main (ad359f5) and its open PRs on 2027-01-01: the gitops board task enable-service-catalog exists on main (PR #31, edcf83f) and covers every item here (secret keys SERVICE_CATALOG_DB_URL/RABBITMQ_URL, ex.domain.service, tmf-platform.yaml enablement, network policy in tmf.yaml), so no new gitops task was needed and none was created. But none of the manifests are on gitops main: only open tmf-gitops PR #33 (ex.domain.service exchange under clusters/dev/release/rabbitmq/service-catalog, partial) exists; service-catalog.enabled, the image policy, the secret and the tmf.yaml egress do not, and enable-service-catalog is blocked on a missing service-catalog-v* image and owner prerequisites. Ticking items 2-4 as delivered would be false, and rewording them smaller is forbidden, so they are MOVED (ticked as a hand-off per docs/TASK_BOARD_CONVENTIONS.md; the work is done only when the follow-up delivers it). Rejected: leaving them unticked (this task's purpose, getting the items onto the gitops board, is met, and keeping it open duplicates the follow-up). The gitops board note: dev uses <svc>-secrets (service-catalog-secrets) instead of tmf-secrets and puts networkPolicy in clusters/dev/release/infra/network-policies/tmf.yaml, which the follow-up records."
     }
-  ]
+  ],
+  "review": {
+    "reviewed_at": "2027-01-01T21:08:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1179",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Item 1 asks only for a PR adding a gitops board task: met by enable-service-catalog on tmf-gitops main (PR #31). Items 2-4 are verbatim MOVED with matching decision and unticked-scope carried on the follow-up; no other task checklist edited. Decision claims verified (dev uses <svc>-secrets; network-policies/tmf.yaml holds allow-lists; PR #33 adds only ex.domain.service)."
+  }
 }
