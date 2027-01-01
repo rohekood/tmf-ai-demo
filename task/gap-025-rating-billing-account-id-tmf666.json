@@ -21,8 +21,8 @@
       "done": true
     },
     {
-      "step": "MOVED to gap-025-rating-billing-account-id-tmf666-followups: harness:run-checks passes; check-modules-standalone passes; the touched services at 100% coverage",
-      "done": true
+      "step": "harness:run-checks passes; check-modules-standalone passes; the touched services at 100% coverage",
+      "done": false
     }
   ],
   "questions": [],
@@ -74,13 +74,37 @@
       "recorded_by": "task-worker",
       "decision": "Item 4 handed off to gap-025-rating-billing-account-id-tmf666-followups instead of ticked as delivered here.",
       "rationale": "It cannot be delivered from this worktree: the coverage gate and the container-backed packages (repository, worker, publisher, cmd/server) cannot run on this host (podman keyring 'Disk quota exceeded'), and its 'touched services' wording includes account-payment and billing-invoicing, which this PR does not touch. The checks that could run (lint, gofmt, vet, standalone modules, citations, board validation, unit packages at 100%) passed and are in the PR body; CI's Go (services/rating) job is the coverage record."
+    },
+    {
+      "timestamp": "2027-01-01T21:56:30Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Item 4 is not handed off: it stays in this task, unticked, until the rating publisher test passes and the services/rating coverage gate is at 100%.",
+      "rationale": "The hand-off rested on containers not starting locally; they start now, and the PR touches only services/rating (account-payment and billing-invoicing are untouched), so the item is deliverable here. Run with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal: TestChargeCreatedPayloadMatchesTheInterfaceDocument fails ('.appliedCustomerBillingRate.billingAccount.href is documented and missing') and the gate reports services/rating at 96.3% in internal/adapter/publisher."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-rating-billing-account-id-tmf666",
     "pr_number": 1240,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1240",
     "pushed_at": "2027-01-01T21:46:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:56:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1240",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "TestChargeCreatedPayloadMatchesTheInterfaceDocument fails: docs/interfaces/billing.json documents billingAccount.href as required, but the test's charges carry no AccountID, so the event (correctly) omits href. Mark the key 'href?' in the document and add an AccountID charge to the test so the href path of the event is checked against the document (the publisher package then also reaches 100%; it is at 96.3% and the services/rating coverage gate fails).",
+        "file": "docs/interfaces/billing.json",
+        "line": 87
+      },
+      {
+        "summary": "Item 4 was moved on the ground that containers could not run; they run, and the PR touches only services/rating, so item 4 is deliverable here and is restored to this task unticked (see the reviewer decision). Items 1 and 3 hand-offs are accepted on substance.",
+        "file": "task/gap-025-rating-billing-account-id-tmf666.json",
+        "line": 1
+      }
+    ],
+    "notes": "Full services/rating tests (-race -p 1 -count=1) pass except the publisher test above; cmd/server, accounts, handler, repository, worker, usecase, domain at 100%; golangci-lint 0 issues, go vet and gofmt clean. Design (lookup at read, TMF678 BillingAccountRef with TMF666 id and href, 422 noBillingAccount for a customer without an account, 502 when Account Payment is unreachable, optional ACCOUNT_PAYMENT_URL) is sound and follows TMF; the non-blocking concerns are tracked in the follow-up task. No smoke run: no UI; the service answers over HTTP and is covered by handler and cmd/server tests."
   }
 }

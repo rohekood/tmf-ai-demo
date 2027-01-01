@@ -1,6 +1,6 @@
 {
   "title": "Rating billing account id (TMF666): Account Payment lookup auth and final checks",
-  "description": "Follow-up of gap-025-rating-billing-account-id-tmf666 (PR #1240). Rating now looks up a customer's TMF666 billing account in Account Payment, which asks for no credential yet; once gap-025-account-payment-api-auth defines one, Rating must send it. The final checks and coverage of the touched services could not run on the PR's host and are carried here.",
+  "description": "Follow-up of gap-025-rating-billing-account-id-tmf666 (PR #1240). Rating looks up a customer's TMF666 billing account in Account Payment, which asks for no credential yet; once gap-025-account-payment-api-auth defines one, Rating must send it. The other items are non-blocking review findings.",
   "status": "open",
   "milestone": "M6",
   "area": "services/rating",
@@ -14,7 +14,19 @@
       "done": false
     },
     {
-      "step": "harness:run-checks passes; check-modules-standalone passes; the touched services at 100% coverage",
+      "step": "Rating's read API (GET charge, list, usage replay) now answers 502 whenever Account Payment is down, although the charge itself is stored; decide whether reads should degrade (cache the account id per customer, or store it on the charge at rating time with a backfill) instead of depending on Account Payment's availability; tested",
+      "done": false
+    },
+    {
+      "step": "billingAccount.id is in two namespaces (account uuid, or the customer id for a charge of a customer with no account, or when ACCOUNT_PAYMENT_URL is unset) and only the missing href tells them apart; a consumer cannot rely on it being a TMF666 BillingAccount. Remove the customer-id fallback once every deployment sets ACCOUNT_PAYMENT_URL and every stored charge's customer has an account (or backfill), then make the URL required; tested",
+      "done": false
+    },
+    {
+      "step": "GET charge looks up the account before the handler's ownership check, so a customer probing another customer's charge id triggers an Account Payment call and can get 502 instead of 404; check ownership first (or look up after the check); tested",
+      "done": false
+    },
+    {
+      "step": "Roll out ACCOUNT_PAYMENT_URL: set it in services/rating's chart values / tmf-gitops config (an outward-facing tmf-gitops PR for the owner), confirm the warning 'ACCOUNT_PAYMENT_URL is not set' is gone in the cluster",
       "done": false
     }
   ],
