@@ -10,10 +10,10 @@ import (
 // Repository stores the charge records. Every write takes the context's transaction
 // (TransactionManager.Run), so the audit trigger records who changed what.
 type Repository interface {
-	// CreateCharges inserts the charges that are not stored yet and returns how many it inserted.
+	// CreateCharges inserts the charges that are not stored yet and returns the ones it inserted.
 	// A charge is stored when its (order, item, type) already has a record: it is skipped, never
-	// replaced, so a redelivered order changes nothing.
-	CreateCharges(ctx context.Context, charges []domain.Charge) (inserted int64, err error)
+	// replaced and not returned, so a redelivered order changes nothing.
+	CreateCharges(ctx context.Context, charges []domain.Charge) (inserted []domain.Charge, err error)
 	GetCharge(ctx context.Context, id string) (domain.Charge, error)
 	// ListCharges returns the customer's charges, newest first, and their total.
 	ListCharges(ctx context.Context, customerID string, offset, limit int) ([]domain.Charge, int64, error)
@@ -39,6 +39,14 @@ type UsageResult struct {
 	Created bool
 	// Free is true when Pricing priced the usage at zero: the charge is stored but there is nothing to bill.
 	Free bool
+}
+
+// EventPublisher records the events of the service. It does not publish: the adapter writes each
+// event as an outbox row on the transaction in ctx (so it must run inside TransactionManager.Run)
+// and a relay publishes it at-least-once.
+type EventPublisher interface {
+	// PublishChargeCreated records evt.billing.charge.created for a charge that was just inserted.
+	PublishChargeCreated(ctx context.Context, c domain.Charge) error
 }
 
 // TransactionManager runs fn in one database transaction.

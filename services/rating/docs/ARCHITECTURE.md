@@ -10,8 +10,8 @@ by Pricing.
 
 Northbound: the TMF678 `appliedCustomerBillingRate` read API and the TMF635 usage ingest, both behind a
 bearer token (`gap-025-rating-api-auth`, section 4). Southbound: only Pricing, asked for the price of a
-usage record (section 7); the order charges need no call. The service publishes no events (so it has no
-outbox, see the decisions below) and keeps no replica.
+usage record (section 7); the order charges need no call. The service publishes one event, `evt.billing.charge.created`, per stored
+charge through a transactional outbox (section 8), and keeps no replica.
 
 ```
 ex.domain.order  evt.order.management.completed -> q.rating -> one charge per order item and type
@@ -158,8 +158,8 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
 ## 6. Decisions and limits of the first slice
 * **Event**: `evt.order.management.completed` (not `created`, which carries no items; not a held
   order, which is not a sold order yet). Product Inventory consumes the same event.
-* **No outbox, no `charge created` event.** Nothing consumes it yet; invoicing will read the
-  records it needs, and an outbox (a migration and a relay) is added with its first consumer
+* **No `charge created` event in the first slice.** Nothing consumed it then; invoicing reads the
+  records it needs over the API. The event and its outbox were added later: section 8
   (`gap-025-rating-charge-created-event`).
 * **Orders started from an accepted quote** are rated like cart-started ones: the quote keeps
   Pricing's per-item rate (`items[].taxRate`), `evt.quote.accepted` carries it and POCV puts it on the
@@ -229,3 +229,38 @@ usage source). Usage charges are listed and read through the same TMF678 API as 
 (`type` `usage`, characteristics `usageId`, `usageType`, `usageDate`, `offeringId`, `quantity`).
 Tests: `TestRateUsage_*` (use case), `TestCreateUsageCharge_*` (unique key, concurrency),
 `TestRun_RatesUsageOnceAndARedeliveryAddsNothing` (end to end).
+
+## 8. Event published: `evt.billing.charge.created` (`gap-025-rating-charge-created-event`)
+Rating now tells the rest of the platform about every charge it stores, so a consumer can react
+instead of polling `appliedCustomerBillingRate`.
+
+* **Consumer, exchange and key (decision).** Consumer: Billing and Invoicing (`services/billing-invoicing`),
+  the reader of the charges. It does not consume the event yet (its bill run pulls the charges over
+  Rating's API), so **no queue is bound to the key yet**: an unconsumed queue would only grow. The
+  broker drops a message no queue is bound for, so the relay's publish succeeds and nothing piles up. The
+  consumer declares its queue and binding in `scripts/rabbitmq/definitions.json` (and tmf-gitops) when it
+  is built; `TestDefinitionsDeclareTheBillingExchangeForTheChargeEvent` then fails on purpose, so the
+  contract and that test are updated with it. Exchange: the existing topic exchange `ex.domain.billing`
+  (where `evt.bill.issued` is published), already in `definitions.json`: the charge is a billing fact.
+  Key: `evt.billing.charge.created`, in the project's `evt.<domain>.<entity>.<action>` form. The body
+  is a TMF678 `AppliedCustomerBillingRate` (the resource the read API returns) under the key
+  `appliedCustomerBillingRate`, in the project's event envelope, not TMF678's notification envelope
+  (`eventId`, `eventType`, `event`). It is not free of personal data: `billingAccount.id` is the customer
+  id (D7) and the outbox headers carry the acting user. Contract: `docs/interfaces/billing.json`.
+* **Transactional outbox.** `RateOrder` and `RateUsage` record the event in the same transaction as the
+  insert (`ports.EventPublisher`, adapter `internal/adapter/publisher`, written on the transaction of the
+  context). A charge and its outbox row commit or roll back together; a charge the unique key skipped
+  (`CreateCharges` returns only the charges it inserted, one statement per charge) has no event, so a
+  redelivered order, a replayed usage record and a racing replica announce nothing. The relay
+  (`internal/adapter/worker`, the pattern of `services/billing-invoicing`: `FOR UPDATE SKIP LOCKED`
+  batches, retry with backoff, `DEAD` after 8 failures reported at error level) publishes the rows
+  at-least-once, so a consumer is idempotent on `appliedCustomerBillingRate.id`; `pkg/outbox`'s pruner deletes the `PUBLISHED`
+  rows older than `RATING_OUTBOX_RETENTION` (default 168h). Only `X-User-ID` and `X-Correlation-ID` are
+  stored with a row, never a credential. `outbox_events` is migration 000004 and is not audited (transient
+  relay bookkeeping).
+* **Free usage is not announced.** A usage priced at zero is stored (so a redelivery is recognised) but
+  there is nothing to bill and the read API hides it; an event for it would be noise for the consumer.
+* **Tests.** `TestRateOrder_AnnouncesEachStoredChargeExactlyOnce`, `TestRateOrder_ChargesAndOutboxRowsRollBackTogether`,
+  `TestRateOrder_AnAnnouncementRollsBackWithAFailedInsert`, `TestRateUsage_AnnouncesTheChargeOnceAndFreeUsageNever`
+  (real PostgreSQL), `TestChargeCreatedPayloadMatchesTheInterfaceDocument`, and the end-to-end
+  `TestRun_EndToEnd` (the relay publishes one event per charge to `ex.domain.billing`).
