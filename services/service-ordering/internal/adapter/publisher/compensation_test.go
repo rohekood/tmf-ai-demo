@@ -65,9 +65,9 @@ func TestCompensation_AFailedResultQueuesOneJeopardyAlert(t *testing.T) {
 	assert.Equal(t, domain.CompensationFailed, f.compensation(t, act.ExternalID+":undo").State)
 	alerts := f.commandsOf(t, domain.EvtServiceOrderJeopardyAlert)
 	require.Len(t, alerts, 1, "raised once, in the transaction that recorded the failure")
-	assert.JSONEq(t, `{"serviceOrderJeopardyAlert":{"id":"`+act.ExternalID+`:undo","alertType":"compensationFailed",
+	assert.JSONEq(t, `{"serviceOrderJeopardyAlert":{"id":"`+act.ExternalID+`:undo","jeopardyType":"compensationFailed",
 		"exception":"deactivationFailed","message":"NMS refused","name":"Configuration of a late service activation stays on the network",
-		"serviceOrderId":"`+o.ID+`","serviceOrderItemId":"i1.2","activationExternalId":"`+act.ExternalID+`",
+		"serviceOrder":{"id":"`+o.ID+`","@referredType":"ServiceOrder"},"serviceOrderItemId":"i1.2","activationExternalId":"`+act.ExternalID+`",
 		"state":"failed","attempts":1,"alertDate":"`+now.UTC().Format("2006-01-02T15:04:05.999999Z07:00")+`"}}`, alerts[0])
 }
 

@@ -548,16 +548,23 @@ is gone). The row is read `FOR UPDATE`, so a redelivery, the retry and a second 
 
 *Decision (how an operator or Assurance sees it).* TM Forum has no state for this: the service order is final (`failed`,
 `cancelled`), and TMF641 `errorMessage` describes the order, not a later clean-up. TMF641 does define the
-**ServiceOrderJeopardyAlert** (`alertType`, `exception`, `message`, `name`, references to the order and its items) and its
+**ServiceOrderJeopardyAlert** (`id`, `alertDate`, `exception`, `jeopardyType`, `message`, `name`, `serviceOrder`: a `ServiceOrderRef`) and its
 `ServiceOrderJeopardyAlertCreateEvent`, for an order at risk, which is this: a configuration left behind by an order.
 So the alert is `evt.service.order.jeopardy.alert.created`, body `{serviceOrderJeopardyAlert: {id (the compensation's
-externalId), alertType: compensationFailed, exception: deactivationFailed | deactivationUnanswered, message, name,
-serviceOrderId, serviceOrderItemId, activationExternalId, state, attempts, alertDate}}`, on `ex.domain.service` through the
+externalId), jeopardyType: compensationFailed, exception: deactivationFailed | deactivationUnanswered, message, name,
+serviceOrder: {id, @referredType: ServiceOrder}, serviceOrderItemId, activationExternalId, state, attempts, alertDate}}`, on `ex.domain.service` through the
 outbox (not mandatory, like the state event). Rejected: a TMF642 alarm raised by this service (alarms belong to the
 domain that detects a fault on a managed entity, Assurance's; this service would call it directly and Assurance is not a
 dependency of it), a new state on the order (final, and a failed order already has its ticket), a metric (the service has no
 metrics endpoint and a log line is what this replaces). The row stays queryable: `state in ('failed','abandoned')` is the
 list of configurations still on the network.
+
+*Shape against TMF641.* The repository vendors no TMF641 OpenAPI, so the shape follows TMF641 v4 `ServiceOrderJeopardyAlert`
+(`id`, `href`, `alertDate`, `exception`, `jeopardyType`, `message`, `name`, `serviceOrder`: `ServiceOrderRef`) and the
+repository's ref convention (`{id, @referredType}`, as `specRef`). `href` is omitted (optional in TMF; events carry opaque ids
+and the publisher does not know the REST base path), as are `@type`/`@baseType`. `serviceOrderItemId`, `activationExternalId`,
+`state` and `attempts` are extensions TMF does not have: a consumer needs them to find the configuration and the retry state.
+Nothing consumes the event yet (no queue is bound), so the rename from `alertType`/`serviceOrderId` needs no shim.
 *What is not done here.* No queue is bound for the alert yet, so the broker drops it and the operator sees the Error
 log and the row. Binding it for Assurance needs `scripts/rabbitmq/definitions.json` and Assurance's consumer, shared areas:
 MOVED to `gap-025-compensation-alert-assurance-consumer`.

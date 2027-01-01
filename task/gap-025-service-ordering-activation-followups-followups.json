@@ -29,8 +29,8 @@
       "done": true
     },
     {
-      "step": "Make the jeopardy alert payload match TMF641 ServiceOrderJeopardyAlert (id, href?, alertDate, name, jeopardyType, exception, message, serviceOrder: ServiceOrderRef {id, href?, @referredType}): rename alertType to jeopardyType and replace the flat serviceOrderId with a serviceOrder reference (keep serviceOrderItemId/activationExternalId/state/attempts as documented extensions, or justify each deviation in a decision citing TMF641). Update events.go, docs/interfaces/service-ordering.json, ARCHITECTURE.md s.9 and the publisher/contract tests",
-      "done": false
+      "step": "Make the jeopardy alert payload match TMF641 ServiceOrderJeopardyAlert (id, href?, alertDate, name, jeopardyType, exception, message, serviceOrder: ServiceOrderRef {id, href?, @referredType}): rename alertType to jeopardyType and replace the flat serviceOrderId with a serviceOrder reference (keep serviceOrderItemId/activationExternalId/state/attempts as documented extensions, or justify each deviation in a decision citing TMF641). Update events.go, docs/interfaces/service-ordering.json, ARCHITECTURE.md s.9 and the publisher/contract tests [done: renamed to jeopardyType and serviceOrder {id, @referredType}; reverting jeopardyType to alertType makes TestCompensation_AFailedResultQueuesOneJeopardyAlert fail; reverted]",
+      "done": true
     }
   ],
   "decisions": [
@@ -57,6 +57,12 @@
       "recorded_by": "task-worker",
       "decision": "The lock_timeout and the row-lock test from the review's non-blocking follow-ups were done in this PR and removed from the follow-up task; 000007 and 000008 were left as they are.",
       "rationale": "The owner asked for the bar of MIGRATIONS.md on this PR; editing already-released migrations 000007/000008 is out of this task's scope (they are applied, a checksum-free golang-migrate would accept it but it is not needed for the new table)."
+    },
+    {
+      "timestamp": "2027-01-01T05:23:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Jeopardy alert payload aligned to TMF641 ServiceOrderJeopardyAlert: alertType -> jeopardyType, flat serviceOrderId -> serviceOrder {id, @referredType: ServiceOrder}. Kept id, alertDate, exception, message, name (all TMF641). Omitted href, @type, @baseType (optional in TMF641; events carry opaque ids and the publisher does not know the REST base path). Kept serviceOrderItemId, activationExternalId, state, attempts as documented extensions TMF641 lacks (a consumer needs them to locate the configuration and see retry state). Nothing consumes the event (no queue bound), so no compatibility shim.",
+      "rationale": "Source: TMF641 Service Ordering v4 ServiceOrderJeopardyAlert / ServiceOrderRef schema from the spec (no TMF641 OpenAPI is vendored in the repo; checked docs/ and the repo). Ref shape {id, @referredType} follows the repo's specRef convention. Rejected: keeping alertType (not a TMF field), adding href (publisher would need the handler's base path, optional anyway), dropping the extensions (loses information the runbook relies on)."
     }
   ],
   "git": {
@@ -78,5 +84,5 @@
     ],
     "notes": "Round 1 blocker fixed: evt.service.order.jeopardy.alert.created is declared in docs/interfaces/service-ordering.json and pinned by TestContractDocumentsTheCommandEventAndRoutes (mutation: renaming the key fails it). lock_timeout in 000009 up/down pinned by TestMigration000009_SetsALockTimeout (removing it fails). TestFindCompensation_ForUpdateWaitsForTheTransactionHoldingTheRow fails with the FOR UPDATE removed and passes -count=5 (bounded waits). service-ordering tests per package pass with -race, coverage 100%, golangci-lint 0, vet, modules-standalone clean. CI: all 40 real jobs pass; only the CI summary aggregate job was still queued at review time. Follow-up file keeps the lost-result-event decision and the Assurance task tightening. pr-decision override: accept not confirmed because the alert payload claims TMF641 ServiceOrderJeopardyAlert but deviates from its field names (alertType vs jeopardyType, flat serviceOrderId vs serviceOrder ref) without a decision. Outbox transaction, bounded 5 sends, terminal state and the MOVED decision were found sound. Tests and CI were not re-run for this round."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

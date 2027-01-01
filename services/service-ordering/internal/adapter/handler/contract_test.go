@@ -35,6 +35,11 @@ func TestContractDocumentsTheCommandEventAndRoutes(t *testing.T) {
 	assert.Contains(t, iface[domain.EvtServiceOrderStateChanged].Payload, "serviceOrder")
 	alert := iface[domain.EvtServiceOrderJeopardyAlert]
 	assert.Contains(t, alert.Payload, "serviceOrderJeopardyAlert")
+	for _, field := range []string{"jeopardyType", "serviceOrder: ServiceOrderRef", "@referredType"} {
+		assert.Contains(t, alert.Payload["serviceOrderJeopardyAlert"], field)
+	}
+	assert.NotContains(t, alert.Payload["serviceOrderJeopardyAlert"], "alertType")
+	assert.NotContains(t, alert.Payload["serviceOrderJeopardyAlert"], "serviceOrderId")
 	for _, word := range []string{"ex.domain.service", "not mandatory", "at-least-once", "idempotent on serviceOrderJeopardyAlert.id"} {
 		assert.Contains(t, alert.Description, word)
 	}
