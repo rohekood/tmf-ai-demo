@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T02:44:18Z",
@@ -31,5 +31,23 @@
     "pr_number": 1028,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1028",
     "pushed_at": "2027-01-01T02:46:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T02:53:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1028",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "TestMigration000010_MissingFunctionIsAClearError does not prove the clear error: golang-migrate echoes the whole migration source in the error, so the assertion Contains(\"canonical_customer_id(text) is not visible on the search_path\") still passes with the IF fn_oid IS NULL check removed (mutation run: test stays green; the real error is then \"null values cannot be formatted as an SQL identifier\"). Assert on the server error, e.g. Contains \"(details: pq: canonical_customer_id(text) is not visible\", and re-run the mutation to see it fail.",
+        "file": "services/credit-check/internal/adapter/repository/canonical_test.go",
+        "line": 403
+      },
+      {
+        "summary": "Checklist item 2 (customer-engagement and agreement) is ticked done with only \"split out\" in the text, but no deliverable exists in this PR. The new task fully carries the scope (both services, lookup, overload and missing tests, mutation, coverage), so a move is acceptable, but the item must be honestly worded as MOVED to gap-025-pin-lookup-text-signature-customer-engagement-agreement (not presented as a done deliverable), or left unticked.",
+        "file": "task/gap-025-credit-check-canonicalise-search-path-pin-followups.json",
+        "line": 17
+      }
+    ],
+    "notes": "Verified: 000010 has SET LOCAL lock_timeout, is idempotent (CREATE OR REPLACE, recomputed pin), pins pg_catalog, schema, pg_temp; to_regprocedure resolves via the search_path like the trigger call; down restores 000009 lookup. Overload test kills a name-only-lookup mutant. credit-check tests all packages pass (-race), coverage 100%, golangci-lint 0, go vet clean, modules standalone ok. CI still pending (CodeQL analyze) at review time."
   }
 }
