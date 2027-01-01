@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Round 2: the helper now drops top-level time only when slog.KindTime and correlation_id only when uuid.Parse accepts it; everything else (other values under those keys, nested groups, msg, level, error) stays searched. Mutations (time=area string, correlation_id=postcode, group named time carrying the probe) all fail the test. -race -count=200 passes; bff tests by package, coverage 100%, lint, vet, standalone modules, CI summary pass. One non-blocking item remains tracked in bff-appointment-area-log-test-flake-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T04:50:33Z",
+    "verdict": "merge",
+    "notes": "Head 89ced9fa. Re-ran myself: mutations (handler logs \"time\",<area> and \"correlation_id\",<postcode>) each fail TestAppointment_NeverLogsTheCallersArea, reverted; -race -count=200 of that test passes; bff tests per package pass under -race -p 1 (rabbitmq package failed once, passed on immediate re-run: known race tracked by bff-rabbitmq-debug-consumer-test-race); coverage gate 100%; golangci-lint 0 issues; go vet clean; check-modules-standalone ok; validate-task-board clean; CI incl. CI summary green. CI log of run 53068668747 was a different, green PR run so the original failure could not be re-read."
   }
 }
