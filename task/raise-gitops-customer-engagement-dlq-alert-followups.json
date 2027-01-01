@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups from raise-gitops-customer-engagement-dlq-alert",
+  "description": "Follow-up of raise-gitops-customer-engagement-dlq-alert. Item 3 of that task cannot be ticked yet: the wiring is on the tmf-gitops board as customer-engagement-dlq-alert (depends on monitoring-stack-prometheus-operator, rabbitmq-queue-metrics-dlq-alerts and enable-customer-engagement, and on the chart work in customer-engagement-prometheusrule-dlq-alert), but no manifests are on tmf-gitops main (no PrometheusRule or ServiceMonitor, no Prometheus Operator CRDs, no prometheusRule.enabled for customer-engagement). Close this when those gitops tasks are merged.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-customer-engagement-dlq-alert",
+    "customer-engagement-prometheusrule-dlq-alert"
+  ],
+  "checklist": [
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "On tmf-gitops, update task customer-engagement-dlq-alert: its precondition still cites 'chart work of raise-gitops-customer-engagement-dlq-alert item 1'; that chart work now lives in tmf-ai-demo task customer-engagement-prometheusrule-dlq-alert",
+      "done": false
+    },
+    {
+      "step": "Add a checklist item 'decide whether q.customer.engagement.bills.dlq gets its own alert' to customer-engagement-prometheusrule-dlq-alert (today only in its description), with a decisions entry when worked",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:16:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 of raise-gitops-customer-engagement-dlq-alert lives here, unticked, in full.",
+      "rationale": "Never tick an item without its deliverable: the gitops board task exists but its manifests are not on tmf-gitops main. It also depends on the chart task customer-engagement-prometheusrule-dlq-alert, because the gitops wiring has nothing to enable until the chart ships the rule."
+    }
+  ]
+}
