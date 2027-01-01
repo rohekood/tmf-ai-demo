@@ -81,5 +81,11 @@
       "rationale": "scripts/check-helm-charts.sh fails on a stale Chart.lock, so the lock line for account-payment had to change; expect a trivial Chart.lock conflict with #1082 to resolve on rebase. Rejected: leaving the chart at 0.7.0 (template change without a bump breaks the chart rule)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-gdpr-erasure-account-payment-followups",
+    "pr_number": 1092,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1092",
+    "pushed_at": "2027-01-01T13:09:00Z"
+  }
 }
