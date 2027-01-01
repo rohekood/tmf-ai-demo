@@ -68,5 +68,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only; CI not awaited by instruction. Items 2-5 verbatim with only the MOVED prefix; follow-up carries them verbatim unticked plus separate correction items; decisions append-only; only this task's two files changed. Claims verified: service-inventory-secrets on gitops main (enable-service-inventory), main.go calls erasure.LoadConsumerKeys, q.service-inventory.customer.erasure absent from definitions.json, tag service-inventory-v1.0.0 and service-inventory-ci.yml exist, no service-inventory manifests on gitops main, no duplicate gitops PR; chart-comment and topology gaps tracked by real-gdpr-erasure-service-inventory-followups (open) and gap-025-service-inventory-api-auth-chart-env (open, auth env). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:27:56Z",
+    "verdict": "merge",
+    "notes": "Checked programmatically: items 2-5 verbatim vs origin/main with only the MOVED prefix, and each present verbatim and unticked in the follow-up; item 1 untouched. Ticked MOVED items are a hand-off per board practice, recorded in a decision. Decisions append-only. Spot-checked against tmf-gitops origin/main (72f9ab4): no service-inventory manifests, only task/enable-service-inventory.json, which names service-inventory-secrets; and tmf-ai-demo: main.go calls erasure.LoadConsumerKeys, tag service-inventory-v1.0.0 and service-inventory-ci.yml exist, erasure queue absent from definitions.json. Diff has only this task's files. validate-task-board passes."
   }
 }
