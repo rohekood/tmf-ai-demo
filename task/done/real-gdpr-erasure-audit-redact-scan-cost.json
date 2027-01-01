@@ -1,7 +1,7 @@
 {
   "title": "audit.redact_subject scans the whole audit table on every erase",
   "description": "Found while doing real-gdpr-erasure-credit-check-followups (item 5). audit.redact_subject (pkg/erasure template audit_redact.up.sql.tmpl, a shared area) finds the subject's rows with a sequential scan of audit.logged_actions and a jsonb lookup per row: measured on PostgreSQL 15 in a container, one call that matches nothing takes 2.9 s over 600 000 audit rows, linear in the table, and the erase runs it inside the erase transaction, under the per-customer advisory lock, for every customer deleted and in every service. credit-check's migration 000007 (applied, not editable) did two unindexed scans plus a rewrite of every audit copy of an upper-case id: 51 s for 600 000 audit rows (300 000 rewritten twice), all inside one transaction.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "pkg/, services",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:19:01Z",
@@ -65,5 +64,12 @@
     "pr_number": 1153,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1153",
     "pushed_at": "2027-01-01T16:19:31Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T19:01:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1153",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at c994a38f. Index files follow MIGRATIONS.md CONCURRENTLY rules (single statement, no lock_timeout), down files DROP INDEX CONCURRENTLY IF EXISTS, candidate predicate is a superset of the WHERE clause's per-table id_keys EXISTS (and user_name when PseudonymiseActor), plan test asserts BitmapOr and no Seq Scan; mutation of the user_name arm fails the tests. 19 follow-up service tasks are new files only, no other checklist edited."
   }
 }
