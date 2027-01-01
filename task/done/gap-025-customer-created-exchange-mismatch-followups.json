@@ -1,0 +1,63 @@
+{
+  "title": "Follow-ups from gap-025-customer-created-exchange-mismatch",
+  "description": "Hand-offs from gap-025-customer-created-exchange-mismatch. The fix is an exchange-to-exchange binding customer.events -> tmf.events (evt.customer.#) in scripts/rabbitmq/definitions.json. tmf-gitops is on hold (owner decision of 2026-12-24), so the topology change is recorded here, ready for when gitops resumes, instead of on the tmf-gitops board.",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository), scripts/rabbitmq",
+  "depends_on": [
+    "gap-025-customer-created-exchange-mismatch"
+  ],
+  "checklist": [
+    {
+      "step": "When tmf-gitops work resumes, add to clusters/dev/release/rabbitmq/customer-management/bindings.yaml a Binding (rabbitmq.com/v1beta1, namespace tmf, vhost tmf, connectionSecret rabbitmq-topology-credentials) named for example customer-events-to-tmf-events with source customer.events, destination tmf.events, destinationType exchange, routingKey evt.customer.#. Both exchanges already exist there (customer-management/exchanges.yaml). Today prod has party's binding party.events <- tmf.events evt.customer.created, but nothing publishes evt.customer.created to tmf.events there, so party's race guard receives no event. Until this binding is applied the dev cluster shows the bug this task fixed in compose. Run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> to confirm no drift",
+      "done": true
+    },
+    {
+      "step": "MOVED to gap-025-customer-created-exchange-mismatch-followups-followups: Check that scripts/check-rabbitmq-gitops-sync.sh handles a destinationType exchange binding in both directions (gitops object missing from definitions.json, and the reverse pass); extend scripts/check-rabbitmq-gitops-sync.test.sh if it does not",
+      "done": true
+    },
+    {
+      "step": "MOVED to gap-025-customer-created-exchange-mismatch-followups-followups: The production RabbitMQ user (scripts/rabbitmq-setup-prod.sh) must be allowed to bind exchange to exchange: binding customer.events -> tmf.events needs write on tmf.events and read on customer.events; check the permission patterns there once gitops resumes (configure is empty, write and read are .* today, which suffices, but confirm against the applied user)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 ticked: the Binding customer-events-to-tmf-events is on tmf-gitops main.",
+      "rationale": "tmf-gitops commit 881c994 (PR #29, task customer-events-to-tmf-events-binding) added it to clusters/dev/release/rabbitmq/customer-management/bindings.yaml with source customer.events, destination tmf.events, destinationType exchange, routingKey evt.customer.#, vhost tmf, connectionSecret rabbitmq-topology-credentials. Both exchanges exist in customer-management/exchanges.yaml. scripts/check-rabbitmq-gitops-sync.sh run against an export of gitops origin/main prints 'definitions.json and gitops cover each other for every deployed service'. The name is the one the item suggested, so no new gitops task was needed. Rejected: raising a duplicate gitops task."
+    },
+    {
+      "timestamp": "2027-01-01T21:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 MOVED to gap-025-customer-created-exchange-mismatch-followups-followups, not ticked as done work.",
+      "rationale": "It is a tmf-ai-demo script/test item, not a gitops manifest, and this PR is board-only. Reading scripts/check-rabbitmq-gitops-sync.sh: the forward pass keys bindings on (source, destination, destinationType, routingKey), so an exchange-destination binding missing from definitions.json is reported. The reverse pass only examines bindings whose destination_type is queue and targets a deployed service's queue, so a definitions.json exchange-to-exchange binding missing from gitops is never reported. scripts/check-rabbitmq-gitops-sync.test.sh has no case with destinationType exchange. The follow-up carries the item verbatim plus a separate item naming that gap. Rejected: fixing the script here (board-only pattern)."
+    },
+    {
+      "timestamp": "2027-01-01T21:29:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 MOVED to gap-025-customer-created-exchange-mismatch-followups-followups, not ticked as done work.",
+      "rationale": "It asks to confirm against the applied production user, which needs cluster access and is not gitops manifest content. scripts/rabbitmq-setup-prod.sh sets configure \"\", write \".*\", read \".*\", which on its face suffices for the exchange-to-exchange binding. Gitops is no longer on hold, so the 'once gitops resumes' wording is stale; the follow-up carries the item verbatim and adds a separate item for that correction."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-created-exchange-mismatch-followups",
+    "pr_number": 1220,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1220",
+    "pushed_at": "2027-01-01T21:29:40Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:30:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1220",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; CI not awaited. Items verbatim vs origin/main (only MOVED prefix, done flags). Item 1 met on tmf-gitops main: 881c994 (PR #29) Binding customer-events-to-tmf-events, exchange dest, evt.customer.#. Script gap confirmed: reverse pass (check-rabbitmq-gitops-sync.sh ~l.93) only handles destination_type queue; test has no exchange case; tracked as a separate correction item in the follow-up. Moved items carried verbatim and unticked; decisions append-only; only this task's files changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:31:33Z",
+    "verdict": "merge",
+    "notes": "Re-checked: items verbatim vs origin/main (only MOVED prefix on items 2-3). Item 1 verified on tmf-gitops origin/main: 881c994 (PR #29) Binding customer-events-to-tmf-events, source customer.events, destination tmf.events, destinationType exchange, evt.customer.#. Follow-up carries moved items verbatim, unticked, plus two separate correction items. Spot-checked decisions: check-rabbitmq-gitops-sync.sh reverse pass only handles destination_type queue, test has no exchange case; rabbitmq-setup-prod.sh sets configure empty, write/read .*. Decisions unchanged since first commit (append-only). Diff has only this task's files; validate-task-board clean. Board-only PR, no code tests applicable. Moved items ticked as hand-off per board practice."
+  }
+}
