@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T07:58:54Z",
@@ -25,5 +25,11 @@
       "decision": "Replaced the per-line awk // stripper with an awk state machine over the whole file (block comments, raw strings across lines, interpreted strings, rune literals); the trailing sed block-comment pass is removed. Tests added to scripts/ci-changed-modules.test.sh.",
       "rationale": "Go tooling not relied on: CI runs this script in a plain shell step without a Go-parse dependency, and awk keeps it dependency-free. Rejected: a sed pre-pass for /* */ (cannot see strings) and documenting the raw-string limit (fails loud but blocks valid code)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/e2e-order-state-completed-after-saga-followups-followups-followups-followups",
+    "pr_number": 1053,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1053",
+    "pushed_at": "2027-01-01T07:59:12Z"
+  }
 }
