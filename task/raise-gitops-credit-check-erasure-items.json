@@ -1,7 +1,7 @@
 {
   "title": "Raise tmf-gitops items for credit-check GDPR erasure (ERASURE_REF_KEY, erasure queue, retention values)",
   "description": "Split from real-gdpr-erasure-credit-check (tmf-gitops work is on hold, so nothing was changed there). credit-check chart 0.5.0 fails closed without ERASURE_REF_KEY (env.erasure: key ERASURE_REF_KEY of tmf-secrets, the same value in every service; docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) unless env.appEnv is a development value. The queue q.credit-check.customer.erasure (bound to customer.events with evt.customer.deleted) with its dead-letter exchange q.credit-check.customer.erasure.dlx and DLQ q.credit-check.customer.erasure.dlq is already in scripts/rabbitmq/definitions.json and must be in the gitops RabbitMQ sync (scripts/check-rabbitmq-gitops-sync.sh); the DLQ depth alert must cover it. Optional values restrictedRetention.months (CREDIT_RESTRICTED_RETENTION_MONTHS, default 24, a recommendation the owner has not decided) and restrictedRetention.interval. ERASURE_EXPECTED_SERVICES of customer-management must list credit-check once the service is deployed.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "tmf-gitops",
   "depends_on": [
@@ -19,6 +19,15 @@
     {
       "step": "customer-management's ERASURE_EXPECTED_SERVICES includes credit-check",
       "done": false
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:00:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No new tmf-gitops task or PR raised: the three items are already carried by existing tmf-gitops tasks. All three checklist items stay unticked until their manifests are on tmf-gitops main.",
+      "rationale": "Checked tmf-gitops origin/main (3bcb3d6), its open PRs and PR #37 on 2027-01-01. (1) Item 1 (release values, ERASURE_REF_KEY via SOPS, restrictedRetention): task/enable-credit-check.json (on main; names this task as folded) sets env.erasure.secretName customer-management-erasure (the existing SOPS-delivered Secret, no plain-text key) and lists restrictedRetention as an owner-set value; tmf-gitops PR #37 (open, owner merges, not edited) adds task enable-credit-check-auth-and-probes with a restrictedRetention.months/interval item (service defaults 24 months and 1h unless the owner sets a period, an owner policy value not settled by TMF). (2) Item 2 (RabbitMQ sync): enable-credit-check has the step for q.credit-check.customer.erasure with .dlx and .dlq bound on customer.events with evt.customer.deleted, and its offline validation runs scripts/check-rabbitmq-gitops-sync.sh; the DLQ depth alert for every <queue>.dlq is task/rabbitmq-queue-metrics-dlq-alerts.json. (3) Item 3 (ERASURE_EXPECTED_SERVICES): enable-credit-check has the step that customer-management.erasure.expectedServices includes credit-check once its image confirms erasures. A duplicate task would conflict with these; rejected. Ticking the items was also rejected: they ask for values, topology and alert manifests, none of which is on gitops main (enable-credit-check is open and also waits on a credit-check release image)."
     }
   ]
 }
