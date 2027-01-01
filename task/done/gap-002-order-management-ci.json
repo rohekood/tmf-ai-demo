@@ -49,5 +49,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only PR. Item 1 verified: .github/workflows/order-management-ci.yml calls _service-ci-template.yml with paths services/order-management/** and pkg/**; main runs 53217189217 and 53198682509 succeeded. Item 2 verified unmet: git ls-remote --tags origin 'order-management-v*' is empty and gh release list has no order-management release (run 53217189217 skipped 'Build and push'). The orchestrator must not cut tags, so item 2 is handed off verbatim (MOVED) to gap-002-order-management-ci-followups, which depends on release-pipeline-first-release-verification. Corrections to the worker decision: it says 'tracked by release-pipeline-remaining-services-followups', but that task is closed and its item was MOVED to release-pipeline-first-release-verification; and 'no service ever releases' is false (30+ releases exist, e.g. service-inventory-v1.0.1, quote-v1.0.0): order-management has had no releasable commit under services/order-management since the workflow landed, so semantic-release-monorepo finds nothing. PR-title lint requiring conventional prefixes is already tracked as an item in real-release-pipeline-self-service-images-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:58:43Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (3 task files vs main). Item 1: order-management-ci.yml exists, main runs 53217189217 and 53198682509 succeeded. Item 2 unmet: no order-management-v* tag on origin; followups item text verbatim equals main's item 2 and is unticked; followups depends_on resolves (gap-002-order-management-ci, release-pipeline-first-release-verification). No other task edited, decisions append-only, board validator passes."
   }
 }
