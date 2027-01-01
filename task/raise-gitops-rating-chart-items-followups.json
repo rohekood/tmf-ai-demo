@@ -31,6 +31,10 @@
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
+    },
+    {
+      "step": "Refresh the stale wording in tmf-gitops task/enable-rating.json (image precondition item): it says tmf-ai-demo has no rating-v* tag and no rating CI workflow (written 2026-12-31), but tag rating-v1.0.0 exists and .github/workflows/rating-ci.yml has a build-and-push job, so the precondition is satisfiable",
+      "done": false
     }
   ],
   "questions": [],
