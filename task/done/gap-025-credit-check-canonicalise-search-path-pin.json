@@ -1,7 +1,7 @@
 {
   "title": "credit-check: pin the canonicalise_customer_id() trigger search_path from the catalog (migration 000009)",
   "description": "Split out of gap-025-customer-engagement-api-auth-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1004), whose checklist item 1 named customer-engagement and credit-check; the PR did customer-engagement only. credit-check migration 000007 defines canonicalise_customer_id() with search_path = pg_catalog, pg_temp and calls the hard-coded public.canonical_customer_id, which breaks in a deployment whose application schema is not public. Customer-engagement 000009 and agreement 000009 pin pg_catalog, <schema read from the catalog>, pg_temp instead.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/credit-check",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T00:24:59Z",
@@ -31,5 +30,12 @@
     "pr_number": 1015,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1015",
     "pushed_at": "2027-01-01T00:25:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T00:32:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1015",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (all credit-check packages, -race), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone pass. Mutations: pin removed fails; pin to hostile schema fails ('hijacked' stored). Down restores 000007 function: pg_get_functiondef identical before/after up+down. Consistent with customer-engagement and agreement 000009. Non-blocking findings tracked in gap-025-credit-check-canonicalise-search-path-pin-followups."
   }
 }
