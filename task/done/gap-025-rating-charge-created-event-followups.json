@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-rating-charge-created-event review",
   "description": "Non-blocking findings from the review of PR #1040 (https://github.com/rohekood/tmf-ai-demo/pull/1040), parent task gap-025-rating-charge-created-event.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/rating",
   "depends_on": [
@@ -64,24 +64,17 @@
     "pushed_at": "2027-01-01T08:54:15Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T08:59:34Z",
+    "reviewed_at": "2027-01-01T09:54:57Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1058",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "Tests (race, by package), coverage gate (services/rating 100%), golangci-lint, go vet, check-modules-standalone pass. Payload test passes at -count=20 -race. Mutations caught: @type, @referredType, isBilled true, Money fraction digits, href constant, tax rate digits, currency unit (each fails the payload test; all but the two digit-format ones also fail the API-alignment test)."
+        "summary": "Round-1 item fixed: docs/interfaces/billing.json evt.billing.charge.created now says the outbox row's retention and erasure scrub are tracked in gap-025-rating-outbox-personal-data-row (together with the PERSONAL_DATA.md row). That one description string is the only non-task change since the last review (git diff HEAD~1); no other stale pointer to this task id about moved items in docs, services or other tasks (remaining mentions are the moved-from references in the three target tasks, and a historical rationale in the closed gap-025-rating-charge-created-event, left as a snapshot)."
       },
       {
-        "summary": "MOVED items each carry explicit MOVED wording and a decision; the three target tasks exist with the item, depends_on and a real checklist. billingAccount.id decision matches TMF678 (BillingAccountRef to a TMF666 account); ARCHITECTURE.md calls the customer-id convention a deviation."
-      },
-      {
-        "summary": "Non-blocking finding tracked in gap-025-rating-charge-created-event-followups-followups: docs/interfaces/billing.json still points at this task for the outbox retention and erasure scrub, which moved to gap-025-rating-outbox-personal-data-row."
-      },
-      {
-        "summary": "pr-decision: the review's non-blocking finding (stale task pointer in docs/interfaces/billing.json evt.billing.charge.created description) is pulled into this PR: this PR moved the retention/erasure-scrub item to gap-025-rating-outbox-personal-data-row, so the pointer it left in a contract doc is one its own change made false; fixing it here is a one-line edit and a follow-up task for it would only chase this PR's own change. Follow-up task file gap-025-rating-charge-created-event-followups-followups removed."
+        "summary": "Rating tests by package with -race -p 1 pass, coverage gate services/rating 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone passes. Mutation: changing @type in publisher/events.go fails TestPublishChargeCreated_* (two) and TestChargeCreatedPayloadMatchesTheInterfaceDocument; reverted. Earlier accepted content (strengthened payload test, event-vs-read-API test, MOVED ticks with decisions) still holds."
       }
     ],
-    "notes": "No visible surface (event payload, tests and docs only), so no smoke run. pr-decision override: accept withdrawn for the stale task pointer in billing.json; rest of the review (payload test, alignment test, MOVED items with decisions and existing targets) looked sound on the diff skim."
-  },
-  "stage": "in_review"
+    "notes": "No visible surface, no smoke run. No non-blocking findings, so no follow-up task. CI: only CodeQL and Detect changes / standalone modules had finished green when this was written; the Go per-service jobs (including services/rating) were still queued on runners after ~50 minutes, so full CI was not confirmed by this review (the change since the last review is a docs string)."
+  }
 }
