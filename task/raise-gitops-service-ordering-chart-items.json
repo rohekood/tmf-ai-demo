@@ -56,5 +56,11 @@
       "rationale": "gitops enable-service-ordering (on gitops main) says the dev Secret is service-ordering-secrets (SOPS in rainoko/enercon-gitops), not tmf-secrets; dev networkPolicy chart values stay off (dev-network-policies decision) so the policy goes in clusters/dev/release/infra/network-policies/tmf.yaml; scripts/rabbitmq/definitions.json also defines q.service.ordering.assurance (raise-gitops-service-ordering-assurance-queue); services/service-ordering now consumes evt.customer.deleted (q.service-ordering.customer.erasure) and needs ERASURE_REF_KEY, which the chart cannot set yet: known gap, existing task service-ordering-chart-erasure-env, cited not duplicated. Original wording is never changed."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-service-ordering-chart-items",
+    "pr_number": 1213,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1213",
+    "pushed_at": "2027-01-01T21:26:31Z"
+  }
 }
