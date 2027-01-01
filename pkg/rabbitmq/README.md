@@ -64,11 +64,17 @@ which `Consumer` itself is built on, and settles the delivery from the result (`
 retry backoff in progress is aborted), then waits up to `WithShutdownGrace(d)` (default `DefaultShutdownGrace`, 5s) for
 the one handler that is running to finish and send its ack, and then closes the channel. A handler that succeeds inside
 the grace is acked, so a deploy no longer redelivers it; one that overruns is abandoned and redelivered as after a crash.
-`WithShutdownGrace(0)` closes without waiting. The wait is also skipped, or cut short, when the channel or connection is
-already closed or dies during it (the ack can no longer be sent and the broker has requeued the message), so a
-`Supervisor` reconnect after connection loss is never delayed by a blocked handler. The wait applies per consumer and only while a handler is running, so the
-worst case for a service that closes several consumers in sequence is one grace each; keep the sum below the pod's
-`terminationGracePeriodSeconds` (30s by default), and a handler's `WithMessageTimeout` already bounds how long it can run.
+`WithShutdownGrace(0)` closes without waiting. The wait is also skipped, or cut short, when the channel or connection
+is already closed or dies during it (the ack can no longer be sent and the broker has requeued the message), so a
+`Supervisor` reconnect after connection loss is never delayed by a blocked handler. Do not call `Close` from one of the
+consumer's own handlers: it would wait for that handler, that is for itself, and sit out the whole grace (bounded, no
+deadlock) before closing the channel; signal another goroutine to close it instead.
+
+The wait applies per consumer and only while a handler is running, so the worst case for a service that closes several
+consumers in sequence is one grace each (shopping-cart and assurance: 4 x 5s = 20s; plus 5s of HTTP shutdown in
+customer-management and party-management). That stays under the pod's `terminationGracePeriodSeconds` (30s by default),
+and a handler's `WithMessageTimeout` already bounds how long it can run. Keep the sum below that limit when adding
+consumers to a service, or lower `WithShutdownGrace`.
 A test that calls `Close` and then asserts queue depth is therefore deterministic for a handler that has returned.
 
 ### Queue topology and who creates it

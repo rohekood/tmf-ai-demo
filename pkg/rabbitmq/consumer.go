@@ -81,7 +81,8 @@ const DefaultShutdownGrace = 5 * time.Second
 // not redelivered on every deploy. A handler still running after d is abandoned: its message
 // stays unacked and the broker redelivers it, as after a crash. 0 closes immediately, without
 // waiting. Negative values are ignored. Close stops starting new handlers and aborts retry
-// backoff at once; only the attempt in progress is waited for.
+// backoff at once; only the attempt in progress is waited for. Close must not be called from a
+// handler of the same consumer: it would wait for itself and sit out the whole grace.
 func WithShutdownGrace(d time.Duration) ConsumerOption {
 	return func(c *rabbitConsumer) {
 		if d >= 0 {
@@ -641,7 +642,7 @@ func (c *rabbitConsumer) awaitInFlight(finished <-chan struct{}) {
 	select {
 	case <-finished:
 	case closeErr := <-c.chClosed: // the channel or connection died during the wait
-		_ = closeErr
+		_ = closeErr // errcheck treats a receive of *amqp.Error as an unchecked error
 	case <-timer.C:
 		slog.Warn("Consumer closed with a handler still running, its message will be redelivered",
 			"queue", c.queueName, "grace", c.shutdownGrace.String())

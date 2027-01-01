@@ -159,3 +159,31 @@ func TestConsumer_CloseStopsWaitingWhenTheConnectionDiesDuringTheWait(t *testing
 		t.Fatal("Close kept waiting after the connection died")
 	}
 }
+
+// Close must not be called from the consumer's own handler: it waits for that handler, i.e. for
+// itself, so it sits out the whole grace before closing the channel. The wait is bounded (no
+// deadlock), which this pins; the README and the WithShutdownGrace doc say not to do it.
+func TestConsumer_CloseFromItsOwnHandlerWaitsTheWholeGraceThenReturns(t *testing.T) {
+	const grace = 300 * time.Millisecond
+	self := make(chan rabbitmq.Consumer, 1)
+	took := make(chan time.Duration, 1)
+	handler := func(context.Context, []byte) error {
+		c := <-self
+		start := time.Now()
+		_ = c.Close()
+		took <- time.Since(start)
+		return nil
+	}
+	c, ex, _ := startConsumer(t, "evt.selfclose", handler, rabbitmq.WithShutdownGrace(grace))
+	_, ch := rawChannel(t)
+	self <- c
+	publishRaw(t, ch, ex, "evt.selfclose", amqp.Publishing{Body: []byte(`1`)})
+
+	select {
+	case d := <-took:
+		assert.GreaterOrEqual(t, d, grace, "Close inside the handler waits for itself for the whole grace")
+		assert.Less(t, d, grace+time.Second, "the wait is bounded, not a deadlock")
+	case <-time.After(waitFor):
+		t.Fatal("Close called from the consumer's own handler never returned")
+	}
+}

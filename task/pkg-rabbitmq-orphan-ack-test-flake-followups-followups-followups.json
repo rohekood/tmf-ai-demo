@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1103 (https://github.com/rohekood/tmf-ai-demo/pull/1103), parent task pkg-rabbitmq-orphan-ack-test-flake-followups-followups.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "pkg-rabbitmq-orphan-ack-test-flake-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "TestConsumer_CloseFromItsOwnHandlerWaitsTheWholeGraceThenReturns (pkg/rabbitmq/consumer_shutdown_integration_test.go) asserts d < grace+1s; on a heavily loaded host the time.Since after Close (channel close round trip) could exceed that. Loosen the upper bound (e.g. grace+5s, still far below waitFor) or assert only that it returned",
+      "done": false
+    }
+  ]
+}
