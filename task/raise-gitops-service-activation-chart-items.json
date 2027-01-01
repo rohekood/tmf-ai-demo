@@ -62,5 +62,11 @@
       "rationale": "tmf-gitops already has enable-service-activation covering these items (duplicating would be wrong). The chart and service match the items apart from the corrections above. The open question whether the mock NMS should be refused in production is already item 2 of gap-025-service-activation-chart-followups, and cutting the first service-activation-v* tag is a release action under docs/RELEASING.md, recorded as an item in the follow-up; no tmf-ai-demo code or chart gap found. enable-service-activation still says tmf-ai-demo has no service-activation CI workflow, but .github/workflows/service-activation-ci.yml has a build-and-push job; only the tag is missing (git tag -l 'service-activation*' is empty). That gitops wording is a separate item in the follow-up."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-service-activation-chart-items",
+    "pr_number": 1211,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1211",
+    "pushed_at": "2027-01-01T21:26:15Z"
+  }
 }
