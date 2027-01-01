@@ -1,0 +1,59 @@
+{
+  "title": "Board cleanup after mock-inventory was retired: gap-028-mock-images-ci and gap-025-checkout-capacity-hold-followups",
+  "description": "Split from gap-025-resource-inventory-followups, which retired mock-inventory (resource-allocation now answers both the saga and the capacity query, see q.resource.capacity). Two other tasks still mention it. Per the owner rule nobody edits another task's checklist: the owners update their tasks when they pick them up, this task only records what is stale.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "task",
+  "depends_on": [
+    "gap-025-resource-inventory-followups"
+  ],
+  "checklist": [
+    {
+      "step": "gap-028-mock-images-ci: stale mock-inventory wording tracked as an open item in gap-025-mock-inventory-retired-board-cleanup-followups",
+      "done": true
+    },
+    {
+      "step": "gap-025-checkout-capacity-hold-followups: stale step 1 wording tracked as an open item in gap-025-mock-inventory-retired-board-cleanup-followups",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:34:00Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-028-mock-images-ci is stale and must not be built as written: its title, description and first checklist step name ghcr.io/rohekood/mock-inventory with CMD_PATH ./cmd/mock-inventory/main.go, but cmd/mock-inventory, services mock-inventory and releases/charts/mock-inventory no longer exist (retired by gap-025-resource-inventory-followups; only releases/charts/mock-gis and mock-billing remain). The task is still needed for mock-gis and mock-billing, so it stays open; whoever picks it up must drop mock-inventory from the title, description and step 1 first.",
+      "rationale": "The 2026-12-24 owner rule forbids editing another open task's checklist, so the correction is recorded here instead. Rejected: editing gap-028-mock-images-ci.json directly (breaks that rule); closing it (the mock-gis and mock-billing images are still unpublished); a separate follow-up task (the owner of the task itself applies this two-word scope reduction)."
+    },
+    {
+      "timestamp": "2027-01-01T12:34:01Z",
+      "recorded_by": "task-worker",
+      "decision": "gap-025-checkout-capacity-hold-followups step 1 is stale: it says a chart-deployed pocv has no INVENTORY responder because mock-inventory no longer answers the saga and resource-allocation has no chart. Today resource-allocation answers both the saga and the capacity query, releases/charts/resource-allocation exists and is listed in releases/charts/tmf-platform/README.md (disabled by default), and the README has no mock-inventory line. The remaining real work in that step is only to state in the umbrella wiring and README that a deployment running the checkout saga must enable resource-allocation. Whoever picks the task up should reword step 1 accordingly and drop the mock-inventory README clause.",
+      "rationale": "Per the 2026-12-24 owner rule another open task's checklist is not edited here. Rejected: rewriting its checklist (rule); closing it as obsolete (the umbrella dependency statement is still missing and the task has other steps); a new follow-up task (the existing task already owns the work). releases/charts/tmf-platform is in flight elsewhere, so no chart change is made here."
+    },
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1: the two stale facts recorded in the earlier decisions are now tracked by the open task gap-025-mock-inventory-retired-board-cleanup-followups (depends_on this task), one checklist item per fact: (1) gap-028-mock-images-ci title/description/step 1 must no longer name mock-inventory (PR #1078 already drops it, so the item is to confirm that once #1078 merges and fix whatever remains); (2) gap-025-checkout-capacity-hold-followups step 1 must be reworded. The earlier two decisions stay as the evidence; the follow-up task is the tracking.",
+      "rationale": "The reviewer required real tracking that survives this task moving to done/. Rejected: one follow-up per affected task (two tasks of one-line edits, more board noise); recording gap-028 as fully covered by #1078 in a decision only (#1078 is not merged yet, so a confirming item is safer); editing the other tasks' checklists (forbidden by the 2026-12-24 owner rule)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-mock-inventory-retired-board-cleanup",
+    "pr_number": 1073,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1073",
+    "pushed_at": "2027-01-01T12:36:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:36:43Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1073",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: follow-up task gap-025-mock-inventory-retired-board-cleanup-followups is well-formed (open, M6, area task, depends_on resolves, two open items: gap-028 wording to confirm after #1078, checkout-capacity-hold-followups step 1 reword), so the two ticks have a real deliverable. Decisions append-only (third appended). Only this task and its follow-up touched; no other task edited. validate-task-board clean (1097 files). Board-only, no code checks needed. CI jobs were still pending at review time (CodeQL analyze)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T12:37:25Z",
+    "verdict": "merge",
+    "notes": "Diff is only this task (moved to done/) plus the new follow-up task. Follow-up is open with one open item per stale fact (gap-028 mock-inventory wording, still present in 3 places on main; checkout-capacity-hold-followups step 1, still 1 mention). Both ticks backed. Decisions append-only (3 added, none altered). Stale claims verified: no mock-inventory under cmd/services/charts; mock-gis, mock-billing, resource-allocation remain. validate_tasks.py: 1097 files, no violations. Board-only, no code checks needed."
+  }
+}
