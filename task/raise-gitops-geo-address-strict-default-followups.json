@@ -15,6 +15,10 @@
     {
       "step": "Link the GitOps PRs here and close this task when they are merged",
       "done": false
+    },
+    {
+      "step": "Non-blocking finding (review of #1187): tmf-gitops task/enable-geo-address does not fold raise-gitops-geo-address-strict-default-followups (its description lists only chart-items, id-key-secret, rpc-queue-ttl, gap-025 chart followups) and its values item does not name gazetteerStrict. The chart and service default to strict, so no gazetteerStrict value is needed; the enabling PR must only load the gazetteer (already an owner prerequisite) or state an explicit gazetteerStrict=false opt-in. Ask the gitops board to add this task to the folded list, and to correct its README item, which says that without entries every served city is ZONE_A/GPON: under the strict default such a city is out of footprint",
+      "done": false
     }
   ],
   "questions": [],
