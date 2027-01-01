@@ -1,0 +1,68 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review-sla review",
+  "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla (PR #975, https://github.com/rohekood/tmf-ai-demo/pull/975).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/pocv, docs",
+  "depends_on": [
+    "gap-025-credit-referral-review-sla"
+  ],
+  "checklist": [
+    {
+      "step": "An operator's own rejection that carries the reason 'review expired' (scripts/review-held-order.sh takes a free-text reason) is indistinguishable from the monitor's and ends the saga CREDIT_REVIEW_EXPIRED. Either let handleOrderReviewed require the history mark credit-review-expiry-requested for that reason, or document that the reason is reserved.",
+      "done": true
+    },
+    {
+      "step": "After the monitor writes credit-review-expiry-requested and queues the rejection, nothing re-checks a saga that stays HELD because Order Management never answers (command dead-lettered, e.g. an orderId no order has). Add a WARN log or a metric for a HELD saga with the mark older than a grace period, and document the manual recovery in docs/design/04_order_capture_saga.md s.7.",
+      "done": true
+    },
+    {
+      "step": "No test asserts that migration 000013 carries lock_timeout (migrate_test.go only applies the files): add a check that every pocv migration that runs CREATE INDEX or ALTER TABLE sets lock_timeout, or at least 000013.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T21:47:28Z",
+      "recorded_by": "task-worker",
+      "decision": "An answer is the monitor's expiry only when reason is 'review expired' AND the saga carries the history mark credit-review-expiry-requested; otherwise it is a plain CREDIT_REVIEW_REJECTED.",
+      "rationale": "Structural, inside pocv, with no change to Order Management's event contract, scripts/review-held-order.sh or shared areas. Rejected: a new source/actor field on evt.order.management.reviewed (needs the order-management service and its interface contract) and a reserved-words doc note (a string convention only). Service ARCHITECTURE.md is updated; docs/ARCHITECTURE.md s.2 still says reason alone decides (shared area, follow-up needed)."
+    },
+    {
+      "timestamp": "2026-12-31T21:47:28Z",
+      "recorded_by": "task-worker",
+      "decision": "A saga still HELD 1h after credit-review-expiry-requested gets the command re-sent (max 3, history credit-review-expiry-resent), then one ERROR log and history credit-review-expiry-stuck; constants, not env settings.",
+      "rationale": "Bounded and idempotent (Order Management's review is idempotent), same transaction-mark pattern as the reminder. Rejected: unbounded re-send (floods a dead-letter queue) and a metric (no metrics stack in pocv); a log message is the alert channel like the other SLA messages. Env settings skipped to keep config surface small. ReviewTick's signature is unchanged, so re-sends are not counted in its return values."
+    },
+    {
+      "timestamp": "2026-12-31T21:47:28Z",
+      "recorded_by": "task-worker",
+      "decision": "The migration lock_timeout test enforces up and down files after 000012; 000001-000012 are exempt.",
+      "rationale": "Those were applied everywhere long ago and are not rewritten; 000013 is the first with the rule. The test also checks the setting precedes the first locking statement, and fails if no migration exercises it."
+    },
+    {
+      "timestamp": "2026-12-31T22:10:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the 'alerts once' test in this PR instead of leaving it as a follow-up: after the final 'after the alert' tick, TestReviewTick_ResendsAnUnansweredExpiryThenAlertsOnce asserts the stuck ERROR log count == 1 and the credit-review-expiry-stuck history entry count == 1. Removed the matching item from task/gap-025-credit-referral-review-sla-followups-followups.json.",
+      "rationale": "pr-decision found the stuck guard in expiryFollowUp was unprotected. Proved: replacing it with 'if false && ...' now fails the test (2 stuck log lines, 2 history entries); the mutation was reverted. Rejected: a separate new test (the existing scenario already reaches the post-alert state)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-sla-followups",
+    "pr_number": 1002,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1002",
+    "pushed_at": "2026-12-31T21:47:50Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T22:51:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1002",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at 7d6940a1: only the test and task files changed since the previous accepted review. Mutation 'if false && hasHistoryEvent(..., HistoryCreditReviewExpiryStuck)' in expiryFollowUp now fails TestReviewTick_ResendsAnUnansweredExpiryThenAlertsOnce (2 stuck ERROR lines, 2 stuck history entries); reverted. pocv tests -race -p 1 all 12 packages pass, coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone exit 0, CI green incl. CI summary. No new non-blocking findings; earlier ones remain in gap-025-credit-referral-review-sla-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T23:34:30Z",
+    "verdict": "merge",
+    "notes": "Re-checked head 6233b275 after rework: mutation 'if false && hasHistoryEvent(..., HistoryCreditReviewExpiryStuck)' in expiryFollowUp now fails TestReviewTick_ResendsAnUnansweredExpiryThenAlertsOnce (2 stuck ERROR lines, 2 stuck history entries); reverted. Only the test and task files changed since the previously reviewed head; the follow-up removal matches the fix. pocv tests -race -p 1 pass for all 12 packages, coverage gate 100%, golangci-lint 0 issues, check-modules-standalone ok, CI green incl. CI summary."
+  }
+}

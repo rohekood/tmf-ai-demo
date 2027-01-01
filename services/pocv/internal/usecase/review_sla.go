@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 	_ "time/tzdata" // the time zone of the working hours must resolve in the distroless image
 
@@ -29,6 +30,12 @@ const (
 	DefaultWorkdayStart   = "09:00" // DefaultReviewSLA's startMin
 	DefaultWorkdayEnd     = "17:00" // DefaultReviewSLA's endMin
 
+	// DefaultExpiryResendAfter is how long the monitor waits for Order Management's answer to the
+	// expiry command before it sends the command again; DefaultExpiryMaxResends bounds the re-sends,
+	// after which the saga is reported once as stuck.
+	DefaultExpiryResendAfter = time.Hour
+	DefaultExpiryMaxResends  = 3
+
 	// maxReminderAfter bounds ReminderAfter so counting working time stays a short loop.
 	maxReminderAfter = 30 * 24 * time.Hour
 
@@ -45,6 +52,10 @@ type ReviewSLA struct {
 	ReminderAfter time.Duration
 	// ExpireAfter is the wall-clock time after the hold at which the order is rejected.
 	ExpireAfter time.Duration
+	// ResendAfter is the wall-clock time after the expiry command (or its last re-send) at which a
+	// saga still HELD gets the command again; MaxResends re-sends at most, then one alert.
+	ResendAfter time.Duration
+	MaxResends  int
 	loc         *time.Location
 	startMin    int // minutes after midnight the working day starts
 	endMin      int // minutes after midnight the working day ends
@@ -58,6 +69,7 @@ func DefaultReviewSLA() ReviewSLA {
 	loc, _ := time.LoadLocation(DefaultReviewTimezone) // embedded tzdata: it always resolves
 	return ReviewSLA{
 		ReminderAfter: DefaultReviewReminderAfter, ExpireAfter: DefaultReviewExpireAfter, loc: loc,
+		ResendAfter: DefaultExpiryResendAfter, MaxResends: DefaultExpiryMaxResends,
 		startMin: 9 * 60, endMin: 17 * 60,
 	}
 }
@@ -86,7 +98,10 @@ func NewReviewSLA(reminderAfter, expireAfter time.Duration, timezone, workdaySta
 	if start >= end {
 		return ReviewSLA{}, fmt.Errorf("workday start %s must be before its end %s", workdayStart, workdayEnd)
 	}
-	return ReviewSLA{ReminderAfter: reminderAfter, ExpireAfter: expireAfter, loc: loc, startMin: start, endMin: end}, nil
+	return ReviewSLA{
+		ReminderAfter: reminderAfter, ExpireAfter: expireAfter, ResendAfter: DefaultExpiryResendAfter, MaxResends: DefaultExpiryMaxResends,
+		loc: loc, startMin: start, endMin: end,
+	}, nil
 }
 
 // clockMinutes parses "HH:MM" into minutes after midnight.
@@ -196,6 +211,8 @@ const (
 	reviewNothing reviewAction = iota
 	reviewRemind
 	reviewExpire
+	reviewResend // the expiry command got no answer: send it again
+	reviewStuck  // ... and the re-sends got none either: alert once
 )
 
 // reviewDue reports, without a lock, whether the saga needs the SLA now (cheap filter: the sweep
@@ -213,7 +230,7 @@ func (m *TimeoutMonitor) reviewAction(s *domain.SagaInstance) reviewAction {
 	}
 	entries := historyEntries(s.History)
 	if hasHistoryEvent(entries, domain.HistoryCreditReviewExpiryRequested) {
-		return reviewNothing
+		return m.expiryFollowUp(s, entries)
 	}
 	held := heldSince(s, entries)
 	now := m.now()
@@ -224,6 +241,35 @@ func (m *TimeoutMonitor) reviewAction(s *domain.SagaInstance) reviewAction {
 		return reviewRemind
 	}
 	return reviewNothing
+}
+
+// expiryFollowUp decides what a saga still HELD after the expiry command was queued needs: Order
+// Management normally answers within seconds, so a saga that is still HELD ResendAfter after the
+// command (or its last re-send) did not get it (dead-lettered, lost). The command is re-sent up to
+// MaxResends times (Order Management's review is idempotent), then the saga is reported once.
+func (m *TimeoutMonitor) expiryFollowUp(s *domain.SagaInstance, entries []map[string]any) reviewAction {
+	if hasHistoryEvent(entries, domain.HistoryCreditReviewExpiryStuck) {
+		return reviewNothing
+	}
+	last := s.CreatedAt
+	if t, ok := lastEventTime(entries, domain.HistoryCreditReviewExpiryRequested, domain.HistoryCreditReviewExpiryResent); ok {
+		last = t
+	}
+	if m.now().Before(last.Add(m.sla.ResendAfter)) {
+		return reviewNothing
+	}
+	if countHistoryEvents(entries, domain.HistoryCreditReviewExpiryResent) < m.sla.MaxResends {
+		return reviewResend
+	}
+	return reviewStuck
+}
+
+// expiryCommand is the review command of the automatic rejection: the one a person's rejection is.
+// It carries no user, so Order Management audits it as the system, not as the customer who
+// started the saga.
+func expiryCommand(ctx context.Context, orderID string) domain.OutboxEvent {
+	cmd, _ := json.Marshal(map[string]any{"orderId": orderID, "decision": orderDecisionRejected, "reason": domain.ReviewExpiredReason})
+	return newOutboxEvent(ctx, rabbitmq.CmdOrderManagementReview, cmd, "")
 }
 
 // review applies the SLA to one saga under its row lock, re-deciding from the locked row (a
@@ -249,14 +295,25 @@ func (m *TimeoutMonitor) review(ctx context.Context, id string) (reminded, expir
 		case reviewExpire:
 			saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": domain.HistoryCreditReviewExpiryRequested, "orderId": *saga.OrderID})
 			saga.UpdatedAt = now
-			// The command is the one a person's rejection is; it carries no user, so Order
-			// Management audits it as the system, not as the customer who started the saga.
-			cmd, _ := json.Marshal(map[string]any{"orderId": *saga.OrderID, "decision": orderDecisionRejected, "reason": domain.ReviewExpiredReason})
-			if uerr := m.repo.Update(ctx, saga, []domain.OutboxEvent{newOutboxEvent(ctx, rabbitmq.CmdOrderManagementReview, cmd, "")}); uerr != nil {
+			if uerr := m.repo.Update(ctx, saga, []domain.OutboxEvent{expiryCommand(ctx, *saga.OrderID)}); uerr != nil {
 				return uerr
 			}
 			slog.WarnContext(ctx, domain.OperatorExpiryLogMessage, attrs...)
 			expired = 1
+		case reviewResend:
+			saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": domain.HistoryCreditReviewExpiryResent, "orderId": *saga.OrderID})
+			saga.UpdatedAt = now
+			if uerr := m.repo.Update(ctx, saga, []domain.OutboxEvent{expiryCommand(ctx, *saga.OrderID)}); uerr != nil {
+				return uerr
+			}
+			slog.WarnContext(ctx, domain.OperatorExpiryResentLogMessage, attrs...)
+		case reviewStuck:
+			saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": domain.HistoryCreditReviewExpiryStuck, "orderId": *saga.OrderID})
+			saga.UpdatedAt = now
+			if uerr := m.repo.Update(ctx, saga, nil); uerr != nil {
+				return uerr
+			}
+			slog.ErrorContext(ctx, domain.OperatorExpiryStuckLogMessage, attrs...)
 		}
 		return nil
 	})
@@ -281,6 +338,33 @@ func hasHistoryEvent(entries []map[string]any, event string) bool {
 		}
 	}
 	return false
+}
+
+// countHistoryEvents counts the entries of the history with the event name.
+func countHistoryEvents(entries []map[string]any, event string) int {
+	n := 0
+	for _, e := range entries {
+		if e["event"] == event {
+			n++
+		}
+	}
+	return n
+}
+
+// lastEventTime is the time of the newest entry whose event is one of the names.
+func lastEventTime(entries []map[string]any, events ...string) (time.Time, bool) {
+	var last time.Time
+	found := false
+	for _, e := range entries {
+		at, ok := e["at"].(string)
+		if !ok || !slices.Contains(events, fmt.Sprint(e["event"])) {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, at); err == nil && (!found || t.After(last)) {
+			last, found = t, true
+		}
+	}
+	return last, found
 }
 
 // heldSince is when the saga became HELD: the time of its newest credit-review-held history entry,
