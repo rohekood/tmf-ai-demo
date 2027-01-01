@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from harness-rules-cross-task-checklist-edits review",
   "description": "Non-blocking findings from the review of harness-rules-cross-task-checklist-edits (PR #1149). CLAUDE.md is a humanMergePaths path, so a human merges any change.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": "CLAUDE.md (harness rules block)",
   "skill": null,
@@ -14,11 +14,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/harness-rules-cross-task-checklist-edits-followups",
     "pr_number": 1175,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1175",
     "pushed_at": "2027-01-01T21:05:22Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:05:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1175",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only change. CLAUDE.md wording matches docs/TASK_BOARD_CONVENTIONS.md (original text kept, MOVED to <task-id>: prefix, never deleted, decisions entry naming the receiving task); no other rule changed; the MOVED tick policy (owner-board-moved-item-tick-policy) is left unsettled. harness-rules-followup-check-closed-target is closed and merged (#1163) so no hunk conflict; no other open PR touches CLAUDE.md. validate-task-board passes."
   }
 }
