@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T03:41:09Z",
@@ -31,5 +31,11 @@
       "decision": "newExpiryRef returns the crypto/rand error; the monitor's review transaction fails with it (nothing marked or queued, retried next tick). Seam: package var randRead.",
       "rationale": "Failing the tick is safer than logging and continuing with a guessable ref; rejected: panic (would take the monitor down)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-sla-followups-followups-followups",
+    "pr_number": 1033,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1033",
+    "pushed_at": "2027-01-01T03:41:27Z"
+  }
 }
