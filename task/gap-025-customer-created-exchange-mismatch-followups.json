@@ -42,5 +42,11 @@
       "rationale": "It asks to confirm against the applied production user, which needs cluster access and is not gitops manifest content. scripts/rabbitmq-setup-prod.sh sets configure \"\", write \".*\", read \".*\", which on its face suffices for the exchange-to-exchange binding. Gitops is no longer on hold, so the 'once gitops resumes' wording is stale; the follow-up carries the item verbatim and adds a separate item for that correction."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-created-exchange-mismatch-followups",
+    "pr_number": 1220,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1220",
+    "pushed_at": "2027-01-01T21:29:40Z"
+  }
 }
