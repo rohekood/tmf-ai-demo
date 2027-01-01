@@ -103,7 +103,7 @@
       "rationale": "A constant collides on the partial unique index idx_consents_standing (account_id, payment_method_ref, text_version, order_id) WHERE withdrawn_at IS NULL when an account has two standing consents for different cards with the same text version and order (23505, erasure rolls back forever). The id is unique, so no collision is possible and the update stays idempotent. Rejected: withdraw-on-erase (changes the proof: a withdrawal time the customer never gave), and reshaping the index (a migration for what one expression fixes; the index is right for live rows). The same card twice standing is impossible by the index; the test covers a withdrawn row next to a standing one of the same card instead."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/real-bill-collection-consent",
     "pr_number": 1030,
@@ -111,16 +111,16 @@
     "pushed_at": "2027-01-01T02:55:04Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T03:32:30Z",
+    "reviewed_at": "2027-01-01T04:09:33Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1030",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "BLOCKING: erasing a customer fails (23505 idx_consents_standing) when the account has two standing consents for different payment methods with the same text_version and order_id (including the empty order_id of a consent given outside an order): the erasure UPDATE sets every payment_method_ref to 'erased', so the partial unique index (account_id, payment_method_ref, text_version, order_id) WHERE withdrawn_at IS NULL collides, the whole erasure transaction rolls back and a GDPR erasure can never complete for that customer. Reproduced with a throwaway test (seed + SaveConsent of a second token with same text version and order, then EraseCustomer). Fix so the erasure cannot violate the index (e.g. replace the ref with a per-row value such as 'erased:'||id, or make the unique index not depend on a column erasure rewrites) and add a test for two standing consents of one account.",
-        "file": "services/account-payment/internal/adapter/repository/erase.go",
-        "line": 199
+        "summary": "BLOCKING: data race in the PR's own test, failing CI job Go (services/billing-invoicing) (race tests step): TestRun_ABillWithoutConsentIsSkippedNotChargedAndNotRetried reads ap.issued[id] without the collectingAP mutex while collectingAP.ServeHTTP (collection_test.go:103) writes the map under c.mu for the other bills still being requested. Fix: read it through a locked accessor (like count()) and add a locked getter for issued; it did not show locally, the CI runner hit it.",
+        "file": "services/billing-invoicing/cmd/server/collection_test.go",
+        "line": 458
       }
     ],
-    "notes": "Everything else verified: tests for both modules pass with -race; coverage gate 100% for both; golangci-lint, go vet, gofmt, check-modules-standalone clean; mutations (consent check dropped, >= instead of >, withdrawn ignored) each fail tests; consent read under the payment lock with FOR SHARE and a real-DB test that the withdrawal waits; billIssuedAt is billing's own BillDate; replay answered before the consent check; only CollectBill sets OffSession. CI was still running (customer-engagement, resource-inventory, tests/e2e) at review time."
+    "notes": "Round-1 blocker fixed and verified: erasure now sets 'erased:'||id per row; idx_consents_standing is the only unique index besides the PK, so no collision; second erasure idempotent (value derives from the constant and id, not the old ref); erased ref cannot authorise a charge (erased account is closed and tombstoned, no consent can be recorded for it); mutation constant 'erased' makes TestEraseKeepsEveryConsentOfAnAccountWithSeveralMethods and TestEraseCustomer... fail with 23505. Money mutations (consent check dropped, Active ignored) still fail tests. Local: all packages of both modules pass -race; coverage gate 100% both; golangci-lint, go vet, check-modules-standalone clean. CI at review time: Go (services/billing-invoicing) FAILED with the race above; Go (services/geo-address) failed (untouched module, likely flake, log unavailable while run in progress); about 20 other Go jobs still pending (runner queue), account-payment job not yet finished."
   }
 }

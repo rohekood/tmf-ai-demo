@@ -23,6 +23,10 @@
     {
       "step": "A consent can be recorded for any payment method token by a token with paymentconsent:write for the own customer, without Account Payment checking that the method was ever used on that account; harmless for charging (the method on file comes from the account's own payments) but record it as an accepted property or validate it, and say which in the ARCHITECTURE.md",
       "done": false
+    },
+    {
+      "step": "Defence in depth for the erased consent ref: ConsentRequest.Validate accepts any visible ASCII method ref, including one that starts with 'erased:' (the form erasure writes). It cannot authorise a charge today (an erased account is closed and customer-tombstoned, so no consent can be recorded for it and no method on file matches), but reject refs with the 'erased' prefix in domain.ConsentRequest.Validate (and the payment method id rules) so that stays true by construction, with a test",
+      "done": false
     }
   ]
 }
