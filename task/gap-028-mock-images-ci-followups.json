@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T15:08:13Z",
@@ -41,5 +41,11 @@
       "decision": "Document workflow_dispatch on main as the way to release Dockerfile/go.mod/pkg changes; no change to release scoping.",
       "rationale": "The template's dispatch path already force-cuts a patch tag and pushes. Widening semantic-release scope would create releases for unrelated pkg/** changes. Documented in releases/README.md and the workflow header."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-028-mock-images-ci-followups",
+    "pr_number": 1119,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1119",
+    "pushed_at": "2027-01-01T15:08:50Z"
+  }
 }
