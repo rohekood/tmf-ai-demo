@@ -53,5 +53,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Accepted. PR runs skip ghcr login, push:false, no secret use; other callers have no pull_request trigger; all six SHA pins verified against tags (semantic-release-action pin is v8.1.4, tip of v8 branch); docs match behaviour; CI incl. Workflow lint and both mock build jobs green at 4debe041. Non-blocking items tracked in gap-028-mock-images-ci-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T16:20:48Z",
+    "verdict": "merge",
+    "notes": "Read full diff. PR runs skip ghcr login and push:false; semantic-release, tag push and Force patch release steps are gated to main/workflow_dispatch; no secrets reachable on pull_request. All six SHA pins verified against tags via gh api (semantic-release-action pin = v8.1.4). Docs in releases/README.md and workflow header match behaviour. git diff --stat 4debe041 HEAD is task JSON only. validate-task-board clean. Workflow-only change, so relied on green CI at 4debe041 (Workflow lint, both mock build jobs) instead of Go coverage. Follow-up task for the pin comment and read-only token exists."
   }
 }
