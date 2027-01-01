@@ -1,7 +1,7 @@
 {
   "title": "Show the campaign (and tier) discount as a TMF priceAlteration on cart, quote and order",
   "description": "Owner 2026-12-24: the cart/order should show the campaign effect as a TMF priceAlteration. Checked 2026-12-31: Pricing's cmd.cart.price.update carries itemPrices[].discounts [{name, amount}] but cart, quote and order contracts have no priceAlteration. Map each discount to a priceAlteration (name, priceType, price.dutyFreeAmount negative, applicationDuration) without changing Pricing's contract. Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/shopping-cart, services/quote, services/order-management, docs/interfaces",
   "depends_on": [
@@ -10,15 +10,48 @@
   "checklist": [
     {
       "step": "Cart stores and returns priceAlteration[] per item built from discounts[]; contract in docs/interfaces/shopping-cart.json; tests",
-      "done": false
+      "done": true
     },
     {
       "step": "Quote and order carry the same alterations through (docs/interfaces/quote.json, order-management.json); amounts match Pricing's rounding",
-      "done": false
+      "done": true
     },
     {
       "step": "Checks and coverage pass; smoke shows a discounted cart line with its alteration",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Each Pricing discounts[] entry becomes one priceAlteration {name, priceType: recurring, price.dutyFreeAmount {unit: item currency, value: Pricing's negative per-unit amount}} on the RECURRING itemPrice entry of the item (cart), quoteItemPrice unitPrice entry (quote) and orderItemPrice (order); unitPrice stays the price after alterations.",
+      "rationale": "TMF663 cartItem.itemPrice / TMF622 orderItemPrice / TMF648 QuotePrice each carry priceAlteration[]; TMF622 Price is what the customer pays and PriceAlteration explains the reduction (priceType, name, price). The discount applies to the recurring price only (the one-time fee is never discounted, docs/design/05 s.4). Rejected: a cart-level alteration (discounts are per item) and a new flat field (the additive itemPrice shape is the established pattern)."
+    },
+    {
+      "timestamp": "2027-01-01T21:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "applicationDuration is omitted.",
+      "rationale": "TMF622 PriceAlteration.applicationDuration is optional (number of periods the alteration applies; absent = not limited). Pricing's contract carries no duration and must not change; a campaign's validFor bounds when it can be bought, not how long a bought price is discounted, so inventing a duration would misstate the price. The task text lists applicationDuration, but TMF leaves it optional and nothing settles a value. Rejected: a made-up duration or extending Pricing's contract."
+    },
+    {
+      "timestamp": "2027-01-01T21:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Amounts are copied as Pricing sent them (already rounded to the cent), never recomputed; stored as JSONB cart_items.price_alterations (cart migration 000011, nullable, lock_timeout set, LOSSY down marker); quote and order need no migration because quote items are JSON and order stores the cart document as received.",
+      "rationale": "Copying guarantees 'amounts match Pricing's rounding' with no second rounding path. Rejected: a separate price_alterations table (over-engineered for a display list) and normalised columns."
+    },
+    {
+      "timestamp": "2027-01-01T21:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "services/pocv (CartSnapshot) and order-management (test only) are touched minimally although other work is in flight there.",
+      "rationale": "An order started from an accepted quote is built from POCV's CartSnapshot, which otherwise drops the alterations; the diff is one struct field and a map entry. Order Management is pass-through JSON, so only a regression test was added in a new file to avoid merge conflicts."
+    },
+    {
+      "timestamp": "2027-01-01T21:38:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart bump.",
+      "rationale": "No file under releases/charts changes; the migration is embedded in the service image."
     }
   ]
 }

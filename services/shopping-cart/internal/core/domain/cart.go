@@ -60,6 +60,38 @@ type CartItem struct {
 	OneTimeTaxRate    float64 `json:"-"`
 	OneTimeNetAmount  float64 `json:"-"` // OneTimeUnitAmount x Quantity
 	OneTimeTaxAmount  float64 `json:"-"`
+	// PriceAlterations explain the recurring UnitAmount: the tier discount and each campaign that
+	// Pricing listed in itemPrices[].discounts. Exposed as the priceAlteration of the recurring
+	// itemPrice entry (see MarshalJSON), never as a flat field; empty when nothing was discounted.
+	PriceAlterations []PriceAlteration `json:"-"`
+}
+
+// PriceAlteration is a TMF622/TMF663 priceAlteration of the recurring price of one unit, built
+// from one of Pricing's discounts[] (docs/interfaces/shopping-cart.json). It is stored and
+// published in this JSON shape.
+type PriceAlteration struct {
+	Name      string          `json:"name"`
+	PriceType string          `json:"priceType"`
+	Price     AlterationPrice `json:"price"`
+}
+
+// AlterationPrice is the price of a PriceAlteration: a negative duty-free amount, net of VAT like
+// the unit price it explains.
+type AlterationPrice struct {
+	DutyFreeAmount Money `json:"dutyFreeAmount"`
+}
+
+// Money is a TMF amount with its currency.
+type Money struct {
+	Unit  string  `json:"unit"`
+	Value float64 `json:"value"`
+}
+
+// NewPriceAlteration maps one Pricing discount (name, negative amount per unit) to a priceAlteration
+// of the recurring price. The amount is copied as Pricing sent it, already rounded to the cent.
+func NewPriceAlteration(name string, amount float64, currency string) PriceAlteration {
+	return PriceAlteration{Name: name, PriceType: PriceTypeRecurring,
+		Price: AlterationPrice{DutyFreeAmount: Money{Unit: currency, Value: amount}}}
 }
 
 // Price types of the TMF663 price entries.
@@ -104,6 +136,9 @@ func (c CartItem) MarshalJSON() ([]byte, error) {
 	recurring := map[string]any{"priceType": PriceTypeRecurring, "unitPrice": c.UnitAmount, "currency": c.Currency}
 	if c.TaxRate != nil {
 		recurring["taxRate"] = *c.TaxRate
+	}
+	if len(c.PriceAlterations) > 0 {
+		recurring["priceAlteration"] = c.PriceAlterations
 	}
 	itemPrice := []map[string]any{recurring}
 	if c.HasOneTime() {

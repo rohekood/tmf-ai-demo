@@ -163,6 +163,7 @@ func TestMigrations000008And000009_DownThenUpRoundTrip(t *testing.T) {
 	}
 
 	require.NoError(t, m.Up())
+	require.NoError(t, m.Migrate(10), "000011 (price_alterations) is not part of this test")
 	assert.EqualValues(t, 1, ledger())
 	assert.EqualValues(t, 2, redact())
 

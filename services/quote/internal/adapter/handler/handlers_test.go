@@ -317,6 +317,19 @@ func TestRest_ACartWithAFeeCarriesItAsAOneTimePriceNextToTheRecurringTotal(t *te
 		gjson(t, body, "quoteTotalPrice"))
 }
 
+func TestRest_ADiscountedItemCarriesItsPriceAlterationOnTheUnitPrice(t *testing.T) {
+	q := sampleQuote()
+	q.Items[0].PriceAlterations = []domain.PriceAlteration{
+		{Name: "VIP tier discount", PriceType: "recurring", Price: domain.AlterationPrice{DutyFreeAmount: domain.Money{Unit: "EUR", Value: -4}}}}
+	uc := &fakeUC{quote: q, now: t0.Add(2 * time.Hour)}
+
+	_, body := do(t, handler.NewRestHandler(uc).Handler(), http.MethodGet, handler.BasePath+"/q1", "")
+
+	assert.JSONEq(t, `[{"priceType":"unitPrice","price":{"dutyFreeAmount":{"unit":"EUR","value":15.99}},
+		"priceAlteration":[{"name":"VIP tier discount","priceType":"recurring","price":{"dutyFreeAmount":{"unit":"EUR","value":-4}}}]}]`,
+		gjson(t, body, "quoteItem", 0, "quoteItemPrice"))
+}
+
 // gjson returns the value at path (object keys and array indexes) of a JSON body, re-encoded.
 func gjson(t *testing.T, body string, path ...any) string {
 	t.Helper()

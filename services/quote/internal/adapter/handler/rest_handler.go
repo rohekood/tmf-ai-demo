@@ -63,6 +63,15 @@ type price struct {
 type itemPrice struct {
 	PriceType string `json:"priceType"`
 	Price     price  `json:"price"`
+	// PriceAlteration (TMF648 QuotePrice) is on the unitPrice entry of a discounted item.
+	PriceAlteration []priceAlteration `json:"priceAlteration,omitempty"`
+}
+
+// priceAlteration is the TMF648 PriceAlteration: the price is negative, net like unitPrice.
+type priceAlteration struct {
+	Name      string `json:"name"`
+	PriceType string `json:"priceType"`
+	Price     price  `json:"price"`
 }
 
 type ref struct {
@@ -111,6 +120,11 @@ func fromDomain(q domain.Quote, now time.Time) quote {
 		items[i] = quoteItem{
 			ID: it.ID, Action: "add", Quantity: it.Quantity, ProductOffering: ref{ID: it.OfferingID},
 			QuoteItemPrice: []itemPrice{{PriceType: "unitPrice", Price: price{DutyFreeAmount: money{Unit: it.Currency, Value: it.UnitAmount}}}},
+		}
+		for _, a := range it.PriceAlterations {
+			items[i].QuoteItemPrice[0].PriceAlteration = append(items[i].QuoteItemPrice[0].PriceAlteration, priceAlteration{
+				Name: a.Name, PriceType: a.PriceType,
+				Price: price{DutyFreeAmount: money{Unit: a.Price.DutyFreeAmount.Unit, Value: a.Price.DutyFreeAmount.Value}}})
 		}
 		if fee := it.OneTime; fee != nil {
 			// The fee of one unit, net, with its VAT rate: the line's net and VAT are in the totals.
