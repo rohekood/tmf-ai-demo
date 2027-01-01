@@ -12,6 +12,10 @@
       "done": true
     },
     {
+      "step": "MOVED to ci-shellcheck-workspace-devcontainer-install: Install shellcheck pinned to v0.10.0 in the devcontainer: MOVED to ci-shellcheck-workspace-devcontainer-install (the devcontainer is the workspace's, outside this repo)",
+      "done": true
+    },
+    {
       "step": "Add a shellcheck harness check over scripts/*.sh (scripts/shellcheck.sh) that passes locally with the same flags CI uses",
       "done": true
     }
@@ -40,6 +44,12 @@
       "recorded_by": "task-worker",
       "decision": "Moved the shellcheck pin from 0.10.0 to 0.12.0 in scripts/shellcheck.sh (version, header, image tag plus digest), the harness.json setup text and scripts/README.md, matching main's ci.yml SHELLCHECK_IMAGE.",
       "rationale": "Main's CI now pins koalaman/shellcheck v0.12.0 by digest; a 0.10.0 pin here would lint differently from CI. The repo has no .devcontainer (the devcontainer install is the separate workspace task), so nothing to change there. Earlier checklist text mentioning 0.10.0 is left as history."
+    },
+    {
+      "timestamp": "2027-01-01T20:22:11Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Restored the checklist item 'Install shellcheck pinned to v0.10.0 in the devcontainer' that my earlier review commit deleted, prefixed 'MOVED to ci-shellcheck-workspace-devcontainer-install: ' and ticked per current practice for MOVED items.",
+      "rationale": "Checklist items are never deleted (board rule); the install deliverable is tracked by ci-shellcheck-workspace-devcontainer-install, and the stale 0.10.0 wording is covered by follow-up 4."
     }
   ],
   "git": {
@@ -49,7 +59,7 @@
     "pushed_at": "2027-01-01T16:19:24Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T20:21:21Z",
+    "reviewed_at": "2027-01-01T20:22:11Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1152",
     "verdict": "accepted",
     "comments": [],
