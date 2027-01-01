@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T07:55:00Z",
@@ -31,5 +31,11 @@
       "decision": "Only TestConsumer_SuccessAcksAndLeavesDLQEmpty in pkg/rabbitmq was exposed to the Close-vs-ack race; the drain makes it deterministic, so the assertion stays direct. No service test closes a real consumer and then asserts queue depth (services poll DLQ depth with Eventually, or close only raw test channels), so no service follow-up is needed.",
       "rationale": "grep of readyMessages/QueueDeclarePassive/.Messages in pkg and services: other pkg assertions either poll with Eventually, follow a settle sleep, or do not Close first. Weakening the assertion to Eventually would hide a regression of the drain."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/pkg-rabbitmq-orphan-ack-test-flake-followups",
+    "pr_number": 1052,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1052",
+    "pushed_at": "2027-01-01T07:55:16Z"
+  }
 }
