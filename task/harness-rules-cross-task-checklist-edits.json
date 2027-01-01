@@ -22,7 +22,7 @@
       "answered_at": "2026-12-24T22:09:16Z"
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:13:13Z",
@@ -30,5 +30,11 @@
       "decision": "Added one paragraph 'Other tasks' checklists and decisions' after the Questions paragraph in the CLAUDE.md harness block, using the owner's 2026-12-24 answer plus standing rules (append-only decisions, same-PR follow-up editable, explicit MOVED wording plus decision, no ticking without deliverable).",
       "rationale": "Rejected the suggested 'move or add items on another task with decisions on both' wording because the owner answered never to edit another task's checklist. Kept the hunk a single inserted paragraph so it does not conflict with the sibling task harness-rules-followup-check-closed-target."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/harness-rules-cross-task-checklist-edits",
+    "pr_number": 1149,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1149",
+    "pushed_at": "2027-01-01T16:13:39Z"
+  }
 }
