@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. All 7 items are the original wording plus the MOVED prefix (checked programmatically vs origin/main); follow-up carries each verbatim and unticked, with corrections as 3 separate items. Decision claims verified on tmf-gitops origin/main 11f95f6: task/enable-order-management.json (PR #31) specifies order-management-secrets, ORDER_MANAGEMENT_CLIENT_SECRET in bff-secrets, customer-management-erasure for ERASURE_REF_KEY, tmf.yaml network policies, q.order.management.assurance; enable-appointment creates q.workforce.completed; no order-management manifest on gitops main so no item can be ticked as done. definitions.json has q.order.management.assurance with its dlx. Decisions append-only; no other task checklist edited; no duplicate gitops task or PR. CI not awaited (board-only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:27:46Z",
+    "verdict": "merge",
+    "notes": "Re-checked programmatically: all 7 done items equal origin/main wording with only the MOVED prefix; follow-up carries each verbatim and unticked plus 3 separate correction items; decisions append-only (original 1 kept, 2 appended); diff holds only this task's two files; validate-task-board passes. Spot-checked on tmf-gitops origin/main 72f9ab4: enable-order-management has order-management-secrets, ORDER_MANAGEMENT_CLIENT_SECRET, customer-management-erasure, tmf.yaml network policy, assurance; enable-appointment creates q.workforce.completed; no order-management manifest on gitops main so MOVED ticks are hand-offs per board practice. Code: definitions.json has q.order.management.assurance; chart default secretName is tmf-secrets. Board-only, no tests/smoke applicable."
   }
 }
