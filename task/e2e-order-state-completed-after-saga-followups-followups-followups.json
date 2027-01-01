@@ -13,5 +13,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/e2e-order-state-completed-after-saga-followups-followups-followups",
+    "pr_number": 1022,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1022",
+    "pushed_at": "2027-01-01T01:35:21Z"
+  }
 }
