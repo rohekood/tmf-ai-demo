@@ -72,5 +72,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI green at 36e8ac6b (Go shopping-cart race tests and 100% gate, Helm charts, standalone modules). Local container tests could not start (keyring disk quota), so the mutation run was static: the GREATEST(...) cutoff is pinned by the editedAfterValidity case. Default grace 168h is a documented recommendation with owner-decision task; ledger retention unset keeps rows. No schema change so no migration. Chart 0.7.0, umbrella 0.56.0, Chart.lock refreshed; needs rebase after another 0.56.0 bump merges."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:49:53Z",
+    "verdict": "merge",
+    "notes": "Did not re-run tests locally (container key quota); CI at 36e8ac6b green (Go shopping-cart race + 100% gate, Helm) is the record. Re-checked: golangci-lint on services/shopping-cart 0 issues; validate-task-board clean; diff 36e8ac6b..HEAD is task JSON only; only this task, its followups (4 items) and the new owner-decision task touch task/. Pruner: batched, SELECT ... FOR UPDATE SKIP LOCKED, items then carts per short tx, GREATEST(valid_for_end,updated_at,created_at). Chart 0.7.0, umbrella 0.56.0, Chart.lock updated. On-by-default 168h grace judged acceptable: the task checklist itself requires a recorded default; repo precedent for undecided business periods is a shipped default plus separate owner-confirm task (geo-address 365d gap-025, credit-check 24 months); only the backup-dependent ledger retention is opt-in, and it is here (unset keeps rows, warns, floor 2160h). TMF663 sets no cart retention. 7 days after a 24h validity is conservative and edited carts are kept."
   }
 }
