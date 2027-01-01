@@ -156,7 +156,7 @@ account only; the customer's name and id stayed for ever. It now erases the cust
   `gateway_reference`, dates, bill link, the idempotency key): `payment_method_id` becomes `erased` (D4: the provider
   token), `name` and `description` (free text) are cleared, and `request_hash`, which fingerprints the token and the text
   and so is a dictionary oracle for them, is replaced by a hash of the payment id; (3b) **recurring_payment_consents** (section 3c; kept with the payments as the proof
-  of what the customer agreed): `payment_method_ref` (the same token) becomes `erased`, the text version, times, channel and
+  of what the customer agreed): `payment_method_ref` (the same token) becomes `erased:<consent id>` (one value per row: a shared one would collide on the standing index, 23505, when an account holds two standing consents for different cards, and roll the erasure back), the text version, times, channel and
   order stay; (4) the audit rows are
   redacted in place (`audit.redact_subject`, after the data change because the trigger copies the old row; a payment
   has no customer id, so its audit rows are matched by the account id, which becomes the tombstone, and the whitelist
@@ -483,7 +483,7 @@ wording itself is not stored and the backend does not depend on it), the channel
   403, a list filtered on another customer 403. Checked before the body or id is read. The token subject is the audit user.
 * **Never deleted or edited.** A withdrawal only sets `withdrawn_at`; an agreement after it is a new row (the unique index covers standing
   agreements only). The rows are deleted with the anonymised account by the retention job, after the payments they belong with.
-* **Erasure.** See the erasure section: the method ref is replaced by `erased`, the rest is kept as the proof for the legal period, and the audit
+* **Erasure.** See the erasure section: the method ref is replaced by `erased:<consent id>`, the rest is kept as the proof for the legal period, and the audit
   whitelist (migration 000012) keeps no token. The consent entry of `docs/architecture/PERSONAL_DATA.md` is added by
   `real-bill-collection-consent-checkout`.
 * **Not here.** The checkout text, the tick box, the customer's own view and withdraw in the UI: `real-bill-collection-consent-checkout`. The

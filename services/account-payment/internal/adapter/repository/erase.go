@@ -195,8 +195,11 @@ func anonymise(tx *gorm.DB, accountIDs []string, tombstone string) (payments, co
 		return 0, 0, 0, pay.Error
 	}
 	// The consents stay as the proof of what the customer agreed (text version, times, channel, order)
-	// for as long as the payments do; only the payment method token, a personal datum, goes.
-	con := tx.Exec(`UPDATE recurring_payment_consents SET payment_method_ref = ?, updated_at = now() WHERE account_id IN ?`,
+	// for as long as the payments do; only the payment method token, a personal datum, goes. The
+	// replacement is per row ("erased:<id>"): one shared value would make two standing consents of
+	// one account (different cards, same text version and order) collide on idx_consents_standing
+	// and roll the whole erasure back.
+	con := tx.Exec(`UPDATE recurring_payment_consents SET payment_method_ref = ? || ':' || id::text, updated_at = now() WHERE account_id IN ?`,
 		erasedPaymentMethod, accountIDs)
 	if con.Error != nil {
 		return 0, 0, 0, con.Error

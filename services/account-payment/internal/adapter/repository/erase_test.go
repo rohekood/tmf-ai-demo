@@ -196,7 +196,7 @@ func TestEraseCustomerAnonymisesTheRecordsAndKeepsTheMoney(t *testing.T) {
 
 	// The consent stays as the proof of the agreement, without the token.
 	kept := readConsent(t, db, s.consent.ID)
-	assert.Equal(t, "erased", kept.PaymentMethodRef)
+	assert.Equal(t, "erased:"+s.consent.ID, kept.PaymentMethodRef)
 	assert.Equal(t, "recurring-charge-v1", kept.TextVersion)
 	assert.Equal(t, "order-ada", kept.OrderID)
 	assert.Equal(t, domain.ChannelWeb, kept.Channel)
@@ -378,6 +378,44 @@ func TestACreateRacingTheEraseNeverLeavesAnAccountOfTheCustomer(t *testing.T) {
 		require.NoError(t, db.Model(&repository.AccountTable{}).Where("customer_id = ?", customer).Count(&n).Error)
 		require.Zero(t, n, "the account of an erased customer must not keep its id")
 	}
+}
+
+func TestEraseKeepsEveryConsentOfAnAccountWithSeveralMethods(t *testing.T) {
+	db := setupDB(t)
+	customer := "cust-" + uuid.NewString()
+	s := seed(t, db, customer)
+	repo := repository.NewRepository(db, repository.WithErasureKeys(testKeys(t)))
+	ctx := context.Background()
+	save := func(ref, order string) domain.Consent {
+		c, _, err := repo.SaveConsent(ctx, domain.NewConsent(uuid.NewString(), s.account.ID, domain.ConsentRequest{
+			PaymentMethodRef: ref, TextVersion: "recurring-charge-v1", Channel: domain.ChannelWeb, OrderID: order}, t0))
+		require.NoError(t, err)
+		return c
+	}
+	// Two cards, one text version, no order: standing side by side until the tokens are replaced.
+	first, second := save("tok_first_"+customer, ""), save("tok_second_"+customer, "")
+	third := save("tok_first_"+customer, "") // the first card again: the same consent, not a new row
+	require.Equal(t, first.ID, third.ID)
+	withdrawn := save("tok_third_"+customer, "")
+	ok, err := repo.WithdrawConsent(ctx, withdrawn.ID, t0)
+	require.NoError(t, err)
+	require.True(t, ok)
+	withdrawnAgain := save("tok_third_"+customer, "") // a withdrawn card may be agreed again
+	require.NotEqual(t, withdrawn.ID, withdrawnAgain.ID)
+
+	require.NoError(t, newEraser(t, db).EraseCustomer(ctx, customer))
+
+	ids := []string{s.consent.ID, first.ID, second.ID, withdrawn.ID, withdrawnAgain.ID}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		got := readConsent(t, db, id)
+		assert.Equal(t, "erased:"+id, got.PaymentMethodRef, "each proof row stays, without its token")
+		assert.Equal(t, "recurring-charge-v1", got.TextVersion)
+		seen[got.PaymentMethodRef] = true
+	}
+	assert.Len(t, seen, len(ids))
+	require.NoError(t, newEraser(t, db).EraseCustomer(ctx, customer), "erasing again changes nothing")
+	assert.Equal(t, "erased:"+first.ID, readConsent(t, db, first.ID).PaymentMethodRef)
 }
 
 func TestEraseRollsBackEverythingWhenAStatementFails(t *testing.T) {
