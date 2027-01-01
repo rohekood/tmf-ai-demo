@@ -56,9 +56,15 @@
       "recorded_by": "task-worker",
       "decision": "Items 1, 2, 4, 5 and 6 keep their original text here, are MOVED, and the follow-up carries the corrected checks; items 3 and 7 move verbatim.",
       "rationale": "Item 1 and 2 say the keys live in tmf-secrets: the dev cluster uses per-service Secrets (appointment-secrets, and APPOINTMENT_CLIENT_SECRET in bff-secrets), SOPS-encrypted in rainoko/enercon-gitops, per enable-appointment and the workspace rule that Secrets go through SOPS; the chart default secretName is tmf-secrets (releases/charts/appointment/values.yaml) and is overridden by env.secretName. Item 4 lists only read and create for the Appointment API and the BFF application: the BFF now also needs appointment:update:any (releases/charts/bff/values.yaml env.appointment comment, releases/charts/tmf-platform/values.yaml appointment note, raise-gitops-appointment-order-cancel). Item 5 puts ORDER_MANAGEMENT_URL and its client in bff.env.extra: the bff chart has first-class env.orderManagement (url, clientId, clientSecretKey; releases/charts/bff/templates/deployment.yaml), and enable-appointment deliberately leaves it to enable-order-management. Item 6 asks to enable the chart networkPolicy: dev keeps chart networkPolicy off (dev-network-policies decision); the rules belong in clusters/dev/release/infra/network-policies/tmf.yaml. Rejected: rewording the items here (never reword smaller) and ticking them as done."
+    },
+    {
+      "timestamp": "2027-01-01T21:21:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: the follow-up now holds items 1, 2, 4, 5 and 6 in their original wording and the corrections as separate unticked items.",
+      "rationale": "The reviewer's blocking finding was that the moved items were reworded. The parent's checklist is unchanged; the earlier decision that the follow-up carries the corrected check is superseded by the follow-up's new decision."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "review": {
     "reviewed_at": "2027-01-01T21:21:09Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1195",

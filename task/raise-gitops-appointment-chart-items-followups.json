@@ -1,6 +1,6 @@
 {
   "title": "Follow-ups from raise-gitops-appointment-chart-items: Appointment deployment items in tmf-gitops",
-  "description": "Follow-up of raise-gitops-appointment-chart-items. Its items were handed off here because the tmf-gitops board task enable-appointment (on tmf-gitops main, 7cc7792) carries them but no appointment manifest is on gitops main yet: no image policy, RabbitMQ topology, tmf-platform values or network-policy rules. Each item is carried in full and unticked; items 1, 2, 4, 5 and 6 are corrected against the code and enable-appointment (see the parent's decisions). Delivered by the tmf-gitops PR of enable-appointment, which touches a humanMergePath so the owner merges it. Nothing secret in plain text: Secrets go through SOPS in rainoko/enercon-gitops.",
+  "description": "Follow-up of raise-gitops-appointment-chart-items. Its items were handed off here, with the parent's original wording, because the tmf-gitops board task enable-appointment (on tmf-gitops main, 7cc7792) carries them but no appointment manifest is on gitops main yet: no image policy, RabbitMQ topology, tmf-platform values or network-policy rules. Each item is unticked. Four further items record corrections found against the code and enable-appointment (appointment-secrets and bff-secrets, appointment:update:any, bff.env.orderManagement, the tmf.yaml network policy); they refine the original items and are ticked separately. Delivered by the tmf-gitops PR of enable-appointment, which touches a humanMergePath so the owner merges it. Nothing secret in plain text: Secrets go through SOPS in rainoko/enercon-gitops.",
   "status": "open",
   "milestone": "M5",
   "area": "tmf-gitops (separate repository)",
@@ -9,11 +9,11 @@
   ],
   "checklist": [
     {
-      "step": "Database tmf_appointment_db and its role (as in scripts/db-init.sql); the chart's service reads APPOINTMENT_DB_URL from the Secret named by appointment.env.secretName (appointment-secrets in dev, SOPS in rainoko/enercon-gitops), not tmf-secrets",
+      "step": "Database tmf_appointment_db and its role (as in scripts/db-init.sql); the chart's service reads APPOINTMENT_DB_URL from tmf-secrets",
       "done": false
     },
     {
-      "step": "Secret keys: APPOINTMENT_DB_URL and RABBITMQ_URL in appointment-secrets, and APPOINTMENT_CLIENT_SECRET (the BFF's client secret, read by the bff chart as env.appointment.clientSecretKey) in bff-secrets, all SOPS-encrypted in rainoko/enercon-gitops (never kubectl create)",
+      "step": "Secret keys in tmf-secrets: APPOINTMENT_DB_URL, and APPOINTMENT_CLIENT_SECRET (the BFF's client secret, read by the bff chart as env.appointment.clientSecretKey); RABBITMQ_URL already exists",
       "done": false
     },
     {
@@ -21,15 +21,31 @@
       "done": false
     },
     {
-      "step": "Auth0: an API with scopes appointment:read:any, appointment:create:any and appointment:update:any (plus the work order and technician scopes in services/appointment/docs/ARCHITECTURE.md s.2) and a machine-to-machine application for the BFF allowed only appointment:read:any, appointment:create:any and appointment:update:any (never workorder:* or technician:manage:any)",
+      "step": "Auth0: an API with scopes appointment:read:any and appointment:create:any (plus the work order and technician scopes in services/appointment/docs/ARCHITECTURE.md s.2) and a machine-to-machine application for the BFF allowed only appointment:read:any and appointment:create:any",
       "done": false
     },
     {
-      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: appointment.enabled=true, appointment.env.authIssuerUrl (the exact issuer, trailing slash) and authAudience (the render fails without them), bff.env.appointment.url (http://<release>-appointment:8080), clientId and the secret key; the BFF's ORDER_MANAGEMENT_URL and client credentials through bff.env.orderManagement (url, clientId, clientSecretKey; not bff.env.extra, which the chart refuses alongside it) because the BFF appointment routes need them, delivered with enable-order-management; appointment.env.appEnv=production with wfmAllowStandin=true only as a conscious pilot decision (the stand-in WFM is refused in production otherwise)",
+      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: appointment.enabled=true, appointment.env.authIssuerUrl (the exact issuer, trailing slash) and authAudience (the render fails without them), bff.env.appointment.url (http://<release>-appointment:8080), clientId and the secret key; ORDER_MANAGEMENT_URL and its client credentials for the BFF (via bff.env.extra) because the BFF appointment routes need them; appointment.env.appEnv=production with wfmAllowStandin=true only as a conscious pilot decision (the stand-in WFM is refused in production otherwise)",
       "done": false
     },
     {
-      "step": "Network policy for appointment and bff in dev through clusters/dev/release/infra/network-policies/tmf.yaml (the chart networkPolicy values stay off in dev, dev-network-policies decision): ingress to appointment is the bff pods only; egress pinned to Postgres, RabbitMQ and the issuer",
+      "step": "Enable networkPolicy for appointment and bff with the other charts (see raise-gitops-netpol-enablement-items): ingress to appointment is the bff pods only; pin egress to Postgres, RabbitMQ and the issuer",
+      "done": false
+    },
+    {
+      "step": "Correction to the Secret items above: the dev cluster uses per-service Secrets, not tmf-secrets. The Appointment service reads APPOINTMENT_DB_URL and RABBITMQ_URL from appointment-secrets (appointment.env.secretName, releases/charts/appointment/values.yaml) and the BFF's APPOINTMENT_CLIENT_SECRET lives in bff-secrets; all SOPS-encrypted in rainoko/enercon-gitops, never kubectl create",
+      "done": false
+    },
+    {
+      "step": "Correction to the Auth0 item above: the API also needs the scope appointment:update:any and the BFF machine-to-machine application must be allowed it too (releases/charts/bff/values.yaml env.appointment, releases/charts/tmf-platform/values.yaml appointment note, raise-gitops-appointment-order-cancel); still never workorder:* or technician:manage:any",
+      "done": false
+    },
+    {
+      "step": "Correction to the values item above: the BFF's ORDER_MANAGEMENT_URL and client credentials go through bff.env.orderManagement (url, clientId, clientSecretKey; releases/charts/bff/templates/deployment.yaml), not bff.env.extra, which the chart refuses alongside it; delivered with the tmf-gitops task enable-order-management",
+      "done": false
+    },
+    {
+      "step": "Correction to the network policy item above: dev keeps the chart networkPolicy values off (dev-network-policies decision), so the appointment and bff rules (ingress to appointment from the bff pods only; egress pinned to Postgres, RabbitMQ and the issuer) go in clusters/dev/release/infra/network-policies/tmf.yaml",
       "done": false
     },
     {
@@ -44,6 +60,12 @@
       "recorded_by": "task-worker",
       "decision": "The parent's seven items live here unticked; items 3 and 7 are verbatim, items 1, 2, 4, 5 and 6 carry the corrected check.",
       "rationale": "See the parent's two decisions of this date: enable-appointment is on tmf-gitops main but delivers no manifest yet, so nothing can be ticked. Corrections cite releases/charts/appointment/values.yaml, releases/charts/bff (values.yaml, templates/deployment.yaml), releases/charts/tmf-platform/values.yaml and raise-gitops-appointment-order-cancel. Not duplicated as a new gitops task: enable-appointment already exists."
+    },
+    {
+      "timestamp": "2027-01-01T21:21:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1, 2, 4, 5 and 6 are restored to the parent's original wording; each correction is its own new unticked item.",
+      "rationale": "Review round 1 found that rewording the moved items is itself a reword-smaller. The earlier decision saying items 1, 2, 4, 5 and 6 carry the corrected check is superseded (append-only, left in place). Rejected: keeping corrected text inside the moved items."
     }
   ]
 }
