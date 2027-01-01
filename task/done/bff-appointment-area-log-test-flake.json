@@ -1,7 +1,7 @@
 {
   "title": "Fix the flaky TestAppointment_NeverLogsTheCallersArea in the bff",
   "description": "CI on PR #1016 (which does not touch the bff) failed once on TestAppointment_NeverLogsTheCallersArea (services/self-service/bff/internal/transport/http/me_appointment_handlers_test.go); a rerun passed. The failing log (run 53068668747, attempt 1) shows the assertion fired on the postcode probe \"99999\" matching a digit run inside the slog JSON 'time' field (\"...49.029999957Z\"), not on any caller data. Same class as the payment-method flake fixed in PR #1020 (random or clock-derived text in the captured log matching the forbidden string). The random correlation_id (uuid) can match in the same way. The fix must keep the privacy assertion as strong: the whole log line, minus only the generated time and correlation_id attributes, is still searched for the caller's area.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/self-service/bff",
   "depends_on": [],
@@ -42,16 +42,10 @@
     "pushed_at": "2027-01-01T02:35:08Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T03:13:45Z",
+    "reviewed_at": "2027-01-01T04:01:22Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1027",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "pr-decision: the helper drops every top-level attribute keyed time or correlation_id whatever its value. The original captureLogs kept them, so a handler that logged the caller's area under key time (or correlation_id) was caught before and passes now. The task checklist requires the assertion to be as strong as before, so this weakening is blocking, not a follow-up. The cheap fix (drop only a KindTime value / a uuid-shaped value) is the new checklist item. File: services/self-service/bff/internal/transport/http/me_appointment_handlers_test.go, captureLogsWithoutGeneratedFields ReplaceAttr.",
-        "file": "services/self-service/bff/internal/transport/http/me_appointment_handlers_test.go"
-      }
-    ],
-    "notes": "Root cause confirmed from run 53068668747 attempt 1 (99999 in the time field). Mutations (postcode logged, city in a nested group) fail the test; -race -count=200 stable; bff tests, coverage 100%, lint, vet, standalone modules, CI summary pass. Two non-blocking items tracked in bff-appointment-area-log-test-flake-followups. OVERRIDDEN by pr-decision: the reviewer's first non-blocking item is in fact a weakening the checklist forbids; moved into this task's checklist and removed from the followups file."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: the helper now drops top-level time only when slog.KindTime and correlation_id only when uuid.Parse accepts it; everything else (other values under those keys, nested groups, msg, level, error) stays searched. Mutations (time=area string, correlation_id=postcode, group named time carrying the probe) all fail the test. -race -count=200 passes; bff tests by package, coverage 100%, lint, vet, standalone modules, CI summary pass. One non-blocking item remains tracked in bff-appointment-area-log-test-flake-followups."
+  }
 }
