@@ -34,7 +34,7 @@ func erasureEnv(overrides map[string]string) func(string) string {
 const erasureTestQueue = "q.customer-engagement.customer.erasure"
 
 // The consumer is off while the queue variable is unset: the service starts without the erasure key
-// (even outside development), consumes only its two queues and builds no publisher.
+// (even outside development: APP_ENV staging), consumes only its two queues and builds no publisher.
 func TestRun_ErasureConsumerIsOffByDefault(t *testing.T) {
 	var mu sync.Mutex
 	var built []string
@@ -53,7 +53,7 @@ func TestRun_ErasureConsumerIsOffByDefault(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "engagement_erasure_off"), "APP_ENV": "production"}))
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "engagement_erasure_off"), "APP_ENV": "staging"}))
 	}()
 	require.Eventually(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(built) == 2 }, 60*time.Second, 20*time.Millisecond)
 	cancel()
