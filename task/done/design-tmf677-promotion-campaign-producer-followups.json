@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from design-tmf677-promotion-campaign-producer review",
   "description": "Non-blocking findings from the review of PR #1007 (https://github.com/rohekood/tmf-ai-demo/pull/1007), parent task design-tmf677-promotion-campaign-producer.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "docs/design (promotion service TMF671)",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T01:22:30Z",
@@ -47,5 +46,12 @@
     "pr_number": 1021,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1021",
     "pushed_at": "2027-01-01T01:22:44Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:47:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1021",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs/board-only. Only tasks created by #1007 edited (git log confirms). Pricing newerThan is strict (source_updated_at < EXCLUDED): equal-timestamp republish is a no-op, empty replica inserts; tombstone not resurrected. TMF671 swagger: v4.1.0 has 4 Event types (no InformationRequired), Promotion has no required list, Promotion_Create requires name, actionType description unchanged. JSON valid. CI summary pass. 3 non-blocking findings tracked in design-tmf677-promotion-campaign-producer-followups-followups."
   }
 }
