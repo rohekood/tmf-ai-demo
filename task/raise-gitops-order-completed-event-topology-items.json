@@ -1,7 +1,7 @@
 {
   "title": "Raise the order-completed event topology and env changes on the tmf-gitops board",
   "description": "gap-025-product-inventory-order-completed-event changed the RabbitMQ topology and the service environments that tmf-gitops (a separate repository this board must not edit) has to mirror: q.order.management also binds evt.order.saga.status.changed, q.product.inventory binds evt.order.management.completed instead of evt.order.saga.status.changed, and Product Inventory no longer takes ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL. This task tracks getting those items onto the tmf-gitops board: a PR adding a task there, done through its own pipeline. Order Management and Product Inventory are not deployed to a cluster yet (gap-002-order-management-chart, gap-025-product-inventory-chart), so these items ride along with their deployment items if those land first. gap-025-agreement-management-followups moved Agreement Management to the same event: q.agreement binds evt.order.management.completed instead of evt.order.saga.status.changed, and the agreement service never takes ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -60,5 +60,12 @@
       "decision": "Checklist items 1, 2, 4, 5 and 6 are handed off as MOVED to raise-gitops-order-completed-event-topology-items-followups, ticked; item 3 stays ticked (delivered earlier, see the triage decision).",
       "rationale": "Verified on tmf-gitops origin/main (3bcb3d6) on 2027-01-01: clusters/dev/release/rabbitmq has no order-management, product-inventory or agreement topology directory, and no manifest removes ORDER_MANAGEMENT_URL, RECONCILE_INTERVAL or PENDING_ORDER_TTL or adds the network policy changes; the work is carried by the tmf-gitops board tasks enable-order-management, enable-product-inventory and enable-agreement (which already name this task in their descriptions and checklists: topology bindings, env removal, pending_orders/back-fill note, q.agreement), so no new gitops task was created and none duplicated. None of those tasks has open PRs (tmf-gitops PRs #33-#39 are unrelated). Per docs/TASK_BOARD_CONVENTIONS.md the items keep their original text, the follow-up carries each unticked with full scope, and ticking a MOVED item does not claim the work is done. Rejected: ticking them (the manifests are not on gitops main) and leaving the task open (its purpose, getting the items onto the gitops board, is delivered)."
     }
-  ]
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-order-completed-event-topology-items",
+    "pr_number": 1178,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1178",
+    "pushed_at": "2027-01-01T21:08:00Z"
+  }
 }
