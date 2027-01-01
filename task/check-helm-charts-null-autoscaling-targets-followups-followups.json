@@ -12,7 +12,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:40:35Z",
@@ -20,5 +20,11 @@
       "decision": "Strip {{/* */}} comments with perl before grepping for the guard, and self-test the helper in the script on a comment-only and a real guard file.",
       "rationale": "Chose stripping over dropping the grep: the structural check still gives a clear per-chart error for a missing guard. Rejected a sed strip because comments can span lines. No chart changed, so no chart or umbrella bump."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/check-helm-charts-null-autoscaling-targets-followups-followups",
+    "pr_number": 1233,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1233",
+    "pushed_at": "2027-01-01T21:40:43Z"
+  }
 }
