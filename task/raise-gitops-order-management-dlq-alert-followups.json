@@ -1,0 +1,29 @@
+{
+  "title": "Follow-ups from raise-gitops-order-management-dlq-alert",
+  "description": "Follow-up of raise-gitops-order-management-dlq-alert. Items 2 and 3 of that task cannot be ticked yet: the work is on the tmf-gitops board as order-management-dlq-alert (depends on monitoring-stack-prometheus-operator, rabbitmq-queue-metrics-dlq-alerts and enable-order-management), but no manifests are on tmf-gitops main (no PrometheusRule or ServiceMonitor, no Prometheus Operator CRDs, no prometheusRule.enabled for order-management). Close this when those gitops tasks are merged.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-order-management-dlq-alert"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: set order-management.prometheusRule.enabled=true in clusters/dev/release/apps/tmf-platform.yaml; this depends on the Prometheus Operator CRDs (PrometheusRule, ServiceMonitor) being installed in the cluster, so the task must install them first or depend on the task that does",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:14:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2 and 3 of raise-gitops-order-management-dlq-alert live here, unticked, in full.",
+      "rationale": "Never tick an item without its deliverable: the gitops board tasks exist but the manifests are not on tmf-gitops main. The parent closes because its purpose (items on the gitops board) is delivered."
+    }
+  ]
+}
