@@ -1,0 +1,44 @@
+{
+  "title": "Fix flaky TestCheckout_MissingOrMalformedPaymentMethodIsRefused no-echo check",
+  "description": "The test asserts that a refused checkout does not echo the payment token by searching the whole response body for \"4111\" in every case. The body also carries correlationId, a random UUID, which contains \"4111\" by chance, so the test failed in CI (run 53059881537, PR #1011, which changes no Go code) at payment_method_test.go:82 (empty token case) and was green on an earlier run. Fix the test so the search covers only the fields that could echo a secret (every field except the random correlationId), without weakening the no-echo property for the card-number and free-text cases.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "skill": null,
+  "checklist": [
+    {
+      "step": "The no-echo check in TestCheckout_MissingOrMalformedPaymentMethodIsRefused ignores the random correlationId and still checks every other field of the refusal",
+      "done": true
+    },
+    {
+      "step": "Mutation: making the handler echo the token in the refusal message makes the test fail for the card-number and free-text cases",
+      "done": true
+    },
+    {
+      "step": "The test passes with -count=200 -race",
+      "done": true
+    },
+    {
+      "step": "bff tests, coverage gate (100%), golangci-lint, gofmt, go vet and check-modules-standalone pass",
+      "done": true
+    }
+  ],
+  "git": {
+    "branch": "task/bff-payment-method-refusal-echo-test-flake",
+    "pr_number": 1020,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1020",
+    "pushed_at": "2027-01-01T01:21:12Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:54:53Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1020",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Failing CI log confirmed 4111 only inside correlationId. Check decodes the body, drops correlationId, re-marshals and searches all remaining fields (nested too) for all three secrets; none dropped. Mutations (token in message; nested new field with card number) both fail the test; reverted. -race -count=200 stable. bff tests, coverage 100%, golangci-lint, vet, gofmt, standalone modules pass. Follow-up filed: rabbitmq broker tests fail with -count>1 (exchange durable mismatch). CI summary job still pending though all real jobs pass."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T02:28:48Z",
+    "verdict": "merge",
+    "notes": "Diff skimmed: only the test decodes the refusal, drops correlationId, re-marshals; all three secrets still checked. Own mutations (token appended to message; new nested detail field with card number) fail the test; reverted. -race -count=200 stable. bff tests (http, cmd, auth, config, devissuer, events, logx, ratelimit) pass with -race; coverage gate 100%; golangci-lint 0 issues; go vet; check-modules-standalone; validate-task-board clean. Note: internal/transport/rabbitmq fails under -race locally (DATA RACE: fanout_consumer_test.go:252 write vs debug_consumer.go:357 closeReason read from a leaked goroutine), pre-existing, untouched by this PR; CI Go (bff) job passes. CI green on head incl. CI summary (run 53072260848)."
+  }
+}
