@@ -1,7 +1,7 @@
 {
   "title": "Pin the supported markdown subset of cleanupSQLFromNotes with one test",
   "description": "Last follow-up on the test helper cleanupSQLFromNotes (services/pocv/internal/infrastructure/postgres/migrate_test.go, from PR #1067). It parses one repo-owned file (RELEASE_NOTES.md) whose format the repo controls, and any unsupported form already fails loudly (the real-notes test errors). Rather than implement CommonMark (tilde or indented or longer fences, closing-# headings, 7+ '#', empty headings), document the supported subset and pin it, so this chain of follow-ups ends.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "services/pocv",
   "depends_on": [
@@ -10,7 +10,8 @@
   "checklist": [
     {
       "step": "Add to the cleanupSQLFromNotes doc comment the supported subset (ATX headings '#'..'######' followed by a space, a column-0 ``` fence, title at the end of the heading line) and one table-driven test, TestCleanupSQLFromNotesSupportedSubset, with a case for an unsupported form (e.g. a tilde fence or a closing-# heading) asserting it errors loudly rather than returning a wrong statement. No further hardening of the helper.",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
