@@ -91,11 +91,9 @@ the on-demand operation of this service (TMF678's `customerBillOnDemand` makes o
 account; a run here makes one bill per currency and reports held charges, so it has its own
 resource). The body is strict: an unknown field is a 400.
 
-* **Trigger (decision): on demand only, in this slice.** A periodic cycle needs to know which
-  billing accounts have unbilled charges, and neither Rating's API (it lists per account) nor
-  Account Payment's (per customer) enumerates them; a charge event would (the Rating follow-up).
-  Follow-up `gap-025-invoicing-periodic-run`. Rejected: a timer that guesses accounts, or one that
-  walks Account Payment's accounts (a new dependency for a cycle nobody asked for yet).
+* **Trigger (decision): on demand, and periodically by the cycle of section 4d.** The request
+  bills one account on demand; the cycle (`gap-025-invoicing-periodic-run`) makes the same run for
+  every account this service knows, once a month, for the month that ended.
 * **Which charges.** Unbilled charges rated **before the end of the period** go on the bill. A
   charge rated later waits for the bill of a later period; a late charge of an already billed period
   is therefore billed with the next period's run.
@@ -263,11 +261,11 @@ resource). The body is strict: an unknown field is a 400.
   `TestRun_ARefundNoticeTakesThePaymentOffItsBillWithoutABillRun`). The notice also arrives for the refund of a cancelled order; the
   reconciliation then finds nothing of a bill payment to reverse and costs one read of Account Payment. A notice that is lost, or whose
   reconciliation fails after the retries (Account Payment down), is dead-lettered and the next bill run or `paymentAllocation` reverses it all
-  the same. The periodic run (`gap-025-invoicing-periodic-run`) will read every account's list at each cycle. `evt.payment.voided` is not
+  the same. The periodic run (section 4d) reads every account's list when it bills the account. `evt.payment.voided` is not
   consumed: nothing voids a bill payment.
   (2) Pay by instalments of one line, several
   payments naming one bill and a payment naming several bills are not modelled: each payment pays one bill whole. (3) The allocation is
-  triggered by a run or an operator call; a scheduler (`gap-025-invoicing-periodic-run`) makes it periodic, and the allocation publishes no
+  triggered by a run or an operator call; the bill run of the cycle (section 4d) does it for every account each month, and the allocation publishes no
   event of its own (`evt.bill.issued` is about a new bill, and no consumer needs to be told a payment arrived). (4) With the opt-in `mock-billing` stand-in
   (`SAGA_PAYMENT_CONSUMER=false`) no checkout payment is in Account Payment, so a bill run holds the recurring charges (`checkoutPaymentNotFound`).
   (5) Orders completed before the completed event was consumed have no recorded saga. With `ORDER_MANAGEMENT_URL` set, a bill run
@@ -438,6 +436,54 @@ happen only on request, owner decision).
   publishing every reminder that a pause skipped; a due date column on `bills` (it would freeze today's
   placeholder terms into every bill before the owner decides them).
 
+## 4d. The periodic bill run: the bill cycle (decision, `gap-025-invoicing-periodic-run`)
+TMF678 bills a billing account once per **bill cycle**: a `CustomerBill` covers a `billingPeriod`
+(`startDateTime`, `endDateTime`) and the `BillCycle` says when the bill of a period is made (its
+billing date). This service bills by calendar month (section 3), so the cycle is the calendar month
+and the bill of the month that ended is made from the **cycle day** of the next month on.
+
+* **Enumeration (decision): the service's own records, no new dependency.** An account has charges
+  only because an order completed for it, and the service records every completed order's saga
+  (`order_sagas`, section 4a), every ended product (`terminated_items`) and every bill. The accounts
+  of the cycle are those three sets united (`CycleAccounts`), minus the accounts that already have a
+  cycle run for the period. Rejected: (1) a charge-created event from Rating
+  (`gap-025-rating-charge-created-event`, never filed as a task): it needs Rating's outbox, a relay,
+  an exchange, and a queue consumer gated for the GitOps topology, to tell this service what it
+  already learns from the order event; (2) an enumeration endpoint on Rating: a new cross-service
+  read with a scope of its own, for the same answer; (3) walking Account Payment's billing accounts:
+  a new dependency, and an account with no order has no charge. Limit: an account whose order
+  events were never consumed and that has no bill is not found; the on-demand request still bills
+  it (the bill then makes the account known).
+* **Schedule (decision): monthly, for the previous calendar month, from the cycle day, UTC.**
+  `BILL_CYCLE_DAY` is 1 to 28 (every month has it), default **1**: the business value (which day
+  customers are billed) is not settled by TMF678, which leaves it to the cycle specification, so it
+  is configuration with a documented default and an owner question
+  (`gap-025-invoicing-cycle-day-decision`). The financial year end plays no part. The worker
+  (`BILL_CYCLE_ENABLED`, default **false**, like collection and dunning: the cycle makes bills that
+  tell customers, so an operator turns it on once the day is decided) passes at start and every
+  `BILL_CYCLE_INTERVAL` (default 1h): before the cycle day a pass does nothing; from it on it runs
+  `RunBill(account, previous month)` for each account without a cycle run. The accounts are read in
+  pages of 100 in id order.
+* **Safe with several replicas and re-runs.** Every replica runs the worker. `RunBill` is already
+  idempotent per account and period, serialised per account by the advisory lock, and a charge is on
+  one bill only (unique `bill_lines.charge_id`), so two replicas on the same account make one bill and
+  the second finds `alreadyBilled` or the charges billed. `bill_cycle_runs` (migration 000013,
+  audited, primary key account and period, inserted `ON CONFLICT DO NOTHING`) records that an
+  account's run for a period is done, whatever it found, so a pass asks Rating and Account Payment
+  about an account once per period, not every hour. It is not what makes a run idempotent: a lost
+  row costs one repeated, empty run.
+* **One account failing does not stop the others.** A failed run (Rating or Account Payment down, a
+  database error) is logged with the account, counted in the pass's result and left without a
+  cycle run, so the next pass (within the interval) tries it again; the pass goes on with the next
+  account. Only a failure to list the accounts fails a pass (logged, tried again at the next tick).
+* **Unchanged rules.** The one-time fee goes on the first bill, held charges stay held, credits are
+  applied: it is the same `RunBill`. A bill the cycle makes waits for its collection like any other:
+  nothing is charged before the customer's consent (section 4b); a bill made before the consent
+  is not charged automatically.
+* **Not done: writing the billed state back to Rating (`isBilled`).** The ledger here is the truth
+  (section 1) and the cycle reads it; a write-back needs a PATCH on Rating's charge and a scope for
+  it. Follow-up `gap-025-rating-is-billed-write-back`.
+
 ## 5. API (bearer token, `gap-025-invoicing-api-auth`)
 Every path but a GET of the probes (`/healthz`, `/readyz`, `/health`; any other method on them, such as `POST /healthz`, is a 401) needs a valid bearer JWT (`pkg/apiauth`, see
 `docs/architecture/API_AUTH.md`); an unknown path is a `401` too. The service does not start without `AUTH_ISSUER_URL` and
@@ -488,12 +534,12 @@ the bare connection). `credit_notes` (migration 000006, audited; section 9), `bi
 negative and its prepaid amount may exceed its gross (credit lines outweigh the charges): the checks of non-negative totals and of
 `prepaid <= gross` moved to the lines, where `prepaid <= gross` still holds for every charge line. `order_sagas` (migration 000008, audited: the checkout saga that paid for an order), `payment_allocations` (migration 000008, audited:
 a payment applied to a bill; primary key payment and bill, a unique index on the payment for later payments; section 4a) and `bills.paid_minor`
-(what later payments paid; `amountDue` subtracts it). `bill_collections` (migration 000011, audited: one row per bill, the state machine of section 4b, `amount_minor` fixed before each charge (and re-fixed on a retry when the amount due changed and nothing was captured), `claimed_until` the lease; `CHECK`s tie a charged row to its amount and payment and a failed one to its reason). The down file of 000011 is `-- LOSSY:` (it drops `bill_collections`, the record of which bills were charged and how it went; the payments stay in Account Payment and the allocations here): rolling back past 000011 needs a backup first (docs/architecture/MIGRATIONS.md s.4). Migration 000011 is tested from version 10 with bills in place (each gets a `skipped` / `predatesCollection` row). `bill_dunning` (migration 000012, audited: one row per overdue bill, section 4c; the down file is `-- LOSSY:` and both files start with `SET LOCAL lock_timeout = '5s'`). `outbox_events` (migration 000004) is the transactional outbox; it is the one
+(what later payments paid; `amountDue` subtracts it). `bill_collections` (migration 000011, audited: one row per bill, the state machine of section 4b, `amount_minor` fixed before each charge (and re-fixed on a retry when the amount due changed and nothing was captured), `claimed_until` the lease; `CHECK`s tie a charged row to its amount and payment and a failed one to its reason). The down file of 000011 is `-- LOSSY:` (it drops `bill_collections`, the record of which bills were charged and how it went; the payments stay in Account Payment and the allocations here): rolling back past 000011 needs a backup first (docs/architecture/MIGRATIONS.md s.4). Migration 000011 is tested from version 10 with bills in place (each gets a `skipped` / `predatesCollection` row). `bill_dunning` (migration 000012, audited: one row per overdue bill, section 4c; the down file is `-- LOSSY:` and both files start with `SET LOCAL lock_timeout = '5s'`). `bill_cycle_runs` (migration 000013, audited: one row per account and period whose cycle run is done, section 4d; the down file is `-- LOSSY:` and both files start with `SET LOCAL lock_timeout = '5s'`). `outbox_events` (migration 000004) is the transactional outbox; it is the one
 table without the audit trigger, on purpose (transient relay bookkeeping, the bill it reports is
 audited on its own table).
 
 ## 7. Operation
-Environment: optional `ORDER_MANAGEMENT_URL` (an http(s) URL: with it a bill run backfills the saga of orders completed before they were recorded, section 4a; `ORDER_MANAGEMENT_CLIENT_ID` is then required, with `AUTH_TOKEN_URL` and `AUTH_AUDIENCE`, and `ORDER_MANAGEMENT_CLIENT_SECRET` may be empty with the dev-auth issuer; the application needs the `order:read:any` scope only); `ACCOUNT_PAYMENT_CLIENT_ID` (required; `ACCOUNT_PAYMENT_CLIENT_SECRET` may be empty with the dev-auth issuer) is the credential the collection worker charges bills with (section 4b) and `BILL_COLLECTION_ENABLED` (default `false`: the worker does not start and nothing is charged until it is `true`, section 4b) and `BILL_COLLECTION_INTERVAL` (default 15s) how often each replica looks for bills to charge; `DUNNING_ENABLED` (default `false`) and the `DUNNING_*` schedule of section 4c; `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the base URL of Account Payment, section 2), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
+Environment: optional `ORDER_MANAGEMENT_URL` (an http(s) URL: with it a bill run backfills the saga of orders completed before they were recorded, section 4a; `ORDER_MANAGEMENT_CLIENT_ID` is then required, with `AUTH_TOKEN_URL` and `AUTH_AUDIENCE`, and `ORDER_MANAGEMENT_CLIENT_SECRET` may be empty with the dev-auth issuer; the application needs the `order:read:any` scope only); `ACCOUNT_PAYMENT_CLIENT_ID` (required; `ACCOUNT_PAYMENT_CLIENT_SECRET` may be empty with the dev-auth issuer) is the credential the collection worker charges bills with (section 4b) and `BILL_COLLECTION_ENABLED` (default `false`: the worker does not start and nothing is charged until it is `true`, section 4b) and `BILL_COLLECTION_INTERVAL` (default 15s) how often each replica looks for bills to charge; `DUNNING_ENABLED` (default `false`) and the `DUNNING_*` schedule of section 4c; `BILL_CYCLE_ENABLED` (default `false`), `BILL_CYCLE_DAY` (1 to 28, default 1) and `BILL_CYCLE_INTERVAL` (default 1h) of the periodic bill run, section 4d; `DB_URL`, `RATING_URL` and `ACCOUNT_PAYMENT_URL` (http(s) URLs; the base URL of Account Payment, section 2), `RABBITMQ_URL`, `AUTH_ISSUER_URL`, `AUTH_AUDIENCE`, `AUTH_TOKEN_URL` and `RATING_CLIENT_ID` (all required; `RATING_CLIENT_SECRET` is empty for the dev-auth issuer, which takes any client id with no secret; for dev-auth runs `AUTH_ISSUER_URL=http://token-issuer:9000/`, refused in Kubernetes or with `APP_ENV=production`; `CUSTOMER_ID_CLAIM_KEY` optional), `HTTP_PORT`
 (default 8080), `BILLING_INVOICING_OUTBOX_RETENTION` (default 168h), the `DB_*` pool settings of
 `pkg/dbpool`. Compose: service `billing-invoicing`, port
 8103 (`BILLING_INVOICING_PORT`), database `tmf_billing_invoicing_db` (`scripts/db-init.sql`).
@@ -618,7 +664,7 @@ A customer ended a product (`services/order-management/docs/ARCHITECTURE.md` s.1
     negative balance, `evt.bill.issued` carries the balance. **White-box:** Rating books one recurring charge per order item when the order
     completes and has no cycles, so a customer with a product that has no other charge gets the credit on a bill of its own, and there is
     no "next period's bill with charges" in the platform yet (it comes with `gap-025-rating-usage` and recurring cycles; the code applies
-    credits to such a bill and the tests exercise it with charges rated by a stand-in Rating). Bill runs are on demand (section 3), so
+    credits to such a bill and the tests exercise it with charges rated by a stand-in Rating). Bill runs are on demand or by the cycle (sections 3 and 4d), so
     the "next bill" is whenever one is run. The payout of a credit balance on request or account closure
     (`real-product-termination-credit-payout`), and telling the customer the balance (Customer Engagement ignores `creditBalance`), are not built.
 * **Today no charge is held.** Rating books the first period at the order (it has no billing cycles yet), so a termination, which only

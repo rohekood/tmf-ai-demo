@@ -1,7 +1,7 @@
 {
   "title": "Run the bill run periodically for every billing account with unbilled charges",
   "description": "services/billing-invoicing only bills on demand (POST billRun for one billing account): a periodic cycle needs the set of billing accounts that have unbilled charges, which neither Rating's appliedCustomerBillingRate API (listed per account) nor Account Payment's billingAccount API (filtered per customer) gives. Decide the source: a charge-created event from Rating (gap-025-rating-charge-created-event, the service would record the accounts) or an enumeration endpoint, then add a monthly cycle that runs the bill run for each such account for the month that ended, safe with several replicas (the bill run is already idempotent per account and period, and serialised per account) and with a run failure of one account not stopping the others. Also decide whether to write billed state back to Rating (isBilled is never set today).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/billing-invoicing, services/rating",
   "depends_on": [
@@ -10,17 +10,49 @@
   "checklist": [
     {
       "step": "Decision recorded: how accounts with unbilled charges are enumerated, and the schedule",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first: a cycle bills each account once; a second replica or a re-run bills nothing more; one account failing does not stop the others",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes; every Go file touched at 100% statement coverage",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:02:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Accounts with unbilled charges are enumerated from Billing's own records: the union of order_sagas, terminated_items and bills, minus accounts that already have a bill_cycle_runs row for the period (new table, migration 000013).",
+      "rationale": "TMF678 has no enumeration of accounts with charges; every charge Rating rates comes from an order, and this service already records each completed order (evt.order.management.completed), each ended product and each bill. Rejected: a charge-created event from Rating (the named gap-025-rating-charge-created-event was never filed; it needs Rating's outbox, relay, exchange and a gated consumer for information Billing already has), an enumeration endpoint on Rating (a new cross-service read and scope for the same answer, and Rating is in flight), walking Account Payment's accounts (new dependency). Limit documented: an account whose order events were never consumed and that has no bill is not found; the on-demand request still bills it."
+    },
+    {
+      "timestamp": "2027-01-01T23:02:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Schedule: monthly cycle, TMF678 billingPeriod = the calendar month that ended (the period RunBill already bills), made from BILL_CYCLE_DAY (1 to 28, UTC, default 1) on by a worker that passes every BILL_CYCLE_INTERVAL (default 1h). The worker is off by default (BILL_CYCLE_ENABLED=false).",
+      "rationale": "TMF678 CustomerBill carries a billingPeriod and BillCycle fixes the billing date, but the day is a business value TMF does not settle, so it is configuration with a default and the owner question is its own task (gap-025-invoicing-cycle-day-decision, depends on this one, does not block it). Day capped at 28 so every month has it. The financial year end is not used. Default off like collection and dunning because a bill tells the customer (evt.bill.issued); consent-first is unchanged: a pre-consent bill is not auto-charged (collection is untouched). Rejected: a Kubernetes CronJob calling POST billRun (needs a token, a networkPolicy peer and a second moving part, and no per-account failure isolation beyond what the service has), and a day above 28."
+    },
+    {
+      "timestamp": "2027-01-01T23:02:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Multi-replica and re-run safety rest on RunBill (idempotent per account and period, per-account lock, unique charge id on bill lines) plus a cycle-run record per account and period inserted ON CONFLICT DO NOTHING; no extra lease or leader election.",
+      "rationale": "A second replica or a re-run at worst repeats a run that finds alreadyBilled or nothing to bill, and the record keeps the passes from asking Rating and Account Payment every hour. A failing account is logged, counted and left unrecorded so the next pass retries it, and the pass goes on with the others. Rejected: session advisory lock for the whole pass (needs a dedicated connection, and a dead holder stalls billing) and a claim/lease table (more state for a saving that RunBill's own idempotency already makes unnecessary)."
+    },
+    {
+      "timestamp": "2027-01-01T23:02:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Billed state is not written back to Rating in this task (isBilled stays unset); filed as gap-025-rating-is-billed-write-back.",
+      "rationale": "The ledger here (bill_lines.charge_id) is the truth, the cycle reads only it, and a write-back needs a new operation and scope on Rating, which is in flight in other tasks. Rating's own docs already say not to trust isBilled; the follow-up decides and does it."
+    },
+    {
+      "timestamp": "2027-01-01T23:02:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart: billing-invoicing 0.5.0 to 0.6.0 (env.billCycle.enabled/day/interval, always-rendered BILL_CYCLE_ENABLED) and umbrella 0.56.0 to 0.57.0 with Chart.lock refreshed from a temp copy; the gitops step is the raise-gitops-billing-cycle-items task.",
+      "rationale": "docs/KUBERNETES.md s.6 (minor for new values and templates). PR 1147 also bumps the umbrella to 0.57.0: whichever merges second rebases onto the next minor. Also removed the stale 'maybe a CronJob' comments from the chart values."
+    }
+  ],
+  "stage": "implementing"
 }
