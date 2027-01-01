@@ -1,0 +1,60 @@
+{
+  "title": "Follow-ups from the 2026-12-24 revalidation of gap-032-dockerfile-go-version-followups",
+  "description": "Revalidation of closed tasks on main 340dba7f (2026-12-24): gap-032-dockerfile-go-version-followups replaced Dependabot's blanket 'ignore: golang' with ignoring only semver-minor/semver-major, so Go patch releases are proposed for the Go Dockerfiles (its decision names the 7 Go docker entries of that time). Services added later (credit-check, pricing, service-catalog) got Dockerfiles with ARG GO_VERSION=1.26.7 but no Dependabot entry: .github/dependabot.yml lists docker directories only for customer-management (line 70), demo-ui/bff (84), demo-ui/ui (98), party-management (103), pocv (117), product-catalog-management (131), qualification (145) and shopping-cart (159), and gomod directories only for the same Go modules plus pkg and tests/e2e (lines 10-50). So nothing proposes Go patch or dependency updates for services/credit-check, services/pricing and services/service-catalog. gap-023-pricing-service recorded the missing pricing entry as a human-merge item but no open task tracks it. .github/ is a humanMergePaths path: the PR needs a human merge.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": ".github/dependabot.yml",
+  "depends_on": [
+    "gap-032-dockerfile-go-version-followups"
+  ],
+  "checklist": [
+    {
+      "step": ".github/dependabot.yml: add package-ecosystem docker entries for /services/credit-check, /services/pricing and /services/service-catalog with the same weekly schedule and the same golang ignore block (ignore version-update:semver-minor and version-update:semver-major, with the explanatory comment) as the existing Go service entries, e.g. lines 69-82",
+      "done": true
+    },
+    {
+      "step": ".github/dependabot.yml: add package-ecosystem gomod entries for /services/credit-check, /services/pricing and /services/service-catalog matching the existing per-module gomod entries (lines 9-50)",
+      "done": true
+    },
+    {
+      "step": "Check that every directory holding a Dockerfile with ARG GO_VERSION (scripts/check-dockerfile-go-version.sh lists them) and every module in go.work has a Dependabot entry; record any deliberate exclusion as a decision",
+      "done": true
+    },
+    {
+      "step": "group updates (e.g. one gomod group and one docker group per schedule, or an all-Go-modules group) and cap open-pull-requests-limit so the first run opens a bounded number of PRs",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:33:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Added docker (with the golang semver-minor/major ignore block) and gomod Dependabot entries for all 22 Go services that had none, not just credit-check, pricing and service-catalog: account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, geo-address, order-decomposition, order-management, pricing, product-configurator, product-inventory, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering. No deliberate exclusions.",
+      "rationale": "Checklist item 3 requires every go.work module and every Dockerfile directory with ARG GO_VERSION to have an entry; verified by script against go.work and services/**/Dockerfile*. Rejected adding only the three named services because that would leave the third item failing. services/self-service/bff/Dockerfile.devissuer is covered by the existing bff docker entry (same directory)."
+    },
+    {
+      "timestamp": "2027-01-01T12:37:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Every gomod and docker entry (33 + 30 = 63, including the pre-existing ones) now has a group (go-deps / docker-deps with patterns \"*\"), open-pull-requests-limit: 1, and a schedule day staggered round-robin Monday to Friday (13/13/13/12/12 entries per day). Worst case on the first run: at most 1 version-update PR per entry, so 63 PRs in total and at most 13 on any single day (plus 1 github-actions and 1 npm PR, unchanged). The golang ignore block is untouched.",
+      "rationale": "Grouping batches all updates of a directory into one PR; limit 1 caps the open queue per directory; staggering bounds each day's burst (down from up to ~220 PRs in one run). Rejected limit 2 (allows a second concurrent PR with no benefit once grouped) and a single cross-directory group (Dependabot groups are per-entry, and one giant PR would break all services at once). Security-update PRs use a separate limit and are unaffected. Verified: YAML parses, 65 entries, no duplicate ecosystem+directory, directories unchanged so go.work and Dockerfile coverage holds, scripts/check-dockerfile-go-version.sh OK."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-032-dockerfile-go-version-followups-followups",
+    "pr_number": 1071,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1071",
+    "pushed_at": "2027-01-01T12:33:33Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:38:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1071",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework verified: YAML parses (version 2, 65 entries, no duplicate ecosystem+directory); all 33 gomod and 30 docker entries have open-pull-requests-limit 1, group go-deps/docker-deps with patterns \"*\" (valid Dependabot v2 syntax), schedule.day monday-friday (13/13/13/12/12). Worst case 63 version-update PRs, max 13 per day. Security updates use a separate hard limit (10) and ignore open-pull-requests-limit, so they are not blocked. golang ignore blocks on docker entries are unchanged from main (29 entries now carry ignore vs 7 before, the new Go ones). Every go.work module has a gomod entry; check-dockerfile-go-version.sh OK (30 Dockerfiles); Dependabot config check on PR passes; board validates. No code changed, no smoke surface. Non-blocking follow-up tracked: pattern * also groups major bumps into one PR."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T12:39:33Z",
+    "verdict": "merge",
+    "notes": "Re-ran: dependabot.yml parses (65 entries: 33 gomod, 30 docker, 1 actions, 1 npm); no duplicate ecosystem+directory; every go.work module has a gomod entry; git diff vs origin/main is additions only so pre-existing golang ignore blocks are unchanged; worst-case open PRs 73 (63 gomod/docker at limit 1 plus actions/npm defaults); scripts/check-dockerfile-go-version.sh OK (30 Dockerfiles Go 1.26.x); validate_tasks.py: no violations. Note: scripts/rabbitmq and scripts/seed Dockerfiles (non-Go dev images) have no docker entry; same as on main, not blocking, worth a small follow-up. Grouped major bumps behind limit 1 accepted as follow-up."
+  }
+}
