@@ -1,0 +1,62 @@
+{
+  "title": "Raise to tmf-gitops: per-service RabbitMQ broker users (only customer-management may publish saga commands)",
+  "description": "Split from real-gdpr-customer-erasure-starts-party-deletion-followups. The broker has one guest user with .* rights shared by every service, so any client can publish cmd.party.initiate_deletion / finalize_deletion / cancel_deletion (exempt from the bearer check because the outbox stores no token, GAP-012; and the bearer check only tests for a non-empty header). Give each service its own broker user and vhost permissions so that only customer-management can publish those routing keys to the exchanges party-management consumes (customer.events, tmf.party), via SOPS secrets in rainoko/enercon-gitops and the broker definitions in tmf-gitops, plus the same in docker-compose.yml/scripts (off-limits to the originating task). ON HOLD with other tmf-gitops work: owner merges gitops PRs.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "real-gdpr-customer-erasure-starts-party-deletion-followups"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to raise-gitops-per-service-broker-users-followups: Design the per-service broker users and write permissions (configure/write/read regexes) so that only customer-management may publish cmd.party.initiate_deletion, cmd.party.finalize_deletion and cmd.party.cancel_deletion; list the exchanges and routing keys each service needs",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-per-service-broker-users-followups: Credentials delivered as SOPS-encrypted Secrets through gitops (never kubectl create), each service's Helm values/chart wired to its own user; docker-compose.yml and definitions.json updated to match",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-per-service-broker-users-followups: Verified on the dev broker: another service's user is refused when publishing the saga commands; checks pass in each repository touched",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:28:30Z",
+      "recorded_by": "task-worker",
+      "decision": "All three items handed off as MOVED to raise-gitops-per-service-broker-users-followups (created in this PR, depends on this task, carries them verbatim and unticked). No new tmf-gitops task or PR raised.",
+      "rationale": "Checked tmf-gitops origin/main (72f9ab4), its task/ board and open PRs (#33-#40) on 2027-01-01. Nothing on gitops main delivers any item: there are no per-service broker permissions, no topic permissions and no User objects there (the topology operator Role drops secrets-create because no rabbitmq.com User objects exist; clusters/dev/release/rabbitmq holds only exchanges, queues and bindings). What gitops main does have: each service reads RABBITMQ_URL from its own SOPS Secret (README.md 'Secrets of the tmf namespace', clusters/dev/secrets/README.md), and the enable-* tasks list the service's broker user as an owner prerequisite outside tmf-gitops. The broker users and their rights are created by scripts/rabbitmq-setup-prod.sh in this repository (7 users, configure empty, write and read '.*'), not by a gitops manifest, so a gitops task would duplicate the enable-* prerequisites and the README. Rejected: a new gitops board task (nothing to add to gitops manifests); ticking any item as done (no deliverable on gitops main)."
+    },
+    {
+      "timestamp": "2027-01-01T21:28:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1's mechanism is technically incomplete, so the correct check is a separate item in raise-gitops-per-service-broker-users-followups; the original item text is carried unchanged.",
+      "rationale": "RabbitMQ write/configure/read regexes match resource names (exchange or queue), never routing keys, so no write regex can let only customer-management publish cmd.party.initiate_deletion, finalize_deletion and cancel_deletion on customer.events and tmf.party. The routing-key restriction needs topic permissions (per user, per topic exchange, regexes matched against the routing key; management API PUT /api/topic-permissions/<vhost>/<user> or rabbitmqctl set_topic_permissions). Both exchanges are topic exchanges (scripts/rabbitmq/definitions.json; clusters/dev/release/rabbitmq/party-management/exchanges.yaml). Routes reaching party.commands: tmf.party -> party.commands for cmd.party.initiate_deletion, finalize_deletion and cancel_deletion, and customer.events -> tmf.party for cmd.party.initiate_deletion (customer-management/bindings.yaml), so the restriction must cover both exchanges. Only customer-management defines the constants for finalize and cancel (services/customer-management/internal/transport/rabbitmq/constants.go:23-24). Rejected: rewording the item (the convention forbids it) and dropping it."
+    },
+    {
+      "timestamp": "2027-01-01T21:28:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The task description's premise 'one guest user shared by every service' is stale for gitops and production; recorded in the follow-up as its own item rather than editing this task's description.",
+      "rationale": "gitops README.md and docs/PRODUCTION_SECRETS.md say each service has its own user and Secret (tmf_party, tmf_customer, ...) provisioned by scripts/rabbitmq-setup-prod.sh, but that script gives all seven users write='.*' and read='.*', creates no users for the services enabled since, and sets no topic permissions. Compose and scripts/rabbitmq/definitions.json still use one guest user with '.*' on vhost '/'. Whether the dev broker (the NAS, vhost tmf) runs per-service users or guest is not visible from the repositories and is unverified; the follow-up must check it (hosts and user names only, never passwords). No separate tmf-ai-demo gap task created: the code gap (script rights, compose and definitions.json) is exactly the follow-up's own scope, and a second task would duplicate it; a search of task/ and task/done/ for rabbitmq-setup-prod and topic permissions found no existing task."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-per-service-broker-users",
+    "pr_number": 1216,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1216",
+    "pushed_at": "2027-01-01T21:28:39Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:29:25Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1216",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; verdict written without waiting for CI. Items verbatim with MOVED prefix; follow-up carries all three unticked and verbatim, corrections are separate items; decisions append-only; claims verified (setup-prod.sh 7 users write/read .*; topic permissions; 22 enable-* tasks list broker user as owner prerequisite; no User objects on gitops main 'b8cd851'). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:30:27Z",
+    "verdict": "merge",
+    "notes": "Re-ran validate-task-board (no violations, 1199 files). Checked programmatically that all three items are verbatim vs origin/main with only the MOVED prefix, and that the follow-up carries them verbatim and unticked with corrections as separate items. Diff holds only this task's three files. Decisions are append-only (original had none). Spot-checked against tmf-gitops origin/main b8cd851 (no per-service broker permissions or User objects; RABBITMQ_URL per-service SOPS Secrets in README) and tmf-ai-demo (scripts/rabbitmq-setup-prod.sh creates 7 tmf_* users; finalize/cancel constants only in customer-management). Ticked MOVED items are hand-offs per board practice and the follow-up carries them unticked with a decision recording the hand-off."
+  }
+}
