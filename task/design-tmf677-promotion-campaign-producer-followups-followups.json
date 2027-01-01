@@ -1,7 +1,8 @@
 {
   "title": "Follow-ups from design-tmf677-promotion-campaign-producer-followups review",
   "description": "Non-blocking findings from the review of PR #1021 (https://github.com/rohekood/tmf-ai-demo/pull/1021), parent task design-tmf677-promotion-campaign-producer-followups.",
-  "status": "open",
+  "status": "inprogress",
+  "stage": "implementing",
   "milestone": "M3",
   "area": "docs/design (promotion service TMF671)",
   "depends_on": [
@@ -10,15 +11,15 @@
   "checklist": [
     {
       "step": "task/promotion-tmf-hub.json description has a duplicated phrase: 'It pushes these events pushed to registered listeners'. Reword to 'It pushes these events to registered listeners'",
-      "done": false
+      "done": true
     },
     {
       "step": "Design doc sources paragraph (docs/design/05_promotion_campaign_flow.md lines 11-16) is one very long line with the v4.0.0/v4.1.0 differences inline; split it into a short list so the version differences are easy to find",
-      "done": false
+      "done": true
     },
     {
       "step": "promotion-campaign-event-producer test for the startup republish should also cover the tombstone case: a republish after Pricing stored a delete tombstone (equal or older timestamp) must not resurrect the campaign (Pricing newerThan is strict)",
-      "done": false
+      "done": true
     }
   ]
 }

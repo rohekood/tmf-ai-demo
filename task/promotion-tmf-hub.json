@@ -1,6 +1,6 @@
 {
   "title": "TMF671 /hub listener registration and promotion notifications (optional slice)",
-  "description": "TMF671 v4.1.0 (the version the design follows) defines POST/DELETE /hub and four event types: PromotionCreate/Delete/AttributeValueChange/StateChange (v4.0.0 had a fifth, PromotionInformationRequired, dropped in v4.1.0; it is not delivered). It pushes these events pushed to registered listeners. Not needed by Pricing, which uses the internal evt.campaign.* events. Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
+  "description": "TMF671 v4.1.0 (the version the design follows) defines POST/DELETE /hub and four event types: PromotionCreate/Delete/AttributeValueChange/StateChange (v4.0.0 had a fifth, PromotionInformationRequired, dropped in v4.1.0; it is not delivered). It pushes these events to registered listeners. Not needed by Pricing, which uses the internal evt.campaign.* events. Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
   "status": "open",
   "milestone": "M4",
   "area": "services/promotion",
