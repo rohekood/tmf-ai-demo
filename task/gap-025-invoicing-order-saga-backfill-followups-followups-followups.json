@@ -9,14 +9,17 @@
   ],
   "checklist": [
     {
-      "step": "TestRenewing_ABurstOf401sForOneTokenRefreshesOnce releases its 50 goroutines without a start barrier (they may run nearly serially) and counts fetches at a sync.Once stub, not at an issuer stub behind the real apiauth.ClientCredentials. The single-fetch property rests on ClientCredentials.Token holding its mutex across fetch (verified in pkg/apiauth/clientcreds.go), but nothing in this module pins it. Add a test (e.g. in cmd/server/main_test.go next to the Renewing/ClientCredentials test) with a start channel closing to release all goroutines, a real ClientCredentials against an httptest issuer, counting token requests (expect 2: initial plus one refresh), run under -race.",
-      "done": false
-    },
-    {
       "step": "backfillAt keeps an account's cursor until a later run of that same account has at most maxBackfill pending orders (delete happens only in backfillBatch). An account that is never billed again keeps its entry for the process lifetime. Bounded by the number of accounts (one short string each), so low impact; consider dropping the entry when RunBill finds nothing pending, or ignore and note it.",
       "done": false
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:59:32Z",
+      "recorded_by": "task-worker",
+      "decision": "Removed the first item (start barrier plus real ClientCredentials burst test): it is done in the parent task gap-025-invoicing-order-saga-backfill-followups-followups after pr-decision sent it back. Kept the stale-cursor item.",
+      "rationale": "Leaving it would duplicate finished work as an open follow-up."
+    }
+  ]
 }

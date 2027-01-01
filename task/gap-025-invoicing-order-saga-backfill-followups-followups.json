@@ -17,8 +17,8 @@
       "done": true
     },
     {
-      "step": "Prove the burst against the real credential: N goroutines released together by a start barrier each get a 401 for the same token via a real apiauth.ClientCredentials behind Renewing; an httptest issuer counts token requests and sees exactly 2 (initial plus one refresh), under -race.",
-      "done": false
+      "step": "Prove the burst against the real credential: N goroutines released together by a start barrier each get a 401 for the same token via a real apiauth.ClientCredentials behind Renewing; an httptest issuer counts token requests and sees exactly 2 (initial plus one refresh), under -race. Done: tokenrefresh_test.go TestDo_ABurstOf401sForOneTokenCostsTheIssuerOneRefreshWithTheRealClientCredentials (start channel, 50 goroutines through Do, real ClientCredentials, issuer saw 2 requests, -race ok). Mutations: removing the generation compare -> issuer saw 50; replacing the credential by an unserialised per-call copy -> issuer saw 51; both reverted.",
+      "done": true
     }
   ],
   "questions": [],
@@ -34,6 +34,12 @@
       "recorded_by": "task-worker",
       "decision": "backfillBatch cursor is the last order id looked up per account; the pending ids are sorted and the next run starts at the first id greater than the cursor, wrapping. Documented in services/billing-invoicing/docs/ARCHITECTURE.md as per replica and lost on restart.",
       "rationale": "Rejected: an index into the pending list (skips orders when the list shrinks), and a created_at cursor (the charge list carries no order timestamp, and ids are enough for a total order). The chart was not touched (releases/charts is off-limits for this task); the doc note covers the service docs."
+    },
+    {
+      "timestamp": "2026-12-31T23:59:32Z",
+      "recorded_by": "task-worker",
+      "decision": "The real-credential burst test lives in the tokenrefresh package and goes through Do (not Invalidate/Token directly), over the real apiauth.ClientCredentials behind a Renewing whose fresh() builds a ClientCredentials like cmd/server's renewing. A server-side barrier holds every 401 until all 50 requests carry the first token, so the burst of 401s for one token is guaranteed, with a 5 s timeout so a broken source fails rather than hangs. The test asserts 2 issuer requests, 100 API calls and all final 200s.",
+      "rationale": "Rejected: cmd/server/main_test.go (the renewing() wiring there is a thin constructor; the tokenrefresh package tests the behaviour with the same wiring and already imports no extra module). Mutation (b) could be done without editing pkg/: a test-local Source wrapping a per-call copy of ClientCredentials (no shared lock or cache) made the test fail with 51 issuer requests; the generation-compare mutation failed with 50. Both reverted."
     }
   ],
   "git": {
@@ -55,5 +61,5 @@
     ],
     "notes": "pr-decision override of the accept: code and the other checks hold (tests pass, unconditional-Invalidate mutation fails both Renewing tests), but the burst deliverable is proven only against a stub. The first item of follow-up task ...-followups-followups-followups is folded into this task's new checklist item."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
