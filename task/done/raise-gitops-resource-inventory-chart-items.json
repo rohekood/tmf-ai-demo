@@ -1,0 +1,71 @@
+{
+  "title": "Raise the Resource Inventory chart items on the tmf-gitops board",
+  "description": "releases/charts/resource-inventory and the tmf-platform umbrella wiring (resource-inventory.enabled, default false) landed in gap-025-resource-inventory-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here. Deploy order: resource-inventory must run the release that retires only the items of a cancelled event (gap-025-resource-allocation-delete-action) before resource-allocation runs its delete-action release; an older resource-inventory retires the whole order on a partial cancel (docs/RELEASING.md section 5).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-resource-inventory-chart"
+  ],
+  "checklist": [
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for: the resource-inventory image (ghcr.io/rohekood/resource-inventory); the tmf_resource_inventory_db database and role; RESOURCE_INVENTORY_DB_URL in tmf-secrets (the key env.postgres.secretKey reads), plus the existing RABBITMQ_URL key (no ERASURE_REF_KEY needed); the database must accept replicas x dbPool.maxOpenConns (default 10) connections",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-resource-inventory-chart-items-followups: Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: fanout exchange q.resource.inventory.dlx, queue q.resource.inventory (x-dead-letter-exchange q.resource.inventory.dlx) and queue q.resource.inventory.dlq, bindings ex.domain.resource -> q.resource.inventory for evt.resource.order.completed and for evt.resource.order.cancelled, and q.resource.inventory.dlx -> q.resource.inventory.dlq; the same shape for q.resource.inventory.activation (ex.domain.service, evt.service.activation.completed) with its q.resource.inventory.activation.dlx fanout exchange and .dlq queue; set RABBITMQ_PASSIVE_DECLARE=true under resource-inventory.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-resource-inventory-chart-items-followups: Same tmf-gitops task: resource-inventory.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with resource-inventory.env.authIssuerUrl and authAudience (the umbrella refuses to render without them) and optionally env.appEnv; Auth0 scope resource:read:any granted to the operators' role (no customer claim: the service has no customer scope)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-resource-inventory-chart-items-followups: Same tmf-gitops task, when networkPolicy is enabled in the cluster: pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock) and list any HTTP caller under resource-inventory.networkPolicy.ingress.from. No ingress or route for resource-inventory",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-resource-inventory-chart-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-30T10:58:43Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops items tracked as their own raise-gitops task, created by gap-025-resource-inventory-chart.",
+      "rationale": "This board must not edit tmf-gitops and the repository is on hold; same pattern as raise-gitops-service-inventory-chart-items. Rejected: leaving the item as an open checklist line on the chart task, which could then never close."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:08Z",
+      "recorded_by": "raise-gitops triage agent",
+      "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-resource-inventory; the manifests and the remaining items stay open.",
+      "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-resource-inventory.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T21:24:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2-5 are handed off as MOVED to raise-gitops-resource-inventory-chart-items-followups (ticked per the MOVED convention); the follow-up carries them verbatim and unticked, with the corrections as separate items.",
+      "rationale": "Verified on tmf-gitops origin/main (11f95f6) on 2027-01-01: only task/enable-resource-inventory.json (PR #31, edcf83f) exists; clusters/dev has no resource-inventory values block, image policy, RabbitMQ topology or network-policy entry, and no open gitops PR covers it (open PRs #33-#40 are other services). So none of items 2-5 is met on gitops main. Ticking a MOVED item does not claim the work done (docs/TASK_BOARD_CONVENTIONS.md, owner-board-moved-item-tick-policy). Item 1 stays ticked under the earlier triage decision. No new gitops task is needed: enable-resource-inventory already covers the content (rejected: a duplicate gitops task). Item 4 is technically wrong for dev: the dev cluster keeps the chart networkPolicy values off and uses clusters/dev/release/infra/network-policies/tmf.yaml (enable-resource-inventory description and checklist); the secret is resource-inventory-secrets, not tmf-secrets (chart default env.secretName is tmf-secrets, releases/charts/resource-inventory/values.yaml:71). The original text is kept and the correct checks are separate items in the follow-up. No tmf-ai-demo code or chart gap found: the chart reads RESOURCE_INVENTORY_DB_URL/RABBITMQ_URL via env.secretName/env.postgres.secretKey, the topology matches scripts/rabbitmq/definitions.json, and the service checks scope resource:read:any (services/resource-inventory/internal/adapter/handler/rest_handler.go:33)."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-resource-inventory-chart-items",
+    "pr_number": 1208,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1208",
+    "pushed_at": "2027-01-01T21:25:29Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:26:14Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1208",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; verified MOVED items 2-5 verbatim (prefix only), carried verbatim and unticked in the follow-up with corrections as separate items; decisions append-only; only this task's two files changed. Claims verified: tmf-gitops origin/main 11f95f6 has only task/enable-resource-inventory.json (no resource-inventory values, rabbitmq dir or images); enable-resource-inventory names resource-inventory-secrets; chart default env.secretName is tmf-secrets; no resource-inventory-v* tag; resource-inventory-ci.yml calls the release template (release_title). No code change, so no tests/CI gate needed. Note: the erase.go/ERASURE_RUNBOOK check is not relevant to this task (no such claim)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:27:17Z",
+    "verdict": "merge",
+    "notes": "Re-checked: checklist items verbatim vs origin/main with only the MOVED prefix; items 2-5 carried verbatim and unticked in the follow-up, corrections separate; decisions append-only (first two unchanged); tmf-gitops origin/main 11f95f6 has only task/enable-resource-inventory.json, so ticked MOVED items are hand-offs recorded by decision (board practice). Spot-checked: chart env.secretName default tmf-secrets, ScopeResourceReadAny in rest_handler.go:33, no resource-inventory-v* tag, resource-inventory-ci.yml exists, enable-resource-inventory uses resource-inventory-secrets and tmf.yaml. Diff is only the two task files; validate_tasks.py clean. Board-only, no code tests needed."
+  }
+}

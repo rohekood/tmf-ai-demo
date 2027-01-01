@@ -1,0 +1,57 @@
+{
+  "title": "Follow-ups from raise-gitops-resource-inventory-chart-items: deliver the resource-inventory gitops items",
+  "description": "Follow-up of raise-gitops-resource-inventory-chart-items. Items 2-5 of that task are MOVED here: they need manifests on tmf-gitops main, which has only the board task enable-resource-inventory (PR #31) and no resource-inventory values, image policy, RabbitMQ topology or network-policy rule. The items are carried verbatim; the corrections for the dev cluster (Secret name, network policy through tmf.yaml, image release) are separate items. Deploy order from the parent still applies: resource-inventory must run the release that retires only the items of a cancelled event (gap-025-resource-allocation-delete-action) before resource-allocation runs its delete-action release (docs/RELEASING.md section 5).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-resource-inventory-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: fanout exchange q.resource.inventory.dlx, queue q.resource.inventory (x-dead-letter-exchange q.resource.inventory.dlx) and queue q.resource.inventory.dlq, bindings ex.domain.resource -> q.resource.inventory for evt.resource.order.completed and for evt.resource.order.cancelled, and q.resource.inventory.dlx -> q.resource.inventory.dlq; the same shape for q.resource.inventory.activation (ex.domain.service, evt.service.activation.completed) with its q.resource.inventory.activation.dlx fanout exchange and .dlq queue; set RABBITMQ_PASSIVE_DECLARE=true under resource-inventory.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: resource-inventory.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with resource-inventory.env.authIssuerUrl and authAudience (the umbrella refuses to render without them) and optionally env.appEnv; Auth0 scope resource:read:any granted to the operators' role (no customer claim: the service has no customer scope)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task, when networkPolicy is enabled in the cluster: pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock) and list any HTTP caller under resource-inventory.networkPolicy.ingress.from. No ingress or route for resource-inventory",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the items above: the dev Secret is resource-inventory-secrets (SOPS in rainoko/enercon-gitops, never kubectl create), not tmf-secrets; set resource-inventory.env.secretName to it; keys RESOURCE_INVENTORY_DB_URL and RABBITMQ_URL",
+      "done": false
+    },
+    {
+      "step": "Correction to the network policy item: dev keeps the chart networkPolicy values off, so add resource-inventory to the allow-rabbitmq-egress and allow-postgres-egress lists and give it HTTPS 443 egress for Auth0 in clusters/dev/release/infra/network-policies/tmf.yaml (as enable-resource-inventory lists); no HTTP caller, no ingress or route",
+      "done": false
+    },
+    {
+      "step": "Correction to the topology item: the manifests live in clusters/dev/release/rabbitmq/resource-inventory/, listed in clusters/dev/release/rabbitmq/kustomization.yaml, and scripts/check-rabbitmq-gitops-sync.sh is run from tmf-ai-demo against the gitops checkout",
+      "done": false
+    },
+    {
+      "step": "Image precondition: no resource-inventory-v* tag exists yet in tmf-ai-demo (resource-inventory-ci.yml has the release workflow); cut the release so ghcr.io/rohekood/resource-inventory has an image before enabling, and add clusters/dev/images/resource-inventory/ with the $imagepolicy marker",
+      "done": false
+    },
+    {
+      "step": "Correct the stale note in tmf-gitops task/enable-resource-inventory.json (image precondition says tmf-ai-demo has no resource-inventory CI workflow): .github/workflows/resource-inventory-ci.yml exists and releases via _service-ci-template.yml; only the resource-inventory-v* tag is missing",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:24:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2-5 of raise-gitops-resource-inventory-chart-items live here unticked and verbatim; corrections are separate items.",
+      "rationale": "Never tick an item without its deliverable: gitops main has only the board task (PR #31). Carried verbatim per the follow-up wording rule; the wrong Secret name (tmf-secrets), the chart-level network policy wording and the missing release image are corrected in their own items. Rejected: rewording the carried items, or adding a second gitops board task (enable-resource-inventory already covers it)."
+    }
+  ]
+}
