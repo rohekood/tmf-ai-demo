@@ -69,9 +69,10 @@ client reads is the stored one. Making it strictly greater than the previous one
 `POST /hub` and `DELETE /hub/{id}` are not built (`promotion-tmf-hub`). Unknown paths are a JSON 404.
 
 ## 4. Authentication
-`pkg/apiauth` bearer tokens (`AUTH_ISSUER_URL` and `AUTH_AUDIENCE`, both required): **the service does not
-start without them**, so it can never serve its API unauthenticated (the same as resource-inventory; the
-board task `promotion-api-auth` describes a 503 variant, see the PR). Every path but the three probes needs a valid token
+`pkg/apiauth` bearer tokens (`AUTH_ISSUER_URL` and `AUTH_AUDIENCE`), **opt-in, never open** like Pricing's
+usage endpoint: with neither set the service starts and every path but the three probes answers **503**
+(a token or not), with a warning in the log; with only one set it does not start. It can never serve its
+API unauthenticated. With both set, every path but the three probes needs a valid token
 (401, also for an unknown path); a token without the operation's scope is 403 before the body or the id
 is read. The scopes are an operator's or a calling service's (no customer variant: there is no customer).
 The **audit user** of a write is the authenticated token subject, never a request header.
@@ -93,6 +94,6 @@ test and a source scan pin it). A PATCH reads the row with `SELECT ... FOR UPDAT
 serialise and neither is lost.
 
 ## 6. Configuration
-`DB_URL` (required), `AUTH_ISSUER_URL`, `AUTH_AUDIENCE` (required), `HTTP_PORT` (default 8080), the `DB_*`
+`DB_URL` (required), `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (both or neither; neither: the API answers 503), `HTTP_PORT` (default 8080), the `DB_*`
 pool settings of `pkg/dbpool`. Image: built by `.github/workflows/promotion-ci.yml` and pushed to
 `ghcr.io/<owner>/promotion` by the shared service template, like every service.

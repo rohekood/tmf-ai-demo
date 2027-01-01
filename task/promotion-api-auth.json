@@ -1,7 +1,7 @@
 {
   "title": "Enforce promotion:read and promotion:write on the promotion API",
   "description": "Bearer-token auth with pkg/apiauth as the other TMF APIs (gap-010-backend-scope-enforcement). Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "services/promotion",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "GET needs scope promotion:read, POST/PATCH/DELETE need promotion:write; 401 without a token, 403 without the scope; tests for each",
-      "done": false
+      "done": true
     },
     {
       "step": "Auth is opt-in-never-open like Pricing's usage endpoint (503 when no issuer is configured), documented in the service docs",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:11:20Z",
+      "recorded_by": "task-worker",
+      "decision": "The scaffold already enforced 401/403 and scopes but refused to start without AUTH_ISSUER_URL/AUTH_AUDIENCE. Changed to the opt-in-never-open 503 variant of Pricing's usage endpoint: neither set means every non-probe path answers 503; only one set still refuses to start.",
+      "rationale": "Task text and Pricing precedent ask for 503. Rejected keeping refuse-to-start (contradicts the checklist) and treating a half configuration as 'off' (would silently run closed when the operator meant to configure auth, hiding the typo only at request time)."
     }
   ]
 }

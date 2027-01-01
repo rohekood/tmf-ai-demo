@@ -119,7 +119,7 @@ func env(dbURL string, extra ...string) func(string) string {
 
 // startRun runs the service in the background on a fresh database and returns the address it
 // bound, a cancel func and the channel run's result arrives on.
-func startRun(t *testing.T) (addr string, stopRun func(), done chan error) {
+func startRun(t *testing.T, extra ...string) (addr string, stopRun func(), done chan error) {
 	t.Helper()
 	bound := porttest.NewBound()
 	orig := listen
@@ -136,7 +136,7 @@ func startRun(t *testing.T) (addr string, stopRun func(), done chan error) {
 	t.Cleanup(cancel)
 	done = make(chan error, 1)
 	url := newDatabase(t)
-	go func() { done <- run(ctx, env(url)) }()
+	go func() { done <- run(ctx, env(url, extra...)) }()
 	return "127.0.0.1:" + bound.Wait(t, "http server"), cancel, done
 }
 
@@ -241,6 +241,30 @@ func TestRun_EnforcesTheScopes(t *testing.T) {
 	assert.Equal(t, http.StatusOK, code)
 }
 
+// With no issuer configured the API is never open: every path but the probes answers 503, a token
+// or not, and the probes stay up so the pod is not restarted for it.
+func TestRun_AnswersThe503WhenNoIssuerIsConfigured(t *testing.T) {
+	addr, stop, done := startRun(t, "AUTH_ISSUER_URL", "", "AUTH_AUDIENCE", "")
+	defer func() {
+		stop()
+		assert.NoError(t, <-done)
+	}()
+	base := "http://" + addr
+	ops := testIssuer.Token(apiauthtest.Claims{Sub: "ops", Scopes: []string{"promotion:read", "promotion:write"}})
+
+	for _, tok := range []string{"", ops} {
+		for _, p := range []string{api, api + "/x", "/nope"} {
+			code, body := call(t, tok, http.MethodGet, base+p, "")
+			assert.Equal(t, http.StatusServiceUnavailable, code, p)
+			assert.Contains(t, body, "AUTH_ISSUER_URL")
+		}
+		code, _ := call(t, tok, http.MethodPost, base+api, winter)
+		assert.Equal(t, http.StatusServiceUnavailable, code)
+	}
+	code, _ := call(t, "", http.MethodGet, base+"/healthz", "")
+	assert.Equal(t, http.StatusOK, code)
+}
+
 // The acting user of the audit trigger is the token's subject.
 func TestRun_AuditsTheWritesAsTheTokensSubject(t *testing.T) {
 	url := newDatabase(t)
@@ -277,7 +301,20 @@ func TestRun_AuditsTheWritesAsTheTokensSubject(t *testing.T) {
 	assert.Equal(t, []string{"auth0|operator-7"}, users)
 }
 
-func TestRun_RefusesToStartWithoutAuthConfiguration(t *testing.T) {
+func TestAPIAuth_IsNilOnlyWhenNeitherSettingIsSet(t *testing.T) {
+	authn, err := apiAuth(envOf(nil))
+	require.NoError(t, err)
+	assert.Nil(t, authn)
+
+	authn, err = apiAuth(envOf(authEnv()))
+	require.NoError(t, err)
+	assert.NotNil(t, authn)
+
+	_, err = apiAuth(envOf(map[string]string{"AUTH_AUDIENCE": "x"}))
+	assert.Error(t, err, "half a configuration is refused, not served open")
+}
+
+func TestRun_RefusesToStartWithPartialAuthConfiguration(t *testing.T) {
 	for name, vars := range map[string]map[string]string{
 		"no issuer":          {"AUTH_ISSUER_URL": ""},
 		"no audience":        {"AUTH_AUDIENCE": ""},

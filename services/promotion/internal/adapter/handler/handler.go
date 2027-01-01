@@ -43,7 +43,8 @@ type Handler struct {
 	auth apiauth.Authenticator
 }
 
-// New returns a Handler over svc that accepts the tokens auth accepts.
+// New returns a Handler over svc that accepts the tokens auth accepts. A nil auth (no issuer
+// configured) mounts every path as a 503: the API is never open.
 func New(svc ports.PromotionService, auth apiauth.Authenticator) *Handler {
 	return &Handler{svc: svc, auth: auth}
 }
@@ -51,6 +52,12 @@ func New(svc ports.PromotionService, auth apiauth.Authenticator) *Handler {
 // Register mounts the routes and a JSON 404 for every other path on mux, each behind the token
 // check, so no path but the probes is reachable without a token.
 func (h *Handler) Register(mux *http.ServeMux) {
+	if h.auth == nil {
+		mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "promotions are not configured: the service has no token issuer (AUTH_ISSUER_URL, AUTH_AUDIENCE)")
+		})
+		return
+	}
 	h.route(mux, "GET "+BasePath, ScopeRead, h.list)
 	h.route(mux, "POST "+BasePath, ScopeWrite, h.create)
 	h.route(mux, "GET "+BasePath+"/{id}", ScopeRead, h.get)
