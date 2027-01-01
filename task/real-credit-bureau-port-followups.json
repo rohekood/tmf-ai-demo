@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-bureau-port review",
   "description": "Non-blocking findings from the review of PR #799 (https://github.com/rohekood/tmf-ai-demo/pull/799), task real-credit-bureau-port.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check, docs/interfaces/external",
   "depends_on": [
@@ -27,6 +27,10 @@
     {
       "step": "Pin the documented claim that the late goroutine ends: add a test that fails when make(chan answer, 1) in lookupBureau becomes unbuffered (a fake adapter that returns after the caller gave up, then assert the sending goroutine exits, e.g. goleak or a runtime.NumGoroutine settle with retry, or a hook that signals after the send). Today the fake closes 'finished' before the goroutine sends, so the mutation survives. Re-run the mutation and show it now fails [done: TestAssessReferralWhenTheBureauIgnoresItsDeadline now also waits (require.Eventually, 2 s) until no lookupBureau goroutine is in the all-goroutines stack dump after the adapter returned; with make(chan answer) it fails after 2 s ('the bureau goroutine is still alive'), reverted it passes, -race -count=50 passes]",
       "done": true
+    },
+    {
+      "step": "Harden lookupGoroutineAlive in assess_test.go: before close(release) in TestAssessReferralWhenTheBureauIgnoresItsDeadline, assert the bureau goroutine is seen alive (require.True(lookupGoroutineAlive())), so a renamed closure fails loudly instead of passing vacuously; make the helper grow its runtime.Stack buffer until the dump is not truncated; re-run both mutations (make(chan answer) fails; a stale frame name fails at the alive assertion)",
+      "done": false
     }
   ],
   "decisions": [
@@ -64,19 +68,20 @@
   "review": {
     "reviewed_at": "2027-01-01T11:13:35Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1062",
-    "verdict": "accepted",
+    "verdict": "needs_work",
     "comments": [
-      {
-        "summary": "Non-blocking: lookupGoroutineAlive depends on the closure frame name and a fixed 1 MiB stack buffer; it never asserts the goroutine was seen alive first, so a rename would make the wait pass vacuously. Tracked in real-credit-bureau-port-followups-followups.",
-        "file": "services/credit-check/internal/usecase/assess_test.go",
-        "line": 403
-      },
       {
         "summary": "Non-blocking: no smoke scenario for the HELD / BUREAU_UNAVAILABLE screen. Tracked in real-credit-bureau-port-followups-followups.",
         "file": "services/self-service/ui/smoke/run.mjs",
         "line": 644
+      },
+      {
+        "summary": "Blocking (pr-decision override, round 2): lookupGoroutineAlive never asserts the bureau goroutine was seen alive, so the wait passes vacuously if the closure frame name changes. I reproduced it: renaming the matched string to a non-matching name AND making the channel unbuffered, TestAssessReferralWhenTheBureauIgnoresItsDeadline still passes. The test's only purpose is the buffered-channel guarantee, and this repo allows no vacuous tests. Required: (1) after the Assess referral returns and BEFORE close(release), require.True(t, lookupGoroutineAlive(), ...) (the goroutine is blocked inside the adapter, so it must be in the dump); (2) make lookupGoroutineAlive grow its buffer until runtime.Stack returns less than len(buf), so a big dump is not truncated; (3) re-run both mutations (make(chan answer) must fail; a renamed frame string must fail at the alive assertion) and record them.",
+        "file": "services/credit-check/internal/usecase/assess_test.go",
+        "line": 396
       }
     ],
-    "notes": "Re-review after rework round 1. Only the test and task JSON changed since the last review. Mutation make(chan answer) now fails in about 2 s at the new Eventually (the message confirms the frame name matches what Go prints); removing the callCtx.Done select fails TestAssessReferralWhenTheBureauIgnoresItsDeadline and TestAssessFailsAtOnceWhenTheCallerGivesUpOnABureauIgnoringItsContext; -race -count=50 of the usecase package passes. No t.Parallel in the package. Tests by package -race -p 1, coverage gate 100% for credit-check, golangci-lint 0 issues, go vet, modules-standalone all pass. Decisions append-only (one new entry). CI Scripts job failure on wfm.md citation, if any, is tracked by PR #1064."
-  }
+    "notes": "pr-decision override of the round-1 accept: the lookupGoroutineAlive hardening was filed as a non-blocking follow-up but is what makes the new test non-vacuous, so it is pulled into this PR (rework round 2 of 3). Everything else re-verified: tests by package -race pass; the unbuffered mutation fails the current test."
+  },
+  "stage": "needs_work"
 }

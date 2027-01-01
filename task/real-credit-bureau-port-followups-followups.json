@@ -11,10 +11,6 @@
     {
       "step": "The held-for-credit-review screen (OrderStatusPage UnderReviewNotice with BUREAU_UNAVAILABLE) has no scenario in services/self-service/ui/smoke/run.mjs; the task-worker's decision that a browser render was impossible was wrong (the repo smoke harness renders it headlessly with the Auth0 stub; the reviewer rendered it with status HELD, payload.creditReferral.reasons [BUREAU_UNAVAILABLE] and saw 'Your order is under review' with 'We could not reach the credit agency to complete the check'). Add that scenario (and the checkout 202 referral path) to the smoke harness permanently",
       "done": false
-    },
-    {
-      "step": "Harden lookupGoroutineAlive in services/credit-check/internal/usecase/assess_test.go: it matches the closure frame name '(*AssessCredit).lookupBureau.func' and reads a fixed 1 MiB stack dump, so a renamed or restructured closure (or a truncated dump in a huge test binary) would make the 'goroutine ended' wait pass vacuously. First assert the goroutine is seen alive before close(release) (so a stale name fails loudly), and grow the buffer until runtime.Stack returns less than its length",
-      "done": false
     }
   ]
 }
