@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-order-management-customer-id-on-order-events review",
   "description": "Non-blocking findings from the review of gap-025-order-management-customer-id-on-order-events (PR #755, https://github.com/rohekood/tmf-ai-demo/pull/755): stale payload descriptions of the held, reviewed and cancelled events that still omit customerId.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/order-management, docs/interfaces",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "services/pocv/docs/ARCHITECTURE.md line 258: the cancelled payload reads {sagaId, orderId, result}; add customerId (pocv still discards the event)",
-      "done": false
+      "done": true
     },
     {
       "step": "Comments of the same payloads: services/pocv/internal/adapter/handler/rabbitmq_handler.go lines 198 and 215 (HandleOrderHeld, HandleOrderReviewed: say pocv reads only the listed fields, or add customerId) and services/order-management/cmd/server/main_test.go lines 657 and 980 (add customerId)",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:41:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Added customerId to the cancelled, held and reviewed payload descriptions in the pocv architecture doc (line 281, where the cancelled payload now sits) and the order-management test comments; in the pocv handler comments for HandleOrderHeld/HandleOrderReviewed, added customerId and said pocv reads only sagaId/orderId (ignores customerId). Comment/doc-only change, no code behaviour, so no new tests.",
+      "rationale": "TMF622 order events carry the order's resource reference and the event payload describes the order, so the customer belongs in the documented payload; docs/interfaces/order-management.json already lists customerId on all three events. Rejected making pocv read customerId: it would be unused. Edits in services/pocv are limited to comments/docs."
     }
   ]
 }
