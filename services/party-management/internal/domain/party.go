@@ -23,6 +23,7 @@ type PartyStatus string
 
 const (
 	PartyStatusInitialized     PartyStatus = "Initialized"
+	PartyStatusValidated       PartyStatus = "Validated"
 	PartyStatusActive          PartyStatus = "Active"
 	PartyStatusDeletionPending PartyStatus = "DeletionPending"
 	PartyStatusDeleted         PartyStatus = "Deleted"

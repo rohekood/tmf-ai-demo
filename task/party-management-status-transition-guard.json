@@ -1,7 +1,7 @@
 {
   "title": "party-management: guard status transitions on PATCH and PUT of a party",
   "description": "Priority P2. Finding of the PR #950 pr-decision (real-gdpr-erasure-party-management): HandlePatchParty (handlers.go around 644-652) and HandleUpdateParty (around 475) accept any status with no transition guard, so PATCH /api/parties/{id} can move a Deleted or DeletionPending party back to Active, or set Deleted or DeletionPending directly, bypassing the erasure saga (pre-check by customer-management, finalize, hard erase). Status Deleted and DeletionPending may only be reached through cmd.party.delete and left through cmd.party.finalize_deletion or cmd.party.cancel_deletion.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/party-management",
   "depends_on": [
@@ -10,23 +10,44 @@
   "checklist": [
     {
       "step": "Failing tests first: patch and update of a party in Deleted or DeletionPending that sets any other status is rejected; a patch or update that sets Deleted or DeletionPending on an Active party is rejected; the party is unchanged and no event is written",
-      "done": false
+      "done": true
     },
     {
-      "step": "Reject with the TMF632 error model (409 Conflict for a status transition that is not allowed, 422 for a status value that is not valid) through the RPC error envelope and the BFF mapping; decide and record which code is used for which case",
-      "done": false
+      "step": "Reject with the TMF632 error model (409 Conflict for a status transition that is not allowed, 422 for a status value that is not valid) through the RPC error envelope and the BFF mapping; decide and record which code is used for which case (BFF already maps CONFLICT to 409 and INVALID_INPUT to 422 generically in replyStatus; no BFF change needed. Interface doc: no party-management JSON exists under docs/interfaces, so the rule is in services/party-management/docs/ARCHITECTURE.md 3.1.)",
+      "done": true
     },
     {
       "step": "A patch or update that leaves the status unchanged, or moves between the ordinary statuses, still works (including a PATCH of other fields of a DeletionPending party)",
-      "done": false
+      "done": true
     },
     {
       "step": "services/party-management/docs and the OpenAPI/interface docs describe the rule",
-      "done": false
+      "done": true
     },
     {
       "step": "100% coverage of services/party-management (COVERAGE_MODULES=services/party-management scripts/coverage-gate.sh go), run-checks green",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T04:11:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Not allowed transitions (into or out of DeletionPending/Deleted) are CONFLICT (409); an unknown status value is INVALID_INPUT (422).",
+      "rationale": "TMF630 REST guidelines use 409 Conflict when the request conflicts with the current state of the resource, which is exactly a forbidden lifecycle transition (TMF632 lists no other state-transition code). TMF630 has no 422 (a bad value is 400 there); this platform already maps INVALID_INPUT to 422 for every other invalid value through the BFF replyStatus, so the same is kept for consistency rather than introducing 400 for one case."
+    },
+    {
+      "timestamp": "2027-01-01T04:11:41Z",
+      "recorded_by": "task-worker",
+      "decision": "Valid status values on update/patch are Initialized, Validated, Active, DeletionPending, Deleted (case-sensitive); unchanged or omitted status is always allowed.",
+      "rationale": "Those are the TMF632 initialized/validated states plus this service's Active and saga states. Rejected: a free-form status (lets typos through) and also admitting Suspended/deceased/closed (nothing in the repo produces them for parties; UI and BFF never send a party status). Existing tests that patched to Suspended were changed to Initialized."
+    },
+    {
+      "timestamp": "2027-01-01T04:11:41Z",
+      "recorded_by": "task-worker",
+      "decision": "No BFF change: replyStatus already maps CONFLICT to 409 and INVALID_INPUT to 422 for party RPC replies.",
+      "rationale": "Checked services/self-service/bff/internal/transport/http/rpc_errors.go; changing the shared BFF area is unnecessary."
     }
   ]
 }

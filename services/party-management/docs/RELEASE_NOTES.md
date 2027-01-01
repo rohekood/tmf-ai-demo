@@ -2,6 +2,13 @@
 
 Newest first. Images are tagged `party-management-vX.Y.Z`.
 
+## Status transition guard on update and patch
+
+`cmd.party.update` and `cmd.party.patch` no longer accept any status. `DeletionPending` and `Deleted` can be
+neither set nor left through them (`CONFLICT`, 409 at the BFF), and a status that is not `Initialized`,
+`Validated`, `Active`, `DeletionPending` or `Deleted` is `INVALID_INPUT` (422). An unchanged or omitted status
+still works. Callers that set another status value (for example `Suspended`) now get 422. See ARCHITECTURE.md 3.1.
+
 ## GDPR erasure of a person (migrations 000017, 000018, 000019; chart 0.5.0)
 
 Behaviour change and **irreversible data change**. See ARCHITECTURE.md section 8.

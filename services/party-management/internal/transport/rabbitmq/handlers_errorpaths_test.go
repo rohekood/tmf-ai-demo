@@ -267,7 +267,7 @@ func TestHandlePatchParty_OrgUpdateError(t *testing.T) {
 	repo.On("UpdateOrganization", ctx, testifymock.Anything).Return(errors.New("upd fail"))
 	pub.On("Publish", ctx, testifymock.Anything, testifymock.Anything, testifymock.Anything).Return(nil)
 
-	st := "Suspended"
+	st := "Initialized"
 	body, _ := json.Marshal(PatchPartyPayload{ID: "ptch-org-uer", Status: &st})
 	err := h.HandlePatchParty(ctx, amqp.Delivery{Body: body})
 	assert.Error(t, err)
@@ -284,7 +284,7 @@ func TestHandlePatchParty_OrgPublishError(t *testing.T) {
 	repo.On("UpdateOrganization", ctx, testifymock.Anything).Return(nil)
 	pub.On("Publish", ctx, EventExchange, EvtPartyUpdated, testifymock.Anything).Return(errors.New("pub fail"))
 
-	st := "Suspended"
+	st := "Initialized"
 	body, _ := json.Marshal(PatchPartyPayload{ID: "ptch-org-per", Status: &st})
 	err := h.HandlePatchParty(ctx, amqp.Delivery{Body: body})
 	assert.Error(t, err)
@@ -302,7 +302,7 @@ func TestHandlePatchParty_OrgStateChangePublishError(t *testing.T) {
 	pub.On("Publish", ctx, EventExchange, EvtPartyUpdated, testifymock.Anything).Return(nil)
 	pub.On("Publish", ctx, EventExchange, EvtPartyStateChange, testifymock.Anything).Return(errors.New("sc fail"))
 
-	st := "Suspended"
+	st := "Initialized"
 	body, _ := json.Marshal(PatchPartyPayload{ID: "ptch-org-sc", Status: &st})
 	err := h.HandlePatchParty(ctx, amqp.Delivery{Body: body})
 	assert.Error(t, err)

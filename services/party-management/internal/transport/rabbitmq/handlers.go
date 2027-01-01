@@ -482,6 +482,9 @@ func (h *Handlers) HandleUpdateParty(ctx context.Context, d amqp.Delivery) error
 		if newStatus == "" {
 			newStatus = oldStatus // Keep existing if not provided
 		}
+		if err := domain.CheckStatusTransition(oldStatus, newStatus); err != nil {
+			return err
+		}
 
 		ind := &domain.Individual{
 			Party: domain.Party{
@@ -562,6 +565,9 @@ func (h *Handlers) HandleUpdateParty(ctx context.Context, d amqp.Delivery) error
 		newStatus := statusPayload.Status
 		if newStatus == "" {
 			newStatus = oldStatus
+		}
+		if err := domain.CheckStatusTransition(oldStatus, newStatus); err != nil {
+			return err
 		}
 
 		org := &domain.Organization{
@@ -647,6 +653,11 @@ func (h *Handlers) HandlePatchParty(ctx context.Context, d amqp.Delivery) error 
 				return err
 			}
 			oldStatus := existing.Status
+			if payload.Status != nil {
+				if err := domain.CheckStatusTransition(oldStatus, *payload.Status); err != nil {
+					return err
+				}
+			}
 			if payload.GivenName != nil {
 				existing.GivenName = *payload.GivenName
 			}
@@ -692,6 +703,9 @@ func (h *Handlers) HandlePatchParty(ctx context.Context, d amqp.Delivery) error 
 			}
 			oldStatus := existingOrg.Status
 			if payload.Status != nil {
+				if err := domain.CheckStatusTransition(oldStatus, *payload.Status); err != nil {
+					return err
+				}
 				existingOrg.Status = *payload.Status
 			}
 			existingOrg.UpdatedAt = time.Now().UTC()
