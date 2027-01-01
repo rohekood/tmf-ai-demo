@@ -23,7 +23,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T02:34:53Z",
@@ -31,5 +31,11 @@
       "decision": "Test-only fix: a local capture helper drops the generated time and correlation_id attributes; the probes \"secret\" and \"99999\" are still searched in everything else.",
       "rationale": "The failing match was the nanosecond timestamp, and a uuid can match the same way. Rejected: changing the probe to the longer \"99999-secret\" (weaker, would miss a postcode logged alone), and editing shared captureLogs (other tests read correlation_id). Production code is not at fault."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-appointment-area-log-test-flake",
+    "pr_number": 1027,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1027",
+    "pushed_at": "2027-01-01T02:35:08Z"
+  }
 }
