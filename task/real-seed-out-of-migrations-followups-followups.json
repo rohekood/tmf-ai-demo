@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:33:15Z",
@@ -25,5 +25,11 @@
       "decision": "Item 1: keep the four ForSQL TestMain blocks and record in each file that the mitigation is unproven and should move to one shared helper if the flake recurs elsewhere. Item 2: add a note in seed-reference-data.sh that an absent schema_migrations table reports as 'unreachable: ERROR ...' by design, rather than an integration check.",
       "rationale": "The review says to refactor only if the flake recurs; no recurrence is known, so a shared helper would be speculative. An opt-in postgres integration check needs a container the script tests deliberately avoid (offline shim); the reviewer already ran the probe manually and the note captures those results."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-seed-out-of-migrations-followups-followups",
+    "pr_number": 1074,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1074",
+    "pushed_at": "2027-01-01T12:33:43Z"
+  }
 }
