@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -504,5 +505,12 @@ func TestDefaultDial_NamesTheBrokerConnection(t *testing.T) {
 	}
 	if err := rabbittest.AwaitConnectionName(base, "tmf-mock-gis", 30*time.Second, 200*time.Millisecond); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAwaitBroker_TimesOutWhenUnreachable(t *testing.T) {
+	err := awaitBroker("amqp://guest:guest@127.0.0.1:1/", 0)
+	if err == nil || !strings.Contains(err.Error(), "not accepting AMQP connections") {
+		t.Fatalf("want a broker-not-ready error, got %v", err)
 	}
 }

@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from amqpconn-dial-tests-flake-followups review",
+  "description": "Non-blocking findings from the review of PR #1017 (task amqpconn-dial-tests-flake-followups).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "depends_on": [
+    "amqpconn-dial-tests-flake-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/qualification has three identical copies of awaitBroker/brokerReadyTimeout (amqpconn_test.go, cmd/server/main_test.go, cmd/mock-gis/main_test.go). _test.go code cannot be shared across packages, but a small non-test internal package (e.g. services/qualification/internal/testutil) could hold one copy; decide whether to consolidate, and record the decision (coordinate with the approach chosen in amqp-broker-readiness-rollout).",
+      "done": true
+    },
+    {
+      "step": "Only amqpconn_test.go unit-tests the awaitBroker timeout branch (a zero timeout against a closed port); the cmd/server and cmd/mock-gis copies have no test of their failure path. If the copies stay, add the same one-line failure test to each.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:33:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Keep the three per-package copies of awaitBroker/brokerReadyTimeout in services/qualification; do not add an internal/testutil package. Add the timeout-branch test to cmd/server and cmd/mock-gis.",
+      "rationale": "amqp-broker-readiness-rollout uses the per-service copy of awaitBroker (qualification cmd/server is its reference), so qualification stays consistent with every other service. A non-test internal testutil package would ship a test-only helper (and an amqp dial loop) in a production module, fall under the 100% coverage gate, and be the only service diverging from the rollout. Rejected: consolidation into internal/testutil, as the duplication is ~15 lines of test code."
+    }
+  ],
+  "git": {
+    "branch": "task/amqpconn-dial-tests-flake-followups-followups",
+    "pr_number": 1076,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1076",
+    "pushed_at": "2027-01-01T12:33:48Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:48:22Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1076",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full qualification suite by package (-race -p 1) green; coverage gate 100%; golangci-lint 0 issues, vet, gofmt clean; check-modules-standalone passes. Mutation (awaitBroker returns nil on timeout) fails both new tests. Both checklist items delivered; decision recorded. No visible surface (test-only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T13:14:45Z",
+    "verdict": "merge",
+    "notes": "Read full diff (two 7-8 line tests plus board files; follow-up task covers the rollout-decision dependency). New test -race -count=20 in both cmd packages: pass, ~1s, not flaky. Mutations: awaitBroker returns nil on timeout and a changed error message both fail the new tests in cmd/server and cmd/mock-gis. cmd/... tests -race -p 1 pass (mock-gis 45s, server 133s); golangci-lint 0 issues; amqpconn, postgres and the other qualification packages at 100% coverage. Two coverage-gate runs hit unrelated pre-existing flakes under load (amqpconn once while lint ran concurrently, passing alone and on rerun; cmd/server TestRun_StartsAndStopsTheOutboxPruner hang to the 10m timeout once, passing alone -count=3 and in the earlier full run); neither touches this diff."
+  }
+}
