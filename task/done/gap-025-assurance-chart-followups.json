@@ -65,5 +65,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Items 1 and 3 verified resolved on main (check-rabbitmq-gitops-sync.sh clean against tmf-gitops; check-helm-charts.sh comment covers appointment, assurance, customer-engagement). Item 2 is a comment under env.extra as worded; pkg/rabbitmq/consumer.go reads RABBITMQ_PASSIVE_DECLARE. Comment-only change bumped as a patch per KUBERNETES.md section 6: assurance 0.3.1, umbrella 0.57.1, Chart.lock refreshed. check-helm-charts.sh and board validator pass. No Go code changed; CI is CodeQL only."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:55:07Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (OK) and the board validator (no violations). Chart diff is comment-only: assurance 0.3.1, tmf-platform 0.57.1, Chart.lock pins assurance 0.3.1 (KUBERNETES.md s6 patch). scripts/check-rabbitmq-gitops-sync.sh against tmf-gitops at b8cd851 (up to date with origin) reports full coverage. check-helm-charts.sh comment on main covers appointment, assurance, customer-engagement; values.yaml env.extra note present; pkg/rabbitmq/consumer.go reads RABBITMQ_PASSIVE_DECLARE. Decisions are new on this branch (none on main), append-only. Main's 6 newer commits do not touch these paths. No Go code changed."
   }
 }
