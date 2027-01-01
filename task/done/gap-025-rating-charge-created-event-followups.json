@@ -76,5 +76,10 @@
       }
     ],
     "notes": "No visible surface, no smoke run. No non-blocking findings, so no follow-up task. CI: only CodeQL and Detect changes / standalone modules had finished green when this was written; the Go per-service jobs (including services/rating) were still queued on runners after ~50 minutes, so full CI was not confirmed by this review (the change since the last review is a docs string)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T10:25:40Z",
+    "verdict": "merge",
+    "notes": "Re-ran independently: rating tests by package with -race -p 1 (all ok), coverage gate services/rating 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone ok, validate-task-board clean. Mutation: changing the href path in publisher/events.go (v4 to v5) fails TestChargeCreatedEventIsTheReadAPIResource; reverted. Read the full diff: billing.json pointer now gap-025-rating-outbox-personal-data-row; each MOVED item says MOVED to <task>, has a decision, and the target tasks (personal-data-row, relay-switch, billing-account-id-tmf666) carry the item and depend on real tasks that exist; event is described as a TMF678 AppliedCustomerBillingRate with the billingAccount customer-id deviation from TMF666 stated in rating ARCHITECTURE.md, no internal contract called TMF. CI at write time: run 53122170224 (head 91a50d97) still mostly queued on runners (services/rating job not started); Scripts job failed at step External interface doc citations, a step new on main that the PR does not touch (PR changes no docs/interfaces/external file; running main's scripts/check-external-doc-citations.sh with main's docs against this branch passes, 253 citations), likely branch-behind-main drift; the orchestrator must re-check CI (rerun or update branch) before merging."
   }
 }
