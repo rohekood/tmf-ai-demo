@@ -15,6 +15,10 @@
     {
       "step": "runbookBlocks (runbook_8_1_test.go) takes the two sql blocks by position (blocks[0] the fix script, blocks[1] the recovery) and requires exactly 2 in section 8.1: a third sql block added for another purpose fails the test loudly with a misleading message. Select the blocks by content (the one containing ':end_cmd;' and the one containing 'schema_migrations') and require each exactly once, so documentation blocks can be added",
       "done": false
+    },
+    {
+      "step": "Pin the two DDL guards of the 8.1 fix script's give_back table with a test: removing `CHECK (pts > 0)` or `PRIMARY KEY` on lot_id from the doc's sql still passes every TestRunbook81_* (verified in the round-3 review; the RAISE guards are all pinned). Add cases: a pair with pts 0 or negative, and the same lot id listed twice; expect the script to abort (check/unique violation) and state unchanged; show both mutations are now caught",
+      "done": false
     }
   ]
 }
