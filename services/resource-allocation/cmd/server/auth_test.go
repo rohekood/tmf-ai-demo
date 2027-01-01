@@ -79,6 +79,8 @@ func TestRun_AuthenticatesAndAuthorisesTheAPI(t *testing.T) {
 		{http.MethodPost, orderPath, "forged"},
 		{http.MethodGet, poolPath, wrongAudience},
 		{http.MethodPost, poolPath + "/RS_PORT/resource", ""},
+		{http.MethodPost, poolPath + "/RS_PORT/resource/" + uuidZero + "/retire", ""},
+		{http.MethodPost, poolPath + "/RS_PORT/resource/" + uuidZero + "/retire", "forged"},
 		{http.MethodGet, "/no/such/path", ""},
 		{http.MethodGet, "/", ""},
 		{http.MethodPost, "/healthz", ""},
@@ -119,6 +121,9 @@ func TestRun_AuthenticatesAndAuthorisesTheAPI(t *testing.T) {
 	}
 	require.NotEmpty(t, id)
 	assert.Equal(t, http.StatusForbidden, do(reader, http.MethodPost, poolPath+"/RS_PORT/resource/"+id+"/retire", ""))
+	assert.Equal(t, http.StatusForbidden, do(reader, http.MethodPost, poolPath+"/RS_PORT/resource", `{"name":"OLT-AUTH/1/2"}`), "a reader cannot add either")
+	// Manage does not imply read: a manage-only token is refused the administration list.
+	assert.Equal(t, http.StatusForbidden, do(op, http.MethodGet, poolPath+"/RS_PORT/resource", ""))
 	assert.Equal(t, http.StatusOK, do(token("auth0|operator-8", "resourcepool:manage:any"), http.MethodPost, poolPath+"/RS_PORT/resource/"+id+"/retire", ""))
 
 	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
