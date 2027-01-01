@@ -1,7 +1,7 @@
 {
   "title": "Raise the Customer Engagement deployment items on the tmf-gitops board",
   "description": "services/customer-engagement and releases/charts/customer-engagement exist (gap-025-customer-engagement-chart) and the umbrella has customer-engagement.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -58,13 +58,25 @@
       "recorded_by": "task-worker",
       "decision": "The customer-engagement gitops items are carried by the existing tmf-gitops board task enable-customer-engagement; no new gitops task or PR was raised. Items 1-7 and 9 are handed off as MOVED to raise-gitops-customer-engagement-chart-items-followups (ticked, carried verbatim and unticked there); item 8 is ticked as met on gitops main.",
       "rationale": "Checked tmf-gitops origin/main (11f95f6) and open PRs on 2027-01-01: task/enable-customer-engagement.json (depends on enable-billing-invoicing) already folds this task and lists the database, Secret, RabbitMQ topology (five order + one billing + two dead-letter bindings), Auth0, values, network policy and mock-channel items. A duplicate gitops task would conflict with it; rejected. None of those manifests is on gitops main: clusters/dev/release/rabbitmq has no customer-engagement directory, clusters/dev/images has no customer-engagement, tmf-platform.yaml has no customer-engagement block and tmf.yaml does not list it, so ticking them as done would be false; they are MOVED per docs/TASK_BOARD_CONVENTIONS.md. Item 8 (Customer Management deployed and answering query.customer.get) is met on tmf-gitops main: clusters/dev/release/apps/tmf-platform.yaml sets customer-management.enabled=true (image customer-management-v0.6.9, Secret customer-management-secrets) and clusters/dev/release/rabbitmq/customer-management/bindings.yaml has Binding customer-rpc-get (customer.events -> customer_rpc_queue, routing key query.customer.get; last changed in ad359f5, tmf-gitops PR #32); the handler is services/customer-management/internal/transport/rabbitmq/listener.go. No new tmf-ai-demo gap task: the chart, Secret-name and role wording gaps are already tracked by gap-025-customer-engagement-chart-followups (it says the role is missing from db-init.sql, and the PASSIVE_DECLARE hint), and the corrections are carried as separate items in the follow-up."
+    },
+    {
+      "timestamp": "2027-01-01T21:25:35Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Correction to the 2027-01-01 decision: gap-025-customer-engagement-chart-followups tracks the PASSIVE_DECLARE hint and the db-init.sql role wording, not the Secret-name gap.",
+      "rationale": "Reviewed against that task file: its three items are PASSIVE_DECLARE, the role wording and the binding count. The Secret-name gap (chart default tmf-secrets vs customer-engagement-secrets) is carried as correction item 9 of the follow-up and tracked as a new follow-up item; the edit to the gap-025 checklist is not made here (no edits to another task's checklist). Item 8 verified on tmf-gitops origin/main 11f95f6: customer-management.enabled=true and Binding customer-rpc-get (customer.events -> customer_rpc_queue, query.customer.get, ad359f5 / PR #32)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-customer-engagement-chart-items",
     "pr_number": 1207,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1207",
     "pushed_at": "2027-01-01T21:26:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:25:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1207",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only; CI not awaited by instruction. Items verbatim (MOVED prefix only); follow-up carries 7 moved items unticked verbatim plus separate corrections; item 8 met on gitops main. One non-blocking finding tracked on the follow-up (item 15)."
   }
 }

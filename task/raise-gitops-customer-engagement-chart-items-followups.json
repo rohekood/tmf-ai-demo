@@ -63,6 +63,10 @@
     {
       "step": "All of the above are delivered by the tmf-gitops board task enable-customer-engagement; when its PR merges to tmf-gitops main, verify each carried item against the manifests on main and tick it with the commit cited, then close this follow-up",
       "done": false
+    },
+    {
+      "step": "Finding from review: the parent's 2027-01-01 decision says gap-025-customer-engagement-chart-followups tracks the Secret-name gap, but it does not (it tracks only PASSIVE_DECLARE, the db-init.sql role wording and the binding count). Track the chart default env.secretName tmf-secrets (releases/charts/customer-engagement/values.yaml:65) versus the dev Secret customer-engagement-secrets: either a new task in tmf-ai-demo or a note on gap-025-customer-engagement-chart-followups made by that task's owner (not edited from this PR)",
+      "done": false
     }
   ],
   "questions": [],
