@@ -18,7 +18,7 @@
     },
     {
       "step": "Skip the shutdown-grace wait when the consumer's channel or connection is already closed (c.channel.IsClosed()): the ack cannot be sent, the broker has already requeued the delivery, so the wait only delays the Supervisor's reconnect by up to one grace per consumer with a running handler (Supervisor.watch calls stop() on connection loss). Add a test that closes the connection under a blocked handler and asserts Close returns promptly",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -33,6 +33,12 @@
       "recorded_by": "task-worker",
       "decision": "Only TestConsumer_SuccessAcksAndLeavesDLQEmpty in pkg/rabbitmq was exposed to the Close-vs-ack race; the drain makes it deterministic, so the assertion stays direct. No service test closes a real consumer and then asserts queue depth (services poll DLQ depth with Eventually, or close only raw test channels), so no service follow-up is needed.",
       "rationale": "grep of readyMessages/QueueDeclarePassive/.Messages in pkg and services: other pkg assertions either poll with Eventually, follow a settle sleep, or do not Close first. Weakening the assertion to Eventually would hide a regression of the drain."
+    },
+    {
+      "timestamp": "2027-01-01T09:12:15Z",
+      "recorded_by": "task-worker",
+      "decision": "awaitInFlight ends its wait on the channel's close notification (registered once in newConsumer via NotifyClose, buffered 1) and has no separate IsClosed check.",
+      "rationale": "amqp091 closes the notify channel when the channel or connection dies, and a closed channel is always ready, so one select case covers both 'already dead' and 'dies during the wait'. A separate IsClosed fast path was redundant: the mutation removing it survived every test. Rejected: registering NotifyClose inside Close (races the shutdown) and a per-Close goroutine (leak risk)."
     }
   ],
   "git": {
@@ -52,5 +58,5 @@
     ],
     "notes": "Serial dispatch (one handler in flight, prefetch>1 buffered deliveries left unacked and never handled after Close starts), no deadlock (Close from a handler waits its own grace, bounded), tests -race -count=50 stable, 4 mutations caught, coverage 100%, lint/vet/standalone clean, full CI green. Non-blocking findings tracked in pkg-rabbitmq-orphan-ack-test-flake-followups-followups: skip wait on a dead channel, Close-from-handler, service shutdown budget N x 5s. OVERRIDDEN by pr-decision: follow-up 1 (skip wait on dead channel) is blocking and pulled into this PR; Close-from-handler and shutdown budget (worst ~25s < 30s) remain follow-ups."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

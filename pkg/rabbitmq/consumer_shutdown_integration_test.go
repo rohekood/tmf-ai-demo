@@ -33,6 +33,18 @@ func closeAsync(t *testing.T, c rabbitmq.Consumer) <-chan time.Duration {
 	return took
 }
 
+// closeAsyncDead is closeAsync for a consumer whose connection is dead: Close reports the closed
+// channel, which is expected, and the test only cares how long it took.
+func closeAsyncDead(c rabbitmq.Consumer) <-chan time.Duration {
+	took := make(chan time.Duration, 1)
+	start := time.Now()
+	go func() {
+		_ = c.Close()
+		took <- time.Since(start)
+	}()
+	return took
+}
+
 // A handler that is running when Close starts and succeeds inside the grace period is acked, not
 // redelivered: Close waits for it. The default grace and a negative (ignored) option both apply.
 func TestConsumer_CloseWaitsForTheRunningHandlerToAck(t *testing.T) {
@@ -102,4 +114,48 @@ func TestConsumer_ZeroGraceClosesWithoutWaiting(t *testing.T) {
 		t.Fatal("Close waited although the grace is 0")
 	}
 	require.Eventually(t, func() bool { return readyMessages(t, ch, q) == 1 }, waitFor, 20*time.Millisecond)
+}
+
+// When the connection is already dead, the ack cannot be sent and the broker has requeued the
+// delivery, so Close must not sit out the grace (Supervisor.watch calls stop() on connection loss).
+func TestConsumer_CloseDoesNotWaitOnAClosedConnection(t *testing.T) {
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	c, ex, _ := startConsumer(t, "evt.deadconn", blockingHandler(entered, release), rabbitmq.WithShutdownGrace(10*time.Second))
+	t.Cleanup(func() { close(release) })
+	_, ch := rawChannel(t)
+	publishRaw(t, ch, ex, "evt.deadconn", amqp.Publishing{Body: []byte(`1`)})
+	<-entered
+
+	_ = rabbitmq.ConsumerConn(c).Close()
+	select {
+	case took := <-closeAsyncDead(c):
+		assert.Less(t, took, 500*time.Millisecond)
+	case <-time.After(waitFor):
+		t.Fatal("Close waited for a handler on a closed connection")
+	}
+}
+
+// The connection dying while Close is already waiting ends the wait at once.
+func TestConsumer_CloseStopsWaitingWhenTheConnectionDiesDuringTheWait(t *testing.T) {
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	c, ex, _ := startConsumer(t, "evt.dieswait", blockingHandler(entered, release), rabbitmq.WithShutdownGrace(10*time.Second))
+	t.Cleanup(func() { close(release) })
+	_, ch := rawChannel(t)
+	publishRaw(t, ch, ex, "evt.dieswait", amqp.Publishing{Body: []byte(`1`)})
+	<-entered
+
+	start := time.Now()
+	took := closeAsyncDead(c)
+	select {
+	case <-took:
+		t.Fatal("Close returned while the connection was still healthy")
+	case <-time.After(200 * time.Millisecond):
+	}
+	_ = rabbitmq.ConsumerConn(c).Close()
+	select {
+	case <-took:
+		assert.Less(t, time.Since(start), 2*time.Second)
+	case <-time.After(waitFor):
+		t.Fatal("Close kept waiting after the connection died")
+	}
 }

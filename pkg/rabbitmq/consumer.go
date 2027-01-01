@@ -243,6 +243,10 @@ type rabbitConsumer struct {
 	dlqMaxLength int
 
 	shutdownGrace time.Duration
+	// chClosed is the channel's close notification, registered once when the channel is opened
+	// (never per Close, so it cannot race the channel shutting down). amqp091 closes it when the
+	// channel or its connection dies, which is when the in-flight ack can no longer succeed.
+	chClosed <-chan *amqp.Error
 
 	deadLetterHook DeadLetterHook
 	qos            func(prefetch int) error             // channel.Qos; replaceable in tests
@@ -317,6 +321,7 @@ func newConsumer(conn *amqp.Connection, exchangeName, queueName string, ownsConn
 		prefetch:      prefetchFromEnv(),
 		shutdownGrace: DefaultShutdownGrace,
 		done:          make(chan struct{}),
+		chClosed:      ch.NotifyClose(make(chan *amqp.Error, 1)),
 		qos:           func(n int) error { return ch.Qos(n, 0, false) },
 	}
 	c.consume = func() (<-chan amqp.Delivery, error) {
@@ -623,6 +628,10 @@ func (c *rabbitConsumer) Close() error {
 }
 
 // awaitInFlight waits, for at most the shutdown grace, for the handler running when Close began.
+// A channel or connection that is already dead, or dies during the wait, ends it at once: the ack
+// cannot be sent and the broker has requeued the delivery, so waiting would only delay the
+// Supervisor's reconnect by one grace per consumer. c.chClosed covers both cases (amqp091 closes
+// it on shutdown, and a closed channel is always ready), so no separate IsClosed check is needed.
 func (c *rabbitConsumer) awaitInFlight(finished <-chan struct{}) {
 	if finished == nil {
 		return
@@ -631,6 +640,8 @@ func (c *rabbitConsumer) awaitInFlight(finished <-chan struct{}) {
 	defer timer.Stop()
 	select {
 	case <-finished:
+	case closeErr := <-c.chClosed: // the channel or connection died during the wait
+		_ = closeErr
 	case <-timer.C:
 		slog.Warn("Consumer closed with a handler still running, its message will be redelivered",
 			"queue", c.queueName, "grace", c.shutdownGrace.String())
