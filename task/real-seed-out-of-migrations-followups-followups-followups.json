@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "The four service-catalog main_test.go files now have a ~170-char comment line (the 'unproven mitigation' sentence was appended to the existing comment line); rewrap it to the file's comment width",
-      "done": false
-    },
-    {
       "step": "shellcheck was not runnable in this review environment (no podman/shellcheck); run it on scripts/seed/seed-reference-data.sh where available (comment-only change, low risk)",
       "done": false
     }

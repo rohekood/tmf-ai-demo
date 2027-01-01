@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-seed-out-of-migrations-followups review",
   "description": "Non-blocking findings from the review of PR #991 (https://github.com/rohekood/tmf-ai-demo/pull/991), parent task real-seed-out-of-migrations-followups.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "scripts, services/service-catalog",
   "depends_on": [
@@ -34,8 +34,15 @@
   "review": {
     "reviewed_at": "2027-01-01T12:36:41Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1074",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Both items are conditional/alternative ('if it recurs, move...; if it never recurs, record that the mitigation is unproven'; 'integration check, or a note'), so comments deliver them. service-catalog tests -race, coverage gate 100%, golangci-lint, vet, gofmt, seed-reference-data.test.sh all pass. shellcheck unavailable (no podman/shellcheck locally); change to the .sh is comments only. No visible surface."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Rewrap the over-long comment line this PR added in services/service-catalog/cmd/server/main_test.go:96, internal/adapter/publisher/main_test.go:38, internal/adapter/repository/main_test.go:38, internal/adapter/worker/main_test.go:38: the 'The ForSQL wait is an unproven mitigation...' sentence was appended to the existing comment line, making it ~170 characters. It is a defect this PR adds and is trivial to fix here; reflow to the file's comment width (about 100 columns).",
+        "file": "services/service-catalog/cmd/server/main_test.go",
+        "line": 96
+      }
+    ],
+    "notes": "Both items are conditional/alternative ('if it recurs, move...; if it never recurs, record that the mitigation is unproven'; 'integration check, or a note'), so comments deliver them. service-catalog tests -race, coverage gate 100%, golangci-lint, vet, gofmt, seed-reference-data.test.sh all pass. shellcheck unavailable (no podman/shellcheck locally); change to the .sh is comments only. No visible surface. pr-decision override: the over-long comment line is a trivial defect introduced by this PR, so it is fixed here rather than in a follow-up; the rewrap item was removed from the follow-up task, which keeps the shellcheck item."
+  },
+  "stage": "needs_work"
 }
