@@ -1,0 +1,57 @@
+{
+  "title": "Follow-ups from raise-gitops-assurance-chart-items: land the Assurance manifests on tmf-gitops main",
+  "description": "Carries the seven items of raise-gitops-assurance-chart-items, which were handed off because tmf-gitops origin/main has no assurance manifests. They are on the gitops board as enable-assurance (merged board task; it folds this task and the three order-sla raise-gitops tasks) and are delivered there, not here. Corrections to the original wording, all per tmf-gitops enable-assurance: dev uses the per-service Secret assurance-secrets (not tmf-secrets), SOPS-encrypted in rainoko/enercon-gitops; dev keeps chart networkPolicy values off and uses the allow-lists in clusters/dev/release/infra/network-policies/tmf.yaml; the topology also includes q.assurance.order.sla. Note: enable-assurance's image precondition says tmf-ai-demo has no assurance CI workflow; that is stale (.github/workflows/assurance-ci.yml and docs/RELEASING.md exist) and only the first assurance-v* tag is missing. Close this task by linking the tmf-gitops PR that merges the manifests.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-assurance-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Database tmf_assurance_db and its role (as in scripts/db-init.sql); the chart's service reads ASSURANCE_DB_URL from tmf-secrets",
+      "done": false
+    },
+    {
+      "step": "Secret key in tmf-secrets: ASSURANCE_DB_URL; RABBITMQ_URL already exists",
+      "done": false
+    },
+    {
+      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq/assurance), as in scripts/rabbitmq/definitions.json. Exchanges: ex.domain.assurance (topic, durable), q.assurance.service.dlx and q.assurance.order.dlx (fanout, durable). Queues: q.assurance.service (x-dead-letter-exchange q.assurance.service.dlx), q.assurance.order (x-dead-letter-exchange q.assurance.order.dlx), q.assurance.service.dlq, q.assurance.order.dlq (all durable). Bindings: ex.domain.service -> q.assurance.service (evt.service.order.state.changed), ex.domain.order -> q.assurance.order (evt.order.management.held), q.assurance.service.dlx -> q.assurance.service.dlq and q.assurance.order.dlx -> q.assurance.order.dlq (no routing key). ex.domain.service and ex.domain.order exist already; the user needs publish rights on ex.domain.assurance. Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for assurance",
+      "done": false
+    },
+    {
+      "step": "Auth0: an API with scopes troubleticket:read:any, troubleticket:create:any and troubleticket:update:any (services/assurance/docs/ARCHITECTURE.md s.4.1) for the operator tooling that will call the API; nothing in the stack calls it",
+      "done": false
+    },
+    {
+      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: assurance.enabled=true, assurance.env.authIssuerUrl (the exact issuer, trailing slash) and authAudience (the render fails without them); optionally env.slaRules, slaInterval, outboxRetention",
+      "done": false
+    },
+    {
+      "step": "Enable networkPolicy for assurance with the other charts (see raise-gitops-netpol-enablement-items): ingress is denied unless an operator peer is listed in networkPolicy.ingress.from; pin egress to Postgres, RabbitMQ and the issuer",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Corrections that apply to the items above: Secret is assurance-secrets (keys ASSURANCE_DB_URL, RABBITMQ_URL), not tmf-secrets; networkPolicy is done as assurance entries in the allow-rabbitmq-egress and allow-postgres-egress lists plus public HTTPS 443 egress for the issuer in clusters/dev/release/infra/network-policies/tmf.yaml (chart networkPolicy values stay off in dev); the topology also has q.assurance.order.sla with q.assurance.order.sla.dlx and .dlq and its three ex.domain.order bindings, as in scripts/rabbitmq/definitions.json",
+      "done": false
+    },
+    {
+      "step": "When opening the tmf-gitops PR for enable-assurance, correct its stale image precondition (it says tmf-ai-demo has no assurance CI workflow; .github/workflows/assurance-ci.yml exists and only the first assurance-v* tag is missing) so the board does not block on a false claim",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:19:57Z",
+      "recorded_by": "task-worker",
+      "decision": "Follow-up carries the seven original items unticked, plus one item for the corrections.",
+      "rationale": "Per docs/TASK_BOARD_CONVENTIONS.md a MOVED item is carried in full unticked by the receiving task; three items are technically wrong for dev (see the parent's decisions), so the corrected checks are listed rather than rewording the originals."
+    }
+  ]
+}
