@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups (PR #1016, https://github.com/rohekood/tmf-ai-demo/pull/1016).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv, docs",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T03:41:09Z",
@@ -37,5 +36,19 @@
     "pr_number": 1033,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1033",
     "pushed_at": "2027-01-01T03:41:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T03:58:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1033",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: migration 000014 has a deliberate no-op down (SELECT 1); docs/architecture/MIGRATIONS.md s.4 asks that a deliberate no-op down is stated in the release notes, and the PR adds none. Add the note."
+      },
+      {
+        "summary": "Non-blocking: mixed-version window not documented: a pod older than PR #1016 still running after 000014 could write a ref-less mark again, which the new code would classify as an operator rejection (CREDIT_REVIEW_REJECTED, saga still FAILED)."
+      }
+    ],
+    "notes": "Tests (pocv all packages, -race -p 1), coverage gate 100%, golangci-lint, go vet, gofmt, check-modules-standalone pass. Mutations (drop HELD filter, drop non-empty-ref guard, ignore rand error) each fail a test. Migration is an UPDATE of history (audit trigger fires as U with OLD/NEW, correct), SET LOCAL lock_timeout, idempotent, HELD-only, ref'd marks untouched. CI was still running at review time."
   }
 }

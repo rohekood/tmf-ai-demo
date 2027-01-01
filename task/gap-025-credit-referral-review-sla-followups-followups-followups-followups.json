@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups-followups (PR #1033, https://github.com/rohekood/tmf-ai-demo/pull/1033).",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/pocv, docs",
+  "depends_on": [
+    "gap-025-credit-referral-review-sla-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Migration 000014 (services/pocv) has a deliberate no-op down (SELECT 1). docs/architecture/MIGRATIONS.md s.4 requires a deliberate no-op down to be stated in the release notes: add that note (up removes ref-less expiry marks from HELD sagas; nothing to restore).",
+      "done": false
+    },
+    {
+      "step": "Document the mixed-version window of 000014 in services/pocv/docs/ARCHITECTURE.md: a pod older than PR #1016 still running after the migration can write a ref-less expiry mark again; the new code classifies its answer as CREDIT_REVIEW_REJECTED (saga still FAILED). Say whether an operator re-runs the migration statement after the rollout.",
+      "done": false
+    }
+  ]
+}
