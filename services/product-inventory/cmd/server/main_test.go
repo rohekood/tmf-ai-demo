@@ -245,6 +245,8 @@ func TestRun_RefusesToStartWithoutAuthConfiguration(t *testing.T) {
 
 // refusedBeforeDB runs the service with env and asserts it refused without ever opening the
 // database, by counting calls to the openDB seam rather than matching the error text.
+// It swaps the package-level openDB seam, so tests using it must not run in parallel
+// (no t.Parallel()).
 func refusedBeforeDB(t *testing.T, env func(string) string) error {
 	t.Helper()
 	orig := openDB
@@ -264,6 +266,7 @@ func TestRun_RefusesAPlainHttpIssuerInProduction(t *testing.T) {
 	err := refusedBeforeDB(t, func(k string) string {
 		switch k {
 		case "DB_URL":
+			// Defence in depth only: the seam counter proves the ordering, not this host.
 			return "postgres://unreachable.invalid/db"
 		case "AUTH_ISSUER_URL":
 			return "http://issuer.example"
@@ -280,6 +283,7 @@ func TestRun_RefusesAPlainHttpIssuerInKubernetes(t *testing.T) {
 	err := refusedBeforeDB(t, func(k string) string {
 		switch k {
 		case "DB_URL":
+			// Defence in depth only: the seam counter proves the ordering, not this host.
 			return "postgres://unreachable.invalid/db"
 		case "AUTH_ISSUER_URL":
 			return "http://issuer.example"

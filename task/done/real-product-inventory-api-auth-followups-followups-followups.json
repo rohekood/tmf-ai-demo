@@ -1,0 +1,56 @@
+{
+  "title": "Follow-ups from real-product-inventory-api-auth-followups-followups review",
+  "description": "Non-blocking findings from the review of real-product-inventory-api-auth-followups-followups (PR #1032, https://github.com/rohekood/tmf-ai-demo/pull/1032).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/product-inventory",
+  "depends_on": [
+    "real-product-inventory-api-auth-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "services/product-inventory/cmd/server/main_test.go refusedBeforeDB swaps the package-level openDB seam, so it is not safe under t.Parallel(); add a one-line comment on the helper saying the tests using it must not run in parallel (no test is parallel today)",
+      "done": true
+    },
+    {
+      "step": "services/product-inventory/cmd/server/main_test.go: the DB_URL 'postgres://unreachable.invalid/db' in the two refusal tests is now redundant to the seam counter; either keep it as documented defence in depth or use a plain placeholder, so the next reader does not think the unreachable host is what proves the ordering",
+      "done": true
+    },
+    {
+      "step": "MOVED to new task harness-rules-followup-check-closed-target (follow-up task, per owner rule): task real-product-inventory-api-auth-followups-followups item 2 (prioritise -followups-2) was ticked with no deliverable other than a recorded decision that the task is already done; when generating follow-ups, check whether the target task is already closed in task/done/ before adding a prioritisation item",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:03:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept the unreachable.invalid DB_URL in the two refusal tests and documented it with a comment as defence in depth; the seam counter is what proves the ordering.",
+      "rationale": "Rejected replacing it with a plain placeholder: if the seam were bypassed the unreachable host would still make the test fail loudly rather than reach a real database, so it costs nothing and stays safe. The comment stops readers thinking the host proves the ordering."
+    },
+    {
+      "timestamp": "2027-01-01T10:03:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (check done/ before adding a prioritisation item) is harness follow-up-generation guidance; handed off by creating the new task harness-rules-followup-check-closed-target, NOT by adding a checklist item to harness-rules-cross-task-checklist-edits.",
+      "rationale": "Although that task is open (no PR), its answered question records the owner ruling of 2026-12-24: never edit another task's checklist; create a follow-up task referencing it instead. The owner rule overrides the suggested option of adding an item there. The rule text lives in CLAUDE.md (humanMergePath), so the new task is for a human-merged change."
+    }
+  ],
+  "git": {
+    "branch": "task/real-product-inventory-api-auth-followups-followups-followups",
+    "pr_number": 1061,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1061",
+    "pushed_at": "2027-01-01T10:06:48Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T10:39:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1061",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Comment-only change in main_test.go verified accurate (openDB is a package-level var; no test in cmd/server is parallel). Item 3 move is sound: owner ruling of 2026-12-24 exists on harness-rules-cross-task-checklist-edits; new task harness-rules-followup-check-closed-target is well-formed, not a duplicate, with a real deliverable (CLAUDE.md rule, human merge). Tests, coverage 100%, lint, vet, standalone modules pass. CI 'Scripts' job fails on a pre-existing citation drift in wfm.md that also exists on main; tracked in real-product-inventory-api-auth-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T10:43:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran product-inventory tests by package with -race -p 1 (all pass), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone pass. Skimmed full diff: comment-only change in main_test.go is accurate (openDB package-level seam, no t.Parallel in cmd/server). MOVED tick has wording and decision; new task harness-rules-followup-check-closed-target is well-formed and not a duplicate. Deleted the reviewer-created ...-followups-followups-followups-followups task: it duplicated existing task fix-wfm-doc-citation-drift (PR #1064). CI Scripts/CI summary fail only for main's wfm.md citation and must pass after #1064 merges; orchestrator re-checks CI before merging."
+  }
+}
