@@ -1,0 +1,28 @@
+{
+  "title": "System-to-system authorisation for the party deletion saga commands (after GAP-010 backend)",
+  "description": "cmd.party.initiate_deletion/finalize_deletion/cancel_deletion are exempt from bearerRequired in party-management (no token in the outbox since GAP-012), so once gap-010-backend-scope-enforcement verifies signatures and claims they would have no credential and the exemption stays an accepted risk resting on broker ACLs (services/party-management/docs/ARCHITECTURE.md 3.1, customer-management/docs/PRODUCTION_GAP_ANALYSIS.md). Give them a system-to-system path: a client-credentials service token as billing uses, or origin authorisation by broker user/app-id. Split out because gap-010-backend-scope-enforcement's checklist does not name these commands.",
+  "status": "open",
+  "milestone": "M2",
+  "area": "services/party-management, services/customer-management",
+  "depends_on": [
+    "gap-010-backend-scope-enforcement"
+  ],
+  "checklist": [
+    {
+      "step": "Choose and document the mechanism (client-credentials service token as billing uses, or broker user/app-id origin check) in a decisions entry, with the rejected alternative",
+      "done": false
+    },
+    {
+      "step": "customer-management attaches the credential when it sends cmd.party.initiate_deletion/finalize_deletion/cancel_deletion, and party-management verifies it for those three commands instead of skipping authorisation (bearerRequired exemption removed or replaced); tests cover accepted and rejected senders",
+      "done": false
+    },
+    {
+      "step": "The accepted-risk notes in services/party-management/docs/ARCHITECTURE.md and customer-management/docs/PRODUCTION_GAP_ANALYSIS.md are updated to the new state",
+      "done": false
+    },
+    {
+      "step": "Reword the JWTMiddleware comment in services/customer-management/internal/transport/rabbitmq/middleware.go so it says it only checks for a non-empty Authorization header (no behaviour change)",
+      "done": false
+    }
+  ]
+}

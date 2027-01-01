@@ -77,8 +77,13 @@ func TestCheckout_MissingOrMalformedPaymentMethodIsRefused(t *testing.T) {
 			if len(r.published) != 0 {
 				t.Errorf("a refused checkout reached the saga: %v", r.published)
 			}
+			// The correlation id is a random UUID that can contain "4111" by chance and cannot echo
+			// the token, so every other field of the refusal is checked.
+			echoable := decode(t, w)
+			delete(echoable, "correlationId")
+			fields, _ := json.Marshal(echoable)
 			for _, secret := range []string{"4111", "my visa", big} {
-				if strings.Contains(w.Body.String(), secret) {
+				if strings.Contains(string(fields), secret) {
 					t.Errorf("the refusal echoes the token: %s", w.Body)
 				}
 			}

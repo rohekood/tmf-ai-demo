@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from real-gdpr-customer-erasure-starts-party-deletion-followups review",
+  "description": "Non-blocking findings of the review of PR 1012 (task real-gdpr-customer-erasure-starts-party-deletion-followups).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/party-management",
+  "depends_on": [
+    "real-gdpr-customer-erasure-starts-party-deletion-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add to gap-010-backend-scope-enforcement (or its follow-up) the saga commands: when party-management verifies signatures and claims, cmd.party.initiate_deletion/finalize_deletion/cancel_deletion (exempt from bearerRequired, no token in the outbox) need a system-to-system path (client-credentials service token as billing uses, or origin by broker user); until then the exemption is an accepted risk documented only in customer-management/docs/PRODUCTION_GAP_ANALYSIS.md, so mirror a one-line pointer in services/party-management/docs/ARCHITECTURE.md section on middleware",
+      "done": true
+    },
+    {
+      "step": "The comment on JWTMiddleware in services/party-management/internal/transport/rabbitmq/middleware.go says it 'checks for a valid JWT' and mentions a 'Bearer ' prefix check; it only tests for a non-empty header (same in customer-management). Reword it so the code states what the gap doc states",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T00:59:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1: gap-010-backend-scope-enforcement's checklist does not name the party saga commands (initiate/finalize/cancel_deletion). Per the rule never to edit another task's checklist, created task gap-010-party-saga-commands-system-path (depends_on gap-010-backend-scope-enforcement) that must give these three commands a system-to-system path (client-credentials service token as billing uses, or broker user/app-id origin check) and remove the bearerRequired exemption. Added a pointer to it in services/party-management/docs/ARCHITECTURE.md 3.1 trust-model bullet, which already carried the accepted-risk text.",
+      "rationale": "Rejected appending to gap-010's checklist (another task's file) and rejected leaving the link only as prose in a doc (not schedulable)."
+    },
+    {
+      "timestamp": "2027-01-01T00:59:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2: reworded only party-management's JWTMiddleware comment (no behaviour change). customer-management's identical inaccurate comment is outside this task's scope (services/party-management only), so it is a checklist step on gap-010-party-saga-commands-system-path.",
+      "rationale": "Rejected editing customer-management here to respect the stated scope."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-customer-erasure-starts-party-deletion-followups-followups",
+    "pr_number": 1019,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1019",
+    "pushed_at": "2027-01-01T01:03:33Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:30:03Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1019",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Comment-only change. JWTMiddleware comment matches the code exactly (header missing, non-string or empty -> errMissingAuthorization; nothing else checked, no signature/issuer/expiry/Bearer prefix). No code behaviour change in the diff (middleware.go comment lines only). New task gap-010-party-saga-commands-system-path is well-formed, not a duplicate (gap-010-backend-scope-enforcement and raise-gitops-per-service-broker-users do not cover the system path), depends on gap-010-backend-scope-enforcement, verifiable checklist; gap-010-backend-scope-enforcement unchanged. party-management tests -race pass, coverage gate 100%, golangci-lint 0 issues, standalone modules ok. CI at review time: all green except Go (services/pocv) still pending (unrelated to the diff). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T02:18:11Z",
+    "verdict": "merge",
+    "notes": "Re-ran party-management tests (-race -p 1, split by package) all ok, coverage gate 100%, golangci-lint 0 issues, check-modules-standalone ok, validate-task-board clean. middleware.go diff is comment-only and matches the code (missing/non-string/empty header rejected, no verification or Bearer prefix check); ARCHITECTURE.md 3.1 pointer accurate; gap-010-backend-scope-enforcement untouched; new task gap-010-party-saga-commands-system-path well-formed, depends on it, not a duplicate. CI incl. CI summary green on head cf7b4ece."
+  }
+}

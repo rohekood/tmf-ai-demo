@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "grep -rn TMF677 docs services shows only genuine Usage Consumption references",
+      "step": "grep -rn TMF677 docs services task shows only genuine Usage Consumption references; this includes the area field (\"docs/design (promotion service TMF677)\") and the title of task/done/design-tmf677-promotion-campaign-producer.json (the id keeps the number), which are corrected to TMF671",
       "done": false
     },
     {

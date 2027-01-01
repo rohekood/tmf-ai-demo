@@ -8,10 +8,11 @@
 2026-12-24); `docs/ANALYSIS.md` still says "TMF677" for promotions, which the follow-up task
 `promotion-fix-tmf-number-in-analysis` corrects (that file is a shared area, so it is not edited here).
 
-Sources relied on: the published TMF671 v4.0.0 OpenAPI (swagger) from
-`github.com/tmforum-apis/TMF671_Promotion` (resources `Promotion`, `PromotionPattern`,
+Sources relied on: the published TMF671 **v4.1.0** OpenAPI (swagger,
+`TMF671_Promotion_Management_API_v4.1.0_swagger.json`) from
+`github.com/tmforum-apis/TMF671_Promotion`, checked against the v4.0.0 file in the same repository (resources `Promotion`, `PromotionPattern`,
 `PromotionAction`, `PromotionCriteriaGroup`, `PromotionCriteria`, `TimePeriod`, `EntityRef`; paths
-`/promotion`, `/promotion/{id}`, `/hub`; the five event types). The text of the TMF671 user guide
+`/promotion`, `/promotion/{id}`, `/hub`; the **four** hub event types of v4.1.0: PromotionCreate, PromotionDelete, PromotionAttributeValueChange, PromotionStateChange; v4.0.0 also had PromotionInformationRequired, v4.1.0 dropped it). Differences of v4.1.0 from v4.0.0 that matter here: no InformationRequired event, and the `Promotion` resource no longer lists `required: [name]` (`Promotion_Create` still does). The `actionType` description is unchanged. The text of the TMF671 user guide
 was not fetched; only what the OpenAPI descriptions state is cited.
 
 ## 1. Why
@@ -60,9 +61,9 @@ then the owner).
 
 | Point | TMF671 says | Decision |
 |---|---|---|
-| Resource and name | `Promotion` (`name` required), `description`, `lastUpdate`, `lifecycleStatus`, `promotionType`, `pattern[]`, `validFor` | `name` becomes the discount's name on the price (`discounts[].name`), 1..200 characters, required; `description` stored, not published |
+| Resource and name | `Promotion` (`name` required for create: `Promotion_Create` in v4.1.0), `description`, `lastUpdate`, `lifecycleStatus`, `promotionType`, `pattern[]`, `validFor` | `name` becomes the discount's name on the price (`discounts[].name`), 1..200 characters, required (name-required is our own validation on every write, not a TMF rule on the `Promotion` resource, which v4.1.0 no longer marks required); `description` stored, not published |
 | Type of promotion | `promotionType`: "basic type are Award/Discount/Reduction"; Discount: `actionValue` is "the value of the discount", `actionEntityRef` "is the product offering" | only `promotionType = "Discount"` (the default when omitted); Award and Reduction are rejected `422` (Reduction is a fixed amount, which the owner excluded) |
-| Percentage | `PromotionAction.actionType` is a free string with examples (voice, data, bonus point, voucher, promotion code, an existing offering, currency); `actionValue` is a string | `actionType = "percentage"` (the TMF value list has no percentage entry, the field is open), `actionValue` a decimal string in the open interval (0, 100], e.g. `"15"`. Any other `actionType` (voucher, promotion code, currency, offering, data...) is rejected `422`, which is how "no coupons, no fixed amounts" is enforced |
+| Percentage | `PromotionAction.actionType` is a free string with examples (voice, data, bonus point, voucher, promotion code, an existing offering, currency); `actionValue` is a string | `actionType = "percentage"`, a **TMF extension of the open string**: TMF671 types `actionType` as a free `string` whose description only gives examples ("can be one of the following": voice, data, SMS, bonus point, physical gift, voucher, promotion code, an existing offering, currency), so `percentage` is not in that list but is a legal value of the open field; clients that only know the examples must not be expected to understand it, `actionValue` a decimal string in the open interval (0, 100], e.g. `"15"`. Any other `actionType` (voucher, promotion code, currency, offering, data...) is rejected `422`, which is how "no coupons, no fixed amounts" is enforced |
 | Which offerings | Discount: `actionEntityRef` is the product offering (`EntityRef`: `id` required, `@referredType`) | one action per offering with `actionEntityRef {id: <offering uuid>, @referredType: "ProductOffering"}`. An action **without** `actionEntityRef` applies to every offering (maps to `offeringIds: []`); it cannot be mixed with offering-scoped actions. All actions of a promotion must carry the same `actionValue` (one percentage per campaign, the event has one `discountPercent`); otherwise `422`. Offering ids are not checked against the catalog (Pricing ignores an unknown id; no RPC from the promotion service) |
 | Criteria / targeting | `PromotionPattern.criteriaGroup` (required) of `PromotionCriteria {criteriaParameter, criteriaOperator, criteriaValue}` | "unconditional" is `criteriaGroup: []`; any criterion is rejected `422` (no targeting: customer segment, channel, cart value...). The shape is kept so targeting can be added later without a new resource |
 | Pattern count | `pattern[]` with `priority` ("smaller number means high"), `validFor` per pattern | exactly one pattern. `priority` accepted and ignored (campaigns add up, there is no precedence); a pattern-level `validFor` is rejected `422`, only the promotion's `validFor` counts |
@@ -113,7 +114,7 @@ Pricing evaluates the window at pricing time.
 than the stored one (an equal timestamp is a no-op), so the producer must stamp every change of a
 promotion with a timestamp **strictly greater than the previous one for that promotion** (clock
 time, bumped by 1 microsecond if the clock did not advance), and `deletedAt` greater than the last
-`updatedAt`. `lastUpdate` on the resource is that same value, so REST and events agree. The
+`updatedAt`. `lastUpdate` on the resource is that same value, so REST and events agree. The one exception to "strictly greater" is the startup republish of section 6, which repeats the stored value (it is not a change). The
 timestamp is set in the transaction that changes the promotion and the event is written to the
 outbox in the **same transaction** (never a dual write); redelivery is harmless (Pricing is
 idempotent per timestamp).
@@ -134,7 +135,11 @@ On a fresh environment the replica is empty. Like the catalog replicas (Pricing 
 producer republishes the whole campaign on an update: re-saving a promotion (PATCH with its
 current name) republishes it. In addition, on
 startup with `PROMOTION_REPUBLISH_ON_START=true` the service queues one `evt.campaign.updated` per
-`release` promotion in the outbox (idempotent for Pricing). Default off.
+`release` promotion in the outbox (idempotent for Pricing). Default off. The republished event reuses the
+**stored `lastUpdate` as `updatedAt`**, with no bump: a bumped timestamp would break the rule that
+`updatedAt` equals the resource's `lastUpdate` (section 5), and the republish changes no resource. The
+consequence is that it is a no-op for Pricing rows that already exist (not newer than the stored one)
+and fills an empty replica; it cannot overwrite a newer row.
 
 ## 7. Cart and order visibility (TMF `priceAlteration`)
 

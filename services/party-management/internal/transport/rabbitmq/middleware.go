@@ -68,8 +68,10 @@ func AuthMiddleware() Middleware {
 	}
 }
 
-// JWTMiddleware checks for a valid JWT in the 'Authorization' header.
-// For now, it just checks presence and the 'Bearer ' prefix as a placeholder.
+// JWTMiddleware rejects a delivery whose 'Authorization' header is missing,
+// not a string, or empty. It does not verify the token (no signature, issuer,
+// expiry or 'Bearer ' prefix check): verification is planned under
+// gap-010-backend-scope-enforcement.
 func JWTMiddleware() Middleware {
 	return func(next func(ctx context.Context, d amqp.Delivery) error) func(ctx context.Context, d amqp.Delivery) error {
 		return func(ctx context.Context, d amqp.Delivery) error {

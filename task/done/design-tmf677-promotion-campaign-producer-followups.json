@@ -1,0 +1,62 @@
+{
+  "title": "Follow-ups from design-tmf677-promotion-campaign-producer review",
+  "description": "Non-blocking findings from the review of PR #1007 (https://github.com/rohekood/tmf-ai-demo/pull/1007), parent task design-tmf677-promotion-campaign-producer.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "docs/design (promotion service TMF671)",
+  "depends_on": [
+    "design-tmf677-promotion-campaign-producer"
+  ],
+  "checklist": [
+    {
+      "step": "Design doc section 6: say what timestamp PROMOTION_REPUBLISH_ON_START puts on the republished evt.campaign.updated. Reusing the stored lastUpdate is a no-op for Pricing rows that exist and fills an empty replica; a bumped timestamp would need lastUpdate to change too. Fix the wording in docs/design/05_promotion_campaign_flow.md and make promotion-campaign-event-producer test it",
+      "done": true
+    },
+    {
+      "step": "Name the outbox_events migration (transactional outbox table) in the checklist of promotion-service-scaffold or promotion-campaign-event-producer; today the scaffold lists migrations only for promotion, pattern and action",
+      "done": true
+    },
+    {
+      "step": "promotion-tmf-hub says the hub pushes four event types; TMF671 v4.0.0 defines five (PromotionCreate, Delete, AttributeValueChange, StateChange, InformationRequired). Correct the task and say which are delivered",
+      "done": true
+    },
+    {
+      "step": "promotion-campaign-event-producer checklist says golden JSON 'in both repos' tests'; the services live in one repository, so say 'in both services' tests'",
+      "done": true
+    },
+    {
+      "step": "Design doc section 4: 'percentage' is not among the actionType examples TMF671 lists (voice, data, SMS, bonus point, voucher, promotion code, an existing offering, currency). Record it explicitly as a TMF extension of the open string, and check the published v4.1.0 swagger in the same TMF repo for differences from the v4.0.0 one cited",
+      "done": true
+    },
+    {
+      "step": "promotion-fix-tmf-number-in-analysis: extend the grep check to cover the 'area' and title of design-tmf677-promotion-campaign-producer, which still says 'promotion service TMF677' in its area field (the id stays)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T01:22:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Sourced the TMF671 claims from the published swagger files in github.com/tmforum-apis/TMF671_Promotion (v4.0.0 and TMF671_Promotion_Management_API_v4.1.0_swagger.json), fetched now; none is in the repo. Design now cites v4.1.0 with four hub events; name-required is documented as our validation (v4.1.0 Promotion has no required list, Promotion_Create still requires name).",
+      "rationale": "Changing the event count to match v4.0.0 was rejected because the design follows v4.1.0, which dropped PromotionInformationRequired. Also added an exception to the strictly-increasing timestamp rule for the startup republish, which reuses the stored lastUpdate instead of bumping it, since a bump would break updatedAt = lastUpdate."
+    }
+  ],
+  "git": {
+    "branch": "task/design-tmf677-promotion-campaign-producer-followups",
+    "pr_number": 1021,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1021",
+    "pushed_at": "2027-01-01T01:22:44Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:47:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1021",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs/board-only. Only tasks created by #1007 edited (git log confirms). Pricing newerThan is strict (source_updated_at < EXCLUDED): equal-timestamp republish is a no-op, empty replica inserts; tombstone not resurrected. TMF671 swagger: v4.1.0 has 4 Event types (no InformationRequired), Promotion has no required list, Promotion_Create requires name, actionType description unchanged. JSON valid. CI summary pass. 3 non-blocking findings tracked in design-tmf677-promotion-campaign-producer-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T02:12:32Z",
+    "verdict": "merge",
+    "notes": "Docs/board-only. git log confirms only #1007-created tasks edited. Pricing newerThan is strict (source_updated_at < EXCLUDED): republish with stored lastUpdate is a no-op for existing rows and inserts into an empty replica; a delete tombstone has deletedAt greater than last updatedAt so the republish cannot resurrect it (doc section 5/6 consistent; doc only says a newer timestamp reactivates). TMF671 swagger checked: v4.1.0 has 4 Event types, v4.0.0 has 5 (InformationRequired), Promotion has no required list, Promotion_Create requires name. validate-task-board clean, jq valid on touched JSON, CI incl. CI summary green on head."
+  }
+}

@@ -13,6 +13,10 @@
       "done": false
     },
     {
+      "step": "Migration for the transactional outbox table outbox_events (same transaction as the promotion change; columns for routing key, payload, created, published-at/attempts) alongside the promotion, pattern and action migrations",
+      "done": false
+    },
+    {
       "step": "POST/GET/GET{id}/PATCH/DELETE /promotion per TMF671 with id, href, lastUpdate; list filter by lifecycleStatus and paging; tests prove each",
       "done": false
     },
