@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4/source"
@@ -62,4 +63,11 @@ func TestMigration000009_SetsALockTimeout(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(b), "SET LOCAL lock_timeout = '5s';", f)
 	}
+}
+
+// MIGRATIONS.md s.4: a down file that drops data says so on its first line.
+func TestMigration000009_DownFileIsMarkedLossy(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("migrations", "000009_activation_compensations.down.sql"))
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(string(b), "-- LOSSY: "), "a down file that drops data says so (MIGRATIONS.md s.4)")
 }

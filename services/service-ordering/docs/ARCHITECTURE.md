@@ -538,6 +538,7 @@ matches is looked up in `activation_compensations` (migration `000009`, expand-o
 audited like the other tables). An id found there is applied; an id not found is ignored at Debug, whatever it ends with:
 a foreign id that happens to end in `:undo` is no longer taken for a compensation (the suffix test, `domain.IsCompensation`,
 is gone). The row is read `FOR UPDATE`, so a redelivery, the retry and a second replica take turns.
+The down file of `000009` is `-- LOSSY:` (it drops `activation_compensations`: the rows, their retry and alert state; the service orders stay), so rolling back past `000009` loses the compensation rows and needs a backup first (docs/architecture/MIGRATIONS.md s.4).
 
 | Event | Effect |
 | :--- | :--- |

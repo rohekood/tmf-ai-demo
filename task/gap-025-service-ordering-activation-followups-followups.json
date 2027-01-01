@@ -33,8 +33,8 @@
       "done": true
     },
     {
-      "step": "Make migration 000009's down file follow MIGRATIONS.md s.4: it DROPs activation_compensations (data), so its first line must be `-- LOSSY: <what is lost>` (the compensation rows and their retry/alert state; rolling back past 000009 needs a backup first), and the service's ARCHITECTURE.md (migration 000009 paragraph) and the PR description must say rollback past this version means restore. Keep lock_timeout in the down file; add a test or assertion that the first line starts with `-- LOSSY:` if the existing migration test style allows.",
-      "done": false
+      "step": "Make migration 000009's down file follow MIGRATIONS.md s.4: it DROPs activation_compensations (data), so its first line must be `-- LOSSY: <what is lost>` (the compensation rows and their retry/alert state; rolling back past 000009 needs a backup first), and the service's ARCHITECTURE.md (migration 000009 paragraph) and the PR description must say rollback past this version means restore. Keep lock_timeout in the down file; add a test or assertion that the first line starts with `-- LOSSY:` if the existing migration test style allows. [done: down file line 1 is -- LOSSY:, lock_timeout kept on line 2; ARCHITECTURE.md and PR body say rollback past 000009 needs a backup; TestMigration000009_DownFileIsMarkedLossy]",
+      "done": true
     }
   ],
   "decisions": [
@@ -88,5 +88,5 @@
     ],
     "notes": "Round 2 blocker fixed: alert is now {id, jeopardyType, exception, message, name, serviceOrder:{id,@referredType}, alertDate} plus documented extensions serviceOrderItemId, activationExternalId, state, attempts, matching TMF641 v4 ServiceOrderJeopardyAlert (id, href, alertDate, name, jeopardyType, exception, message, serviceOrder: ServiceOrderRef) from recall (no vendored spec); extensions do not collide with TMF names; doc, ARCHITECTURE s.9, contract test and publisher test agree with the Go struct; decision recorded append-only. Mutations all fail their tests: @referredType tag renamed (TestCompensation_AFailedResultQueuesOneJeopardyAlert), event key renamed (TestContractDocumentsTheCommandEventAndRoutes), lock_timeout removed (TestMigration000009_SetsALockTimeout), FOR UPDATE removed (TestFindCompensation_ForUpdateWaitsForTheTransactionHoldingTheRow). service-ordering tests per package pass with -race, coverage 100%, golangci-lint 0, vet, modules-standalone clean. CI: 37 real jobs pass, none failed; only the CI summary aggregate job was still queued. Non-blocking finding (optional href, struct/doc tie) added to gap-025-service-ordering-activation-followups-followups-followups. | pr-decision override: the TMF641 ServiceOrderJeopardyAlert payload and lock_timeout are fine, but the down migration misses the LOSSY convention MIGRATIONS.md s.4 requires of every new data-dropping down file; small fix, sent back once."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
