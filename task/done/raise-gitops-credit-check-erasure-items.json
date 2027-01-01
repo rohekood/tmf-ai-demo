@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only diff; no other task edited. Verified on tmf-gitops origin/main 3bcb3d6 that enable-credit-check and rabbitmq-queue-metrics-dlq-alerts carry every item (queue names, customer-management-erasure Secret, expectedServices, DLQ alert) and PR #37 (open) carries restrictedRetention. Items stay unmet as outcomes, so they are moved to the follow-up task like the quote sibling. Code tests not applicable; CI checks were still pending at review time (board-only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:02:48Z",
+    "verdict": "merge",
+    "notes": "Board-only diff: exactly two task files (done/ move plus follow-up), no other checklist edited. The three MOVED items are verbatim the originals on origin/main, and the follow-up carries them in full, unticked. Gitops origin/main 3bcb3d6 checked: enable-credit-check has env.erasure.secretName customer-management-erasure, the q.credit-check.customer.erasure queue with dlx and dlq bound on customer.events with evt.customer.deleted, the expectedServices step, and the check-rabbitmq-gitops-sync validation step. rabbitmq-queue-metrics-dlq-alerts covers .*\\.dlq. validate-task-board passes (1199 files, no violations). Code tests and coverage do not apply to a board-only change. The tick policy stays an open owner question."
   }
 }
