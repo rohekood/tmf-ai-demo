@@ -43,6 +43,10 @@
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
+    },
+    {
+      "step": "Add agreement to customer-management.erasure.expectedServices in clusters/dev/release/apps/tmf-platform.yaml once the agreement image confirms erasures (tmf-gitops enable-agreement carries this; neither this task's items nor their corrections mention it, and without it an erasure never waits for agreement's confirmation on evt.privacy.customer.erased)",
+      "done": false
     }
   ],
   "questions": [],

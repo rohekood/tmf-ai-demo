@@ -1,7 +1,7 @@
 {
   "title": "Raise the Agreement deployment items on the tmf-gitops board (from the chart)",
   "description": "services/agreement and releases/charts/agreement exist (gap-025-agreement-chart) and the umbrella has agreement.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold per owner 2026-12-24). This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. It overlaps raise-gitops-agreement-deployment-items, created before the chart existed; do one of the two and close the other as a duplicate.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -54,5 +54,11 @@
       "rationale": "Checked against releases/charts/agreement (values.yaml, templates/deployment.yaml), scripts/rabbitmq/definitions.json (lines 1241-1250, 1369-1378, 2589-2597, 2789-2797) and tmf-gitops task/enable-agreement. (1) The dev cluster uses a per-service SOPS Secret agreement-secrets (env.secretName), not tmf-secrets, and the pod also needs ERASURE_REF_KEY (chart 0.2.0 fails closed without it unless appEnv is a development value) from Secret customer-management-erasure (env.erasure.secretName), and the broker user needs consume on q.agreement.customer.erasure and publish on privacy.events. (2) The topology also has q.agreement.customer.erasure with q.agreement.customer.erasure.dlx and .dlq, bound on customer.events with evt.customer.deleted; item 2 lists only the order queue. (3) gitops keeps the chart networkPolicy values off (dev-network-policies decision); the pod is instead added to the allow-rabbitmq-egress and allow-postgres-egress lists in clusters/dev/release/infra/network-policies/tmf.yaml, and appEnv must be a non-development value. Item 4 (auth scopes none now) is still true: gap-025-agreement-read-api-auth is open, so it is carried unchanged."
     }
   ],
-  "stage": "in_review"
+  "review": {
+    "reviewed_at": "2027-01-01T21:21:17Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1196",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR, CI not awaited per orchestrator. Six items verbatim with only the MOVED prefix, carried verbatim and unticked in the follow-up with corrections as separate items; decisions append-only; only this task's two files changed. Decision claims verified on tmf-gitops main (no agreement manifests; enable-agreement from merged PR #31; tmf.yaml lists; erasure Secret and expectedServices) and against definitions.json and the chart (env.secretName, env.erasure, appEnv, privacy.events). One non-blocking finding (expectedServices) added to the follow-up."
+  }
 }
