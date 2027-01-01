@@ -1,0 +1,18 @@
+{
+  "title": "Fix billing-invoicing TestRun_HoldsBackTheChargesOfAProductTheBrokerSaysEnded failing from the 2nd iteration under -count>1 (test isolation, high priority)",
+  "description": "Found while reviewing PR #1030 (task real-bill-collection-consent), not caused by it: the test (introduced in #805, untouched by #1030) passes on a single run but fails from the second iteration under go test -count>1 with 'an invalid event and a non-JSON one are dead-lettered' (services/billing-invoicing/cmd/server/main_test.go:884). It asserts the shared broker queue q.billing.invoicing.dlq holds exactly 2 messages, so messages left by the previous iteration (or by another test sharing the broker container) break the count. High priority because it blocks -count>1 race soaking of the whole package.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Make the test independent of the queue's earlier contents: purge q.billing.invoicing.dlq at the start (or use a per-test broker/vhost/queue name) and assert the delta, so it passes with -count=1 and -count=5",
+      "done": false
+    },
+    {
+      "step": "Check the other TestRun_ tests in services/billing-invoicing/cmd/server that read shared broker state for the same leak, and run the whole package with -race -count=3 to prove it",
+      "done": false
+    }
+  ]
+}

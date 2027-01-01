@@ -1,7 +1,7 @@
 {
   "title": "Recurring-charge consent before automatic bill collection (backend)",
   "description": "Priority: P1. Automatic bill charging (real-recurring-bill-collection, PR #952, behind BILL_COLLECTION_ENABLED=false) must not charge anyone until the customer has agreed to recurring charges. Owner decision (2026-12-31, via the orchestrator): \"Build consent first\". The agreement and the version of the text the customer agreed to are stored as proof; only customers with consent are charged; bills issued before consent are NOT charged automatically. Why: EU payment rules (PSD2/SCA merchant-initiated transactions need a mandate and evidence), and switching collection on as shipped would charge the whole backlog. This task is the backend (services/account-payment stores and enforces the consent, services/billing-invoicing records the non-charged outcome); the checkout text and the tick box are real-bill-collection-consent-checkout. It supersedes the consent item (item 1) of real-recurring-bill-collection-followups, which is left open there for the owner/legal wording. The backend never depends on the wording: it stores a text version id. Docs: services/account-payment/docs/ARCHITECTURE.md, services/billing-invoicing/docs/ARCHITECTURE.md, docs/interfaces/account-payment.json, docs/architecture/API_AUTH.md, docs/architecture/MIGRATIONS.md. PERSONAL_DATA.md is not edited here (PR #1018 edits it): the entry is a checklist item on real-bill-collection-consent-checkout.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/account-payment, services/billing-invoicing, docs/interfaces",
   "depends_on": [
@@ -113,7 +113,6 @@
       "rationale": "The reviewer's follow-up: an erased ref must never authorise a charge by construction, not only because an erased account is closed. Done in this PR (cheap, money safety) rather than as a follow-up; the item is removed from the followups task. Rejected: matching only 'erased:' (would allow the bare 'erased' the payments use) and rejecting in the payment method id rules of captures (out of scope here; payments themselves legitimately hold 'erased' after erasure)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-bill-collection-consent",
     "pr_number": 1030,
@@ -121,16 +120,10 @@
     "pushed_at": "2027-01-01T02:55:04Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T04:09:33Z",
+    "reviewed_at": "2027-01-01T06:27:16Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1030",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "BLOCKING: data race in the PR's own test, failing CI job Go (services/billing-invoicing) (race tests step): TestRun_ABillWithoutConsentIsSkippedNotChargedAndNotRetried reads ap.issued[id] without the collectingAP mutex while collectingAP.ServeHTTP (collection_test.go:103) writes the map under c.mu for the other bills still being requested. Fix: read it through a locked accessor (like count()) and add a locked getter for issued; it did not show locally, the CI runner hit it.",
-        "file": "services/billing-invoicing/cmd/server/collection_test.go",
-        "line": 458
-      }
-    ],
-    "notes": "Round-1 blocker fixed and verified: erasure now sets 'erased:'||id per row; idx_consents_standing is the only unique index besides the PK, so no collision; second erasure idempotent (value derives from the constant and id, not the old ref); erased ref cannot authorise a charge (erased account is closed and tombstoned, no consent can be recorded for it); mutation constant 'erased' makes TestEraseKeepsEveryConsentOfAnAccountWithSeveralMethods and TestEraseCustomer... fail with 23505. Money mutations (consent check dropped, Active ignored) still fail tests. Local: all packages of both modules pass -race; coverage gate 100% both; golangci-lint, go vet, check-modules-standalone clean. CI at review time: Go (services/billing-invoicing) FAILED with the race above; Go (services/geo-address) failed (untouched module, likely flake, log unavailable while run in progress); about 20 other Go jobs still pending (runner queue), account-payment job not yet finished."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 3 (last allowed round): both round-2 blockers fixed and verified. Locked accessors text()/refusedCount() (collectingAP) and served() (fakeRating); audit of every mutex-guarded fake in billing-invoicing cmd/server tests (fakePublisher, fakeRating, fakeAccountPayment, collectingAP, syncBuffer) shows no remaining unlocked read of guarded fields; the direct rating.down/ap.down writes already hold the mutex. ConsentRequest.Validate rejects the 'erased' prefix; mutation (guard dropped) fails TestConsentRequestValidate 'erased ref form'. The prefix matches the tombstone erase.go writes ('erased' || ':' || id); real PSP tokens (pm_, tok_, Adyen alphanumerics) do not start with 'erased'. Local: 9 collection TestRun_ tests -race -count=20 pass; full account-payment and billing-invoicing packages pass -race -p 1 -count=1; coverage gate 100% both modules; golangci-lint, go vet, gofmt, check-modules-standalone clean. CI: all 42 jobs pass (billing-invoicing, account-payment, geo-address included); 'CI summary' was still queued at review time. Non-blocking follow-ups filed: narrowing the erased guard, making the collection test deterministic (reverting the accessors is not caught locally by -race -count=10), plus earlier doc/clock items. Separate task billing-dlq-test-isolation-flake filed for the pre-existing TestRun_HoldsBackTheChargesOfAProductTheBrokerSaysEnded failure under -count>1 (test from #805, untouched by this PR; reproduced here on iteration 2)."
   }
 }

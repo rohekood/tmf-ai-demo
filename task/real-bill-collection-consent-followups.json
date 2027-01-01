@@ -23,6 +23,14 @@
     {
       "step": "A consent can be recorded for any payment method token by a token with paymentconsent:write for the own customer, without Account Payment checking that the method was ever used on that account; harmless for charging (the method on file comes from the account's own payments) but record it as an accepted property or validate it, and say which in the ARCHITECTURE.md",
       "done": false
+    },
+    {
+      "step": "services/account-payment/internal/core/domain/consent.go: the 'erased' guard is a case-sensitive prefix match (strings.HasPrefix(ref,\"erased\")), broader than the tombstone form erasure writes ('erased:<uuid>'); decide whether to narrow it to 'erased' exactly or 'erased:' prefix so a legitimate PSP token that merely starts with the letters 'erased' is not refused (real token formats such as Stripe pm_/tok_ and Adyen never do), and record the decision",
+      "done": false
+    },
+    {
+      "step": "services/billing-invoicing/cmd/server/collection_test.go: reverting the locked accessors (ap.issued[id], ap.amounts[billID], ap.refused read directly) is NOT caught by -race -count=10 locally, because those reads happen after synchronising HTTP/Eventually steps; the CI-only race came from a late handler still writing. Make the test deterministic: wait until all requests for the bills have settled (or stop the replica) before reading the fake, and add a brief comment, so the accessors are not the only safeguard",
+      "done": false
     }
   ]
 }
