@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. The 3 items are verbatim with only the MOVED prefix; the follow-up carries them verbatim and unticked, with corrections as separate items 4 and 5 (Secret billing-invoicing-secrets, dev netpol via tmf.yaml). Decision claims hold on tmf-gitops origin/main: no billing-invoicing block in tmf-platform.yaml, no rabbitmq/billing-invoicing, task/enable-billing-invoicing (PR #31) folds this task and names the same items; no duplicate gitops task or PR. Decisions append-only, no other task edited. No non-blocking findings. git.pr_number added."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:24:18Z",
+    "verdict": "merge",
+    "notes": "Re-checked: 3 MOVED items verbatim vs origin/main with only the prefix; ticked as hand-off per board practice, follow-up carries them verbatim, unticked, corrections as separate items 4-5 plus a link item; decisions append-only (original empty); tmf-gitops origin/main has no billing-invoicing/rating values, RATING_CLIENT_SECRET or tokenUrl, and task/enable-billing-invoicing exists and folds this task, allow-bff-auth0-egress exists in tmf.yaml; chart sets AUTH_TOKEN_URL/RATING_CLIENT_ID; diff is only this task's 3 files; validate-task-board passes."
   }
 }
