@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from recommendation-holdings-token-e2e review",
   "description": "Non-blocking findings from the review of recommendation-holdings-token-e2e (PR #1066).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/recommendation",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:05:27Z",
@@ -35,5 +34,12 @@
     "pr_number": 1141,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1141",
     "pushed_at": "2027-01-01T16:07:45Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:49:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1141",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at 5879b517 (Go pkg, Go tests/e2e, all modules). Test22 still proves the holdings-token path (Greater on token calls, every recorded scope equals product:read:any, Basic holder offered Plus and not Basic). Issuer.Scopes() is additive and unit tested. Only own checklist edited. No docs govern this. No findings."
   }
 }
