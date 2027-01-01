@@ -77,5 +77,10 @@
       }
     ],
     "notes": "Round 3 re-review at 6fbd8bf4. Mutations run by the reviewer: (a) unbuffered channel fails at the post-release Eventually; (b) stale frame name fails at the new alive assertion; (c) both together fails at the alive assertion. -race -count=50 on usecase passes. The alive check cannot race: the goroutine is started before the select and the 50 ms deadline elapses first, so it is in the dump (blocked in the adapter). credit-check tests -race -p 1 pass, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone pass. CI: Scripts job fails only on wfm.md citation (appointment scheduling.go:290, main's issue, PR #1064); Go (services/credit-check) and Go modules build standalone pass; other Go jobs were still queued when reviewed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T11:52:16Z",
+    "verdict": "merge",
+    "notes": "Re-ran at 328f033d: combined mutation (stale frame name + unbuffered channel) fails at the alive assertion; -race -count=30 on usecase passes; credit-check tests -race -p 1 pass; coverage gate 100%; golangci-lint 0 issues; go vet; check-modules-standalone; validate-task-board clean. Skimmed full diff: assess.go goroutine/select, credit-bureau.md section 5 and line citations (123, 17) accurate, follow-up task exists. CI: Scripts fails only on main's wfm.md citation (PR #1064); Go jobs still pending."
   }
 }
