@@ -25,5 +25,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "TestCleanupSQLFromNotesSupportedSubset pins 2 supported and 3 unsupported forms with error substrings; mutations (whitespace-tolerant fences, tilde fences) fail it. Doc comment states the subset. Full pocv race tests and 100% gate ran in CI (Go (services/pocv) pass at 8278b5dc); local container run timed out from host load. gofmt, vet, golangci-lint clean. No findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:54:36Z",
+    "verdict": "merge",
+    "notes": "Re-ran TestCleanupSQLFromNotesSupportedSubset with -race (pass), golangci-lint on postgres package 0 issues, board validator clean. Mutation: fence parser accepts tilde fences -> the tilde_fence case fails (err nil, want 'lacks the sql block'); reverted. Diff is the test, doc comment and task file only; checklist item met as worded (subset doc comment, table-driven test with tilde, indented and closing-# error cases). CI at 8278b5dc (same code) green incl. Go (services/pocv); CI run at head a5458558 (task-JSON-only change) was still queued at decision time."
   }
 }
