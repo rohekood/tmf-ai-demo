@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-bill-collection-consent review",
   "description": "Non-blocking findings from the review of PR #1030 (task real-bill-collection-consent).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/account-payment, services/billing-invoicing, docs/interfaces",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T08:19:35Z",
@@ -71,5 +70,12 @@
     "pr_number": 1055,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1055",
     "pushed_at": "2027-01-01T08:20:05Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T09:15:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1055",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests -race -p 1 for account-payment and billing-invoicing pass, coverage gate 100% both, vet, golangci-lint, standalone modules clean. Mutations (skew removed, broad erased prefix, ownership check dropped, HasPaymentMethod counting declined) each caught by tests. Erasure writes 'erased' (payments) and 'erased:<consent id>' (consents); 'erased-<uuid>' is the customer/account tombstone id, never a method ref, so the narrowed guard does not let a real tombstone through. Payments are only done/declined/voided/refunded (no pending). Non-blocking follow-ups in real-bill-collection-consent-followups-followups (checkout is async: consent must be recorded after the payment is observed done). All 37 needed CI jobs passed; the final 'CI summary' aggregator job was still queued for a runner at review time."
   }
 }
