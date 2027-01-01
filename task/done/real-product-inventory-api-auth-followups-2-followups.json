@@ -41,5 +41,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "setBearer/errNoTokenSource move verified pure (bodies identical). Dropping the in-handler Authorization assert keeps coverage: wrong-bearer and missing-Authorization mutations in the inventory adapter both fail TestRun_ServesRecommendationsEndToEnd via holdingsAuth. Failing-test-name item verified already met: coverage-gate.sh prints a failure-lines section, coverage-gate.test.sh case failing-test-named asserts it (self-test passes), and ci.yml runs Go tests only through the gate. Tests with -race, 100% coverage gate for bff and recommendation, golangci-lint, go vet, check-modules-standalone all pass; CI green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T00:50:55Z",
+    "verdict": "merge",
+    "notes": "Diff read: setBearer/errNoTokenSource move to bearer.go is pure (bodies identical); recommendation main_test drops only the in-handler Authorization assert. Own mutations in recommendation inventory adapter (wrong bearer, header unset) both fail TestRun_ServesRecommendationsEndToEnd via holdingsAuth. coverage-gate.sh prints failure lines section, ci.yml runs Go tests via the gate, coverage-gate.test.sh case failing-test-named asserts it: decision holds. Re-ran -race tests for bff and recommendation (pass), coverage-gate 100% for both, golangci-lint 0 issues, check-modules-standalone pass, validate-task-board clean. CI all green on head incl. CI summary."
   }
 }
