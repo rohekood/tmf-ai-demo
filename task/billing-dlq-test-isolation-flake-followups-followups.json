@@ -1,22 +1,33 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake-followups review",
   "description": "Non-blocking findings from the review of PR #1094 (task billing-dlq-test-isolation-flake-followups).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
-  "depends_on": ["billing-dlq-test-isolation-flake-followups"],
+  "depends_on": [
+    "billing-dlq-test-isolation-flake-followups"
+  ],
   "checklist": [
     {
       "step": "No test detects startServiceWith losing its isolatedBroker call (reviewer mutation: removing it leaves every test able to pass): add a small test that starts the service and asserts brokerURL ends in a per-test vhost and that a second startServiceWith in the same test keeps it, so the isolate-by-default guarantee and the per-test idempotency are pinned",
-      "done": false
+      "done": true
     },
     {
       "step": "t.Parallel is only documented as unsafe, not enforced: add a cheap guard (e.g. a package-level in-use flag set by isolatedBroker and cleared on cleanup that fails the test if a second test isolates while one is active) so parallelising TestRun_ fails loudly",
-      "done": false
+      "done": true
     },
     {
       "step": "cmd/server tests start RabbitMQ and Postgres in TestMain and fail hard when a container start times out on a loaded host (seen 4 times at load ~85: 'Server startup complete matched 0 times'); consider a longer startup timeout or one retry",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:39:28Z",
+      "recorded_by": "task-worker",
+      "decision": "Container start: timeout raised to 3 minutes for both containers (RabbitMQ waits on the 'Server startup complete' log only) and one retry after terminating the failed container, via a generic startContainer helper.",
+      "rationale": "Both options in the item were cheap and compose; rejected only a longer timeout (a start that errors outright, e.g. runtime error, would still fail the package) and only a retry (a slow start would retry with the same short timeout). The parallel guard is a package flag released on cleanup, taking a testing.TB so a recording fake can test the refusal. Container-backed tests could not run locally (keyring quota error); CI is the test record."
     }
   ]
 }

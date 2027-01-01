@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -66,6 +67,21 @@ var vhostCounter atomic.Int64
 // restart inside one test, or startServiceWith after an explicit isolatedBroker) keeps it.
 var isolated sync.Map
 
+// isolationActive is set while a test holds a virtual host: brokerURL is one global, so a second
+// test isolating at the same time (t.Parallel) would overwrite it and the tests would cross.
+var isolationActive atomic.Bool
+
+// guardSequential fails t when another test still holds the isolation flag, and releases it on
+// cleanup, so running the TestRun_ tests in parallel fails loudly instead of flaking.
+func guardSequential(t testing.TB, active *atomic.Bool) {
+	t.Helper()
+	if !active.CompareAndSwap(false, true) {
+		t.Fatalf("isolatedBroker: another test holds the broker isolation; tests using it must not run in parallel (brokerURL is global)")
+		return
+	}
+	t.Cleanup(func() { active.Store(false) })
+}
+
 // isolatedBroker points brokerURL at a virtual host of its own on the test broker for the rest of
 // the test, so the queues the service declares there start empty and hold only what this test
 // publishes: a message an earlier test or iteration left in the shared queues is out of reach, and
@@ -82,6 +98,7 @@ func isolatedBroker(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() { isolated.Delete(t) })
+	guardSequential(t, &isolationActive)
 	ctx := context.Background()
 	vhost := fmt.Sprintf("t%d-%d", vhostCounter.Add(1), time.Now().UnixNano())
 	for _, cmd := range [][]string{
@@ -151,15 +168,17 @@ func TestMain(m *testing.M) {
 // runTests starts the database and runs the tests; the container is terminated by a defer.
 func runTests(m *testing.M) int {
 	ctx := context.Background()
-	pgContainer, err := postgres.Run(ctx,
-		"postgres:15",
-		postgres.WithDatabase("invoicing_db"),
-		postgres.WithUsername("testuser"),
-		postgres.WithPassword("testpass"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).WithStartupTimeout(30*time.Second)),
-	)
+	pgContainer, err := startContainer(ctx, func() (*postgres.PostgresContainer, error) {
+		return postgres.Run(ctx,
+			"postgres:15",
+			postgres.WithDatabase("invoicing_db"),
+			postgres.WithUsername("testuser"),
+			postgres.WithPassword("testpass"),
+			testcontainers.WithWaitStrategy(
+				wait.ForLog("database system is ready to accept connections").
+					WithOccurrence(2).WithStartupTimeout(containerStartTimeout)),
+		)
+	})
 	// Terminate even when Run returns an error: it may still hand back the started container.
 	defer func() {
 		if pgContainer != nil {
@@ -174,7 +193,11 @@ func runTests(m *testing.M) int {
 		testDBURL = connStr
 	}
 
-	rmqContainer, err := tcrabbit.Run(ctx, "rabbitmq:3.12-management-alpine")
+	rmqContainer, err := startContainer(ctx, func() (*tcrabbit.RabbitMQContainer, error) {
+		return tcrabbit.Run(ctx, "rabbitmq:3.12-management-alpine",
+			testcontainers.WithWaitStrategy(
+				wait.ForLog("Server startup complete").WithStartupTimeout(containerStartTimeout)))
+	})
 	testBroker = rmqContainer
 	defer func() {
 		if rmqContainer != nil {
@@ -207,6 +230,32 @@ func runTests(m *testing.M) int {
 		return testPublisher, nil
 	}
 	return m.Run()
+}
+
+// containerStartTimeout is how long a test container may take to become ready: well beyond the
+// defaults, because a loaded host has been seen to miss them (RabbitMQ "Server startup complete").
+const containerStartTimeout = 3 * time.Minute
+
+// startContainer runs start, and once more after terminating the half-started container if the
+// first attempt failed, so one slow start on a loaded host does not fail the whole package.
+func startContainer[C interface {
+	Terminate(context.Context, ...testcontainers.TerminateOption) error
+}](ctx context.Context, start func() (C, error)) (C, error) {
+	c, err := start()
+	if err == nil {
+		return c, nil
+	}
+	log.Printf("container start failed, retrying once: %v", err)
+	if !isNil(c) {
+		_ = c.Terminate(ctx)
+	}
+	return start()
+}
+
+// isNil reports whether c is a nil pointer, which Run returns when nothing started.
+func isNil(c any) bool {
+	v := reflect.ValueOf(c)
+	return c == nil || (v.Kind() == reflect.Pointer && v.IsNil())
 }
 
 // testProbePort is the HTTP_PORT value tests use to ask for a kernel-assigned port: a valid port,
@@ -1608,4 +1657,74 @@ func TestRenewing_AFreshCredentialWithTheSettingsOfTheOneItWrapsAfterInvalidate(
 	require.Len(t, forms, 2)
 	assert.Equal(t, forms[0], forms[1], "the new credential asks for the same client, audience and scope")
 	assert.Equal(t, "sec", forms[1].Get("client_secret"))
+}
+
+// TestStartServiceWith_IsolatesByDefault pins that starting the service puts it on a virtual host
+// of its own, and that starting it again in the same test keeps that host.
+func TestStartServiceWith_IsolatesByDefault(t *testing.T) {
+	before := brokerURL
+	dbURL := newDatabase(t, "inv_isolate")
+	startServiceWith(t, dbURL, map[string]string{})
+	first := brokerURL
+	require.True(t, strings.HasPrefix(first, strings.TrimRight(before, "/")+"/t"), "got %q, want a per-test vhost under %q", first, before)
+	startServiceWith(t, dbURL, map[string]string{})
+	assert.Equal(t, first, brokerURL, "a second start in one test must keep its vhost")
+}
+
+// recordingT is a testing.TB whose Fatalf records instead of ending the test.
+type recordingT struct {
+	testing.TB
+	fatal   string
+	cleanup []func()
+}
+
+func (r *recordingT) Helper() {}
+func (r *recordingT) Fatalf(format string, args ...any) {
+	r.fatal = fmt.Sprintf(format, args...)
+}
+func (r *recordingT) Cleanup(f func()) { r.cleanup = append(r.cleanup, f) }
+
+// TestGuardSequential_FailsWhenAnotherTestIsolating pins that a second isolation while one is
+// active fails, and that the guard is released on cleanup.
+func TestGuardSequential_FailsWhenAnotherTestIsolating(t *testing.T) {
+	var active atomic.Bool
+	first, second := &recordingT{}, &recordingT{}
+	guardSequential(first, &active)
+	require.Empty(t, first.fatal)
+	guardSequential(second, &active)
+	assert.Contains(t, second.fatal, "must not run in parallel")
+	assert.Empty(t, second.cleanup, "a refused guard must not release the holder's flag")
+	for _, f := range first.cleanup {
+		f()
+	}
+	third := &recordingT{}
+	guardSequential(third, &active)
+	assert.Empty(t, third.fatal, "the guard is free again after the holder's cleanup")
+}
+
+// TestStartContainer_RetriesOnce pins the single retry: a failed first start is terminated and
+// retried, a second failure is returned, and a first success is not retried.
+func TestStartContainer_RetriesOnce(t *testing.T) {
+	ctx := context.Background()
+	calls := 0
+	c, err := startContainer(ctx, func() (*postgres.PostgresContainer, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("timeout")
+		}
+		return nil, nil
+	})
+	require.NoError(t, err)
+	assert.Nil(t, c)
+	assert.Equal(t, 2, calls)
+
+	calls = 0
+	_, err = startContainer(ctx, func() (*postgres.PostgresContainer, error) { calls++; return nil, errors.New("down") })
+	require.Error(t, err)
+	assert.Equal(t, 2, calls)
+
+	calls = 0
+	_, err = startContainer(ctx, func() (*postgres.PostgresContainer, error) { calls++; return nil, nil })
+	require.NoError(t, err)
+	assert.Equal(t, 1, calls)
 }
