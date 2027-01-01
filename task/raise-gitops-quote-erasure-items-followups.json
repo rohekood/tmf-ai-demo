@@ -1,0 +1,32 @@
+{
+  "title": "Follow-ups from raise-gitops-quote-erasure-items review",
+  "description": "Created by raise-gitops-quote-erasure-items. Carries the four items that need manifests on tmf-gitops main. They are tracked on the tmf-gitops board by enable-quote (on gitops main 3bcb3d6, folds real-gdpr-erasure-quote-followups) and rabbitmq-queue-metrics-dlq-alerts (DLQ depth alert for every .*\\.dlq). enable-quote is blocked on a missing quote-v* image, see raise-gitops-quote-deployment-items-followups, whose items (link the enable-quote PR for queues/values/network policy, publish the image) are not repeated here except item 4 below, which is about the erasure parts of the same PR. Correction on item 2: the dev cluster does not use tmf-secrets; ERASURE_REF_KEY comes from the SOPS Secret customer-management-erasure (rainoko/enercon-gitops), and the quote chart wires it through env.erasureRefKey.secretName, not env.erasure.secretName as enable-quote says (see the decision).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-quote-erasure-items"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: mirror the RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.quote.customer.erasure with x-dead-letter-exchange q.quote.customer.erasure.dlx, that fanout exchange, the queue q.quote.customer.erasure.dlq and its binding, and the binding customer.events -> q.quote.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops: add ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md) to the tmf-secrets of every environment that enables quote (chart quote 0.3.0 refuses to start the pod without it), through SOPS in rainoko/enercon-gitops, never kubectl create",
+      "done": false
+    },
+    {
+      "step": "Correct check for item 2: the quote release values in tmf-gitops clusters/dev/release/apps/tmf-platform.yaml set env.erasureRefKey.secretName customer-management-erasure (the key name of the quote chart, releases/charts/quote/values.yaml), with the key in the SOPS Secret customer-management-erasure (rainoko/enercon-gitops), no plain-text value, and a helm template of the quote chart renders ERASURE_REF_KEY from that Secret",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops: set env.appEnv of quote to the real environment name",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ]
+}
