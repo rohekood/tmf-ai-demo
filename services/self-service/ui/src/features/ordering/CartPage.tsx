@@ -15,6 +15,7 @@ import './ordering.css';
 import { Button, ButtonLink } from '../../components/button/Button';
 import { ItemFee, OneTimeFee, PRICING_NOTICE_ID, PricingNotice, TaxBreakdown } from './cartTotals';
 import { isPricing } from './cartState';
+import { RecommendationsSection } from '../recommendations/RecommendationsSection';
 
 const CART_GONE_MESSAGE =
     'Could not remove the item: your cart no longer exists or has expired. Use Browse Services to start a new cart.';
@@ -138,6 +139,7 @@ export default function CartPage() {
                     </div>
                 </div>
             )}
+            <RecommendationsSection excludeOfferingIds={(cart?.items ?? []).map((i) => i.offeringId)} />
         </div>
     );
 }

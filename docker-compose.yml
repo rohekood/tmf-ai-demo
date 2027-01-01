@@ -148,6 +148,11 @@ services:
       # any id and needs no secret.
       - APPOINTMENT_CLIENT_ID=${APPOINTMENT_CLIENT_ID:-self-service-bff}
       - APPOINTMENT_CLIENT_SECRET=${APPOINTMENT_CLIENT_SECRET:-}
+      # GET /api/me/recommendations serves the caller's up-sell and cross-sell offers from the
+      # Recommendation service (TMF680). Its API takes no credential yet. The offers are advisory: while
+      # the service is down the BFF answers an empty list. The BFF default is off, set RECOMMENDATION_URL=
+      # empty to turn it off here.
+      - RECOMMENDATION_URL=${RECOMMENDATION_URL-http://recommendation:8080}
       # Rate limits (per user on /api, per client address for anonymous /api calls and websocket
       # connects, per connection for websocket frames); see
       # services/self-service/docs/BFF_RATE_LIMITING.md. Empty = the BFF's production default.

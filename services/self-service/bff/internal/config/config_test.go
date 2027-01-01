@@ -599,3 +599,15 @@ func TestValidate_AppointmentNeedsACredential(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_RecommendationURL(t *testing.T) {
+	for _, tc := range []struct{ env, want string }{
+		{"", ""}, // off by default
+		{"http://recommendation:8080/", "http://recommendation:8080"},
+	} {
+		t.Setenv("RECOMMENDATION_URL", tc.env)
+		if got := Load().RecommendationURL; got != tc.want {
+			t.Errorf("RECOMMENDATION_URL %q: got %q, want %q", tc.env, got, tc.want)
+		}
+	}
+}

@@ -199,6 +199,29 @@
 {{- end }}
 
 {{- /*
+  The BFF serves the caller's recommendations from the Recommendation service (GET /api/me/recommendations)
+  when bff.env.recommendation.url is set. With recommendation.enabled=false this release renders no
+  Service for it, so the url must point at a recommendation of another release or namespace (explicit
+  bff.env.recommendation.external=true, read by this guard only). The recommendation NetworkPolicy admits
+  the bff pods only with networkPolicy.ingress.bffPods (or any peer under ingress.from): with the policy
+  on, the two must agree.
+*/ -}}
+{{- $bffRec := (.Values.bff.env | default dict).recommendation | default dict }}
+{{- if and .Values.bff.enabled $bffRec.url (not .Values.recommendation.enabled) (not $bffRec.external) }}
+{{- fail "bff.env.recommendation.url is set but recommendation.enabled=false: this release renders no recommendation Service for the bff to call (enable recommendation, or set bff.env.recommendation.external=true if the url points at a recommendation of another release or namespace)" }}
+{{- end }}
+{{- $recNp := .Values.recommendation.networkPolicy | default dict }}
+{{- $recIngress := $recNp.ingress | default dict }}
+{{- if and .Values.recommendation.enabled $recNp.enabled }}
+{{- if and .Values.bff.enabled $bffRec.url (not $bffRec.external) (not $recIngress.bffPods) (not $recIngress.from) }}
+{{- fail "bff.env.recommendation.url is set and recommendation.networkPolicy.enabled=true, but the policy admits no bff (neither recommendation.networkPolicy.ingress.bffPods=true nor ingress.from): it would deny the bff's calls" }}
+{{- end }}
+{{- end }}
+{{- if and $recIngress.bffPods (not (and .Values.bff.enabled $bffRec.url)) }}
+{{- fail "recommendation.networkPolicy.ingress.bffPods=true needs bff.enabled=true and bff.env.recommendation.url (the bff is the caller it admits; set the url, e.g. http://<release>-recommendation:8080)" }}
+{{- end }}
+
+{{- /*
   The BFF reads the customer's products from Product Inventory (/api/me/products). Its NetworkPolicy
   admits the bff pods only with networkPolicy.ingress.bffPods, and the BFF calls it only with
   bff.env.productInventory.url: with the product-inventory NetworkPolicy on (and a release-local

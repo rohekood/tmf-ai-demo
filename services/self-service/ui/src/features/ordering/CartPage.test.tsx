@@ -7,6 +7,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as api from './api';
 import { NotificationProvider } from '../../design-system/components/common/ToastProvider';
 
+vi.mock('../recommendations/RecommendationsSection', () => ({
+    RecommendationsSection: ({ excludeOfferingIds }: { excludeOfferingIds: string[] }) => <div data-testid="recs">{excludeOfferingIds.join(',')}</div>,
+}));
+
 vi.mock('./api', () => ({
     useCart: vi.fn(),
     useRemoveCartItem: vi.fn(),
@@ -62,6 +66,22 @@ describe('CartPage', () => {
         );
 
         expect(screen.getByText('Your cart is empty.')).toBeInTheDocument();
+    });
+
+    it('offers recommendations, leaving out what is already in the cart', () => {
+        vi.mocked(api.useCart).mockReturnValue({
+            data: { id: 'c1', items: [{ id: 'i1', offeringId: 'o-1', name: 'A', quantity: 1 }, { id: 'i2', offeringId: 'o-2', name: 'B', quantity: 1 }] },
+            isLoading: false,
+        } as unknown as ReturnType<typeof api.useCart>);
+        render(<MemoryRouter><NotificationProvider><CartPage /></NotificationProvider></MemoryRouter>);
+        expect(screen.getByTestId('recs')).toHaveTextContent('o-1,o-2');
+    });
+
+    it('offers recommendations on an empty cart, and when there is no cart at all', () => {
+        vi.mocked(api.useCart).mockReturnValue({ data: null, isLoading: false } as unknown as ReturnType<typeof api.useCart>);
+        render(<MemoryRouter><NotificationProvider><CartPage /></NotificationProvider></MemoryRouter>);
+        expect(screen.getByText('Your cart is empty.')).toBeInTheDocument();
+        expect(screen.getByTestId('recs')).toHaveTextContent('');
     });
 
     it('renders cart items and handles checkout navigation', async () => {
