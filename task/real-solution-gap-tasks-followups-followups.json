@@ -9,12 +9,20 @@
   ],
   "checklist": [
     {
-      "step": "docs/TASK_BOARD_CONVENTIONS.md says a MOVED item is ticked (hand-off is its deliverable) but the CLAUDE.md paragraph (PR #1149) says only 'never tick unless the deliverable is in the change' and is silent on MOVED. A reader could take a ticked MOVED item as done. Decide and state in CLAUDE.md (human-merged PR) whether MOVED items are ticked, then make the doc match",
+      "step": "MOVED to owner-board-moved-item-tick-policy: docs/TASK_BOARD_CONVENTIONS.md says a MOVED item is ticked (hand-off is its deliverable) but the CLAUDE.md paragraph (PR #1149) says only 'never tick unless the deliverable is in the change' and is silent on MOVED. A reader could take a ticked MOVED item as done. Decide and state in CLAUDE.md (human-merged PR) whether MOVED items are ticked, then make the doc match",
       "done": false
     },
     {
       "step": "docs/TASK_BOARD_CONVENTIONS.md cites PR #1136 as established practice for ticked MOVED items, but #1136 is still open. Cite a merged task file that shows the MOVED form instead",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T17:38:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 handed off as MOVED to owner-board-moved-item-tick-policy (unticked there, created in this PR): whether a MOVED item is ticked is an owner policy call. Item 2 is delivered by PR #1151 round 2: the PR #1136 citation and the ticking claim were removed from docs/TASK_BOARD_CONVENTIONS.md.",
+      "rationale": "Rejected deciding the tick rule myself: CLAUDE.md is owner-controlled and human-merged. Item 1 is left unticked and this task stays open until the owner task is done, because the validator refuses to close with unticked items."
     }
   ]
 }

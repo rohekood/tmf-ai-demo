@@ -28,9 +28,10 @@ To hand an item to another task:
 2. The receiving task (an existing open task, or a follow-up task created in the same PR) carries
    the item unticked, with its full original scope.
 3. Append a `decisions` entry on the original task naming the receiving task and why.
-4. The MOVED item is ticked. Its deliverable is the hand-off itself: a named, open follow-up that
-   now owns the work (established practice, e.g. PR #1136). Ticking it does **not** claim the work
-   is done; the work is done only when the receiving task delivers it.
+4. Whether a MOVED item is ticked is an owner policy call that CLAUDE.md does not settle yet;
+   it is tracked in the task `owner-board-moved-item-tick-policy`. Until the owner decides,
+   ticking a MOVED item does not claim the work is done; the work is done only when the
+   receiving task delivers it.
 
 ### Work that is dropped rather than moved
 
