@@ -33,7 +33,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T08:19:35Z",
@@ -65,5 +65,11 @@
       "decision": "collection_test: added collectingAP.settle (waits for in-flight handlers) before the reads, plus a dedicated -race test of the accessors under concurrent handler writes.",
       "rationale": "The locked accessors were the only safeguard and reverting them was not caught. The new test fails under -race when the lock in an accessor is removed (verified by mutation). Rejected: stopping the replica (the tests share it across assertions)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-bill-collection-consent-followups",
+    "pr_number": 1055,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1055",
+    "pushed_at": "2027-01-01T08:20:05Z"
+  }
 }
