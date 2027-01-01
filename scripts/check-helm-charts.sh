@@ -129,6 +129,18 @@ for d in yaml.safe_load_all(open(sys.argv[1])):
 }
 kc() { if command -v kubeconform >/dev/null; then kubeconform -strict -summary "$1" >/dev/null || fail "kubeconform rejected $1"; fi; }
 
+# True when the template holds the no-metrics guard outside {{/* */}} comments (a comment quoting the
+# guard must not satisfy the structural check).
+has_guard() {
+  local body
+  body=$(perl -0pe 's/\{\{-?\s*\/\*.*?\*\/\s*-?\}\}//gs' "$1") || return 1
+  [[ $body == *'fail "autoscaling.enabled needs'* ]]
+}
+printf '%s\n' '{{/* fail "autoscaling.enabled needs x */}}' >"$tmp/guard.comment.yaml"
+has_guard "$tmp/guard.comment.yaml" && fail "has_guard accepts a commented-out guard"
+printf '%s\n' '{{- if not .Values.x }}' '{{- fail "autoscaling.enabled needs x" }}' '{{- end }}' >"$tmp/guard.real.yaml"
+has_guard "$tmp/guard.real.yaml" || fail "has_guard rejects a real guard"
+
 mocks=" mock-billing mock-gis "
 # Charts with no HPA: the mocks must stay one consumer.
 noscale="$mocks"
@@ -138,7 +150,7 @@ for c in */; do
   # Every chart that ships an HPA template must carry the no-metrics guard (charts share no library
   # chart, so each hpa.yaml holds its own copy; this is the backstop that stops a new chart forgetting it).
   if [ -f "$c/templates/hpa.yaml" ]; then
-    grep -q 'fail "autoscaling.enabled needs' "$c/templates/hpa.yaml" || fail "$c/templates/hpa.yaml lacks the autoscaling.enabled no-metrics guard"
+    has_guard "$c/templates/hpa.yaml" || fail "$c/templates/hpa.yaml lacks the autoscaling.enabled no-metrics guard"
   fi
   # Charts that refuse to render without settings the service cannot start without: the defaults
   # render with those settings (and the refusal itself is checked below).

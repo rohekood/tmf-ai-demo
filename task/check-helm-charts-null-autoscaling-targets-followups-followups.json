@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from check-helm-charts-null-autoscaling-targets-followups review",
   "description": "Non-blocking findings from the review of PR #1039 (task check-helm-charts-null-autoscaling-targets-followups).",
-  "status": "open",
+  "status": "inprogress",
   "area": "scripts/check-helm-charts.sh, releases/",
   "depends_on": [
     "check-helm-charts-null-autoscaling-targets-followups"
@@ -9,7 +9,16 @@
   "checklist": [
     {
       "step": "check-helm-charts.sh: the structural hpa.yaml guard check is a plain grep, so a comment containing 'fail \"autoscaling.enabled needs' satisfies it (the both-null render check still catches a comment-only guard, but with a less clear error). Strip {{/* */}} comments before grepping, or drop the grep in favour of the per-chart render assertion and note why",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:40:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Strip {{/* */}} comments with perl before grepping for the guard, and self-test the helper in the script on a comment-only and a real guard file.",
+      "rationale": "Chose stripping over dropping the grep: the structural check still gives a clear per-chart error for a missing guard. Rejected a sed strip because comments can span lines. No chart changed, so no chart or umbrella bump."
     }
   ]
 }
