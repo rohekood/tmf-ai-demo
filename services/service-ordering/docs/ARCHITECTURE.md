@@ -29,11 +29,14 @@ ex.domain.service  evt.service.deactivation.completed | .failed -> q.service.ord
                    (a service order of delete items, see "Termination" below)
 ex.domain.order    evt.order.management.cancelled -> q.service.ordering.cancel -> cancel the service order of that product order (one tx)
                    (dead letters: q.service.ordering.cancel.dlx -> q.service.ordering.cancel.dlq)
+customer.events    evt.customer.deleted -> q.service-ordering.customer.erasure -> erase the customer's orders (one tx, section 10)
+                   (dead letters: q.service-ordering.customer.erasure.dlx -> q.service-ordering.customer.erasure.dlq)
 REST               POST serviceOrder (the same use case), PATCH serviceOrder/{id} (state), POST cancelServiceOrder
 outbox relay       -> ex.domain.service   evt.service.order.state.changed
                    -> ex.domain.resource  cmd.resource.order.create | cmd.resource.order.cancel (mandatory)
                    -> ex.domain.service   cmd.service.activation.create (mandatory)
                    -> ex.domain.service   cmd.service.deactivation.create (mandatory, a delete order)
+                   -> privacy.events      evt.privacy.customer.erased (the confirmation of an erase, section 10)
 ```
 
 ## 1. How the decomposition output reaches this service (decision)
@@ -214,7 +217,10 @@ subject is the acting user the audit trigger records (the system user for a comm
   `true`; `false` leaves a new order `acknowledged` for REST to drive, as before section 9),
   `SERVICE_ORDERING_FULFILMENT_TIMEOUT` (default `30m`) and `SERVICE_ORDERING_FULFILMENT_INTERVAL`
   (default `30s`), the fulfilment timeout of section 9 (it covers the wait for activation results too).
-  Activation has **no switch**: it is always on after allocation (see "Completion").
+  Activation has **no switch**: it is always on after allocation (see "Completion"). The erasure
+  consumer (section 10) needs `ERASURE_REF_KEY` (the service does not start without it unless `APP_ENV` is
+  `dev`, `development`, `test` or `local`) and reads the queue name from `SERVICE_ORDERING_ERASURE_QUEUE`
+  (default `q.service-ordering.customer.erasure`).
 * Compose: port 8096 (`SERVICE_ORDERING_PORT`), database `tmf_service_ordering_db` from
   `scripts/db-init.sql` (only on a fresh volume: `docker compose down -v`, or create it by hand).
 * **Deployment items not done (tmf-gitops work is on hold, nothing is raised there):** the Helm chart
@@ -238,6 +244,52 @@ subject is the acting user the audit trigger records (the system user for a comm
   publishes mandatory), the database `tmf_service_ordering_db` with its role and the
   secret key. They are recorded in that task. Until the cluster runs this service, the decomposition
   there keeps holding its commands (it is unroutable and retried every 10s).
+
+## 10. Customer erasure (`real-gdpr-erasure-service-ordering`)
+
+A service order holds the customer id and, in the characteristics of its items, the place id of the
+customer's premises (`SiteID`, derived by the decomposition from the product's `Place`, and `Place`;
+`docs/architecture/PERSONAL_DATA.md` 3.12). The service consumes `evt.customer.deleted` (exchange
+`customer.events`) from its own durable queue `q.service-ordering.customer.erasure`
+(dead-letter exchange `q.service-ordering.customer.erasure.dlx`, queue `.dlq`; all in
+`scripts/rabbitmq/definitions.json`) through the kit's `erasure.Handler`: a body that is not
+`{"id": <1 to 255 characters>}` is dead-lettered without retries, any other failure is retried.
+
+**Erase** (`usecase.EraseCustomer`, `repository.ErasureRepo.Erase`), one transaction run as
+`system.service-ordering` whatever user the message carried, under the customer's advisory lock:
+
+1. the outbox rows that name the customer (the state-changed events by `customerId`, and every event or
+   command of one of the customer's orders by the order id: the resource and activation commands, the
+   jeopardy alert; the activation command carries the place id) lose their headers and payload, and a
+   row still waiting to be relayed becomes `DEAD` (`erasure.OutboxScrubStatement`; the service already
+   has the status, no migration);
+2. the place id characteristics are removed from the items of the customer's orders;
+3. `service_orders.customer_id` of all the customer's orders becomes one fresh `erased-<uuid>` (the
+   orders are kept, anonymised, as the supporting record of an invoiced product order, PERSONAL_DATA.md
+   4.7); the customer's orders stored under another form of the same id (upper case or braced uuid,
+   from before ids were canonicalised) are found too;
+4. `audit.redact_subject` (migration `000011`, actor pseudonymisation on) redacts the audit rows: by
+   `customer_id` for `service_orders` and by `service_order_id` for `service_order_items`; a
+   `user_name` equal to the customer's id becomes the tombstone;
+5. the customer goes into the tombstone ledger `erased_customers` (migration `000010`) and
+   `evt.privacy.customer.erased` is queued in the outbox (the relay publishes it to `privacy.events`;
+   outcome `nothing_found` for a second delivery or an unknown customer).
+
+**Late writes** (PERSONAL_DATA.md 4.5). `CreateOrder` (the command, REST, and the retry of a failed
+order) canonicalises the customer id and, under the same advisory lock, checks the ledger: an order for
+an erased customer is stored under a fresh tombstone id without the place id characteristics, announced
+like any other order (its event carries the tombstone), and written as `system.service-ordering`. Any
+later write on an order whose customer id is a tombstone (a resource answer, an activation result, a
+state change, the timeout, a compensation result) is attributed to the system user too, because the
+user of the message that moves it on may be the customer (the identity propagates along the event chain),
+and the outbox rows written in that transaction carry no `X-User-ID`.
+
+The activation and resource request tables and `activation_compensations` hold order ids only, so the
+erase leaves them (and their audit rows carry no personal data, only the actor rule above).
+Tests: `internal/usecase/erase_test.go`, `internal/adapter/repository/erase_test.go` (the statements
+against PostgreSQL, the migrations, the audit whitelist), `internal/adapter/publisher/erasure_test.go`,
+`cmd/server/main_test.go` (`TestRun_ErasesTheOrdersOfADeletedCustomer` through a real broker) and
+`cmd/server/topology_test.go`.
 
 ## 8. Not in this slice
 Per-item states and fulfilment reports, the TMF641 `modify` and `delete` actions, service order

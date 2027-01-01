@@ -28,14 +28,17 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "ordering_topology")})) }()
 
-	require.True(t, rec.Await(5, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	require.True(t, rec.Await(6, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
-	topologytest.AssertConsumes(t, &rec, "q.service.ordering", "q.service.ordering.resource", "q.service.ordering.activation", "q.service.ordering.cancel", "q.service.ordering.assurance")
+	topologytest.AssertConsumes(t, &rec, "q.service.ordering", "q.service.ordering.resource", "q.service.ordering.activation", "q.service.ordering.cancel", "q.service.ordering.assurance", "q.service-ordering.customer.erasure")
 	// The resolved tickets of Assurance (ex.domain.assurance) feed this queue, with its dead-letter chain.
 	topologytest.AssertDefinitions(t, "q.service.ordering.assurance")
 	assert.Contains(t, topologytest.Routes(t, "ex.domain.assurance", "evt.troubleticket.resolved"), "q.service.ordering.assurance")
+	// The customer's deletion feeds the service's own erasure queue, with its dead-letter chain.
+	topologytest.AssertDefinitions(t, "q.service-ordering.customer.erasure")
+	assert.Contains(t, topologytest.Routes(t, "customer.events", "evt.customer.deleted"), "q.service-ordering.customer.erasure")
 }
 
 // The broker of the compose stack and of production is provisioned from definitions.json alone

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/services/service-ordering/internal/core/domain"
 	"tmf/services/service-ordering/internal/core/ports"
 )
@@ -18,6 +19,9 @@ type Service struct {
 	now  func() time.Time
 	// allocate makes a new order start fulfilment by requesting its resources (resource.go).
 	allocate bool
+	// guard tells whether a customer was erased, so an order that arrives after the erase is stored
+	// anonymised (PERSONAL_DATA.md 4.5); nil: no customer is ever erased (tests).
+	guard ports.ErasureGuard
 }
 
 // Option configures a Service.
@@ -30,6 +34,10 @@ func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = 
 // facing items: it moves the order to inProgress and requests one resource order per such item
 // from Resource Allocation (resource.go). Without it the states are driven over REST only.
 func WithResourceAllocation(enabled bool) Option { return func(s *Service) { s.allocate = enabled } }
+
+// WithErasureGuard makes CreateOrder consult the tombstone ledger: an order for an erased customer
+// is stored under a tombstone id, without the place id characteristics, and written as the system.
+func WithErasureGuard(g ports.ErasureGuard) Option { return func(s *Service) { s.guard = g } }
 
 // New returns the service over its repository, transaction manager and event publisher.
 func New(repo ports.Repository, tm ports.TransactionManager, pub ports.EventPublisher, opts ...Option) *Service {
@@ -49,6 +57,7 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 	if err := r.Validate(); err != nil {
 		return domain.Order{}, false, err
 	}
+	r.CustomerID = domain.CanonicalCustomerID(r.CustomerID)
 	var order domain.Order
 	var created bool
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
@@ -57,6 +66,9 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 			return err
 		}
 		var err error
+		if r, err = s.guardErased(ctx, r); err != nil {
+			return err
+		}
 		order, created, err = s.repo.CreateOrder(ctx, domain.NewOrder(r, s.now()))
 		if err != nil || !created {
 			return err
@@ -92,6 +104,25 @@ func (s *Service) CreateOrder(ctx context.Context, r domain.OrderRequest) (domai
 		slog.InfoContext(ctx, "service order already stored for the external id", "serviceOrderId", order.ID, "externalId", order.ExternalID, "state", order.State)
 	}
 	return order, created, nil
+}
+
+// guardErased is the late-write check of PERSONAL_DATA.md 4.5: a command or request for a customer
+// who has been erased (the checkout saga was still running, or the command was redelivered) must not
+// bring the id back, so the order is stored under a fresh tombstone id, without the place id
+// characteristics, and written as the system, as the operational record of the network work.
+func (s *Service) guardErased(ctx context.Context, r domain.OrderRequest) (domain.OrderRequest, error) {
+	if s.guard == nil || r.CustomerID == "" {
+		return r, nil
+	}
+	erased, err := s.guard.IsErased(ctx, r.CustomerID)
+	if err != nil || !erased {
+		return r, err
+	}
+	if err := s.guard.ActAsSystem(ctx); err != nil {
+		return r, err
+	}
+	slog.InfoContext(ctx, "service order for an erased customer stored anonymised", "externalId", r.ExternalID)
+	return r.Anonymised(erasure.NewTombstoneID()), nil
 }
 
 // cancelStillborn cancels the order just stored for a product order that was cancelled before the

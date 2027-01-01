@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"tmf/pkg/erasure"
 	"tmf/services/service-ordering/internal/core/domain"
 	"tmf/services/service-ordering/internal/core/ports"
 )
@@ -98,11 +99,30 @@ func (r *Repo) FindOrder(ctx context.Context, ref domain.OrderRef, forUpdate boo
 	if err != nil {
 		return domain.Order{}, err
 	}
+	if err := actAsSystemIfAnonymised(ctx, m.CustomerID); err != nil {
+		return domain.Order{}, err
+	}
 	orders, err := r.withItems(ctx, []OrderModel{m})
 	if err != nil {
 		return domain.Order{}, err
 	}
 	return orders[0], nil
+}
+
+// actAsSystemIfAnonymised attributes the rest of the running transaction to the system user when the
+// order belongs to an erased customer (its customer id is a tombstone id): the user of the message
+// that moves the order on may be the customer, whose id must not come back into the audit trail
+// (PERSONAL_DATA.md 4.8); the outbox rows written on the transaction then carry no user either. Outside
+// a transaction (a read) nothing is written, so nothing is attributed.
+func actAsSystemIfAnonymised(ctx context.Context, customerID string) error {
+	if !erasure.IsTombstoneID(customerID) {
+		return nil
+	}
+	tx, ok := ctx.Value(TxKey).(*gorm.DB)
+	if !ok || tx == nil {
+		return nil
+	}
+	return SetAuditUser(tx, SystemUser)
 }
 
 // withItems reads the items of the orders in one query.
@@ -203,6 +223,9 @@ func (r *Repo) LockInProgressSince(ctx context.Context, id string, cutoff time.T
 		return domain.Order{}, domain.ErrNotFound
 	}
 	if err != nil {
+		return domain.Order{}, err
+	}
+	if err := actAsSystemIfAnonymised(ctx, m.CustomerID); err != nil {
 		return domain.Order{}, err
 	}
 	orders, err := r.withItems(ctx, []OrderModel{m})

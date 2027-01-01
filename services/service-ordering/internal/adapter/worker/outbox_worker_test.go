@@ -15,6 +15,7 @@ import (
 	gormPostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/service-ordering/internal/adapter/repository"
 	"tmf/services/service-ordering/internal/adapter/worker"
@@ -418,4 +419,17 @@ func TestProcessBatch_RoutedKeysGoToTheirOwnExchange(t *testing.T) {
 		"cmd.resource.order.cancel":       "ex.domain.resource",
 		"cmd.service.order.create":        "ex.domain.workforce",
 	}, got, "only the prefix is rerouted")
+}
+
+// The confirmation of an erase goes to privacy.events, where the completion ledger listens, and is
+// not mandatory: the queue is bound by Customer Management, not by this service.
+func TestProcessBatch_TheErasureConfirmationGoesToPrivacyEvents(t *testing.T) {
+	w, pub, db := newWorker(t)
+	add(t, db, erasure.ConfirmationRoutingKey, repository.StatusPending, "")
+
+	w.ProcessBatch(context.Background())
+
+	require.Len(t, pub.calls, 1)
+	assert.Equal(t, erasure.ConfirmationExchange, pub.calls[0].Exchange)
+	assert.Equal(t, erasure.ConfirmationRoutingKey, pub.calls[0].Key)
 }

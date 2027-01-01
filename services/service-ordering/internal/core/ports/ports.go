@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/services/service-ordering/internal/core/domain"
 )
 
@@ -137,4 +138,41 @@ type FulfilmentTimeout interface {
 	// timeout (at most domain.MaxCompensationAttempts sends each) and abandons, with an alert, those
 	// still unanswered after the last one; it returns how many it resent and abandoned.
 	RetryCompensations(ctx context.Context, timeout time.Duration) (retried, abandoned int, err error)
+}
+
+// ErasureGuard answers whether a customer was erased (docs/architecture/PERSONAL_DATA.md 4.5), for
+// the writes that could recreate what the erase removed. Every method needs a transaction
+// (TransactionManager.Run).
+type ErasureGuard interface {
+	// IsErased reports whether the tombstone ledger holds the customer. It takes the customer's lock
+	// until the end of the transaction, so an order that read "not erased" cannot commit after an
+	// erase that already looked for the customer's orders.
+	IsErased(ctx context.Context, customerID string) (bool, error)
+	// ActAsSystem attributes the rest of the transaction to the system user in the audit trail (and
+	// so leaves the user out of the outbox headers), for the write of an erased customer's order: the
+	// acting user of the message may be the customer.
+	ActAsSystem(ctx context.Context) error
+}
+
+// ErasureStore holds the data operations of the erase of a customer. Every method needs a
+// transaction (TransactionManager.Run): the erase is one local transaction (4.3).
+type ErasureStore interface {
+	ErasureGuard
+	// Erase takes the customer's lock (ids[0], the canonical id) and, in this order, scrubs the outbox
+	// rows naming the customer (4.9), removes the place id characteristics of the customer's order
+	// items, replaces the customer id of the orders by tombstone, and redacts the audit rows (4.8).
+	// ids are the forms of the id the orders may be stored under (the canonical one first: orders
+	// written before the id was canonicalised may hold another form). It is idempotent.
+	Erase(ctx context.Context, ids []string, tombstone string) (domain.ErasureResult, error)
+	// RecordErased writes the customer to the tombstone ledger (4.5).
+	RecordErased(ctx context.Context, customerID string) error
+	// QueueConfirmation stores evt.privacy.customer.erased in the outbox (4.10), without a user.
+	QueueConfirmation(ctx context.Context, c erasure.Confirmation) error
+}
+
+// ErasureUseCase is what the evt.customer.deleted consumer needs.
+type ErasureUseCase interface {
+	// EraseCustomer erases the customer and queues the confirmation, in one transaction. It is
+	// idempotent; any error is retried.
+	EraseCustomer(ctx context.Context, customerID string) error
 }
