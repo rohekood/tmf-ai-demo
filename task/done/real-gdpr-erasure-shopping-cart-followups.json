@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-shopping-cart",
   "description": "Things the shopping-cart erasure leaves for other repositories or tasks (parent task real-gdpr-erasure-shopping-cart). None blocks its merge.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/shopping-cart, releases, tmf-gitops",
   "depends_on": [
@@ -37,7 +37,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:55:25Z",
@@ -63,5 +62,12 @@
     "pr_number": 1089,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1089",
     "pushed_at": "2027-01-01T12:56:17Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:05:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1089",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Shopping-cart suite by package, coverage gate 100%, go vet, golangci-lint, gofmt, check-modules-standalone all pass. Mutations caught: logging customerId again fails the log-capture test; bypassing canonicalisation in Keys.CustomerRef fails the new non-canonical spelling subtest. No code or docs depend on the literal audit user 'system' for shopping-cart. MOVED/already-delivered wording and decisions verified; new tasks well-formed; no other task's checklist edited. No visible surface, no smoke run."
   }
 }
