@@ -60,8 +60,11 @@
       "rationale": "worker/retention.go was run in isolation against a fake store at 100%; cmd/server tests (loadRetention, run wiring, end-to-end prune) are written but not run locally. CI's Go (services/shopping-cart) job is the test and coverage record."
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "git": {
-    "branch": "task/real-shopping-cart-expiry-retention"
+    "branch": "task/real-shopping-cart-expiry-retention",
+    "pr_number": 1147,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1147",
+    "pushed_at": "2027-01-01T16:12:33Z"
   }
 }
