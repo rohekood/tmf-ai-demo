@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1 (head c3473120). Follow-up item 2 is the original item 2 verbatim and unticked; the dev correction (tmf.yaml egress, chart 0.8.0/0.56.0) is a separate unticked item 3; items 5 and 6 keep and extend the original scope; all parent items verbatim with only the MOVED prefix; decisions append-only on both tasks; diff is only this task's two files; tmf-gitops main (7cc7792) still has no account-payment/billing-invoicing rabbitmq folders. Board-only; CI not awaited per orchestrator."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:21:02Z",
+    "verdict": "merge",
+    "notes": "Head 2fe99365. Parent items verbatim vs origin/main with only the MOVED prefix; follow-up item 2 is the original verbatim, unticked, with the dev correction as separate item 3; items 5 and 6 extend (not shrink) originals. Decisions append-only. Spot-checked vs tmf-gitops main 7cc7792 (no account-payment/billing-invoicing rabbitmq folders, no account-payment in tmf-platform.yaml, allow-bff-auth0-egress in network-policies/tmf.yaml, enable-* tasks carry payment:refund:any and evt.payment.refunded) and tmf-ai-demo charts (account-payment 0.8.0, tmf-platform 0.56.0, guard requires authIssuerUrl/authAudience). Diff is only this task's 3 board paths; validate_tasks.py clean. Ticked MOVED items are hand-offs per board practice. Board-only, no tests needed."
   }
 }
