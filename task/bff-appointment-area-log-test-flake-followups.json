@@ -4,12 +4,10 @@
   "status": "open",
   "milestone": "M5",
   "area": "services/self-service/bff",
-  "depends_on": ["bff-appointment-area-log-test-flake"],
+  "depends_on": [
+    "bff-appointment-area-log-test-flake"
+  ],
   "checklist": [
-    {
-      "step": "captureLogsWithoutGeneratedFields (me_appointment_handlers_test.go) drops every top-level attribute keyed time or correlation_id whatever its value, so a future handler change that logs the caller's area under one of those keys (reviewer mutation: slog.Error(..., \"time\", \"Tallinn-secret-city\")) would pass TestAppointment_NeverLogsTheCallersArea. Narrow it: in ReplaceAttr keep the attribute when its value is not the generated kind (time.Time for time, a parseable uuid for correlation_id), or drop only those and additionally assert the dropped values carry no probe.",
-      "done": false
-    },
     {
       "step": "bff-rabbitmq-debug-consumer-test-race says 'go test -race ./internal/transport/rabbitmq' fails locally every time; on the PR #1027 review run (-race -p 1 -count=1) the package passed (25s). When that task starts, first re-reproduce the race (it may be timing- or load-dependent, e.g. only with a loaded host or -count>1) and record the exact command in its first checklist item.",
       "done": false
