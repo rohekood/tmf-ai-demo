@@ -83,9 +83,14 @@ type Repository interface {
 	RecordVoid(ctx context.Context, key, reason string, now time.Time) error
 	// IsVoided reports whether the key was recorded by RecordVoid.
 	IsVoided(ctx context.Context, key string) (bool, error)
+	// HasPaymentMethod reports whether one of the account's payments that the gateway did not decline
+	// was made with the payment method token: the proof that the method is on the customer's own
+	// account, which a consent requires.
+	HasPaymentMethod(ctx context.Context, accountID, paymentMethodRef string) (bool, error)
 	// SaveConsent stores the consent unless the account already has an active one for the same
 	// method, text version and order (a repeat of the same agreement): it returns the stored consent
-	// (the argument when created, else the earlier one) and whether this call created it.
+	// (the argument when created, else the earlier one) and whether this call created it. A standing
+	// consent that keeps being withdrawn while it is read back is domain.ErrConsentChanged.
 	SaveConsent(ctx context.Context, c domain.Consent) (stored domain.Consent, created bool, err error)
 	// GetConsent returns the consent with the id, or domain.ErrNotFound.
 	GetConsent(ctx context.Context, id string) (domain.Consent, error)
@@ -238,7 +243,7 @@ type UseCase interface {
 	// account became inactive (it is the stored result, not a new charge).
 	//
 	// A bill is charged only under a customer's consent to recurring charges with that method, given
-	// at or before req.BillIssuedAt and not withdrawn (domain.ConsentFor): otherwise nothing is
+	// at least ConsentClockSkew before req.BillIssuedAt and not withdrawn (domain.ConsentFor): otherwise nothing is
 	// charged and the error is domain.ErrNoConsent, ErrConsentWithdrawn or ErrConsentAfterBill.
 	CollectBill(ctx context.Context, req domain.CollectRequest) (p domain.Payment, replayed bool, err error)
 	// RecordConsent stores the customer's agreement to recurring charges (the time is the server's

@@ -236,6 +236,19 @@ func (r *fakeRepo) PaymentMethodOnFile(_ context.Context, accountID string) (str
 	return best.PaymentMethodID, nil
 }
 
+// HasPaymentMethod is true when one of the account's payments that is not declined carries the token.
+func (r *fakeRepo) HasPaymentMethod(_ context.Context, accountID, ref string) (bool, error) {
+	if err := r.fail["HasPaymentMethod"]; err != nil {
+		return false, err
+	}
+	for _, p := range r.payments {
+		if p.AccountID == accountID && p.PaymentMethodID == ref && p.Status != domain.PaymentDeclined {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (r *fakeRepo) SaveConsent(_ context.Context, c domain.Consent) (domain.Consent, bool, error) {
 	if err := r.fail["SaveConsent"]; err != nil {
 		return domain.Consent{}, false, err

@@ -8,7 +8,8 @@ import (
 	"tmf/services/account-payment/internal/core/domain"
 )
 
-// RecordConsent stores the agreement on the customer's billing account. The time is this service's
+// RecordConsent stores the agreement on the customer's billing account, for a payment method the
+// account paid with (another customer's token is refused: domain.ErrUnknownPaymentMethod). The time is this service's
 // clock, never the caller's, so a consent cannot be backdated to cover bills issued before it.
 func (u *useCase) RecordConsent(ctx context.Context, req domain.ConsentRequest) (domain.Consent, bool, error) {
 	if err := req.Validate(); err != nil {
@@ -20,6 +21,13 @@ func (u *useCase) RecordConsent(ctx context.Context, req domain.ConsentRequest) 
 	}
 	if !found {
 		return domain.Consent{}, false, domain.ErrUnknownAccount
+	}
+	owned, err := u.repo.HasPaymentMethod(ctx, account.ID, req.PaymentMethodRef)
+	if err != nil {
+		return domain.Consent{}, false, err
+	}
+	if !owned {
+		return domain.Consent{}, false, domain.ErrUnknownPaymentMethod
 	}
 	c, created, err := u.repo.SaveConsent(ctx, domain.NewConsent(uuid.NewString(), account.ID, req, u.now()))
 	if err != nil {

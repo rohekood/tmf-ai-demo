@@ -442,7 +442,7 @@ Billing allocates it).
   requirement of the gateway contract (`docs/interfaces/external/payment-gateway.md` section 2.4), not something this service can create.
 * **No charge without consent (`real-bill-collection-consent`).** Before it resolves anything for the gateway, a new charge reads the
   account's consents for the method on file (`Repository.ConsentsFor`, inside the payment lock, `FOR SHARE`) and asks
-  `domain.ConsentFor(consents, billIssuedAt)`: a consent covers the bill when it was **given at or before the bill's issue time** and is
+  `domain.ConsentFor(consents, billIssuedAt)`: a consent covers the bill when it was **given at least `domain.ConsentClockSkew` (10 s) before the bill's issue time** (see "Two clocks" in section 3c) and is
   **not withdrawn** (a withdrawal stops every later charge, also of a bill that was issued while the consent stood). Otherwise nothing is
   captured and the answer is 409 `noConsent` (no consent for that method), `consentWithdrawn` or `consentAfterBill` (the customer agreed only
   after the bill: a bill issued before the consent is never charged automatically). The check comes **after** the replay of a stored payment:
@@ -478,6 +478,27 @@ wording itself is not stored and the backend does not depend on it), the channel
   `GET` lists (`relatedParty.id`) and reads, `POST .../{id}/withdraw` withdraws (200, idempotent, the first withdrawal's time stands). The
   **time is the service's clock**, never the client's, so a consent cannot be backdated over earlier bills. A card number as the method ref is
   400 (PCI, like a payment), a customer without an account 422 `unknownAccount`.
+* **Two clocks (decision, `real-bill-collection-consent-followups`).** The bill's issue time is Billing's clock (`bills.bill_date`), a consent's
+  `given_at` is this service's, and two hosts may differ by seconds. No clock synchronisation is assumed; the rule is a margin on the safe side:
+  a consent covers a bill only when it was given **at least `ConsentClockSkew` (10 s) before** `billIssuedAt`. Whichever clock runs ahead by
+  less than the margin, a consent that postdates the bill is never taken for one that predates it, so a bill is never charged on a consent
+  given after it (the owner's rule: a bill issued before the consent is never charged automatically). The price is a consent given in the
+  last 10 s before a bill not covering it (`consentAfterBill`, skipped, never retried); a consent is given at checkout and bills come later, so
+  the case is rare and errs toward not charging. Rejected: comparing on one clock (Billing cannot read the consent, and this service only
+  knows the bill's time as Billing says it) and a tolerance in the charging direction (that would charge on a postdating consent). Pinned by
+  `TestConsentFor` (the margin's edges) and `TestCollectBillIssuedWithinTheClockSkewOfTheConsentIsNotCharged`.
+* **The method must be the account's own (decision, TM Forum).** Recording a consent checks `Repository.HasPaymentMethod`: one of the
+  account's payments the gateway did not decline carries the token, otherwise 422 `unknownPaymentMethod` and nothing is stored. TMF670 ties a
+  payment method to the party and the account it belongs to, and a mandate for a method that is not the account's is not a mandate of the
+  customer; a token with `paymentconsent:write` for the own customer could otherwise record consents for any token (an authorisation gap, even if
+  harmless for charging, which uses the account's own method on file). Consequence for the checkout: the consent is recorded after the checkout
+  payment it names, not before. Rejected: accepting it as a property (the record would be false evidence) and a declined payment as proof (a
+  declined token proved nothing about the method, as for the method on file).
+* **Recording races a withdrawal.** `SaveConsent` reads the standing consent back when its insert was a repeat; if that consent was withdrawn
+  in between, the insert is tried once more (it now succeeds); a consent that keeps vanishing is `domain.ErrConsentChanged`, 409 `consentChanged`
+  (record again), never a 500.
+* **The erasure form.** A consent may not name `erased` or `erased:<anything>` (what erasure writes, case sensitive like the value written); a
+  token that only starts with the letters (`erasedtoken`) is an ordinary method.
 * **Scopes** (`docs/architecture/API_AUTH.md`): `paymentconsent:write` / `paymentconsent:read` reach only the token's own customer (the
   customer claim); `:any` is a calling service's (the BFF) or an operator's. Another customer's consent is a 404, a record for another customer
   403, a list filtered on another customer 403. Checked before the body or id is read. The token subject is the audit user.

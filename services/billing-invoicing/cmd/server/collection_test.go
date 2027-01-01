@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tmf/pkg/apiauth"
+	"tmf/pkg/apiauth/apiauthtest"
 	"tmf/services/billing-invoicing/internal/adapter/collectionclient"
 	"tmf/services/billing-invoicing/internal/core/domain"
 )
@@ -48,6 +49,7 @@ type collectingAP struct {
 	amounts  map[string]string         // bill -> the amount asked
 	issued   map[string]string         // bill -> the issue time the request carried
 	refused  int
+	inflight int // handlers still running: a late one may still write the maps
 	// mode says how to answer the n-th request (1 first) for the bill: "" captures and answers,
 	// declineBy declines, noMethod refuses (no payment method on file), loseReply captures and
 	// drops the connection without answering (a response lost on the way), hangReply captures
@@ -79,7 +81,32 @@ func (c *collectingAP) refusedCount() int {
 	return c.refused
 }
 
+// settle waits until no request is being handled, so what the test reads next is final: a handler
+// that is still running when a test asserts (a late retry, a reply still being written) would otherwise
+// write the maps after the read. The locked accessors are not the only safeguard; this makes the read
+// deterministic. The replica must have nothing more to ask, which the callers' own waits ensure.
+func (c *collectingAP) settle(t *testing.T) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.inflight == 0
+	}, 5*time.Second, 5*time.Millisecond, "a request to Account Payment never ended")
+}
+
 func (c *collectingAP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c.mu.Lock()
+	c.inflight++
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.inflight--
+		c.mu.Unlock()
+	}()
+	c.serve(w, r)
+}
+
+func (c *collectingAP) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != collectionclient.Path {
 		c.fakeAccountPayment.ServeHTTP(w, r)
 		return
@@ -287,6 +314,7 @@ func TestRun_TheFirstBillIsChargedItsInstallFeePerUnitOnce(t *testing.T) {
 
 	replica(t, dbURL, rs.URL, aps.URL, fast)
 	settled := waitCollection(t, idle, billID, "collected")
+	ap.settle(t)
 
 	assert.Equal(t, 1, ap.count(ap.requests, billID))
 	assert.Equal(t, 1, ap.count(ap.captures, billID))
@@ -433,6 +461,7 @@ func TestRun_AFailedCollectionIsRecordedOnTheBillAndNotRetried(t *testing.T) {
 		assert.Equal(t, 12.00, amountOf(t, b, "amountDue"))
 	}
 	time.Sleep(400 * time.Millisecond)
+	ap.settle(t)
 	assert.Equal(t, 1, ap.count(ap.requests, ids[0]), "a decline is final")
 	assert.Equal(t, 1, ap.count(ap.requests, ids[1]))
 }
@@ -460,6 +489,10 @@ func TestRun_ABillWithoutConsentIsSkippedNotChargedAndNotRetried(t *testing.T) {
 	}
 
 	replica(t, dbURL, rs.URL, aps.URL, fast)
+	for _, id := range ids {
+		waitCollection(t, idle, id, "skipped")
+	}
+	ap.settle(t)
 
 	for i, id := range ids {
 		b := waitCollection(t, idle, id, "skipped")
@@ -473,6 +506,7 @@ func TestRun_ABillWithoutConsentIsSkippedNotChargedAndNotRetried(t *testing.T) {
 		assert.WithinDuration(t, shown, told, time.Second, "Account Payment was told when the bill was issued (the API shows whole seconds)")
 	}
 	time.Sleep(400 * time.Millisecond)
+	ap.settle(t)
 	for i, id := range ids {
 		assert.Equal(t, 1, ap.count(ap.requests, id), reasons[i]+": asked once, never retried")
 		assert.Zero(t, ap.count(ap.captures, id), reasons[i]+": nothing was charged")
@@ -578,4 +612,55 @@ func TestRun_RefusesABillCollectionSwitchThatIsNotABoolean(t *testing.T) {
 	err := run(context.Background(), envWith(map[string]string{"BILL_COLLECTION_ENABLED": "yes please", "DB_URL": "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable"}))
 	assert.ErrorContains(t, err, "BILL_COLLECTION_ENABLED must be true or false")
 	assert.NotContains(t, err.Error(), "connect")
+}
+
+// The accessors of the fake read what its handlers write concurrently. Reading them without the lock
+// is a data race; this pins it under -race, independent of how the integration tests above happen to
+// order their reads (they read after synchronising steps, so removing the locks there is not seen).
+func TestCollectingAPAccessorsAreSafeWhileHandlersWrite(t *testing.T) {
+	ap := newCollectingAP()
+	aps := httptest.NewServer(ap)
+	defer aps.Close()
+	token := testIssuer.Token(apiauthtest.Claims{Sub: "billing", Scopes: []string{"payment:collect:any"}})
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = ap.count(ap.requests, "b")
+				_ = ap.text(ap.amounts, "b")
+				_ = ap.text(ap.issued, "b")
+				_ = ap.refusedCount()
+			}
+		}
+	}()
+	var posts sync.WaitGroup
+	for i := range 20 {
+		posts.Add(1)
+		go func() {
+			defer posts.Done()
+			bearer := token
+			if i%2 == 0 {
+				bearer = "bad" // a refused request writes the refusal count
+			}
+			req, _ := http.NewRequest(http.MethodPost, aps.URL+collectionclient.Path,
+				strings.NewReader(`{"customerId":"c","bill":{"id":"b"},"billIssuedAt":"2026-12-01T10:00:00Z","amount":{"unit":"EUR","value":1}}`))
+			req.Header.Set("Authorization", "Bearer "+bearer)
+			resp, err := http.DefaultClient.Do(req)
+			if err == nil {
+				_ = resp.Body.Close()
+			}
+		}()
+	}
+	posts.Wait()
+	ap.settle(t)
+	close(stop)
+	wg.Wait()
+	assert.Positive(t, ap.count(ap.requests, "b"))
+	assert.Positive(t, ap.refusedCount())
 }

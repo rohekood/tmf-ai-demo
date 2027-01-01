@@ -393,6 +393,10 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "customerErased", err.Error())
 	case errors.Is(err, domain.ErrUnknownAccount):
 		writeError(w, http.StatusUnprocessableEntity, "unknownAccount", err.Error())
+	case errors.Is(err, domain.ErrUnknownPaymentMethod):
+		writeError(w, http.StatusUnprocessableEntity, "unknownPaymentMethod", err.Error())
+	case errors.Is(err, domain.ErrConsentChanged):
+		writeError(w, http.StatusConflict, "consentChanged", err.Error())
 	case errors.Is(err, domain.ErrAccountNotActive):
 		writeError(w, http.StatusUnprocessableEntity, "accountNotActive", err.Error())
 	case errors.Is(err, domain.ErrKeyReused):

@@ -301,3 +301,103 @@ func TestConsentDatabaseFailuresAreReported(t *testing.T) {
 		assert.ErrorIs(t, err, errInjected)
 	})
 }
+
+// withdrawStandingBeforeReadBack withdraws every standing consent right before the read-back of the
+// standing one (the first `times` reads): the race of a withdrawal between SaveConsent's insert and
+// its read. With reinsert it also puts a standing consent back before each insert, so the insert
+// conflicts again on the next attempt.
+func withdrawStandingBeforeReadBack(t *testing.T, db *gorm.DB, times int, reinsert *domain.Consent) {
+	t.Helper()
+	var reads int
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("race:withdraw", func(tx *gorm.DB) {
+		if tx.Statement.Table != "recurring_payment_consents" || reads >= times {
+			return
+		}
+		reads++
+		_ = tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE recurring_payment_consents SET withdrawn_at = now() WHERE withdrawn_at IS NULL").Error
+	}))
+	if reinsert == nil {
+		return
+	}
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("race:reinsert", func(tx *gorm.DB) {
+		c := *reinsert
+		row := repository.ConsentTable{ID: uuid.NewString(), AccountID: c.AccountID, PaymentMethodRef: c.PaymentMethodRef, TextVersion: c.TextVersion,
+			Channel: c.Channel, OrderID: c.OrderID, GivenAt: c.GivenAt, CreatedAt: c.GivenAt, UpdatedAt: c.GivenAt}
+		if row.ID == tx.Statement.Dest.(*repository.ConsentTable).ID {
+			return
+		}
+		_ = tx.Session(&gorm.Session{NewDB: true}).Exec(`INSERT INTO recurring_payment_consents
+			(id, account_id, payment_method_ref, text_version, channel, order_id, given_at, created_at, updated_at)
+			SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM recurring_payment_consents
+			WHERE account_id = ? AND payment_method_ref = ? AND text_version = ? AND order_id = ? AND withdrawn_at IS NULL)`,
+			row.ID, row.AccountID, row.PaymentMethodRef, row.TextVersion, row.Channel, row.OrderID, row.GivenAt, row.CreatedAt, row.UpdatedAt,
+			row.AccountID, row.PaymentMethodRef, row.TextVersion, row.OrderID).Error
+	}))
+}
+
+func TestSaveConsentRecordsAgainWhenTheStandingOneIsWithdrawnBeforeTheReadBack(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	a := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, a))
+	first, _, err := repo.SaveConsent(ctx, newConsent(a.ID, "tok-1", "v1", "o", t0))
+	require.NoError(t, err)
+	withdrawStandingBeforeReadBack(t, db, 1, nil)
+
+	again := newConsent(a.ID, "tok-1", "v1", "o", t0.Add(time.Hour))
+	stored, created, err := repo.SaveConsent(ctx, again)
+	require.NoError(t, err, "a withdrawal between the insert and the read is a retry, not an error")
+	assert.True(t, created)
+	assert.Equal(t, again.ID, stored.ID)
+	assert.NotEqual(t, first.ID, stored.ID)
+}
+
+func TestSaveConsentThatKeepsVanishingIsAConsentChangedNotAnInternalError(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	a := newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, a))
+	first, _, err := repo.SaveConsent(ctx, newConsent(a.ID, "tok-1", "v1", "o", t0))
+	require.NoError(t, err)
+	withdrawStandingBeforeReadBack(t, db, 5, &first)
+
+	_, created, err := repo.SaveConsent(ctx, newConsent(a.ID, "tok-1", "v1", "o", t0.Add(time.Hour)))
+	assert.ErrorIs(t, err, domain.ErrConsentChanged)
+	assert.False(t, created)
+}
+
+func TestHasPaymentMethodIsTheAccountsOwnNonDeclinedPayments(t *testing.T) {
+	db := setupDB(t)
+	repo := repository.NewRepository(db)
+	ctx := context.Background()
+	mine, other := newAccount(t, t0), newAccount(t, t0)
+	require.NoError(t, repo.CreateAccount(ctx, mine))
+	require.NoError(t, repo.CreateAccount(ctx, other))
+	p := newPayment(mine.ID, "k1", 100, t0)
+	p.PaymentMethodID = "tok-mine"
+	_, _, err := repo.SavePayment(ctx, p)
+	require.NoError(t, err)
+	declined := newPayment(mine.ID, "k2", 100, t0)
+	declined.PaymentMethodID, declined.Status = "tok-declined", domain.PaymentDeclined
+	_, _, err = repo.SavePayment(ctx, declined)
+	require.NoError(t, err)
+
+	has, err := repo.HasPaymentMethod(ctx, mine.ID, "tok-mine")
+	require.NoError(t, err)
+	assert.True(t, has)
+	has, err = repo.HasPaymentMethod(ctx, other.ID, "tok-mine")
+	require.NoError(t, err)
+	assert.False(t, has, "another account's method is not this account's")
+	has, err = repo.HasPaymentMethod(ctx, mine.ID, "tok-declined")
+	require.NoError(t, err)
+	assert.False(t, has, "a declined payment proves nothing about the method")
+	has, err = repo.HasPaymentMethod(ctx, mine.ID, "tok-never")
+	require.NoError(t, err)
+	assert.False(t, has)
+
+	failWhen(t, db, "query", "payments")
+	_, err = repo.HasPaymentMethod(ctx, mine.ID, "tok-mine")
+	assert.ErrorIs(t, err, errInjected)
+}

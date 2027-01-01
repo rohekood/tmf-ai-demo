@@ -132,7 +132,7 @@ type CollectionCharge struct {
 	// Amount is in cents.
 	Amount int64
 	// BillIssuedAt is when the bill was issued: Account Payment charges it only under a consent that
-	// was given at or before it.
+	// was given at least a clock-skew margin (10 s) before it.
 	BillIssuedAt time.Time
 }
 

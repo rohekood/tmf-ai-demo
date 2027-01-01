@@ -74,6 +74,14 @@ var ErrNotFound = errors.New("not found")
 // exist.
 var ErrUnknownAccount = errors.New("billing account not found")
 
+// ErrUnknownPaymentMethod is returned by a consent that names a payment method the account never
+// paid with: a consent is only ever recorded for a method that is on the customer's own account.
+var ErrUnknownPaymentMethod = errors.New("the payment method is not one the billing account has paid with")
+
+// ErrConsentChanged is returned when a consent that was recorded twice at once kept being withdrawn
+// between the insert and the read of the standing one: the caller records again (409 consentChanged).
+var ErrConsentChanged = errors.New("the consent changed while it was being recorded; record it again")
+
 // ErrAccountNotActive is returned by a payment capture whose billing account is inactive (the
 // customer is suspended) or closed.
 var ErrAccountNotActive = errors.New("the billing account is not active")

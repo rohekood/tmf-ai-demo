@@ -15,9 +15,21 @@ func consentRequest(method string) domain.ConsentRequest {
 	return domain.ConsentRequest{CustomerID: "cust-1", PaymentMethodRef: method, TextVersion: "recurring-charge-v1", Channel: domain.ChannelWeb, OrderID: "order-1"}
 }
 
+// paidAccount creates the customer's account with a captured payment made with the method, the proof
+// that the method is the account's own.
+func paidAccount(repo *fakeRepo, uc *useCase, customerID, method string) (domain.Account, error) {
+	acc, err := uc.CreateAccount(context.Background(), customerID, "", "")
+	if err != nil {
+		return acc, err
+	}
+	repo.payments["paid-"+acc.ID+method] = domain.Payment{ID: "paid-" + acc.ID + method, AccountID: acc.ID,
+		PaymentMethodID: method, Status: domain.PaymentDone, PaymentDate: t0}
+	return acc, nil
+}
+
 func TestRecordConsentStoresTheProofWithTheServersClock(t *testing.T) {
 	repo, _, uc := setup()
-	acc, err := uc.CreateAccount(context.Background(), "cust-1", "", "")
+	acc, err := paidAccount(repo, uc, "cust-1", "tok-1")
 	require.NoError(t, err)
 
 	c, created, err := uc.RecordConsent(context.Background(), consentRequest("tok-1"))
@@ -37,7 +49,7 @@ func TestRecordConsentStoresTheProofWithTheServersClock(t *testing.T) {
 
 func TestRecordConsentRepeatedIsTheSameConsent(t *testing.T) {
 	repo, _, uc := setup()
-	_, err := uc.CreateAccount(context.Background(), "cust-1", "", "")
+	_, err := paidAccount(repo, uc, "cust-1", "tok-1")
 	require.NoError(t, err)
 	first, _, err := uc.RecordConsent(context.Background(), consentRequest("tok-1"))
 	require.NoError(t, err)
@@ -49,6 +61,28 @@ func TestRecordConsentRepeatedIsTheSameConsent(t *testing.T) {
 	assert.Equal(t, first.ID, again.ID)
 	assert.Equal(t, "cust-1", again.CustomerID)
 	assert.Len(t, repo.consents, 1)
+}
+
+func TestRecordConsentForAMethodTheAccountNeverPaidWithIsRefused(t *testing.T) {
+	repo, _, uc := setup()
+	_, err := paidAccount(repo, uc, "cust-1", "tok-1")
+	require.NoError(t, err)
+	other, err := paidAccount(repo, uc, "cust-2", "tok-other")
+	require.NoError(t, err)
+	repo.payments["declined"] = domain.Payment{ID: "declined", AccountID: other.ID, PaymentMethodID: "tok-declined", Status: domain.PaymentDeclined}
+
+	// cust-1 names cust-2's token: the authorisation gap this refuses.
+	_, _, err = uc.RecordConsent(context.Background(), consentRequest("tok-other"))
+	assert.ErrorIs(t, err, domain.ErrUnknownPaymentMethod)
+	assert.Empty(t, repo.consents, "nothing is recorded")
+	_, _, err = uc.RecordConsent(context.Background(), consentRequest("tok-never"))
+	assert.ErrorIs(t, err, domain.ErrUnknownPaymentMethod)
+	declined := consentRequest("tok-declined")
+	declined.CustomerID = "cust-2"
+	_, _, err = uc.RecordConsent(context.Background(), declined)
+	assert.ErrorIs(t, err, domain.ErrUnknownPaymentMethod, "a declined payment does not make the method the account's")
+	_, _, err = uc.RecordConsent(context.Background(), consentRequest("tok-1"))
+	assert.NoError(t, err)
 }
 
 func TestRecordConsentRefusals(t *testing.T) {
@@ -64,10 +98,10 @@ func TestRecordConsentRefusals(t *testing.T) {
 		_, _, err := uc.RecordConsent(context.Background(), consentRequest("tok-1"))
 		assert.ErrorIs(t, err, domain.ErrUnknownAccount)
 	})
-	for _, method := range []string{"ListAccounts", "SaveConsent"} {
+	for _, method := range []string{"ListAccounts", "HasPaymentMethod", "SaveConsent"} {
 		t.Run(method, func(t *testing.T) {
 			repo, _, uc := setup()
-			_, err := uc.CreateAccount(context.Background(), "cust-1", "", "")
+			_, err := paidAccount(repo, uc, "cust-1", "tok-1")
 			require.NoError(t, err)
 			repo.fail[method] = errBoom
 			_, _, err = uc.RecordConsent(context.Background(), consentRequest("tok-1"))
@@ -78,7 +112,7 @@ func TestRecordConsentRefusals(t *testing.T) {
 
 func TestWithdrawConsentKeepsTheRowAndIsIdempotent(t *testing.T) {
 	repo, _, uc := setup()
-	_, err := uc.CreateAccount(context.Background(), "cust-1", "", "")
+	_, err := paidAccount(repo, uc, "cust-1", "tok-1")
 	require.NoError(t, err)
 	c, _, err := uc.RecordConsent(context.Background(), consentRequest("tok-1"))
 	require.NoError(t, err)
@@ -110,7 +144,7 @@ func TestWithdrawAndGetConsentRefusals(t *testing.T) {
 	for _, method := range []string{"WithdrawConsent", "GetConsent"} {
 		t.Run(method, func(t *testing.T) {
 			repo, _, uc := setup()
-			_, err := uc.CreateAccount(context.Background(), "cust-1", "", "")
+			_, err := paidAccount(repo, uc, "cust-1", "tok-1")
 			require.NoError(t, err)
 			c, _, err := uc.RecordConsent(context.Background(), consentRequest("tok-1"))
 			require.NoError(t, err)
@@ -121,7 +155,7 @@ func TestWithdrawAndGetConsentRefusals(t *testing.T) {
 	}
 	t.Run("the account cannot be read", func(t *testing.T) {
 		repo, _, uc := setup()
-		_, err := uc.CreateAccount(context.Background(), "cust-1", "", "")
+		_, err := paidAccount(repo, uc, "cust-1", "tok-1")
 		require.NoError(t, err)
 		c, _, err := uc.RecordConsent(context.Background(), consentRequest("tok-1"))
 		require.NoError(t, err)
@@ -134,9 +168,9 @@ func TestWithdrawAndGetConsentRefusals(t *testing.T) {
 }
 
 func TestListConsentsByCustomer(t *testing.T) {
-	_, _, uc := setup()
+	repo, _, uc := setup()
 	for _, id := range []string{"cust-1", "cust-2"} {
-		_, err := uc.CreateAccount(context.Background(), id, "", "")
+		_, err := paidAccount(repo, uc, id, "tok-1")
 		require.NoError(t, err)
 		r := consentRequest("tok-1")
 		r.CustomerID = id
@@ -160,7 +194,7 @@ func TestListConsentsByCustomer(t *testing.T) {
 func TestListConsentsStorageFailures(t *testing.T) {
 	for _, method := range []string{"ListAccounts", "ListConsents"} {
 		repo, _, uc := setup()
-		_, err := uc.CreateAccount(context.Background(), "cust-1", "", "")
+		_, err := paidAccount(repo, uc, "cust-1", "tok-1")
 		require.NoError(t, err)
 		repo.fail[method] = errBoom
 		_, err = uc.ListConsents(context.Background(), "cust-1", 0, 10)
@@ -230,4 +264,23 @@ func TestCollectBillReplayAnswersAfterTheConsentWasWithdrawn(t *testing.T) {
 	assert.True(t, replayed)
 	assert.Equal(t, first.ID, again.ID)
 	assert.Equal(t, 1, gw.calls)
+}
+
+// The two clocks (Billing's bill date, this service's consent time) may differ by seconds: a bill
+// issued within the margin after the consent is not covered, so skew never charges a bill on a
+// consent that postdates it.
+func TestCollectBillIssuedWithinTheClockSkewOfTheConsentIsNotCharged(t *testing.T) {
+	_, gw, uc, _ := collectFixture(t)
+	near := collectRequest()
+	near.BillIssuedAt = t0.Add(domain.ConsentClockSkew - time.Second)
+
+	_, _, err := uc.CollectBill(context.Background(), near)
+
+	assert.ErrorIs(t, err, domain.ErrConsentAfterBill)
+	assert.Zero(t, gw.calls)
+
+	clear := collectRequest()
+	clear.BillIssuedAt = t0.Add(domain.ConsentClockSkew)
+	_, _, err = uc.CollectBill(context.Background(), clear)
+	assert.NoError(t, err)
 }
