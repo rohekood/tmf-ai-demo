@@ -61,5 +61,11 @@
       "rationale": "Host limit, not a code choice; the two-try allowance and the instruction to let CI record make a retry pointless. The compose smoke was not run for the same reason, so checklist item 3 is left unticked."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-appointment-notifications",
+    "pr_number": 1234,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1234",
+    "pushed_at": "2027-01-01T21:40:54Z"
+  }
 }
