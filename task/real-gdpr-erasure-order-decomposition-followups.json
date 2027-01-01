@@ -23,6 +23,14 @@
     {
       "step": "Prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4; the job belongs to real-data-retention-policy, add order-decomposition to its table list",
       "done": false
+    },
+    {
+      "step": "Review finding (ordering): do not turn the consumer on in any environment that already holds order-decomposition decompositions until real-gdpr-erasure-order-decomposition-canonical-customer-id has run there; the erase matches the canonical customer id exactly, so rows stored earlier in another uuid form (and their audit copies and outbox payloads) would be missed silently. Add real-gdpr-erasure-order-decomposition-canonical-customer-id to the depends_on of the turn-on work, or confirm that every stored id is already canonical (a count query) and record the result",
+      "done": false
+    },
+    {
+      "step": "Review finding (docs/test): the order-decomposition row of docs/architecture/PERSONAL_DATA.md s.5 and the service ARCHITECTURE.md should name the canonical-customer-id migration as a precondition of enabling the erasure, and the migration task should add a test over every uuid form",
+      "done": false
     }
   ]
 }
