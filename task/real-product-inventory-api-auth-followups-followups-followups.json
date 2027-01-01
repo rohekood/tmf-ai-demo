@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-inventory-api-auth-followups-followups review",
   "description": "Non-blocking findings from the review of real-product-inventory-api-auth-followups-followups (PR #1032, https://github.com/rohekood/tmf-ai-demo/pull/1032).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/product-inventory",
   "depends_on": [
@@ -10,15 +10,30 @@
   "checklist": [
     {
       "step": "services/product-inventory/cmd/server/main_test.go refusedBeforeDB swaps the package-level openDB seam, so it is not safe under t.Parallel(); add a one-line comment on the helper saying the tests using it must not run in parallel (no test is parallel today)",
-      "done": false
+      "done": true
     },
     {
       "step": "services/product-inventory/cmd/server/main_test.go: the DB_URL 'postgres://unreachable.invalid/db' in the two refusal tests is now redundant to the seam counter; either keep it as documented defence in depth or use a plain placeholder, so the next reader does not think the unreachable host is what proves the ordering",
-      "done": false
+      "done": true
     },
     {
-      "step": "task real-product-inventory-api-auth-followups-followups item 2 (prioritise -followups-2) was ticked with no deliverable other than a recorded decision that the task is already done; when generating follow-ups, check whether the target task is already closed in task/done/ before adding a prioritisation item",
-      "done": false
+      "step": "MOVED to new task harness-rules-followup-check-closed-target (follow-up task, per owner rule): task real-product-inventory-api-auth-followups-followups item 2 (prioritise -followups-2) was ticked with no deliverable other than a recorded decision that the task is already done; when generating follow-ups, check whether the target task is already closed in task/done/ before adding a prioritisation item",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:03:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept the unreachable.invalid DB_URL in the two refusal tests and documented it with a comment as defence in depth; the seam counter is what proves the ordering.",
+      "rationale": "Rejected replacing it with a plain placeholder: if the seam were bypassed the unreachable host would still make the test fail loudly rather than reach a real database, so it costs nothing and stays safe. The comment stops readers thinking the host proves the ordering."
+    },
+    {
+      "timestamp": "2027-01-01T10:03:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (check done/ before adding a prioritisation item) is harness follow-up-generation guidance; handed off by creating the new task harness-rules-followup-check-closed-target, NOT by adding a checklist item to harness-rules-cross-task-checklist-edits.",
+      "rationale": "Although that task is open (no PR), its answered question records the owner ruling of 2026-12-24: never edit another task's checklist; create a follow-up task referencing it instead. The owner rule overrides the suggested option of adding an item there. The rule text lives in CLAUDE.md (humanMergePath), so the new task is for a human-merged change."
     }
   ]
 }
