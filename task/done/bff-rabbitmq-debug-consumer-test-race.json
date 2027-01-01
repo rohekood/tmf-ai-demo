@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Verified independently: race reproduces on origin/main (-race -count=5 with the 3 broker tests skipped, 3/3 runs: write in fanout_consumer_test.go vs read in closeReason, debug_consumer.go:357), absent on the branch (3/3 runs); mutation removing the <-done wait brings the race back (2/2). Already-closed NotifyClose is only read after msgs closes, so message-handling assertions are unchanged; closeReason branches stay covered by debug_consumer_stop_test.go and debug_cost_test.go. No assertion weakened. bff tests by package with -race, coverage gate 100%, golangci-lint, go vet, gofmt, check-modules-standalone pass. CI jobs all pass; CI summary job still pending at review time. Non-blocking items in bff-rabbitmq-debug-consumer-test-race-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T07:09:11Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff (test-only helper plus followups file; followups file is new and edits no other task file). Mutation dropping <-done in startHandleMessages brought DATA RACE back under go test -race -count=5 (skipping the 3 broker tests); unmutated passes; reverted. Re-ran bff tests -race -p 1 -count=1 (all ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. CI at confirmation: Go (bff), Go (pkg), Go (pocv), modules-standalone, CodeQL pass; only the CI summary job was still queued, so the orchestrator must re-check CI before merging."
   }
 }
