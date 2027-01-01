@@ -27,6 +27,14 @@
     {
       "step": "The erase drops the session and its evt.qual.checked for a late command of an erased customer, so a caller polling that command's session gets session-not-found; check that the BFF and shopping-cart treat that as a terminal answer and do not retry for ever",
       "done": false
+    },
+    {
+      "step": "When the consumer is turned on (first item), update docs/architecture/PERSONAL_DATA.md section 3.8 qualification rows: they say erase 'Done' without 'when QUALIFICATION_ERASURE_QUEUE is set'; only the section 5 status table says the consumer is off. Drop the 'when ... is set' qualifier from the section 5 row at the same time (review finding, PR 1049)",
+      "done": false
+    },
+    {
+      "step": "Add a test that fails if the qualification chart/compose set QUALIFICATION_ERASURE_QUEUE to a queue that is not in scripts/rabbitmq/definitions.json (the unit test only checks the constant erasureQueueName; a chart typo would stop the consumer at start because queues are declared passively) (review finding, PR 1049)",
+      "done": false
     }
   ]
 }

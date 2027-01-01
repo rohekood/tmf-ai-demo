@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: qualification erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P1. qualification holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Sessions keep the qualified address in JSON for ever (expires_at is never enforced). Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification",
   "skill": "service-architecture-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T07:38:08Z",
@@ -91,5 +90,23 @@
     "pr_number": 1049,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1049",
     "pushed_at": "2027-01-01T07:38:37Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:33:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1049",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: PERSONAL_DATA.md 3.8 qualification rows say erase Done without the 'when QUALIFICATION_ERASURE_QUEUE is set' qualifier that only the section 5 table carries; tracked in real-gdpr-erasure-qualification-followups",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 223
+      },
+      {
+        "summary": "Non-blocking: no test ties the chart/compose QUALIFICATION_ERASURE_QUEUE value to definitions.json; tracked in real-gdpr-erasure-qualification-followups",
+        "file": "services/qualification/cmd/server/main.go",
+        "line": 52
+      }
+    ],
+    "notes": "Qualification tests by package, coverage gate (100%), go vet, golangci-lint, modules-standalone, pkg/erasure and topologytest pass. Mutations repeated (audit redaction, ledger/late-write drop, nothing_found confirmation, outbox retention window, header clearing) all killed. Consumer off by default matches the pricing precedent; the section 5 row and service docs say so and the follow-up enables it. CI: all 41 jobs pass; only the aggregate 'CI summary' job was still pending at review time."
   }
 }
