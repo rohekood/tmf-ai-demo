@@ -25,5 +25,11 @@
       "decision": "Docs only. Checked against code (scheduling.go cancel, publisher/events.go, repository/erase.go outboxMatch): the anonymised cancel events carry ids, technicianId, slot, state and anonymised:true; the scrub skips them; the relay publishes them. Added a sentence to 4.9 and the section 5 appointment row. docs/interfaces/*.json has no appointment event contract (only order-management.json consumer text), so no contradiction and no follow-up task.",
       "rationale": "Worded the events as this service's internal contract, not TMF: TMF646/TMF697 only define the notifications a hub subscriber expects. Rejected editing docs/interfaces/external/wfm.md (another PR) and code."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-appointment-erasure-cancel-events-followups",
+    "pr_number": 1065,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1065",
+    "pushed_at": "2027-01-01T10:28:32Z"
+  }
 }
