@@ -9,7 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "The PR added a deploy-order sentence to the description of task/raise-gitops-resource-inventory-chart-items.json, an unrelated task; prefer that a task's own agent carries such a note as a checklist item or decision. Verify the sentence is carried into the tmf-gitops PR when that task runs, and do not repeat the practice",
+      "step": "MOVED to gap-025-resource-allocation-delete-action-followups-followups-followups: The PR added a deploy-order sentence to the description of task/raise-gitops-resource-inventory-chart-items.json, an unrelated task; prefer that a task's own agent carries such a note as a checklist item or decision. Verify the sentence is carried into the tmf-gitops PR when that task runs, and do not repeat the practice",
       "done": true
     },
     {
@@ -30,6 +30,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 2: the test now migrates to 000006 and runs only 000007 (Steps +1) before asserting convalidated = false, so dropping NOT VALID from 000007 alone fails it directly.",
       "rationale": "Rejected reading state after 000008's down file, which re-adds the constraint NOT VALID itself. Not run locally: containers fail with the podman keyring quota error; CI Go (resource-allocation) is the test record."
+    },
+    {
+      "timestamp": "2027-01-01T21:41:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 handed off to new task gap-025-resource-allocation-delete-action-followups-followups-followups (depends_on this task), carrying the original text unticked plus a separate item for the check when raise-gitops-resource-inventory-chart-items raises its tmf-gitops PR. Item 1 stays ticked here as a hand-off.",
+      "rationale": "Coordinator instruction: the check cannot be delivered now, so it must not be ticked as delivered; a follow-up task holds it. Rejected editing the other task's checklist."
     }
   ],
   "stage": "in_review",
