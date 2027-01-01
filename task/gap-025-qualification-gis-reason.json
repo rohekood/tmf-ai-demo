@@ -54,11 +54,24 @@
       "rationale": "Not claiming what did not run; CI 'Go (services/qualification)' is the record, the smoke with a missing street and city Nowhere is still to be done."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-qualification-gis-reason",
     "pr_number": 1241,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1241",
     "pushed_at": "2027-01-01T21:46:46Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:59:02Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1241",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Checklist item 3 is unticked and stays so: the compose smoke (missing street and city Nowhere through the BFF, screenshots, no console or compose log errors) was not run; the reviewer could not run it either (the flow needs the whole stack). Run it now that containers start, with geo-address (not mock-gis, which never answers INVALID_ADDRESS), attach the screenshots under .smoke/, then tick item 3.",
+        "file": "task/gap-025-qualification-gis-reason.json",
+        "line": 1
+      }
+    ],
+    "notes": "Proven by the reviewer: go test -race -p 1 -count=1 for all of services/qualification with containers (all ok), coverage gate 100.0%, golangci-lint 0 issues, vet and gofmt clean, QualifyPage tests 21 pass, yarn lint clean; mutations (INVALID_ADDRESS comparison, cache prefix) were killed by the new tests. Code: GISResult mapping correct and matches geo-address's wire key 'reason'; cache format 1/0/0:REASON is rollback-safe (old image compares val=='1'); TMF673/TMF679 reasoning sound. Only the smoke is missing. Non-blocking findings are in gap-025-qualification-gis-reason-followups."
   }
 }
