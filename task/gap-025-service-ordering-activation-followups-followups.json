@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:08:27Z",
@@ -37,5 +37,11 @@
       "decision": "The Assurance queue, binding and consumer for the alert are MOVED to the new task gap-025-compensation-alert-assurance-consumer.",
       "rationale": "They need scripts/rabbitmq/definitions.json and Assurance, shared areas off-limits for this task. Until then the broker drops the unbound event (not mandatory, like the state event) and the Error log and the row are the operator's view."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-activation-followups-followups",
+    "pr_number": 1036,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1036",
+    "pushed_at": "2027-01-01T04:12:02Z"
+  }
 }
