@@ -1,0 +1,34 @@
+{
+  "title": "Owner: financial year end and early deletion of anonymised accounts for account-payment retention",
+  "description": "The account-payment retention job keeps a payment 7 years from the end of the financial year of issue (owner decision 2026-12-28, PERSONAL_DATA.md 4.7). The year end is a setting (ACCOUNT_PAYMENT_FINANCIAL_YEAR_END, default 12-31, and ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE, default Europe/Amsterdam) and the service chart exposes both; what only the owner can supply is the real year end of each deployment, and one legal policy. TM Forum does not settle either (TMF666/TMF676 define no retention); they are business and legal values.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/account-payment",
+  "depends_on": [
+    "real-gdpr-erasure-account-payment-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Owner answers the questions on this task; record the year end (and zone if not Europe/Amsterdam) per deployment, then set it in the account-payment release values (raise-gitops-account-payment-retention-items) and docker-compose.yml",
+      "done": false
+    },
+    {
+      "step": "If the owner allows deleting an anonymised account with no payment earlier than 7 years after it was created, implement that rule in the retention job with tests; otherwise record that the rule stays (7 years after creation) in docs/architecture/PERSONAL_DATA.md 4.7",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-01T13:04:00Z",
+      "raised_by": "task-worker",
+      "question": "What is the financial year end (month and day) of each deployment, and is the time zone Europe/Amsterdam?",
+      "context": "The job keeps a payment 7 years from the end of the financial year of its date. It assumes the calendar year (12-31) until told otherwise; a wrong year end would delete records too early (if the real year ends later) or keep them longer than needed."
+    },
+    {
+      "timestamp": "2027-01-01T13:04:00Z",
+      "raised_by": "task-worker",
+      "question": "May an anonymised billing account that has no payment be deleted earlier than 7 years after it was created?",
+      "context": "Today it is kept the same 7 years from creation as the conservative reading (it may be evidence of a business relationship). An earlier deletion is a legal policy call."
+    }
+  ]
+}

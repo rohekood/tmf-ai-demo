@@ -1,0 +1,20 @@
+{
+  "title": "Raise tmf-gitops items for account-payment retention settings (financial year end, time zone, months, interval)",
+  "description": "The account-payment chart 0.8.0 exposes env.retentionMonths, env.retentionInterval, env.financialYearEnd and env.financialYearTimezone (ACCOUNT_PAYMENT_RETENTION_MONTHS, _RETENTION_INTERVAL, _FINANCIAL_YEAR_END, _FINANCIAL_YEAR_TIMEZONE). The deployment values are tmf-gitops work (on hold; gitops PRs are opened for the owner to merge) and this board must not edit tmf-gitops. The ERASURE_REF_KEY secret and the erasure queue are covered by raise-gitops-account-payment-erasure-items.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "real-gdpr-erasure-account-payment-followups"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: set env.financialYearEnd (MM-DD) and env.financialYearTimezone in the account-payment release values to the owner's financial year end (real-account-payment-financial-year-end-owner); leave env.retentionMonths at 84 unless the owner wants longer (never less) and env.retentionInterval at the default unless asked; the tmf-gitops owner approves the PR",
+      "done": false
+    },
+    {
+      "step": "When billing-invoicing gets an invoice retention job (real-gdpr-erasure-account-payment-shared-followups), set its financial-year values to the same value",
+      "done": false
+    }
+  ]
+}

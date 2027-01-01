@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"tmf/services/account-payment/internal/adapter/repository"
 )
@@ -248,24 +249,33 @@ func lastDayOf(year int, month time.Month) int {
 }
 
 // wantPurge computes the purge instant without SQL: the financial year that holds the payment ends on
-// the year end day (29 February meaning the last of February), and the purge is local midnight starting
-// the day after the end of that year's end, 7 years (months/12) later.
+// the year end day in the year it ends in; the months are added to the month of that year end (the
+// retention need not be a whole number of years), and the purge is local midnight starting the day
+// after the last day of that month's end day (29 February meaning the last of February).
 func wantPurge(f repository.FinancialYearEnd, paid time.Time, loc *time.Location, months int) time.Time {
 	local := paid.In(loc)
 	year := local.Year()
 	if int(local.Month())*100+local.Day() > f.Month*100+f.Day {
 		year++
 	}
-	year += months / 12
-	endDay := min(f.Day, lastDayOf(year, time.Month(f.Month)))
-	return time.Date(year, time.Month(f.Month), endDay+1, 0, 0, 0, 0, loc)
+	target := time.Date(year, time.Month(f.Month)+time.Month(months), 1, 0, 0, 0, 0, time.UTC)
+	endDay := min(f.Day, lastDayOf(target.Year(), target.Month()))
+	return time.Date(target.Year(), target.Month(), endDay+1, 0, 0, 0, 0, loc)
 }
 
 // For every year end, several payment years (DST in both directions, leap and common years) and three
 // zones the purge instant is exactly local midnight starting the day after the end of the financial
-// year, 84 months later: never an hour or a day early.
+// year, the retention later (84 months, and longer ones that are and are not whole years): never an
+// hour or a day early.
 func TestPurgeAtSweepNeverPurgesEarly(t *testing.T) {
 	db := setupDB(t)
+	for _, months := range []int{legalMonths, 90, 96, 143} {
+		sweepPurgeAt(t, db, months)
+	}
+}
+
+func sweepPurgeAt(t *testing.T, db *gorm.DB, months int) {
+	t.Helper()
 	for _, zone := range []string{"Europe/Amsterdam", "America/New_York", "Australia/Sydney"} {
 		loc, err := time.LoadLocation(zone)
 		require.NoError(t, err)
@@ -279,14 +289,14 @@ func TestPurgeAtSweepNeverPurgesEarly(t *testing.T) {
 					time.Date(year, day.Month(), min(day.Day(), lastDayOf(year, day.Month()))+1, 12, 0, 0, 0, loc),
 					time.Date(year, 6, 1, 12, 0, 0, 0, loc),
 				} {
-					got, err := repository.PurgeAt(db, end, paid.UTC(), legalMonths)
+					got, err := repository.PurgeAt(db, end, paid.UTC(), months)
 					require.NoError(t, err)
-					want := wantPurge(end, paid.UTC(), loc, legalMonths)
-					require.True(t, want.Equal(got), "%s year end %s paid %s: want %s, got %s", zone, end, paid.UTC(), want.UTC(), got.UTC())
+					want := wantPurge(end, paid.UTC(), loc, months)
+					require.True(t, want.Equal(got), "%d months, %s year end %s paid %s: want %s, got %s", months, zone, end, paid.UTC(), want.UTC(), got.UTC())
 					checked++
 				}
 			}
 		}
-		assert.Equal(t, 366*6*3, checked, zone)
+		assert.Equal(t, 366*6*3, checked, "%d months, %s", months, zone)
 	}
 }
