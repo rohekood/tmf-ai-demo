@@ -1,7 +1,7 @@
 {
   "title": "Dunning: overdue bill state, reminders, suspension hook",
   "description": "Priority: P2. Unpaid bills never become overdue. Evidence: services/billing-invoicing. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -10,15 +10,60 @@
   "checklist": [
     {
       "step": "Overdue state; reminder events; suspension hook (event) with configurable grace periods",
-      "done": false
+      "done": true
     },
     {
       "step": "Docs updated (service ARCHITECTURE.md and the contract doc) in the same PR",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
       "done": false
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:57:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Overdue is not a CustomerBill.state: bills.state keeps the TMF678 values (new, partiallyPaid, settled) and the overdue fact is its own record, bill_dunning, shown as a dunning object on the bill.",
+      "rationale": "TMF678 CustomerBill.state values describe what was paid and the model has no overdue value; lateness is expressed by paymentDueDate against remainingAmount. Dunning is in no TMF operation: TMF666 (BillingAccount.paymentStatus) and TMF670 (PaymentMethod) do not define a dunning process either, so the process is Billing's own and its API field is an addition to TMF678 (documented as one). Rejected: an overdue value in state (outside TMF678 and it hides new versus partiallyPaid), a boolean column on bills (no place for reminders and the suspension request)."
+    },
+    {
+      "timestamp": "2027-01-01T13:57:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Reminder schedule, payment terms, grace days and suspension threshold are settings with placeholder defaults (terms 14, grace 3, reminders 3 and 10 days after overdue, suspend after 30 days, any amount), validated at start, and dunning is off unless DUNNING_ENABLED=true. The owner questions are the separate task real-dunning-schedule-owner-decision, which depends_on this one.",
+      "rationale": "TMF does not settle these business values (TMF678 has paymentDueDate but no terms and no dunning), so they are the owner's. A default that looks final would get deployed, so the defaults are marked placeholder in code, docs and contract and the worker stays off by default like BILL_COLLECTION_ENABLED; an unparsable or unworkable value stops the service rather than silently changing when customers are chased. Rejected: hard-coded values, and blocking the PR on the answers."
+    },
+    {
+      "timestamp": "2027-01-01T13:57:11Z",
+      "recorded_by": "task-worker",
+      "decision": "The suspension hook is the event evt.bill.suspension.requested (plus evt.bill.overdue.resolved with suspensionRequested and remainingOverdueBills, so a consumer lifts it only when the last overdue bill is resolved). Billing calls no other service and no other service is edited. Reminders are evt.bill.reminder. Routing keys are constants in the publisher adapter, not pkg/rabbitmq, and no queue or binding is added.",
+      "rationale": "An event needs no port into another service and keeps Billing independent of who owns the account status. pkg/rabbitmq and scripts/rabbitmq/definitions.json are shared areas being edited by other work; the keys go on the existing ex.domain.billing topic exchange, and an unbound non-mandatory publish is dropped by the broker, so nothing breaks under RABBITMQ_PASSIVE_DECLARE=true (no new queue or consumer exists, so the consumer-gating rule has nothing to gate here). The record of what happened is the table and the bill's dunning, so no information is lost while no consumer exists. The consumers and their queues, definitions.json and gitops mirror are the follow-up real-dunning-event-consumers (MOVED, with its own raise-gitops step). Rejected: a synchronous call to customer-management or account-payment, and a port whose only implementation would be a stub."
+    },
+    {
+      "timestamp": "2027-01-01T13:57:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Dunning never charges and refunds nothing. Bills whose collection was skipped for lack of consent are chased like any other, bills that predate collection (predatesCollection) never are.",
+      "rationale": "Owner decisions: bill collection is consent first and a bill issued before consent is never charged automatically, so such a bill is precisely one the customer must pay themselves and a reminder is the only thing that can collect it; refunds happen only on request, so a late payment is just allocated. Bills that predate collection were deliberately never chased by the collection either (and turning dunning on would otherwise flood customers with notices for the demo-era backlog)."
+    },
+    {
+      "timestamp": "2027-01-01T13:57:11Z",
+      "recorded_by": "task-worker",
+      "decision": "A pass works only guarded writes: StartDunning by primary key, reminder by compare-and-swap on reminders_sent, suspension once by suspension_requested_at IS NULL, resolve and reopen by state, each with its event in the same transaction. A reminder left due by a long pause is sent once as the latest number.",
+      "rationale": "Several replicas run the worker (as for collection) and a step and its event must happen exactly once without a lease table: the guard is the row itself, and the outbox row commits with it. Sending every skipped reminder after downtime would send three notices at once. Rejected: claiming rows with a lease like collection (dunning steps are cheap single writes, no external call runs inside them), and one transaction per pass (a failure in one bill would roll back the others)."
+    },
+    {
+      "timestamp": "2027-01-01T13:57:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests are in new files (cmd/server/dunning_test.go and one per package); cmd/server/main_test.go is not touched, as PR #1094 edits it. The existing migration tests that step down a fixed number from the newest version (invoicing_repo_test.go, payment_repo_test.go) gain one step, and the audit-trigger test lists bill_dunning.",
+      "rationale": "A new migration moves every 'down N from head' in those tests by one; the edit is mechanical and needed, not a weakening. The Chart (DUNNING_* values, version bump) and tmf-gitops work are MOVED to real-dunning-raise-gitops because the service defaults to off and needs neither until the owner has decided the schedule."
+    },
+    {
+      "timestamp": "2027-01-01T13:57:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000012 starts with SET LOCAL lock_timeout = '5s' in both files, the down file is marked LOSSY, and the change is additive (new table only), so the previous image keeps working after the up.",
+      "rationale": "docs/architecture/MIGRATIONS.md s.3 and s.5 item 5 and s.1 (old image on the new schema); tested from version 11 with a bill in place, and the down and up again."
+    }
+  ],
+  "stage": "implementing"
 }

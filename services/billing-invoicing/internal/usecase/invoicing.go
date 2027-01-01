@@ -37,6 +37,10 @@ type Service struct {
 	lease   time.Duration
 	batch   int
 	backoff func(attempt int) time.Duration
+	// dun, dunPub and dunPolicy work the overdue bills (WithDunning).
+	dun       ports.DunningRepository
+	dunPub    ports.DunningPublisher
+	dunPolicy domain.DunningPolicy
 }
 
 // New returns the service over its repository, transaction manager, charge source, payment source

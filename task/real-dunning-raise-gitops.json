@@ -1,0 +1,21 @@
+{
+  "title": "Raise tmf-gitops and chart items for dunning (DUNNING_* settings)",
+  "description": "Split from real-dunning-overdue-bills (the tmf-gitops work needs the owner's approval and is not done there). Billing reads DUNNING_ENABLED (default false), DUNNING_INTERVAL and the schedule DUNNING_PAYMENT_TERMS_DAYS, DUNNING_GRACE_DAYS, DUNNING_REMINDER_DAYS, DUNNING_SUSPEND_AFTER_DAYS, DUNNING_SUSPEND_MIN_AMOUNT; none is in the billing-invoicing chart or the gitops release values yet (the service defaults to off, so nothing is needed until the owner has decided the schedule: real-dunning-schedule-owner-decision). Enabling also waits for the consumers (real-dunning-event-consumers), or the events go nowhere.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops, releases/charts/billing-invoicing",
+  "depends_on": [
+    "real-dunning-overdue-bills",
+    "real-dunning-schedule-owner-decision"
+  ],
+  "checklist": [
+    {
+      "step": "releases/charts/billing-invoicing exposes the DUNNING_* settings as values (default off), chart version bumped per docs/KUBERNETES.md s.6, scripts/check-helm-charts.sh passes",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops: the billing-invoicing release values carry the owner's schedule; DUNNING_ENABLED is set to true only after real-dunning-event-consumers; the tmf-gitops owner approves the PR",
+      "done": false
+    }
+  ]
+}

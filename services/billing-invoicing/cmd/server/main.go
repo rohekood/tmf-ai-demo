@@ -221,7 +221,8 @@ func httpURL(raw string) bool {
 // ACCOUNT_PAYMENT_CLIENT_SECRET (the credential its collection worker charges each issued bill through Account
 // Payment with, scope payment:collect:any), BILL_COLLECTION_ENABLED (true to start the collection worker; default false:
 // bills are not charged until it is set) and BILL_COLLECTION_INTERVAL (how often a replica looks for bills to
-// charge, default 15s),
+// charge, default 15s), DUNNING_ENABLED (true to start the dunning worker; default false) with its
+// DUNNING_* schedule (see dunningFromEnv),
 // HTTP_PORT (default 8080), BILLING_INVOICING_OUTBOX_RETENTION (how long published outbox rows are
 // kept, default 168h) and the DB_* pool settings of pkg/dbpool. A bill run never waits for the
 // broker: the relay publishes its events afterwards, and the consumers only record (which products
@@ -274,6 +275,10 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	dunning, err := dunningFromEnv(getEnv)
+	if err != nil {
+		return err
+	}
 	if !httpURL(ratingURL) {
 		return errors.New("RATING_URL must be an http(s) URL")
 	}
@@ -312,8 +317,11 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = pub.Close() }()
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout, renewing(ratingTokens)),
-		paymentclient.New(paymentURL, paymentTimeout), publisher.NewOutboxPublisher()).WithClock(clock).
+	repo := repository.NewRepo(db)
+	dunningPub := publisher.NewOutboxPublisher()
+	uc := usecase.New(repo, repository.NewTransactionManager(db), ratingclient.New(ratingURL, ratingTimeout, renewing(ratingTokens)),
+		paymentclient.New(paymentURL, paymentTimeout), dunningPub).WithClock(clock).
+		WithDunning(dunning.policy, repo, dunningPub).
 		WithOrderSource(orders).
 		WithCollector(collectionclient.New(paymentURL, paymentTimeout, renewing(collectionTokens))).
 		WithCollectionClaims(collectionLease, usecase.DefaultCollectionBatch).WithCollectionBackoff(collectionBackoff)
@@ -370,7 +378,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 
 	// Run waits for the relay before returning, so no tick is left running against the pool or the
 	// publisher closed by the defers above (deferred last, run first).
-	outboxDone, prunerDone, collectDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	outboxDone, prunerDone, collectDone, dunningDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	outboxWorker := worker.NewOutboxWorker(db, pub, eventsExchange)
 	go func() {
 		defer close(outboxDone)
@@ -393,7 +401,19 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		slog.Warn("bill collection is disabled (BILL_COLLECTION_ENABLED is not true): issued bills wait pending and are not charged")
 		close(collectDone)
 	}
-	defer func() { <-outboxDone; <-prunerDone; <-collectDone }()
+	// The dunning worker reminds about, and asks to suspend for, the bills that stay unpaid
+	// (ARCHITECTURE.md s.4c); off unless DUNNING_ENABLED says so.
+	if dunning.enabled {
+		slog.Info("dunning is enabled: overdue bills are reminded about and a suspension is requested by the schedule", "interval", dunning.interval)
+		go func() {
+			defer close(dunningDone)
+			worker.NewDunningWorker(uc, dunning.interval).Start(ctx)
+		}()
+	} else {
+		slog.Warn("dunning is disabled (DUNNING_ENABLED is not true): overdue bills are not chased")
+		close(dunningDone)
+	}
+	defer func() { <-outboxDone; <-prunerDone; <-collectDone; <-dunningDone }()
 
 	slog.Info("Billing Invoicing Service Started", "addr", srv.Addr())
 	<-ctx.Done()

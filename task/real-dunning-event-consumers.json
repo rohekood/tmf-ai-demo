@@ -1,0 +1,28 @@
+{
+  "title": "Consume the dunning events: reminder notification and service suspension",
+  "description": "Split from real-dunning-overdue-bills, which publishes evt.bill.overdue, evt.bill.reminder, evt.bill.suspension.requested and evt.bill.overdue.resolved on ex.domain.billing (contract docs/interfaces/billing-invoicing.json) and binds no queue. This task is the consumer side. The reminder notification belongs to services/customer-engagement (notification channel port, one message per bill and reminder number, de-duplicated by a unique key like the bill-issued notification). The suspension belongs to the service that owns the customer or account status (decide which, from TMF: TMF666 BillingAccount / TMF629 Customer status); it lifts a suspension it made for a bill only when evt.bill.overdue.resolved says suspensionRequested and remainingOverdueBills is 0. Rules: apps run with RABBITMQ_PASSIVE_DECLARE=true and Flux rolls images out automatically, so each new queue consumer must be gated off by default (queue-name env unset = off) unless tmf-gitops shows the service is not deployed; the queue, its dead-letter chain and bindings go in scripts/rabbitmq/definitions.json (MOVED items, with a raise-gitops task: scripts/check-rabbitmq-gitops-sync.sh). Billing does not call other services.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/customer-engagement, services/customer-management",
+  "depends_on": [
+    "real-dunning-overdue-bills"
+  ],
+  "checklist": [
+    {
+      "step": "customer-engagement consumes evt.bill.reminder from a new queue (gated off unless its queue env is set, dead-letter chain) and sends one reminder per (bill, reminderNumber) through the notification channel port, idempotent",
+      "done": false
+    },
+    {
+      "step": "The service that owns the account status consumes evt.bill.suspension.requested and evt.bill.overdue.resolved (gated off by default), suspends and lifts by the rule in the description, idempotent per bill, with the decision of which service owns it recorded citing TMF",
+      "done": false
+    },
+    {
+      "step": "Queues and bindings are in scripts/rabbitmq/definitions.json and a raise-gitops task exists for the tmf-gitops mirror; consumer docs and the contract note which queue reads which event",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": false
+    }
+  ]
+}
