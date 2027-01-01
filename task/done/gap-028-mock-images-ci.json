@@ -1,7 +1,7 @@
 {
   "title": "Publish mock-gis and mock-billing images from CI",
   "description": "Split from gap-028-mock-provider-charts-followups. The mock charts (releases/charts/mock-*) point at ghcr.io/rohekood/mock-gis and mock-billing, which no CI job publishes, so the charts cannot be enabled. .github/workflows/ is a human-merge path: the PR must be merged by a human.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M2",
   "area": ".github/workflows",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:33:40Z",
@@ -51,16 +50,10 @@
     "pushed_at": "2027-01-01T12:34:46Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T12:37:15Z",
+    "reviewed_at": "2027-01-01T12:38:56Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1078",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "PR title still says 'Publish mock-gis, mock-inventory and mock-billing images from CI' but no mock-inventory image is delivered (the task title in task/gap-028-mock-images-ci.json also says it). Retitle the PR to mock-gis and mock-billing; body already matches.",
-        "file": "task/gap-028-mock-images-ci.json",
-        "line": 2
-      }
-    ],
-    "notes": "Template change is backward compatible (build_args default empty; build-push-action treats empty as no args); both Dockerfiles declare ARG CMD_PATH; I built both images locally with the CMD_PATH args successfully; actionlint v1.7.12 clean on both workflows; tag prefixes mock-gis-v/mock-billing-v do not collide with qualification-v*/pocv-v*; semantic-release scoped to the mock cmd dirs so parent service commits do not cut mock releases; packages: write only on the two jobs (plus workflow level as in every other *-ci.yml); push-only triggers so no secrets to fork PRs. The workflow has no pull_request trigger and the task branch name does not match the push filters, so CI on this PR does NOT build the images (only the generic CI/CodeQL runs); the build was verified locally instead. Follow-ups tracked in gap-028-mock-images-ci-followups."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review: PR title, task title, description and step 1 now name only mock-gis and mock-billing; decision recorded; diff since eba92602 touches only the task JSON. Earlier verification of the workflows stands (template backward compatible, both images built locally, actionlint clean, tag prefixes distinct). Human-merge path (.github/workflows). Follow-ups in gap-028-mock-images-ci-followups."
   }
 }
