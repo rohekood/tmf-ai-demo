@@ -13,16 +13,16 @@
       "done": true
     },
     {
-      "step": "Same tmf-gitops task: the events needs of service-catalog (gap-025-service-catalog-events): the chart now reads RABBITMQ_URL from the tmf-secrets secret (the key the other services use), so it must exist there and be reachable from the pods (networkPolicy egress to RabbitMQ 5672/5671 if network policies are on, the chart's networkPolicy.egress.rabbitmq.to), and the RabbitMQ topology (clusters/dev/release/rabbitmq) needs the durable topic exchange ex.domain.service, as in scripts/rabbitmq/definitions.json. No queue or binding exists yet (nothing consumes evt.service.specification.created|updated|deleted); the relay publishes non-mandatory, so events published while the exchange is unbound are dropped by the broker and a missing exchange makes every publish fail (the outbox row goes FAILED, then DEAD)",
-      "done": false
+      "step": "MOVED to raise-gitops-service-catalog-deployment-items-followups: Same tmf-gitops task: the events needs of service-catalog (gap-025-service-catalog-events): the chart now reads RABBITMQ_URL from the tmf-secrets secret (the key the other services use), so it must exist there and be reachable from the pods (networkPolicy egress to RabbitMQ 5672/5671 if network policies are on, the chart's networkPolicy.egress.rabbitmq.to), and the RabbitMQ topology (clusters/dev/release/rabbitmq) needs the durable topic exchange ex.domain.service, as in scripts/rabbitmq/definitions.json. No queue or binding exists yet (nothing consumes evt.service.specification.created|updated|deleted); the relay publishes non-mandatory, so events published while the exchange is unbound are dropped by the broker and a missing exchange makes every publish fail (the outbox row goes FAILED, then DEAD)",
+      "done": true
     },
     {
-      "step": "Same tmf-gitops task: set service-catalog.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist, the networkPolicy.ingress.from peers for the pods that will call the REST API (none until order decomposition or the BFF uses it), and the egress to Postgres for the service-catalog pods if network policies are on",
-      "done": false
+      "step": "MOVED to raise-gitops-service-catalog-deployment-items-followups: Same tmf-gitops task: set service-catalog.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist, the networkPolicy.ingress.from peers for the pods that will call the REST API (none until order decomposition or the BFF uses it), and the egress to Postgres for the service-catalog pods if network policies are on",
+      "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "step": "MOVED to raise-gitops-service-catalog-deployment-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "decisions": [
@@ -37,6 +37,12 @@
       "recorded_by": "raise-gitops triage agent",
       "decision": "Checklist item 1 (open a PR on the tmf-gitops board adding a task) is delivered by the tmf-gitops board task enable-service-catalog; the manifests and the remaining items stay open.",
       "rationale": "Board policy (orchestrator ruling 2027-01-01): an item that literally asks for a gitops board task is delivered once that task exists on tmf-gitops main. Verified on tmf-gitops origin/main (ad359f5) on 2027-01-01: task/enable-service-catalog.json was added by tmf-gitops PR #31 (merged 2026-12-31, commit edcf83f) and names this task in its description/folded list, covering the content of the item. Every other checklist item asks for manifests, secrets or a merged PR and stays unticked until those are on tmf-gitops main, so this task stays open."
+    },
+    {
+      "timestamp": "2027-01-01T21:08:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2-4 handed off as MOVED to raise-gitops-service-catalog-deployment-items-followups (created in this PR, carrying them in full and unticked); item 1 stays ticked.",
+      "rationale": "Verified on tmf-gitops origin/main (ad359f5) and its open PRs on 2027-01-01: the gitops board task enable-service-catalog exists on main (PR #31, edcf83f) and covers every item here (secret keys SERVICE_CATALOG_DB_URL/RABBITMQ_URL, ex.domain.service, tmf-platform.yaml enablement, network policy in tmf.yaml), so no new gitops task was needed and none was created. But none of the manifests are on gitops main: only open tmf-gitops PR #33 (ex.domain.service exchange under clusters/dev/release/rabbitmq/service-catalog, partial) exists; service-catalog.enabled, the image policy, the secret and the tmf.yaml egress do not, and enable-service-catalog is blocked on a missing service-catalog-v* image and owner prerequisites. Ticking items 2-4 as delivered would be false, and rewording them smaller is forbidden, so they are MOVED (ticked as a hand-off per docs/TASK_BOARD_CONVENTIONS.md; the work is done only when the follow-up delivers it). Rejected: leaving them unticked (this task's purpose, getting the items onto the gitops board, is met, and keeping it open duplicates the follow-up). The gitops board note: dev uses <svc>-secrets (service-catalog-secrets) instead of tmf-secrets and puts networkPolicy in clusters/dev/release/infra/network-policies/tmf.yaml, which the follow-up records."
     }
   ]
 }
