@@ -22,7 +22,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T22:41:00Z",
@@ -30,5 +30,11 @@
       "decision": "Item 1 handed off as MOVED to gap-003-devcontainer-shellcheck-install (unticked there). I did add a pinned shellcheck v0.10.0 static-binary install step to /workspaces/tmf-solution/.devcontainer/post-create.sh on disk (bash -n and shellcheck clean), but that folder is untracked and outside every repo, so it is not part of this PR and was not run. Items 2 and 3 are delivered: harness.json setup names shellcheck 0.10+, scripts/README.md apt line is version-aware.",
       "rationale": "Rejected ticking item 1 because nothing reviewable ships in this PR. Rejected running the installer: host is overloaded and the task forbids containers."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-003-shellcheck-scripts-followup-followups",
+    "pr_number": 1243,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1243",
+    "pushed_at": "2027-01-01T22:41:24Z"
+  }
 }
