@@ -64,5 +64,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. All 7 items verbatim with MOVED prefix, carried verbatim and unticked in the follow-up; corrections are separate items. Decisions append-only; gitops main has no product-configurator manifests; only this task's two files changed. One non-blocking finding tracked as a follow-up item (stale enable-product-configurator claim; tag and CI workflow verified present)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:28:53Z",
+    "verdict": "merge",
+    "notes": "Board-only. Diffed all 7 items against origin/main: verbatim except the MOVED prefix; ticked as hand-off per board practice, with a decision recording it. Follow-up carries all 7 verbatim and unticked plus separate correction items 8-12. Decisions append-only (first entry unchanged). Spot-checked: gitops main has no product-configurator manifests (tmf-platform.yaml has none), enable-product-configurator task exists there; shopping-cart chart templates env.configuratorUrl and fails on a duplicate env.extra (deployment.yaml:64-71); CI workflow and tag product-configurator-v1.0.0 exist; chart default secretName is tmf-secrets; tmf.yaml has allow-rabbitmq-egress and allow-postgres-egress. Diff only has this task's files. validate-task-board passes."
   }
 }
