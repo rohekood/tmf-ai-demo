@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:58:13Z",
@@ -47,5 +47,11 @@
       "decision": "The assurance chart values.yaml comment (which lists the queues) is not edited here; the chart/gitops topology items go to follow-up task gap-025-compensation-alert-gitops-topology.",
       "rationale": "A comment-only chart edit needs a chart version bump (docs/KUBERNETES.md s.6) in a shared chart area and belongs with the gitops queue declaration, which needs the owner's approval as a tmf-gitops PR."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-compensation-alert-assurance-consumer",
+    "pr_number": 1090,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1090",
+    "pushed_at": "2027-01-01T12:58:58Z"
+  }
 }
