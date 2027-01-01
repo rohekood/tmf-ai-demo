@@ -42,5 +42,11 @@
       "rationale": "PR #1213 carries the chart items of service-ordering; this follow-up carries only the assurance queue topology, broker permissions and deploy order that this task listed. Rejected: folding both into one follow-up, because each originating task would then have two owners for the same item."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-service-ordering-assurance-queue",
+    "pr_number": 1217,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1217",
+    "pushed_at": "2027-01-01T21:32:00Z"
+  }
 }
