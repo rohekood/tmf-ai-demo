@@ -28,6 +28,12 @@ var guardCases = []guardCase{
 	{"unknown value", "Active", "Suspended", domain.ErrInvalidStatus},
 }
 
+// A TMF632 value of the other party type is invalid.
+var wrongTypeCases = map[domain.PartyType]guardCase{
+	domain.PartyTypeIndividual:   {"closed individual", "Validated", "closed", domain.ErrInvalidStatus},
+	domain.PartyTypeOrganization: {"deceased organization", "Validated", "deceased", domain.ErrInvalidStatus},
+}
+
 // A rejected status leaves the party untouched and writes no event: the mocks have no UpdateX or
 // Publish expectation, so a call would panic, and AssertNotCalled names it.
 func assertNothingWritten(t *testing.T, repo *MockRepository, pub *mockTestPublisher) {
@@ -137,4 +143,101 @@ func TestHandlePatchParty_StatusGuardAllowsUnchanged(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestHandleUpdateParty_StatusGuardWrongPartyType(t *testing.T) {
+	for partyType, c := range wrongTypeCases {
+		t.Run(c.name, func(t *testing.T) {
+			h, repo, pub := setupHandlerWithMocks()
+			ctx := context.Background()
+			repo.On("GetParty", ctx, "g-5").Return(&domain.Party{ID: "g-5", Type: partyType, Status: c.from}, nil)
+			body, _ := json.Marshal(map[string]any{"@type": string(partyType), "id": "g-5", "givenName": "N", "tradingName": "N", "status": c.to})
+			assert.ErrorIs(t, h.HandleUpdateParty(ctx, amqp.Delivery{Body: body}), c.want)
+			assertNothingWritten(t, repo, pub)
+		})
+	}
+}
+
+func TestHandlePatchParty_StatusGuardWrongPartyType(t *testing.T) {
+	for partyType, c := range wrongTypeCases {
+		t.Run(c.name, func(t *testing.T) {
+			h, repo, pub := setupHandlerWithMocks()
+			ctx := context.Background()
+			party := domain.Party{ID: "g-6", Type: partyType, Status: c.from}
+			repo.On("GetParty", ctx, "g-6").Return(&party, nil)
+			repo.On("GetIndividual", ctx, "g-6").Return(&domain.Individual{Party: party}, nil)
+			repo.On("GetOrganization", ctx, "g-6").Return(&domain.Organization{Party: party}, nil)
+			st := c.to
+			body, _ := json.Marshal(PatchPartyPayload{ID: "g-6", Status: &st})
+			assert.ErrorIs(t, h.HandlePatchParty(ctx, amqp.Delivery{Body: body}), c.want)
+			assertNothingWritten(t, repo, pub)
+		})
+	}
+}
+
+// The TMF632 lower case status is stored capitalised, and the state change event carries the stored form.
+func TestStatusGuard_TMFSpellingStoredCapitalised(t *testing.T) {
+	cases := []struct {
+		typ      domain.PartyType
+		sent     string
+		want     string
+		viaPatch bool
+	}{
+		{domain.PartyTypeIndividual, "deceased", "Deceased", false},
+		{domain.PartyTypeIndividual, "deceased", "Deceased", true},
+		{domain.PartyTypeOrganization, "closed", "Closed", false},
+		{domain.PartyTypeOrganization, "closed", "Closed", true},
+		{domain.PartyTypeIndividual, "validated", "Validated", true},
+	}
+	for _, c := range cases {
+		t.Run(string(c.typ)+" "+c.sent, func(t *testing.T) {
+			h, repo, pub := setupHandlerWithMocks()
+			ctx := context.Background()
+			party := domain.Party{ID: "g-7", Type: c.typ, Status: "Initialized"}
+			repo.On("GetParty", ctx, "g-7").Return(&party, nil)
+			repo.On("GetIndividual", ctx, "g-7").Return(&domain.Individual{Party: party}, nil)
+			repo.On("GetOrganization", ctx, "g-7").Return(&domain.Organization{Party: party}, nil)
+			stored := testifymock.MatchedBy(func(p any) bool {
+				switch v := p.(type) {
+				case *domain.Individual:
+					return v.Status == c.want
+				case *domain.Organization:
+					return v.Status == c.want
+				}
+				return false
+			})
+			repo.On("UpdateIndividual", ctx, stored).Return(nil)
+			repo.On("UpdateOrganization", ctx, stored).Return(nil)
+			pub.On("Publish", ctx, EventExchange, testifymock.Anything, testifymock.Anything).Return(nil)
+			pub.On("Publish", ctx, "", testifymock.Anything, testifymock.Anything).Return(nil)
+
+			var err error
+			if c.viaPatch {
+				st := c.sent
+				body, _ := json.Marshal(PatchPartyPayload{ID: "g-7", Status: &st})
+				err = h.HandlePatchParty(ctx, amqp.Delivery{Body: body})
+			} else {
+				body, _ := json.Marshal(map[string]any{"@type": string(c.typ), "id": "g-7", "givenName": "N", "tradingName": "N", "status": c.sent})
+				err = h.HandleUpdateParty(ctx, amqp.Delivery{Body: body})
+			}
+			require.NoError(t, err)
+			var sawState bool
+			for _, call := range pub.Calls {
+				if call.Method == "Publish" && call.Arguments.String(2) == EvtPartyStateChange {
+					sawState = true
+					m := map[string]any{}
+					require.NoError(t, json.Unmarshal(marshalArg(t, call.Arguments.Get(3)), &m))
+					assert.Equal(t, c.want, m["newState"])
+				}
+			}
+			assert.True(t, sawState, "state change event published")
+		})
+	}
+}
+
+func marshalArg(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	require.NoError(t, err)
+	return b
 }

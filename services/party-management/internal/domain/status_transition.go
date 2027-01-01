@@ -3,11 +3,12 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 var (
-	// ErrInvalidStatus is the answer to an update or patch whose status is not one of the party
-	// statuses. It is an input error (INVALID_INPUT, 422 at the BFF).
+	// ErrInvalidStatus is the answer to an update or patch whose status is not a status of the party's
+	// type. It is an input error (INVALID_INPUT, 422 at the BFF).
 	ErrInvalidStatus = errors.New("invalid party status")
 	// ErrStatusTransition is the answer to an update or patch that would move the party between the
 	// ordinary statuses and the erasure statuses (DeletionPending, Deleted). Those are entered only by
@@ -21,22 +22,44 @@ func isErasureStatus(s PartyStatus) bool {
 	return s == PartyStatusDeletionPending || s == PartyStatusDeleted
 }
 
-// CheckStatusTransition decides whether an update or patch may move a party from status from to
-// status to. An empty or unchanged status is always allowed (the other fields of a DeletionPending
-// party may still be patched). Otherwise to must be a known status (ErrInvalidStatus), and neither
-// side may be DeletionPending or Deleted (ErrStatusTransition): only the erasure commands move a
-// party into or out of those.
-func CheckStatusTransition(from, to string) error {
+// statusesFor lists the statuses a party of type t may be given: the TMF632 values (individual:
+// initialized, validated, deceased; organization: initialized, validated, closed) plus the project
+// extensions Active, DeletionPending and Deleted. The TMF spelling is lower case; the stored one is the
+// capitalised form below.
+func statusesFor(t PartyType) []PartyStatus {
+	final := PartyStatusDeceased
+	if t == PartyTypeOrganization {
+		final = PartyStatusClosed
+	}
+	return []PartyStatus{PartyStatusInitialized, PartyStatusValidated, final, PartyStatusActive, PartyStatusDeletionPending, PartyStatusDeleted}
+}
+
+// CheckStatusTransition decides whether an update or patch may move a party of type t from status from
+// to status to, and returns the status to store. An empty status keeps from. The status is matched
+// case-insensitively (TMF632 spells it in lower case) and is returned in the stored, capitalised form.
+// An unchanged status is always allowed (the other fields of a DeletionPending party may still be
+// patched). Otherwise to must be a status of the party type (ErrInvalidStatus: deceased is for
+// individuals only, closed for organizations only), and neither side may be DeletionPending or Deleted
+// (ErrStatusTransition): only the erasure commands move a party into or out of those. Deceased and
+// Closed are not terminal: TMF632 names the values but defines no transitions.
+func CheckStatusTransition(t PartyType, from, to string) (string, error) {
 	if to == "" || to == from {
-		return nil
+		return from, nil
 	}
-	switch PartyStatus(to) {
-	case PartyStatusInitialized, PartyStatusValidated, PartyStatusActive, PartyStatusDeletionPending, PartyStatusDeleted:
-	default:
-		return fmt.Errorf("%w: %q", ErrInvalidStatus, to)
+	var next PartyStatus
+	for _, s := range statusesFor(t) {
+		if strings.EqualFold(to, string(s)) {
+			next = s
+		}
 	}
-	if isErasureStatus(PartyStatus(to)) || isErasureStatus(PartyStatus(from)) {
-		return fmt.Errorf("%w: %s to %s", ErrStatusTransition, from, to)
+	if next == "" {
+		return "", fmt.Errorf("%w: %q", ErrInvalidStatus, to)
 	}
-	return nil
+	if string(next) == from {
+		return from, nil
+	}
+	if isErasureStatus(next) || isErasureStatus(PartyStatus(from)) {
+		return "", fmt.Errorf("%w: %s to %s", ErrStatusTransition, from, next)
+	}
+	return string(next), nil
 }

@@ -27,9 +27,13 @@
     {
       "step": "100% coverage of services/party-management (COVERAGE_MODULES=services/party-management scripts/coverage-gate.sh go), run-checks green",
       "done": true
+    },
+    {
+      "step": "Rework: accept the TMF632 statuses per party type (deceased individual only, closed organization only, wrong type 422), accept the lower case TMF spelling normalised to the stored capitalised form, keep Active/DeletionPending/Deleted as extensions and the erasure guard (409); docs (ARCHITECTURE.md 3.1 rows, RELEASE_NOTES.md) and decisions updated. Evidence: domain and handler tests (update and patch, both types, state change event carries the stored form); mutations (drop the per-type final status, store as sent, drop the from-erasure check, patch organization checked as individual) each fail tests and were reverted",
+      "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:11:41Z",
@@ -40,14 +44,32 @@
     {
       "timestamp": "2027-01-01T04:11:41Z",
       "recorded_by": "task-worker",
-      "decision": "Valid status values on update/patch are Initialized, Validated, Active, DeletionPending, Deleted (case-sensitive); unchanged or omitted status is always allowed.",
-      "rationale": "Those are the TMF632 initialized/validated states plus this service's Active and saga states. Rejected: a free-form status (lets typos through) and also admitting Suspended/deceased/closed (nothing in the repo produces them for parties; UI and BFF never send a party status). Existing tests that patched to Suspended were changed to Initialized."
+      "decision": "SUPERSEDED (rework round 1, see the TMF632 decisions below): the first version accepted only Initialized, Validated, Active, DeletionPending, Deleted.",
+      "rationale": "Those are the TMF632 initialized/validated states plus this service's Active and saga states. Rejected: a free-form status (lets typos through) and also admitting Suspended/deceased/closed (nothing in the repo produces them for parties; UI and BFF never send a party status). Existing tests that patched to Suspended were changed to Initialized. Rejected at review: it contradicts TMF632 (deceased/closed missing, lower case refused)."
     },
     {
       "timestamp": "2027-01-01T04:11:41Z",
       "recorded_by": "task-worker",
       "decision": "No BFF change: replyStatus already maps CONFLICT to 409 and INVALID_INPUT to 422 for party RPC replies.",
       "rationale": "Checked services/self-service/bff/internal/transport/http/rpc_errors.go; changing the shared BFF area is unnecessary."
+    },
+    {
+      "timestamp": "2027-01-01T04:46:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Accepted statuses on update/patch follow TMF632 per party type: Individual initialized|validated|deceased, Organization initialized|validated|closed; a value of the other type (deceased for an organization, closed for an individual) is INVALID_INPUT (422). Active, DeletionPending and Deleted stay as documented project extensions; the erasure statuses stay guarded (409).",
+      "rationale": "Workspace rule: follow TM Forum intent over an earlier deviation. Source: TMF632 Party Management (v4 Individual.status / Organization.status descriptions: initialized, validated, deceased / closed; v5 IndividualStateType = initialized|validated|deceased, OrganizationStateType = initialized|validated|closed), as cited by the reviewer; the spec is not available offline in the repo or devcontainer, so it was not re-read from the OpenAPI file. Rejected: one shared list for both types (would allow a deceased organization)."
+    },
+    {
+      "timestamp": "2027-01-01T04:46:11Z",
+      "recorded_by": "task-worker",
+      "decision": "The status is matched case-insensitively and normalised to the stored capitalised form (Initialized, Validated, Deceased, Closed) before it is stored, published in evt.party.stateChange and compared with the stored one.",
+      "rationale": "Stored rows, search (status filter matches exactly), tests and producers use the capitalised form, so storing 'deceased' as sent would split one state into two spellings and break filters and the oldState/newState comparison. TMF632 spells the values in lower case, so the lower case input is accepted. Rejected: store as sent."
+    },
+    {
+      "timestamp": "2027-01-01T04:46:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Deceased and Closed are not terminal: leaving them through update or patch is allowed.",
+      "rationale": "TMF632 enumerates the status values but defines no transition rules (no terminal state is stated), so no extra restriction is added; a wrongly set final status must stay correctable. Only the erasure saga statuses are guarded, as they have own commands. Rejected: terminal deceased/closed (an invention beyond TMF632)."
     }
   ],
   "git": {
