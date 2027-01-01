@@ -9,23 +9,23 @@
   ],
   "checklist": [
     {
-      "step": "tmf-gitops (on hold, do when it resumes): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.order-management.customer.erasure with x-dead-letter-exchange q.order-management.customer.erasure.dlx, that fanout exchange, the queue q.order-management.customer.erasure.dlq and its binding, and the binding customer.events -> q.order-management.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes",
+      "step": "MOVED to raise-gitops-order-management-erasure-items: tmf-gitops (on hold, do when it resumes): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.order-management.customer.erasure with x-dead-letter-exchange q.order-management.customer.erasure.dlx, that fanout exchange, the queue q.order-management.customer.erasure.dlq and its binding, and the binding customer.events -> q.order-management.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes",
       "done": true
     },
     {
-      "step": "When the order-management Helm chart exists (gap-002-order-management-chart): set APP_ENV to the real environment name (never dev, development, test or local in a shared environment) and reference ERASURE_REF_KEY from an existing Secret (the same value as every other consumer, docs/PRODUCTION_SECRETS.md); the service refuses to start without it",
+      "step": "MOVED to raise-gitops-order-management-erasure-items: When the order-management Helm chart exists (gap-002-order-management-chart): set APP_ENV to the real environment name (never dev, development, test or local in a shared environment) and reference ERASURE_REF_KEY from an existing Secret (the same value as every other consumer, docs/PRODUCTION_SECRETS.md); the service refuses to start without it",
       "done": true
     },
     {
-      "step": "Delete the anonymised product orders (customer_id erased-*) and their audit rows when the 7-year period ends: the retention job belongs to real-data-retention-policy; add order-management's product_orders (kind purchase and termination, clock: created_at) to its table list, and prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4",
+      "step": "MOVED to real-gdpr-erasure-order-management-retention: Delete the anonymised product orders (customer_id erased-*) and their audit rows when the 7-year period ends: the retention job belongs to real-data-retention-policy; add order-management's product_orders (kind purchase and termination, clock: created_at) to its table list, and prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4",
       "done": true
     },
     {
-      "step": "The 13-month audit retention of rows that are not product_orders (product_terminations has no customer column and is never matched by the redaction) belongs to real-audit-log-retention: confirm its prune job keeps working on the rows audit.redact_subject marked redacted",
+      "step": "MOVED to real-gdpr-erasure-order-management-retention: The 13-month audit retention of rows that are not product_orders (product_terminations has no customer column and is never matched by the redaction) belongs to real-audit-log-retention: confirm its prune job keeps working on the rows audit.redact_subject marked redacted",
       "done": true
     },
     {
-      "step": "DECIDED 2026-12-29 (owner): pseudonymise. On erasure audit.logged_actions.user_name is replaced with the tombstone id where it equals the erased customer (staff names stay), for pre-erase writes by the customer too. Done as a separate kit/contract task: update PERSONAL_DATA.md 4.8 and the kit's audit.redact_subject template for all services, then pick up the change here",
+      "step": "Already delivered by real-gdpr-erasure-audit-user-pseudonymise-services (PR #840, migration 000010_audit_redact_pseudonymise_actor): DECIDED 2026-12-29 (owner): pseudonymise. On erasure audit.logged_actions.user_name is replaced with the tombstone id where it equals the erased customer (staff names stay), for pre-erase writes by the customer too. Done as a separate kit/contract task: update PERSONAL_DATA.md 4.8 and the kit's audit.redact_subject template for all services, then pick up the change here",
       "done": true
     },
     {
@@ -33,11 +33,11 @@
       "done": true
     },
     {
-      "step": "An erased customer's pending outbox rows go DEAD, so a saga in flight stalls on the missing evt.order.management.* reply (accepted by PERSONAL_DATA.md 4.5.3 only if the saga reaches a terminal state first). Add a runbook or an operator query for sagas of erased customers left without a reply, or confirm the saga timeout compensates",
+      "step": "MOVED to real-gdpr-erasure-order-management-stuck-orders: An erased customer's pending outbox rows go DEAD, so a saga in flight stalls on the missing evt.order.management.* reply (accepted by PERSONAL_DATA.md 4.5.3 only if the saga reaches a terminal state first). Add a runbook or an operator query for sagas of erased customers left without a reply, or confirm the saga timeout compensates (runbook delivered here, s.1.8; the real fix for the anonymised order that stays non-terminal is the new task)",
       "done": true
     },
     {
-      "step": "scripts/*.sh shellcheck could not run in the review environment (shellcheck not installed in the devcontainer): add it to the devcontainer so the shellcheck check runs",
+      "step": "MOVED to ci-shellcheck-devcontainer-setup: scripts/*.sh shellcheck could not run in the review environment (shellcheck not installed in the devcontainer): add it to the devcontainer so the shellcheck check runs",
       "done": true
     }
   ],
@@ -77,9 +77,15 @@
       "recorded_by": "task-worker",
       "decision": "Item 8 (shellcheck in the devcontainer) is covered by the existing open task ci-shellcheck-devcontainer-setup; not implemented here.",
       "rationale": ".devcontainer and .claude/ are outside this task's area and .claude/ is a human merge path; that task already asks for shellcheck pinned to v0.10.0 and a harness check."
+    },
+    {
+      "timestamp": "2027-01-01T12:53:36Z",
+      "recorded_by": "task-worker",
+      "decision": "Review round 1: checklist items 1-5 and 8 reworded as MOVED / already delivered (item 5: PR #840, migration 000010). Item 7 gap (an erased customer's order left acknowledged/inProgress because no late created reply triggers the compensating cancel) is NOT fixed in this PR; it is tracked by the new open task real-gdpr-erasure-order-management-stuck-orders.",
+      "rationale": "Moving an erased order to a terminal state is not small or safe: TMF622 (cancelProductOrder, ProductOrder state cancelled; failed is for an order that could not be fulfilled) intends cancelled for an order abandoned before completion, but the cancel rule (RequestCancel) refuses orders whose service order completed or whose installation visit is booked, so the erasure consumer needs its own path with a reason, product-inventory and evt.order.management.cancelled implications, state-machine and audit/outbox handling, and a mutation-tested erasure test. That touches the erasure transaction and saga contract in services/order-management, which is in flight elsewhere. Rejected: forcing state=cancelled in the erasure SQL (would skip the refusal rules and leave resources allocated); doing it here (widens a docs/log-only follow-up PR)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/real-gdpr-erasure-order-management-followups",
     "pr_number": 1085,

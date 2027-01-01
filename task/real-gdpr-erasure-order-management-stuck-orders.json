@@ -1,0 +1,24 @@
+{
+  "title": "Order management: move the orders of an erased customer to a terminal state",
+  "description": "Split from real-gdpr-erasure-order-management-followups (item 7). An erase anonymises the customer's product orders (customer_id erased-<uuid>) and moves their pending outbox rows to DEAD, so the late created reply that would trigger the saga's compensating cmd.order.management.cancel never comes; the saga times out in pocv and releases inventory and payment, but the order itself can stay acknowledged or inProgress for the 7-year retention (runbook in services/order-management/docs/ARCHITECTURE.md s.1.8). Per TMF622 the state for an order abandoned before completion is cancelled (cancelProductOrder); failed is for an order whose fulfilment failed. Extend the erasure path (or a sweep) so a non-terminal order of an erased customer is moved to cancelled through the domain cancel rules.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management",
+  "depends_on": [
+    "real-gdpr-erasure-order-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide and document in services/order-management/docs/ARCHITECTURE.md s.1.8 which path moves the order (in the erase transaction or a sweep of product_orders with customer_id LIKE 'erased-%' and a non-terminal state), citing TMF622 state cancelled, and how orders whose service order completed or whose installation is booked are handled (RequestCancel refuses them)",
+      "done": false
+    },
+    {
+      "step": "Implement it with an audit row and no personal data in the event or log; tests against real Postgres at 100% coverage, with a mutation (skipping the transition) that fails a test",
+      "done": false
+    },
+    {
+      "step": "Replace the operator query in the s.1.8 runbook by a note that the state is automatic (keep a query for the refused cases)",
+      "done": false
+    }
+  ]
+}
