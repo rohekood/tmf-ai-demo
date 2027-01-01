@@ -18,11 +18,15 @@ import (
 // Limiter scopes, used in the rejection log and counters.
 const (
 	scopeUser      = "user"       // authenticated /api caller, keyed by token sub
+	scopePreAuth   = "preauth"    // every /api request before authentication, keyed by client address
 	scopeIP        = "ip"         // /api caller without an identity, keyed by client address
 	scopeWSIP      = "ws-ip"      // websocket connect, keyed by client address
 	scopeWSUser    = "ws-user"    // websocket connect, keyed by token sub
 	scopeWSMessage = "ws-message" // data frames on one websocket connection
 )
+
+// allScopes lists every scope, in the order /metrics prints them.
+var allScopes = []string{scopePreAuth, scopeUser, scopeIP, scopeWSIP, scopeWSUser, scopeWSMessage}
 
 // codeRateLimited is the error code of the 429 response body.
 const codeRateLimited = "RATE_LIMITED"
@@ -35,11 +39,12 @@ const logEvery = 100
 // services/self-service/docs/BFF_RATE_LIMITING.md). A nil *RateLimiter limits
 // nothing, which is how RATE_LIMIT_ENABLED=false is wired.
 type RateLimiter struct {
-	cfg    ratelimit.Config
-	user   *ratelimit.Store
-	ip     *ratelimit.Store
-	wsIP   *ratelimit.Store
-	wsUser *ratelimit.Store
+	cfg     ratelimit.Config
+	user    *ratelimit.Store
+	preAuth *ratelimit.Store
+	ip      *ratelimit.Store
+	wsIP    *ratelimit.Store
+	wsUser  *ratelimit.Store
 
 	rejected map[string]*atomic.Uint64
 }
@@ -56,12 +61,13 @@ func newRateLimiter(cfg ratelimit.Config, now func() time.Time) *RateLimiter {
 	rl := &RateLimiter{
 		cfg:      cfg,
 		user:     ratelimit.NewStore(cfg.User, cfg.MaxKeys, now),
+		preAuth:  ratelimit.NewStore(cfg.PreAuth, cfg.MaxKeys, now),
 		ip:       ratelimit.NewStore(cfg.IP, cfg.MaxKeys, now),
 		wsIP:     ratelimit.NewStore(cfg.WSConnect, cfg.MaxKeys, now),
 		wsUser:   ratelimit.NewStore(cfg.WSConnect, cfg.MaxKeys, now),
 		rejected: map[string]*atomic.Uint64{},
 	}
-	for _, s := range []string{scopeUser, scopeIP, scopeWSIP, scopeWSUser, scopeWSMessage} {
+	for _, s := range allScopes {
 		rl.rejected[s] = new(atomic.Uint64)
 	}
 	return rl
@@ -73,6 +79,27 @@ func (rl *RateLimiter) Rejected(scope string) uint64 {
 		return 0
 	}
 	return rl.rejected[scope].Load()
+}
+
+// PreAuth is the coarse per-address ceiling on /api, placed before the auth
+// middleware so requests that fail authentication are counted too. The ceiling is
+// high (a person never reaches it) and its bucket is separate from the per-user and
+// anonymous ones. CORS preflight (OPTIONS) is not counted. Only wrap /api with it:
+// the probes, /metrics and the websocket routes are elsewhere.
+func (rl *RateLimiter) PreAuth(next http.Handler) http.Handler {
+	if rl == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodOptions {
+			key := ratelimit.ClientKey(r, rl.cfg.TrustedProxies)
+			if ok, retry := rl.preAuth.Allow(key); !ok {
+				rl.reject(w, r, scopePreAuth, key, retry)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // API limits an /api request: per user when the request carries a validated

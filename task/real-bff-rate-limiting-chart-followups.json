@@ -1,0 +1,45 @@
+{
+  "title": "BFF rate limiting: chart, compose and nginx hardening",
+  "description": "Split from real-bff-rate-limiting-followups (chart, compose and nginx are shared areas). The BFF's own default for RATE_LIMIT_TRUSTED_PROXIES is already empty (trust nobody); the chart and compose override it with every private range, so any pod that can reach the BFF or nginx can pick its own per-IP bucket. The BFF now also has a preauth scope (RATE_LIMIT_PREAUTH_RPS/BURST) and GET /metrics (bff_rate_limit_rejected_total{scope}); neither is wired into deploy config yet. See services/self-service/docs/BFF_RATE_LIMITING.md.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts",
+  "depends_on": [
+    "real-bff-rate-limiting-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Narrow the bff chart and docker-compose default of RATE_LIMIT_TRUSTED_PROXIES from the private ranges to the pod network and ingress controller CIDRs where known (empty = trust nobody is the BFF binary default); keep the docs table in BFF_RATE_LIMITING.md in sync",
+      "done": false
+    },
+    {
+      "step": "Narrow the self-service nginx real_ip trusted ranges the same way",
+      "done": false
+    },
+    {
+      "step": "Turn networkPolicy.enabled on by default for the bff and self-service charts, and allow the metrics scraper to reach the BFF port",
+      "done": false
+    },
+    {
+      "step": "Expose env.rateLimit.preauth (RATE_LIMIT_PREAUTH_RPS/BURST) in the bff chart and docker-compose.yml",
+      "done": false
+    },
+    {
+      "step": "Add the scrape configuration for the BFF /metrics and an alert on sustained rate(bff_rate_limit_rejected_total[5m]) > 0 (for example a PrometheusRule or the cluster's existing alert mechanism)",
+      "done": false
+    },
+    {
+      "step": "Bump each changed chart and, in the same PR and step, the umbrella releases/charts/tmf-platform/Chart.yaml with Chart.lock refreshed (docs/KUBERNETES.md section 6); scripts/check-helm-charts.sh passes; open the tmf-gitops follow-up for any values the owner must set",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:29:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as the destination of the chart, compose and nginx items of real-bff-rate-limiting-followups.",
+      "rationale": "Those files are shared areas being edited by other work; the BFF-side items were done in real-bff-rate-limiting-followups. Narrowing the trusted proxies needs the cluster's pod and ingress CIDRs, which the repository does not state, so it must be confirmed against the gitops environment rather than guessed."
+    }
+  ]
+}

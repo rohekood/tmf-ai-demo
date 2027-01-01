@@ -15,7 +15,7 @@ func TestParseEnvDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := Defaults()
-	if !cfg.Enabled || cfg.User != d.User || cfg.IP != d.IP || cfg.WSConnect != d.WSConnect ||
+	if !cfg.Enabled || cfg.User != d.User || cfg.IP != d.IP || cfg.PreAuth != d.PreAuth || cfg.WSConnect != d.WSConnect ||
 		cfg.WSMessage != d.WSMessage || cfg.MaxKeys != d.MaxKeys || len(cfg.TrustedProxies) != 0 {
 		t.Fatalf("cfg = %+v, want defaults %+v", cfg, d)
 	}
@@ -35,6 +35,8 @@ func TestParseEnvOverrides(t *testing.T) {
 		"RATE_LIMIT_USER_BURST":       "7",
 		"RATE_LIMIT_IP_RPS":           "1",
 		"RATE_LIMIT_IP_BURST":         "2",
+		"RATE_LIMIT_PREAUTH_RPS":      "8",
+		"RATE_LIMIT_PREAUTH_BURST":    "9",
 		"RATE_LIMIT_WS_CONNECT_RPS":   "3",
 		"RATE_LIMIT_WS_CONNECT_BURST": "4",
 		"RATE_LIMIT_WS_MESSAGE_RPS":   "5",
@@ -45,7 +47,7 @@ func TestParseEnvOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Enabled || cfg.User != (Limit{2.5, 7}) || cfg.IP != (Limit{1, 2}) || cfg.WSConnect != (Limit{3, 4}) ||
+	if cfg.Enabled || cfg.User != (Limit{2.5, 7}) || cfg.IP != (Limit{1, 2}) || cfg.PreAuth != (Limit{8, 9}) || cfg.WSConnect != (Limit{3, 4}) ||
 		cfg.WSMessage != (Limit{5, 6}) || cfg.MaxKeys != 99 || len(cfg.TrustedProxies) != 3 {
 		t.Fatalf("cfg = %+v", cfg)
 	}
@@ -59,6 +61,7 @@ func TestParseEnvRejectsBadValues(t *testing.T) {
 		"RATE_LIMIT_ENABLED":         "maybe",
 		"RATE_LIMIT_USER_RPS":        "0",
 		"RATE_LIMIT_IP_RPS":          "fast",
+		"RATE_LIMIT_PREAUTH_BURST":   "0",
 		"RATE_LIMIT_WS_CONNECT_RPS":  "-1",
 		"RATE_LIMIT_WS_MESSAGE_RPS":  "NaN",
 		"RATE_LIMIT_USER_BURST":      "0",

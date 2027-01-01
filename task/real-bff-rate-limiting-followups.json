@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-bff-rate-limiting review",
   "description": "Non-blocking findings from the review of PR #792 (https://github.com/rohekood/tmf-ai-demo/pull/792), parent task real-bff-rate-limiting.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -9,26 +9,55 @@
   ],
   "checklist": [
     {
-      "step": "Production default for RATE_LIMIT_TRUSTED_PROXIES (chart, compose, nginx real_ip) trusts every private range, so any pod that can reach the BFF or the self-service nginx directly can set X-Forwarded-For and pick its own bucket (review smoke: 10 parallel anonymous calls straight to the BFF, each with a different XFF, were all admitted; without XFF 5 of 10 got 429). Authenticated per-user limits are unaffected, but the anonymous qualification and websocket-connect per-IP limits can be evaded in-cluster. Narrow the default to the pod network and ingress controller CIDRs where known, and turn networkPolicy.enabled on by default for the bff and self-service charts (the policy already restricts BFF ingress to the self-service pods and the ingress namespace); document the dependency in BFF_RATE_LIMITING.md",
-      "done": false
+      "step": "Production default for RATE_LIMIT_TRUSTED_PROXIES (chart, compose, nginx real_ip) trusts every private range, so any pod that can reach the BFF or the self-service nginx directly can set X-Forwarded-For and pick its own bucket (review smoke: 10 parallel anonymous calls straight to the BFF, each with a different XFF, were all admitted; without XFF 5 of 10 got 429). Authenticated per-user limits are unaffected, but the anonymous qualification and websocket-connect per-IP limits can be evaded in-cluster. Narrow the default to the pod network and ingress controller CIDRs where known, and turn networkPolicy.enabled on by default for the bff and self-service charts (the policy already restricts BFF ingress to the self-service pods and the ingress namespace); document the dependency in BFF_RATE_LIMITING.md -- BFF part DONE: the BFF's own default is already empty (trust nobody), documented in BFF_RATE_LIMITING.md. Chart, compose, nginx and networkPolicy parts MOVED to real-bff-rate-limiting-chart-followups",
+      "done": true
     },
     {
       "step": "Failed authentication is unlimited (401s are produced before the limiter) and the docs say to rely on an ingress per-address limit, but no chart or compose file configures one (no limit-rps annotation anywhere in releases/charts). Add a coarse pre-auth per-IP limiter in the BFF (high ceiling, separate bucket, exempting health checks and preflight) or ship the ingress annotation in the chart values; add a test",
-      "done": false
+      "done": true
     },
     {
       "step": "UI apiClient retries any 429 for every method on the claim that a 429 is always emitted before processing. True today (the limiter runs before every /api handler and before ws upgrade), but nothing pins it and a 429 relayed from a downstream service or proxy after side effects would be retried too. Retry non-idempotent methods only when the response body code is RATE_LIMITED (or add a test that fails if a 429 is produced after a handler ran)",
       "done": true
     },
     {
-      "step": "No browser/screenshot smoke of the shop under a 429 was done in review (HTTP-level and websocket smoke only); add a Playwright check of the retry wait and the error shown after a second 429",
-      "done": false
+      "step": "No browser/screenshot smoke of the shop under a 429 was done in review (HTTP-level and websocket smoke only); add a Playwright check of the retry wait and the error shown after a second 429 -- MOVED to real-bff-rate-limiting-playwright-429",
+      "done": true
     },
     {
-      "step": "No metrics for rejections (documented gap): add a BFF /metrics endpoint exposing RateLimiter.Rejected per scope and alert on sustained rejects",
-      "done": false
+      "step": "No metrics for rejections (documented gap): add a BFF /metrics endpoint exposing RateLimiter.Rejected per scope and alert on sustained rejects -- BFF /metrics endpoint done; the alert and scrape configuration are MOVED to real-bff-rate-limiting-chart-followups",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:29:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Trusted-proxies: no BFF code change; the chart, compose and nginx defaults move to real-bff-rate-limiting-chart-followups.",
+      "rationale": "ratelimit.Defaults() leaves TrustedProxies empty, the safest default (RFC 7239 section 8 and general practice: honour a forwarded header only from proxies you control; TMF630 sets no rule on this). The wide private-range default lives only in the chart, compose and nginx, shared areas whose narrower CIDRs the repo does not state. Rejected: guessing CIDRs, which could key every anonymous caller into one bucket."
+    },
+    {
+      "timestamp": "2027-01-01T13:29:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Failed-auth limiting is a BFF preauth scope: per-address, 100 req/s burst 300, separate bucket, applied to every /api request before authentication, skipping OPTIONS; health, metrics and websocket routes are outside it.",
+      "rationale": "Done in the BFF rather than an ingress annotation, which would be a chart change and not testable here. Ceiling is high so office NATs are unaffected. Rejected: reusing the ip bucket (it is tight and would throttle signed-in users behind a NAT)."
+    },
+    {
+      "timestamp": "2027-01-01T13:29:59Z",
+      "recorded_by": "task-worker",
+      "decision": "/metrics is hand-written Prometheus text exposition with no new dependency, unauthenticated, outside /api.",
+      "rationale": "Only a few counters exist; pulling in prometheus/client_golang adds a dependency and licence review for little. Not reachable through nginx (it proxies only /api/ and /ws/); scraper access is restricted by networkPolicy (chart follow-up)."
+    },
+    {
+      "timestamp": "2027-01-01T13:29:59Z",
+      "recorded_by": "task-worker",
+      "decision": "No chart or compose file is changed in this PR, so no chart or umbrella bump is needed here.",
+      "rationale": "Per the coordinator correction, any chart change must bump the umbrella in the same PR; the chart work is in its own task that carries that step."
+    }
+  ],
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-bff-rate-limiting-followups"
+  }
 }

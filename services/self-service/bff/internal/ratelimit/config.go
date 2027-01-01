@@ -18,6 +18,9 @@ type Config struct {
 	// IP limits /api requests without a valid identity (the public qualification
 	// routes), keyed by client address.
 	IP Limit
+	// PreAuth is a coarse per-address ceiling on every /api request, counted before
+	// the token is checked, so failed authentication cannot be sent unlimited.
+	PreAuth Limit
 	// WSConnect limits websocket connects, per client address and per user.
 	WSConnect Limit
 	// WSMessage limits the data frames a connected websocket client sends, per connection.
@@ -35,6 +38,7 @@ func Defaults() Config {
 		Enabled:   true,
 		User:      Limit{Rate: 20, Burst: 60},
 		IP:        Limit{Rate: 5, Burst: 20},
+		PreAuth:   Limit{Rate: 100, Burst: 300},
 		WSConnect: Limit{Rate: 0.5, Burst: 10},
 		WSMessage: Limit{Rate: 10, Burst: 20},
 		MaxKeys:   50000,
@@ -61,7 +65,7 @@ func ParseEnv(lookup func(string) (string, bool)) (Config, error) {
 	limits := []struct {
 		name string
 		l    *Limit
-	}{{"USER", &cfg.User}, {"IP", &cfg.IP}, {"WS_CONNECT", &cfg.WSConnect}, {"WS_MESSAGE", &cfg.WSMessage}}
+	}{{"USER", &cfg.User}, {"IP", &cfg.IP}, {"PREAUTH", &cfg.PreAuth}, {"WS_CONNECT", &cfg.WSConnect}, {"WS_MESSAGE", &cfg.WSMessage}}
 	for _, lim := range limits {
 		if v, ok := get("RATE_LIMIT_" + lim.name + "_RPS"); ok {
 			r, err := strconv.ParseFloat(v, 64)

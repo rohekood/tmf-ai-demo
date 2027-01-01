@@ -236,6 +236,8 @@ func run() error {
 	// 7b. Liveness and readiness probes (unauthenticated, outside /api). Readiness
 	// follows the RPC connection, which the RPC client re-dials by itself.
 	httpTransport.RegisterHealthRoutes(mux, rpcClient.Connected)
+	// 7c. Rate limit rejection counters for the in-cluster scraper (not proxied by nginx).
+	httpTransport.RegisterMetricsRoute(mux, limiter)
 
 	// 8. Register API Routes
 	handler := httpTransport.NewHandler(rpcClient, hub)
@@ -285,9 +287,13 @@ func run() error {
 	authMiddleware := auth.EnsureValidToken(authValidator, cfg.Auth0Domain, cfg.Auth0Audience)
 	optionalAuth := auth.OptionalToken(authValidator)
 
+	// Every /api request also passes limiter.PreAuth before authentication: a coarse
+	// per-address ceiling that bounds failed authentication.
 	// /api requests are rate limited after authentication, so the limiter sees the
 	// caller's identity: per user for a valid token, per client address otherwise.
 	apiMux := limiter.API(mux)
+	publicAPI := limiter.PreAuth(optionalAuth(apiMux))
+	protectedAPI := limiter.PreAuth(authMiddleware(apiMux))
 
 	// Wrap mux with Auth middleware selectively
 	var authenticatedHandler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -296,9 +302,9 @@ func run() error {
 			// Non-API routes (e.g. WebSocket upgrades) are not auth-gated here.
 			mux.ServeHTTP(w, r)
 		case auth.IsPublicRoute(r.Method, r.URL.Path):
-			optionalAuth(apiMux).ServeHTTP(w, r)
+			publicAPI.ServeHTTP(w, r)
 		default:
-			authMiddleware(apiMux).ServeHTTP(w, r)
+			protectedAPI.ServeHTTP(w, r)
 		}
 	})
 

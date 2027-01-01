@@ -34,6 +34,7 @@ func rlConfig() ratelimit.Config {
 	return ratelimit.Config{
 		Enabled:   true,
 		User:      ratelimit.Limit{Rate: 1, Burst: 3},
+		PreAuth:   ratelimit.Limit{Rate: 1, Burst: 5},
 		IP:        ratelimit.Limit{Rate: 1, Burst: 2},
 		WSConnect: ratelimit.Limit{Rate: 1, Burst: 2},
 		WSMessage: ratelimit.Limit{Rate: 1, Burst: 2},
@@ -356,4 +357,91 @@ func TestHub_ServeWs_MessageLimitClosesConnection(t *testing.T) {
 		}
 	}
 	expectPolicyClose(t, c)
+}
+
+func TestRateLimiter_PreAuthCountsEveryRequestPerAddress(t *testing.T) {
+	rl, clock := newTestLimiter(rlConfig())
+	// The inner handler stands in for auth: it refuses every request with 401.
+	h := rl.PreAuth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	for i := 0; i < 5; i++ {
+		if w := do(h, "203.0.113.1:1", ""); w.Code != http.StatusUnauthorized {
+			t.Fatalf("request %d: %d, want 401", i, w.Code)
+		}
+	}
+	w := do(h, "203.0.113.1:1", "")
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "1" {
+		t.Fatalf("failed auth over the ceiling: %d retry-after=%q, want 429/1", w.Code, w.Header().Get("Retry-After"))
+	}
+	if got := rl.Rejected(scopePreAuth); got != 1 {
+		t.Errorf("preauth rejected = %d, want 1", got)
+	}
+	if w := do(h, "203.0.113.2:1", ""); w.Code != http.StatusUnauthorized {
+		t.Errorf("another address: %d, want 401", w.Code)
+	}
+	// Preflight is never counted, even from the exhausted address.
+	r := httptest.NewRequest(http.MethodOptions, "/api/x", nil)
+	r.RemoteAddr = "203.0.113.1:1"
+	pw := httptest.NewRecorder()
+	h.ServeHTTP(pw, r)
+	if pw.Code != http.StatusUnauthorized {
+		t.Errorf("OPTIONS: %d, want passed through", pw.Code)
+	}
+	clock.advance(time.Second)
+	if w := do(h, "203.0.113.1:1", ""); w.Code != http.StatusUnauthorized {
+		t.Errorf("after refill: %d, want 401", w.Code)
+	}
+	// The preauth bucket is separate from the per-user one.
+	if w := do(rl.API(okHandler), "203.0.113.1:1", "alice"); w.Code != http.StatusNoContent {
+		t.Errorf("user bucket affected by preauth: %d", w.Code)
+	}
+}
+
+func TestRateLimiter_PreAuthNilLimitsNothing(t *testing.T) {
+	var rl *RateLimiter
+	if w := do(rl.PreAuth(okHandler), "203.0.113.1:1", ""); w.Code != http.StatusNoContent {
+		t.Fatalf("nil PreAuth: %d", w.Code)
+	}
+}
+
+func TestMetricsRoute(t *testing.T) {
+	scrape := func(rl *RateLimiter) (int, string, string) {
+		mux := http.NewServeMux()
+		RegisterMetricsRoute(mux, rl)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		return w.Code, w.Header().Get("Content-Type"), w.Body.String()
+	}
+	rl, _ := newTestLimiter(rlConfig())
+	h := rl.API(okHandler)
+	for i := 0; i < 5; i++ { // burst 3, so 2 rejected
+		do(h, "203.0.113.1:1", "alice")
+	}
+	code, ct, body := scrape(rl)
+	if code != http.StatusOK || !strings.HasPrefix(ct, "text/plain; version=0.0.4") {
+		t.Fatalf("code=%d content-type=%q", code, ct)
+	}
+	for _, want := range []string{
+		"bff_rate_limit_enabled 1\n",
+		`bff_rate_limit_rejected_total{scope="user"} 2` + "\n",
+		`bff_rate_limit_rejected_total{scope="preauth"} 0` + "\n",
+		`bff_rate_limit_rejected_total{scope="ws-message"} 0` + "\n",
+		"# TYPE bff_rate_limit_rejected_total counter\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("metrics missing %q in:\n%s", want, body)
+		}
+	}
+	// Limiting off: still served, all zero.
+	_, _, off := scrape(nil)
+	if !strings.Contains(off, "bff_rate_limit_enabled 0\n") || !strings.Contains(off, `{scope="user"} 0`) {
+		t.Errorf("disabled metrics:\n%s", off)
+	}
+	// Only GET.
+	mux := http.NewServeMux()
+	RegisterMetricsRoute(mux, rl)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/metrics", nil))
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /metrics: %d", w.Code)
+	}
 }

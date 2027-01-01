@@ -455,6 +455,37 @@ func TestRun_RateLimitsAPIPerUserAndExemptsProbes(t *testing.T) {
 	}
 }
 
+func TestRun_LimitsFailedAuthenticationAndServesMetrics(t *testing.T) {
+	t.Setenv("RATE_LIMIT_PREAUTH_RPS", "0.001")
+	t.Setenv("RATE_LIMIT_PREAUTH_BURST", "2")
+	handler, stop := serveRun(t)
+	defer stop()
+
+	bad := map[string]string{"Authorization": "Bearer bad"}
+	for i := 0; i < 2; i++ {
+		if rr := get(handler, "/api/customers", "203.0.113.9:1", bad); rr.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: %d, want 401", i, rr.Code)
+		}
+	}
+	if rr := get(handler, "/api/customers", "203.0.113.9:1", bad); rr.Code != http.StatusTooManyRequests {
+		t.Fatalf("third failed attempt: %d, want 429", rr.Code)
+	}
+	// The public route shares the address bucket; another address and the probes are not affected.
+	if rr := get(handler, "/api/qualification/session/abc", "203.0.113.9:1", nil); rr.Code != http.StatusTooManyRequests {
+		t.Errorf("public route from the exhausted address: %d, want 429", rr.Code)
+	}
+	if rr := get(handler, "/api/customers", "203.0.113.10:1", bad); rr.Code != http.StatusUnauthorized {
+		t.Errorf("other address: %d, want 401", rr.Code)
+	}
+	if rr := get(handler, "/healthz", "203.0.113.9:1", nil); rr.Code != http.StatusOK {
+		t.Errorf("/healthz: %d", rr.Code)
+	}
+	rr := get(handler, "/metrics", "203.0.113.9:1", nil)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `bff_rate_limit_rejected_total{scope="preauth"} 2`) {
+		t.Fatalf("/metrics: %d\n%s", rr.Code, rr.Body.String())
+	}
+}
+
 func TestRun_RateLimitsWebSocketConnects(t *testing.T) {
 	t.Setenv("RATE_LIMIT_WS_CONNECT_RPS", "0.001")
 	t.Setenv("RATE_LIMIT_WS_CONNECT_BURST", "1")
