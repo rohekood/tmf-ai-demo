@@ -58,5 +58,11 @@
       "rationale": "Item 3 lists only evt.order.management.termination.requested, but scripts/rabbitmq/definitions.json binds ex.domain.order -> q.billing.invoicing for evt.order.management.termination.requested, evt.order.management.completed and evt.payment.refunded (and the dlx binding); with passive declare a missing binding is silent, so the follow-up lists all three. Item 4 says the RABBITMQ_URL key of tmf-secrets exists already: that is wrong for dev, whose Secrets are <svc>-secrets (billing-invoicing-secrets, SOPS in rainoko/enercon-gitops, created by the owner per enable-billing-invoicing); tmf-gitops has no RABBITMQ_URL in its manifests (only the README), as gap-025-invoicing-chart-broker-followups item 3 already noted. The chart reads env.rabbitmq.secretName (default env.secretName) key RABBITMQ_URL (releases/charts/billing-invoicing/templates/deployment.yaml), so the correct check is against billing-invoicing-secrets. Rejected: rewording the originals (conventions forbid it) and editing gap-025-invoicing-chart-broker-followups (another task)."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-billing-invoicing-broker-items",
+    "pr_number": 1198,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1198",
+    "pushed_at": "2027-01-01T21:20:21Z"
+  }
 }
