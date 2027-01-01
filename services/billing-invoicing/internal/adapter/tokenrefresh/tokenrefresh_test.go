@@ -2,16 +2,21 @@ package tokenrefresh
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"tmf/pkg/apiauth"
 )
 
 type counting struct {
@@ -24,6 +29,18 @@ func (c counting) Token(context.Context) (string, error) {
 		return "", c.err
 	}
 	return "tok-" + string(rune('0'+c.n.Add(1))), nil
+}
+
+// caching fetches its token once, like apiauth.ClientCredentials, and counts the fetches.
+type caching struct {
+	n    *atomic.Int32
+	once sync.Once
+	tok  string
+}
+
+func (c *caching) Token(context.Context) (string, error) {
+	c.once.Do(func() { c.tok = "tok-" + string(rune('0'+c.n.Add(1))) })
+	return c.tok, nil
 }
 
 type plain struct{}
@@ -43,10 +60,10 @@ func builder(url string) func(string) (*http.Request, error) {
 func TestRenewing_InvalidateMakesTheNextTokenANewOne(t *testing.T) {
 	var made atomic.Int32
 	r := New(func() Source { return counting{n: &made} })
-	a, err := r.Token(context.Background())
+	a, h, err := r.TokenFor(context.Background())
 	require.NoError(t, err)
 
-	r.Invalidate()
+	r.Invalidate(h)
 	b, err := r.Token(context.Background())
 
 	require.NoError(t, err)
@@ -156,4 +173,106 @@ func TestDo_Failures(t *testing.T) {
 		_, err := Do(context.Background(), srv.Client(), r, "x", builder(srv.URL))
 		assert.ErrorContains(t, err, "revoked client")
 	})
+}
+
+func TestRenewing_ABurstOf401sForOneTokenRefreshesOnce(t *testing.T) {
+	var made atomic.Int32
+	r := New(func() Source { return &caching{n: &made} })
+	_, h, err := r.TokenFor(context.Background())
+	require.NoError(t, err)
+	const n = 50
+	toks := make([]string, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.Invalidate(h) // each of the n requests got a 401 for the same token
+			toks[i], _ = r.Token(context.Background())
+		}()
+	}
+	wg.Wait()
+
+	assert.EqualValues(t, 2, made.Load(), "one token at the start, one refresh for the whole burst")
+	for _, tok := range toks {
+		assert.Equal(t, "tok-2", tok)
+	}
+}
+
+func TestRenewing_ALate401ForAnOldTokenKeepsTheTokenAlreadyRenewed(t *testing.T) {
+	var made atomic.Int32
+	r := New(func() Source { return &caching{n: &made} })
+	_, old, err := r.TokenFor(context.Background())
+	require.NoError(t, err)
+	r.Invalidate(old)
+	renewed, err := r.Token(context.Background())
+	require.NoError(t, err)
+
+	r.Invalidate(old) // the late 401, answered for the token before the refresh
+	after, err := r.Token(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, renewed, after)
+	assert.EqualValues(t, 2, made.Load())
+}
+
+// A burst of requests that all get a 401 for the same token, released together, through Do over the
+// real apiauth.ClientCredentials (the lock that makes the refresh one fetch) and a token issuer
+// that counts its requests: the issuer sees the first token and one refresh, whatever the burst.
+func TestDo_ABurstOf401sForOneTokenCostsTheIssuerOneRefreshWithTheRealClientCredentials(t *testing.T) {
+	const n = 50
+	var issued atomic.Int32
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": fmt.Sprintf("tok-%d", issued.Add(1)), "expires_in": 3600})
+	}))
+	defer issuer.Close()
+
+	var arrived atomic.Int32
+	allArrived := make(chan struct{})
+	var calls atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Header.Get("Authorization") != "Bearer tok-1" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		// answer no 401 until every request of the burst holds the first token
+		if arrived.Add(1) == n {
+			close(allArrived)
+		}
+		select {
+		case <-allArrived:
+		case <-time.After(5 * time.Second): // a token source that hands out other tokens: fail, not hang
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer api.Close()
+
+	cred := &apiauth.ClientCredentials{TokenURL: issuer.URL, ClientID: "billing", Client: issuer.Client()}
+	r := New(func() Source {
+		return &apiauth.ClientCredentials{TokenURL: cred.TokenURL, ClientID: cred.ClientID, Client: cred.Client}
+	})
+	start := make(chan struct{})
+	statuses := make([]int, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			resp, err := Do(context.Background(), api.Client(), r, "x", builder(api.URL))
+			if err == nil {
+				statuses[i] = resp.StatusCode
+				_ = resp.Body.Close()
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	assert.EqualValues(t, 2, issued.Load(), "one token at the start, one refresh for the whole burst")
+	assert.EqualValues(t, 2*n, calls.Load(), "every request is sent twice: refused, then with the new token")
+	for _, s := range statuses {
+		assert.Equal(t, http.StatusOK, s)
+	}
 }

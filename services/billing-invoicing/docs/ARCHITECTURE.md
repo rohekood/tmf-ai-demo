@@ -274,7 +274,7 @@ resource). The body is strict: an unknown field is a 400.
   backfills them (`gap-025-invoicing-order-saga-backfill`): for the order of each unbilled recurring charge with no row in `order_sagas`
   it reads the order from Order Management (`GET .../productOrder/{id}`, `internal/adapter/orderclient`; the order's `externalId` is its
   checkout saga, `relatedParty` role `customer` its customer) with Billing's own client-credentials token (scope `order:read:any`,
-  `ORDER_MANAGEMENT_CLIENT_ID`/`_SECRET`), before the run's transaction (no request under the account's lock), at most 20 orders per run,
+  `ORDER_MANAGEMENT_CLIENT_ID`/`_SECRET`), before the run's transaction (no request under the account's lock), at most 20 orders per run (more pending: the next run goes on in order-id order after the last order id looked up, so orders recorded between runs skip none; the cursor is per replica and in memory, lost on restart),
   and records it as the event would (`RecordOrder`, idempotent: the first saga stands, so a race with the event or another run changes
   nothing). Only an order that is `completed`, names the account's customer and has a saga is recorded; an unknown, uncompleted or
   foreign order, a failed lookup or a failed record is logged and leaves the order held (`orderNotRecorded`): a lookup never fails the

@@ -16,6 +16,7 @@ import (
 
 	"tmf/pkg/rabbitmq"
 	"tmf/services/billing-invoicing/internal/adapter/ratingclient"
+	"tmf/services/billing-invoicing/internal/adapter/tokenrefresh"
 	"tmf/services/billing-invoicing/internal/core/domain"
 )
 
@@ -187,7 +188,11 @@ func (s *issuer) Token(context.Context) (string, error) {
 	s.n++
 	return fmt.Sprintf("tok-%d", s.n), nil
 }
-func (s *issuer) Invalidate() {}
+func (s *issuer) TokenFor(ctx context.Context) (string, tokenrefresh.Handle, error) {
+	tok, err := s.Token(ctx)
+	return tok, 0, err
+}
+func (s *issuer) Invalidate(tokenrefresh.Handle) {}
 
 func TestCharges_A401DropsTheTokenAndThePageIsRequestedOnceMoreWithANewOne(t *testing.T) {
 	var auth []string

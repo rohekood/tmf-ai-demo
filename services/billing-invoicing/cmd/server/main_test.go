@@ -1531,11 +1531,11 @@ func TestRenewing_AFreshCredentialWithTheSettingsOfTheOneItWrapsAfterInvalidate(
 	defer issuer.Close()
 	r := renewing(&apiauth.ClientCredentials{TokenURL: issuer.URL, Audience: "aud", Scope: "order:read:any", ClientID: "id", ClientSecret: "sec"})
 
-	a, err := r.Token(context.Background())
+	a, h, err := r.TokenFor(context.Background())
 	require.NoError(t, err)
 	again, err := r.Token(context.Background())
 	require.NoError(t, err)
-	r.Invalidate()
+	r.Invalidate(h)
 	b, err := r.Token(context.Background())
 	require.NoError(t, err)
 

@@ -1,0 +1,63 @@
+{
+  "title": "Follow-ups from gap-025-invoicing-order-saga-backfill-followups review",
+  "description": "Non-blocking findings from the review of gap-025-invoicing-order-saga-backfill-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1001).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "gap-025-invoicing-order-saga-backfill-followups"
+  ],
+  "checklist": [
+    {
+      "step": "tokenrefresh.Renewing.Invalidate is unconditional: a burst of concurrent 401s each replaces the credential (N token fetches, a thundering herd against the issuer), and a late 401 that was answered for the old token drops a token another goroutine already renewed. Make it compare-and-swap (Token returns the source it used, or Invalidate takes it, and only replaces when it is still current) and test it with concurrent 401s counting token fetches.",
+      "done": true
+    },
+    {
+      "step": "backfillBatch: the rotation cursor is an index into the pending list, which shrinks and changes between runs as orders are recorded, so a cycle can skip some orders for one round (still reached eventually). Consider keeping the last looked-up order id as the cursor instead of an index, and note in the chart or service docs that the cursor is per replica and lost on restart.",
+      "done": true
+    },
+    {
+      "step": "Prove the burst against the real credential: N goroutines released together by a start barrier each get a 401 for the same token via a real apiauth.ClientCredentials behind Renewing; an httptest issuer counts token requests and sees exactly 2 (initial plus one refresh), under -race. Done: tokenrefresh_test.go TestDo_ABurstOf401sForOneTokenCostsTheIssuerOneRefreshWithTheRealClientCredentials (start channel, 50 goroutines through Do, real ClientCredentials, issuer saw 2 requests, -race ok). Mutations: removing the generation compare -> issuer saw 50; replacing the credential by an unserialised per-call copy -> issuer saw 51; both reverted.",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:29:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Renewing is compare-and-invalidate with a generation Handle: TokenFor returns the token plus the handle of the credential it came from, Invalidate(handle) replaces the credential only when the handle is still current. Single-flight is inherited: the replacement credential (apiauth.ClientCredentials) holds its mutex across the fetch, so a burst of 401s yields one replacement and one fetch.",
+      "rationale": "Rejected: Do snapshotting the generation before sending (a token from a newer generation could then be blamed on the older handle), and a new lock in Renewing around the fetch (duplicates the credential's own lock). Unconditional Invalidate() removed from the interface; test fakes updated."
+    },
+    {
+      "timestamp": "2026-12-31T23:29:01Z",
+      "recorded_by": "task-worker",
+      "decision": "backfillBatch cursor is the last order id looked up per account; the pending ids are sorted and the next run starts at the first id greater than the cursor, wrapping. Documented in services/billing-invoicing/docs/ARCHITECTURE.md as per replica and lost on restart.",
+      "rationale": "Rejected: an index into the pending list (skips orders when the list shrinks), and a created_at cursor (the charge list carries no order timestamp, and ids are enough for a total order). The chart was not touched (releases/charts is off-limits for this task); the doc note covers the service docs."
+    },
+    {
+      "timestamp": "2026-12-31T23:59:32Z",
+      "recorded_by": "task-worker",
+      "decision": "The real-credential burst test lives in the tokenrefresh package and goes through Do (not Invalidate/Token directly), over the real apiauth.ClientCredentials behind a Renewing whose fresh() builds a ClientCredentials like cmd/server's renewing. A server-side barrier holds every 401 until all 50 requests carry the first token, so the burst of 401s for one token is guaranteed, with a 5 s timeout so a broken source fails rather than hangs. The test asserts 2 issuer requests, 100 API calls and all final 200s.",
+      "rationale": "Rejected: cmd/server/main_test.go (the renewing() wiring there is a thin constructor; the tokenrefresh package tests the behaviour with the same wiring and already imports no extra module). Mutation (b) could be done without editing pkg/: a test-local Source wrapping a per-call copy of ClientCredentials (no shared lock or cache) made the test fail with 51 issuer requests; the generation-compare mutation failed with 50. Both reverted."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-invoicing-order-saga-backfill-followups-followups",
+    "pr_number": 1010,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1010",
+    "pushed_at": "2026-12-31T23:29:27Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T00:51:42Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1010",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. TestDo_ABurstOf401sForOneTokenCostsTheIssuerOneRefreshWithTheRealClientCredentials uses the real tmf/pkg/apiauth.ClientCredentials; the API stub holds every 401 until all 50 requests carry tok-1, and tok-2 exists only after an Invalidate, which needs a 401, so no goroutine can get token 2 early. Mutations fail it (unconditional Invalidate: issuer saw 45-51; mutex removed from ClientCredentials: 51 issuer requests). -race -count=20 passes. Billing tests, coverage 100%, lint, vet, standalone modules all pass. Non-blocking: see follow-ups for the 5 s bound."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T01:45:51Z",
+    "verdict": "merge",
+    "notes": "Re-ran TestDo_ABurstOf401s... with -race -count=20 (stable). Own mutations: unconditional Invalidate (generation compare disabled) fails the real-ClientCredentials test; ClientCredentials mutex removed fails it (counts, plus race detector). Billing-invoicing tests -race -p 1 pass (adapter and rest); coverage gate 100%; golangci-lint 0 issues; go vet; check-modules-standalone; validate-task-board clean; CI incl. CI summary green on head. The 5s barrier timeout is a fail-not-hang guard: an early release only happens after a 5s stall and then the issuer/call counts still fail a weakened implementation, so not blocking; reviewer follow-up covers raising it."
+  }
+}

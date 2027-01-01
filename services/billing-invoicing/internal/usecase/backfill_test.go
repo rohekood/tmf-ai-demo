@@ -237,3 +237,37 @@ func TestBackfill_TheRotationEndsWhenTheOrdersFitOneRun(t *testing.T) {
 	assert.Equal(t, []string{"o-00", "o-01", "o-02"}, orders.asked)
 	assert.Empty(t, svc.backfillAt)
 }
+
+func TestBackfill_TheCursorSurvivesOrdersBeingRecordedBetweenRuns(t *testing.T) {
+	var charges []domain.RatedCharge
+	for i := 0; i < 45; i++ {
+		charges = append(charges, oldOrderCharge(fmt.Sprintf("o-%02d", i)))
+	}
+	orders := &fakeOrders{}
+	repo := &fakeRepo{sagas: map[string]string{}}
+	svc := backfillService(orders, repo, charges...)
+	visited := map[string]bool{}
+	run := func() {
+		orders.asked = nil
+		_, err := svc.RunBill(context.Background(), "c1", "")
+		require.NoError(t, err)
+		for _, id := range orders.asked {
+			visited[id] = true
+		}
+	}
+
+	run()
+	require.Equal(t, "o-00", orders.asked[0])
+	require.Equal(t, "o-19", orders.asked[maxBackfill-1])
+	for i := 0; i < 10; i++ { // the event records the first ten, so the pending list shrinks
+		repo.sagas[fmt.Sprintf("o-%02d", i)] = "s"
+	}
+	run()
+
+	assert.Equal(t, "o-20", orders.asked[0], "the second run goes on after the last order looked up, not at an index of the shorter list")
+	assert.Equal(t, "o-39", orders.asked[maxBackfill-1])
+	run()
+	for i := 10; i < 45; i++ {
+		assert.True(t, visited[fmt.Sprintf("o-%02d", i)], "o-%02d is visited within ceil(n/batch) runs", i)
+	}
+}
