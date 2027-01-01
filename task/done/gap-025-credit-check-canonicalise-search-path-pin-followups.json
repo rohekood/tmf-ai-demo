@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from gap-025-credit-check-canonicalise-search-path-pin review",
+  "description": "Non-blocking findings from the review of gap-025-credit-check-canonicalise-search-path-pin (PR https://github.com/rohekood/tmf-ai-demo/pull/1015).",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/credit-check",
+  "depends_on": [
+    "gap-025-credit-check-canonicalise-search-path-pin"
+  ],
+  "checklist": [
+    {
+      "step": "credit-check: new migration 000010 resolves canonical_customer_id with the (text) signature (to_regprocedure), raises a clear error when it is not visible, with tests for an overload in another schema and for the missing-function message (000009 is merged and immutable, MIGRATIONS.md s.2)",
+      "done": true
+    },
+    {
+      "step": "MOVED to task gap-025-pin-lookup-text-signature-customer-engagement-agreement (it carries the full scope: customer-engagement and agreement get the same migration 000010, same lookup, same tests); nothing for those two services is delivered in this task",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T02:44:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed credit-check with a new migration 000010, not an edit of 000009; split customer-engagement and agreement into a new task.",
+      "rationale": "000009 is merged to main and immutable (MIGRATIONS.md s.2), so a new file is required. The lookup uses to_regprocedure('canonical_customer_id(text)'), which returns the single function the search_path resolves: with the signature fixed, 'more than one schema' cannot occur (a same-signature twin is shadowed), so the clear error is for the missing function only; rejected an extra count check as unreachable code. The worker was scoped to services/credit-check, so the other two services are a separate task."
+    },
+    {
+      "timestamp": "2027-01-01T02:54:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 2 (customer-engagement and agreement) is MOVED to task gap-025-pin-lookup-text-signature-customer-engagement-agreement, which carries the full scope; it stays ticked only as a moved item. The missing-function test now asserts on the server-side '(details: pq: ...)' segment only.",
+      "rationale": "Review round 1: the item was ticked 'split out' with no deliverable, so it is reworded to say plainly it moved. The test previously matched the RAISE text that golang-migrate echoes from the migration source, so it passed even with 'IF fn_oid IS NULL' changed to 'IF false'; now proven to fail under that mutation (server raises 22004 instead). Rejected unwrapping to *pq.Error: lib/pq is only an indirect dependency and a direct import would change go.mod."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-check-canonicalise-search-path-pin-followups",
+    "pr_number": 1028,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1028",
+    "pushed_at": "2027-01-01T02:46:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T03:22:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1028",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2. Both earlier blocking findings fixed. Mutation IF fn_oid IS NULL -> IF false: test now FAILS (server error 22004 does not contain the message nor (P0001)). Mutation of only the RAISE text: test FAILS. The '(details: pq: ' cut is robust: golang-migrate prints the query before '(details: ...)' and the migration source contains no 'details:'. Item 2 honestly reworded as MOVED; task gap-025-pin-lookup-text-signature-customer-engagement-agreement carries the full scope. credit-check tests pass (-race, all packages), coverage 100%, golangci-lint 0, go vet clean, modules standalone ok. CI: all Go jobs, CodeQL pass; aggregate 'CI summary' job still pending at review time. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T03:55:02Z",
+    "verdict": "merge",
+    "notes": "Re-ran credit-check tests (-race, all packages, pass), coverage gate 100%, golangci-lint 0, go vet, check-modules-standalone, validate-task-board clean. Own mutations: IF fn_oid IS NULL -> IF false fails MissingFunctionIsAClearError; name-only lookup fails IgnoresAnOverloadInAnotherSchema; reverted. Migration 000010 follows MIGRATIONS.md (new file, up+down, lock_timeout, lossless down). Item 2 honestly MOVED; new task gap-025-pin-lookup-text-signature-customer-engagement-agreement carries both services. Read full diff. CI all green incl. CI summary."
+  }
+}

@@ -160,6 +160,13 @@ before and after a uuid; the Unicode white space of `TrimSpace`), proved on a sh
 a deterministic set of mutations (`TestCanonicalCustomerID_SQLAgreesWithGo`); a raw upper-case insert and upsert followed by an
 erase leave nothing (`TestCanonicalTrigger_RawWritesAreCanonicalAndErasedWholly`).
 
+*Trigger function search_path pin (migrations `000009`, `000010`).* `canonicalise_customer_id()` pins `pg_catalog`, the schema
+`canonical_customer_id` lives in (read from the catalog at migration time) and `pg_temp`, so a same-named function elsewhere is never
+called. `000009` looked the schema up by name alone; `000010` (a new file, as `000009` was already merged) resolves the `(text)`
+signature with `to_regprocedure`, so an overload with another signature in a second schema on the search_path is not taken for it,
+and raises `canonical_customer_id(text) is not visible on the search_path` when the function is missing
+(`TestMigration000010_IgnoresAnOverloadInAnotherSchema`, `TestMigration000010_MissingFunctionIsAClearError`).
+
 *Deploying 000007 (MIGRATIONS.md s.3).* The file sets `SET LOCAL lock_timeout = '5s'`. The merge of rows is **irreversible**:
 take a backup right before the deploy ([BACKUP_RESTORE.md](../../../docs/BACKUP_RESTORE.md)), deploy in a maintenance window
 agreed with the owner, and note that **rollback means restore** from that backup. The down file is a deliberate no-op for the
