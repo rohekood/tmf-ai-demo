@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from raise-gitops-shopping-cart-erasure-items review",
+  "description": "Non-blocking findings from the review of PR #1181 (https://github.com/rohekood/tmf-ai-demo/pull/1181) for raise-gitops-shopping-cart-erasure-items. The three gitops items are met on tmf-gitops main (8d13e97 #19, a9017f4 #20, 99e0729 #28). The deployed image shopping-cart-v0.5.12 contains the erasure consumer: the first shopping-cart tag containing 4c14069a (PR #824) is shopping-cart-v0.5.5.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "raise-gitops-shopping-cart-erasure-items"
+  ],
+  "checklist": [
+    {
+      "step": "Owner-side check, not verifiable from tmf-gitops or tmf-ai-demo: the SOPS Secret customer-management-erasure in rainoko/enercon-gitops really holds ERASURE_REF_KEY (same value as customer-management and party-management), and the tmf-platform-shopping-cart pod is Running with env.appEnv staging (it refuses to start without the key). Record the result as a decision",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
