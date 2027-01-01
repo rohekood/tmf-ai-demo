@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:11:27Z",
@@ -21,5 +21,11 @@
       "decision": "The SQL canonical_customer_id does not trim white space; it equals erasure.CanonicalCustomerID exactly. The migration also rewrites the uuid-form user and X-User-ID headers of outbox_events, and both triggers (decompositions, outbox_events) canonicalise service_order / payload customerId as well as the column.",
       "rationale": "Appointment's 000009 trims because its Go side trims; order-decomposition's use case calls erasure.CanonicalCustomerID without TrimSpace, so a trimming trigger would store a different id than the Go side matches and the ledger ref would differ. Rejected: copying appointment's btrim. The erase clears outbox headers by exact match on the customer's id (actsForCustomer), so headers in another form would survive an erase; rejected leaving them out. Outbox trigger fires only on UPDATE OF payload, headers so the relay's status updates are untouched."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-order-decomposition-canonical-customer-id",
+    "pr_number": 1146,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1146",
+    "pushed_at": "2027-01-01T16:11:55Z"
+  }
 }
