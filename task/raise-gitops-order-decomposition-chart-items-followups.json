@@ -1,0 +1,53 @@
+{
+  "title": "Follow-ups from raise-gitops-order-decomposition-chart-items",
+  "description": "Follow-up of raise-gitops-order-decomposition-chart-items (its items 2 to 5 are handed off here as MOVED, in full, unticked, with the parent's original wording). The Order Decomposition items are on the tmf-gitops board as enable-order-decomposition (PR #31, merged), which depends on enable-service-catalog (open PR #33), but none of the manifests are on tmf-gitops main (checked 2027-01-01: no clusters/dev/release/rabbitmq/order-decomposition, no clusters/dev/images/order-decomposition, no order-decomposition or service-catalog values, no network-policy rules). The dev cluster differs from the wording of the parent items; those corrections are separate items at the end of the checklist. Each item is delivered only when it is on tmf-gitops main.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-order-decomposition-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Same tmf-gitops task: the RabbitMQ topology as in scripts/rabbitmq/definitions.json: fanout exchanges q.order.decomposition.dlx and q.order.decomposition.catalog.dlx; queues q.order.decomposition (x-dead-letter-exchange q.order.decomposition.dlx), q.order.decomposition.dlq, q.order.decomposition.catalog (x-dead-letter-exchange q.order.decomposition.catalog.dlx) and q.order.decomposition.catalog.dlq; bindings ex.domain.order -> q.order.decomposition for evt.order.management.completed and evt.order.management.termination.requested, ex.domain.service -> q.order.decomposition.catalog for evt.service.specification.created, .updated and .deleted, q.order.decomposition.dlx -> q.order.decomposition.dlq and q.order.decomposition.catalog.dlx -> q.order.decomposition.catalog.dlq (ex.domain.order and ex.domain.service themselves already exist there; the service publishes cmd.service.order.create to ex.domain.service); set RABBITMQ_PASSIVE_DECLARE=true under order-decomposition.env.extra; run scripts/check-rabbitmq-gitops-sync.sh against the gitops checkout and make it clean",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: service-catalog deployed first (raise-gitops-service-catalog-deployment-items), then order-decomposition.enabled=true in clusters/dev/release/apps/tmf-platform.yaml with order-decomposition.env.serviceCatalogUrl (http://<release>-service-catalog:8080; the umbrella refuses to render without it and while service-catalog.enabled=false unless serviceCatalogExternal=true) and optionally env.catalogResyncInterval and env.outboxRetention. The service has no API and no authentication: no issuer, audience, scope or Auth0 client is needed",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task, when networkPolicy is enabled in the cluster: set order-decomposition.networkPolicy.egress.serviceCatalog.enabled=true and service-catalog.networkPolicy.ingress.orderDecompositionPods=true (the umbrella refuses one without the other), pin networkPolicy.egress.postgres.to and rabbitmq.to (ipBlock); no Service, ingress or route for order-decomposition",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the Secret and values items: in the dev cluster the Secret is order-decomposition-secrets (env.secretName) with keys ORDER_DECOMPOSITION_DB_URL and RABBITMQ_URL, SOPS-encrypted in rainoko/enercon-gitops as in enable-order-decomposition, not tmf-secrets; the serviceCatalogUrl is http://tmf-platform-service-catalog:8080 for the release name tmf-platform",
+      "done": false
+    },
+    {
+      "step": "Correction to the networkPolicy item: the chart networkPolicy values stay off in dev, so the order-decomposition egress to service-catalog:8080, the service-catalog ingress from order-decomposition and the Postgres and broker egress go in clusters/dev/release/infra/network-policies/tmf.yaml, as enable-order-decomposition states; the umbrella guard pairing (egress.serviceCatalog / ingress.orderDecompositionPods) applies only if the chart policies are ever turned on",
+      "done": false
+    },
+    {
+      "step": "Extra scope for check-rabbitmq-gitops-sync.sh: it also checks the customer-erasure queue q.order-decomposition.customer.erasure, its dlx and dlq and the binding on customer.events in scripts/rabbitmq/definitions.json, so 'make it clean' needs those objects mirrored too (tracked in real-gdpr-erasure-order-decomposition-followups item 2); confirm the script reports nothing for order-decomposition once both are on gitops main",
+      "done": false
+    },
+    {
+      "step": "Refresh the stale wording in tmf-gitops task/enable-order-decomposition.json (image precondition item): it says tmf-ai-demo has no order-decomposition CI workflow (written 2026-12-31), but .github/workflows/order-decomposition-ci.yml has a build-and-push job; only the order-decomposition-v* tag is still missing, so the precondition waits on a tag, not on a pipeline",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:24:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2 to 5 of raise-gitops-order-decomposition-chart-items are carried here verbatim and unticked; dev-cluster corrections, the erasure-queue scope and the stale enable-order-decomposition wording are separate items.",
+      "rationale": "docs/TASK_BOARD_CONVENTIONS.md: a MOVED item keeps its original text and full scope on the receiving task; corrections are separate items so no moved text is reworded. Code and docs cited: releases/charts/order-decomposition/values.yaml, scripts/rabbitmq/definitions.json, releases/charts/tmf-platform/templates/guards.yaml, tmf-gitops task/enable-order-decomposition.json."
+    }
+  ]
+}
