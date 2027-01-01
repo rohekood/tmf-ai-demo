@@ -2,5 +2,5 @@ apiVersion: v2
 name: resource-inventory
 description: Resource Inventory (TMF639), records the resources a completed resource order reserved, retires them on a cancelled one, puts them in service on a passed activation, and serves them over a read-only REST API
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "latest"
