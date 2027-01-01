@@ -2,7 +2,7 @@
   "title": "Follow-ups from gap-025-resource-allocation-delete-action review",
   "description": "Non-blocking findings of the review of PR #943 (https://github.com/rohekood/tmf-ai-demo/pull/943) for gap-025-resource-allocation-delete-action.",
   "status": "inprogress",
-  "stage": "in_review",
+  "stage": "needs_work",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -45,5 +45,18 @@
     "pr_number": 1060,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1060",
     "pushed_at": "2027-01-01T09:26:59Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T09:32:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1060",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Checklist item 1 (record the deploy order in docs/RELEASING.md AND the resource-inventory/resource-allocation chart notes AND the raise-gitops task) is ticked done although the chart notes under releases/charts were not edited (the second decision says so). Either add the deploy-order note to the chart notes of resource-inventory and resource-allocation (releases/charts/*/), or untick and reword the item as 'MOVED to <new task>' with a decision, and create that task.",
+        "file": "task/gap-025-resource-allocation-delete-action-followups.json",
+        "line": 1
+      }
+    ],
+    "notes": "Tests by package, -race, all green; coverage gate 100%; golangci-lint, go vet, check-modules-standalone clean. Mutations caught: 000008 backfill removed, NOT VALID removed from 000007, check weakened to one arm. Migration files comply (lock_timeout, down files; 000008 down loses no data so no LOSSY marker). Contract-in-same-release judged acceptable: no resource-allocation-v* tag exists and nothing is deployed (tmf-gitops enable-resource-allocation is open), so no pre-#943 image can run against the schema; see follow-ups for making that explicit. Fix only the ticked item and push."
   }
 }
