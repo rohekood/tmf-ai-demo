@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: service-ordering erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P3. service-ordering holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Service orders carry the customer id and the place id. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/service-ordering",
   "skill": "service-architecture-review",
@@ -35,7 +35,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:23:24Z",
@@ -85,5 +84,12 @@
     "pr_number": 1099,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1099",
     "pushed_at": "2027-01-01T13:26:56Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T15:40:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1099",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI passed at 09d996ce (Go services/service-ordering race tests and 100% coverage gate); rebase to cb564125 only changed PERSONAL_DATA.md rows (range-diff). Local: golangci-lint, vet, gofmt, modules-standalone, citations, rabbitmq-gitops-sync pass; outbox-scrub mutation killed by TestErase_AnonymisesOrders.... Migrations 000010/000011 follow MIGRATIONS.md. Four non-blocking findings in real-gdpr-erasure-service-ordering-followups."
   }
 }
