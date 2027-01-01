@@ -91,5 +91,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review: checklist items 1 and 2 now read 'MOVED to task <id>: ...' (raise-gitops-quote-erasure-items, real-data-retention-quote-accepted, both exist); decision appended (append-only, verified by git diff bb0371ce HEAD); only the task JSON changed; validate-task-board clean. Earlier verification of code, tests, SQL and docs stands. No non-blocking findings, so no followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T12:45:34Z",
+    "verdict": "merge",
+    "notes": "Read full diff (ARCHITECTURE.md s.8/8.1, two new tasks, MOVED items 1-2). Checked s.8.1 SQL against quote migrations (outbox_events.topic/status, quotes.id/cart_id/state/customer_id/accepted_at) and pocv migrations (saga_instances.id/status, saga_aliases.alias_id/saga_id); tombstone prefix erased- from pkg/erasure. Confirmed StartSagaFromQuote passes an empty payment token (saga_lifecycle.go newSaga call) so no charge. Quote go test -race -p 1 -count=1 ./... passes with TESTCONTAINERS_HOST_OVERRIDE. validate-task-board clean. Docs/task-only change, so no coverage or smoke run."
   }
 }
