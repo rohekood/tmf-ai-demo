@@ -1,7 +1,7 @@
 {
   "title": "Raise the Product Inventory chart items on the tmf-gitops board",
   "description": "releases/charts/product-inventory and the tmf-platform umbrella wiring (product-inventory.enabled, default false) landed in gap-025-product-inventory-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -50,11 +50,17 @@
       "rationale": "Verified on tmf-gitops origin/main (7cc7792) on 2027-01-01: only task/enable-product-inventory.json exists (PR #31, edcf83f); there is no clusters/dev/release/rabbitmq/product-inventory, no clusters/dev/images/product-inventory, no product-inventory block in clusters/dev/release/apps/tmf-platform.yaml and no product-inventory rule in network-policies/tmf.yaml, and no open gitops PR delivers them (enable-product-inventory is still open and depends on enable-order-management). So none of items 2-5 is met on gitops main and none can be ticked as done. Not duplicated as a new gitops task: enable-product-inventory already folds this task. The topology in item 2 matches scripts/rabbitmq/definitions.json (q.product.inventory bound on ex.domain.order for evt.order.management.completed and evt.order.management.termination.requested; q.product-inventory.customer.erasure on customer.events for evt.customer.deleted), so the item is accurate, only undelivered."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-product-inventory-chart-items",
     "pr_number": 1199,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1199",
     "pushed_at": "2027-01-01T21:20:23Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:21:21Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1199",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Items 2-5 verbatim with MOVED prefix; follow-up carries them verbatim and unticked; decision claims verified on tmf-gitops origin/main 7cc7792 (no product-inventory rabbitmq topology, images, tmf-platform block or tmf.yaml rule; only task/enable-product-inventory from PR #31). Board-only, no CI wait. Non-blocking: recommendationPods gap and Secret name/dev netpol corrections tracked as unticked items on the follow-up."
   }
 }

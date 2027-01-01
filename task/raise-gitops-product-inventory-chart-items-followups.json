@@ -23,6 +23,14 @@
     {
       "step": "Link the tmf-gitops PR here and close this task when it is merged",
       "done": false
+    },
+    {
+      "step": "Correction to the carried network item (added by review of PR #1199, carried item left verbatim): the chart's product-inventory.networkPolicy.ingress also has recommendationPods (the Recommendation service is a caller); set it, or the equivalent allow rule in clusters/dev/release/infra/network-policies/tmf.yaml, only if recommendation is deployed, and record the decision",
+      "done": false
+    },
+    {
+      "step": "Corrections to the carried items (added by review of PR #1199, carried items left verbatim): in dev the Secret is product-inventory-secrets (SOPS in rainoko/enercon-gitops), not tmf-secrets; and the network items become rules in clusters/dev/release/infra/network-policies/tmf.yaml because the chart networkPolicy values stay off; deliver these through the tmf-gitops task enable-product-inventory",
+      "done": false
     }
   ],
   "questions": [],
