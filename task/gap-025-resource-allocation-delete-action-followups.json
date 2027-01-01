@@ -2,7 +2,7 @@
   "title": "Follow-ups from gap-025-resource-allocation-delete-action review",
   "description": "Non-blocking findings of the review of PR #943 (https://github.com/rohekood/tmf-ai-demo/pull/943) for gap-025-resource-allocation-delete-action.",
   "status": "inprogress",
-  "stage": "in_review",
+  "stage": "needs_work",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -53,16 +53,26 @@
     "pushed_at": "2027-01-01T09:26:59Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T09:32:54Z",
+    "reviewed_at": "2027-01-01T10:19:06Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1060",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Checklist item 1 (record the deploy order in docs/RELEASING.md AND the resource-inventory/resource-allocation chart notes AND the raise-gitops task) is ticked done although the chart notes under releases/charts were not edited (the second decision says so). Either add the deploy-order note to the chart notes of resource-inventory and resource-allocation (releases/charts/*/), or untick and reword the item as 'MOVED to <new task>' with a decision, and create that task.",
-        "file": "task/gap-025-resource-allocation-delete-action-followups.json",
-        "line": 1
+        "summary": "docs/KUBERNETES.md s.6: every change under releases/charts/<chart>/ bumps that chart's version; a new template is a minor bump. resource-inventory (0.1.0) and resource-allocation (0.1.0) gained templates/NOTES.txt without a bump (expect 0.2.0), and the tmf-platform umbrella (0.54.1) must bump minor (0.55.0) with releases/charts/tmf-platform/Chart.lock refreshed in the same PR (procedure in s.6, on a temp copy, commit only Chart.lock).",
+        "file": "releases/charts/resource-inventory/Chart.yaml",
+        "line": 5
+      },
+      {
+        "summary": "Same rule for resource-allocation: bump version 0.1.0 to 0.2.0 for the new templates/NOTES.txt.",
+        "file": "releases/charts/resource-allocation/Chart.yaml",
+        "line": 5
+      },
+      {
+        "summary": "Umbrella bump to 0.55.0 and Chart.lock refresh (s.6).",
+        "file": "releases/charts/tmf-platform/Chart.yaml",
+        "line": 5
       }
     ],
-    "notes": "Tests by package, -race, all green; coverage gate 100%; golangci-lint, go vet, check-modules-standalone clean. Mutations caught: 000008 backfill removed, NOT VALID removed from 000007, check weakened to one arm. Migration files comply (lock_timeout, down files; 000008 down loses no data so no LOSSY marker). Contract-in-same-release judged acceptable: no resource-allocation-v* tag exists and nothing is deployed (tmf-gitops enable-resource-allocation is open), so no pre-#943 image can run against the schema; see follow-ups for making that explicit. Fix only the ticked item and push."
+    "notes": "Round-1 item fixed: NOTES.txt renders on helm install --dry-run for both charts with accurate text; check-helm-charts.sh passes; no resource-allocation-v* tag exists (git ls-remote), so the docs claim holds; decisions append-only verified vs main and vs 83cd3292 (one decision added). Tests by package -race green, coverage gate 100%, golangci-lint 0 issues, go vet and check-modules-standalone clean. CI run 53120557655 was starved of runners for ~40 min; at last look Helm charts, modules-standalone, pocv, pkg, bff and resource-allocation jobs succeeded, tests/e2e still running. Only the version bump is blocking."
   }
 }
