@@ -25,8 +25,8 @@
       "done": true
     },
     {
-      "step": "Pin the documented claim that the late goroutine ends: add a test that fails when make(chan answer, 1) in lookupBureau becomes unbuffered (a fake adapter that returns after the caller gave up, then assert the sending goroutine exits, e.g. goleak or a runtime.NumGoroutine settle with retry, or a hook that signals after the send). Today the fake closes 'finished' before the goroutine sends, so the mutation survives. Re-run the mutation and show it now fails",
-      "done": false
+      "step": "Pin the documented claim that the late goroutine ends: add a test that fails when make(chan answer, 1) in lookupBureau becomes unbuffered (a fake adapter that returns after the caller gave up, then assert the sending goroutine exits, e.g. goleak or a runtime.NumGoroutine settle with retry, or a hook that signals after the send). Today the fake closes 'finished' before the goroutine sends, so the mutation survives. Re-run the mutation and show it now fails [done: TestAssessReferralWhenTheBureauIgnoresItsDeadline now also waits (require.Eventually, 2 s) until no lookupBureau goroutine is in the all-goroutines stack dump after the adapter returned; with make(chan answer) it fails after 2 s ('the bureau goroutine is still alive'), reverted it passes, -race -count=50 passes]",
+      "done": true
     }
   ],
   "decisions": [
@@ -47,6 +47,12 @@
       "recorded_by": "task-worker",
       "decision": "Compose run done with a reduced stack (bff, token-issuer in the dev-auth profile, credit-check, pocv, order-management, shopping-cart, pricing, product-catalog-management, product-configurator, resource-allocation, account-payment, customer-management, party-management, rabbitmq, postgres), CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS passed on the command line to the customer id the BFF provisioned. The self-service UI was not started or browsed.",
       "rationale": "The UI step is covered by REASON_COPY (creditRefusal.ts) and its unit tests, and the run showed the data it reads (saga status creditReferral.reasons, order note). A browser render needs the dev UI image and a headless browser, which this environment does not offer; rejected moving the whole item for that one gap since BFF, POCV and Order Management were seen end to end."
+    },
+    {
+      "timestamp": "2027-01-01T11:03:39Z",
+      "recorded_by": "task-worker",
+      "decision": "Prove the late goroutine ends by polling runtime.Stack(all) for a lookupBureau closure frame, bounded at 2 s.",
+      "rationale": "No goleak in any go.mod, and a new dependency is not needed. A production hook signalling after the send would add test-only code. A runtime.NumGoroutine count is fragile against other tests' goroutines; matching the function name is specific to this goroutine."
     }
   ],
   "git": {
@@ -83,5 +89,5 @@
     ],
     "notes": "Tests -race by package, coverage gate 100%, golangci-lint, vet, gofmt, modules-standalone all pass. Goroutine semantics correct (buffered 1, select on callCtx, same BUREAU_UNAVAILABLE referral, no shared state). Reviewer rendered OrderStatusPage HELD with creditReferral.reasons [BUREAU_UNAVAILABLE] headlessly via the repo smoke harness: screen shows the expected copy. Follow-ups in task/real-credit-bureau-port-followups-followups.json. CI: Scripts job failed on the wfm.md citation (same on main); CI summary still queued at review time. pr-decision 2027-01-01: overrode accept; the goroutine-leak item moved from the follow-ups file into this task's checklist. The wfm.md citation item was removed from the follow-ups file (tracked by fix-wfm-doc-citation-drift, PR #1064)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -389,6 +391,18 @@ func TestAssessReferralWhenTheBureauIgnoresItsDeadline(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the late bureau call did not end")
 	}
+	// The adapter returned, but the goroutine that called it must also end: it still has to hand
+	// its answer over, and that send must not block for want of a reader.
+	require.Eventually(t, func() bool { return !lookupGoroutineAlive() }, 2*time.Second, 5*time.Millisecond,
+		"the bureau goroutine is still alive after the adapter returned: its answer send is blocked")
+}
+
+// lookupGoroutineAlive reports whether a goroutine started by AssessCredit.lookupBureau still
+// exists (it is identified by its function name in the all-goroutines stack dump).
+func lookupGoroutineAlive() bool {
+	buf := make([]byte, 1<<20)
+	buf = buf[:runtime.Stack(buf, true)]
+	return strings.Contains(string(buf), "(*AssessCredit).lookupBureau.func")
 }
 
 // A caller that gives up while an adapter that ignores the context is still busy gets its error
