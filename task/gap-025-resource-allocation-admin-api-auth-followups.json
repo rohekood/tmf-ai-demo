@@ -17,5 +17,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-resource-allocation-admin-api-auth-followups",
+    "pr_number": 1038,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1038",
+    "pushed_at": "2027-01-01T04:25:19Z"
+  }
 }
