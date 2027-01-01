@@ -57,5 +57,10 @@
       }
     ],
     "notes": "Docs, budget arithmetic and errcheck decision verified (removing closeErr makes errcheck fail). golangci-lint, check-modules-standalone clean. Integration tests could not start RabbitMQ locally (load ~80); Go (pkg) CI had not started at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T15:45:23Z",
+    "verdict": "merge",
+    "notes": "Read full diff. Self-close test asserts d>=grace so it fails if Close returned immediately from a handler; grace+1s upper bound is tight but already tracked in follow-up task. Budget checked: DefaultShutdownGrace=5s, 4 consumers in shopping-cart/assurance, 5s HTTP shutdown in party-management = 25s < 30s. golangci-lint pkg/rabbitmq: 0 issues. validate-task-board clean. Tests and coverage not run locally (containers cannot start); they rest on CI green at a20469d6 (Go (pkg) race + 100% gate)."
   }
 }
