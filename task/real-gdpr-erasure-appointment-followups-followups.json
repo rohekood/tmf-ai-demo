@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "Correct the claim that the cancel events of an erase are 'never relayed' (services/appointment/docs/ARCHITECTURE.md s.9 step 2, PERSONAL_DATA.md 3.6 outbox row, task real-appointment-erasure-cancel-events): since phase 1 cancels each visit in its own committed transaction, its evt.appointment.cancelled and evt.workorder.cancelled rows (with customerId) are PENDING in the outbox until phase 2 scrubs them, and the relay can publish them in that window (up to N x the workforce timeout). Either suppress the events for an erase-driven cancel (a Cancel option that skips the outbox rows), scrub the customer's outbox rows at the end of each phase-1 cancel, or state the window in both docs; add a test with the relay running between the phases",
-      "done": false
-    },
-    {
       "step": "Booking is not refused while an erase is in flight: Scheduling.Book only checks the erased_customers ledger, so between phase 1 and the erase transaction (or between redeliveries) a customer can book again, which fails the erase with ErrLiveVisitAppeared and redelivers. Each redelivery re-cancels, so a customer who keeps booking could exhaust the redeliveries and dead-letter the erase. Decide whether the consumer should write an erasure-in-progress marker that Book refuses (409 customerErased) before phase 1, or document the bounded retry behaviour and the DLQ runbook step",
       "done": false
     },
