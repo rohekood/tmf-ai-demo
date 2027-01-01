@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-appointment-erasure-cancel-events review",
   "description": "Non-blocking findings from the review of PR #1046 (https://github.com/rohekood/tmf-ai-demo/pull/1046), task real-appointment-erasure-cancel-events.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -44,17 +44,16 @@
     "pushed_at": "2027-01-01T10:28:32Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T11:48:20Z",
+    "reviewed_at": "2027-01-01T12:09:05Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1065",
-    "verdict": "needs_work",
+    "verdict": "accepted",
     "comments": [
       {
-        "summary": "The new text cites `erasure.OutboxScrubConfig.Match` (a struct field) in PERSONAL_DATA.md section 4.9 (line 547). pkg/erasure TestTheDocumentsCiteOnlyWhatTheKitProvides (docs_test.go:96) reads `erasure.X.Y` as a method and fails: 'PERSONAL_DATA.md cites erasure.OutboxScrubConfig.Match, which the kit does not export'. Reproduced locally; the CI job Go (pkg) fails on it (Race tests and coverage gate). Reword without the dotted form, e.g. 'the `Match` field of `erasure.OutboxScrubConfig`', in PERSONAL_DATA.md.",
+        "summary": "RESOLVED in round 3 (1c75a8c9): The new text cites `erasure.OutboxScrubConfig.Match` (a struct field) in PERSONAL_DATA.md section 4.9 (line 547). pkg/erasure TestTheDocumentsCiteOnlyWhatTheKitProvides (docs_test.go:96) reads `erasure.X.Y` as a method and fails: 'PERSONAL_DATA.md cites erasure.OutboxScrubConfig.Match, which the kit does not export'. Reproduced locally; the CI job Go (pkg) fails on it (Race tests and coverage gate). Reword without the dotted form, e.g. 'the `Match` field of `erasure.OutboxScrubConfig`', in PERSONAL_DATA.md.",
         "file": "docs/architecture/PERSONAL_DATA.md",
         "line": 547
       }
     ],
-    "notes": "Round 2. Both round-1 items are done correctly: wording is 'pseudonymised'/'free of this service's customer data' with 4.6 cited and payload.anonymised kept as the literal field name with a note; the 4.9 exception is scoped as appointment's own Match choice (outboxMatch in repository/erase.go; pkg/erasure/sql.go OutboxScrubStatement scrubs all customer rows unless Match narrows it). No remaining 'anonymous/anonymised' wording for these events in PERSONAL_DATA.md or appointment ARCHITECTURE.md (left: the field name and unrelated visit-row uses). Only the two docs and the task JSON changed since 720ccbfa; no other service rows. Board validates. CI: Scripts fails only on main's wfm.md citation (scheduling.go:290, PR #1064 fixes it). Go (pkg) fails on the blocking citation above. Other jobs were still running at ~30 min; not all CI finished. Non-blocking findings: none new (the test rename stays in the existing followups-followups task)."
-  },
-  "stage": "in_review"
+    "notes": "Round 2. Both round-1 items are done correctly: wording is 'pseudonymised'/'free of this service's customer data' with 4.6 cited and payload.anonymised kept as the literal field name with a note; the 4.9 exception is scoped as appointment's own Match choice (outboxMatch in repository/erase.go; pkg/erasure/sql.go OutboxScrubStatement scrubs all customer rows unless Match narrows it). No remaining 'anonymous/anonymised' wording for these events in PERSONAL_DATA.md or appointment ARCHITECTURE.md (left: the field name and unrelated visit-row uses). Only the two docs and the task JSON changed since 720ccbfa; no other service rows. Board validates. CI: Scripts fails only on main's wfm.md citation (scheduling.go:290, PR #1064 fixes it). Go (pkg) fails on the blocking citation above. Other jobs were still running at ~30 min; not all CI finished. Non-blocking findings: none new (the test rename stays in the existing followups-followups task). | Round 3: accepted. Go (pkg) fix verified: go test -race -count=1 ./... in pkg all ok (pkg/erasure ok); appointment services tests ok; only the two docs and task JSON changed since 476c70f1; pseudonymised wording and per-service Match scope still hold. CI: Go (pkg) passes, all Go jobs pass; Scripts fails only on main wfm.md citation scheduling.go:290 (PR #1064), confirmed locally (1 bad citation of 253); CI summary follows from that. No new non-blocking findings."
+  }
 }
