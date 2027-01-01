@@ -1,7 +1,7 @@
 {
   "title": "Enable the shovel plugins in the tmf-gitops RabbitMQ broker",
   "description": "Split from gap-025-order-decomposition-catalog-rules-followups. The compose RabbitMQ image now enables rabbitmq_shovel and rabbitmq_shovel_management so the DLQ replay runbook (services/order-decomposition/docs/ARCHITECTURE.md) primary path works without a manual step; the tmf-gitops broker (clusters/dev/release/rabbitmq) does not. ON HOLD with the other tmf-gitops work (owner paused it 2026-12-24): do not start until gitops work resumes.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "tmf-gitops",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:27:30Z",
@@ -41,5 +40,12 @@
     "pr_number": 1215,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1215",
     "pushed_at": "2027-01-01T21:27:53Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:28:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1215",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Items verbatim with MOVED prefix; follow-up carries them verbatim and unticked with corrections as separate items. Verified on tmf-gitops main (b8cd851): no RabbitmqCluster, dev broker is the external NAS broker (infra/rabbitmq-topology-operator/kustomization.yaml); ARCHITECTURE.md lines 159-161 say the gitops broker does not enable the plugins. Decisions append-only; only this task's files changed; no duplicate gitops task or PR. Non-blocking: follow-up item added making the owner the actor for NAS enablement. CI not awaited (board-only)."
   }
 }

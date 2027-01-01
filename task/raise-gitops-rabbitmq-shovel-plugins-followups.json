@@ -27,6 +27,10 @@
     {
       "step": "Correction to item 2: the runbook line to update is in services/order-decomposition/docs/ARCHITECTURE.md (\"The gitops broker does not enable them yet (follow-up task raise-gitops-rabbitmq-shovel-plugins, on hold with the gitops work)\"); reword it once the dev broker lists both plugins",
       "done": false
+    },
+    {
+      "step": "Owner action, made explicit: the owner (not an agent) runs the plugin enablement on the NAS broker, since the NAS broker is owner infrastructure and no agent has access to it; the task stays open until the owner confirms rabbitmq-plugins list -E shows rabbitmq_shovel and rabbitmq_shovel_management on it",
+      "done": false
     }
   ],
   "decisions": [
