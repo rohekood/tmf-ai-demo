@@ -46,5 +46,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "check-helm-charts.sh passes; shellcheck -x clean; rendered rule passes promtool check rules (docker run, prom/prometheus, entrypoint promtool; podman absent on host); queue names match definitions.json; metric matches order-management's default; 3 mutations (alert rename, queue rename, bills if-guard) each fail the assertions. Bills alert (warning, droppable) is justified by the docs: bill dead letters have no replay. Two doc follow-ups in customer-engagement-prometheusrule-dlq-alert-followups. CI at review time: only CodeQL Analyze jobs pending; change has no Go code."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:52:15Z",
+    "verdict": "merge",
+    "notes": "Re-ran scripts/check-helm-charts.sh (OK); rendered rule passes promtool check rules (2 rules); mutation of the order queue value reference made check-helm-charts.sh fail, reverted; queue names match scripts/rabbitmq/definitions.json; checklist item met as worded (off by default, metric overridable, runbook link, chart+umbrella bump, Chart.lock); decisions append-only vs main; followups file well formed; board validator passes. Umbrella version 0.61.0 may need rebase by the merger."
   }
 }
