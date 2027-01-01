@@ -31,7 +31,7 @@
   ],
   "decisions": [
     {
-      "timestamp": "2027-01-01T21:30:00Z",
+      "timestamp": "2027-01-01T21:29:06Z",
       "recorded_by": "task-worker",
       "decision": "Created to carry the items MOVED from raise-gitops-quote-deployment-items-followups, verbatim and unticked, with the corrections as separate items.",
       "rationale": "See the decision on raise-gitops-quote-deployment-items-followups. The erasure env key mismatch (env.erasureRefKey vs env.erasure) is already tracked on raise-gitops-quote-erasure-items-followups, so it is cited in the description rather than duplicated."
