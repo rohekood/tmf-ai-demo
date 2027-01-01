@@ -56,5 +56,11 @@
       "rationale": "tmf-gitops task enable-resource-allocation (gitops main, PR #31) records the dev facts: the chart networkPolicy values stay off (dev-network-policies decision) so the rules go into clusters/dev/release/infra/network-policies/tmf.yaml, and the Secret is resource-allocation-secrets (env.secretName; chart default is tmf-secrets, releases/charts/resource-allocation/values.yaml), SOPS-encrypted in rainoko/enercon-gitops. Item 2 to 4 wording is carried unchanged; the corrections (Secret name, dev netpol via tmf.yaml incl. Auth0 HTTPS 443 egress, image precondition) are new items. No tmf-ai-demo code or chart gap found; the missing resource-allocation release tag and cancelled first build (run 53185349517) await the owner and are the image precondition in enable-resource-allocation, so no new code task was created (no duplicate)."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-resource-allocation-chart-items",
+    "pr_number": 1209,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1209",
+    "pushed_at": "2027-01-01T21:25:27Z"
+  }
 }
