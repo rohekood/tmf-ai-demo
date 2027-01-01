@@ -21,7 +21,7 @@
       "done": false
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:05:00Z",
@@ -41,5 +41,23 @@
     "pr_number": 1171,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1171",
     "pushed_at": "2027-01-01T21:01:50Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:03:05Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1171",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "The new task real-account-payment-erasure-queue-definitions duplicates open task real-gdpr-erasure-account-payment-shared-followups, whose first checklist item already covers declaring q.account-payment.customer.erasure (dlx, dlq, customer.events binding) in definitions.json plus the topology tests. The premise that the closed task's tick was false is wrong: the item in done/real-gdpr-erasure-account-payment-followups.json is ticked but carries the text 'MOVED to real-gdpr-erasure-account-payment-shared-followups (definitions.json and topology tests)'. Delete the new task file, record a decision pointing at the shared-followups task as the vehicle (and correct the decision that says the tick was unsupported), and leave the items' blockers referencing it.",
+        "file": "task/real-account-payment-erasure-queue-definitions.json",
+        "line": 1
+      },
+      {
+        "summary": "Decision 2 says definitions.json lacks the queue 'though ... ticked that item'; reword to state the item was moved to real-gdpr-erasure-account-payment-shared-followups and is still open there.",
+        "file": "task/raise-gitops-account-payment-erasure-items.json",
+        "line": 38
+      }
+    ],
+    "notes": "Verified on origin/main: definitions.json has no account-payment.customer entry (0 matches), so the finding that the queue is missing is true, and the three unticked items are correctly left unticked like the siblings (#1168-#1170), with no other task's checklist edited. But the tick in the done task was a move, not a false claim, and an open task already owns the definitions.json work; a second task would let two workers edit the same file. Board-only PR: validate-task-board run; CI tests not applicable."
   }
 }

@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from raise-gitops-account-payment-erasure-items review",
+  "description": "Non-blocking findings from the review of tmf-ai-demo PR #1171 (task raise-gitops-account-payment-erasure-items).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "raise-gitops-account-payment-erasure-items"
+  ],
+  "checklist": [
+    {
+      "step": "Revalidation finding: done task real-gdpr-erasure-account-payment-followups ticks its definitions.json item although the work was MOVED to the open real-gdpr-erasure-account-payment-shared-followups (definitions.json on main has no q.account-payment.customer.erasure). Make harness:revalidate-done-tasks treat a 'MOVED to <task>' tick as a pointer and check that the target task is still open or done (do not edit the done task)",
+      "done": false
+    },
+    {
+      "step": "Once tmf-gitops PR #39 (enable-account-payment-erasure) merges, make its precondition item point at real-gdpr-erasure-account-payment-shared-followups instead of the dropped real-account-payment-erasure-queue-definitions",
+      "done": false
+    }
+  ]
+}
