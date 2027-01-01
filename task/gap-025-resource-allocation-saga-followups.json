@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "questions": [],
   "decisions": [
     {
@@ -26,5 +26,11 @@
       "decision": "Follow-up 1: the mandatory mark is read in the fake publisher from fmt.Sprint(ctx), which names the private key type rabbitmq.mandatoryKey. Follow-up 2 needs no edit: the gitops items were already moved to raise-gitops-service-ordering-chart-items (the chart task is closed), whose step 2 already lists q.service.ordering.resource with its .dlx/.dlq and the bindings for evt.resource.order.completed and .failed, matching scripts/rabbitmq/definitions.json; it is ticked here as delivered by that item and the task was not edited.",
       "rationale": "rabbitmq.isMandatory and its key are unexported and pkg/ is in flight, so an exported test helper was rejected; reflection/unsafe on the key was rejected as more brittle than the description (a renamed key fails the test loudly, it cannot pass vacuously because the mandatory test asserts true for the routed command). Editing another task's checklist is not allowed and is unnecessary. check-rabbitmq-gitops-sync.sh needs a gitops checkout and was not run."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-saga-followups",
+    "pr_number": 1237,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1237",
+    "pushed_at": "2027-01-01T21:41:39Z"
+  }
 }
