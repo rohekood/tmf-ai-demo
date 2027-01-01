@@ -1,0 +1,27 @@
+{
+  "title": "Raise the Customer Engagement appointment notification topology on the tmf-gitops board",
+  "description": "gap-025-customer-engagement-appointment-notifications adds a consumer of q.customer.engagement.appointments (bound to ex.domain.workforce) that is off unless ENGAGEMENT_APPOINTMENT_QUEUE names the queue (apps run with RABBITMQ_PASSIVE_DECLARE=true, so the broker must have the queue first). The topology and the switch are configuration in the tmf-gitops repository, which this board must not edit. This task tracks getting these items onto the tmf-gitops board (a task file under that repository's board, done through its own pipeline and merged by the owner), not a change here.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-customer-engagement-appointment-notifications",
+    "raise-gitops-customer-engagement-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "RabbitMQ topology (as in scripts/rabbitmq/definitions.json): durable fanout exchange q.customer.engagement.appointments.dlx; durable queues q.customer.engagement.appointments (x-dead-letter-exchange q.customer.engagement.appointments.dlx) and q.customer.engagement.appointments.dlq; bindings ex.domain.workforce -> q.customer.engagement.appointments for evt.appointment.booked and evt.workorder.completed, and q.customer.engagement.appointments.dlx -> q.customer.engagement.appointments.dlq (no routing key). ex.domain.workforce (topic, durable) must exist already (Appointment publishes to it); then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for customer-engagement",
+      "done": false
+    },
+    {
+      "step": "Only after the topology is applied, enable the consumer in the customer-engagement release: env.extra ENGAGEMENT_APPOINTMENT_QUEUE=q.customer.engagement.appointments (unset keeps it off; the chart needs no change)",
+      "done": false
+    },
+    {
+      "step": "The RabbitMQ user of customer-engagement needs read rights on q.customer.engagement.appointments and its dlx/dlq as it has on its other queues",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -16,13 +16,14 @@ type MessageModel struct {
 	Subject     string
 	Content     string
 	CustomerID  string
-	// OrderID and BillID are NULL for the other kind of message (exactly one is set).
-	OrderID   *string `gorm:"type:uuid"`
-	BillID    *string `gorm:"type:uuid"`
-	CreatedAt time.Time
-	SendTime  *time.Time
-	Attempts  int
-	ClaimedAt *time.Time
+	// OrderID, BillID and AppointmentID are NULL for the other kinds of message (exactly one is set).
+	OrderID       *string `gorm:"type:uuid"`
+	BillID        *string `gorm:"type:uuid"`
+	AppointmentID *string `gorm:"type:uuid"`
+	CreatedAt     time.Time
+	SendTime      *time.Time
+	Attempts      int
+	ClaimedAt     *time.Time
 }
 
 // nilIfEmpty is the NULL of an id the message does not have.
@@ -48,7 +49,8 @@ func messageModel(m domain.Message) MessageModel {
 	return MessageModel{
 		ID: m.ID, Type: m.Type, ChannelType: m.ChannelType, State: m.State, Subject: m.Subject,
 		Content: m.Content, CustomerID: m.CustomerID, OrderID: nilIfEmpty(m.OrderID), BillID: nilIfEmpty(m.BillID),
-		CreatedAt: m.CreatedAt, SendTime: m.SendTime, Attempts: m.Attempts, ClaimedAt: m.ClaimedAt,
+		AppointmentID: nilIfEmpty(m.AppointmentID),
+		CreatedAt:     m.CreatedAt, SendTime: m.SendTime, Attempts: m.Attempts, ClaimedAt: m.ClaimedAt,
 	}
 }
 
@@ -56,7 +58,8 @@ func (m MessageModel) toDomain() domain.Message {
 	out := domain.Message{
 		ID: m.ID, Type: m.Type, ChannelType: m.ChannelType, State: m.State, Subject: m.Subject,
 		Content: m.Content, CustomerID: m.CustomerID, OrderID: orEmpty(m.OrderID), BillID: orEmpty(m.BillID),
-		CreatedAt: m.CreatedAt.UTC(), Attempts: m.Attempts,
+		AppointmentID: orEmpty(m.AppointmentID),
+		CreatedAt:     m.CreatedAt.UTC(), Attempts: m.Attempts,
 	}
 	if m.SendTime != nil {
 		t := m.SendTime.UTC()

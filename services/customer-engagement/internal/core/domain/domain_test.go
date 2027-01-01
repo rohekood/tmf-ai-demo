@@ -350,6 +350,62 @@ func TestMessageRef_NamesTheBillOrTheOrder(t *testing.T) {
 	assert.Equal(t, [2]string{"orderId", "o1"}, [2]string{key, id})
 	key, id = domain.Message{BillID: "b1"}.Ref()
 	assert.Equal(t, [2]string{"billId", "b1"}, [2]string{key, id})
+	key, id = domain.Message{AppointmentID: "a1"}.Ref()
+	assert.Equal(t, [2]string{"appointmentId", "a1"}, [2]string{key, id})
+}
+
+func TestAppointmentEvent_ValidateRefusesWhatTheNoticeCannotBeBuiltFrom(t *testing.T) {
+	start := time.Date(2027, 1, 5, 9, 0, 0, 0, time.UTC)
+	ok := domain.AppointmentEvent{AppointmentID: uuid.NewString(), CustomerID: "c1", Start: start, End: start.Add(time.Hour)}
+	assert.NoError(t, ok.Validate(true))
+
+	for name, mutate := range map[string]func(*domain.AppointmentEvent){
+		"appointment id not a UUID":  func(e *domain.AppointmentEvent) { e.AppointmentID = "nope" },
+		"customer id too long":       func(e *domain.AppointmentEvent) { e.CustomerID = strings.Repeat("x", 129) },
+		"slot ends before it starts": func(e *domain.AppointmentEvent) { e.End = e.Start.Add(-time.Hour) },
+		"empty slot":                 func(e *domain.AppointmentEvent) { e.End = e.Start },
+		"no slot":                    func(e *domain.AppointmentEvent) { e.Start, e.End = time.Time{}, time.Time{} },
+	} {
+		e := ok
+		mutate(&e)
+		assert.ErrorIs(t, e.Validate(true), domain.ErrInvalidEvent, name)
+	}
+	noSlot := ok
+	noSlot.Start, noSlot.End = time.Time{}, time.Time{}
+	assert.NoError(t, noSlot.Validate(false), "a completion needs no slot")
+	bad := ok
+	bad.AppointmentID = "nope"
+	assert.ErrorIs(t, bad.Validate(false), domain.ErrInvalidEvent)
+}
+
+func TestAppointmentEvent_ValidOrderRefIsAUUID(t *testing.T) {
+	assert.True(t, domain.AppointmentEvent{OrderID: uuid.NewString()}.ValidOrderRef())
+	assert.False(t, domain.AppointmentEvent{OrderID: "WO-by-hand"}.ValidOrderRef())
+	assert.False(t, domain.AppointmentEvent{}.ValidOrderRef())
+}
+
+func TestNewAppointmentMessage_BuildsTheBookedAndCompletedTexts(t *testing.T) {
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.FixedZone("x", 3600))
+	start := time.Date(2027, 1, 5, 9, 0, 0, 0, time.UTC)
+	e := domain.AppointmentEvent{AppointmentID: uuid.NewString(), Start: start, End: start.Add(2 * time.Hour)}
+
+	booked := domain.NewAppointmentMessage(domain.TypeAppointmentBooked, "c1", e, now)
+	assert.Equal(t, "Appointment booked", booked.Subject)
+	assert.Equal(t, "Your installation appointment "+e.AppointmentID+" is booked for 2027-01-05T09:00:00Z to 2027-01-05T11:00:00Z.", booked.Content)
+	done := domain.NewAppointmentMessage(domain.TypeAppointmentCompleted, "c1", e, now)
+	assert.Equal(t, "Appointment completed", done.Subject)
+	assert.Equal(t, "Your installation appointment "+e.AppointmentID+" is completed.", done.Content)
+	for _, m := range []domain.Message{booked, done} {
+		assert.Equal(t, e.AppointmentID, m.AppointmentID)
+		assert.Empty(t, m.OrderID)
+		assert.Empty(t, m.BillID)
+		assert.Equal(t, "c1", m.CustomerID)
+		assert.Equal(t, domain.StateInitial, m.State)
+		assert.Equal(t, domain.ChannelLog, m.ChannelType)
+		assert.Equal(t, time.UTC, m.CreatedAt.Location())
+		assert.NotEmpty(t, m.ID)
+	}
+	assert.Equal(t, domain.TypeAppointmentCompleted, done.Type)
 }
 
 func TestReasonOf_NamesWhyAnErrorDeadLettered(t *testing.T) {

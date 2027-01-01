@@ -26,18 +26,19 @@ either way.
 
 Delivers one message to its receiver.
 
-Request (`domain.Message`, `services/customer-engagement/internal/core/domain/domain.go:304-320`):
+Request (`domain.Message`, `services/customer-engagement/internal/core/domain/domain.go:309-326`):
 
 | Field | Type | Meaning |
 |---|---|---|
 | ID | string (UUID) | message id; the **idempotency key** |
-| Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued` (`domain.go:261-269`) |
+| Type | string | `orderCreated`, `orderCompleted`, `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued`, `appointmentBooked`, `appointmentCompleted` (`domain.go:LINES`) |
 | ChannelType | string | the channel the service was configured with: `log` or `email` (`domain.ChannelLog`, `domain.ChannelEmail`; set by `deliver`, shown to clients as `messageType`) |
 | Subject | string | short subject |
-| Content | string | plain-text body, for example `Your order <id> is completed.` (`domain.go:331-342`), or for a bill `Your bill <billId> for 2026-12 is ready. Total 349.78 EUR, amount due 217.80 EUR. Bill date 2026-12-25T10:00:00Z.` (`NewBillMessage`, `domain.go:395-400`) |
+| Content | string | plain-text body, for example `Your order <id> is completed.` (`domain.go:341-352`), or for a bill `Your bill <billId> for 2026-12 is ready. Total 349.78 EUR, amount due 217.80 EUR. Bill date 2026-12-25T10:00:00Z.` (`NewBillMessage`, `domain.go:405-410`) |
 | CustomerID | string | opaque customer id, at most 128 characters; **the only receiver the message holds** |
-| OrderID | string (UUID) | the order; empty for a bill message |
-| BillID | string (UUID) | the bill (the customer's reference, also in the content); empty for an order message. Exactly one of OrderID and BillID is set |
+| OrderID | string (UUID) | the order; empty for a bill or an appointment message |
+| BillID | string (UUID) | the bill (the customer's reference, also in the content); empty for an order message |
+| AppointmentID | string (UUID) | the appointment of an appointment message (the customer's reference, also in the content, with the slot in UTC for a booking); empty for the others. Exactly one of OrderID, BillID and AppointmentID is set |
 | CreatedAt | time (UTC) | when the message was created |
 | State | string | platform-internal lifecycle state (`inProgress` while the send is claimed, then `completed`, `failed`); not for the provider |
 | SendTime | time pointer | platform-internal: set when the send is accepted; not for the provider |
@@ -99,7 +100,7 @@ provider status code, never the address, phone number, subject or content.
   the context ends. The consumer's message
   timeout is 30 s (`usecase.ConsumerMessageTimeout`, `services/customer-engagement/internal/usecase/engagement.go:42`, for the order queue; `services/customer-engagement/cmd/server/main.go:279` for the bill queue).
 - Retries are made by the platform: the shared consumer redelivers the event, three attempts in all
-  (`domain.go:276-278`, `cmd/server/main.go:297-305`). The adapter does not retry inside `Send` beyond
+  (`domain.go:281-283`, `cmd/server/main.go:330-338`). The adapter does not retry inside `Send` beyond
   its deadline.
 
 ## 6. Authentication and authorization

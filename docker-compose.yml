@@ -707,6 +707,8 @@ services:
       - LOYALTY_POINTS_EXPIRY_DAYS=${LOYALTY_POINTS_EXPIRY_DAYS:-0}
       - LOYALTY_POINT_VALUE=${LOYALTY_POINT_VALUE:-0.01}
       - LOYALTY_REDEEM_MAX_SHARE=${LOYALTY_REDEEM_MAX_SHARE:-0.5}
+      # The appointment notifications (booked, completed) are consumed only when this names the queue (unset: off).
+      - ENGAGEMENT_APPOINTMENT_QUEUE=${ENGAGEMENT_APPOINTMENT_QUEUE-q.customer.engagement.appointments}
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       # The REST API validates the bearer token (signature from the issuer's JWKS, issuer, audience,
       # expiry) and the service does not start without these two. For dev-auth runs

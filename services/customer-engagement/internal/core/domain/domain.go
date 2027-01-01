@@ -266,6 +266,11 @@ const (
 	TypeOrderRejected  = "orderRejected"
 	// TypeBillIssued tells the customer a new bill was made (evt.bill.issued).
 	TypeBillIssued = "billIssued"
+	// TypeAppointmentBooked and TypeAppointmentCompleted tell the customer their installation visit
+	// was booked (evt.appointment.booked) and done (evt.workorder.completed): one message per
+	// appointment and type.
+	TypeAppointmentBooked    = "appointmentBooked"
+	TypeAppointmentCompleted = "appointmentCompleted"
 )
 
 // Message states (TMF681 state): a message is initial until a sender claims it (inProgress, saved
@@ -325,22 +330,27 @@ type Message struct {
 	Subject     string
 	Content     string
 	CustomerID  string
-	// OrderID is the order of an order notification, BillID the bill of a bill notification:
-	// exactly one of them is set.
-	OrderID   string
-	BillID    string
-	CreatedAt time.Time
-	SendTime  *time.Time
+	// OrderID is the order of an order notification, BillID the bill of a bill notification and
+	// AppointmentID the appointment of an appointment notification: exactly one of them is set.
+	OrderID       string
+	BillID        string
+	AppointmentID string
+	CreatedAt     time.Time
+	SendTime      *time.Time
 	// Attempts is the number of channel sends that failed.
 	Attempts int
 	// ClaimedAt is when the current sender claimed the message (state inProgress only).
 	ClaimedAt *time.Time
 }
 
-// Ref names what the message is about, for a log line: the key and the id of its order or bill.
+// Ref names what the message is about, for a log line: the key and the id of its order, bill or
+// appointment.
 func (m Message) Ref() (key, id string) {
 	if m.BillID != "" {
 		return "billId", m.BillID
+	}
+	if m.AppointmentID != "" {
+		return "appointmentId", m.AppointmentID
 	}
 	return "orderId", m.OrderID
 }
@@ -417,6 +427,57 @@ func NewBillMessage(e BillEvent, now time.Time) Message {
 		Content: "Your bill " + e.BillID + " for " + e.Period + " is ready. Total " + e.Gross + " " + e.Currency +
 			", amount due " + e.AmountDue + " " + e.Currency + ". Bill date " + e.BillDate + ".",
 		CustomerID: e.CustomerID, BillID: e.BillID, CreatedAt: now.UTC(),
+	}
+}
+
+// AppointmentEvent is what Customer Engagement reads from evt.appointment.booked and
+// evt.workorder.completed (ex.domain.workforce, published by services/appointment): the appointment
+// (the key of the notification), its customer and order when the event names them (a visit booked
+// by hand has neither; evt.workorder.completed never carries the customer) and, for a booking, the
+// slot.
+type AppointmentEvent struct {
+	AppointmentID string
+	CustomerID    string
+	OrderID       string
+	Start         time.Time
+	End           time.Time
+}
+
+// Validate refuses an event that can never be processed: an appointment id that is no UUID, a
+// customer id that is too long and, when the text needs the slot (a booking), a slot that is not a
+// real interval. An order id that is no UUID is not invalid: a visit booked by hand may carry any
+// reference, which is then no order to look the customer up by (see ValidOrderRef).
+func (e AppointmentEvent) Validate(needSlot bool) error {
+	if _, err := uuid.Parse(e.AppointmentID); err != nil {
+		return fmt.Errorf("%w: appointment id is not a UUID", ErrInvalidEvent)
+	}
+	if len(e.CustomerID) > maxCustomerIDLen {
+		return fmt.Errorf("%w: customerId is longer than %d", ErrInvalidEvent, maxCustomerIDLen)
+	}
+	if needSlot && (e.Start.IsZero() || !e.End.After(e.Start)) {
+		return fmt.Errorf("%w: the slot does not start before it ends", ErrInvalidEvent)
+	}
+	return nil
+}
+
+// ValidOrderRef reports whether the event's order id can name an order of this platform (a UUID).
+func (e AppointmentEvent) ValidOrderRef() bool {
+	_, err := uuid.Parse(e.OrderID)
+	return err == nil
+}
+
+// NewAppointmentMessage builds the (not yet sent) notification of type (TypeAppointmentBooked or
+// TypeAppointmentCompleted) for the appointment. The text names the appointment id (the customer's
+// reference) and, for a booking, the slot in UTC; no technician, place or contact is put in it.
+func NewAppointmentMessage(typ, customerID string, e AppointmentEvent, now time.Time) Message {
+	subject, content := "Appointment booked", "Your installation appointment "+e.AppointmentID+" is booked for "+
+		e.Start.UTC().Format(time.RFC3339)+" to "+e.End.UTC().Format(time.RFC3339)+"."
+	if typ == TypeAppointmentCompleted {
+		subject, content = "Appointment completed", "Your installation appointment "+e.AppointmentID+" is completed."
+	}
+	return Message{
+		ID: uuid.NewString(), Type: typ, ChannelType: ChannelLog, State: StateInitial,
+		Subject: subject, Content: content, CustomerID: customerID, AppointmentID: e.AppointmentID, CreatedAt: now.UTC(),
 	}
 }
 

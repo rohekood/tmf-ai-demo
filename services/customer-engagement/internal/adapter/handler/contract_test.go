@@ -57,3 +57,30 @@ func TestBillIssuedEventIsDocumented(t *testing.T) {
 	assert.Contains(t, doc.Description, "services/customer-engagement", "names its consumer")
 	assert.Contains(t, doc.Description, "services/billing-invoicing", "names its publisher")
 }
+
+// The appointment events are those services/appointment documents (its architecture doc, s.4), with
+// the fields this service reads.
+func TestAppointmentEventsAreDocumented(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "appointment", "docs", "ARCHITECTURE.md"))
+	require.NoError(t, err)
+	doc := string(raw)
+	booked := lineWith(t, doc, "| `evt.appointment.booked` |")
+	for _, f := range []string{"id", "startDateTime", "endDateTime", "customerId", "productOrderId"} {
+		assert.Contains(t, booked, f, "evt.appointment.booked documents %s", f)
+	}
+	assert.Contains(t, lineWith(t, doc, "| `evt.workorder.completed` |"), "state: completed")
+	for _, f := range []string{"appointmentId", "productOrderId"} {
+		assert.Contains(t, lineWith(t, doc, "| `evt.workorder.created` |"), f, "the work order body documents %s", f)
+	}
+}
+
+func lineWith(t *testing.T, doc, marker string) string {
+	t.Helper()
+	for _, l := range strings.Split(doc, "\n") {
+		if strings.HasPrefix(l, marker) {
+			return l
+		}
+	}
+	require.Failf(t, "row not found", "%s", marker)
+	return ""
+}

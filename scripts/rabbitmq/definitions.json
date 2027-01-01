@@ -607,6 +607,15 @@
       "arguments": {}
     },
     {
+      "name": "q.customer.engagement.appointments.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.rating.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1568,6 +1577,22 @@
     },
     {
       "name": "q.customer.engagement.bills.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.customer.engagement.appointments",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.customer.engagement.appointments.dlx"
+      }
+    },
+    {
+      "name": "q.customer.engagement.appointments.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -3013,6 +3038,30 @@
       "destination": "q.customer.engagement.bills",
       "destination_type": "queue",
       "routing_key": "evt.bill.issued",
+      "arguments": {}
+    },
+    {
+      "source": "q.customer.engagement.appointments.dlx",
+      "vhost": "/",
+      "destination": "q.customer.engagement.appointments.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.workforce",
+      "vhost": "/",
+      "destination": "q.customer.engagement.appointments",
+      "destination_type": "queue",
+      "routing_key": "evt.appointment.booked",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.workforce",
+      "vhost": "/",
+      "destination": "q.customer.engagement.appointments",
+      "destination_type": "queue",
+      "routing_key": "evt.workorder.completed",
       "arguments": {}
     },
     {

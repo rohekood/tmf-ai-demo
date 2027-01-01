@@ -396,6 +396,16 @@ type billFailer struct {
 
 func (b billFailer) Close() error { *b.closed++; return nil }
 
+// withAppointments turns the appointment notification consumer on, as the deployment does.
+func withAppointments(getEnv func(string) string) func(string) string {
+	return func(k string) string {
+		if k == appointmentQueueEnv {
+			return defaultAppointmentQueue
+		}
+		return getEnv(k)
+	}
+}
+
 func TestRun_ConsumerFailures(t *testing.T) {
 	env := func(t *testing.T) func(string) string {
 		return envWith(map[string]string{"DB_URL": newDatabase(t, "engagement_consumer")})
@@ -450,6 +460,44 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to subscribe q.customer.engagement.bills to evt.bill.issued")
 		assert.Positive(t, closed, "the bill consumer is closed again")
 	})
+
+	t.Run("create the appointment consumer", func(t *testing.T) {
+		closed := 0
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.customer.engagement.appointments" {
+				return nil, errors.New("channel refused")
+			}
+			return closeCounter{closed: &closed}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), withAppointments(env(t)))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.customer.engagement.appointments")
+		assert.Equal(t, 2, closed, "the order and bill consumers made before it are closed again")
+	})
+
+	for failOn, key := range map[int]string{7: "evt.appointment.booked", 8: "evt.workorder.completed"} {
+		t.Run("subscribe "+key, func(t *testing.T) {
+			calls, failOn, closed := 0, failOn, 0
+			orig := newConsumerFunc
+			newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+				if queue == "q.customer.engagement.appointments" {
+					return billFailer{fakeConsumer{calls: &calls, failOn: &failOn}, &closed}, nil
+				}
+				return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+			}
+			defer func() { newConsumerFunc = orig }()
+
+			err := run(context.Background(), withAppointments(env(t)))
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "failed to subscribe q.customer.engagement.appointments to "+key)
+			assert.Positive(t, closed, "the appointment consumer is closed again")
+		})
+	}
 
 	for failOn, key := range map[int]string{
 		1: "evt.order.management.created", 2: "evt.order.management.completed", 3: "evt.order.management.held",
@@ -1168,4 +1216,72 @@ func TestRun_OperatorReplaysDeadLetteredCompletedOrders(t *testing.T) {
 	require.Equal(t, http.StatusOK, call(http.MethodPost, "/engagement-api/v1/completedOrderDeadLetter/"+ghostOrder+"/replay", &replay))
 	assert.Equal(t, false, replay["credited"], "a repeat is a no-op")
 	assert.EqualValues(t, 125, balance(ghost))
+}
+
+// TestRun_EndToEnd_AppointmentNotificationsTellTheCustomerOncePerAppointment drives the real wiring
+// with the real broker: evt.appointment.booked and evt.workorder.completed published to
+// ex.domain.workforce produce one notification each per appointment, however often they are
+// redelivered; the completion (which names no customer) is told to the customer of the booking.
+func TestRun_EndToEnd_AppointmentNotificationsTellTheCustomerOncePerAppointment(t *testing.T) {
+	dbURL := newDatabase(t, "engagement_appointments")
+	customer := "cust-" + uuid.NewString()
+	probePort := boundProbePort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, withAppointments(envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort})))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	base := "http://127.0.0.1:" + probePort()
+	pub, err := prabbit.NewPublisher(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = pub.Close() }()
+	publish := func(key string, payload any) {
+		require.NoError(t, pub.Publish(context.Background(), "ex.domain.workforce", key, payload))
+	}
+	messages := func() []map[string]any {
+		resp, err := apiGet(base + "/tmf-api/communicationManagement/v4/communicationMessage?receiver.id=" + customer)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		var out []map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		return out
+	}
+	apptID := uuid.NewString()
+	booked := map[string]any{"appointment": map[string]any{
+		"id": apptID, "status": "confirmed", "technicianId": "t-1", "startDateTime": "2027-01-05T09:00:00Z",
+		"endDateTime": "2027-01-05T11:00:00Z", "customerId": customer, "productOrderId": uuid.NewString(),
+	}}
+	completed := map[string]any{"workOrder": map[string]any{
+		"id": uuid.NewString(), "state": "completed", "type": "installation", "appointmentId": apptID,
+		"completionDate": "2027-01-05T10:30:00Z",
+	}}
+
+	// The queue is bound by the consumer asynchronously: an event published before that is dropped,
+	// so it is republished until the notification exists (the handler is idempotent).
+	require.Eventually(t, func() bool { publish("evt.appointment.booked", booked); return len(messages()) == 1 }, 30*time.Second, 500*time.Millisecond)
+	for i := 0; i < 3; i++ {
+		publish("evt.appointment.booked", booked)
+		publish("evt.workorder.completed", completed)
+	}
+	// A poisoned event is dead-lettered, not retried into a notification.
+	publish("evt.appointment.booked", map[string]any{"appointment": map[string]any{"id": "nope", "customerId": customer}})
+	publish("evt.workorder.completed", map[string]any{"workOrder": map[string]any{"state": "inProgress", "appointmentId": apptID}})
+	require.Eventually(t, func() bool { return len(messages()) == 2 }, 30*time.Second, 200*time.Millisecond)
+	time.Sleep(2 * time.Second)
+
+	got := messages()
+	require.Len(t, got, 2, "one notification per appointment and type, however often the events are delivered")
+	types := map[string]map[string]any{}
+	for _, m := range got {
+		assert.Equal(t, "completed", m["state"], "the channel took it")
+		assert.Equal(t, []any{map[string]any{"name": "appointmentId", "value": apptID}}, m["characteristic"])
+		types[m["type"].(string)] = m
+	}
+	require.Contains(t, types, "appointmentBooked")
+	require.Contains(t, types, "appointmentCompleted")
+	assert.Contains(t, types["appointmentBooked"]["content"], "2027-01-05T09:00:00Z")
 }

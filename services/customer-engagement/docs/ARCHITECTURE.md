@@ -27,17 +27,22 @@ ex.domain.order  evt.order.management.created   -> q.customer.engagement -> noti
                  (dead letters: q.customer.engagement.dlx -> q.customer.engagement.dlq)
 ex.domain.billing evt.bill.issued               -> q.customer.engagement.bills -> notification "billIssued"
                  (dead letters: q.customer.engagement.bills.dlx -> q.customer.engagement.bills.dlq)
+ex.domain.workforce evt.appointment.booked      -> q.customer.engagement.appointments -> notification "appointmentBooked"
+                 evt.workorder.completed        -> q.customer.engagement.appointments -> notification "appointmentCompleted"
+                 (off unless ENGAGEMENT_APPOINTMENT_QUEUE names the queue; dead letters:
+                  q.customer.engagement.appointments.dlx -> q.customer.engagement.appointments.dlq)
 ```
 
 ## 1. Model (`internal/core/domain`)
 * **Message** (TMF681 `CommunicationMessage`): `type` (`orderCreated`, `orderCompleted`,
-  `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued`),
+  `orderHeld`, `orderCancelled`, `orderRejected`, `billIssued`, `appointmentBooked`,
+  `appointmentCompleted`),
   `channelType` (`log`, the mock channel, or `email`; TMF `messageType`), `state` (`initial`, then
   `inProgress` while a sender holds the claim (section 3.1), then `completed` once the channel took
   it, or `failed` once it refused the send `MaxSendAttempts` = 3 times; the count is `attempts`,
   not exposed, and so is `claimed_at`), `subject`, `content`, the receiver (the **opaque customer id**) and the
-  order id or, for a bill notification, the bill id (a `characteristic` `orderId` or `billId`: a
-  message is about exactly one of them). **No name, e-mail address or phone number is stored or logged**:
+  order id or, for a bill notification, the bill id, or for an appointment notification the appointment id
+  (a `characteristic` `orderId`, `billId` or `appointmentId`: a message is about exactly one of them). **No name, e-mail address or phone number is stored or logged**:
   the e-mail channel resolves the address from Customer Management when it sends (section 3.1).
 * **LoyaltyAccount** (TMF658): one per customer, `balance` in points (`unit: point`). Created by the
   customer's first accrual.
@@ -161,10 +166,68 @@ for the order queue. Handler: `HandleBillIssued`, use case `BillIssued`.
   topology is provisioned from `definitions.json` / tmf-gitops, which must carry
   `ex.domain.billing`, the queue, its dead-letter chain and the binding).
 
+### 2.2 Appointment booked and completed (`gap-025-customer-engagement-appointment-notifications`)
+Appointment publishes `evt.appointment.booked` and `evt.workorder.completed` through its outbox to
+`ex.domain.workforce` (`services/appointment/docs/ARCHITECTURE.md` s.4; contract test
+`TestAppointmentEventsAreDocumented`). A consumer is bound to one exchange, so they have a queue of
+their own, `q.customer.engagement.appointments` (dead-letter chain `.dlx` -> `.dlq`), bound for those
+two keys only, and a third consumer on the same connection. Handlers `HandleAppointmentBooked` and
+`HandleWorkOrderCompleted`, use cases `AppointmentBooked` and `AppointmentCompleted`.
+
+| Event | Payload read | Effect |
+| --- | --- | --- |
+| `evt.appointment.booked` | `appointment.id`, `customerId?`, `productOrderId?`, `startDateTime`, `endDateTime` | one `appointmentBooked` message per appointment |
+| `evt.workorder.completed` | `workOrder.state` (must be `completed`), `appointmentId?`, `productOrderId?` | one `appointmentCompleted` message per appointment |
+
+* **Key (decision): the appointment, not the order.** The messages table is keyed `(order_id, type)`
+  for orders; an appointment message gets its own subject column: migration 000012 adds
+  `appointment_id`, `UNIQUE (appointment_id, type)`, and widens the one-subject `CHECK` to
+  `num_nonnulls(order_id, bill_id, appointment_id) = 1` (an appointment message has no `order_id`,
+  the appointment is its subject; the REST resource shows a `characteristic` `appointmentId`).
+  Rejected: keying by the order, because an order has several appointments over its life (a
+  cancelled visit is booked again and the customer must be told of the new slot), so the second
+  booking would be swallowed by `(order_id, appointmentBooked)`; TMF646 makes the appointment its
+  own resource with its own id and TMF681 only needs a message correlated to something the
+  customer can name, which is the appointment id in the text. Migration 000012 is expand-only for an
+  older image (it writes order and bill messages, which the new `CHECK` accepts); its down is
+  marked LOSSY (it deletes the appointment messages).
+* **Which events.** Booking is `evt.appointment.booked`. Appointment has no completed event of its
+  own: completing the work order completes the appointment and publishes `evt.workorder.completed`
+  once, so that is the completion trigger (the same event Order Management consumes). Reschedule,
+  reassign and cancel notices are not part of this slice.
+* **The customer.** `evt.appointment.booked` carries `customerId` when the booking names one.
+  `evt.workorder.completed` never does, so the customer is that of the appointment's own booking
+  message, else (for an appointment this service never saw booked, or one booked without a
+  customer) of the messages of the event's `productOrderId`, as the held and cancelled handlers
+  resolve theirs. An event for which no customer is found (a visit booked by hand for no order or
+  customer) is logged at Warn and dropped, like an order event without a customer; a work order
+  with no appointment id is acknowledged and logged. A `productOrderId` that is no UUID (a hand
+  reference) is not looked up.
+* **Validation.** An appointment id that is no UUID, a customer id over 128 characters and, for a
+  booking, a slot that does not end after it starts are `ErrInvalidEvent`: dead-lettered at once
+  (`rabbitmq.Permanent`). So is a `workorder.completed` whose state is not `completed`.
+* **Text (placeholder of the mock channel).** `Your installation appointment <id> is booked for
+  2027-01-05T09:00:00Z to 2027-01-05T11:00:00Z.` and `Your installation appointment <id> is
+  completed.`: the appointment id is the customer's reference and the slot is in UTC. No technician
+  (the WFM contract keeps technician names out of customer messages), place or contact.
+  The log lines carry the message id, type, customer id and appointment id only.
+* **Rollout: off unless configured.** The service runs with `RABBITMQ_PASSIVE_DECLARE=true`, so a
+  consumer of a queue the broker does not have yet would fail the deployment. The appointment
+  consumer therefore starts only when `ENGAGEMENT_APPOINTMENT_QUEUE` names the queue (unset: off;
+  compose sets `q.customer.engagement.appointments`). Enabling it in a deployment needs the queue,
+  exchange `ex.domain.workforce`, the dead-letter chain and the two bindings in tmf-gitops first
+  (`raise-gitops-customer-engagement-appointment-topology`).
+* Tests: `TestAppointmentBooked_SendsOneNotificationPerAppointmentWhateverTheDeliveries`,
+  `TestAppointmentBooked_EachAppointmentOfTheSameOrderIsNotifiedAndCompletionIsItsOwnMessage`,
+  `TestAppointmentEvents_WithoutAFindableCustomerAreLoggedAndDropped`,
+  `TestMessageTable_HoldsExactlyOneSubjectAndTheDownMigrationsDropBillAndAppointmentMessages`,
+  `TestRun_AppointmentQueueIsConsumedOnlyWhenNamed`,
+  `TestRun_EndToEnd_AppointmentNotificationsTellTheCustomerOncePerAppointment` (real broker and database).
+
 ## 3. Idempotency
-Every step is keyed by the order (or, for a bill notification, the bill), in the database, so it holds across redeliveries, restarts and
+Every step is keyed by the order (or, for a bill notification, the bill, for an appointment notification, the appointment), in the database, so it holds across redeliveries, restarts and
 replicas:
-* `communication_messages` has `UNIQUE (order_id, type)` and `UNIQUE (bill_id, type)`: the insert is
+* `communication_messages` has `UNIQUE (order_id, type)`, `UNIQUE (bill_id, type)` and `UNIQUE (appointment_id, type)`: the insert is
   `ON CONFLICT DO NOTHING` and the stored row is read back. A message already `completed` is not
   sent again.
 * `loyalty_accruals` has `UNIQUE (order_id)`. The accrual insert and the credit of the customer's
@@ -959,4 +1022,4 @@ healthy ones back. Fix them, oldest first.
   and are not recomputed.
 * Rating's charges and the payment of a cancelled order are not reversed here
   (`gap-025-product-order-cancel-followups`).
-* Appointment notifications: `gap-025-customer-engagement-appointment-notifications`.
+* Appointment notifications cover booked and completed only (section 2.2); reschedule, reassign and cancel notices are not sent (`evt.appointment.rescheduled` / `.cancelled` are not bound).

@@ -29,8 +29,8 @@ func notFound(err error) error {
 }
 
 // CreateMessage inserts the message unless its order already has one of the type (the unique key
-// on (order_id, type)), or its bill (the unique key on (bill_id, type)), in which case the stored
-// one is returned.
+// on (order_id, type)), its bill (the unique key on (bill_id, type)) or its appointment (the unique
+// key on (appointment_id, type)), in which case the stored one is returned.
 func (r *Repo) CreateMessage(ctx context.Context, m domain.Message) (domain.Message, bool, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
@@ -46,8 +46,11 @@ func (r *Repo) CreateMessage(ctx context.Context, m domain.Message) (domain.Mess
 	}
 	var existing MessageModel
 	subject, id := "order_id", m.OrderID
-	if m.BillID != "" {
+	switch {
+	case m.BillID != "":
 		subject, id = "bill_id", m.BillID
+	case m.AppointmentID != "":
+		subject, id = "appointment_id", m.AppointmentID
 	}
 	if err := tx.First(&existing, subject+" = ? AND type = ?", id, m.Type).Error; err != nil {
 		return domain.Message{}, false, err
@@ -161,6 +164,20 @@ func (r *Repo) FailResend(ctx context.Context, id string) error {
 func (r *Repo) OrderCustomer(ctx context.Context, orderID string) (string, error) {
 	var ids []string
 	if err := GetTx(ctx, r.db).Model(&MessageModel{}).Where("order_id = ?", orderID).
+		Order("created_at").Limit(1).Pluck("customer_id", &ids).Error; err != nil {
+		return "", err
+	}
+	if len(ids) == 0 {
+		return "", nil
+	}
+	return ids[0], nil
+}
+
+// AppointmentCustomer returns the customer of any message stored for the appointment, "" when
+// there is none.
+func (r *Repo) AppointmentCustomer(ctx context.Context, appointmentID string) (string, error) {
+	var ids []string
+	if err := GetTx(ctx, r.db).Model(&MessageModel{}).Where("appointment_id = ?", appointmentID).
 		Order("created_at").Limit(1).Pluck("customer_id", &ids).Error; err != nil {
 		return "", err
 	}

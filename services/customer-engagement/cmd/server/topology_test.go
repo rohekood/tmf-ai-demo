@@ -34,6 +34,90 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	topologytest.AssertConsumes(t, &rec, "q.customer.engagement", "q.customer.engagement.bills")
 }
 
+// The appointment queue is consumed only when the deployment names it (unset: off, so an image
+// rolled out before the queue is provisioned does not fail on the passive declare), and is then
+// provisioned in definitions.json and fed by the two workforce events.
+func TestRun_AppointmentQueueIsConsumedOnlyWhenNamed(t *testing.T) {
+	var rec topologytest.Recorder
+	orig := newConsumerFunc
+	newConsumerFunc = rec.NewConsumerWithConnection
+	defer func() { newConsumerFunc = orig }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "engagement_appt_topology"), appointmentQueueEnv: defaultAppointmentQueue}))
+	}()
+
+	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	cancel()
+	require.NoError(t, <-done)
+
+	topologytest.AssertConsumes(t, &rec, "q.customer.engagement", "q.customer.engagement.bills", "q.customer.engagement.appointments")
+	for _, key := range []string{evtAppointmentBooked, evtWorkOrderCompleted} {
+		assert.Contains(t, topologytest.Routes(t, workforceExchange, key), defaultAppointmentQueue, key)
+	}
+	assert.NotContains(t, topologytest.Routes(t, workforceExchange, "evt.appointment.cancelled"), defaultAppointmentQueue)
+}
+
+func TestDefinitionsBindTheAppointmentQueueToTheWorkforceExchange(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name    string `json:"name"`
+			Type    string `json:"type"`
+			Durable bool   `json:"durable"`
+		} `json:"exchanges"`
+		Queues []struct {
+			Name       string         `json:"name"`
+			Durable    bool           `json:"durable"`
+			AutoDelete bool           `json:"auto_delete"`
+			Arguments  map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source      string `json:"source"`
+			Destination string `json:"destination"`
+			Key         string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+
+	assert.Equal(t, "q.customer.engagement.appointments", defaultAppointmentQueue)
+	fed := map[string]bool{}
+	dead := false
+	for _, b := range defs.Bindings {
+		if b.Destination == defaultAppointmentQueue {
+			fed[b.Source+" : "+b.Key] = true
+		}
+		dead = dead || (b.Source == defaultAppointmentQueue+".dlx" && b.Destination == defaultAppointmentQueue+".dlq" && b.Key == "")
+	}
+	assert.Equal(t, map[string]bool{
+		"ex.domain.workforce : evt.appointment.booked":  true,
+		"ex.domain.workforce : evt.workorder.completed": true,
+	}, fed, "the queue is bound to the two workforce events and nothing else")
+	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
+
+	exchanges := map[string]string{}
+	for _, e := range defs.Exchanges {
+		exchanges[e.Name] = e.Type
+	}
+	assert.Equal(t, "topic", exchanges[workforceExchange])
+	assert.Equal(t, "fanout", exchanges[defaultAppointmentQueue+".dlx"])
+	queues := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		queues[q.Name] = q.Arguments
+		if q.Name == defaultAppointmentQueue || q.Name == defaultAppointmentQueue+".dlq" {
+			assert.True(t, q.Durable, q.Name)
+			assert.False(t, q.AutoDelete, q.Name)
+		}
+	}
+	require.Contains(t, queues, defaultAppointmentQueue)
+	assert.Equal(t, defaultAppointmentQueue+".dlx", queues[defaultAppointmentQueue]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, defaultAppointmentQueue+".dlq")
+}
+
 // The broker of the compose stack and of production is provisioned from definitions.json alone
 // (its queues are declared passively), so a binding missing there silently drops every order
 // event and no order ever notifies or earns points. The queue dead-letters to its own exchange and

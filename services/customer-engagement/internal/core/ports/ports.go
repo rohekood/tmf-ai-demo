@@ -55,6 +55,9 @@ type Repository interface {
 	// OrderCustomer returns the customer of the order from any message already stored for it, or
 	// "" when the service has none (an event without a customerId, e.g. from an older Order Management, leaves the lookup to this).
 	OrderCustomer(ctx context.Context, orderID string) (string, error)
+	// AppointmentCustomer returns the customer of the appointment from a message already stored for
+	// it (its booking notification), or "" when the service has none.
+	AppointmentCustomer(ctx context.Context, appointmentID string) (string, error)
 	GetMessage(ctx context.Context, id string) (domain.Message, error)
 	// ListMessages returns the customer's messages, newest first, and their total.
 	ListMessages(ctx context.Context, customerID string, offset, limit int) ([]domain.Message, int64, error)
@@ -132,6 +135,15 @@ type Engagement interface {
 	// BillIssued sends the new-bill notification (evt.bill.issued): one record per bill, a redelivery
 	// sends nothing more, a crash after the send may repeat it (the provider dedups by Message.ID).
 	BillIssued(ctx context.Context, e domain.BillEvent) error
+
+	// AppointmentBooked sends the appointment-booked notification (evt.appointment.booked): one
+	// record per appointment, a redelivery sends nothing more. An event with no customer the service can
+	// find is logged and dropped.
+	AppointmentBooked(ctx context.Context, e domain.AppointmentEvent) error
+	// AppointmentCompleted sends the visit-completed notification (evt.workorder.completed): one
+	// record per appointment. The event carries no customer, so it is that of the appointment's booking
+	// notification, else that of the order's messages.
+	AppointmentCompleted(ctx context.Context, e domain.AppointmentEvent) error
 
 	GetMessage(ctx context.Context, id string) (domain.Message, error)
 	ListMessages(ctx context.Context, customerID string, offset, limit int) ([]domain.Message, int64, error)

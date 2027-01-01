@@ -26,6 +26,7 @@ import (
 type fakeSvc struct {
 	created, completed, held, cancelled, reviewed []domain.OrderEvent
 	bills                                         []domain.BillEvent
+	booked, visited                               []domain.AppointmentEvent
 	err                                           error
 	messages                                      []domain.Message
 	accounts                                      []domain.LoyaltyAccount
@@ -101,6 +102,16 @@ func (f *fakeSvc) OrderReviewed(_ context.Context, e domain.OrderEvent) error {
 
 func (f *fakeSvc) BillIssued(_ context.Context, e domain.BillEvent) error {
 	f.bills = append(f.bills, e)
+	return f.err
+}
+
+func (f *fakeSvc) AppointmentBooked(_ context.Context, e domain.AppointmentEvent) error {
+	f.booked = append(f.booked, e)
+	return f.err
+}
+
+func (f *fakeSvc) AppointmentCompleted(_ context.Context, e domain.AppointmentEvent) error {
+	f.visited = append(f.visited, e)
 	return f.err
 }
 
@@ -807,4 +818,65 @@ func TestEvents_AHeldMessageIsRetriedNotDeadLettered(t *testing.T) {
 	billErr := ev.HandleBillIssued(ctx, []byte(`{"billId":"b-1","customerId":"c-1"}`))
 	require.ErrorIs(t, billErr, domain.ErrResendInProgress)
 	assert.False(t, rabbitmq.IsPermanent(billErr))
+}
+
+func TestEvents_AppointmentBookedCarriesTheAppointmentAndFailsAsOrderEventsDo(t *testing.T) {
+	svc := newSvc()
+	ev := handler.NewEvents(svc)
+	ctx := context.Background()
+	payload := `{"appointment":{"id":"a-1","status":"confirmed","technicianId":"t-1","startDateTime":"2027-01-05T09:00:00Z",
+		"endDateTime":"2027-01-05T11:00:00Z","customerId":"c-1","productOrderId":"o-1","placeId":"p-1","workOrderId":"w-1"}}`
+
+	require.NoError(t, ev.HandleAppointmentBooked(ctx, []byte(payload)))
+
+	assert.Equal(t, []domain.AppointmentEvent{{
+		AppointmentID: "a-1", CustomerID: "c-1", OrderID: "o-1",
+		Start: time.Date(2027, 1, 5, 9, 0, 0, 0, time.UTC), End: time.Date(2027, 1, 5, 11, 0, 0, 0, time.UTC),
+	}}, svc.booked)
+
+	assert.True(t, errors.Is(ev.HandleAppointmentBooked(ctx, []byte(`nope`)), rabbitmq.ErrPermanent), "undecodable is dead-lettered")
+	svc.err = fmt.Errorf("%w: appointment id is not a UUID", domain.ErrInvalidEvent)
+	assert.True(t, errors.Is(ev.HandleAppointmentBooked(ctx, []byte(`{}`)), rabbitmq.ErrPermanent), "an invalid event is dead-lettered")
+	svc.err = errors.New("database down")
+	err := ev.HandleAppointmentBooked(ctx, []byte(`{}`))
+	require.Error(t, err)
+	assert.False(t, rabbitmq.IsPermanent(err), "a transient failure is retried")
+}
+
+func TestEvents_WorkOrderCompletedCarriesTheAppointmentAndNoCustomer(t *testing.T) {
+	svc := newSvc()
+	ev := handler.NewEvents(svc)
+	ctx := context.Background()
+	payload := `{"workOrder":{"id":"w-1","state":"completed","type":"installation","appointmentId":"a-1","productOrderId":"o-1",
+		"completionDate":"2027-01-05T10:30:00Z"}}`
+
+	require.NoError(t, ev.HandleWorkOrderCompleted(ctx, []byte(payload)))
+
+	assert.Equal(t, []domain.AppointmentEvent{{AppointmentID: "a-1", OrderID: "o-1"}}, svc.visited)
+
+	assert.True(t, errors.Is(ev.HandleWorkOrderCompleted(ctx, []byte(`nope`)), rabbitmq.ErrPermanent), "undecodable is dead-lettered")
+	assert.True(t, errors.Is(ev.HandleWorkOrderCompleted(ctx, []byte(`{"workOrder":{"state":"inProgress","appointmentId":"a-1"}}`)), rabbitmq.ErrPermanent),
+		"a work order that is not completed is dead-lettered")
+	assert.Len(t, svc.visited, 1, "the refused event reached no use case")
+	svc.err = fmt.Errorf("%w: appointment id is not a UUID", domain.ErrInvalidEvent)
+	assert.True(t, errors.Is(ev.HandleWorkOrderCompleted(ctx, []byte(`{"workOrder":{"state":"completed"}}`)), rabbitmq.ErrPermanent))
+	svc.err = errors.New("database down")
+	err := ev.HandleWorkOrderCompleted(ctx, []byte(`{"workOrder":{"state":"completed"}}`))
+	require.Error(t, err)
+	assert.False(t, rabbitmq.IsPermanent(err), "a transient failure is retried")
+}
+
+func TestListMessages_AnAppointmentMessageNamesItsAppointmentNotAnOrder(t *testing.T) {
+	svc := newSvc()
+	svc.messages = []domain.Message{{ID: "m-10", Type: domain.TypeAppointmentBooked, ChannelType: "log", State: domain.StateCompleted,
+		CustomerID: "cust-1", AppointmentID: "a-1", CreatedAt: t0}}
+
+	rec := get(serve(svc), handler.MessagePath+"?receiver.id=cust-1")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	var out []map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	require.Len(t, out, 1)
+	assert.Equal(t, "appointmentBooked", out[0]["type"])
+	assert.Equal(t, []any{map[string]any{"name": "appointmentId", "value": "a-1"}}, out[0]["characteristic"])
 }

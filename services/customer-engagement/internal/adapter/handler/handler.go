@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -442,6 +443,65 @@ type billEvent struct {
 	Gross      string `json:"gross"`
 	AmountDue  string `json:"amountDue"`
 	BillDate   string `json:"billDate"`
+}
+
+// appointmentBookedEvent is the part of evt.appointment.booked (ex.domain.workforce, published by
+// services/appointment) the service reads.
+type appointmentBookedEvent struct {
+	Appointment struct {
+		ID         string    `json:"id"`
+		CustomerID string    `json:"customerId"`
+		OrderID    string    `json:"productOrderId"`
+		Start      time.Time `json:"startDateTime"`
+		End        time.Time `json:"endDateTime"`
+	} `json:"appointment"`
+}
+
+// workOrderCompletedEvent is the part of evt.workorder.completed the service reads: it names the
+// appointment and the order but no customer.
+type workOrderCompletedEvent struct {
+	WorkOrder struct {
+		State         string `json:"state"`
+		AppointmentID string `json:"appointmentId"`
+		OrderID       string `json:"productOrderId"`
+	} `json:"workOrder"`
+}
+
+// HandleAppointmentBooked handles evt.appointment.booked. An event that can never be processed (not
+// JSON, an appointment id that is no UUID, no real slot) is dead-lettered (rabbitmq.Permanent); any
+// other failure is returned and retried.
+func (e *Events) HandleAppointmentBooked(ctx context.Context, payload []byte) error {
+	var evt appointmentBookedEvent
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	a := evt.Appointment
+	return permanentIfInvalid(e.svc.AppointmentBooked(ctx, domain.AppointmentEvent{
+		AppointmentID: a.ID, CustomerID: a.CustomerID, OrderID: a.OrderID, Start: a.Start, End: a.End,
+	}))
+}
+
+// HandleWorkOrderCompleted handles evt.workorder.completed: a work order of an appointment that is
+// not completed, or whose appointment id is no UUID, is dead-lettered like the other events that
+// can never be processed. A work order with no appointment is none of this service's business and
+// is acknowledged (the use case logs it).
+func (e *Events) HandleWorkOrderCompleted(ctx context.Context, payload []byte) error {
+	var evt workOrderCompletedEvent
+	if err := json.Unmarshal(payload, &evt); err != nil {
+		return rabbitmq.Permanent(err)
+	}
+	w := evt.WorkOrder
+	if w.State != "completed" {
+		return rabbitmq.Permanent(fmt.Errorf("%w: the work order is not completed", domain.ErrInvalidEvent))
+	}
+	return permanentIfInvalid(e.svc.AppointmentCompleted(ctx, domain.AppointmentEvent{AppointmentID: w.AppointmentID, OrderID: w.OrderID}))
+}
+
+func permanentIfInvalid(err error) error {
+	if errors.Is(err, domain.ErrInvalidEvent) {
+		return rabbitmq.Permanent(err)
+	}
+	return err
 }
 
 // HandleBillIssued handles evt.bill.issued. An event that can never be processed (not JSON, a

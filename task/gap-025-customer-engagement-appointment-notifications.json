@@ -1,7 +1,7 @@
 {
   "title": "Customer Engagement: appointment booking and completion notifications",
   "description": "Split from gap-025-customer-engagement-followups. Notify the customer when an appointment is booked and when it is completed (events on ex.domain.workforce; check docs/interfaces for the exact evt.appointment.* / evt.workforce.* names and whether they carry the customer id, else resolve it as the held/cancelled handlers do from the order's earlier message). One message per (appointment, type): the messages table is keyed (order_id, type), so decide whether to widen the key or key the new types by the order the appointment belongs to. Additive bindings of q.customer.engagement only.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement, scripts/rabbitmq/definitions.json",
   "skill": "service-architecture-review",
@@ -11,11 +11,11 @@
   "checklist": [
     {
       "step": "Decide the key of an appointment notification and record it",
-      "done": false
+      "done": true
     },
     {
       "step": "Handlers, use cases, bindings and message texts for booked and completed, idempotent per appointment",
-      "done": false
+      "done": true
     },
     {
       "step": "Failing tests first, 100% coverage of touched files; compose smoke of the new triggers; service docs and docs/ANALYSIS.md row updated; harness:run-checks passes",
@@ -23,5 +23,43 @@
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "An appointment notification is keyed by the appointment: migration 000010 adds communication_messages.appointment_id with UNIQUE (appointment_id, type) and widens the one-subject CHECK to num_nonnulls(order_id, bill_id, appointment_id) = 1; an appointment message has no order_id.",
+      "rationale": "TMF646 makes the Appointment its own resource with its own id and TMF681 only needs a message correlated to something the customer can name (the appointment id is the reference in the text). Rejected: keying by the order (an order has several appointments over its life, a cancelled visit is rebooked, and (order_id, appointmentBooked) would swallow the second booking) and a composite (order_id, appointment_id) key (adds nothing, the event does not always carry the order). Follows the bill_id precedent of migration 000006. Up is expand-only for an older image; down carries a LOSSY marker and both start with SET LOCAL lock_timeout."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Triggers are evt.appointment.booked (booked) and evt.workorder.completed (completed); there is no appointment-completed event because services/appointment completes the appointment when its work order completes and publishes only evt.workorder.completed. Reschedule, reassign and cancel notices are out of scope.",
+      "rationale": "TMF646 appointment status follows the work done; the platform's own completion signal is the work-order event (docs: services/appointment/docs/ARCHITECTURE.md s.4, wfm.md). The task names only booked and completed."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer resolution: booked uses appointment.customerId, else the customer of the event's productOrderId from the order's earlier messages; completed (no customer in the event) uses the booking message of the same appointment, else the order's messages. With none found the event is logged at Warn and dropped; a workOrder with no appointmentId is acknowledged and logged; a productOrderId that is no UUID is not looked up.",
+      "rationale": "TMF681 needs a receiver; this mirrors the held/cancelled handlers' resolution from earlier messages. Rejected: dead-lettering customer-less events (a visit booked by hand has no customer by design, retrying cannot fix it) and calling Appointment over REST (new coupling and credentials)."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The appointment consumer is gated off by default: a third consumer on q.customer.engagement.appointments (bound to ex.domain.workforce) starts only when ENGAGEMENT_APPOINTMENT_QUEUE names the queue. docker-compose.yml sets it; the Helm chart is not changed.",
+      "rationale": "Apps run with RABBITMQ_PASSIVE_DECLARE=true and Flux rolls images out automatically, so an ungated consumer would fail on a queue tmf-gitops does not have yet. Rejected: a default-on consumer and a chart values change (a chart change would need the chart and umbrella bump; gitops can set the variable through env.extra). Queue, dlx, dlq and two bindings were added to scripts/rabbitmq/definitions.json as one additive block so it merges cleanly with PR #1110; the two-line docker-compose.yml env addition is the only edit there."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Message texts carry the appointment id and, for a booking, the slot in UTC; no technician, place or contact.",
+      "rationale": "docs/interfaces/external/wfm.md keeps technician names out of customer messages; the mock channel texts are placeholders like the order and bill ones."
+    },
+    {
+      "timestamp": "2027-01-01T21:39:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests that need containers (repository, cmd/server) could not be run on this host: podman failed to start postgres with 'crun: create keyring ... Disk quota exceeded' (container 96bbc48f58bc, already terminated). They were written and vetted; CI's Go (customer-engagement) job is the record for them and for the 100% gate. Unit packages usecase, handler and domain were run here at 100.0% of statements.",
+      "rationale": "Host limit, not a code choice; the two-try allowance and the instruction to let CI record make a retry pointless. The compose smoke was not run for the same reason, so checklist item 3 is left unticked."
+    }
+  ],
+  "stage": "implementing"
 }

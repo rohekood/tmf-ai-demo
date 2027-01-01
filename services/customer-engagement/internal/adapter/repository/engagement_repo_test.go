@@ -45,6 +45,11 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 	require.NoError(t, openDB(t, url).Exec(`INSERT INTO communication_messages
 		(id, type, channel_type, state, subject, content, customer_id, order_id, created_at, claimed_at)
 		VALUES (?, 'orderCreated', 'email', 'inProgress', 's', 'c', 'c1', ?, now(), now())`, uuid.NewString(), uuid.NewString()).Error)
+	require.NoError(t, repository.Steps(url, -1))
+	var apptCol int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.columns
+		WHERE table_name = 'communication_messages' AND column_name = 'appointment_id'`).Scan(&apptCol).Error)
+	assert.Zero(t, apptCol, "the appointment messages migration is reverted on its own")
 	require.NoError(t, repository.Steps(url, -1), "the (text)-signature lookup migration is reverted on its own")
 	require.NoError(t, repository.Steps(url, -1))
 	var claimCol int64
@@ -225,22 +230,31 @@ func TestCreateMessage_ConcurrentDuplicatesOfABillInsertOne(t *testing.T) {
 	assert.EqualValues(t, 1, inserted.Load(), "eight replicas, one notification")
 }
 
-func TestMessageTable_HoldsExactlyOneSubjectAndMigration6DropsBillMessagesOnTheWayDown(t *testing.T) {
+func TestMessageTable_HoldsExactlyOneSubjectAndTheDownMigrationsDropBillAndAppointmentMessages(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
 	db := openDB(t, url)
-	insert := func(order, bill string) error {
-		return db.Exec(`INSERT INTO communication_messages (id, type, channel_type, state, subject, content, customer_id, order_id, bill_id, created_at)
-			VALUES (gen_random_uuid(), 'x', 'log', 'initial', 's', 'c', 'c1', NULLIF(?, '')::uuid, NULLIF(?, '')::uuid, now())`, order, bill).Error
+	insert := func(order, bill, appt string) error {
+		return db.Exec(`INSERT INTO communication_messages (id, type, channel_type, state, subject, content, customer_id, order_id, bill_id, appointment_id, created_at)
+			VALUES (gen_random_uuid(), 'x', 'log', 'initial', 's', 'c', 'c1', NULLIF(?, '')::uuid, NULLIF(?, '')::uuid, NULLIF(?, '')::uuid, now())`, order, bill, appt).Error
 	}
-	o, b := uuid.NewString(), uuid.NewString()
-	assert.ErrorContains(t, insert("", ""), "communication_messages_one_subject", "a message about nothing")
-	assert.ErrorContains(t, insert(o, b), "communication_messages_one_subject", "a message about both")
-	require.NoError(t, insert(o, ""))
-	require.NoError(t, insert("", b))
+	o, b, a := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	assert.ErrorContains(t, insert("", "", ""), "communication_messages_one_subject", "a message about nothing")
+	assert.ErrorContains(t, insert(o, b, ""), "communication_messages_one_subject", "a message about an order and a bill")
+	assert.ErrorContains(t, insert(o, "", a), "communication_messages_one_subject", "a message about an order and an appointment")
+	assert.ErrorContains(t, insert("", b, a), "communication_messages_one_subject", "a message about a bill and an appointment")
+	require.NoError(t, insert(o, "", ""))
+	require.NoError(t, insert("", b, ""))
+	require.NoError(t, insert("", "", a))
+	assert.ErrorContains(t, db.Exec(`INSERT INTO communication_messages (id, type, channel_type, state, subject, content, customer_id, appointment_id, created_at)
+		VALUES (gen_random_uuid(), 'x', 'log', 'initial', 's', 'c', 'c1', ?, now())`, a).Error,
+		"communication_messages_appointment_type_key", "one message per appointment and type")
 
-	require.NoError(t, repository.Steps(url, -6), "the (text)-signature lookup, the claim column, the search_path pin, the canonical ids migration, the dead-lettered completions one, then the bill messages one")
+	require.NoError(t, repository.Steps(url, -1), "the appointment messages migration")
 	var n int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM communication_messages`).Scan(&n).Error)
+	assert.EqualValues(t, 2, n, "the appointment message is gone, the order and bill ones stay")
+	require.NoError(t, repository.Steps(url, -6), "the (text)-signature lookup, the claim column, the search_path pin, the canonical ids migration, the dead-lettered completions one, then the bill messages one")
 	require.NoError(t, db.Raw(`SELECT count(*) FROM communication_messages`).Scan(&n).Error)
 	assert.EqualValues(t, 1, n, "only the order message is left: order_id is NOT NULL again")
 	require.NoError(t, repository.Migrate(url))
@@ -395,6 +409,47 @@ func TestOrderCustomer_IsTheCustomerOfTheOrdersFirstMessage(t *testing.T) {
 	got, err = repo.OrderCustomer(ctx, orderID)
 	require.NoError(t, err)
 	assert.Equal(t, "c1", got)
+}
+
+func TestAppointmentCustomer_IsTheCustomerOfTheAppointmentsFirstMessage(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	ctx := context.Background()
+	e := domain.AppointmentEvent{AppointmentID: uuid.NewString(), Start: t0, End: t0.Add(time.Hour)}
+
+	got, err := repo.AppointmentCustomer(ctx, e.AppointmentID)
+	require.NoError(t, err)
+	assert.Empty(t, got, "no message, no customer")
+
+	for i, typ := range []string{domain.TypeAppointmentBooked, domain.TypeAppointmentCompleted} {
+		m := domain.NewAppointmentMessage(typ, "c"+string(rune('1'+i)), e, t0.Add(time.Duration(i)*time.Minute))
+		require.NoError(t, run(t, db, func(ctx context.Context) error { _, _, err := repo.CreateMessage(ctx, m); return err }))
+	}
+	got, err = repo.AppointmentCustomer(ctx, e.AppointmentID)
+	require.NoError(t, err)
+	assert.Equal(t, "c1", got)
+}
+
+func TestCreateMessage_AnAppointmentMessageIsKeptOncePerTypeAndReadBack(t *testing.T) {
+	db := newDB(t)
+	repo := repository.NewRepo(db)
+	e := domain.AppointmentEvent{AppointmentID: uuid.NewString(), Start: t0, End: t0.Add(time.Hour)}
+	first := domain.NewAppointmentMessage(domain.TypeAppointmentBooked, "c1", e, t0)
+	again := domain.NewAppointmentMessage(domain.TypeAppointmentBooked, "c1", e, t0.Add(time.Minute))
+	other := domain.NewAppointmentMessage(domain.TypeAppointmentCompleted, "c1", e, t0)
+
+	var stored domain.Message
+	var created bool
+	for _, m := range []domain.Message{first, again, other} {
+		require.NoError(t, run(t, db, func(ctx context.Context) (err error) { stored, created, err = repo.CreateMessage(ctx, m); return }))
+		assert.Equal(t, m.ID == first.ID || m.ID == other.ID, created)
+	}
+	require.NoError(t, run(t, db, func(ctx context.Context) (err error) { stored, created, err = repo.CreateMessage(ctx, again); return }))
+	assert.False(t, created)
+	assert.Equal(t, first.ID, stored.ID, "the repeat returns the stored message")
+	assert.Equal(t, e.AppointmentID, stored.AppointmentID)
+	assert.Empty(t, stored.OrderID)
+	assert.Empty(t, stored.BillID)
 }
 
 func TestCreateMessage_ConcurrentDuplicatesInsertOne(t *testing.T) {
@@ -635,6 +690,12 @@ func TestDatabaseFailuresAreReturned(t *testing.T) {
 		db := newDB(t)
 		boom := failOn(db, "query", "communication_messages")
 		_, err := repository.NewRepo(db).OrderCustomer(ctx, orderID)
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("look up the appointment's customer", func(t *testing.T) {
+		db := newDB(t)
+		boom := failOn(db, "query", "communication_messages")
+		_, err := repository.NewRepo(db).AppointmentCustomer(ctx, orderID)
 		assert.ErrorIs(t, err, boom)
 	})
 	t.Run("list and get messages", func(t *testing.T) {
