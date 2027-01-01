@@ -1,0 +1,73 @@
+{
+  "title": "Provide shellcheck in the devcontainer and harness setup",
+  "description": "CI lints scripts with shellcheck v0.10.0 (koalaman image) and actionlint, but shellcheck is not installed in the devcontainer or listed in the harness `setup`, so contributors cannot run the same lint locally and no local harness check covers scripts/*.sh. Follow-up of ci-quality-gates.",
+  "status": "closed",
+  "area": ".devcontainer/, .claude/harness.json",
+  "depends_on": [
+    "ci-quality-gates"
+  ],
+  "checklist": [
+    {
+      "step": "Mention shellcheck pinned to v0.10.0 (same as CI SHELLCHECK_IMAGE) in harness.json `setup`",
+      "done": true
+    },
+    {
+      "step": "Install shellcheck pinned to v0.10.0 in the devcontainer: MOVED to ci-shellcheck-workspace-devcontainer-install (the devcontainer is the workspace's, outside this repo)",
+      "done": true
+    },
+    {
+      "step": "Add a shellcheck harness check over scripts/*.sh (scripts/shellcheck.sh) that passes locally with the same flags CI uses",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:18:59Z",
+      "recorded_by": "task-worker",
+      "decision": "Did not edit the devcontainer; documented the pinned v0.10.0 install in harness.json `setup` and added scripts/shellcheck.sh (local v0.10.0, else the pinned docker image) as the shellcheck check.",
+      "rationale": "This repo has no .devcontainer; the workspace one at /workspaces/tmf-solution/.devcontainer is outside the repo and off limits for this task. Rejected: a docker-only check, because the devcontainer's remote Podman socket cannot bind-mount the worktree (verified: 'mkdir /workspaces: permission denied'). Installing the binary into the workspace devcontainer remains for its owner."
+    },
+    {
+      "timestamp": "2027-01-01T16:20:18Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the devcontainer install out of this task into ci-shellcheck-workspace-devcontainer-install (depends_on this task); this task keeps the setup documentation and the check. Also made the docker fallback in scripts/shellcheck.sh use docker create/cp/start instead of a bind mount.",
+      "rationale": "The install edits /workspaces/tmf-solution/.devcontainer, owned by the owner and outside this repo, and needs a devcontainer rebuild the owner has pending anyway (Ryuk). Rejected: shrinking the checklist item and ticking it (lowers the bar). Rejected for the fallback: stdin per file, since it loses -x source-following (rabbitmq-setup-prod.sh and valkey-setup-prod.sh source files); copying the scripts/ tree keeps real paths like CI."
+    },
+    {
+      "timestamp": "2027-01-01T18:34:19Z",
+      "recorded_by": "task-worker",
+      "decision": "Changed scripts/shellcheck.sh version probe to `grep -qx ... < <(shellcheck --version)`.",
+      "rationale": "shellcheck 0.12.0 reports SC2337 (grep -q race under pipefail) on the pipe form. Process substitution is the fix it suggests. Rejected a disable directive, which would hide a real race."
+    },
+    {
+      "timestamp": "2027-01-01T18:35:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Moved the shellcheck pin from 0.10.0 to 0.12.0 in scripts/shellcheck.sh (version, header, image tag plus digest), the harness.json setup text and scripts/README.md, matching main's ci.yml SHELLCHECK_IMAGE.",
+      "rationale": "Main's CI now pins koalaman/shellcheck v0.12.0 by digest; a 0.10.0 pin here would lint differently from CI. The repo has no .devcontainer (the devcontainer install is the separate workspace task), so nothing to change there. Earlier checklist text mentioning 0.10.0 is left as history."
+    },
+    {
+      "timestamp": "2027-01-01T20:22:11Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Restored the checklist item 'Install shellcheck pinned to v0.10.0 in the devcontainer' that my earlier review commit deleted, prefixed 'MOVED to ci-shellcheck-workspace-devcontainer-install: ' and ticked per current practice for MOVED items. Item text then set back to exactly the 52f5ea1e text (no extra prefix), since that text already carried the MOVED clause.",
+      "rationale": "Checklist items are never deleted (board rule); the install deliverable is tracked by ci-shellcheck-workspace-devcontainer-install, and the stale 0.10.0 wording is covered by follow-up 4."
+    }
+  ],
+  "git": {
+    "branch": "task/ci-shellcheck-devcontainer-setup",
+    "pr_number": 1152,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1152",
+    "pushed_at": "2027-01-01T16:19:24Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T20:22:11Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1152",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Pin 0.12.0 + digest consistent across ci.yml, scripts/shellcheck.sh, harness.json setup and scripts/README.md. Local v0.12.0 shellcheck -x clean on scripts/shellcheck.sh; harness.json valid. Devcontainer install is not in this PR by design (no .devcontainer in repo; split to ci-shellcheck-workspace-devcontainer-install, stale v0.10.0 text corrected to v0.12.0 by reviewer). Follow-ups in ci-shellcheck-devcontainer-setup-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T20:23:02Z",
+    "verdict": "merge",
+    "notes": "Read full diff; pin v0.12.0+digest identical in ci.yml SHELLCHECK_IMAGE, scripts/shellcheck.sh, harness.json setup, scripts/README.md. Workspace install task (created by this PR) asks checksum-verified v0.12.0 install. Checklist vs origin/main and 52f5ea1e: no item deleted, MOVED item text unchanged from 52f5ea1e. Local shellcheck 0.12.0 -x clean, harness.json valid, validate-task-board clean (1158 files). diff 52f5ea1e..HEAD is task JSON only; only tasks created by this PR touched. CI green at 52f5ea1e."
+  }
+}

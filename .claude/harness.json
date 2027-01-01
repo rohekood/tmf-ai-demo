@@ -40,7 +40,7 @@
       "services/*/docs/"
     ]
   },
-  "setup": "tmf-solution devcontainer (/workspaces/tmf-solution, holds tmf-ai-demo and tmf-gitops): Go 1.26.3 workspace (go.work, 9 modules), golangci-lint 2.16.0, Node 26 + Yarn 4 via corepack (services/self-service/ui), helm 4, kubectl, flux; DOCKER_HOST is the host's rootless Podman socket (testcontainers, docker compose); Playwright Chromium for the playwright skill. Task worktrees live OUTSIDE the repo, in /workspaces/tmf-solution/.worktrees/tmf-ai-demo/<task-id>.",
+  "setup": "tmf-solution devcontainer (/workspaces/tmf-solution, holds tmf-ai-demo and tmf-gitops): Go 1.26.3 workspace (go.work, 9 modules), golangci-lint 2.16.0, Node 26 + Yarn 4 via corepack (services/self-service/ui), helm 4, kubectl, flux; DOCKER_HOST is the host's rootless Podman socket (testcontainers, docker compose); Playwright Chromium for the playwright skill; shellcheck v0.12.0 (same as CI SHELLCHECK_IMAGE) on PATH for the shellcheck check, otherwise scripts/shellcheck.sh falls back to the pinned koalaman image when docker can bind-mount the tree (the devcontainer's remote Podman socket cannot, so install the static binary from github.com/koalaman/shellcheck/releases/tag/v0.12.0 there). Task worktrees live OUTSIDE the repo, in /workspaces/tmf-solution/.worktrees/tmf-ai-demo/<task-id>.",
   "checks": [
     {
       "name": "go-format",
@@ -79,7 +79,7 @@
     },
     {
       "name": "shellcheck",
-      "run": "shellcheck -x scripts/*.sh scripts/seed/*.sh",
+      "run": "scripts/shellcheck.sh",
       "blocking": true
     },
     {

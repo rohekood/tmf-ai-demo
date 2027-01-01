@@ -1,0 +1,19 @@
+{
+  "title": "Install shellcheck v0.12.0 in the workspace devcontainer",
+  "description": "The workspace devcontainer (/workspaces/tmf-solution/.devcontainer, outside tmf-ai-demo, owned by the owner) has no shellcheck, so the harness shellcheck check (scripts/shellcheck.sh) only works through its slower docker fallback. Install the pinned static binary (v0.12.0, same as CI SHELLCHECK_IMAGE) in the image/post-create and rebuild; the owner has a rebuild pending anyway to re-enable Ryuk. Split from ci-shellcheck-devcontainer-setup.",
+  "status": "open",
+  "area": "/workspaces/tmf-solution/.devcontainer (outside this repo)",
+  "depends_on": [
+    "ci-shellcheck-devcontainer-setup"
+  ],
+  "checklist": [
+    {
+      "step": "Install shellcheck v0.12.0 (github.com/koalaman/shellcheck releases, checksum-verified) in the workspace devcontainer definition",
+      "done": false
+    },
+    {
+      "step": "After the owner's rebuild, `shellcheck --version` reports 0.12.0 and scripts/shellcheck.sh passes using the local binary",
+      "done": false
+    }
+  ]
+}
