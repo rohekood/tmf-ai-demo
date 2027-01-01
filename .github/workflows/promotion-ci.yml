@@ -1,0 +1,32 @@
+---
+name: Promotion CI/CD
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'feat/**'
+      - 'fix/**'
+    paths:
+      - 'services/promotion/**'
+      - 'pkg/**'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-and-push:
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      service_name: promotion
+      service_path: services/promotion
+      docker_context_path: .
+      image_name: promotion
+      release_title: Promotion
+    secrets: inherit

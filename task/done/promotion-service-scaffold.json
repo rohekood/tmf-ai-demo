@@ -1,0 +1,100 @@
+{
+  "title": "Build services/promotion: TMF671 Promotion CRUD for the agreed subset",
+  "description": "New Go service owning promotions (TMF671 v4, /tmf-api/promotionManagement/v4/promotion), own database tmf_promotion_db. Supports only the owner-agreed subset: one unconditional percentage action, validFor start inclusive/end exclusive, no coupons/fixed amounts/targeting. Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "services/promotion (new service)",
+  "depends_on": [
+    "design-tmf677-promotion-campaign-producer"
+  ],
+  "checklist": [
+    {
+      "step": "Hexagonal layout like the sibling services; migrations (audited tables, no AutoMigrate) for promotion, pattern and action; probes /healthz /readyz /health",
+      "done": true
+    },
+    {
+      "step": "Migration for the transactional outbox table outbox_events (same transaction as the promotion change; columns for routing key, payload, created, published-at/attempts) alongside the promotion, pattern and action migrations",
+      "done": true
+    },
+    {
+      "step": "POST/GET/GET{id}/PATCH/DELETE /promotion per TMF671 with id, href, lastUpdate; list filter by lifecycleStatus and paging; tests prove each",
+      "done": true
+    },
+    {
+      "step": "Domain validation per section 4 of the design, one test each: promotionType other than Discount 422; actionType other than percentage 422; actionValue outside (0,100] 422; mixed actionValues 422; any criterion 422; more than one pattern or pattern validFor 422; validFor end not after start 422; retirement terminal; scoped plus global action mix 422",
+      "done": true
+    },
+    {
+      "step": "Coverage stays at the repo threshold and the checks pass",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:55:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Shared areas touched: go.work gets one line (./services/promotion); scripts/ci-module-inputs.txt gets none; the CI matrix needs no edit; .github/workflows/promotion-ci.yml is added as every service has one.",
+      "rationale": "go.work is the only way the module joins the workspace (ci.yml and scripts/ci-plan.sh derive the matrix from go.work, so no matrix line exists to edit). ci-module-inputs.txt only lists files a module's tests read from outside its own directory; promotion's tests read none, and the later contract test against docs/interfaces/promotion.json (promotion-campaign-event-producer) adds its line then. The per-service workflow is new and sits under .github/workflows/, a humanMergePaths path, so the PR needs the owner's merge. Rejected: skipping the workflow (the image would never be built, unlike every sibling). Docker-compose and the umbrella chart are left out as instructed; image name is promotion under ghcr.io/<repo owner> via the shared template."
+    },
+    {
+      "timestamp": "2027-01-01T12:55:31Z",
+      "recorded_by": "task-worker",
+      "decision": "API authentication (pkg/apiauth, scopes promotion:read for GET and promotion:write for POST/PATCH/DELETE) is built in this task, and the service refuses to start without AUTH_ISSUER_URL and AUTH_AUDIENCE.",
+      "rationale": "The caller asked for the apiauth structure of the sibling services, and shipping a write API that is open until a later task is the worse failure. It is the resource-inventory pattern (fail at startup, 401 for every non-probe path, 403 before the body is read), not the 503-when-unconfigured variant in the checklist of promotion-api-auth. That task's two items are therefore largely done here; I did not edit its checklist (another task's): the reviewer or orchestrator should close or narrow promotion-api-auth, and if the 503 semantics are really wanted it is a small change. The audit user is the authenticated token subject, never X-User-ID, so a caller cannot forge the audit trail."
+    },
+    {
+      "timestamp": "2027-01-01T12:55:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Domain validation answers 422 (rule of the subset), malformed JSON, bad dates, bad paging and an unknown lifecycleStatus filter answer 400, bad PATCH media type 415.",
+      "rationale": "The design says 400/422 and the checklist names 422 for each rule of section 4. TMF REST practice (TMF630) uses 400 for a syntactically bad request and 422 is the semantic-validation code the task names, so the split follows the syntax/semantics line. Rejected: 400 for everything (the checklist asks for 422)."
+    },
+    {
+      "timestamp": "2027-01-01T12:55:31Z",
+      "recorded_by": "task-worker",
+      "decision": "A pattern's criteriaGroup is read only to count PromotionCriteria (any criterion is 422); groups without criteria are accepted and dropped; the response always writes criteriaGroup: []. A pattern-level validFor, even a null-free object, is 422; priority is stored and ignored.",
+      "rationale": "Design section 4 says unconditional is criteriaGroup: [] and any criterion is rejected. TMF671 requires criteriaGroup on a pattern, so the response must carry it; an empty group carries no criterion, so rejecting it would refuse a harmless payload. Rejected: rejecting every non-empty criteriaGroup (stricter than the design) and storing the groups (nothing could use them)."
+    },
+    {
+      "timestamp": "2027-01-01T12:55:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Extra rules beyond the listed ones: at least one action per pattern, actionValue must be a plain decimal string (no exponent, sign or fraction; compared as exact numbers, so 15 equals 15.0), actionEntityRef.id must be a uuid and @referredType ProductOffering or absent, and an offering named by two actions is 422; a PATCH that sets lifecycleStatus away from retirement is 422 while other edits to a retired promotion are allowed.",
+      "rationale": "The event contract sends discountPercent as a number and offeringIds as uuids and Pricing dead-letters anything else, so a value that could not become a valid campaign must not be storable. Duplicate offerings would publish a duplicated offeringIds list. The design's terminal rule names 'further PATCH of status', so only status changes are refused. Rejected: float parsing (rounding, exponent forms) and allowing a retired promotion to be reactivated."
+    },
+    {
+      "timestamp": "2027-01-01T12:55:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Storage: promotions, promotion_patterns (PK promotion_id + position) and promotion_actions (FK to the pattern, offering_id NULL = every offering); outbox_events created in migration 000003 with the partial indexes of the relay and the pruner, not audited, and nothing writes to it yet. lastUpdate is stamped in UTC at microsecond precision by the use case; making it strictly greater per promotion and writing the outbox rows belong to promotion-campaign-event-producer.",
+      "rationale": "Patterns are a table keyed by position so TMF671's list shape survives the later targeting slice without a schema change (expand/contract rules of docs/architecture/MIGRATIONS.md), though the domain allows exactly one today. The outbox columns copy service-catalog's (routing key, payload JSONB, headers, status, attempts, next_attempt_at, processed_at) so the producer task can reuse the shared relay/pruner shape. The audit function is pinned with SET search_path = pg_catalog, pg_temp (it is SECURITY DEFINER); service-catalog's copy is not, and is not edited here. Rejected: a single JSON column for the pattern (no constraints, no audit granularity)."
+    },
+    {
+      "timestamp": "2027-01-01T12:55:31Z",
+      "recorded_by": "task-worker",
+      "decision": "The binary does not connect to RabbitMQ and its readiness checks the database only (service-catalog's health adapter, not pkg/health).",
+      "rationale": "Nothing is published or consumed until promotion-campaign-event-producer; pkg/health's readiness requires a broker connection, which would make the service unready without a broker it does not use. The producer task switches readiness to include the publisher."
+    },
+    {
+      "timestamp": "2027-01-01T13:00:45Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Status-code split confirmed: 422 for a rule of the supported subset, 400 for malformed JSON, bad dates, bad paging and an unknown lifecycleStatus filter, 415 for a wrong PATCH media type. promotion-api-auth is largely superseded by this PR (scopes and 401/403 are built and tested) but I did not edit its checklist; its second item (503 when no issuer is configured) is NOT built, because the service refuses to start without AUTH_ISSUER_URL/AUTH_AUDIENCE.",
+      "rationale": "TMF630 (REST guidelines, error codes) lists 400 Bad Request for a malformed request and 422 Unprocessable Entity for a functional error particular to the service; the design doc says 400/422 and the sibling services customer-engagement, account-payment and rating use 422 for business-rule failures. PATCH accepts application/merge-patch+json and application/json like service-catalog and appointment. Reconciling the other task is recorded as an item on promotion-service-scaffold-followups rather than an edit of promotion-api-auth's checklist (owner ruling 2026-12-24)."
+    }
+  ],
+  "git": {
+    "branch": "task/promotion-service-scaffold",
+    "pr_number": 1088,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1088",
+    "pushed_at": "2027-01-01T12:56:09Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:00:45Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1088",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full module tests with -race, coverage gate 100%, golangci-lint 0 issues, go vet, gofmt, check-modules-standalone all pass. Mutations (drop mixed-actionValue rule, drop criterion rule) each fail exactly their own test. Workflow identical to resource-inventory-ci.yml apart from names/path; matrix derived from go.work. Audit trigger has pinned search_path; down files marked LOSSY per docs/architecture/MIGRATIONS.md. No visible UI surface; API smoke covered by the handler and main tests. Non-blocking findings tracked in promotion-service-scaffold-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T13:05:35Z",
+    "verdict": "merge",
+    "notes": "Re-ran module tests (-race -p 1, all ok), coverage gate services/promotion 100%, golangci-lint 0 issues, check-modules-standalone, check-dockerfile-go-version, validate-task-board clean. Skimmed full diff: every path behind apiauth (401), scope checked before body read (403), audit user is token subject, 1 MiB body limit, limit capped at 500, list filter validated against enum and parameterised, 500s logged not leaked. promotion-ci.yml differs from resource-inventory-ci.yml only by names/path. Mutation (disabled scope check) fails TestATokenWithoutTheScopeIsForbiddenBeforeTheRequestIsRead; reverted. PATCH null-as-absent (follow-up 3) is an RFC 7386 deviation but ignores the field, so no state corruption; OK as follow-up."
+  }
+}

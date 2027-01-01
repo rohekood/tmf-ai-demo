@@ -21,6 +21,7 @@ use (
 	./services/product-catalog-management
 	./services/product-configurator
 	./services/product-inventory
+	./services/promotion
 	./services/qualification
 	./services/quote
 	./services/rating
