@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-backup-restore-migration-policy-followups-followups-followups review",
   "description": "Non-blocking findings from the review of task real-backup-restore-migration-policy-followups-followups-followups (PR #1045, https://github.com/rohekood/tmf-ai-demo/pull/1045).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "docs",
   "depends_on": [
@@ -10,11 +10,20 @@
   "checklist": [
     {
       "step": "scripts/pg-backup.sh: the new object_count header comment lines are overlong and the sentence is awkwardly wrapped; reflow it.",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/pg-backup.sh object_count: the refclassid = 'pg_type'::regclass term of the constructor exclusion is not guarded by any test (dropping it leaves the whole suite green; only deptype = 'i' is pinned). Either add a case where a function has an internal dependency on a non-type object, or note in the comment that the term is defensive.",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:43:18Z",
+      "recorded_by": "task-worker",
+      "decision": "No test case for the refclassid = 'pg_type'::regclass term; documented it as defensive in the object_count comment instead.",
+      "rationale": "Queried pg_depend on postgres:16.6 (fresh catalog: 0 rows with classid pg_proc and deptype 'i'; a database with range and multirange types, domain, enum, composite, cast, aggregate, operator, FK, generated column, trigger: every 'i' row from pg_proc has refclassid pg_type, and all other deps are n or e). No function with an internal dependency on a non-type object exists, so a test would be vacuous: dropping the term could not change any result. Rejected a synthetic pg_depend insert (needs superuser catalog writes, not a real scenario)."
     }
   ]
 }
