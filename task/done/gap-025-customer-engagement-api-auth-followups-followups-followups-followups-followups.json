@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1014), all about services/customer-engagement/docs/ARCHITECTURE.md section 8.1.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:19:13Z",
@@ -65,5 +64,12 @@
     "pr_number": 1037,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1037",
     "pushed_at": "2027-01-01T04:19:44Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T04:49:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1037",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests, coverage 100%, lint, vet, standalone modules and CI green; :end_cmd unset verified with psql (syntax error, nothing commits); mutations of the guards caught except the final balance=ledger check. 3 non-blocking follow-ups filed in gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups-followups."
   }
 }
