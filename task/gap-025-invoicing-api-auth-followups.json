@@ -42,5 +42,11 @@
       "rationale": "Cheap guard against an issuer misconfiguration putting an operator-only scope on a customer credential; it also makes the X-User-ID decision above structurally true. Rejected: leaving it as documentation only."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-invoicing-api-auth-followups",
+    "pr_number": 1239,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1239",
+    "pushed_at": "2027-01-01T21:43:17Z"
+  }
 }
