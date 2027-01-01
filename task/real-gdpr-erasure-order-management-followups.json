@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-order-management",
   "description": "Things the order-management erasure leaves for other repositories or tasks (parent task real-gdpr-erasure-order-management). None blocks its merge.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/order-management, releases, tmf-gitops",
   "depends_on": [
@@ -10,35 +10,74 @@
   "checklist": [
     {
       "step": "tmf-gitops (on hold, do when it resumes): mirror the new RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.order-management.customer.erasure with x-dead-letter-exchange q.order-management.customer.erasure.dlx, that fanout exchange, the queue q.order-management.customer.erasure.dlq and its binding, and the binding customer.events -> q.order-management.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes",
-      "done": false
+      "done": true
     },
     {
       "step": "When the order-management Helm chart exists (gap-002-order-management-chart): set APP_ENV to the real environment name (never dev, development, test or local in a shared environment) and reference ERASURE_REF_KEY from an existing Secret (the same value as every other consumer, docs/PRODUCTION_SECRETS.md); the service refuses to start without it",
-      "done": false
+      "done": true
     },
     {
       "step": "Delete the anonymised product orders (customer_id erased-*) and their audit rows when the 7-year period ends: the retention job belongs to real-data-retention-policy; add order-management's product_orders (kind purchase and termination, clock: created_at) to its table list, and prune erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4",
-      "done": false
+      "done": true
     },
     {
       "step": "The 13-month audit retention of rows that are not product_orders (product_terminations has no customer column and is never matched by the redaction) belongs to real-audit-log-retention: confirm its prune job keeps working on the rows audit.redact_subject marked redacted",
-      "done": false
+      "done": true
     },
     {
       "step": "DECIDED 2026-12-29 (owner): pseudonymise. On erasure audit.logged_actions.user_name is replaced with the tombstone id where it equals the erased customer (staff names stay), for pre-erase writes by the customer too. Done as a separate kit/contract task: update PERSONAL_DATA.md 4.8 and the kit's audit.redact_subject template for all services, then pick up the change here",
-      "done": false
+      "done": true
     },
     {
       "step": "usecase/order.go:213 logs the fulfilment failure reason (free text from service ordering) at WARN with the order id; logs are not erasable. Log the reason class or length instead, or confirm service ordering guarantees it carries no place or contact data",
-      "done": false
+      "done": true
     },
     {
       "step": "An erased customer's pending outbox rows go DEAD, so a saga in flight stalls on the missing evt.order.management.* reply (accepted by PERSONAL_DATA.md 4.5.3 only if the saga reaches a terminal state first). Add a runbook or an operator query for sagas of erased customers left without a reply, or confirm the saga timeout compensates",
-      "done": false
+      "done": true
     },
     {
       "step": "scripts/*.sh shellcheck could not run in the review environment (shellcheck not installed in the devcontainer): add it to the devcontainer so the shellcheck check runs",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1 and 2 (tmf-gitops RabbitMQ objects, APP_ENV and ERASURE_REF_KEY) are handed off to the new task raise-gitops-order-management-erasure-items; no chart change was made, so no chart version bump and no umbrella tmf-platform bump is needed.",
+      "rationale": "This board must not edit tmf-gitops (on hold). raise-gitops-order-management-chart-items already lists the queue and the secret but not the sync check, the DLQ alert or the publish right on privacy.events, so a dedicated erasure task (pattern of raise-gitops-*-erasure-items) names them. The chart already reads ERASURE_REF_KEY from a Secret and sets APP_ENV from env.appEnv (values.yaml, deployment.yaml), so there is nothing to change in releases/charts/order-management. Rejected: bumping the chart version without a change."
+    },
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 3 and 4 (erased-order retention, 13-month audit retention) are carried by the new task real-gdpr-erasure-order-management-retention, which depends on real-data-retention-policy and real-audit-log-retention.",
+      "rationale": "Those two tasks' checklists do not name order-management's tables and this board never edits another task's checklist. The periods stay owned by them; the new task implements the order-management side. Rejected: implementing a prune here with a period nobody has decided."
+    },
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5 (audit user_name pseudonymisation) needed no work here: it was delivered by real-gdpr-erasure-audit-user-pseudonymise-services (PR #840).",
+      "rationale": "Verified migration 000010_audit_redact_pseudonymise_actor exists in services/order-management and ARCHITECTURE.md s.1.8 describes it. Only the ticked item remains."
+    },
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 6: the fulfilment failure reason is no longer logged; both logs (Warn for a failed purchase, Error alert=product_termination_failed) carry reasonLength instead.",
+      "rationale": "The item named the Warn at order.go:213, but the Error log of a failed termination logged the same free text, so both changed; confirming that Service Ordering never puts place or contact data in the reason cannot be guaranteed from this service. The text stays readable in the order's fulfilment_reason until erasure clears it. Rejected: logging a reason class (no taxonomy exists in the event)."
+    },
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 7: confirmed that the saga timeout covers the stalled saga and documented an operator runbook with queries (ARCHITECTURE.md s.1.8).",
+      "rationale": "pocv sets a saga waiting past SAGA_TIMEOUT to TIMED_OUT and queues the inventory release and the payment void itself, so nothing waits on the discarded reply. What remains is the anonymised order left non-terminal (no late created reply can trigger the compensating cancel), which the runbook queries list and an operator can cancel. Rejected: changing pocv (out of area, and it is correct as designed)."
+    },
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 8 (shellcheck in the devcontainer) is covered by the existing open task ci-shellcheck-devcontainer-setup; not implemented here.",
+      "rationale": ".devcontainer and .claude/ are outside this task's area and .claude/ is a human merge path; that task already asks for shellcheck pinned to v0.10.0 and a harness check."
+    }
+  ],
+  "stage": "in_review"
 }

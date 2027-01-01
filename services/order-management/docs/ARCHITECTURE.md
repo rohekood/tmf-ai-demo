@@ -408,9 +408,10 @@ is ended), but a deactivation failed, so the service stays configured on the net
 s.Termination: a configuration that may still run must not free its port). Nothing else records this, so it is surfaced here:
 * the REST read of the order carries `fulfilment.fallout: true` and a note `Termination failed: ...` with the reason (`TerminationFailed`);
 * the fulfilment notification `evt.order.management.fulfilment.changed` carries `kind: termination`, so a consumer can tell it from a failed purchase;
-* Order Management logs it at Error with `alert=product_termination_failed` (orderId, serviceOrderId, reason): the alert rule matches that
+* Order Management logs it at Error with `alert=product_termination_failed` (orderId, serviceOrderId, reasonLength): the alert rule matches that
   attribute (this service has no metrics endpoint; a counter would add a new mechanism for one event);
 * the operator lists the failures with `GET .../productOrder?kind=termination&fulfilmentState=failed` (scope `order:read:any`).
+* The failure reason is free text from Service Ordering and logs are not erasable, so neither this Error nor the Warn of a failed purchase logs it: they log `reasonLength` (its length in bytes). The text is in the order's `fulfilment_reason` (read it through the REST read), which an erasure clears (s.1.8).
 Services/assurance opens its fallout ticket from the same service order event (s.1.4). **Operator action:** remove the configuration at
 the NMS (or fix the provider), then resolve the ticket. **Not built: an automatic retry of the failed deactivation**, because it needs
 a new delete service order for an original whose first delete order is failed and final, and Service Ordering decides that (follow-up
@@ -531,6 +532,22 @@ the audit copies of other data are kept 13 months.
   `FOR UPDATE` before it decides, so one that races the erase waits for it and then sees the tombstone. The payload names only the tombstone,
   so no later erase delivery could scrub either record.
   Audit `user_name` (migration `000010`, the kit's `PseudonymiseActor` opt-in, owner decision 2026-12-29): an `audit.logged_actions.user_name` equal to the customer's id (exact match) becomes the tombstone id; staff and system names stay.
+* **Runbook: a saga of an erased customer left without its reply.** The erase moves the customer's PENDING outbox rows to `DEAD`, so an
+  `evt.order.management.created|completed|cancelled|...` reply that was still queued is never published (`PERSONAL_DATA.md` s.4.5.3 accepts
+  this only when the saga reaches a terminal state first). It does: Process Order Capture's monitor (`docs/design/04_order_capture_saga.md`
+  s.4.4 and s.6, `services/pocv/docs/ARCHITECTURE.md` s.6.2) sets a saga that waits longer than `SAGA_TIMEOUT` (5 minutes) to `TIMED_OUT` and, in
+  one transaction, queues `cmd.inventory.resource.release` and (in `PAYMENT` or `ORDER_CREATION`) `cmd.payment.void`, so the inventory and
+  the payment are released without any reply from here. What is not undone is the anonymised order itself: a late `created` reply that
+  never comes cannot trigger the compensating `cmd.order.management.cancel`, so the order can stay `acknowledged` or `inProgress` (a legal
+  record, kept 7 years, under its `erased-<uuid>` id). Operator queries, run on `tmf_order_management_db`:
+  * orders of erased customers that did not reach a terminal state (an operator cancels one with the cancel API, scope `order:cancel:any`,
+    if it must not stay open; the customer is gone, so nothing else is done for it):
+    `SELECT id, saga_id, state, created_at FROM product_orders WHERE customer_id LIKE 'erased-%' AND state NOT IN ('completed','cancelled','rejected') ORDER BY created_at`;
+  * the replies the erase discarded (payload and headers are already blanked, so only topic and time remain):
+    `SELECT topic, created_at FROM outbox_events WHERE status = 'DEAD' AND payload = '{"redacted": true}' ORDER BY created_at`;
+  * the saga side, on `tmf_pocv_db`, for each `saga_id` of the first query:
+    `SELECT status, current_step, updated_at FROM saga_instances WHERE id = '<saga_id>'`; a saga that is still `PENDING`, `IN_PROGRESS` or
+    `COMPENSATING` more than `SAGA_TIMEOUT` after `updated_at` means the monitor is not running: page the pocv owner.
 * **Keys.** `ERASURE_REF_KEY` is required (`erasure.LoadConsumerKeys`): the service does not start without it unless `APP_ENV` is `dev`,
   `development`, `test` or `local` (a public development key and a warning); docker compose sets `APP_ENV=local`.
 

@@ -212,14 +212,16 @@ func (u *orderUseCase) RecordFulfilment(ctx context.Context, cmd domain.Fulfilme
 		// A redelivery or an event older than what is recorded: the recorded state stands.
 		slog.InfoContext(ctx, "service order state not recorded", "orderId", cmd.OrderID, "serviceOrderId", cmd.ServiceOrderID, "state", cmd.State, "result", result)
 	case terminationFailed:
+		// The reason is free text from Service Ordering and logs are not erasable: only its length is
+		// logged (the text is in the order's fulfilment_reason, which the erasure clears).
 		// The product has ended in Product Inventory and Billing, its service stays configured and its
 		// resources are kept: an operator must act (ARCHITECTURE s.1.7). The alert key is stable so a
 		// log based alert rule can match it.
 		slog.ErrorContext(ctx, "product termination failed: the service is still configured and its resources are kept, operator action needed",
-			"alert", AlertTerminationFailed, "orderId", cmd.OrderID, "serviceOrderId", cmd.ServiceOrderID, "reason", cmd.Reason)
+			"alert", AlertTerminationFailed, "orderId", cmd.OrderID, "serviceOrderId", cmd.ServiceOrderID, "reasonLength", len(cmd.Reason))
 	case cmd.State == domain.FulfilmentFailed:
 		// Recorded only: handling the fallout is gap-025-assurance-sla-and-fallout.
-		slog.WarnContext(ctx, "service order failed: product order has fulfilment fallout", "orderId", cmd.OrderID, "serviceOrderId", cmd.ServiceOrderID, "reason", cmd.Reason)
+		slog.WarnContext(ctx, "service order failed: product order has fulfilment fallout", "orderId", cmd.OrderID, "serviceOrderId", cmd.ServiceOrderID, "reasonLength", len(cmd.Reason))
 	}
 	return nil
 }

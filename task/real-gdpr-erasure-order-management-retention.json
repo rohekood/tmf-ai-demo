@@ -1,0 +1,26 @@
+{
+  "title": "Order management: prune erased product orders and audit rows when the retention ends",
+  "description": "Split from real-gdpr-erasure-order-management-followups. An erase keeps the customer's product orders 7 years, anonymised (customer_id erased-<uuid>, whitelisted cart; PERSONAL_DATA.md 4.5) and nothing deletes them when the period ends. The period, the job pattern and the table list are owned by real-data-retention-policy (per-table retention doc and prune jobs); the 13-month audit retention is owned by real-audit-log-retention. Neither task's checklist names order-management's tables, and this board never edits another task's checklist, so this task carries them and implements the order-management side once those two settle the periods.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-management, docs",
+  "depends_on": [
+    "real-gdpr-erasure-order-management-followups",
+    "real-data-retention-policy",
+    "real-audit-log-retention"
+  ],
+  "checklist": [
+    {
+      "step": "real-data-retention-policy's per-table retention doc lists order-management: product_orders (kind purchase and termination, clock created_at, the 7-year legal period; rows with customer_id erased-* and the others alike), with the audit rows of the deleted orders, and the erased_customers ledger pruned with erasure.LedgerPruneSQL at the period decided in PERSONAL_DATA.md 4.5 item 4",
+      "done": false
+    },
+    {
+      "step": "A configurable prune job in services/order-management (env and chart value, default the documented period) that deletes product_orders past the period and their audit.logged_actions rows, and prunes erased_customers; tests against real Postgres at 100% coverage; documented in services/order-management/docs/ARCHITECTURE.md s.1.8",
+      "done": false
+    },
+    {
+      "step": "The 13-month audit retention of rows that are not product_orders (product_terminations has no customer column and is never matched by the redaction): real-audit-log-retention's prune job for order-management keeps working on the rows audit.redact_subject marked redacted, with a test that a redacted row is pruned at the audit period",
+      "done": false
+    }
+  ]
+}

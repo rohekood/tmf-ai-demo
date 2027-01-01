@@ -1,0 +1,29 @@
+{
+  "title": "Raise tmf-gitops items for order-management GDPR erasure (erasure queue, ERASURE_REF_KEY, APP_ENV)",
+  "description": "Split from real-gdpr-erasure-order-management-followups (tmf-gitops work is on hold and this board must not edit that repository). order-management consumes evt.customer.deleted from its own queue q.order-management.customer.erasure (scripts/rabbitmq/definitions.json) and refuses to start without ERASURE_REF_KEY unless APP_ENV is a development value. The general deployment items (database, other queues, Auth0 scopes, values, network policy) are in raise-gitops-order-management-chart-items; this task names the erasure objects and the sync check so they are not lost there. The chart order-management already reads ERASURE_REF_KEY from a Secret (env.erasure.secretName/secretKey) and sets APP_ENV from env.appEnv; no chart change is needed.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "real-gdpr-erasure-order-management-followups",
+    "raise-gitops-order-management-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops, clusters/dev/release/rabbitmq: queue q.order-management.customer.erasure with x-dead-letter-exchange q.order-management.customer.erasure.dlx, that fanout exchange, the queue q.order-management.customer.erasure.dlq and its binding, and the binding customer.events -> q.order-management.customer.erasure with routing key evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes against definitions.json; the DLQ depth alert covers the new DLQ; the broker user of order-management may publish to privacy.events (the confirmation evt.privacy.customer.erased)",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops, order-management release values: env.appEnv set to the real environment name (never dev, development, test or local in a shared environment) and env.erasure.secretName/secretKey pointing at an existing Secret key ERASURE_REF_KEY, the same value as every other consumer (docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": false
+    },
+    {
+      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes order-management once it is deployed with the key",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ]
+}
