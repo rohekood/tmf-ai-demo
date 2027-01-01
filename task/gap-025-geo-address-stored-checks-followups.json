@@ -61,5 +61,11 @@
       "rationale": "Measured on Postgres 15: unfiltered count 6 ms at 100k checks and 27 ms at 400k; spec filter 29 and 107 ms; result-only 41-69 and 96-182 ms; the page is under 1 ms. The (result, check_id) index halved only the rare value (41 to 22 ms) and did nothing for the common one. A cap does not help selective filters and changes what TMF630 X-Total-Count means; reltuples is wrong for any filter. Retention now bounds the table. Recorded finding: a page of a filter that matches few checks walks the date index (about 250 ms at 100k, 1.1 s at 400k for a filter with no match), not fixable by an index on items."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-geo-address-stored-checks-followups",
+    "pr_number": 1063,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1063",
+    "pushed_at": "2027-01-01T10:20:00Z"
+  }
 }
