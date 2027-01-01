@@ -1,0 +1,26 @@
+{
+  "title": "Grant the bff broker user configure on server-named queues in rabbitmq-setup-prod.sh",
+  "description": "scripts/rabbitmq-setup-prod.sh gives every service user configure=\"\" (lines 43-49) because queues are pre-created by the topology operator. The bff now runs with EVENTS_QUEUE_MODE=exclusive in dev, declaring its own exclusive, auto-delete, server-named queue per replica, which needs configure rights on amq.gen-* names; with configure=\"\" queue.declare is refused and the bff crash-loops. Found while doing bff-events-exclusive-queue-gitops. The script should grant tmf_bff configure ^amq\\.gen-.* (only when exclusive mode is used, or always, documented) without widening any other user.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "scripts",
+  "depends_on": [
+    "bff-events-exclusive-queue-gitops"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/rabbitmq-setup-prod.sh grants tmf_bff configure ^amq\\.gen-.* and leaves every other user at configure=\"\"; the comment above the grant explains why",
+      "done": false
+    },
+    {
+      "step": "A test or script check proves the bff permission payload and that no other user gets a non-empty configure pattern",
+      "done": false
+    },
+    {
+      "step": "docs that describe the broker users (search docs/ for rabbitmq-setup-prod) mention the bff exception",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

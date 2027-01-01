@@ -1,0 +1,70 @@
+{
+  "title": "Move the bff to per-replica exclusive event queues in tmf-gitops",
+  "description": "The bff supports EVENTS_QUEUE_MODE=exclusive as an OPT-IN (chart value env.eventsQueueMode; the default is shared): each replica declares its own exclusive, auto-delete, server-named queue bound to catalog_events (evt.#), ex.domain.order (evt.order.saga.#) and ex.domain.market (evt.qual.#), so every replica receives every event and the chart can scale (task bff-events-fanout-multi-replica). tmf-gitops (clusters/dev/release/rabbitmq/bff, apps/tmf-platform.yaml) provisions the shared queue q.bff.events and runs the apps with RABBITMQ_PASSIVE_DECLARE=true, which covers only the exchanges, never the server-named queue. gitops declares no broker user permissions (external broker), so it cannot be proven that the bff user may declare queues; if it may not, an exclusive bff exits at startup and crash-loops. PRECONDITION for exclusive: the operator-declared durable q.bff.events (no max-length or TTL, bound to catalog_events) would get no consumer and grow without bound, so removing that Queue and Binding (or setting x-max-length / x-message-ttl) must happen in the SAME gitops change that sets exclusive. Work in the tmf-gitops repository; this task only records what it must change.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "bff-events-fanout-multi-replica"
+  ],
+  "checklist": [
+    {
+      "step": "Until exclusive mode is on, the shared q.bff.events in gitops is bound only to catalog_events (evt.#): scripts/check-rabbitmq-gitops-sync.sh (reverse pass) reports the missing bindings ex.domain.market (evt.qual.#) and ex.domain.order (evt.order.saga.#) -> q.bff.events that definitions.json has. Add both Bindings in clusters/dev/release/rabbitmq/bff/bindings.yaml, or remove q.bff.events in the exclusive-mode change, so the reverse pass no longer reports them",
+      "done": true
+    },
+    {
+      "step": "PRECONDITION, do first: plan the orphan queue. Exclusive mode leaves the gitops-declared durable q.bff.events (clusters/dev/release/rabbitmq/bff, no x-max-length/x-message-ttl, bound to catalog_events evt.#) without a consumer, so it grows without bound. The change that sets exclusive must, in the same commit, remove that Queue and its Binding (and the stale ANALYSIS.md notes), or give the queue x-max-length / x-message-ttl",
+      "done": true
+    },
+    {
+      "step": "MOVED to bff-events-exclusive-queue-gitops-followups: Verify on the broker that the bff user has configure/write/read on the vhost so it can declare exclusive server-named queues and bind them to catalog_events, ex.domain.order and ex.domain.market (and that those exchanges exist, since RABBITMQ_PASSIVE_DECLARE=true declares them passively and never covers the queue)",
+      "done": true
+    },
+    {
+      "step": "In clusters/dev/release/apps/tmf-platform.yaml keep bff env.eventsQueueMode shared (the chart default, single replica) until the two items above are done; then set it to exclusive in the same change that removes q.bff.events (then HPA/replicas may be raised)",
+      "done": true
+    },
+    {
+      "step": "MOVED to bff-events-exclusive-queue-gitops-followups: Check the demo that /ws/events delivers the order saga and qualification events through the deployed bff with more than one replica",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 1, 2 and 4 ticked: delivered on tmf-gitops main by PR #30 (commit 2b61c86, merged 2027-01-01T12:29:03Z, gitops task bff-events-exclusive-queue).",
+      "rationale": "Verified on tmf-gitops origin/main (ad359f5): clusters/dev/release/rabbitmq/bff/ and its kustomization entry are gone (q.bff.events Queue and bindings removed), ANALYSIS.md Issue 5 carries a superseded-by-exclusive note, and clusters/dev/release/apps/tmf-platform.yaml sets bff.env.eventsQueueMode: exclusive in that same commit. scripts/check-rabbitmq-gitops-sync.sh run against an export of origin/main clusters/ prints 'definitions.json and gitops cover each other for every deployed service' (exit 0), so item 1's 'reverse pass no longer reports them' holds via its 'or remove q.bff.events' branch. Rejected: capping q.bff.events instead, which gitops decided against (its own decision: nothing consumes it)."
+    },
+    {
+      "timestamp": "2027-01-01T21:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 3 and 5 are MOVED to bff-events-exclusive-queue-gitops-followups, ticked here, and carried verbatim and unticked there. No new gitops task was created.",
+      "rationale": "Item 3 asks to verify broker permissions and item 5 a deployed-demo check; neither is a manifest change and both need the merged change rolled out plus the owner's broker. The existing tmf-gitops task bff-events-exclusive-queue already tracks the broker permission (unticked item 6, question raised) and the post-merge rollout check (unticked item 7), so a duplicate gitops task would be wrong; the tmf-gitops PR list has no other open PR for this. Item 3's wording ('configure/write/read on the vhost') is looser than what is needed: write/read on the vhost are already granted by scripts/rabbitmq-setup-prod.sh, only configure is missing; the correction is a separate follow-up item."
+    },
+    {
+      "timestamp": "2027-01-01T21:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Created tmf-ai-demo task rabbitmq-setup-prod-bff-configure-permission for a real gap in this repository, not fixed here.",
+      "rationale": "scripts/rabbitmq-setup-prod.sh lines 43-49 grant every service user configure=\"\" including tmf_bff, so a bff in EVENTS_QUEUE_MODE=exclusive (now deployed in dev) fails its queue.declare and crash-loops on a broker provisioned by that script. Checked for duplicates: no task mentions amq.gen or this script's configure grant."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-events-exclusive-queue-gitops",
+    "pr_number": 1221,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1221",
+    "pushed_at": "2027-01-01T21:30:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:30:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1221",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Items 1, 2, 4 verified on tmf-gitops main (PR #30, 2b61c86): rabbitmq/bff folder and kustomization entry gone, ANALYSIS.md Issue 5 superseded note present, tmf-platform.yaml bff.env.eventsQueueMode exclusive. Items 3 and 5 MOVED verbatim and unticked to the follow-up; corrections are separate items. Decisions append-only, no other task's checklist edited. New task rabbitmq-setup-prod-bff-configure-permission is real (script grants configure \"\" to all users) but overlaps #1216 on the same script; split tracked as a follow-up item. Board-only, no CI awaited."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:32:07Z",
+    "verdict": "merge",
+    "notes": "Board-only PR. Checked: items verbatim vs origin/main task file, only the MOVED prefix added on items 3 and 5; both carried verbatim and unticked in the follow-up, with corrections as separate items. Items 1, 2, 4 verified on tmf-gitops origin/main (2b61c86, PR #30): rabbitmq/bff folder and kustomization entry gone, ANALYSIS.md superseded note added, tmf-platform.yaml sets eventsQueueMode exclusive in the same commit; wording met. Decision claims spot-checked: scripts/rabbitmq-setup-prod.sh grants configure \"\" to all users; tmf-gitops task bff-events-exclusive-queue has unticked items 6 (broker permission) and 7 (rollout check). Decisions append-only (main had none). Diff holds only this task's 4 files. validate-task-board passes (1200 files). New task rabbitmq-setup-prod-bff-configure-permission is well formed (title, description, status, milestone, area, depends_on, checklist, questions, decisions). Per board practice, ticked MOVED items are hand-offs."
+  }
+}
