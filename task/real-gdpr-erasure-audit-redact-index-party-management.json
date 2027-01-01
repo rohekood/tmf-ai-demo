@@ -21,7 +21,7 @@
       "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:02:18Z",
@@ -29,5 +29,11 @@
       "decision": "Migrations 000022-000032 are the 11 kit index files (five id keys as original/new pairs plus user_name) and 000033 re-renders audit.redact_subject with IndexedLookup true; the down of 000033 is the kit's non-indexed rendering of the 000021 whitelist. Existing TestMigrations17And19RoundTrip now migrates to 21 instead of Up so its Steps(-1) walk still starts at 000021. No chart change.",
       "rationale": "Kit order and content are pinned by a test. The down restores the previous function (the 000021 rendering) rather than the 000019 body, since 000021 is the function in force before this change. Rejected: a chart bump, since migrations alone are enough (they run at service start)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-audit-redact-index-party-management",
+    "pr_number": 1173,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1173",
+    "pushed_at": "2027-01-01T21:02:41Z"
+  }
 }
