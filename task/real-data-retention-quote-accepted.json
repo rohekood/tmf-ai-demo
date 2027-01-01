@@ -1,0 +1,33 @@
+{
+  "title": "Retention of anonymised accepted quotes and the quote erasure ledger",
+  "description": "Split from real-gdpr-erasure-quote-followups. Accepted quotes are anonymised on erasure (customer_id erased-*) and kept as a legal record; PERSONAL_DATA.md decides 7 years (D3). The deletion at the end of that period is a retention job, whose framework belongs to real-data-retention-policy.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/quote",
+  "depends_on": [
+    "real-data-retention-policy",
+    "real-gdpr-erasure-quote"
+  ],
+  "checklist": [
+    {
+      "step": "Quote deletes accepted quotes older than the 7-year period (clock: accepted_at) together with their audit.logged_actions rows, configurable, as a prune job on the retention policy's pattern",
+      "done": false
+    },
+    {
+      "step": "Quote prunes erased_customers (erasure.LedgerPruneSQL) at the period decided in PERSONAL_DATA.md 4.5 item 4",
+      "done": false
+    },
+    {
+      "step": "services/quote/docs/ARCHITECTURE.md and the per-table retention doc list the quotes table; failing tests first; quote at 100% coverage; run-checks passes",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:40:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Own task depending on real-data-retention-policy instead of a checklist item on it.",
+      "rationale": "Another task's checklist must not be edited from here; a separate task lets the quote job follow the policy's pattern once it exists."
+    }
+  ]
+}

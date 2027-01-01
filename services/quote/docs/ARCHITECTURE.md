@@ -198,6 +198,11 @@ without retries, a database failure is retried, the message is acknowledged afte
    for the confirmation with a context that holds no values (cancellation only), because the broker layer copies
    X-User-ID, user and Authorization from the context into the headers. The confirmation therefore carries no
    user identity at all (the correlation id is not stored in the outbox, so none is sent either).
+   **Decision (task `real-gdpr-erasure-quote-followups`): no correlation id on the confirmation.** A nullable `headers`
+   column holding only the correlation id would need a migration, a change of the relay and of the eraser, for a value
+   nothing reads: Customer Management's completion ledger matches a confirmation by the HMAC ref and service, not by
+   correlation, and the erase is traceable by the `evt.customer.deleted` delivery in the consumer's own log. Rejected
+   until an operator asks for it; if one does, add the column (correlation id only, never the user) and publish from it.
 
 **Late writes** (a delivery after the erase, a redelivered or delayed event), each checked against the ledger under
 the same per-customer advisory lock the erase takes, so there is no race:
@@ -206,7 +211,10 @@ the same per-customer advisory lock the erase takes, so there is no race:
   unaccepted quote is not a legal record, so none is created.
 * A state change (accept, reject, cancel) of a quote whose customer link is a tombstone id (what is left when an erase raced a
   create) runs as `system.quote`: the quote's row is read `FOR UPDATE`, and `app.current_user` is switched before the
-  first write, so the audit row never names the caller (a self-service customer).
+  first write, so the audit row never names the caller. **Defence in depth, not a live path today:** the REST layer of
+  quote puts no user into the context (the smoke run of `real-gdpr-erasure-quote` showed every audit row as
+  `system.quote`, even with `X-User-ID` set), so no audit row of a quote names a self-service customer yet. The switch
+  is there for the day `gap-025-quote-api-authentication` adds the caller's identity to the context.
 
 **What no log or error says.** The eraser's database handle has gorm's logger switched off (gorm logs a failed
 statement with its arguments, the customer's id among them); the errors it returns are the driver's and name no
@@ -217,5 +225,28 @@ replaces an `audit.logged_actions.user_name` equal to the customer's id (exact, 
 customer's own self-service writes made before the erase no longer name them; a staff or system name stays. `erase_test.go` pins the
 migration against the kit's template and proves it on Postgres, including a case-different actor that stays.
 
+### 8.1 A DEAD `evt.quote.accepted`: the quote stays accepted, no order starts
+Erasing a customer scrubs the outbox rows that name them (step 4). A `evt.quote.accepted` still PENDING at that
+moment becomes `DEAD` with the payload `{"redacted": true}`, so it is never relayed and **POCV never receives it**.
+* **Decision: the erase cancels the hand-over.** The quote stays `accepted` (anonymised: a legal record, s.8 step 2), but
+  no order is started for a customer who asked to be erased. PERSONAL_DATA.md 4.5.3 lets a running saga finish; a quote
+  has no saga until POCV consumes the event, so there is nothing to finish. Rejected: relaying the event with the
+  payload kept (it carries the customer id, which the erase must remove), and relaying a payload with the tombstone id
+  (POCV needs the real customer for the credit check and would refuse it).
+* **No customer is charged.** POCV takes payment only inside the saga it starts from the event, and a quote handover carries
+  no payment token, so a quote whose event died produced no charge. Nothing has to be refunded.
+* **Operator query** (quote database), for the operator who must tell whether an accepted, erased quote ever became an order:
+  ```sql
+  -- hand-overs that died with an erase (the payload is redacted, so no row names a quote)
+  SELECT count(*) FROM outbox_events WHERE topic = 'evt.quote.accepted' AND status = 'DEAD';
+  -- the anonymised accepted quotes that could be among them (oldest first)
+  SELECT id, cart_id, accepted_at FROM quotes
+   WHERE state = 'accepted' AND customer_id LIKE 'erased-%' ORDER BY accepted_at;
+  ```
+  Then, in the POCV database, a quote that was handed over before the erase has a saga whose id is the quote id:
+  `SELECT id, status FROM saga_instances WHERE id IN (<quote ids>) UNION ALL SELECT saga_id, 'alias' FROM saga_aliases WHERE alias_id IN (<quote ids>)`; a quote id with neither never started an order
+  (the DEAD case). The query needs no customer id and prints none.
+
 Not done here, on purpose: the topology mirror of
-`q.quote.customer.erasure` in `tmf-gitops` (on hold).
+`q.quote.customer.erasure` in `tmf-gitops` (on hold; task `raise-gitops-quote-erasure-items`) and the deletion of the
+anonymised quotes when the 7-year period ends (task `real-data-retention-quote-accepted`).
