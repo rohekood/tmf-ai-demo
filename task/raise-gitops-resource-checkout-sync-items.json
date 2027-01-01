@@ -1,0 +1,29 @@
+{
+  "title": "Raise the checkout-sync RabbitMQ items on the tmf-gitops board",
+  "description": "Carried over from gap-025-checkout-capacity-hold-followups item 2. The q.resource.checkout queue (with its dlx/dlq and the two ex.domain.order bindings) is in scripts/rabbitmq/definitions.json but not in the tmf-gitops broker definitions, and scripts/check-rabbitmq-gitops-sync.sh does not flag it. The change belongs in the tmf-gitops repository, which this board must not edit; this task tracks getting it onto the tmf-gitops board as a PR there, not a change here.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "gap-025-checkout-capacity-hold-followups"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/check-rabbitmq-gitops-sync.sh does not flag the new q.resource.checkout objects (definitions.json may hold more than gitops): when tmf-gitops work resumes, add q.resource.checkout, its dlx/dlq and the two ex.domain.order bindings to the gitops broker definitions (decision 3 of the parent task) and confirm the script is clean",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:04:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as the receiving task for item 2 of gap-025-checkout-capacity-hold-followups.",
+      "rationale": "Same pattern as the other raise-gitops-* tasks: this board must not edit tmf-gitops, so the item is tracked here until a tmf-gitops PR lands."
+    }
+  ]
+}

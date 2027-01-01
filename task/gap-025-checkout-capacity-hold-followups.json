@@ -13,7 +13,7 @@
       "done": true
     },
     {
-      "step": "MOVED to tmf-gitops task/enable-resource-allocation.json (its RabbitMQ step and its offline-validation step carry the topology and the script run): scripts/check-rabbitmq-gitops-sync.sh does not flag the new q.resource.checkout objects (definitions.json may hold more than gitops): when tmf-gitops work resumes, add q.resource.checkout, its dlx/dlq and the two ex.domain.order bindings to the gitops broker definitions (decision 3 of the parent task) and confirm the script is clean",
+      "step": "MOVED to raise-gitops-resource-checkout-sync-items: scripts/check-rabbitmq-gitops-sync.sh does not flag the new q.resource.checkout objects (definitions.json may hold more than gitops): when tmf-gitops work resumes, add q.resource.checkout, its dlx/dlq and the two ex.domain.order bindings to the gitops broker definitions (decision 3 of the parent task) and confirm the script is clean",
       "done": true
     },
     {
@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:01:22Z",
@@ -40,6 +40,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 3: recorded that tests/e2e Test3b is the only cover of the exhausted-pool scenario, in the smoke script header; no scenario added.",
       "rationale": "Draining a pool needs the resource-allocation REST API with a bearer token, which the AMQP-only smoke script does not use, and the compose stack cannot be run on the loaded host to prove a new scenario. An unrunnable blind scenario was rejected as unverified; the item explicitly allows recording e2e as the cover."
+    },
+    {
+      "timestamp": "2027-01-01T23:04:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 is handed off to the new task raise-gitops-resource-checkout-sync-items on this board, replacing the earlier target tmf-gitops task/enable-resource-allocation.json.",
+      "rationale": "Review found the tmf-gitops task does not carry the item verbatim (no step about check-rabbitmq-gitops-sync.sh not flagging q.resource.checkout) and it lives on another repository's board that this worker may not edit. The new task carries the original text verbatim, unticked, and depends on this task. Rejected: extending raise-gitops-resource-allocation-chart-items (another task's checklist, and its RabbitMQ step covers q.resource.allocation only)."
     }
   ],
   "git": {
