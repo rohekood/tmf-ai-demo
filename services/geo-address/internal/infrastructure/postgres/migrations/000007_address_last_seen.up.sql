@@ -3,6 +3,7 @@
 -- code (domain.TouchAfter); the pruner deletes an address not seen for the retention period.
 -- Rows that exist start their clock at the migration. The column has a default, so the previous
 -- release of the code (which does not know it) keeps inserting.
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE addresses ADD COLUMN last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now();
 CREATE INDEX idx_addresses_last_seen_at ON addresses (last_seen_at);
 

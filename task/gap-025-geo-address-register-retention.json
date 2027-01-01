@@ -21,14 +21,6 @@
       "done": true
     }
   ],
-  "questions": [
-    {
-      "timestamp": "2027-01-01T04:04:00Z",
-      "raised_by": "task-worker",
-      "question": "Is 365 days of idleness the right retention for a registered address (GEO_ADDRESS_RETENTION_DAYS)?",
-      "context": "Implemented with a default of 365 days, configurable from 7 to 3650. TMF673 and the existing retention decisions do not give a period. Nothing is blocked: the owner can change the default or set the value per environment."
-    }
-  ],
   "decisions": [
     {
       "timestamp": "2026-12-25T14:06:30Z",
@@ -63,11 +55,11 @@
     {
       "timestamp": "2027-01-01T04:04:00Z",
       "recorded_by": "task-worker",
-      "decision": "The retention period is configuration with a default of 365 days, and a question is recorded for the owner to confirm the value.",
-      "rationale": "The period is a business value no document derives (credit-check treats its 24 months the same way). It is bounded 7 to 3650 days so a typo cannot disable or gut the register, and the minimum is well above the one-day touch bucket."
+      "decision": "The retention period is configuration with a default of 365 days; the owner confirmation of the value is carried by gap-025-geo-address-retention-default, not by this task.",
+      "rationale": "The period is a business value no document derives (credit-check treats its 24 months the same way). It is bounded 7 to 3650 days so a typo cannot disable or gut the register, and the minimum is well above the one-day touch bucket. The question moved to its own task so this one is not blocked on it (same as gap-025-recommendation-ai-ranker-provider in PR #1031)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-register-retention",
     "pr_number": 1034,
