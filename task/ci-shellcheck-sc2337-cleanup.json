@@ -13,10 +13,10 @@
     },
     {
       "step": "Bump SHELLCHECK_IMAGE in .github/workflows/ci.yml to the newer version and CI passes",
-      "done": true
+      "done": false
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:42:05Z",
@@ -30,5 +30,18 @@
     "pr_number": 1084,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1084",
     "pushed_at": "2027-01-01T12:42:30Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:05:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1084",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Checklist item 'Bump SHELLCHECK_IMAGE ... and CI passes' was ticked before CI ran. The PR's CI workflow (run 53140048284) never got past 'Detect changes' (queued on a runner for 25+ min), so the Scripts/shellcheck job has not run. Unticked. Re-tick only after the PR's CI Scripts/shellcheck job is green with the v0.12.0 digest-pinned image.",
+        "file": "task/ci-shellcheck-sc2337-cleanup.json",
+        "line": 17
+      }
+    ],
+    "notes": "Code verified OK: all 62+1 rewrites mechanically equivalent (reversing the sed gives a byte-identical main file); no negated checks touched, all are '|| fail' or if-then; digest sha256:58f379f5... is the v0.12.0 index digest per registry API; shellcheck 0.12.0 static binary clean on scripts/*.sh scripts/seed/*.sh; check-helm-charts.sh passes on branch ('helm charts OK') and with a broken rating chart both main and branch fail identically ('FAIL: rating DB_URL is not from RATING_DB_URL', exit 1); pg-backup.test.sh passes. Only the CI delivery is outstanding; no code change needed, just wait for CI (runner backlog) and re-tick."
   }
 }
