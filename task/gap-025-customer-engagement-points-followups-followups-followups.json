@@ -26,5 +26,11 @@
       "rationale": "Rejected exporting fields from the opaque consumer or a Consumer interface accessor: the interface has other implementations and the settings are needed before a broker connection exists. A function over the options needs no connection and leaves the Consumer API unchanged. TMF658 (Loyalty) does not speak to consumer retry, so it does not apply."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-customer-engagement-points-followups-followups-followups",
+    "pr_number": 1247,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1247",
+    "pushed_at": "2027-01-01T23:05:42Z"
+  }
 }
