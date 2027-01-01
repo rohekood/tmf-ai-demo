@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-account-payment-chart review",
   "description": "Non-blocking findings from the review of gap-025-account-payment-chart (PR https://github.com/rohekood/tmf-ai-demo/pull/678).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "releases/charts",
   "depends_on": [
@@ -22,11 +22,17 @@
       "rationale": "Adding a second workflow would duplicate the publish job. Chart is untouched so no chart or umbrella bump is needed."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-account-payment-chart-followups",
     "pr_number": 1256,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1256",
     "pushed_at": "2027-01-01T23:52:57Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:53:33Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1256",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only PR. Verified on origin/main: .github/workflows/account-payment-ci.yml:20-32 calls _service-ci-template.yml (service_name account-payment, image_name account-payment, docker_context_path .), which builds and pushes ghcr.io/<owner>/account-payment (template lines 189-209); services/account-payment/Dockerfile exists; added by 0921716e (#1011). Decision records evidence with a real timestamp. Only this task file changed; board validator clean. No code, so no coverage/smoke."
   }
 }
