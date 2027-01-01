@@ -50,5 +50,11 @@
       "rationale": "Verified on tmf-gitops origin/main (7cc7792) on 2027-01-01: only task/enable-product-inventory.json exists (PR #31, edcf83f); there is no clusters/dev/release/rabbitmq/product-inventory, no clusters/dev/images/product-inventory, no product-inventory block in clusters/dev/release/apps/tmf-platform.yaml and no product-inventory rule in network-policies/tmf.yaml, and no open gitops PR delivers them (enable-product-inventory is still open and depends on enable-order-management). So none of items 2-5 is met on gitops main and none can be ticked as done. Not duplicated as a new gitops task: enable-product-inventory already folds this task. The topology in item 2 matches scripts/rabbitmq/definitions.json (q.product.inventory bound on ex.domain.order for evt.order.management.completed and evt.order.management.termination.requested; q.product-inventory.customer.erasure on customer.events for evt.customer.deleted), so the item is accurate, only undelivered."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-product-inventory-chart-items",
+    "pr_number": 1199,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1199",
+    "pushed_at": "2027-01-01T21:20:23Z"
+  }
 }
