@@ -1,0 +1,20 @@
+{
+  "title": "Owner: grant order:create:any to the BFF's Auth0 machine-to-machine application",
+  "description": "Owner action on an external system (Auth0), split from real-product-termination-self-service-followups. The self-service BFF ends a customer's product by POSTing a productOrder (action delete) to Order Management with its machine-to-machine token; without the scope order:create:any on the Order Management API the termination route answers 502 (docs/architecture/API_AUTH.md, services/self-service/docs/LOCAL_TOKEN_ISSUER.md). Grant it, and record it with the other Auth0 setup items for tmf-gitops (on hold: raise the item, do not edit gitops from here).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-product-termination-self-service-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Owner grants order:create:any to the BFF's Auth0 machine-to-machine application on the Order Management API",
+      "done": false
+    },
+    {
+      "step": "The grant is listed among the Auth0/gitops setup items, and ending a product in the deployed environment no longer answers 502",
+      "done": false
+    }
+  ]
+}

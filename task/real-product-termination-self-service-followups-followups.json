@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from real-product-termination-self-service-followups review",
+  "description": "Non-blocking findings of the review of PR #1104 (parent task real-product-termination-self-service-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-product-termination-self-service-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Firm up the end-product dialog and 'is being ended' notice wording (MyProductsPage.tsx END_PRODUCT_RULE, its test and the end-product-confirm smoke) once gap-025-invoicing-periodic-run and real-product-termination-credit-payout have landed: promise a bill timing and a self-service refund request only when they are real; add those two tasks as dependencies when picked up",
+      "done": false
+    },
+    {
+      "step": "'Contact support' in the end-product dialog (and TERMINATE_FAILED, CancelOrderSection, OrderStatusPage) names no real channel: the UI has no support link or contact. Decide and record the support channel (per TMF intent where it applies, else ask the owner) and provide a link or contact in the UI, or reword",
+      "done": false
+    }
+  ]
+}

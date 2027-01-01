@@ -1,0 +1,72 @@
+{
+  "title": "Follow-ups from real-product-termination-self-service review",
+  "description": "Non-blocking findings of the review of PR #870 (parent task real-product-termination-self-service).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service",
+  "depends_on": [
+    "real-product-termination-self-service"
+  ],
+  "checklist": [
+    {
+      "step": "The end-product dialog and the 'is being ended' notice promise that the credit 'is taken off your next bill' and that the customer 'can ask for a refund'. Reality (checked in a compose smoke): the credit note is made within a second of the termination (billing-invoicing consumes the event), but it is applied only when a bill run happens, and bill runs are on demand only (billing-invoicing ARCHITECTURE s.3, gap-025-invoicing-periodic-run is open); the customer cannot see bills or credit in the UI, and no refund-on-request channel exists (real-product-termination-credit-payout is open). Decide and record: either keep the wording and make the periodic run, a credit view and a refund request path land before production, or soften the text (e.g. 'will be applied to a later bill') until they do; add the dependency to the board [DECIDED: softened the wording, see decisions]",
+      "done": true
+    },
+    {
+      "step": "Grant order:create:any to the BFF's Auth0 machine-to-machine application on the Order Management API (the termination route answers 502 without it) and add it to the gitops/Auth0 setup items (tmf-gitops is on hold: raise as an item, do not edit it); docs mention the scope but no task tracks the grant [MOVED to owner-auth0-bff-m2m-order-create-any]",
+      "done": true
+    },
+    {
+      "step": "bff-config-chart-issuer-guard-exemptions (already on the board) is confirmed pre-existing: TestHelmChartsNeverEnableLocalIssuer fails on main and PR #870 does not touch config or the issuer settings of any chart. CI (.github/workflows/self-service-ci.yml) only builds and pushes images on push and never runs go test or the coverage gate, which is why it went unnoticed: add a CI job that runs the BFF module tests (or scripts/coverage-gate.sh go) so a failing guard is seen on the PR [NO CHANGE NEEDED: see decisions]",
+      "done": true
+    },
+    {
+      "step": "real-product-termination-self-service-credit-text (open) is already satisfied by the wording merged in PR #870 (pro-rata credit, next bill, leftover kept as account credit, unit test of the dialog): close or fold it into the decision of the first item above [NO CHANGE NEEDED: see decisions]",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Softened the end-product wording: the dialog now says the credit 'is applied when your next bill is made' and that a refund of leftover credit is asked for by contacting support; the 'is being ended' notice says the credit 'will be applied when your next bill is made'. The promise of a 'next bill' timing and of an 'ask for a refund' channel was removed.",
+      "rationale": "Owner decision 2026-12-28: credit goes on the next bill, refund on request only. Billing does create the credit note at once but applies it only when a bill run happens, and bill runs are on demand only (gap-025-invoicing-periodic-run open); no refund request channel exists (real-product-termination-credit-payout open) and the UI shows no bills or credit. Rejected: keeping the text and adding dependencies, because the text would stay untrue until those land; the policy itself is unchanged and the wording can be firmed up when gap-025-invoicing-periodic-run and real-product-termination-credit-payout close (a refund request is then a self-service action). Tests and the smoke assertion updated."
+    },
+    {
+      "timestamp": "2027-01-01T13:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (Auth0 grant) is an owner action on an external system: moved to the new task owner-auth0-bff-m2m-order-create-any (depends_on this task), not done here.",
+      "rationale": "Board/owner rule: external-system actions are owner tasks. tmf-gitops is on hold, so the task also carries the gitops setup item."
+    },
+    {
+      "timestamp": "2027-01-01T13:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 needs no change: .github/workflows/ci.yml already runs every Go module (the BFF included, via the changes matrix) through gofmt, vet, lint, build and scripts/coverage-gate.sh go with race tests on pull requests, and the guard failure itself was fixed and closed in bff-config-chart-issuer-guard-exemptions. I did not edit that task.",
+      "rationale": "The finding (CI never runs go test for the BFF) predates ci.yml's module matrix; self-service-ci.yml only builds images. A new job would duplicate ci.yml."
+    },
+    {
+      "timestamp": "2027-01-01T13:43:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 needs no change: real-product-termination-self-service-credit-text is already closed (task/done) with its checklist complete via PR #951. I did not edit it; its wording is now revised by this task's first decision, which supersedes it.",
+      "rationale": "Never edit another task's checklist; nothing open remains to close or fold."
+    }
+  ],
+  "git": {
+    "branch": "task/real-product-termination-self-service-followups",
+    "pr_number": 1104,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1104",
+    "pushed_at": "2027-01-01T13:50:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T15:30:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1104",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Wording matches owner decision 2026-12-28 and current billing behaviour; CI (Self-service UI: lint, build, vitest, 100% gate) green at ae1867c6; end-product-confirm smoke passed locally and the screenshot shows the new text. owner-auth0-bff-m2m-order-create-any is well-formed and depends on this task; items 3 and 4 claims verified (ci.yml module matrix includes services/self-service/bff; credit-text task closed in done/). No other task checklist edited. Non-blocking findings tracked in real-product-termination-self-service-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T15:31:20Z",
+    "verdict": "merge",
+    "notes": "Diff ae1867c6..HEAD is task JSON only (CI UI job green at ae1867c6). Read full diff: wording matches owner decision 2026-12-28 (credit on next bill, refund on request via support). Mutation: restored 'The credit appears on your next bill.' in MyProductsPage.tsx, vitest src/features/products failed (1 failed), reverted, 35/35 pass. Screenshot end-product-confirm-open.png shows the new text. validate-task-board: no violations. Non-blocking findings (firm up wording, support channel) tracked in real-product-termination-self-service-followups-followups."
+  }
+}

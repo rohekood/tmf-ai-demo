@@ -31,8 +31,8 @@ const ENDING_POLL_MS = 2000;
 /** The customer-facing rule of an end: pro-rata credit for the unused days, leftover kept as account credit, refund on request. */
 const END_PRODUCT_RULE =
     'You will get a credit for the unused days of the billing period already started; the day you end the product counts as used. ' +
-    'The credit appears on your next bill. If it is more than what is due on that bill, the rest stays on your account as credit and offsets your future bills. ' +
-    'It is not paid back to your card automatically: you can ask for a refund of any credit left on your account.';
+    'The credit is applied when your next bill is made. If it is more than what is due on that bill, the rest stays on your account as credit and offsets your future bills. ' +
+    'It is not paid back to your card automatically: if you would rather have credit left on your account refunded, contact support and we will look at it with you.';
 
 export default function MyProductsPage() {
     const [offset, setOffset] = useState(0);
@@ -145,7 +145,7 @@ export default function MyProductsPage() {
             )}
             {endedName !== null && (
                 <div className="alert alert-info" role="status" tabIndex={-1} ref={noticeRef} data-testid="end-product-notice">
-                    {endedName} is being ended. Any credit for its unused days will appear on your next bill.
+                    {endedName} is being ended. Any credit for its unused days will be applied when your next bill is made.
                 </div>
             )}
             <DataTable
