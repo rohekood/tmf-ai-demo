@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. Items verbatim with MOVED prefix; follow-up carries them verbatim and unticked with corrections as separate items. Verified on tmf-gitops main (b8cd851): no RabbitmqCluster, dev broker is the external NAS broker (infra/rabbitmq-topology-operator/kustomization.yaml); ARCHITECTURE.md lines 159-161 say the gitops broker does not enable the plugins. Decisions append-only; only this task's files changed; no duplicate gitops task or PR. Non-blocking: follow-up item added making the owner the actor for NAS enablement. CI not awaited (board-only)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:29:36Z",
+    "verdict": "merge",
+    "notes": "Board-only. Checked: all 3 items verbatim vs origin/main with only the MOVED prefix; ticks are hand-offs per board practice (nothing on gitops main, follow-up carries them verbatim and unticked plus corrections as separate items, hand-off decision recorded). Follow-up ARCHITECTURE.md line 160 quote, scripts/rabbitmq/Dockerfile shovel enable and gitops ANALYSIS.md path exist; gitops kustomization.yaml confirms no RabbitmqCluster/Cluster Operator (external NAS broker) and no shovel config on gitops main. Decisions unchanged across branch commits (append-only). Diff only touches this task's 3 files. validate-task-board: no violations."
   }
 }
