@@ -1,7 +1,7 @@
 {
   "title": "Raise the shopping-cart to Product Configurator wiring on the tmf-gitops board",
   "description": "The shopping-cart chart 0.6.0 now has env.configuratorUrl (CART_CONFIGURATOR_URL) and the opt-in networkPolicy.egress.configurator (gap-025-configurator-chart-followups), and the tmf-platform 0.32.0 guard keeps the cart and configurator NetworkPolicies in agreement. Deploying it is configuration in the tmf-gitops repository, which this board must not edit. This supersedes the shopping-cart.env.extra step of raise-gitops-product-configurator-chart-items. This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -34,8 +34,11 @@
   "review": {
     "reviewed_at": "2027-01-01T21:15:52Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1188",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Board-only. Items verbatim with MOVED prefix; follow-up carries them unticked plus a dev check; code and gitops claims verified (env name, guards, enable-product-configurator from gitops PR #31, manifests not on gitops main). One non-blocking finding added to the follow-up."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      "pr-decision: both MOVED items are ticked done:true but their wording is not met on tmf-gitops origin/main (6fa6bae): tmf-platform.yaml has no product-configurator block and no shopping-cart.env.configuratorUrl; only the open board task enable-product-configurator exists. Untick both items (keep MOVED prefix and verbatim wording). Decision 1 itself says nothing can be ticked as met."
+    ],
+    "notes": "Board-only. Items verbatim with MOVED prefix; follow-up carries them unticked plus a dev check; code and gitops claims verified (env name, guards, enable-product-configurator from gitops PR #31, manifests not on gitops main). One non-blocking finding added to the follow-up. Overridden by pr-decision: ticked items not met on gitops main."
+  },
+  "stage": "needs_work"
 }
