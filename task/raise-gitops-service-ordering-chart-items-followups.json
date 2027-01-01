@@ -35,6 +35,10 @@
     {
       "step": "Correction to the topology item: scripts/rabbitmq/definitions.json also defines q.service.ordering.assurance (ex.domain.assurance, evt.troubleticket.resolved), tracked in raise-gitops-service-ordering-assurance-queue; check-rabbitmq-gitops-sync.sh must be clean for all of service-ordering's queues",
       "done": false
+    },
+    {
+      "step": "Confirm service-ordering-chart-erasure-env is on tmf-ai-demo main: the parent's decision cites it as existing, but at review (2027-01-01) it exists only on the PR #1185 branch (task/raise-gitops-service-ordering-erasure-items); if it does not land there, create it. Also releases/charts/service-ordering/values.yaml line 64 still says the service reads no ERASURE_REF_KEY (stale; owned by that task)",
+      "done": false
     }
   ],
   "questions": [],

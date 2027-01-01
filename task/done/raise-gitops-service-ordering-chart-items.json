@@ -1,7 +1,7 @@
 {
   "title": "Raise the Service Ordering chart items on the tmf-gitops board",
   "description": "releases/charts/service-ordering and the tmf-platform umbrella wiring (service-ordering.enabled, default false) landed in gap-025-service-ordering-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here. Once the service runs in the cluster, order-decomposition's held cmd.service.order.create rows are delivered (its relay retries every 10s).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -56,11 +56,17 @@
       "rationale": "gitops enable-service-ordering (on gitops main) says the dev Secret is service-ordering-secrets (SOPS in rainoko/enercon-gitops), not tmf-secrets; dev networkPolicy chart values stay off (dev-network-policies decision) so the policy goes in clusters/dev/release/infra/network-policies/tmf.yaml; scripts/rabbitmq/definitions.json also defines q.service.ordering.assurance (raise-gitops-service-ordering-assurance-queue); services/service-ordering now consumes evt.customer.deleted (q.service-ordering.customer.erasure) and needs ERASURE_REF_KEY, which the chart cannot set yet: known gap, existing task service-ordering-chart-erasure-env, cited not duplicated. Original wording is never changed."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-service-ordering-chart-items",
     "pr_number": 1213,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1213",
     "pushed_at": "2027-01-01T21:26:31Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:29:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1213",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Items 2-5 verbatim with MOVED prefix, ticked, follow-up carries them verbatim unticked plus separate correction items; decisions append-only; claims verified on tmf-gitops origin/main 72f9ab4 (enable-service-ordering: service-ordering-secrets, tmf.yaml policy, five queues incl. assurance); ERASURE_REF_KEY required by services/service-ordering/cmd/server/main.go. One non-blocking follow-up added (erasure-env task only on PR #1185 branch). validate-task-board clean."
   }
 }
