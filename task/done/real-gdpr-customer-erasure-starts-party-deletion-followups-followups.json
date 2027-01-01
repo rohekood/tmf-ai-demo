@@ -43,5 +43,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Comment-only change. JWTMiddleware comment matches the code exactly (header missing, non-string or empty -> errMissingAuthorization; nothing else checked, no signature/issuer/expiry/Bearer prefix). No code behaviour change in the diff (middleware.go comment lines only). New task gap-010-party-saga-commands-system-path is well-formed, not a duplicate (gap-010-backend-scope-enforcement and raise-gitops-per-service-broker-users do not cover the system path), depends on gap-010-backend-scope-enforcement, verifiable checklist; gap-010-backend-scope-enforcement unchanged. party-management tests -race pass, coverage gate 100%, golangci-lint 0 issues, standalone modules ok. CI at review time: all green except Go (services/pocv) still pending (unrelated to the diff). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T02:18:11Z",
+    "verdict": "merge",
+    "notes": "Re-ran party-management tests (-race -p 1, split by package) all ok, coverage gate 100%, golangci-lint 0 issues, check-modules-standalone ok, validate-task-board clean. middleware.go diff is comment-only and matches the code (missing/non-string/empty header rejected, no verification or Bearer prefix check); ARCHITECTURE.md 3.1 pointer accurate; gap-010-backend-scope-enforcement untouched; new task gap-010-party-saga-commands-system-path well-formed, depends on it, not a duplicate. CI incl. CI summary green on head cf7b4ece."
   }
 }
