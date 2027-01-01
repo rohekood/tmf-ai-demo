@@ -52,5 +52,11 @@
       "rationale": "Checked tmf-gitops origin/main (11f95f6) and its open PRs (#33-#40) on 2027-01-01. The items are already on the gitops board as task/enable-product-configurator.json (its description names this task and raise-gitops-cart-configurator-wiring as folded in), so a second gitops task would duplicate it. No manifests are on gitops main: clusters/dev/release/apps/tmf-platform.yaml has no product-configurator block, clusters/dev/images and clusters/dev/release/rabbitmq have no product-configurator directory, and no open gitops PR carries it. Item 5 (cart wiring) is also technically wrong: releases/charts/shopping-cart/values.yaml (env.configuratorUrl, deployment.yaml line 64) now templates CART_CONFIGURATOR_URL, and setting it in env.extra as well fails the render; it is covered by raise-gitops-cart-configurator-wiring (PR #1188, not duplicated here), so the original text is kept and moved and the correct check is in the follow-up. Items 1, 2 and 6 say 'tmf-secrets' and chart networkPolicy, which the dev cluster does not use: dev uses the SOPS Secret product-configurator-secrets (rainoko/enercon-gitops, never kubectl create) and allow-lists in clusters/dev/release/infra/network-policies/tmf.yaml (dev-network-policies decision); corrected in separate follow-up items. Ticking as delivered was rejected: nothing is on gitops main. Gitops task enable-product-configurator is not edited from here. One stale fact noted in the follow-up: enable-product-configurator says tmf-ai-demo has no product-configurator CI workflow or tag, but .github/workflows/product-configurator-ci.yml and tag product-configurator-v1.0.0 exist now; whether the image is published is for that task to confirm."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-product-configurator-chart-items",
+    "pr_number": 1214,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1214",
+    "pushed_at": "2027-01-01T21:27:18Z"
+  }
 }
