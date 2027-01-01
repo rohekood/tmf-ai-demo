@@ -25,13 +25,37 @@ func TestRun_ConsumedQueuesMatchDefinitions(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "assurance_topology")})) }()
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "assurance_topology")}))
+	}()
 
 	require.True(t, rec.Await(4, 60*time.Second), "consumers recorded: %v", rec.Queues())
 	cancel()
 	require.NoError(t, <-done)
 
 	topologytest.AssertConsumes(t, &rec, "q.assurance.service", "q.assurance.service.alert", "q.assurance.order", "q.assurance.order.sla")
+}
+
+// The alert consumer is off unless ASSURANCE_SERVICE_ALERT_QUEUE names its queue: with the env unset
+// only the other three queues are consumed, so a rollout on a broker without the queue still starts.
+func TestRun_AlertConsumerOffByDefault(t *testing.T) {
+	var rec topologytest.Recorder
+	orig := newConsumerFunc
+	newConsumerFunc = rec.NewConsumerWithConnection
+	defer func() { newConsumerFunc = orig }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": newDatabase(t, "assurance_alert_off"), serviceAlertQueueEnv: ""}))
+	}()
+
+	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	cancel()
+	require.NoError(t, <-done)
+
+	assert.ElementsMatch(t, []string{"q.assurance.service", "q.assurance.order", "q.assurance.order.sla"}, rec.Queues())
 }
 
 type definitions struct {

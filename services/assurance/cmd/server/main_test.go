@@ -170,6 +170,9 @@ func testEnv(k string) string {
 		return testIssuer.URL
 	case "AUTH_AUDIENCE":
 		return apiauthtest.Audience
+	case serviceAlertQueueEnv:
+		// On for the suite (the broker of the tests provisions the queue); the off state sets "".
+		return serviceAlertQueue
 	}
 	return ""
 }

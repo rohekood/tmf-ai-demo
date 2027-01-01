@@ -47,7 +47,7 @@ consumer is bound to one exchange): `q.assurance.service` (bound to `ex.domain.s
   `ServiceOrderJeopardyAlert` when a compensating deactivation fails or is abandoned (`services/service-ordering/docs/ARCHITECTURE.md`
   s.9), so a configuration stays on the network. It is consumed from `q.assurance.service.alert` (bound to `ex.domain.service`,
   that key only; its own dead-letter chain `q.assurance.service.alert.dlx` -> `.dlq`, so an alert that cannot be read never
-  blocks the fallout tickets) and opens one **major** ticket (`ticketType` `compensationFailed`, `source` `compensationAlert`, so the
+  blocks the fallout tickets). The consumer is **off by default**: it starts only when `ASSURANCE_SERVICE_ALERT_QUEUE` names the queue (`q.assurance.service.alert`), because apps declare queues passively and a rollout on a broker without the queue would fail to start; the gitops enablement sets it once the queue is declared there. It opens one **major** ticket (`ticketType` `compensationFailed`, `source` `compensationAlert`, so the
   8h default SLA of `major/*` applies) whose name and description give the service order, item and activation `externalId`.
   *Decision:* a ticket, not a TMF642 alarm: Assurance's existing pattern for fallout is the TMF621 ticket and an operator must
   act on it; the alarm API is not built here. Idempotent on the alert id (the compensation's externalId, source key
