@@ -300,3 +300,54 @@ func TestRunCycle_TheOneTimeFeeGoesOnTheFirstBillOfTheCycle(t *testing.T) {
 	require.Len(t, l.bills["c1/2026-12"], 1)
 	assert.Equal(t, fee.ID, l.bills["c1/2026-12"][0].Lines[0].ChargeID)
 }
+
+func TestRunCycle_AnAccountWithAChargeHeldForATransientReasonIsNotRecordedAndIsTriedAgain(t *testing.T) {
+	l := newLedger("c1")
+	svc := cycleService(decemberCharges("c1"), l)
+	l.sagas = map[string]string{} // the order's completion event has not been consumed yet
+
+	res, err := svc.RunCycle(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.CycleResult{Period: "2026-12", Due: true, Accounts: 1, Deferred: 1}, res)
+	assert.NotContains(t, l.cycleRuns, "c1/2026-12", "a row means done: the held charge is still to be billed")
+
+	l.sagas = map[string]string{"o1": "saga-1", "po-1": "saga-po"} // the event arrives
+	res, err = svc.RunCycle(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, domain.CycleResult{Period: "2026-12", Due: true, Accounts: 1, Bills: 1}, res, "the next pass bills it")
+	assert.Len(t, l.bills["c1/2026-12"], 1)
+	assert.Equal(t, domain.RunCreated, l.cycleRuns["c1/2026-12"])
+}
+
+func TestRunCycle_APaymentNotFoundYetAlsoDefersTheRecord(t *testing.T) {
+	l := newLedger("c1")
+	svc := cycleService(decemberCharges("c1"), l)
+	svc.pay = &fakePayments{}
+
+	res, err := svc.RunCycle(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, res.Deferred)
+	assert.NotContains(t, l.cycleRuns, "c1/2026-12")
+}
+
+func TestRunCycle_APermanentHoldIsStillRecorded(t *testing.T) {
+	l := newLedger("c1")
+	src := decemberCharges("c1")
+	src.charges["c1"][0].TaxRate = ""
+	svc := cycleService(src, l)
+
+	res, err := svc.RunCycle(context.Background())
+
+	require.NoError(t, err)
+	assert.Zero(t, res.Deferred)
+	assert.Contains(t, l.cycleRuns, "c1/2026-12", "a charge held for good does not keep the account in the cycle")
+}
+
+func TestHeldTransient(t *testing.T) {
+	assert.True(t, domain.HeldTransient(domain.HeldOrderNotRecorded))
+	assert.True(t, domain.HeldTransient(domain.HeldPaymentNotFound))
+	assert.False(t, domain.HeldTransient(domain.HeldTaxRateUnknown))
+	assert.False(t, domain.HeldTransient(domain.HeldProductTerminated))
+}

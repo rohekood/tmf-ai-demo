@@ -46,4 +46,14 @@ type CycleResult struct {
 	// Accounts is how many billing accounts the pass ran the bill run for, Failed how many of them
 	// failed (they are tried again by the next pass) and Bills how many bills the runs made.
 	Accounts, Failed, Bills int
+	// Deferred is how many accounts the run left without a cycle run because a charge is held for a
+	// reason that passes by itself (HeldTransient): the next pass runs them again.
+	Deferred int
+}
+
+// HeldTransient tells whether a charge held for the reason will be billed by a later run without
+// anyone doing anything (the order's completion event or the payment is still to arrive), unlike a
+// charge held for good (an unknown tax rate, a malformed charge, a terminated product).
+func HeldTransient(reason string) bool {
+	return reason == HeldOrderNotRecorded || reason == HeldPaymentNotFound
 }

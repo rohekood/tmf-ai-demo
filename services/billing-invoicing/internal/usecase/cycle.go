@@ -46,7 +46,7 @@ func (s *Service) RunCycle(ctx context.Context) (domain.CycleResult, error) {
 				return res, nil
 			}
 			res.Accounts++
-			res.Bills += s.cycleAccount(ctx, id, res.Period, &res.Failed)
+			res.Bills += s.cycleAccount(ctx, id, res.Period, &res.Failed, &res.Deferred)
 		}
 		if len(accounts) < cyclePage {
 			break
@@ -57,8 +57,10 @@ func (s *Service) RunCycle(ctx context.Context) (domain.CycleResult, error) {
 }
 
 // cycleAccount runs the bill run of one account for the period and records it as done; it adds
-// to failed when the run or the record fails, and returns the bills the run made.
-func (s *Service) cycleAccount(ctx context.Context, id, period string, failed *int) int {
+// to failed when the run or the record fails, and returns the bills the run made. A run with a
+// charge held for a transient reason (domain.HeldTransient) is not recorded, because a record means
+// the account is done for the period: it adds to deferred and the next pass runs it again.
+func (s *Service) cycleAccount(ctx context.Context, id, period string, failed, deferred *int) int {
 	run, err := s.RunBill(ctx, id, period)
 	if err != nil {
 		*failed++
@@ -68,6 +70,13 @@ func (s *Service) cycleAccount(ctx context.Context, id, period string, failed *i
 	made := 0
 	if run.State == domain.RunCreated {
 		made = len(run.Bills)
+	}
+	for _, h := range run.Held {
+		if domain.HeldTransient(h.Reason) {
+			*deferred++
+			slog.InfoContext(ctx, "periodic bill run has charges held for now: the account is run again by the next pass", "billingAccountId", id, "period", period, "chargeId", h.ChargeID, "reason", h.Reason)
+			return made
+		}
 	}
 	err = s.tm.Run(ctx, func(ctx context.Context) error {
 		return s.cycle.RecordCycleRun(ctx, id, period, run.State, made, s.now())

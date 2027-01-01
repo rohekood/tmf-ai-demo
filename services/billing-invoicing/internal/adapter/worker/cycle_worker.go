@@ -35,7 +35,7 @@ func (w *CycleWorker) Start(ctx context.Context) {
 		if res, err := w.cycler.RunCycle(ctx); err != nil {
 			slog.ErrorContext(ctx, "bill cycle pass failed", "error", err)
 		} else if res.Accounts > 0 {
-			slog.InfoContext(ctx, "bill cycle pass", "period", res.Period, "accounts", res.Accounts, "failed", res.Failed, "bills", res.Bills)
+			slog.InfoContext(ctx, "bill cycle pass", "period", res.Period, "accounts", res.Accounts, "failed", res.Failed, "deferred", res.Deferred, "bills", res.Bills)
 		}
 		select {
 		case <-ctx.Done():
