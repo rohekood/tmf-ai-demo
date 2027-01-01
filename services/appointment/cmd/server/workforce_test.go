@@ -70,6 +70,20 @@ func TestReadWorkforceConfig(t *testing.T) {
 	}
 }
 
+// The erase's time for one cancel is derived from the timeout, so the timeout and a second of
+// transaction must fit in the consumer's message timeout.
+func TestReadWorkforceConfig_TheTimeoutMustFitTheMessageTimeout(t *testing.T) {
+	got, err := readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_TIMEOUT": "28s"}))
+	require.NoError(t, err)
+	assert.Equal(t, 28*time.Second, got.timeout)
+
+	for _, v := range []string{"29s", "30s", "2m"} {
+		_, err = readWorkforceConfig(envOf(map[string]string{"APPOINTMENT_WFM_TIMEOUT": v}))
+		require.Error(t, err, v)
+		assert.Contains(t, err.Error(), "message timeout")
+	}
+}
+
 func TestReadWorkforceConfig_RunningTheStandInInProductionIsLoggedAsAWarning(t *testing.T) {
 	var buf bytes.Buffer
 	orig := slog.Default()

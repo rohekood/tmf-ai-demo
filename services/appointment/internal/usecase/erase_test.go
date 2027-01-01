@@ -501,6 +501,71 @@ func TestEraseCustomer_PhaseOneStopsWhenTheDeliveryRunsOutOfTime(t *testing.T) {
 	require.Len(t, store.confirm, 1)
 }
 
+// The time phase 1 keeps for one more cancel follows the workforce timeout the service runs with:
+// with a short one a delivery that would stop at the default margin (6 s) cancels on, with a long
+// one it stops where the default would have gone on.
+func TestEraseCustomer_TheCancelMarginFollowsTheWorkforceTimeout(t *testing.T) {
+	assert.Equal(t, 6*time.Second, usecase.CancelMargin(usecase.DefaultWorkforceTimeout))
+	assert.Equal(t, 11*time.Second, usecase.CancelMargin(10*time.Second))
+
+	for name, tc := range map[string]struct {
+		timeout, deadline time.Duration
+		want              []string
+	}{
+		"short timeout cancels on":  {time.Second, 4 * time.Second, []string{"a1", "a2"}},
+		"long timeout stops sooner": {10 * time.Second, 10 * time.Second, []string{"a1"}},
+		"default":                   {usecase.DefaultWorkforceTimeout, 10 * time.Second, []string{"a1", "a2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeStore{live: []string{"a1", "a2"}, res: domain.ErasureResult{Appointments: 2, Cancelled: 2}}
+			canceller := &fakeCanceller{}
+			uc := newEraser(store, canceller, &txTM{}, t).WithWorkforceTimeout(tc.timeout)
+			ctx, cancel := context.WithTimeout(context.Background(), tc.deadline)
+			defer cancel()
+
+			err := uc.EraseCustomer(ctx, "c")
+
+			if len(tc.want) == 1 {
+				assert.ErrorIs(t, err, usecase.ErrDeliveryBudget)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.want, canceller.ids)
+		})
+	}
+}
+
+// A customer with more live visits than the in-process attempts can cancel (DefaultMaxRetries + 1,
+// one cancel each when the provider is slow) is dead-lettered half-erased: on the ledger (a booking
+// is refused) but not anonymised, no confirmation. Replaying the dead letter (docs/ERASURE_RUNBOOK.md)
+// finishes the erase: the visit left is cancelled and the confirmation queued.
+func TestEraseCustomer_ADeadLetteredEraseIsFinishedByReplayingIt(t *testing.T) {
+	visits := []string{"a1", "a2", "a3", "a4", "a5"}
+	store := &fakeStore{live: append([]string(nil), visits...), res: domain.ErasureResult{Appointments: 5, Cancelled: 5}}
+	canceller := &fakeCanceller{}
+	uc := newEraser(store, canceller, &txTM{}, t)
+
+	attempts := rabbitmq.DefaultMaxRetries + 1
+	require.Less(t, attempts, len(visits))
+	for i := 0; i < attempts; i++ {
+		short, cancel := context.WithTimeout(context.Background(), time.Second)
+		err := uc.EraseCustomer(short, "c")
+		cancel()
+		require.ErrorIs(t, err, usecase.ErrDeliveryBudget)
+	}
+	assert.Equal(t, visits[:attempts], canceller.ids, "every attempt cancels exactly one visit")
+	assert.True(t, store.erased, "on the ledger: a booking is refused")
+	assert.Empty(t, store.confirm, "not anonymised, nothing confirmed")
+	assert.Equal(t, []string{"a5"}, store.live)
+
+	replay, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	require.NoError(t, uc.EraseCustomer(replay, "c"))
+	assert.Equal(t, visits, canceller.ids)
+	require.Len(t, store.confirm, 1)
+	assert.Empty(t, store.live)
+}
+
 // secondCallFails fails the second lock or ledger write: the first is the marker's, the second the
 // erase transaction's.
 type secondCallFails struct {

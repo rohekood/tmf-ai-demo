@@ -1,0 +1,68 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-appointment-followups-followups review",
+  "description": "Non-blocking findings of the review of PR #1105 (https://github.com/rohekood/tmf-ai-demo/pull/1105), task real-gdpr-erasure-appointment-followups-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/appointment",
+  "depends_on": [
+    "real-gdpr-erasure-appointment-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "cancelMargin (6s) is a constant that must follow APPOINTMENT_WFM_TIMEOUT, and nothing enforces it. PR #1080 has merged, so wire it: validate at startup (or derive the margin from the configured workforce timeout) and test it",
+      "done": true
+    },
+    {
+      "step": "A customer with more live visits than the 4 in-process attempts (DefaultMaxRetries 3 + 1) can cancel is dead-lettered half-erased: on the ledger (booking refused) but not anonymised. Add a runbook line for replaying the dead letter (and the DLQ-depth alert) or raise the cancels per attempt, and test the path",
+      "done": true
+    },
+    {
+      "step": "appointments_cancelled is counted from anonymised evt.appointment.cancelled outbox rows, which the PUBLISHED pruner deletes after 7 days: a DLQ replay later than that undercounts. Decide whether that is acceptable (document it) or count from a durable source",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T17:54:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Derive the erase cancel margin from the configured workforce timeout (usecase.CancelMargin, EraseCustomer.WithWorkforceTimeout wired in main) and refuse at startup an APPOINTMENT_WFM_TIMEOUT whose margin does not fit the 30 s message timeout.",
+      "rationale": "Rejected keeping a constant with a doc warning (nothing enforces it) and validating only (the margin would still be a second constant). Deriving removes the coupling; the startup check covers the case where no cancel could ever finish in one delivery."
+    },
+    {
+      "timestamp": "2027-01-01T17:54:10Z",
+      "recorded_by": "task-worker",
+      "decision": "Dead-lettered half-erase: document the replay as the designed path (appointment ARCHITECTURE.md runbook paragraph, citing docs/ERASURE_RUNBOOK.md s.3 and the DLQ depth alert) and test it; do not raise cancels per attempt. The shared ERASURE_RUNBOOK.md is not edited (out of area).",
+      "rationale": "Cancels per attempt are bounded by the message timeout: more would be cut off and redone. A replay is idempotent and gets a fresh budget. TMF646 sets no number of visits to cancel; cancelling every live appointment of the customer is the intent, which replay achieves."
+    },
+    {
+      "timestamp": "2027-01-01T17:54:10Z",
+      "recorded_by": "task-worker",
+      "decision": "appointments_cancelled undercounting after a replay later than the outbox retention (7 days) is acceptable and documented; no durable counter added.",
+      "rationale": "The figure is informational, the erase is complete either way, the overdue alert fires at 72 h so replays are days not weeks; a new table for an unused number was rejected."
+    },
+    {
+      "timestamp": "2027-01-01T17:56:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Repointed the wfm.md citation of usecase.New in appointment main.go from line 190 to 195 (the new messageTimeout const and the chained WithWorkforceTimeout call shifted the lines).",
+      "rationale": "check-external-doc-citations.sh failed with one bad citation; no other appointment citation moved. Checker, --self-test and check-modules-standalone pass."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-appointment-followups-followups-followups",
+    "pr_number": 1158,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1158",
+    "pushed_at": "2027-01-01T17:54:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T20:18:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1158",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at d17d453f (Go services/appointment with the 100% gate). Citation checker ok (253). Mutations killed: margin reverted to a constant (TheCancelMarginFollowsTheWorkforceTimeout fails), >= relaxed to > in readWorkforceConfig (TheTimeoutMustFitTheMessageTimeout fails). No migrations. No other task's checklist edited. Non-blocking findings tracked in real-gdpr-erasure-appointment-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T20:20:15Z",
+    "verdict": "merge",
+    "notes": "Read full diff: cancel margin derived from APPOINTMENT_WFM_TIMEOUT via WithWorkforceTimeout wired in main; readWorkforceConfig refuses timeout+1s >= 30s message timeout; runbook paragraph and outbox-retention note read and consistent with tests; wfm.md citation main.go:195 is the usecase.New line. Re-ran golangci-lint (0 issues), check-external-doc-citations (253 ok), check-modules-standalone (ok), validate-task-board (clean), appointment usecase tests (pass). cmd/server tests cannot run here (testcontainers keyring quota); CI green at d17d453f is the record. diff d17d453f..HEAD is task JSON only; no other task checklist edited. Note: runbook cites docs/ERASURE_RUNBOOK.md (repo root, exists); the follow-up task tracks a pointer in section 3."
+  }
+}

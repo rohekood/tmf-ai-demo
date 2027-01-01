@@ -310,7 +310,7 @@ refused too, unless `APPOINTMENT_WFM_ALLOW_STANDIN=true` says it is meant (a pil
 in the table), and then a warning is logged at every start. The choice is read and checked before
 the database or the broker is opened (`readWorkforceConfig`, `services/appointment/cmd/server/workforce.go:51`). A real adapter
 is one more case in `readWorkforceConfig` and one more constructor next to `standin.New`
-(`New`, `services/appointment/cmd/server/main.go:190`).
+(`New`, `services/appointment/cmd/server/main.go:195`).
 
 Two settings exist for the stand-in only: `APPOINTMENT_STANDIN_SEED_CREW=true` loads the fixture
 crew (`DefaultCrew`, `services/appointment/internal/adapter/workforce/standin/standin.go:44`) into an empty crew table,
