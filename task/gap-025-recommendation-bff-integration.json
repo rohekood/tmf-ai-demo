@@ -64,5 +64,11 @@
       "rationale": "Seen in the smoke run. The cart service names a line from the qualification session and validates the configuration against the cart only, not against what the customer already owns; fixing either is a shopping-cart change (an offering-name lookup, owned-product awareness), outside this task, so it stays as is and is reported for a follow-up. Rejected: sending a fake session (the cart would price and check it as an address check that never happened)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-recommendation-bff-integration",
+    "pr_number": 1244,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1244",
+    "pushed_at": "2027-01-01T22:48:23Z"
+  }
 }
