@@ -148,3 +148,8 @@ guards that). The route is public and unauthenticated, and its body is only `ok`
 ## Product name
 
 The name in the tab title, header and sidebar is `APP_NAME` (runtime, through `config.js`; the container env var of the same name) or `VITE_APP_NAME` (build time), default `TMF Self-Service`.
+
+`node smoke/rate-limit.mjs` is a second, separate browser check of the 429 handling in `src/api/client.ts`
+(same stubbing, same env variables): a 429 with `Retry-After: 1` and a `RATE_LIMITED` body is retried after the
+advertised wait and the page shows the data; when every answer is 429 the page shows its friendly error state.
+Screenshots: `smoke/screenshots/rate-limit-*.png`.

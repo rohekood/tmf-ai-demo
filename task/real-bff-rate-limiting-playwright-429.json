@@ -1,7 +1,7 @@
 {
   "title": "Playwright check of the shop under a 429",
   "description": "Split from real-bff-rate-limiting-followups: review did only HTTP-level and websocket smoke of rate limiting, no browser smoke. The UI is a shared area in flight.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/self-service",
   "depends_on": [
@@ -10,11 +10,11 @@
   "checklist": [
     {
       "step": "Playwright test (services/self-service/ui) that stubs a 429 with Retry-After and a RATE_LIMITED body and asserts the retry wait and the successful second attempt",
-      "done": false
+      "done": true
     },
     {
       "step": "Playwright test for a second 429 asserting the error the page shows; screenshots reviewed",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -24,6 +24,13 @@
       "recorded_by": "task-worker",
       "decision": "Created as the destination of the Playwright item of real-bff-rate-limiting-followups.",
       "rationale": "The UI is in flight in other tasks; the brief assigned the UI and Playwright items to a follow-up. The UI retry item is already ticked in the parent and documented (client.ts retries only RATE_LIMITED for non-idempotent methods), so only the browser check remains."
+    },
+    {
+      "timestamp": "2027-01-01T19:19:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Put the checks in a new smoke/rate-limit.mjs (node smoke/rate-limit.mjs) using the customers list (GET /api/customers) as the page, not in smoke/run.mjs and not as a package.json script.",
+      "rationale": "smoke/run.mjs is being edited by another worker and package.json is a shared area; a new file avoids conflicts. GET was chosen because it is retried whoever sends the 429; the RATE_LIMITED-body rule for writes is covered by client.test.ts. react-query retry:1 in main.tsx means the all-429 scenario sees 4 attempts (2 per query try); the test asserts the client's >=1s Retry-After wait and the error UI, not an exact count. Rejected: fake timers (the point is the real browser wait, 1s is the only delay)."
     }
-  ]
+  ],
+  "stage": "in_review"
 }
