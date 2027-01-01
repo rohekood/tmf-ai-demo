@@ -1,0 +1,128 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-account-payment",
+  "description": "Open items left by task real-gdpr-erasure-account-payment, none blocking it. The service erases on evt.customer.deleted from the queue it already had (ACCOUNT_PAYMENT_ERASURE_QUEUE defaults to q.account.payment) because scripts/rabbitmq/definitions.json, charts, compose and docs/architecture/PERSONAL_DATA.md are shared areas the task did not edit.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/account-payment",
+  "depends_on": [
+    "real-gdpr-erasure-account-payment"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/rabbitmq/definitions.json: declare q.account-payment.customer.erasure with its dead-letter exchange q.account-payment.customer.erasure.dlx and DLQ q.account-payment.customer.erasure.dlq (as q.agreement.customer.erasure) and bind it to customer.events for evt.customer.deleted; deploy it; set ACCOUNT_PAYMENT_ERASURE_QUEUE=q.account-payment.customer.erasure in the chart and compose; then remove the evt.customer.deleted binding of q.account.payment and extend cmd/server/topology_test.go (TestDefinitionsBindTheCustomerEventFlow, TestRun_ConsumedQueuesMatchDefinitions) to the new queue. Raise-gitops task: raise-gitops-account-payment-erasure-items -- MOVED to real-gdpr-erasure-account-payment-shared-followups (definitions.json and topology tests) and raise-gitops-account-payment-erasure-items (deploy, env.erasureQueue)",
+      "done": true
+    },
+    {
+      "step": "Deployment values: ERASURE_REF_KEY (the same value in every service, docs/PRODUCTION_SECRETS.md) in the account-payment chart (releases/charts) and docker-compose.yml, and ACCOUNT_PAYMENT_RETENTION_MONTHS / ACCOUNT_PAYMENT_RETENTION_INTERVAL if the defaults are not wanted; without the key the service does not start unless APP_ENV is a development value. Also ERASURE_EXPECTED_SERVICES of customer-management lists account-payment -- MOVED to real-gdpr-erasure-account-payment-shared-followups (docker-compose.yml); the chart part is done here (account-payment 0.8.0: env.erasure secret reference ERASURE_REF_KEY, retentionMonths, retentionInterval), the release values to raise-gitops-account-payment-erasure-items and raise-gitops-account-payment-retention-items, and ERASURE_EXPECTED_SERVICES to raise-gitops-account-payment-erasure-items",
+      "done": true
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md (shared): update section 3.3 (the account-payment rows say the event only closes and that there is no outbox: the erase anonymises, and the outbox exists since migration 000007), the account-payment row of section 5 and the actor pseudonymisation table (adopted, migration 000009), and add account-payment to the retention list of 4.7 with the job (ACCOUNT_PAYMENT_RETENTION_MONTHS, minimum 84, clock = end of the calendar year of the payment date) -- MOVED to real-gdpr-erasure-account-payment-shared-followups (PERSONAL_DATA.md)",
+      "done": true
+    },
+    {
+      "step": "Decide with the owner whether the 7-year clock of a payment should be the financial year of the tenant instead of the calendar year (the job assumes the calendar year), and whether an anonymised account with no payment may be deleted earlier than 7 years after it was created -- MOVED to real-account-payment-financial-year-end-owner (owner's business and legal values; TMF does not settle them)",
+      "done": true
+    },
+    {
+      "step": "The vaulted payment method at the provider is not deleted (PERSONAL_DATA.md 4.6 D4): wire the erase to the payment-gateway port's delete operation when real-gdpr-erasure-external-systems defines it (docs/interfaces/external/payment-gateway.md), with retries and reporting -- MOVED to real-gdpr-erasure-account-payment-shared-followups (waits for real-gdpr-erasure-external-systems)",
+      "done": true
+    },
+    {
+      "step": "An account stored with a braced or unhyphenated uuid customer id is not found by the erase (only upper case is matched besides the canonical form). Either canonicalise customer ids at write (CleanCustomerID) together with a data migration that rewrites the stored ids, or confirm no such row exists in any environment -- MOVED to real-gdpr-erasure-account-payment-shared-followups (canonicalisation and migration)",
+      "done": true
+    },
+    {
+      "step": "Review finding (pr-reviewer, PR 994): the retention job (PurgeErased) deletes payment records and has no off switch, and the calendar-year clock can delete a payment up to about 11 months before the end of a financial year that does not follow the calendar (owner decided 7 years on 2026-12-28, clock 'end of the financial year of issue'). Until the owner answers the financial-year item above, consider an ACCOUNT_PAYMENT_RETENTION_ENABLED switch or a configurable financial-year end month, and have the billing-invoicing retention job use the same clock -- Done here by decision: no off switch (see decisions); the configurable year end exists; the billing-invoicing part is MOVED to real-gdpr-erasure-account-payment-shared-followups",
+      "done": true
+    },
+    {
+      "step": "Same clock in billing-invoicing (review finding, PR 994 round 2): billing-invoicing has no invoice retention job or financial-year setting yet (only the outbox retention), so nothing is inconsistent today. When it gets one it must read an equal setting (BILLING_INVOICING_FINANCIAL_YEAR_END, MM-DD, default 12-31, same 02-29 meaning, same ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE-style zone setting, default Europe/Amsterdam), and gitops must set both to the same value; consider moving ParseFinancialYearEnd and the cutoff expression into a shared package (pkg) so the two cannot drift -- MOVED to real-gdpr-erasure-account-payment-shared-followups (billing-invoicing and pkg are shared areas)",
+      "done": true
+    },
+    {
+      "step": "The two items above that ask the owner about the financial year versus the calendar year and propose a configurable year end are met by ACCOUNT_PAYMENT_FINANCIAL_YEAR_END (round 1 rework); what stays open is the owner's actual financial year end for each deployment, to set in the account-payment chart values and docker-compose.yml -- MOVED to real-account-payment-financial-year-end-owner (the owner's year end) and raise-gitops-account-payment-retention-items (release values); the setting itself exists",
+      "done": true
+    },
+    {
+      "step": "Harden the zone handling in services/account-payment/internal/adapter/repository/financial_year.go: purgeCutoffSQL writes FinancialYearEnd.Zone (an exported field) into the SQL text and relies on ParseFinancialYearZone having been called; validate in the constructor (NewEraser) or pass the zone as a bind parameter (AT TIME ZONE ?)",
+      "done": true
+    },
+    {
+      "step": "Add the 84 months in the business zone, not to the UTC cutoff: convert the local cutoff to UTC after adding make_interval, so a year end in the last week of March or October cannot purge up to 1 hour before local midnight when the DST offset differs between the payment year and the purge year; add a test for 03-29 / 10-27 -- Done: chart 0.8.0 env.financialYearTimezone; docker-compose.yml MOVED to real-gdpr-erasure-account-payment-shared-followups",
+      "done": true
+    },
+    {
+      "step": "Expose ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE in the account-payment chart values and docker-compose.yml next to ACCOUNT_PAYMENT_FINANCIAL_YEAR_END (default Europe/Amsterdam); pocv has no time-zone setting to align the name with",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "No ACCOUNT_PAYMENT_RETENTION_ENABLED switch; the service keeps the configurable financial year end (already there) and the minimum of 84 months.",
+      "rationale": "A switch that turns the retention job off would let anonymised payment data stay indefinitely, against the storage limitation of GDPR Art. 5(1)(e), and the year-end setting already removes the reason (an early deletion) the switch was proposed for. Rejected: a switch defaulting to on (still an easy way to keep data forever without a decision)."
+    },
+    {
+      "timestamp": "2027-01-01T13:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Items that need shared areas (definitions.json, docker-compose.yml, PERSONAL_DATA.md, pkg, billing-invoicing, umbrella) are MOVED to new task real-gdpr-erasure-account-payment-shared-followups; the owner's financial year end and the early-deletion policy to real-account-payment-financial-year-end-owner; retention release values to raise-gitops-account-payment-retention-items. tmf-gitops is not edited.",
+      "rationale": "Other tasks had those areas in flight; the financial year end and early deletion are business/legal values TMF (TMF666/TMF676) does not settle, so they are a question on a small separate task that does not block this PR. Rejected: a question on this task (would block the PR)."
+    },
+    {
+      "timestamp": "2027-01-01T13:04:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Chart account-payment bumped to 0.8.0 (env values for the erasure key, queue, retention, financial year) and only releases/charts/tmf-platform/Chart.lock was refreshed; the umbrella version is not bumped (PR #1082 does that). Umbrella follow-up item added to real-gdpr-erasure-account-payment-followups' shared task.",
+      "rationale": "scripts/check-helm-charts.sh fails on a stale Chart.lock, so the lock line for account-payment had to change; expect a trivial Chart.lock conflict with #1082 to resolve on rebase. Rejected: leaving the chart at 0.7.0 (template change without a bump breaks the chart rule)."
+    },
+    {
+      "timestamp": "2027-01-01T13:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Corrects the earlier umbrella decision: releases/charts/tmf-platform/Chart.yaml is bumped 0.55.0 to 0.56.0 in this PR (minor, matching the account-payment 0.7.0 to 0.8.0 minor bump) with Chart.lock refreshed from a temp copy. The umbrella item was removed from real-gdpr-erasure-account-payment-shared-followups.",
+      "rationale": "docs/KUBERNETES.md section 6 requires every change under releases/charts/<chart>/ to bump the umbrella with it; only a lock-only refresh is exempt. Rejected: leaving the bump to PR #1082 (whoever merges last rebases instead)."
+    },
+    {
+      "timestamp": "2027-01-01T13:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The reviewer's non-blocking item (mark the empty financialYearEnd default as a placeholder awaiting real-account-payment-financial-year-end-owner) is done in this PR's values.yaml comment, within the same 0.8.0 chart version, so the follow-up task real-gdpr-erasure-account-payment-followups-followups (created by this PR, its only item) was deleted.",
+      "rationale": "The chart version 0.8.0 and umbrella 0.56.0 are not yet released, so a comment change needs no further bump. Rejected: a patch bump for a comment only."
+    },
+    {
+      "timestamp": "2027-01-01T13:40:00Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Unchecked test-coverage item (purge instant for a retention other than 84 months) moved out to task real-gdpr-erasure-account-payment-followups-followups so this task can close.",
+      "rationale": "It is a non-blocking finding (reviewer probe with 85, 90, 96, 120 and 143 months passed) and a closed task may not carry an open item; the item text is kept verbatim on the new task."
+    },
+    {
+      "timestamp": "2027-01-01T14:19:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Clarifies the two earlier entries about real-gdpr-erasure-account-payment-followups-followups, which disagree (one says deleted, one says moved out): final state is that the file exists, closed, in task/done/real-gdpr-erasure-account-payment-followups-followups.json with its one item ticked, because this PR's financial_year_test.go already sweeps 84, 90, 96 and 143 months. It was neither deleted nor left open.",
+      "rationale": "Decisions are append-only, so the earlier entries stay as written and this one states the outcome. Rejected: editing the earlier entries."
+    },
+    {
+      "timestamp": "2027-01-01T17:20:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased onto current origin/main (0.55.1 umbrella, account-payment 0.7.0): kept main's hunks, account-payment chart stays 0.8.0, umbrella 0.56.0, Chart.lock regenerated from a temp copy.",
+      "rationale": "Only Chart.lock and Chart.yaml conflicted. Task was already accepted and closed (in done/), so status stays closed; reopening to in_review would break the closed<=>done/ rule."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-account-payment-followups",
+    "pr_number": 1092,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1092",
+    "pushed_at": "2027-01-01T13:09:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T13:35:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1092",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1 (head d2fbcb55). Umbrella tmf-platform 0.55.0 to 0.56.0 (minor, matches account-payment 0.7.0 to 0.8.0). Chart.lock already carried account-payment 0.8.0 and is identical to helm dependency update on a temp copy. Umbrella item removed from the shared-followups task (created by this PR). Two decisions appended, earlier ones untouched. values.yaml comment names real-account-payment-financial-year-end-owner (task exists). The followups-followups file created and deleted by this PR leaves no dangling reference (only the new decision names it). check-helm-charts OK. Earlier test, coverage (100%), lint results stand: only chart and task files changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T19:02:16Z",
+    "verdict": "merge",
+    "notes": "Head 090aebb4. Read the merge-base diff (6 code/chart files plus this task's own task files): account-payment chart 0.7.0 to 0.8.0 and umbrella 0.55.1 to 0.56.0 (one step above main), Chart.lock only changes account-payment and digest, values/deployment env wiring renders via helm template, financial_year_test.go sweeps 84/90/96/143 months. Re-ran: golangci-lint services/account-payment 0 issues, check-helm-charts OK, check-rabbitmq-gitops-sync OK, external-doc citations ok (253), validate-task-board clean; no .sh files changed (shellcheck n/a). Go tests not re-run locally (testcontainers); CI at 090aebb4 green incl. 100% gate. Only this task's own files and three new follow-up tasks changed; no other task checklist edited. No erasure logic, migrations, PERSONAL_DATA.md or check-helm-charts changes exist in this PR: those were moved to real-gdpr-erasure-account-payment-shared-followups."
+  }
+}

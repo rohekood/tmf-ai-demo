@@ -52,6 +52,34 @@ spec:
               value: {{ .Values.service.port | quote }}
             - name: SAGA_PAYMENT_CONSUMER
               value: {{ .Values.sagaPayment.enabled | quote }}
+            # The key of the customer_ref the erasure ledger and the confirmation hold instead of the id
+            # (docs/PRODUCTION_SECRETS.md): the same value in every service. A missing key stops the pod
+            # unless APP_ENV is a development one.
+            - name: ERASURE_REF_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default .Values.env.secretName .Values.env.erasure.secretName }}
+                  key: {{ .Values.env.erasure.secretKey }}
+            {{- with .Values.env.erasureQueue }}
+            - name: ACCOUNT_PAYMENT_ERASURE_QUEUE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.retentionMonths }}
+            - name: ACCOUNT_PAYMENT_RETENTION_MONTHS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.retentionInterval }}
+            - name: ACCOUNT_PAYMENT_RETENTION_INTERVAL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.financialYearEnd }}
+            - name: ACCOUNT_PAYMENT_FINANCIAL_YEAR_END
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.financialYearTimezone }}
+            - name: ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env.appEnv }}
             - name: APP_ENV
               value: {{ . | quote }}

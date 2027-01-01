@@ -110,6 +110,33 @@ env:
   # operator refund's evt.payment.refunded) is kept before it is pruned (service default 168h,
   # 7 days). Empty = not set (the service default).
   outboxRetention: "168h"
+  # ERASURE_REF_KEY (GDPR erasure), hex, at least 32 bytes, the same value in every service
+  # (docs/PRODUCTION_SECRETS.md). The pod does not start without it unless appEnv is a development
+  # value. Delivered through SOPS in the gitops repository; keep it out of values.
+  erasure:
+    secretName: ""
+    secretKey: ERASURE_REF_KEY
+  # ACCOUNT_PAYMENT_ERASURE_QUEUE: the queue the erasure of a customer (evt.customer.deleted) is
+  # consumed from. Empty = not set: the service uses q.account.payment. Set it to
+  # q.account-payment.customer.erasure only once the broker topology declares that queue
+  # (follow-up real-gdpr-erasure-account-payment-followups).
+  erasureQueue: ""
+  # The retention of the anonymised payments and accounts (docs/architecture/PERSONAL_DATA.md 4.7).
+  # Empty = not set: the service defaults apply.
+  #   retentionMonths: ACCOUNT_PAYMENT_RETENTION_MONTHS, at least 84 (7 years); default 84.
+  #   retentionInterval: ACCOUNT_PAYMENT_RETENTION_INTERVAL, a Go duration; default 24h.
+  #   financialYearEnd: ACCOUNT_PAYMENT_FINANCIAL_YEAR_END, MM-DD (02-29 = last day of February);
+  #     the 7 years run from the end of the financial year of issue. The owner's actual year end is
+  #     still to be settled per deployment (follow-up raise-gitops-account-payment-retention-items);
+  #     the empty default is a placeholder awaiting the owner task
+  #     real-account-payment-financial-year-end-owner;
+  #     the service default is the calendar year, 12-31.
+  #   financialYearTimezone: ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE, the IANA zone in which a
+  #     payment's date is read; default Europe/Amsterdam.
+  retentionMonths: ""
+  retentionInterval: ""
+  financialYearEnd: ""
+  financialYearTimezone: ""
   # Extra container env (list of EnvVar). Nothing is needed by default.
   extra: []
 
