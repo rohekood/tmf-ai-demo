@@ -243,8 +243,25 @@ func TestRun_RefusesToStartWithoutAuthConfiguration(t *testing.T) {
 	}
 }
 
+// refusedBeforeDB runs the service with env and asserts it refused without ever opening the
+// database, by counting calls to the openDB seam rather than matching the error text.
+func refusedBeforeDB(t *testing.T, env func(string) string) error {
+	t.Helper()
+	orig := openDB
+	opened := 0
+	openDB = func(d gorm.Dialector, g func(string) string, o ...gorm.Option) (*gorm.DB, error) {
+		opened++
+		return orig(d, g, o...)
+	}
+	t.Cleanup(func() { openDB = orig })
+	err := run(context.Background(), env)
+	require.Error(t, err)
+	assert.Zero(t, opened, "refused before any database connection")
+	return err
+}
+
 func TestRun_RefusesAPlainHttpIssuerInProduction(t *testing.T) {
-	err := run(context.Background(), func(k string) string {
+	err := refusedBeforeDB(t, func(k string) string {
 		switch k {
 		case "DB_URL":
 			return "postgres://unreachable.invalid/db"
@@ -255,10 +272,23 @@ func TestRun_RefusesAPlainHttpIssuerInProduction(t *testing.T) {
 		}
 		return authEnv(k)
 	})
-	require.Error(t, err)
 	assert.Contains(t, err.Error(), "plain-http")
 	assert.Contains(t, err.Error(), "APP_ENV=production")
-	assert.NotContains(t, err.Error(), "database", "refused before any connection")
+}
+
+func TestRun_RefusesAPlainHttpIssuerInKubernetes(t *testing.T) {
+	err := refusedBeforeDB(t, func(k string) string {
+		switch k {
+		case "DB_URL":
+			return "postgres://unreachable.invalid/db"
+		case "AUTH_ISSUER_URL":
+			return "http://issuer.example"
+		case "KUBERNETES_SERVICE_HOST":
+			return "10.0.0.1"
+		}
+		return authEnv(k)
+	})
+	assert.Contains(t, err.Error(), "must not run in Kubernetes")
 }
 
 func TestRun_NoDBURL(t *testing.T) {

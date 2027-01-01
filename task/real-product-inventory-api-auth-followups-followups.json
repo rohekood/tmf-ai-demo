@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-product-inventory-api-auth-followups review",
   "description": "Non-blocking findings from the review of real-product-inventory-api-auth-followups (PR #987, https://github.com/rohekood/tmf-ai-demo/pull/987).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/product-inventory",
   "depends_on": [
@@ -10,11 +10,26 @@
   "checklist": [
     {
       "step": "services/product-inventory/cmd/server/main_test.go TestRun_RefusesAPlainHttpIssuerInProduction: the 'refused before any connection' assertion is a NotContains \"database\" string match; assert on a sturdier signal (e.g. a recording DB opener or the error not wrapping the connect failure) so a reworded error cannot hide an ordering regression. Optionally also cover the KUBERNETES_SERVICE_HOST refusal at service level",
-      "done": false
+      "done": true
     },
     {
       "step": "Prioritise real-product-inventory-api-auth-followups-2: its BFF fail-closed token source item is security-relevant (a nil token source silently sends the call unauthenticated); do that item before the flaky-test and e2e items, and consider splitting it into its own task",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T03:13:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Added an openDB seam (var openDB = gormpool.Open) in cmd/server/main.go and assert on a call counter in the tests, plus a new Kubernetes refusal test (KUBERNETES_SERVICE_HOST) sharing the helper.",
+      "rationale": "A counter on the DB opener fails if the issuer check is moved after the connection regardless of error wording (proved by a mutation that moved apiauth.FromEnv after the DB open: tests failed). Rejected keeping the NotContains string match (a reworded error hides the regression) and a fake unreachable DSN alone (the same string dependence)."
+    },
+    {
+      "timestamp": "2027-01-01T03:13:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (prioritise real-product-inventory-api-auth-followups-2) needs no scheduling: that task and its own follow-ups (real-product-inventory-api-auth-followups-2-followups) are already closed in task/done/ with every checklist item done, including the BFF fail-closed nil token source item (setBearer/errNoTokenSource now in services/self-service/bff/internal/transport/http/bearer.go). No BFF code changed here.",
+      "rationale": "Confirmed by reading both done/ task files and the existing bearer.go. Rejected reimplementing it (already done, and services/self-service is a shared area); rejected editing that task's checklist."
     }
   ]
 }
