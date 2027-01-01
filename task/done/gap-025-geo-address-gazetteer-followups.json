@@ -1,0 +1,76 @@
+{
+  "title": "Follow-ups from gap-025-geo-address-gazetteer review",
+  "description": "Non-blocking findings from the review of PR #753 (https://github.com/rohekood/tmf-ai-demo/pull/753) of gap-025-geo-address-gazetteer.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-gazetteer"
+  ],
+  "checklist": [
+    {
+      "step": "Owner question (product call): GEO_GAZETTEER_STRICT defaults to false, so a street the gazetteer does not list silently qualifies with ZONE_A/GPON, in compose and anywhere the variable is unset. That is right for the demo, but in a real deployment an incomplete gazetteer means false 'in footprint' answers. Ask the owner whether non-demo deployments (the future chart gap-025-geo-address-chart) should default to strict, and record the answer as a decision; until then say in ANALYSIS.md and services/geo-address/docs/ARCHITECTURE.md that false is a demo default, not a recommendation -- Answered by the owner decision of 2026-12-26 (last item and decisions entry): strict is the default and lenient the opt-in, so ANALYSIS.md need not call false a demo default; ANALYSIS.md edit split to geo-address-compose-strict-default",
+      "done": true
+    },
+    {
+      "step": "Document the behaviour of a persistent database outage in services/geo-address/docs/ARCHITECTURE.md: the RPC consumer retries a failed query DefaultMaxRetries (3) times with doubling backoff, then dead-letters it (q.geo.address.rpc.dlq), qualification gets no reply and stops at its own 10 s check timeout; REST answers 500. State whether dead-lettered GIS queries need any operator action (they are stale by then and can be purged)",
+      "done": true
+    },
+    {
+      "step": "seed-gazetteer.sh writes as the database login (audit.logged_actions attributes the change to 'postgres'); set the audit user to the operator (e.g. via an env var passed to the session the way the services set it) so a coverage change can be traced to a person, or document that it cannot",
+      "done": true
+    },
+    {
+      "step": "Cosmetic: the run() doc comment in services/geo-address/cmd/server/main.go and the HandleGeographyCheck comment in handler/rpc.go carry over-long lines from the edit; re-wrap them",
+      "done": true
+    },
+    {
+      "step": "Owner decision 2026-12-26: make GEO_GAZETTEER_STRICT default to true (lenient opt-in), remove the GEO_UNSERVED_CITIES 'Nowhere' default; update tests, chart/compose values for test/staging and docs",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-26T12:42:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Owner decided (2026-12-26): a street missing from the gazetteer counts as NOT served in real deployments. The system is now a real solution, so strict (GEO_GAZETTEER_STRICT=true) becomes the default and lenient is opt-in; the GEO_UNSERVED_CITIES default 'Nowhere' (services/geo-address/cmd/server/main.go:58) is removed as part of it.",
+      "rationale": "Owner answer to the street-coverage question; a lenient default would sell broadband at addresses that are not served. Rejected: keeping lenient as default with strict only in real deploys, since every deployment is now real."
+    },
+    {
+      "timestamp": "2026-12-31T21:38:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit user in seed-gazetteer.sh comes from GAZETTEER_OPERATOR (default: id -un of the caller) and is set with set_config('app.current_user', ..., true) in a BEGIN/COMMIT around the write, using psql \\gset so the output stays one line.",
+      "rationale": "Mirrors how the services set the audit user (withAuditUser); checked on a real Postgres 16 with the migrations: audit rows alice/bob/vscode instead of postgres. Rejected: a SET LOCAL string splice (SQL injection risk) and a mandatory variable (breaks existing usage); the name is the operator's own say-so, documented as not authenticated."
+    },
+    {
+      "timestamp": "2026-12-31T21:38:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose, docs/ANALYSIS.md and tmf-gitops left untouched; follow-up tasks geo-address-compose-strict-default and raise-gitops-geo-address-strict-default created. Chart values default to strict with empty unservedCities and check-helm-charts.sh asserts both and the opt-in.",
+      "rationale": "All three are off-limits for this task. Compose pins GEO_GAZETTEER_STRICT=${...:-false} and the Nowhere default explicitly, so the local stack stays lenient (it does not load a gazetteer, so strict would serve nobody) and is not broken by the service default change."
+    },
+    {
+      "timestamp": "2026-12-31T22:27:11Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 1: the blank-operator test now sets STUB_OUT='Z|T' and asserts exit status exactly 2 plus the message 'GAZETTEER_OPERATOR must not be blank'. Deleted the reviewer-created task/gap-025-geo-address-gazetteer-followups-followups.json, whose only item was this finding, so the file is gone.",
+      "rationale": "Mutation-checked: with the guard deleted the test fails ('expected exit 2, got 0'); restored, it passes. Rejected keeping the followups file: it would track an already-fixed item."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-geo-address-gazetteer-followups",
+    "pr_number": 1000,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1000",
+    "pushed_at": "2026-12-31T21:42:18Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:04:58Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1000",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework round 1. Only the seed test and task files changed since the previous accepted review; Go unchanged. Blank-operator test now sets STUB_OUT='Z|T' and asserts exit 2 plus message. Mutation: guard line deleted -> test FAILS ('expected exit 2, got 0'); restored -> ok. Seed test ok, shellcheck v0.10.0 clean on both seed scripts, check-helm-charts OK, CI all green (45 checks: pass, 3 skipped). No follow-ups: the reviewer followups file was removed, no new non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2026-12-31T23:34:22Z",
+    "verdict": "merge",
+    "notes": "Round 2 after my earlier more_work. Since the previously reviewed head only the seed test and task files changed (Go unchanged); deleting the reviewer followups file is honest (it held only the blank-operator finding, now fixed; nothing depends on it). Mutation: deleted the blank-operator guard in seed-gazetteer.sh -> seed-gazetteer.test.sh FAILS ('expected exit 2, got 0'); restored, test ok. Re-ran seed test, shellcheck v0.10.0 clean on seed-gazetteer.sh and its test, scripts/check-helm-charts.sh OK, validate-task-board no violations. CI on head df7d6e35 all green incl. CI summary."
+  }
+}

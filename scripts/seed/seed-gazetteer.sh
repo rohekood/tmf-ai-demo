@@ -22,6 +22,9 @@
 # Environment: GAZETTEER_PSQL, the command that opens psql on the geo-address database (default:
 # docker compose exec -T postgres psql -U postgres -d tmf_geo_address_db). The values are passed
 # as psql variables and quoted by psql (:'name'), never spliced into the SQL text.
+# GAZETTEER_OPERATOR, the person making the change (default: the login of the user running the
+# script): it is set as app.current_user for the one transaction of the write, so
+# audit.logged_actions attributes the coverage change to that person, not to the database login.
 set -euo pipefail
 
 usage() {
@@ -64,18 +67,24 @@ fi
 
 # shellcheck disable=SC2206 # GAZETTEER_PSQL is a command line, split on purpose
 psql_cmd=(${GAZETTEER_PSQL:-docker compose exec -T postgres psql -U postgres -d tmf_geo_address_db})
-vars=(-v "city=$city" -v "street=$street" -v "from=$from" -v "to=$to" -v "parity=$parity")
+operator="${GAZETTEER_OPERATOR:-$(id -un)}"
+[ -n "${operator// }" ] || bad "GAZETTEER_OPERATOR must not be blank"
+vars=(-v "city=$city" -v "street=$street" -v "from=$from" -v "to=$to" -v "parity=$parity" -v "operator=$operator")
 
 # An empty bound is NULL (the whole street). RETURNING hands back what the row holds afterwards;
 # -qAt: quiet, unaligned, tuples only, so the one output line is zone|technology (or the id of
-# the deleted row).
+# the deleted row). The write runs in one transaction whose first statement sets the audit user
+# (what the services do, POSTGRES_STANDARDS.md s.5); \gset consumes that statement's output.
 if [ -n "$delete" ]; then
   row="$("${psql_cmd[@]}" -qAt -v ON_ERROR_STOP=1 "${vars[@]}" <<'SQL'
+BEGIN;
+SELECT set_config('app.current_user', :'operator', true) \gset
 DELETE FROM gazetteer_ranges
 WHERE city_key = gazetteer_key(:'city') AND street_key = gazetteer_key(:'street') AND parity = :'parity'
   AND COALESCE(number_from, -1) = COALESCE(NULLIF(:'from', '')::int, -1)
   AND COALESCE(number_to, -1) = COALESCE(NULLIF(:'to', '')::int, -1)
 RETURNING id;
+COMMIT;
 SQL
 )"
   [ -n "$row" ] || { echo "seed-gazetteer: no such entry: $city, $street" >&2; exit 1; }
@@ -84,12 +93,15 @@ SQL
 fi
 
 row="$("${psql_cmd[@]}" -qAt -v ON_ERROR_STOP=1 "${vars[@]}" -v zone="$zone" -v tech="$tech" <<'SQL'
+BEGIN;
+SELECT set_config('app.current_user', :'operator', true) \gset
 INSERT INTO gazetteer_ranges (city, street, number_from, number_to, parity, zone_id, technology)
 VALUES (:'city', :'street', NULLIF(:'from', '')::int, NULLIF(:'to', '')::int, :'parity', :'zone', :'tech')
 ON CONFLICT (city_key, street_key, parity, COALESCE(number_from, -1), COALESCE(number_to, -1)) DO UPDATE SET
   city = EXCLUDED.city, street = EXCLUDED.street, zone_id = EXCLUDED.zone_id,
   technology = EXCLUDED.technology, updated_at = CURRENT_TIMESTAMP
 RETURNING zone_id, technology;
+COMMIT;
 SQL
 )"
 [ -n "$row" ] || { echo "seed-gazetteer: the database returned no row for $city, $street" >&2; exit 1; }

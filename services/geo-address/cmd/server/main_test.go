@@ -248,7 +248,9 @@ func TestRun_ServesTheAPIAndAnswersTheGeographyQuery(t *testing.T) {
 	port := boundPort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, testEnv(map[string]string{"GEO_UNSERVED_CITIES": "Atlantis, Nowhere"})) }()
+	go func() {
+		done <- run(ctx, testEnv(map[string]string{"GEO_UNSERVED_CITIES": "Atlantis, Nowhere", "GEO_GAZETTEER_STRICT": "false"}))
+	}()
 	p := port()
 	waitStatus(t, p, "/healthz", http.StatusOK)
 	waitStatus(t, p, "/readyz", http.StatusOK)
@@ -284,17 +286,44 @@ func TestRun_ServesTheAPIAndAnswersTheGeographyQuery(t *testing.T) {
 	require.NoError(t, <-done)
 }
 
-func TestRun_DefaultsToRefusingNowhere(t *testing.T) {
+// qualify posts a one-item qualification check for a street in a city and returns its result.
+func qualify(t *testing.T, port, city string) any {
+	t.Helper()
+	c := post(t, "http://127.0.0.1:"+port+"/tmf-api/serviceQualificationManagement/v4/checkServiceQualification",
+		`{"serviceQualificationItem":[{"id":"1","service":{"place":[{"streetName":"Main St","city":"`+city+`"}]}}]}`)
+	return c["serviceQualificationItem"].([]any)[0].(map[string]any)["qualificationResult"]
+}
+
+// By default the gazetteer is the whole footprint: a street it does not list is not served, in
+// any city (no city is refused by name, so "Nowhere" is judged by the gazetteer like the rest).
+func TestRun_DefaultsToStrictAndRefusesNoCityByName(t *testing.T) {
+	url := loadGazetteer(t, "defaultstrict")
 	port := boundPort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, testEnv(nil)) }()
+	go func() { done <- run(ctx, testEnv(map[string]string{"DB_URL": url})) }()
 	p := port()
 	waitStatus(t, p, "/readyz", http.StatusOK)
 
-	c := post(t, "http://127.0.0.1:"+p+"/tmf-api/serviceQualificationManagement/v4/checkServiceQualification",
-		`{"serviceQualificationItem":[{"id":"1","service":{"place":[{"streetName":"Main St","city":"Nowhere"}]}}]}`)
-	assert.Equal(t, "unqualified", c["serviceQualificationItem"].([]any)[0].(map[string]any)["qualificationResult"])
+	assert.Equal(t, "unqualified", qualify(t, p, "Nowhere"))
+	assert.Equal(t, "unqualified", qualify(t, p, "Atlantis"))
+	assert.Equal(t, "qualified", qualify(t, p, "Berlin"), "Main St in Berlin is in the gazetteer")
+
+	cancel()
+	require.NoError(t, <-done)
+}
+
+// Lenient mode is the opt-in: with GEO_GAZETTEER_STRICT=false and no GEO_UNSERVED_CITIES, a city
+// the gazetteer does not know is served too, so "Nowhere" is no longer refused by default.
+func TestRun_LenientOptInServesAnyCityWhenNoneIsUnserved(t *testing.T) {
+	port := boundPort(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, testEnv(map[string]string{"GEO_GAZETTEER_STRICT": "false"})) }()
+	p := port()
+	waitStatus(t, p, "/readyz", http.StatusOK)
+
+	assert.Equal(t, "qualified", qualify(t, p, "Nowhere"))
 
 	cancel()
 	require.NoError(t, <-done)
@@ -344,7 +373,9 @@ func TestRun_AnswersAgainAfterBrokerConnectionLoss(t *testing.T) {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- run(runCtx, testEnv(map[string]string{"RABBITMQ_URL": url})) }()
+	go func() {
+		done <- run(runCtx, testEnv(map[string]string{"RABBITMQ_URL": url, "GEO_GAZETTEER_STRICT": "false"}))
+	}()
 	p := port()
 	waitStatus(t, p, "/readyz", http.StatusOK)
 
@@ -650,7 +681,7 @@ func TestOpenDB_NeverLogsTheAddressOfAFailedWrite(t *testing.T) {
 }
 
 func TestParseStrict(t *testing.T) {
-	for in, want := range map[string]bool{"": false, "false": false, "0": false, "true": true, "TRUE": true, "1": true} {
+	for in, want := range map[string]bool{"": true, "false": false, "0": false, "true": true, "TRUE": true, "1": true} {
 		got, err := parseStrict(in)
 		require.NoError(t, err, in)
 		assert.Equal(t, want, got, in)
@@ -754,7 +785,7 @@ func TestOpenDB_NeverLogsTheAddressOfAFailedGazetteerLookup(t *testing.T) {
 // feasibility per specification (GPON on the default zone: CFS_HSI yes, CFS_DSL no).
 func TestRun_StoresChecksAndValidations(t *testing.T) {
 	base, stop := startService(t, map[string]string{
-		"DB_URL": newDatabase(t, "stored"), "GEO_SPEC_TECHNOLOGIES": "CFS_HSI=GPON,FTTH;CFS_DSL=VDSL",
+		"DB_URL": newDatabase(t, "stored"), "GEO_GAZETTEER_STRICT": "false", "GEO_SPEC_TECHNOLOGIES": "CFS_HSI=GPON,FTTH;CFS_DSL=VDSL",
 	})
 	defer stop()
 

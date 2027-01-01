@@ -26,9 +26,10 @@ validations and checks.
   a letter or digit); no field is longer than 200 characters. Every failure is reported, not just
   the first.
 * **Footprint**: the network serves every city **except** the unserved ones
-  (`GEO_UNSERVED_CITIES`, comma-separated, case-insensitive, default `Nowhere`, the city `mock-gis`
-  refuses, so both providers answer the demo alike). A served address gets zone `ZONE_A` and
-  technology `GPON`, the values `mock-gis` answers.
+  (`GEO_UNSERVED_CITIES`, comma-separated, case-insensitive, default empty: no city is refused by
+  name, the gazetteer decides; a former default `Nowhere`, the city `mock-gis` refuses, was removed
+  by the owner decision of 2026-12-26). A served address gets the zone and technology of its
+  gazetteer street (below).
 * **Feasibility** of an address: invalid -> not feasible (`INVALID_ADDRESS`); valid but in an
   unserved city -> not feasible (`OUT_OF_FOOTPRINT`); otherwise feasible, with the zone and
   technology the gazetteer gives its street (below).
@@ -40,8 +41,8 @@ validations and checks.
   **stand-in adapter** (`internal/adapter/gis`), a test double for tests and staging, selected by
   `GEO_GIS_PROVIDER` (`standin`, the only value) and refused at start with `APP_ENV=production`
   unless `GEO_GIS_ALLOW_STANDIN=true` (section 4; `cmd/server/gis.go`). `GEO_GAZETTEER_STRICT`
-  and the lenient default zone are stand-in behaviour (`gis.NewStandIn`), so the default can
-  change (`gap-025-geo-address-gazetteer-followups`) without touching the port. A real adapter
+  and the lenient default zone are stand-in behaviour (`gis.NewStandIn`), so the default could
+  change (`gap-025-geo-address-gazetteer-followups` did) without touching the port. A real adapter
   must pass the contract test `internal/core/ports/giscontract`.
 * **Gazetteer** (`internal/adapter/repository/gazetteer.go`, table `gazetteer_ranges`, migration
   000003, audited like every table): street-level coverage. An entry is a city and street plus
@@ -58,15 +59,21 @@ validations and checks.
   whole-street entry. **Overlaps**: the narrowest range wins, then a side over `all`, then the
   lowest id, so lookups are deterministic. One entry per city, street, side and range (unique
   index; a re-load replaces it); the schema refuses half a range, from > to, a side on a whole
-  street, and blank values. **Fallback** (decided): an address of a served city that the
-  gazetteer has no entry for is **still in the footprint with the default `ZONE_A`/`GPON`**, the
-  answer before there was a gazetteer and what `mock-gis` gives, so a fresh database and the
-  demo behave exactly as before and the gazetteer only refines or overrides. Setting
-  `GEO_GAZETTEER_STRICT=true` makes the gazetteer the whole footprint: an address it does not
-  cover is then `OUT_OF_FOOTPRINT`. (Unserved cities stay out either way: the city list is
-  checked first.) **Loading** (decided): the service only reads the gazetteer; an operator loads
+  street, and blank values. **Fallback** (owner decision 2026-12-26, strict by default): the gazetteer is the whole
+  footprint, so an address it does not cover is `OUT_OF_FOOTPRINT` (`GEO_GAZETTEER_STRICT`
+  unset or `true`): a street missing from the gazetteer is **not served**, because a lenient
+  answer would sell broadband where there is no coverage, and an empty gazetteer serves nobody
+  until the operator loads it. Setting `GEO_GAZETTEER_STRICT=false` is the opt-in **lenient**
+  mode (test and demo stacks): an address of a served city that the gazetteer has no entry for
+  is still in the footprint with the default `ZONE_A`/`GPON`, what `mock-gis` gives; false is
+  not a recommendation for a real deployment. (Unserved cities stay out either way: the city
+  list is checked first.) **Loading** (decided): the service only reads the gazetteer; an operator loads
   it with `scripts/seed/seed-gazetteer.sh` (one entry per run, upsert or `--delete`, psql
-  variables, no SQL splicing). A write API would need its own authentication and
+  variables, no SQL splicing). The script sets `app.current_user` in the transaction of the
+  write to `GAZETTEER_OPERATOR` (default: the login of the user running it), so
+  `audit.logged_actions` attributes a coverage change to that person and not to the database
+  login (checked against a real Postgres: rows `alice`, `bob`, not `postgres`); the name is as
+  trustworthy as the operator's own say-so, not an authenticated identity. A write API would need its own authentication and
   authorization (the API is unauthenticated, see below) and was rejected for this slice; bulk
   import is not built (loop over the script). A lookup failure is an error, never a made-up
   answer: REST answers 500 (`internal error`) and the RPC returns the error so the query is
@@ -231,6 +238,16 @@ reports as unqualified. Qualification keeps only the boolean `inFootprint`: the 
 service area" (carrying it through is `gap-025-qualification-gis-reason`). A query without a reply destination is dead-lettered; a failed reply is
 retried (the check only reads).
 
+**A persistent database outage.** The address lookup (and with it every GIS query) needs the
+database. When it keeps failing, the RPC consumer retries the failed query
+`rabbitmq.DefaultMaxRetries` (3) times with a doubling backoff (500 ms, 1 s, 2 s), then
+dead-letters it to `q.geo.address.rpc.dlq`. No reply is ever sent, so qualification gets none
+and stops at its own 10 s check timeout (as while the service is down); the REST API answers 500 (`internal error`). The
+readiness probe fails too, so the pod leaves the Service. **Operator action**: none is needed
+for the dead letters. They are stale by the time they land (the caller gave up after 10 s,
+and the queue keeps only the newest 1000), so they can be purged at will and must not be
+replayed; the service resumes by itself once the database is back.
+
 **Qualification is unchanged**: same query, same answer fields. Which provider answers is decided by
 which one runs (docker compose: `geo-address` by default, `mock-gis` under `--profile mock-gis`).
 **Never both**: each gets its own copy of every query and the first reply wins, so a
@@ -287,8 +304,8 @@ by `golang-migrate` at start; the image copies it next to the binary.
 | `HTTP_PORT` | REST and probe port (default 8080) |
 | `GEO_GIS_PROVIDER` | The GIS adapter: `standin` (default, and the only one until a real provider's adapter exists); any other value stops the start |
 | `APP_ENV`, `GEO_GIS_ALLOW_STANDIN` | With `APP_ENV=production` the stand-in is refused and the start fails, unless `GEO_GIS_ALLOW_STANDIN=true` (then a warning is logged); compose sets neither |
-| `GEO_UNSERVED_CITIES` | Cities outside the footprint (default `Nowhere`) |
-| `GEO_GAZETTEER_STRICT` | `true`: an address the gazetteer has no street for is out of the footprint; default `false`: it gets `ZONE_A`/`GPON` (section 1) |
+| `GEO_UNSERVED_CITIES` | Cities outside the footprint (default empty: none) |
+| `GEO_GAZETTEER_STRICT` | Default `true`: an address the gazetteer has no street for is out of the footprint; `false` is the opt-in lenient mode where it gets `ZONE_A`/`GPON` (section 1) |
 | `GEO_SPEC_TECHNOLOGIES` | Which technologies can deliver which service specification, `CFS_HSI=GPON,FTTH;CFS_DSL=VDSL` (specification, `=`, comma-separated technologies; entries separated by `;`); a malformed value stops the start. Default empty: no specification has a requirement (section 1b) |
 | `DB_URL` | Postgres of the register (**required**), e.g. `postgres://user:pass@host:5432/tmf_geo_address_db?sslmode=disable`; the `DB_MAX_OPEN_CONNS` family sizes the pool (`POSTGRES_STANDARDS.md` s.4) |
 | `GEO_ADDRESS_ID_KEY` | Optional. The secret (at least 16 bytes) the sealed ids of the first version were issued under; set, those ids keep resolving (section 1), unset they are 404. It seals nothing new. `docker-compose.yml` keeps a fixed, public, **dev-only** literal so ids from an older dev stack still work; no other deployment should carry it |

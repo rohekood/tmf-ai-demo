@@ -70,10 +70,6 @@ const (
 	rpcDLQMaxLength = 1000
 )
 
-// defaultUnservedCities is what GEO_UNSERVED_CITIES defaults to: the city mock-gis refuses, so
-// both providers give the demo the same answers.
-const defaultUnservedCities = "Nowhere"
-
 // Seams for tests: the process exit and the RabbitMQ constructors.
 var (
 	exit       = os.Exit
@@ -108,12 +104,14 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. Configuration: RABBITMQ_URL, HTTP_PORT
 // (default 8080), GEO_UNSERVED_CITIES, a comma-separated list of cities outside the footprint
-// (default "Nowhere", the city mock-gis refuses), DB_URL (required) and the DB_* pool settings,
-// GEO_GIS_PROVIDER (default "standin", the only provider there is) with APP_ENV and
-// GEO_GIS_ALLOW_STANDIN (see checkGISProvider), GEO_GAZETTEER_STRICT (default false: a served address the gazetteer has no street for gets the
-// default zone and technology; true: it is out of the footprint), GEO_SPEC_TECHNOLOGIES, which
-// service specification needs which access technology ("CFS_HSI=GPON,FTTH;CFS_DSL=VDSL"; default
-// empty: a specification has no requirement), and GEO_ADDRESS_ID_KEY, the secret (at least 16 bytes) the sealed address ids of the service's
+// (default empty: no city is excluded, the gazetteer decides), DB_URL (required) and the DB_*
+// pool settings, GEO_GIS_PROVIDER (default "standin", the only provider there is) with APP_ENV
+// and GEO_GIS_ALLOW_STANDIN (see checkGISProvider), GEO_GAZETTEER_STRICT (default true: an
+// address the gazetteer has no street for is out of the footprint; false is the opt-in lenient
+// mode where a served address without a street gets the default zone and technology),
+// GEO_SPEC_TECHNOLOGIES, which service specification needs which access technology
+// ("CFS_HSI=GPON,FTTH;CFS_DSL=VDSL"; default empty: a specification has no requirement), and
+// GEO_ADDRESS_ID_KEY, the secret (at least 16 bytes) the sealed address ids of the service's
 // first version were issued under. It is optional: with it those ids keep resolving (they are
 // registered on first read), without it they are unknown; no new id is sealed any more.
 func run(ctx context.Context, getEnv func(string) string) error {
@@ -131,9 +129,6 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 	unserved := getEnv("GEO_UNSERVED_CITIES")
-	if unserved == "" {
-		unserved = defaultUnservedCities
-	}
 	legacy, err := newLegacyCodec(getEnv("GEO_ADDRESS_ID_KEY"))
 	if err != nil {
 		return err
@@ -263,10 +258,11 @@ func migrateUp(dbURL string) error {
 	return nil
 }
 
-// parseStrict reads GEO_GAZETTEER_STRICT: unset or empty is false.
+// parseStrict reads GEO_GAZETTEER_STRICT: unset or empty is true (a street the gazetteer does
+// not list is not served); false is the opt-in lenient mode.
 func parseStrict(v string) (bool, error) {
 	if v == "" {
-		return false, nil
+		return true, nil
 	}
 	b, err := strconv.ParseBool(v)
 	if err != nil {

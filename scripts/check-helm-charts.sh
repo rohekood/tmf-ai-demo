@@ -957,7 +957,11 @@ for c in */; do
       grep -A5 'name: DB_URL$' "$tmp/geo-address.default.yaml" | grep -q 'key: GEO_ADDRESS_DB_URL$' || fail "geo-address DB_URL is not from GEO_ADDRESS_DB_URL"
       helm template r geo-address --set env.idKey.secretKey=GEO_ADDRESS_ID_KEY >"$tmp/geo.key.yaml" || fail "geo-address env.idKey does not render"
       grep -A5 'name: GEO_ADDRESS_ID_KEY$' "$tmp/geo.key.yaml" | grep -q 'key: GEO_ADDRESS_ID_KEY$' || fail "geo-address GEO_ADDRESS_ID_KEY is not a secretKeyRef"
-      [ "$(env_value "$tmp/geo.key.yaml" GEO_UNSERVED_CITIES)" = Nowhere ] || fail "geo-address env.unservedCities not rendered as GEO_UNSERVED_CITIES"
+      [ "$(env_value "$tmp/geo.key.yaml" GEO_GAZETTEER_STRICT)" = true ] || fail "geo-address does not default to GEO_GAZETTEER_STRICT=true"
+      [ -z "$(env_value "$tmp/geo.key.yaml" GEO_UNSERVED_CITIES)" ] || fail "geo-address env.unservedCities does not default to empty"
+      helm template r geo-address --set env.idKey.secretKey=GEO_ADDRESS_ID_KEY --set env.unservedCities=Atlantis --set env.gazetteerStrict=false >"$tmp/geo.opt.yaml" || fail "geo-address env.unservedCities/gazetteerStrict do not render"
+      [ "$(env_value "$tmp/geo.opt.yaml" GEO_UNSERVED_CITIES)" = Atlantis ] || fail "geo-address env.unservedCities not rendered as GEO_UNSERVED_CITIES"
+      [ "$(env_value "$tmp/geo.opt.yaml" GEO_GAZETTEER_STRICT)" = false ] || fail "geo-address env.gazetteerStrict=false not rendered as GEO_GAZETTEER_STRICT"
     fi
     if [ "$c" = bff ]; then
       # Default is the shared durable queue (safe without declare rights): one replica only.
