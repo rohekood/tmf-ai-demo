@@ -1,26 +1,53 @@
 {
   "title": "qualification cmd/server TestRun_StartsAndStopsTheOutboxPruner hangs until the 10m test timeout",
   "description": "Seen by pr-decision on PR #1076, 2027-01-01: during a coverage-gate run, services/qualification cmd/server TestRun_StartsAndStopsTheOutboxPruner (services/qualification/cmd/server/main_test.go) hung until the 10 minute go test timeout. It passed alone with -count=3, so it looks load- or ordering-dependent (e.g. a shutdown that waits on a goroutine or broker/database connection that never returns, or a missed signal). A hang blocks the whole package run and the coverage gate, so find the cause and make the test deterministic rather than raising the timeout.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [],
   "checklist": [
     {
       "step": "Reproduce under load (e.g. go test -race -count=20 -run TestRun_StartsAndStopsTheOutboxPruner ./cmd/server with TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal, or alongside another test run / the full coverage gate) and record the command and a goroutine dump (-timeout short enough to get the panic stack) in a decisions entry; if it does not reproduce, record what was tried",
-      "done": false
+      "done": true
     },
     {
       "step": "Find and record the cause of the hang (which goroutine blocks and on what)",
-      "done": false
+      "done": true
     },
     {
       "step": "Fix the test (or the code, if run/pruner shutdown really can block) without timing-dependent sleeps; a bounded wait must fail with a clear message instead of hanging",
-      "done": false
+      "done": true
     },
     {
       "step": "Prove stability: the test passes -race -count=20, and COVERAGE_MODULES=services/qualification scripts/coverage-gate.sh go stays at 100%",
       "done": false
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T17:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Reproduced: TESTCONTAINERS_HOST_OVERRIDE=host.containers.internal go test -race -p 1 -count=20 -timeout 6m -run TestRun_StartsAndStopsTheOutboxPruner ./cmd/server (in services/qualification) hung, with the short timeout panicking at 6m: the test goroutine sat at main_test.go:510 on `<-done` (chan receive, 5 minutes) and the log ended at 'Starting container' for rabbitmq:3.12-management.",
+      "rationale": "Goroutine dump from the panic; run under the same conditions as the report (first test in the process, so it also starts the shared broker container)."
+    },
+    {
+      "timestamp": "2027-01-01T17:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Cause: fakes.install's dialRabbit called rabbitURL(t) inside run, i.e. on run's goroutine. The first test to reach it starts the rabbitmq container there, and the test cancels as soon as the pruner starts, before the broker is needed. If the container start fails or stalls (observed: 'crun: create keyring ... Disk quota exceeded'), rabbitURL calls t.Fatalf on a non-test goroutine, which only runtime.Goexit()s that goroutine: run never returns, `done` is never sent, and `<-done` blocks until the 10m go test timeout. run's own shutdown path does not block (all three worker goroutines end on workerCtx).",
+      "rationale": "Rejected: raising the timeout (hides it) and changing run (it is correct; the defect is FailNow off the test goroutine plus an unbounded wait)."
+    },
+    {
+      "timestamp": "2027-01-01T17:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix in main_test.go only: install resolves rabbitURL(t) on the test goroutine before run starts, and the test waits for run with a 60s bounded select that fails with 'run did not return after the context was cancelled'. After the fix the same broker failure (keyring quota full on this host) fails the test in 0.00s with a clear message instead of hanging.",
+      "rationale": "No sleeps added. Rejected: making rabbitURL non-fatal from goroutines; resolving it up front is simpler and fixes every test using install."
+    },
+    {
+      "timestamp": "2027-01-01T17:30:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Not verified locally: -count=20 pass and the 100% coverage gate. The host's kernel key quota was full after the reproduction ('crun: create keyring ... Disk quota exceeded'), so no container started; the 4th checklist item is left unticked and CI's 'Go (services/qualification)' job is the record. gofmt, go vet and golangci-lint on ./cmd/... are clean.",
+      "rationale": "Not claiming a result no gate printed."
     }
   ]
 }
