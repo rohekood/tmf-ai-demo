@@ -1,0 +1,21 @@
+{
+  "title": "Workforce port: erase a completed or withdrawn job when the first real WFM adapter exists",
+  "description": "Split from real-gdpr-erasure-appointment-followups. The Workforce port has no operation that erases or anonymises a job the provider already completed or had withdrawn: the provider keeps the ids at most 90 days after completion (docs/interfaces/external/wfm.md section 9), and the stand-in holds nothing. Only a real provider adapter shows what the provider offers, so the operation is designed against its API, not invented now. TMF697 (Work Order) has no erase operation either; it is the provider's data-retention contract that decides.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/appointment, docs/interfaces/external",
+  "depends_on": [
+    "real-gdpr-erasure-appointment-followups",
+    "real-wfm-port-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Decide from the first real provider's API whether an erase or anonymise call exists; if it does, add EraseWorkOrder to the Workforce port, docs/interfaces/external/wfm.md and the contract test (workforcecontract), and the stand-in",
+      "done": false
+    },
+    {
+      "step": "Call it from usecase.EraseCustomer in phase 1 for the customer's finished work orders (idempotent, bounded like cancelDispatch), with a test; if the provider has none, record that its retention (at most 90 days) is the control in PERSONAL_DATA.md 3.6",
+      "done": false
+    }
+  ]
+}

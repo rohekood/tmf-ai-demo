@@ -438,22 +438,29 @@ customer as `docs/architecture/PERSONAL_DATA.md` section 4 says (section 3.6 lis
 bound to `customer.events` with `evt.customer.deleted`, dead-letter chain `.dlx` / `.dlq` like the other consumers. A
 body that is not `{"id": <string of 1 to 255 characters>}` is dead-lettered without retries
 (`rabbitmq.Permanent`, `erasure.Handler`); a database or workforce failure is retried. The consumer runs under
-`rabbitmq.Supervise` with the order consumer. **The queue, its dead-letter exchange, the DLQ and the binding are not
-yet in `scripts/rabbitmq/definitions.json`** (that file and the gitops charts are shared and were not touched by this
-task): `RABBITMQ_PASSIVE_DECLARE=true` deployments (the production mode) need them before the new version starts, and
-the topology test (`cmd/server/topology_test.go`) records this queue apart from `AssertConsumes` until they are. The
-follow-up tasks `real-gdpr-erasure-appointment-followups` and `raise-gitops-appointment-erasure-items` carry them.
+`rabbitmq.Supervise` with the order consumer. The queue, its dead-letter exchange, the DLQ and the binding are in `scripts/rabbitmq/definitions.json` (as for the
+other consumers: `RABBITMQ_PASSIVE_DECLARE=true` deployments need them before the service starts) and the topology test
+asserts them with `AssertConsumes`. The chart (`releases/charts/appointment`) sets `ERASURE_REF_KEY` from `tmf-secrets`.
 `ERASURE_REF_KEY` is required (`erasure.LoadConsumerKeys`: the service does not start without it unless `APP_ENV` is
 `dev`, `development`, `test` or `local`).
 
-**The erase** (`usecase.EraseCustomer`, one transaction, as the system user `system.appointment`, never the user of
-the message), after the customer's advisory lock (so a booking racing it either commits first and is erased, or sees
-the ledger):
+**The erase** (`usecase.EraseCustomer`, as the system user `system.appointment`, never the user of the message) has two
+phases. **Phase 1, outside the erase transaction:**
 
 1. every **confirmed** appointment of the customer is cancelled with `Scheduling.Cancel`: work order `cancelled`, slot
    freed, **`CancelDispatch` through the `Workforce` port** so the provider drops the job it holds with the customer
    id, order id and place (the port is the only WFM call; there is no erase operation on it). A visit whose work order
-   is already completed cannot be cancelled and is only anonymised.
+   is already completed cannot be cancelled and is only anonymised. Each visit is its own transaction
+   (`Scheduling.Cancel`), not part of the erase transaction: a `CancelDispatch` may take up to `APPOINTMENT_WFM_TIMEOUT`
+   (5 s), and with several live visits or a slow provider the sum would exceed the consumer's 30 s message timeout
+   inside one transaction, rolling back the whole erase on every delivery until the DLQ. Done one by one, what is
+   cancelled stays cancelled and a redelivery carries on with the rest, so the erase converges; a provider outage
+   still fails the message (retried, then dead-lettered: watch the DLQ depth, a gitops alert item).
+
+**Phase 2, one transaction**, after the customer's advisory lock (so a booking racing it either commits first, or sees
+the ledger). Under the lock the live visits are read again: one booked since phase 1 is not anonymised with its job
+still at the provider, the erase fails with `usecase.ErrLiveVisitAppeared` and the redelivery cancels it. Then:
+
 2. the outbox rows that name the customer (`evt.appointment.*` carries `customerId`; the work order events are found
    through the appointment ids) lose their stored headers and payload (`{"redacted": true}`) and the unsent ones become
    `DEAD` (`erasure.OutboxScrubStatement`). This includes the cancel events of step 1: they are not relayed, the
@@ -469,7 +476,12 @@ the ledger):
 5. the tombstone ledger `erased_customers` (migration `000007`, HMAC of the id, never the id) gets the customer, and
    `evt.privacy.customer.erased` is stored in the outbox in the same transaction; the relay publishes it to
    `privacy.events` (`OutboxWorker.exchangeFor`), counts `appointments`, `appointments_cancelled`, `work_orders`,
-   `audit.logged_actions`, `outbox_events`. A second delivery changes nothing and confirms again (`nothing_found`).
+   `audit.logged_actions`, `outbox_events`. A second delivery changes nothing and confirms again (`nothing_found`, same as the other adopters).
+
+**Failure windows.** (a) `CancelDispatch` succeeded but the cancel's commit failed: the visit is still confirmed with
+its job withdrawn; the redelivery cancels again (idempotent by work order id, wfm.md s.3) and completes
+(`TestEraseCustomer_RedeliveryConvergesAfterACommitFailureFollowingTheWorkforceCancel`). (b) A delivery fails after
+some cancels: the `appointments_cancelled` count of the confirmation is the visits the committing delivery cancelled.
 
 **Late writes.** `Scheduling.Book` checks the ledger inside its transaction (under the same customer lock) and refuses
 a booking for an erased customer with `domain.ErrCustomerErased`: `409` code `customerErased`; nothing is stored or

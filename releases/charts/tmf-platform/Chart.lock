@@ -7,7 +7,7 @@ dependencies:
   version: 0.2.0
 - name: appointment
   repository: file://../appointment
-  version: 0.1.0
+  version: 0.2.0
 - name: assurance
   repository: file://../assurance
   version: 0.3.0
@@ -95,5 +95,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.6.0
-digest: sha256:b926e6c72f80893ee0e21f14ef8223d04ea4991037a67dcacff3c372987e9d8f
-generated: "2026-12-31T11:00:21.857446187Z"
+digest: sha256:c04d6569bacd594cfc354919e82dd06d6bbd6c7e2aef7629b2acf8c4e22ad0cf
+generated: "2027-01-01T00:44:27.706926763Z"

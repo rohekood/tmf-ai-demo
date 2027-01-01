@@ -1,0 +1,25 @@
+{
+  "title": "Appointment retention: prune anonymous finished appointments, work orders and the erasure ledger",
+  "description": "Split from real-gdpr-erasure-appointment-followups. The anonymous bookings left by an erase (appointments and work orders without a customer) and the finished appointments of other customers are kept 'until the work order's retention ends' (PERSONAL_DATA.md 3.6) and nothing deletes them yet; the erased_customers ledger has no prune either (erasure.LedgerPruneSQL, PERSONAL_DATA.md 4.5.4). The period is a policy value owned by real-data-retention-policy: this task implements the job once the period is set there.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/appointment",
+  "depends_on": [
+    "real-gdpr-erasure-appointment-followups",
+    "real-data-retention-policy"
+  ],
+  "checklist": [
+    {
+      "step": "A configurable prune (env and chart value) of completed and cancelled appointments and their work orders past the period, redacting or deleting their audit rows, with integration tests",
+      "done": false
+    },
+    {
+      "step": "A prune of erased_customers past the ledger retention with erasure.LedgerPruneSQL (PERSONAL_DATA.md 4.5.4), with a test",
+      "done": false
+    },
+    {
+      "step": "Document the periods in services/appointment/docs/ARCHITECTURE.md and PERSONAL_DATA.md 3.6",
+      "done": false
+    }
+  ]
+}
