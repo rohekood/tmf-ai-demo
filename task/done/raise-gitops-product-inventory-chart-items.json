@@ -62,5 +62,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Items 2-5 verbatim with MOVED prefix; follow-up carries them verbatim and unticked; decision claims verified on tmf-gitops origin/main 7cc7792 (no product-inventory rabbitmq topology, images, tmf-platform block or tmf.yaml rule; only task/enable-product-inventory from PR #31). Board-only, no CI wait. Non-blocking: recommendationPods gap and Secret name/dev netpol corrections tracked as unticked items on the follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:22:21Z",
+    "verdict": "merge",
+    "notes": "Re-checked: items 2-5 verbatim vs origin/main with only the MOVED prefix; follow-up carries them verbatim and unticked, corrections as separate items; decisions append-only; diff limited to this task's files; validate-task-board passes. Spot-checked on tmf-gitops origin/main 7cc7792: only task/enable-product-inventory.json exists (names this task), no product-inventory manifests or tmf.yaml rule under clusters; topology matches scripts/rabbitmq/definitions.json. Item 1 delivered by the gitops board task; MOVED ticks are hand-offs per board practice."
   }
 }
