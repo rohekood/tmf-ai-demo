@@ -69,5 +69,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Shopping-cart suite by package, coverage gate 100%, go vet, golangci-lint, gofmt, check-modules-standalone all pass. Mutations caught: logging customerId again fails the log-capture test; bypassing canonicalisation in Keys.CustomerRef fails the new non-canonical spelling subtest. No code or docs depend on the literal audit user 'system' for shopping-cart. MOVED/already-delivered wording and decisions verified; new tasks well-formed; no other task's checklist edited. No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T13:15:49Z",
+    "verdict": "merge",
+    "notes": "Skimmed the full diff. Re-ran the shopping-cart suite by package (-race -p 1 -count=1, all ok), coverage gate 100%, go vet and golangci-lint clean. Mutations: logging customerId again fails TestCartHandler_HandleAddItem_Customer; reverting the WithUser fallback to \"system\" fails TestPostgresRepo_WithUser. Moved items have follow-up tasks. CI: only CodeQL checks queued at check time, PR MERGEABLE, mergeStateStatus UNSTABLE."
   }
 }
