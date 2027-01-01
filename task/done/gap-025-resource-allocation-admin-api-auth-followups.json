@@ -29,5 +29,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Assertions-only diff (5 added lines, nothing weakened). Mutations each failed only the new assertions: retire route without token check (both new 401 rows), reader allowed on manage routes (new reader add 403), manage implying read (new manage-only list 403). Tests per package, coverage gate 100%, golangci-lint, go vet, modules-standalone pass; CI green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T05:33:51Z",
+    "verdict": "merge",
+    "notes": "Skimmed the test-only diff (5 added assertions, nothing weakened). Own mutations in handler.go, each reverted: add route needing read scope failed the operator add (201 expected, 403 actual); list route needing manage scope failed the reader list. Re-ran resource-allocation tests (-race -p 1, all packages ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone and validate-task-board all clean. CI green on the head including CI summary."
   }
 }
