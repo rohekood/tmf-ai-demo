@@ -1,0 +1,41 @@
+{
+  "title": "Follow-ups from bff-payment-method-refusal-echo-test-flake review",
+  "description": "Non-blocking findings from the review of PR #1020 (task bff-payment-method-refusal-echo-test-flake).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [
+    "bff-payment-method-refusal-echo-test-flake"
+  ],
+  "checklist": [
+    {
+      "step": "internal/transport/rabbitmq broker tests (fanout_consumer_broker_test.go:93,143,196) fail with -count>1: the second iteration gets PRECONDITION_FAILED inequivalent arg 'durable' for exchange 'ex.domain.order' (received true, current false) because the shared test broker keeps the exchange an earlier test declared non-durable. Make the tests declare the exchange the same way or delete it on cleanup, so 'go test -count=3 ./internal/transport/rabbitmq' passes (the worker also saw this package fail once in a count=1 run; check whether the same exchange clash is the cause)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:33:48Z",
+      "recorded_by": "task-worker",
+      "decision": "Fix the clash by deleting the non-durable debug exchanges in declareDebugExchanges cleanup (integration_test.go).",
+      "rationale": "Root cause: integration tests declared ex.domain.* non-durable and never deleted them, so a later fanout test declaring them durable (or the next -count iteration) got PRECONDITION_FAILED. Rejected per-test unique names/vhosts: production code binds fixed exchange names (debugExchanges, EventBindings), so the tests must use them."
+    }
+  ],
+  "git": {
+    "branch": "task/bff-payment-method-refusal-echo-test-flake-followups",
+    "pr_number": 1102,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1102"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T14:58:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1102",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only. Diff read in full; no t.Parallel in the package and -p 1 across packages, so deleting the shared-broker exchanges in cleanup is safe; it mirrors declareEventExchanges. Durable declaration would match production but leave exchanges behind; delete is acceptable. golangci-lint 0 issues, go vet, gofmt, check-modules-standalone pass. Local container runs not possible (host overloaded / key quota); CI (Go self-service/bff with race tests and 100% coverage gate, pkg, pocv, modules standalone, scripts) passed at 760c5a7d. Non-blocking findings tracked in bff-payment-method-refusal-echo-test-flake-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T14:59:21Z",
+    "verdict": "merge",
+    "notes": "Read the full diff: test-only, declareDebugExchanges t.Cleanup deletes ex.domain.* exchanges before channel close; matches root cause in the decision. golangci-lint on internal/transport/rabbitmq: 0 issues. validate-task-board clean. Follow-ups task bff-payment-method-refusal-echo-test-flake-followups-followups exists with the two items (cleanup before declare loop; do not ignore ExchangeDelete errors). git diff --stat 760c5a7d..HEAD shows only task JSON. Tests and coverage rest on CI: Go (services/self-service/bff), pkg, pocv, modules standalone all success at 760c5a7d; local container tests not possible (key quota). Checks at the new head were still pending when looked at."
+  }
+}

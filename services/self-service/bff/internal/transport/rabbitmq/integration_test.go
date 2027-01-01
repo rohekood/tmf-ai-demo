@@ -190,7 +190,9 @@ func TestClient_Close_NilRPCClient(t *testing.T) {
 	(&Client{}).Close() // must not panic
 }
 
-// declareDebugExchanges creates the exchanges StartSubscribing binds to.
+// declareDebugExchanges creates the exchanges StartSubscribing binds to. They are
+// non-durable, so they are deleted when the test ends: the broker is shared with the
+// fanout tests, which declare the same exchanges durable (PRECONDITION_FAILED otherwise).
 func declareDebugExchanges(t *testing.T, c *Client) *amqp.Channel {
 	t.Helper()
 	ch, err := c.Connection().Channel()
@@ -203,6 +205,11 @@ func declareDebugExchanges(t *testing.T, c *Client) *amqp.Channel {
 			t.Fatalf("declare %s: %v", ex, err)
 		}
 	}
+	t.Cleanup(func() { // runs before the channel is closed
+		for _, ex := range debugExchanges {
+			_ = ch.ExchangeDelete(ex, false, false)
+		}
+	})
 	return ch
 }
 
