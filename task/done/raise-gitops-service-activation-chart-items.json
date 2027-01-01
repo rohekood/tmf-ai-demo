@@ -74,5 +74,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only; verified: items verbatim with only the MOVED prefix; follow-up carries items 1-4 verbatim unticked and corrections as separate items 5-9; decisions append-only; only this task's two files change; tmf-gitops origin/main 11f95f6 has only task/enable-service-activation.json (PR #31), no service-activation rabbitmq/images/values/netpol, ex.domain.service only created by open PR #33, service-activation-secrets named in enable-service-activation, db-init.sql only CREATE DATABASE (no role), chart nms HTTP adapter off by default (nms.url empty), service-activation-ci.yml has build-and-push and no service-activation* tag exists, gap-025-service-activation-chart-followups item 2 (mock NMS in production) is open. No duplicate gitops task/PR. The erase.go/ERASURE_RUNBOOK claim is not made in these decisions so was not applicable. CI not awaited (board-only). No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:27:50Z",
+    "verdict": "merge",
+    "notes": "Re-checked: items 1-5 verbatim vs origin/main with only the MOVED prefix (scripted compare); follow-up items 1-4 equal the moved items, unticked, corrections are separate items 5-9; decisions append-only (first 2 equal origin/main); diff is only this task's 3 board files; validate_tasks.py clean (1199 files). Item 1 tick: tmf-gitops origin/main (72f9ab4) has task/enable-service-activation.json naming this task. Ticked MOVED items follow board hand-off practice and the follow-up carries them unticked with a decision. Spot-checked decisions: no service-activation manifests or ex.domain.service under clusters/ on gitops main, tmf-platform.yaml has no service-activation; scopes serviceactivation:read:any and servicetest:read:any in rest.go; chart values.yaml has nms block. Board-only, so no coverage/smoke."
   }
 }
