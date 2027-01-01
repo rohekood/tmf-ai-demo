@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-credit-check review",
   "description": "Non-blocking findings from the review of PR 941 (task real-gdpr-erasure-credit-check).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [
@@ -41,7 +41,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:48:00Z",
@@ -85,5 +84,12 @@
     "pr_number": 1041,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1041",
     "pushed_at": "2027-01-01T04:50:04Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T05:30:16Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1041",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests (split by package, -race), coverage gate 100%, golangci-lint, go vet, standalone modules and CI (all jobs incl. CI summary) pass. Claims for items 3,4,6,7 verified against tests on main. Mutations (ignore ledger outcome, write wrong outcome, drop actor pseudonymisation in 000011) each fail tests. 000011 equals the kit template with the opt-in and matches quote 000008 except the table config; down equals 000006 up. 000012 CHECK values match erasure.Outcome constants. Non-blocking findings in real-gdpr-erasure-credit-check-followups-followups."
   }
 }
