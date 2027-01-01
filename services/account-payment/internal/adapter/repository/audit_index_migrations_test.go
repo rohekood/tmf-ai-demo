@@ -107,6 +107,7 @@ func TestTheAuditLookupMigrationsKeepTheEraseResult(t *testing.T) {
 			s.account.ID, s.payments[0].ID, s.payments[1].ID, s.consent.ID, s.customer).Scan(&n).Error)
 		return n
 	}
+	twinAudit := auditOf(before) // the twin: an identical customer, erased by the scanning function
 	wantCounts := confirmations(t, db, testKeys(t).CustomerRef(before.customer))[0].Counts
 	require.Zero(t, residue(before))
 
@@ -120,11 +121,12 @@ func TestTheAuditLookupMigrationsKeepTheEraseResult(t *testing.T) {
 	require.NoError(t, db.Raw(`SELECT pg_get_functiondef('audit.redact_subject(text, text)'::regprocedure)`).Scan(&def).Error)
 	assert.Contains(t, def, "original_data ->> 'account_id'", "the function reads through the indexed expressions")
 
-	wantAudit := auditOf(after)
+	preErase := auditOf(after)
 	require.NotZero(t, residue(after), "the rows are there to redact")
 	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), after.customer), "erased by the indexed function")
 	assert.Zero(t, residue(after))
-	assert.Equal(t, wantAudit, auditOf(after), "redacted in place, never deleted")
+	assert.GreaterOrEqual(t, auditOf(after), preErase, "no audit row is deleted; the erase's own updates only add rows")
+	assert.Equal(t, twinAudit, auditOf(after), "the indexed function leaves the same audit rows as the scanning one did for an identical customer")
 	gotCounts := confirmations(t, db, testKeys(t).CustomerRef(after.customer))[0].Counts
 	assert.Equal(t, wantCounts, gotCounts, "the indexed function redacts the same number of rows")
 	assert.NotZero(t, residue(bystander), "another customer's audit rows are left alone")
