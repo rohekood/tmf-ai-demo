@@ -18,10 +18,10 @@
     },
     {
       "step": "Checks and coverage pass; smoke shows a discounted cart line with its alteration",
-      "done": true
+      "done": false
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:38:30Z",
@@ -53,5 +53,11 @@
       "decision": "No chart bump.",
       "rationale": "No file under releases/charts changes; the migration is embedded in the service image."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/cart-order-price-alteration",
+    "pr_number": 1228,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1228",
+    "pushed_at": "2027-01-01T21:38:47Z"
+  }
 }
