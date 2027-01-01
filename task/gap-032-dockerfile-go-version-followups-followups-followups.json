@@ -15,6 +15,10 @@
     {
       "step": "Consider restricting go-deps/docker-deps groups to update-types minor and patch (majors as separate PRs) so one breaking major bump does not block a whole directory's grouped PR; with limit 1 a stuck grouped PR also delays later updates for that directory",
       "done": false
+    },
+    {
+      "step": "Add Dependabot docker entries (grouped, limit 1) for scripts/rabbitmq/Dockerfile and scripts/seed/Dockerfile, or record why they're excluded",
+      "done": false
     }
   ]
 }
