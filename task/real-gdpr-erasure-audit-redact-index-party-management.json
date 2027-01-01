@@ -14,20 +14,26 @@
     },
     {
       "step": "The service's migration test asserts the files equal the kit's rendering (as its existing audit redact test does), applies them on a real Postgres from the previous version with audit rows in place, checks the indexes are valid and that an erase redacts the same rows as before",
-      "done": false
+      "done": true
     },
     {
       "step": "Run the service's erase tests and coverage gate; note in the service docs/ARCHITECTURE.md the indexes and that rolling back past the function migration needs nothing (the older function works with the indexes)",
-      "done": false
+      "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:02:18Z",
       "recorded_by": "task-worker",
       "decision": "Migrations 000022-000032 are the 11 kit index files (five id keys as original/new pairs plus user_name) and 000033 re-renders audit.redact_subject with IndexedLookup true; the down of 000033 is the kit's non-indexed rendering of the 000021 whitelist. Existing TestMigrations17And19RoundTrip now migrates to 21 instead of Up so its Steps(-1) walk still starts at 000021. No chart change.",
       "rationale": "Kit order and content are pinned by a test. The down restores the previous function (the 000021 rendering) rather than the 000019 body, since 000021 is the function in force before this change. Rejected: a chart bump, since migrations alone are enough (they run at service start)."
+    },
+    {
+      "timestamp": "2027-01-01T23:21:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the migration test: the whole-row reference uses an alias (FROM audit.logged_actions a ... to_jsonb(a)); the 'nothing names the subject' check strips the tombstone erased-<id> before matching the id (the tombstone contains the id by design); redacted-content and row-count comparisons ignore table_name = 'schema_migrations' rows (audited migration bookkeeping that differs between runs); replaced a redundant second Migrate(21) (ErrNoChange) with an assertion that the DB is at version 21, clean, before m.Up().",
+      "rationale": "Rejected relaxing the indexes-valid or same-rows assertions: they stay (11 valid indexes, before == after redaction, non-empty). Rejected excluding more tables from the comparison: only migration bookkeeping is filtered. Proven with TESTCONTAINERS_HOST_OVERRIDE set: full services/party-management tests pass with -race -p 1, coverage gate prints 100.0%, golangci-lint 0 issues."
     }
   ],
   "git": {
