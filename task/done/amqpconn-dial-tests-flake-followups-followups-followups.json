@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from amqpconn-dial-tests-flake-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1076 (task amqpconn-dial-tests-flake-followups-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:49:10Z",
@@ -49,16 +48,10 @@
     "pushed_at": "2027-01-01T16:52:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T17:48:50Z",
+    "reviewed_at": "2027-01-01T17:51:12Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1156",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "The PR appends a decision to another task's file (task/amqp-broker-readiness-rollout.json). Only that task's own PR (or same-PR follow-ups) may edit it; it also pre-empts that task's open 'decide per-service vs shared' item without its owner. Revert that file to main. Keep the decision only in this task's decisions (reword so it no longer claims the rollout task records it), and raise the rollout's open decision via a follow-up task if needed.",
-        "file": "task/amqp-broker-readiness-rollout.json",
-        "line": 135
-      }
-    ],
-    "notes": "Task-JSON-only change, no code or visible surface; CI green. Single blocking finding: edit of another task's file."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Rework verified: task/amqp-broker-readiness-rollout.json identical to origin/main; decision is local and worded as this task's own; original item restored verbatim as MOVED and carried unticked in amqp-broker-readiness-rollout-helper-proposal; validate-task-board clean. JSON-only PR, no visible surface. Non-blocking: first decision was reworded in place in round 1 (disclosed in a later decision; never on main); MOVED item ticked per current practice pending owner-board-moved-item-tick-policy; decision text says the rollout names qualification cmd/server as reference but its stated reference is amqpconn_test.go (cmd/server is cited as an example copy). Tracked in followups."
   }
 }
