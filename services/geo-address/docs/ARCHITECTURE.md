@@ -114,8 +114,12 @@ validations and checks.
   from then on. Reading the same token again gives the same register id. Nothing is written
   except that upsert and no table maps tokens to ids. This needs `GEO_ADDRESS_ID_KEY` still
   configured; **without it a sealed token is 404** (as is an unknown, malformed, over-long
-  (`MaxIDLen`) or unversioned one) and the service logs nothing about it. New ids are never sealed.
-  The codec is removed once no sealed id is in use (`gap-025-geo-address-legacy-id-retire`);
+  (`MaxIDLen`) or unversioned one) and the service logs nothing about it. Each sealed token that
+  opens logs one fixed line, `legacy sealed address id opened` (level info, no fields: neither the
+  token nor the address), the counter of the observation window below. New ids are never sealed.
+  The codec is removed once no sealed id is in use: count the `legacy sealed address id opened`
+  lines (`gap-025-geo-address-legacy-id-retire` ships the counter, `gap-025-geo-address-legacy-id-remove`
+  removes the codec after the observation window);
   nothing inside the platform stores an id (qualification, the BFF, carts and orders pass the
   address by value), so the exposure is external clients only. Rotating the secret invalidates the
   legacy tokens issued under the old one, not the register ids.

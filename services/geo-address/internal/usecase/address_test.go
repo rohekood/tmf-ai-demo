@@ -1,9 +1,12 @@
 package usecase_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -293,4 +296,28 @@ func TestValidateReportsAGazetteerFailureWithoutTheAddress(t *testing.T) {
 	s := usecase.New(gis.NewStandIn(domain.NewFootprint([]string{"Nowhere"}), g, false), newRegister(), &stubRecords{}, nil)
 	_, err := s.Validate(ctx, domain.Address{Street: "Secretstrasse", City: "Hiddenstadt"}, true)
 	assert.EqualError(t, err, "look up GIS: db down")
+}
+
+// Every sealed id opened is counted with one fixed log line that carries neither the id nor the
+// address; a register id, an unknown id and an unopenable token are not counted.
+func TestRetrieveCountsLegacyReadsWithoutTheAddress(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	reg := newRegister()
+	a := domain.Address{Street: "Confidential Allee", Number: "7741", City: "Berlin"}
+	legacy := testCodec().ID(a)
+	got, err := svc(reg, testCodec()).Retrieve(ctx, legacy)
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(buf.String(), usecase.LegacyReadMessage))
+	assert.NotContains(t, buf.String(), "Confidential")
+	assert.NotContains(t, buf.String(), legacy)
+
+	_, err = svc(reg, testCodec()).Retrieve(ctx, got.ID)
+	require.NoError(t, err)
+	_, err = svc(reg, testCodec()).Retrieve(ctx, "nope!")
+	require.Error(t, err)
+	assert.Equal(t, 1, strings.Count(buf.String(), usecase.LegacyReadMessage), "only sealed ids are counted")
 }

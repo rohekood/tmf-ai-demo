@@ -15,14 +15,14 @@ and owned outside this repository.
 The only caller is the Geographic Address service (`services/geo-address`). It asks the GIS in two
 situations, both through `ports.GIS`:
 
-* **Feasibility** (`usecase.Address.CheckFeasibility`, `services/geo-address/internal/usecase/address.go:113`):
+* **Feasibility** (`usecase.Address.CheckFeasibility`, `services/geo-address/internal/usecase/address.go:121`):
   a valid, normalized address is asked about with `Coverage`. This serves the TMF645
   `CheckServiceQualification` REST call and the geography query qualification sends over RabbitMQ
   (`services/geo-address/internal/adapter/handler/rpc.go:51`). The answer becomes the
   feasibility: served with zone and technology, or not served with a reason. A service
   specification's technology requirement is applied afterwards by the platform
-  (`AssessService`, `services/geo-address/internal/usecase/address.go:138`), not by the GIS.
-* **Completeness** (`usecase.Address.Validate`, `services/geo-address/internal/usecase/address.go:53`): when a valid address has no
+  (`AssessService`, `services/geo-address/internal/usecase/address.go:146`), not by the GIS.
+* **Completeness** (`usecase.Address.Validate`, `services/geo-address/internal/usecase/address.go:58`): when a valid address has no
   house number, `StreetRanges` says which numbers exist on the street. If a house number is
   needed to place the address, the validation is `partial` and lists up to
   `domain.MaxAlternatives` (5, `services/geo-address/internal/core/domain/partial.go:10`) candidates.
@@ -72,7 +72,7 @@ Response (`domain.Serviceability`, `services/geo-address/internal/core/domain/ga
 
 An address the network does not serve is a normal answer (`served=false`), never an error. When
 served, `reason` is empty; when not served, `zone` and `technology` are empty. The platform
-reports any reason other than `OUT_OF_FOOTPRINT` as `OUT_OF_FOOTPRINT` (`services/geo-address/internal/usecase/address.go:125`), because
+reports any reason other than `OUT_OF_FOOTPRINT` as `OUT_OF_FOOTPRINT` (`services/geo-address/internal/usecase/address.go:133`), because
 its REST label and qualification know no other; a finer reason is an additive change (section 8).
 
 ### 2.2 StreetRanges (`services/geo-address/internal/core/ports/ports.go:67`)
@@ -114,7 +114,7 @@ repeat and the consumer redelivers on any error (`services/geo-address/internal/
 | 5xx, timeout, connection failure, cancelled context | an error (a cancelled context returns `ctx.Err()`) | transient |
 | 2xx with a body that is not an answer (missing zone or technology when served, unknown parity) | an error | transient |
 
-The use case wraps an adapter error as `look up GIS: ...` (`services/geo-address/internal/usecase/address.go:120`) and returns it; the
+The use case wraps an adapter error as `look up GIS: ...` (`services/geo-address/internal/usecase/address.go:128`) and returns it; the
 REST API answers 500 `internal error`, and the geography query handler returns the error so the
 broker redelivers (`services/geo-address/internal/adapter/handler/rpc.go:62-64`). There is no definite error: the port has no "recorded, not
 retried" outcome because a failed check records nothing.

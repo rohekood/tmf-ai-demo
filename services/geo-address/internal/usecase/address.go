@@ -10,6 +10,11 @@ import (
 	"tmf/services/geo-address/internal/core/ports"
 )
 
+// LegacyReadMessage is the log message of every sealed (legacy) address id the service opens. It
+// carries no field: the number of these lines over an observation window says whether any client
+// still uses a sealed id.
+const LegacyReadMessage = "legacy sealed address id opened"
+
 // Address validates addresses, registers the valid ones and checks their feasibility with the
 // GIS.
 type Address struct {
@@ -99,6 +104,9 @@ func (s *Address) Retrieve(ctx context.Context, id string) (ports.Registered, er
 	if err != nil {
 		return ports.Registered{}, err
 	}
+	// The counter that decides when the codec can go (gap-025-geo-address-legacy-id-retire): one
+	// fixed message per sealed id opened, nothing of the id or the address. Count it in the log.
+	slog.Info(LegacyReadMessage)
 	rid, err := s.register.Register(ctx, a)
 	if err != nil {
 		return ports.Registered{}, fmt.Errorf("register legacy address: %w", err)

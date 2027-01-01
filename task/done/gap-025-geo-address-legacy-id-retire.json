@@ -1,0 +1,77 @@
+{
+  "title": "Geographic Address: count legacy sealed-id reads (first step of retiring the codec)",
+  "description": "gap-025-geo-address-persistence replaced the sealed address token with random register ids but still opens old sealed tokens on read (domain.IDCodec, GEO_ADDRESS_ID_KEY, registered on first read). Once no client uses a sealed id (check the access logs or add a counter of legacy reads first; decide the observation window), remove domain/idcodec.go, the legacy argument of usecase.New, GEO_ADDRESS_ID_KEY from main.go, compose and the docs, and the superseded task gap-025-geo-address-id-version-nonce-bump if still open. Scope after the split (see decisions): this task ships the legacy read counter; the removal is gap-025-geo-address-legacy-id-remove, which depends on this task and on the observation window.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-persistence"
+  ],
+  "checklist": [
+    {
+      "step": "Legacy read counter (one fixed log line, no address, no id) shipped in usecase.Retrieve, tested, documented in services/geo-address/docs/ARCHITECTURE.md",
+      "done": true
+    },
+    {
+      "step": "MOVED to gap-025-geo-address-legacy-id-remove (the observation and recording; the counter itself shipped in this task, see the first item): Legacy read counter (metric or log without the address) shipped and observed; record the window and the result",
+      "done": true
+    },
+    {
+      "step": "MOVED to gap-025-geo-address-legacy-id-remove: Codec, GEO_ADDRESS_ID_KEY and the legacy path removed; sealed ids answer 404; tests and docs updated",
+      "done": true
+    },
+    {
+      "step": "Follow-up task gap-025-geo-address-legacy-id-remove created for the observation window and the codec, GEO_ADDRESS_ID_KEY and legacy path removal",
+      "done": true
+    },
+    {
+      "step": "harness:run-checks passes; geo-address at 100% coverage (original text; this PR's counter change is covered, the removal's coverage moves with it)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-25T14:06:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Split off gap-025-geo-address-persistence.",
+      "rationale": "Sealed tokens are accepted on read so no issued link breaks; the codec is migration code with an end date."
+    },
+    {
+      "timestamp": "2027-01-01T16:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the task: this PR ships only the counter; removal moves to gap-025-geo-address-legacy-id-remove.",
+      "rationale": "The original first item needs the counter shipped AND observed over a window, and the removal is only safe after that, so both cannot happen in one PR. Removing the codec now would break any still-held sealed link with no evidence none exist (rejected). Waiting to ship the counter first is the safe order. Counter is a fixed info log line without fields: the service has no metrics endpoint or dependency, and adding one would be a larger change in a chart-touching area; a log line meets the task's 'metric or log without the address'. The observation window length is a product number for the new task (default proposal: 30 days of zero lines in the deployed environment)."
+    },
+    {
+      "timestamp": "2027-01-01T17:06:51Z",
+      "recorded_by": "task-worker",
+      "decision": "Restored the original checklist items, marked as MOVED rather than reworded.",
+      "rationale": "The owner's rule is that items moved to another task keep their text with explicit MOVED wording and are never deleted or reworded smaller. The two original items that need the observation window or the removal are kept verbatim with 'MOVED to gap-025-geo-address-legacy-id-remove' and ticked as moved (the destination task carries them unticked); the delivered items stay ticked. Rejected: leaving the narrowed 'counter only' list, which hid the moved scope."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-geo-address-legacy-id-retire",
+    "pr_number": 1139,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1139",
+    "pushed_at": "2027-01-01T16:06:42Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T19:06:31Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1139",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: ticked run-checks item has a parenthetical appended to its original text; tracked in gap-025-geo-address-legacy-id-retire-followups",
+        "file": "task/gap-025-geo-address-legacy-id-retire.json",
+        "line": 28
+      }
+    ],
+    "notes": "Counter: one fixed slog.Info after a successful Decode and before Register; register ids, unknown ids and undecodable tokens are not counted; test asserts exactly one line, no address or id in output, and no count for register/unknown ids. Restored items 2 and 3 keep the original text verbatim after the MOVED prefix; the remove task carries the observation and removal items unticked (reworded, same scope) and depends_on the parent. gis.md citations 58/121/128/133/146 match the code and check-external-doc-citations.sh passes (253). Diff touches only this task and the new remove task. CI Go (services/geo-address) ran the coverage gate at head 36c243a0 (Coverage gate passed 100%, race)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T19:07:21Z",
+    "verdict": "merge",
+    "notes": "Read the full diff: slog.Info(LegacyReadMessage) in usecase.Retrieve after successful Decode, no fields/PII; test asserts exactly one line, no address/id, no count for register or bad ids. gis.md citations 58/121/128/133/146 match code; check-external-doc-citations.sh ok (253). MOVED items keep original text, remove task carries work unticked. Run-checks parenthetical only appends text; acceptable, follow-up filed. Ran golangci-lint on services/geo-address (0 issues), the targeted test, validate-task-board (clean). 36c243a0..HEAD is task JSON only; no other task checklist edited. CI run 53170691283 green with Go coverage gate 100% (containers unavailable locally)."
+  }
+}

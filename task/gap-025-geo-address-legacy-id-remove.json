@@ -1,0 +1,26 @@
+{
+  "title": "Geographic Address: remove the sealed-id codec after the observation window",
+  "description": "Follow-up of gap-025-geo-address-legacy-id-retire, which ships the counter (log line 'legacy sealed address id opened', no fields). After an observation window with zero such lines in the deployed environment (proposed 30 days; record the window and the result), remove services/geo-address/internal/core/domain/idcodec.go, the legacy argument of usecase.New, GEO_ADDRESS_ID_KEY from cmd/server/main.go, docker-compose.yml, the geo-address chart (values, deployment, tmf-platform guards; bump chart and umbrella per docs/KUBERNETES.md section 6) and the docs, and the superseded task gap-025-geo-address-id-version-nonce-bump if still open. Sealed ids then answer 404. If the counter shows reads, record that and leave the task.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/geo-address",
+  "depends_on": [
+    "gap-025-geo-address-legacy-id-retire"
+  ],
+  "checklist": [
+    {
+      "step": "Observation window and result (count of legacy read lines) recorded in a decision",
+      "done": false
+    },
+    {
+      "step": "Codec, GEO_ADDRESS_ID_KEY and the legacy path removed; sealed ids answer 404; charts bumped; tests and docs updated",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; geo-address at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
