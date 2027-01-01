@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMigrationsRoundTrip walks the schema up, down and up again: 000009 adds the batch audit redaction, 000008 redacts audit copies, 000007 adds last_seen_at, 000006 echoes provideAlternative, 000005 lets a validation be partial, 000004 adds the stored checks
+// TestMigrationsRoundTrip walks the schema up, down and up again: 000010 retains the stored validations and checks, 000009 adds the batch audit redaction, 000008 redacts audit copies, 000007 adds last_seen_at, 000006 echoes provideAlternative, 000005 lets a validation be partial, 000004 adds the stored checks
 // and validations, 000003 the gazetteer, 000002 the audit trigger and 000001 the table, and each down undoes exactly its own.
 func TestMigrationsRoundTrip(t *testing.T) {
 	url := freshDBURL(t, "geo_migration_roundtrip")
@@ -65,6 +65,20 @@ func TestMigrationsRoundTrip(t *testing.T) {
 	assert.True(t, hasRedact() && hasBatchRedact())
 	assert.True(t, hasLastSeen())
 	assert.True(t, hasUpdateTrigger())
+	hasValidationIndex := func() bool {
+		return count(`SELECT count(*) FROM pg_indexes WHERE indexname = 'idx_address_validations_validation_date'`) == 1
+	}
+	whitelistHasChecks := func() bool {
+		return count(`SELECT count(*) FROM pg_proc WHERE proname IN ('redact_subject', 'redact_subjects') AND prosrc LIKE '%service_qualification_items%'`) == 2
+	}
+	assert.True(t, hasValidationIndex() && whitelistHasChecks())
+	require.NoError(t, m.Steps(-1), "000010 down")
+	assert.False(t, hasValidationIndex())
+	assert.False(t, whitelistHasChecks(), "000010 down puts back the whitelist of the register only")
+	assert.True(t, hasRedact() && hasBatchRedact())
+	require.NoError(t, m.Steps(1), "000010 up again")
+	assert.True(t, hasValidationIndex() && whitelistHasChecks())
+	require.NoError(t, m.Steps(-1), "000010 down")
 	require.NoError(t, m.Steps(-1), "000009 down")
 	assert.False(t, hasBatchRedact())
 	assert.True(t, hasRedact(), "000009 down undoes only its own function")

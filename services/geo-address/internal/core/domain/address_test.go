@@ -32,3 +32,23 @@ func TestValidate(t *testing.T) {
 		t.Run(name, func(t *testing.T) { assert.Equal(t, tc.want, domain.Validate(tc.in)) })
 	}
 }
+
+func TestHasControl(t *testing.T) {
+	for s, want := range map[string]bool{
+		"": false, "Main St": false, "Große Straße": false, "日本語": false, "a-b, c.d": false,
+		"a\x00b": true, "a\nb": true, "a\tb": true, "\x7f": true, "\u0085": true, "\x1b[0m": true,
+	} {
+		assert.Equal(t, want, domain.HasControl(s), "%q", s)
+	}
+}
+
+// The geography query (RabbitMQ) has no 400: an address with a control character is invalid.
+func TestValidateFlagsControlCharacters(t *testing.T) {
+	got := domain.Validate(domain.Address{Street: "Main\x00", City: "Ber\nlin", Number: "1\t", Country: "D\x7fE", Zip: "10115"})
+	assert.Equal(t, []domain.Failure{
+		{Field: "street", Reason: "contains a control character"},
+		{Field: "city", Reason: "contains a control character"},
+		{Field: "number", Reason: "contains a control character"},
+		{Field: "country", Reason: "contains a control character"},
+	}, got)
+}

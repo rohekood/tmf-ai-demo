@@ -18,6 +18,14 @@ func (g geographicAddress) domain() domain.Address {
 	return domain.Address{Street: g.StreetName, Number: g.StreetNr, City: g.City, Zip: g.Postcode, Country: g.Country}
 }
 
+// fields are the text fields of the address, named under prefix.
+func (g geographicAddress) fields(prefix string) []field {
+	return []field{
+		{prefix + ".streetName", g.StreetName}, {prefix + ".streetNr", g.StreetNr}, {prefix + ".city", g.City},
+		{prefix + ".postcode", g.Postcode}, {prefix + ".country", g.Country},
+	}
+}
+
 func fromDomain(a domain.Address) geographicAddress {
 	return geographicAddress{Type: "GeographicAddress", StreetName: a.Street, StreetNr: a.Number, City: a.City, Postcode: a.Zip, Country: a.Country}
 }

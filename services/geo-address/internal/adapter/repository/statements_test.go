@@ -165,15 +165,29 @@ func TestBatchRedactionRefusesBadInput(t *testing.T) {
 	assert.NoError(t, db.Exec(`SELECT audit.redact_subjects(ARRAY[]::text[], ARRAY[]::text[])`).Error, "an empty batch does nothing")
 }
 
-// The batch function carries its own copy of the whitelist: it must be the one of 000008.
+func readMigration(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile("../../infrastructure/postgres/migrations/" + name)
+	require.NoError(t, err)
+	return string(b)
+}
+
+// The batch function carries its own copy of the whitelist: it must be the one of the single
+// function, in the newest migration that redefines both (000010), and 000009 still holds the one
+// of 000008 (the register only) that the down file of 000010 puts back.
 func TestBatchRedactionWhitelistIsTheOneOfTheSingleFunction(t *testing.T) {
 	cfg := regexp.MustCompile(`(?s)\$cfg\$(.*?)\$cfg\$`)
-	read := func(name string) string {
-		b, err := os.ReadFile("../../infrastructure/postgres/migrations/" + name)
-		require.NoError(t, err)
-		m := cfg.FindSubmatch(b)
-		require.NotNil(t, m, name)
-		return string(m[1])
+	all := func(name string) []string {
+		var out []string
+		for _, m := range cfg.FindAllStringSubmatch(readMigration(t, name), -1) {
+			out = append(out, m[1])
+		}
+		return out
 	}
-	assert.Equal(t, read("000008_audit_redact_subject.up.sql"), read("000009_audit_redact_subjects.up.sql"))
+	assert.Equal(t, all("000008_audit_redact_subject.up.sql"), all("000009_audit_redact_subjects.up.sql"))
+	both := all("000010_stored_records_retention.up.sql")
+	require.Len(t, both, 2, "redact_subject and redact_subjects")
+	assert.Equal(t, both[0], both[1])
+	assert.Equal(t, all("000008_audit_redact_subject.up.sql"), all("000010_stored_records_retention.down.sql")[:1])
+	assert.Equal(t, all("000009_audit_redact_subjects.up.sql"), all("000010_stored_records_retention.down.sql")[1:])
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -60,10 +61,22 @@ func Validate(a Address) []Failure {
 	return out
 }
 
+// HasControl reports whether s holds a control character (Unicode category Cc: NUL, newline, tab,
+// DEL and the rest). Postgres cannot store a NUL in text (SQLSTATE 22021), and none of the rest
+// belongs in a street, a city or an id: the API refuses them with a 400 before anything is
+// looked up or stored.
+func HasControl(s string) bool {
+	return strings.ContainsFunc(s, unicode.IsControl)
+}
+
 func checkText(out []Failure, field, value string, required bool) []Failure {
 	switch {
 	case value == "" && required:
 		return append(out, Failure{Field: field, Reason: "is required"})
+	case HasControl(value):
+		// Behind the 400 of the REST API, for the geography query (RabbitMQ), which has no 400:
+		// such an address is invalid, not an error that is retried for ever.
+		return append(out, Failure{Field: field, Reason: "contains a control character"})
 	case utf8.RuneCountInString(value) > maxFieldLen:
 		return append(out, Failure{Field: field, Reason: "is too long"})
 	}

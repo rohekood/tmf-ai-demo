@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -15,12 +16,22 @@ import (
 // Records is the PostgreSQL store of the validations and checks the API answered. Every error it
 // returns names the failed operation and carries the driver's message, never the parameters, so
 // no address reaches a log through it.
-type Records struct{ db *gorm.DB }
+type Records struct {
+	db        *gorm.DB
+	retention time.Duration
+	batch     int
+}
 
 var _ ports.Records = (*Records)(nil)
 
 // NewRecords returns the store over db.
-func NewRecords(db *gorm.DB) *Records { return &Records{db: db} }
+func NewRecords(db *gorm.DB, opts ...RecordsOption) *Records {
+	r := &Records{db: db, retention: domain.RetentionDefault, batch: defaultPruneBatch}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
+}
 
 // SaveValidation stores v under a new random id.
 func (r *Records) SaveValidation(ctx context.Context, v domain.Validation) (domain.Validation, error) {

@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -9,28 +10,45 @@ import (
 	"tmf/services/geo-address/internal/core/ports"
 )
 
-// PruneRegister is the retention job of the address register: it deletes the addresses not
-// validated or read for the retention period.
+// PruneRegister is the retention job of the service: it deletes the addresses not validated or
+// read for the retention period and, with Also, the stored answers older than it.
 type PruneRegister struct {
-	pruner ports.Pruner
+	steps  []pruneStep
 	logger *slog.Logger
+}
+
+// pruneStep is one thing the job prunes: what it is called in the log and in errors.
+type pruneStep struct {
+	what   string
+	pruner ports.Pruner
 }
 
 // NewPruneRegister wires the job.
 func NewPruneRegister(pruner ports.Pruner, logger *slog.Logger) *PruneRegister {
-	return &PruneRegister{pruner: pruner, logger: logger}
+	return &PruneRegister{steps: []pruneStep{{what: "addresses", pruner: pruner}}, logger: logger}
 }
 
-// Run prunes once. The log line holds a count, never an address.
+// Also has the job prune what too, after the addresses (for instance "validations and checks").
+// A step that fails does not stop the ones after it.
+func (p *PruneRegister) Also(what string, pruner ports.Pruner) *PruneRegister {
+	p.steps = append(p.steps, pruneStep{what: what, pruner: pruner})
+	return p
+}
+
+// Run prunes once. The log line holds a count, never an address. Every step runs; the error
+// joins those of the steps that failed.
 func (p *PruneRegister) Run(ctx context.Context) error {
-	n, err := p.pruner.Prune(ctx)
-	if n > 0 {
-		p.logger.InfoContext(ctx, "expired addresses deleted", "rows", n)
+	var errs []error
+	for _, st := range p.steps {
+		n, err := st.pruner.Prune(ctx)
+		if n > 0 {
+			p.logger.InfoContext(ctx, "expired "+st.what+" deleted", "rows", n)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("prune %s: %w", st.what, err))
+		}
 	}
-	if err != nil {
-		return fmt.Errorf("prune address register: %w", err)
-	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // RunEvery prunes at start and then every interval until ctx ends. A failed run is logged and
