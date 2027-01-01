@@ -63,8 +63,8 @@ plan_case ui pull_request services/self-service/ui/src/a.ts "$(out '[]' false tr
 plan_case ui-lookalike pull_request services/self-service/uix/a.ts "$(out '[]' false false false true false)"
 plan_case coverage-gate-script pull_request scripts/coverage-gate.sh "$(out '["pkg","services/a"]' true true false true false)"
 plan_case coverage-gate-test pull_request scripts/coverage-gate.test.sh "$(out '["pkg","services/a"]' true true false true false)"
-plan_case ui-external-dir pull_request services/self-service/docs/contracts/saga-status-completed.json "$(out '[]' false true false false false)"
-plan_case ui-external-file pull_request testdata/a.b/cases.json "$(out '[]' false true false false false)"
+plan_case ui-external-dir pull_request services/self-service/docs/contracts/saga-status-completed.json "$(out '[]' false true false true false)"
+plan_case ui-external-file pull_request testdata/a.b/cases.json "$(out '[]' false true false true false)"
 plan_case ui-external-file-lookalike pull_request testdata/a.b/cases.json.bak "$(out '[]' false false false false false)"
 plan_case ui-external-dot-is-literal pull_request testdata/axb/cases.json "$(out '[]' false false false false false)"
 plan_case ui-external-dir-sibling-prefix pull_request services/self-service/docs/contracts-old/a.json "$(out '[]' false false false false false)"
@@ -107,6 +107,23 @@ if [ "$got" != 'ui=true' ]; then
   echo "FAIL: ui-rename: got $got"; failures=$((failures + 1))
 else
   echo "ok: ui-rename"
+fi
+
+# A deleted or renamed UI input leaves a stale rule: the scripts job (its "rules paths exist" self-test)
+# must run as well as the ui job.
+git -C "$repo" checkout -q -B input-base main
+mkdir -p "$repo/testdata/a.b"
+echo x >"$repo/testdata/a.b/cases.json"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m input
+git -C "$repo" checkout -q -b input-delete
+git -C "$repo" rm -q testdata/a.b/cases.json
+git -C "$repo" commit -q -m delete
+got="$(EVENT=pull_request BASE="$(git -C "$repo" rev-parse input-base)" "$repo/scripts/ci-plan.sh" 2>&1 | grep -E '^(ui|scripts)=' | paste -sd'|')"
+if [ "$got" != 'ui=true|scripts=true' ]; then
+  echo "FAIL: ui-input-deleted: got $got"; failures=$((failures + 1))
+else
+  echo "ok: ui-input-deleted"
 fi
 
 # A rules file with CRLF line endings (a Windows checkout) must trigger exactly like an LF one: the
