@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:49:10Z",
@@ -21,5 +21,11 @@
       "decision": "The rollout decision (per-service copy versus shared pkg/ helper) is settled here as per-service copy, and services/qualification keeps its three awaitBroker copies. The rollout task amqp-broker-readiness-rollout records the same decision as an append-only entry.",
       "rationale": "Waiting is not possible: that task's first item stays open until the pkg/ area is free, and this task would block indefinitely. A shared pkg/ helper needs its own non-parallel PR in a shared area and the rollout names qualification cmd/server as its reference implementation, which is only coherent with a per-service copy. TMF has no bearing on test helpers. Rejected: a shared pkg/ helper (shared-area PR, couples 27 services to one change) and an internal/testutil package in qualification (ships test code in a production module, subject to the coverage gate). If the rollout owner later picks a shared helper, revisiting qualification is part of that move and is stated in the rollout decision."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/amqpconn-dial-tests-flake-followups-followups-followups",
+    "pr_number": 1156,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1156",
+    "pushed_at": "2027-01-01T16:52:00Z"
+  }
 }
