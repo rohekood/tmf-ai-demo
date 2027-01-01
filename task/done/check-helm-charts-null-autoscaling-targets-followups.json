@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from check-helm-charts-null-autoscaling-targets review",
   "description": "Non-blocking findings from the review of PR #1006 (task check-helm-charts-null-autoscaling-targets).",
-  "status": "inprogress",
+  "status": "closed",
   "area": "scripts/check-helm-charts.sh, releases/",
   "depends_on": [
     "check-helm-charts-null-autoscaling-targets"
@@ -16,7 +16,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:41:10Z",
@@ -30,5 +29,12 @@
     "pr_number": 1039,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1039",
     "pushed_at": "2027-01-01T04:41:29Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T05:28:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1039",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Both-null render runs for all 30 hpa charts and asserts the guard message; structural grep is comment-foolable but backstopped by that render check (mutation-verified). Script passes, shellcheck clean. Non-blocking: see -followups task."
   }
 }
