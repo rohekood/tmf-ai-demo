@@ -40,11 +40,24 @@
       "rationale": "Rejected a raise-gitops task: no gitops change is needed. Users are not managed in gitops (no User/Permission CRD there)."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/gap-025-customer-created-exchange-mismatch-followups-followups",
     "pr_number": 1253,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1253",
     "pushed_at": "2027-01-01T23:47:47Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:48:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1253",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Checklist items 3 and 4 are ticked without their deliverable. Item 3 says 'confirm against the applied user' and item 4 says 'confirm the permissions against the applied production user now'. Both need the applied user's permissions on the live broker (GET /api/permissions/tmf/<user>). The decision records that the broker was not queried and calls the live check 'an operator spot check'. Reading rabbitmq-setup-prod.sh only shows what the script would apply. Untick both and either do the live check or hand them off with the original wording kept verbatim (MOVED to a named task), per the board rule against ticking without the deliverable and the no-rewording rule for carried items.",
+        "file": "task/gap-025-customer-created-exchange-mismatch-followups-followups.json",
+        "line": 0
+      }
+    ],
+    "notes": "Items 1 and 2 are met: the script, shellcheck -x, the test script (18 ok), the real tmf-gitops main check (in sync, no false positives), the mutation (removing the reverse exchange check fails e2e-reverse-missing-from-gitops) and a real-data negative (deleting customer-events-to-tmf-events from a gitops copy is reported) all pass. Board validator passes. CI was still pending (only Analyze jobs) at review time."
   }
 }
