@@ -1,7 +1,7 @@
 {
   "title": "party-management: guard status transitions on PATCH and PUT of a party",
   "description": "Priority P2. Finding of the PR #950 pr-decision (real-gdpr-erasure-party-management): HandlePatchParty (handlers.go around 644-652) and HandleUpdateParty (around 475) accept any status with no transition guard, so PATCH /api/parties/{id} can move a Deleted or DeletionPending party back to Active, or set Deleted or DeletionPending directly, bypassing the erasure saga (pre-check by customer-management, finalize, hard erase). Status Deleted and DeletionPending may only be reached through cmd.party.delete and left through cmd.party.finalize_deletion or cmd.party.cancel_deletion.",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/party-management",
   "depends_on": [
@@ -31,6 +31,10 @@
     {
       "step": "Rework: accept the TMF632 statuses per party type (deceased individual only, closed organization only, wrong type 422), accept the lower case TMF spelling normalised to the stored capitalised form, keep Active/DeletionPending/Deleted as extensions and the erasure guard (409); docs (ARCHITECTURE.md 3.1 rows, RELEASE_NOTES.md) and decisions updated. Evidence: domain and handler tests (update and patch, both types, state change event carries the stored form); mutations (drop the per-type final status, store as sent, drop the from-erasure check, patch organization checked as individual) each fail tests and were reverted",
       "done": true
+    },
+    {
+      "step": "Rework (pr-decision): the list search status filter (services/party-management/internal/infrastructure/postgres/party_repository.go:360, parties.status = ?) is an exact match, so GET /parties?status=deceased (the TMF632 spelling this PR now accepts on update/patch) finds nothing although the stored value is Deceased, and ARCHITECTURE.md 3.1 claims search filters stay consistent. Normalise the filter case-insensitively (e.g. LOWER(parties.status) = LOWER(?)) and add a test (repository and/or handler) that status=deceased and status=Deceased both find the party; update docs if wording changes",
+      "done": false
     }
   ],
   "decisions": [
@@ -80,8 +84,15 @@
   "review": {
     "reviewed_at": "2027-01-01T05:58:15Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1035",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Round 2: per-type TMF632 statuses, case-insensitive normalisation on update and patch (both types), erasure guard 409, superseded decision kept append-only. Create hardcodes Initialized (no status input), no consumer compares evt.party.stateChange strings. Tests, 100% coverage, lint, vet, standalone modules, CI all green; three own mutations fail tests. One non-blocking follow-up: search status filter is exact-match. TMF632 source: v5 IndividualStateType/OrganizationStateType from reviewer knowledge, spec not available offline."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision: PR makes lower-case TMF632 statuses a first-class write input (and ARCHITECTURE.md 3.1 states search filters stay consistent) but SearchParties filters with an exact match at party_repository.go:360, so ?status=deceased silently returns nothing. The inconsistency is introduced by this PR and is a small fix in the same service; must be fixed here, not deferred.",
+        "file": "services/party-management/internal/infrastructure/postgres/party_repository.go",
+        "line": 360
+      }
+    ],
+    "notes": "Round 2: per-type TMF632 statuses, case-insensitive normalisation on update and patch (both types), erasure guard 409, superseded decision kept append-only. Create hardcodes Initialized (no status input), no consumer compares evt.party.stateChange strings. Tests, 100% coverage, lint, vet, standalone modules, CI all green; three own mutations fail tests. One non-blocking follow-up: search status filter is exact-match. TMF632 source: v5 IndividualStateType/OrganizationStateType from reviewer knowledge, spec not available offline. pr-decision override: accept not confirmed; search status filter exact-match pulled in from the follow-up file as a required checklist item. Tests/lint/coverage re-runs skipped because the verdict is more_work."
+  },
+  "stage": "needs_work"
 }
