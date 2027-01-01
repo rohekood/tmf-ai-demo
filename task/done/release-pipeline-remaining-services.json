@@ -1,0 +1,63 @@
+{
+  "title": "Release pipeline (CI workflow and ghcr image) for the remaining 22 services",
+  "description": "Only 8 services (customer-management, party-management, pocv, product-catalog-management, qualification, self-service, shopping-cart) have a CI workflow and release images (<svc>-v* tags -> ghcr.io/rohekood/<svc>). The other 22 Go services under services/ (account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, geo-address, order-decomposition, order-management, pricing, product-configurator, product-inventory, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering) have none, so no image exists and every tmf-gitops enablement of their charts is blocked. Add one <svc>-ci.yml per service on .github/workflows/_service-ci-template.yml, modelled on shopping-cart-ci.yml, and list them in docs/RELEASING.md. Folds in gap-002-order-management-ci, gap-025-appointment-ci and the 'Add CI workflows for services without one' item of real-release-pipeline-self-service-images-followups. Tests stay in ci.yml (it discovers modules itself). .github/workflows/ is a humanMergePaths path.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": ".github/workflows, docs",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "One <svc>-ci.yml for each of the 22 services on _service-ci-template.yml (path filter services/<svc>/** and pkg/**, docker_context_path ., image ghcr.io/rohekood/<svc>, release tag <svc>-v<semver>); every service has a Dockerfile",
+      "done": true
+    },
+    {
+      "step": "actionlint passes on every workflow and every YAML parses",
+      "done": true
+    },
+    {
+      "step": "docs/RELEASING.md lists all services with a workflow and the rule for adding a new one",
+      "done": true
+    },
+    {
+      "step": "gap-002-order-management-ci and gap-025-appointment-ci: workflow-file item ticked, 'runs green' item left open and depending on release-pipeline-remaining-services-followups; decision added on real-release-pipeline-self-service-images-followups",
+      "done": true
+    },
+    {
+      "step": "harness:validate-task-board passes and scripts/check-modules-standalone.sh passes",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:32:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Tests are not added to the per-service workflows; they only build and release",
+      "rationale": "ci.yml plans and tests every Go module itself (scripts/ci-plan.sh / ci-changed-modules.sh discover modules from go.work, no per-service list), and the existing eight workflows only build and release. Adding testcontainers jobs per service would duplicate ci.yml. ci.yml and ci-plan.sh therefore need no change except that the workflows job already lints .github/workflows/."
+    },
+    {
+      "timestamp": "2026-12-31T23:32:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Use the default Dockerfile location (services/<svc>/Dockerfile) with docker_context_path '.', like shopping-cart-ci.yml",
+      "rationale": "All 22 Dockerfiles exist at services/<svc>/Dockerfile and COPY pkg and services/<svc> from the repo root. Rejected: setting dockerfile_path explicitly as party-management does (redundant, the template default is the same). mock-billing and mock-gis have charts but no services/ folder, so they are out of scope."
+    }
+  ],
+  "git": {
+    "branch": "task/release-pipeline-remaining-services",
+    "pr_number": 1011,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1011",
+    "pushed_at": "2026-12-31T23:33:15Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T00:07:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1011",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after pr-decision more_work round 1. Diff vs f266149c is task files only (workflows and docs unchanged). gap-002-order-management-ci and gap-025-appointment-ci now open with run-green item unticked, depending on release-pipeline-remaining-services-followups (consistent with the followups item). Own checklist claims all delivered; none claims a workflow ran green. Board validates clean. actionlint binary not installed in this worktree, but workflow files are byte-identical to the accepted review where actionlint was clean. CI summary was still pending at review time; only task JSON changed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T01:29:01Z",
+    "verdict": "merge",
+    "notes": "Diff since earlier review is task files only. gap-002-order-management-ci and gap-025-appointment-ci open, tick only delivered items, run-green unticked and depend on release-pipeline-remaining-services-followups. Release task items all delivered. actionlint clean on order-management, appointment, quote, rating workflows; validate-task-board clean; check-modules-standalone.sh passes. CI run 53059881537 on head 1b302c10: all jobs green incl. CI summary after one rerun of the failed self-service/bff job (payment_method_test.go refusal-echo check matches '4111' in a random id, a flake unrelated to this PR, which changes no Go code)."
+  }
+}

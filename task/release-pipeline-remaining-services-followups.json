@@ -1,0 +1,20 @@
+{
+  "title": "Follow-ups from release-pipeline-remaining-services review",
+  "description": "Non-blocking findings from the review of PR #1011 (https://github.com/rohekood/tmf-ai-demo/pull/1011), task release-pipeline-remaining-services.",
+  "status": "open",
+  "milestone": "M5",
+  "area": ".github/workflows, docs",
+  "depends_on": [
+    "release-pipeline-remaining-services"
+  ],
+  "checklist": [
+    {
+      "step": "The 22 new <svc>-ci.yml never ran on PR #1011 (path filters services/<svc>/** and pkg/** do not match a workflows-only change, and the branch name task/... is outside the feature/fix/feat filters); only actionlint and the build of 3 Dockerfiles were verified. After the first merge to main that touches pkg/** (all 28 workflows fire at once) or a service directory, confirm each new workflow went green, cut <svc>-v1.0.0 and pushed ghcr.io/rohekood/<svc>:<tag>, and fix any that failed. gap-002-order-management-ci and gap-025-appointment-ci stay open with their run-green item unticked until this is verified, and depend on this task",
+      "done": false
+    },
+    {
+      "step": "docs/RELEASING.md: the new paragraph about the 22 later services (first release <name>-v1.0.0) was inserted under the heading '2. Six gitops-tracked services will auto-deploy a large jump' and so reads as part of that section; move it under the table at the top or give it its own heading, and note that a change to pkg/** triggers every one of the 28 workflows (28 builds at once)",
+      "done": false
+    }
+  ]
+}

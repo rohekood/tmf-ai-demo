@@ -5,18 +5,30 @@
   "milestone": "M5",
   "area": ".github/workflows",
   "depends_on": [
-    "gap-025-appointment-chart"
+    "gap-025-appointment-chart",
+    "release-pipeline-remaining-services-followups"
   ],
   "checklist": [
     {
-      "step": "appointment-ci.yml on _service-ci-template.yml modelled on shopping-cart-ci.yml (paths filter, Postgres via testcontainers as needed), building and publishing ghcr.io/rohekood/appointment; runs green on the PR",
+      "step": "appointment-ci.yml on _service-ci-template.yml modelled on shopping-cart-ci.yml (paths filter), delivered by release-pipeline-remaining-services; actionlint clean",
+      "done": true
+    },
+    {
+      "step": "After the first real merge to main that touches pkg/ or services/appointment, the appointment workflow ran green, cut appointment-v1.0.0 and pushed ghcr.io/rohekood/appointment:<tag> (verified in release-pipeline-remaining-services-followups)",
       "done": false
     },
     {
       "step": "harness:validate-task-board passes",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T23:32:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Workflow file delivered by release-pipeline-remaining-services; 'runs green' left open",
+      "rationale": "appointment-ci.yml was added with the other 21 services in release-pipeline-remaining-services. The workflows never ran on PR #1011 (path filters and task/ branch), so 'runs green' is not demonstrated and stays unticked until the first real merge; pr-decision reopened this task for that reason (board rule: never tick an item without its deliverable)."
+    }
+  ]
 }

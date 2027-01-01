@@ -1,0 +1,32 @@
+---
+name: Account Payment CI/CD
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'feat/**'
+      - 'fix/**'
+    paths:
+      - 'services/account-payment/**'
+      - 'pkg/**'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-and-push:
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      service_name: account-payment
+      service_path: services/account-payment
+      docker_context_path: .
+      image_name: account-payment
+      release_title: Account Payment
+    secrets: inherit

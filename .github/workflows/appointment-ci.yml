@@ -1,0 +1,32 @@
+---
+name: Appointment CI/CD
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'feat/**'
+      - 'fix/**'
+    paths:
+      - 'services/appointment/**'
+      - 'pkg/**'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-and-push:
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      service_name: appointment
+      service_path: services/appointment
+      docker_context_path: .
+      image_name: appointment
+      release_title: Appointment
+    secrets: inherit

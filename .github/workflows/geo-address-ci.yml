@@ -1,0 +1,32 @@
+---
+name: Geo Address CI/CD
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'feat/**'
+      - 'fix/**'
+    paths:
+      - 'services/geo-address/**'
+      - 'pkg/**'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-and-push:
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      service_name: geo-address
+      service_path: services/geo-address
+      docker_context_path: .
+      image_name: geo-address
+      release_title: Geo Address
+    secrets: inherit

@@ -1,0 +1,32 @@
+---
+name: Product Inventory CI/CD
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'feat/**'
+      - 'fix/**'
+    paths:
+      - 'services/product-inventory/**'
+      - 'pkg/**'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-and-push:
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      service_name: product-inventory
+      service_path: services/product-inventory
+      docker_context_path: .
+      image_name: product-inventory
+      release_title: Product Inventory
+    secrets: inherit

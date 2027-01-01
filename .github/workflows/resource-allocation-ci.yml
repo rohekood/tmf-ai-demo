@@ -1,0 +1,32 @@
+---
+name: Resource Allocation CI/CD
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'feat/**'
+      - 'fix/**'
+    paths:
+      - 'services/resource-allocation/**'
+      - 'pkg/**'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-and-push:
+    uses: ./.github/workflows/_service-ci-template.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      service_name: resource-allocation
+      service_path: services/resource-allocation
+      docker_context_path: .
+      image_name: resource-allocation
+      release_title: Resource Allocation
+    secrets: inherit
