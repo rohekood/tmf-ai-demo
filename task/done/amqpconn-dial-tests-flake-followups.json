@@ -51,5 +51,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Qualification tests -race -p 1 (touched packages -count=3), coverage gate 100%, golangci-lint, go vet, check-modules-standalone, CI summary all pass. awaitBroker uses amqp.Dial (real handshake) with a 1 minute bounded deadline in all three copies. Non-blocking findings tracked in amqpconn-dial-tests-flake-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T01:43:19Z",
+    "verdict": "merge",
+    "notes": "Re-ran qualification tests -race -p 1 (amqpconn, cmd/mock-gis, cmd/server, rest), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean; CI green incl. CI summary. Skimmed diff: awaitBroker uses amqp.Dial with 1 min deadline in all three suites, start-up errors split. MOVED ticks: item texts state the move; amqp-broker-readiness-rollout lists all 44 non-qualification files from the modules/rabbitmq grep (diffed: identical) plus the carried log-capture item."
   }
 }
