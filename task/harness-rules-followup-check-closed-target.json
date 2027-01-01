@@ -12,5 +12,11 @@
       "done": true
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/harness-rules-followup-check-closed-target",
+    "pr_number": 1163,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1163",
+    "pushed_at": "2027-01-01T19:30:16Z"
+  }
 }
