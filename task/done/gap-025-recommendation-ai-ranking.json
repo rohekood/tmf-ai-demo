@@ -24,15 +24,7 @@
       "done": true
     }
   ],
-  "status": "inprogress",
-  "questions": [
-    {
-      "timestamp": "2027-01-01T02:58:43Z",
-      "raised_by": "task-worker",
-      "question": "Which AI provider/model should back the http ranker, and what is the monthly budget? Is a provider that retains or trains on submitted prompts acceptable (the request has no customer identity, only tier, held categories and candidate offers)?",
-      "context": "The port, mock, rule-order default and a generic HTTP adapter are delivered and off by default. Turning it on needs a provider choice, an API key delivered via gitops SOPS, and a deployed RECOMMENDATION_RANKER* config in the chart (not in this PR)."
-    }
-  ],
+  "status": "closed",
   "decisions": [
     {
       "timestamp": "2027-01-01T02:58:43Z",
@@ -51,13 +43,25 @@
       "recorded_by": "task-worker",
       "decision": "Config switch RECOMMENDATION_RANKER=rule|mock|http, default rule; http needs RECOMMENDATION_RANKER_URL (https with APP_ENV=production) and an optional RECOMMENDATION_RANKER_API_KEY from a secret; mock refused with APP_ENV=production unless RECOMMENDATION_RANKER_ALLOW_MOCK=true; timeout default 2s. Provider contract documented in docs/interfaces/external/recommendation-ranker.md.",
       "rationale": "Follows the existing stand-in/refuse-in-production pattern of credit-check and others. The HTTP adapter is a generic JSON contract, not a vendor SDK, so no credential or external call is added and no provider is hard-wired. Rejected: an SDK of a named vendor (provider not chosen). Touched docs/interfaces/external (outside the service) only to document the contract, as the project pattern requires."
+    },
+    {
+      "timestamp": "2027-01-01T03:05:20Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "The owner question on provider/model, monthly budget and retention/training acceptability moved off this task to the new task gap-025-recommendation-ai-ranker-provider.",
+      "rationale": "This task delivers the Ranker port, rule-order default and fallback, mock and a generic HTTP adapter, all off by default, with no external call or credential; none of it needs a provider. The question is about enabling a real provider, which is that follow-up's work. Until then the rule order is served."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-recommendation-ai-ranking",
     "pr_number": 1031,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1031",
     "pushed_at": "2027-01-01T02:59:06Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T03:05:20Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1031",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full tests per package with -race pass; coverage gate services/recommendation 100%; golangci-lint 0 issues, go vet, gofmt, check-modules-standalone pass. Own mutations: accepting unknown ids in Reorder fails TestRankerFailuresKeepTheRuleOrder; returning nothing on ranker error fails it; removing the timeout hangs the timeout case. The e2e test asserts on the body the provider received. No credential or real external call. Non-blocking findings are in gap-025-recommendation-ai-ranking-followups. No visible surface (backend API only; the e2e test ran the real server). CI was still pending at review time."
   }
 }

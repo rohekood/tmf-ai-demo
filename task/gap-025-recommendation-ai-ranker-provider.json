@@ -1,0 +1,36 @@
+{
+  "title": "Recommendation: enable an AI ranking provider",
+  "description": "Follow-up of gap-025-recommendation-ai-ranking (PR #1031). The Ranker port, generic HTTP adapter and config exist and are off by default; this task turns a real provider on. Needs the owner's provider decision first.",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "depends_on": [
+    "gap-025-recommendation-ai-ranking"
+  ],
+  "status": "open",
+  "checklist": [
+    {
+      "step": "Owner picks provider/model, monthly budget and retention/training policy (is a provider that retains or trains on prompts acceptable? the request has no customer identity, only tier, held categories and candidate offers)",
+      "done": false
+    },
+    {
+      "step": "API key delivered via gitops SOPS in rainoko/enercon-gitops, never kubectl create",
+      "done": false
+    },
+    {
+      "step": "RECOMMENDATION_RANKER, _URL, _API_KEY, _TIMEOUT chart values in the recommendation chart",
+      "done": false
+    },
+    {
+      "step": "Enable in dev and smoke-check a re-ranked recommendation and the fallback",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-01T03:05:20Z",
+      "raised_by": "pr-reviewer",
+      "question": "Which AI provider/model should back the http ranker, and what is the monthly budget? Is a provider that retains or trains on submitted prompts acceptable (the request has no customer identity, only tier, held categories and candidate offers)?",
+      "context": "The port, mock, rule-order default and a generic HTTP adapter are delivered and off by default. Turning it on needs a provider choice, an API key delivered via gitops SOPS, and a deployed RECOMMENDATION_RANKER* config in the chart (not in this PR)."
+    }
+  ]
+}
