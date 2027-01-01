@@ -809,9 +809,11 @@ func (u *sagaUseCase) handleOrderReviewed(ctx context.Context, saga *domain.Saga
 		})
 	case orderDecisionRejected:
 		saga.Status = domain.SagaStatusFailed
-		if reason == domain.ReviewExpiredReason && hasHistoryEvent(historyEntries(saga.History), domain.HistoryCreditReviewExpiryRequested) {
-			// The saga monitor rejected the order because nobody reviewed it in time: the reason
-			// alone is not enough (an operator's free text may match), the monitor's mark is.
+		entries := historyEntries(saga.History)
+		if hasHistoryEvent(entries, domain.HistoryCreditReviewExpiryRequested) && reason == domain.ExpiryReason(expiryRef(entries)) {
+			// The saga monitor rejected the order because nobody reviewed it in time: the mark
+			// and the reason carrying the mark's random ref say so; an operator's free text,
+			// even "review expired", cannot carry the ref.
 			saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": "credit-review-expired", "reason": domain.CreditReviewExpired, "orderId": orderID})
 			slog.InfoContext(ctx, "Credit review expired; saga failed", args...)
 			return u.repo.Update(ctx, saga, []domain.OutboxEvent{statusEvent(ctx, saga, withReason(domain.CreditReviewExpired, nil))})

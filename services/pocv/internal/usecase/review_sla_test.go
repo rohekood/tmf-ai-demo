@@ -256,7 +256,11 @@ func TestReviewTick_RejectsAnExpiredReviewOnceWithTheOperatorsCommand(t *testing
 		t.Fatalf("events = %v, want cmd.order.management.review only", got)
 	}
 	cmd := decode(t, repo.events[0])
-	want := map[string]any{"orderId": heldOrderID2, "decision": "rejected", "reason": "review expired"}
+	ref := expiryRef(historyEntries(repo.sagas["a"].History))
+	if len(ref) != 16 {
+		t.Fatalf("mark ref = %q, want 16 hex characters", ref)
+	}
+	want := map[string]any{"orderId": heldOrderID2, "decision": "rejected", "reason": "review expired (ref " + ref + ")"}
 	if fmt.Sprint(cmd) != fmt.Sprint(want) {
 		t.Errorf("command = %v, want %v", cmd, want)
 	}
@@ -514,12 +518,19 @@ func TestTimeoutMonitor_RunAppliesTheReviewSLA(t *testing.T) {
 // the saga with CREDIT_REVIEW_EXPIRED, where a person's rejection says CREDIT_REVIEW_REJECTED.
 func TestHandleOrderReviewed_ExpiryRejectionFailsTheSagaAsExpired(t *testing.T) {
 	heldHistory := appendHistory(nil, map[string]any{"at": slaHeldAt, "event": domain.HistoryCreditReviewHeld})
-	requested := appendHistory(heldHistory, map[string]any{"at": slaHeldAt, "event": domain.HistoryCreditReviewExpiryRequested})
+	requested := appendHistory(heldHistory, map[string]any{"at": slaHeldAt, "event": domain.HistoryCreditReviewExpiryRequested, "ref": "0123456789abcdef"})
+	legacy := appendHistory(heldHistory, map[string]any{"at": slaHeldAt, "event": domain.HistoryCreditReviewExpiryRequested})
 	cases := []struct {
 		reason, wantReason, wantEvent string
 		history                       json.RawMessage
 	}{
-		{domain.ReviewExpiredReason, domain.CreditReviewExpired, "credit-review-expired", requested},
+		{domain.ExpiryReason("0123456789abcdef"), domain.CreditReviewExpired, "credit-review-expired", requested},
+		// A mark written before refs existed is matched by the bare reason.
+		{domain.ReviewExpiredReason, domain.CreditReviewExpired, "credit-review-expired", legacy},
+		// The race: an operator types the monitor's bare reason after the mark was written.
+		{domain.ReviewExpiredReason, domain.CreditReviewRejected, "credit-review-rejected", requested},
+		// ... or a reason with a ref that is not the mark's.
+		{domain.ExpiryReason("ffffffffffffffff"), domain.CreditReviewRejected, "credit-review-rejected", requested},
 		{"", domain.CreditReviewRejected, "credit-review-rejected", heldHistory},
 		{"not creditworthy", domain.CreditReviewRejected, "credit-review-rejected", requested},
 		// An operator who types the monitor's reason is still an operator: the monitor never asked.
@@ -601,7 +612,7 @@ func TestReviewTick_ResendsAnUnansweredExpiryThenAlertsOnce(t *testing.T) {
 		t.Errorf("stuck alert before the re-sends ran out:\n%s", logs)
 	}
 	for _, ev := range repo.events {
-		if got := decode(t, ev); got["reason"] != domain.ReviewExpiredReason || got["decision"] != "rejected" {
+		if got := decode(t, ev); got["reason"] != domain.ExpiryReason(expiryRef(historyEntries(repo.sagas["a"].History))) || got["decision"] != "rejected" {
 			t.Errorf("re-sent command = %v", got)
 		}
 	}
@@ -647,5 +658,15 @@ func TestReviewTick_ResendAndAlertFailuresAreReturned(t *testing.T) {
 		if _, _, err := m.ReviewTick(context.Background()); !errors.Is(err, boom) {
 			t.Errorf("resends %d: err = %v, want %v", resends, err, boom)
 		}
+	}
+}
+
+func TestExpiryRef(t *testing.T) {
+	marked := appendHistory(nil, map[string]any{"event": domain.HistoryCreditReviewExpiryRequested, "ref": "r1"})
+	if got := expiryRef(historyEntries(marked)); got != "r1" {
+		t.Errorf("expiryRef = %q, want r1", got)
+	}
+	if got := expiryRef(historyEntries(nil)); got != "" {
+		t.Errorf("expiryRef without a mark = %q, want empty", got)
 	}
 }

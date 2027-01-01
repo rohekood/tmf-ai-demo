@@ -33,7 +33,7 @@ We use **Orchestration** (Central Controller) rather than Choreography (Peer-to-
 | `evt.inventory.resource.released` | `{"sagaId"}` | Inventory | Compensation confirmed: the reserved resource is free again. Ends the saga `FAILED`. |
 | `evt.quote.accepted` | `AcceptedQuote` (docs/interfaces/quote.json) | Quote | Start the checkout saga from an accepted quote (section 2.2). |
 | `evt.order.management.held` | `{"sagaId", "orderId", "customerId", "reasons"}` | ProductOrdering | The order of a referred checkout was stored held (section 2.3). The saga becomes `HELD` and records `orderId`. For a `TIMED_OUT` saga it queues `cmd.order.management.cancel` instead. |
-| `evt.order.management.reviewed` | `{"sagaId", "orderId", "customerId", "decision", "result", "reason"?}` | ProductOrdering | The operator's decision on a held order (section 2.3): `approved` (`applied` / `already_applied`) resumes a `HELD` saga, `rejected` fails it (`CREDIT_REVIEW_EXPIRED` when `reason` is `review expired`, the monitor's automatic rejection); a `conflict` ends it `CREDIT_REVIEW_CONFLICT`. |
+| `evt.order.management.reviewed` | `{"sagaId", "orderId", "customerId", "decision", "result", "reason"?}` | ProductOrdering | The operator's decision on a held order (section 2.3): `approved` (`applied` / `already_applied`) resumes a `HELD` saga, `rejected` fails it (`CREDIT_REVIEW_EXPIRED` only when the saga carries the history mark `credit-review-expiry-requested` and `reason` is the monitor's `review expired (ref <ref>)` with the mark's ref; the reason text alone never makes an expiry); a `conflict` ends it `CREDIT_REVIEW_CONFLICT`. |
 | `evt.order.management.created` | `{"sagaId", "orderId", "customerId"}` | ProductOrdering | Final order persisted. Completes the saga; `orderId` is stored on it (`saga_instances.order_id`) and returned by `query.pocv.saga.get`. For a `TIMED_OUT` saga it queues `cmd.order.management.cancel` instead (section 6.2). |
 
 #### Egress (Commands to Domains)
@@ -134,10 +134,10 @@ payload for the saga query); nothing is reserved or charged yet.
   once `CREDIT_REVIEW_REMINDER_AFTER` (default `4h`) of working time (Mon-Fri 09:00-17:00 `CREDIT_REVIEW_TIMEZONE` default
   `Europe/Amsterdam`, `CREDIT_REVIEW_WORKDAY_START` / `_END`) has passed since the hold (history `credit-review-reminded`), and (2) once
   `CREDIT_REVIEW_EXPIRE_AFTER` (default `72h`, wall clock) has passed queues `cmd.order.management.review {orderId, decision: rejected,
-  reason: "review expired"}` (history `credit-review-expiry-requested`, no user header). The saga stays `HELD` until Order Management's
-  `evt.order.management.reviewed` answer: a rejection with `reason` `review expired` on a saga that carries the mark `credit-review-expiry-requested` ends it
-  `FAILED` with history `credit-review-expired` and `reason` `CREDIT_REVIEW_EXPIRED` (an operator's rejection with the same free text,
-  without the mark, is a plain `CREDIT_REVIEW_REJECTED`); a saga still `HELD` an hour after the command gets it again, three times at
+  reason: "review expired (ref <ref>)"}` (history `credit-review-expiry-requested` with the random `ref`, no user header; a re-send repeats the ref). The saga stays `HELD` until Order Management's
+  `evt.order.management.reviewed` answer: a rejection whose `reason` is `review expired (ref <ref>)` with the ref of the mark `credit-review-expiry-requested` ends it
+  `FAILED` with history `credit-review-expired` and `reason` `CREDIT_REVIEW_EXPIRED` (an operator's rejection, even with the free text `review expired`, cannot carry the ref and is a plain
+  `CREDIT_REVIEW_REJECTED`, with or without the mark; only a mark written before refs existed is matched by the bare text); a saga still `HELD` an hour after the command gets it again, three times at
   most, then one ERROR log `Credit referral: expiry rejection unanswered, saga stuck HELD` (recovery: the design doc); any other answer is handled as before, which is how a person's decision that races the expiry is
   settled (Order Management's row lock decides; the loser is `already_applied` or `conflict` and the saga ignores it). Each action is
   marked in the history inside its transaction, so two replicas act once. The time zone data is embedded in the binary

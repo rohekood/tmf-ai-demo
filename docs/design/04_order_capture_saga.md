@@ -277,18 +277,21 @@ sequenceDiagram
         with `sagaId`, `orderId`, `customerId`, `reasons`, `heldSince` and `expiresAt`: the same channel as the hold notification
         above. No event is published: nothing consumes one, and the RabbitMQ topology (`scripts/rabbitmq/definitions.json`) is shared
         and unchanged. It is marked once by the history entry `credit-review-reminded`, written in the transaction that logs it.
-    *   **Expiry.** The monitor queues `cmd.order.management.review {orderId, decision: "rejected", reason: "review expired"}` through
+    *   **Expiry.** The monitor queues `cmd.order.management.review {orderId, decision: "rejected", reason: "review expired (ref <ref>)"}` through
         the outbox, the same command a person's rejection is, so Order Management rejects the order (held -> rejected), answers
         `evt.order.management.reviewed` and the saga ends exactly as for a person's rejection (cart slot freed, customer
-        notified by customer-engagement), except that the answer carries `reason` `review expired`, which POCV turns into history
+        notified by customer-engagement), except that the answer carries the reason `review expired (ref <ref>)`, which POCV turns into history
         `credit-review-expired` and failure reason `CREDIT_REVIEW_EXPIRED` instead of `CREDIT_REVIEW_REJECTED`. The command carries no
         user header: Order Management audits it as the system, not as the customer. Order Management needs no change. The monitor
         itself does not move the saga: it stays `HELD` until the answer, so the one place that settles a decision is Order Management's
         row lock. The request is marked once by the history entry `credit-review-expiry-requested`.
-        *Reserved reason.* The reason text alone does not make an answer the monitor's: POCV turns an answer with `reason`
-        `review expired` into `credit-review-expired` / `CREDIT_REVIEW_EXPIRED` only when the saga carries the mark
-        `credit-review-expiry-requested`, which only the monitor writes. An operator's own rejection with the same free text (for
-        example `review-held-order.sh <orderId> reject --reason "review expired"`) therefore ends the saga `CREDIT_REVIEW_REJECTED`.
+        *Reserved reason.* The reason text alone does not make an answer the monitor's: the command carries `reason`
+        `review expired (ref <ref>)`, where `<ref>` is a random value the monitor stores in the mark
+        `credit-review-expiry-requested` (a re-send repeats it). POCV turns an answer into `credit-review-expired` /
+        `CREDIT_REVIEW_EXPIRED` only when the saga carries the mark and the reason equals that text. An operator's own rejection,
+        including `review-held-order.sh <orderId> reject --reason "review expired"`, cannot know the ref and ends the saga
+        `CREDIT_REVIEW_REJECTED`, also when it races the monitor's command after the mark was written (TMF622: an operator's
+        rejection and a system expiry are distinct state-change reasons). A mark written before refs existed is matched by the bare text.
     *   **Idempotency, two replicas.** Each saga is re-read under `SELECT ... FOR UPDATE` and acted on only if still `HELD` and not
         yet marked; the mark is written in the same transaction as the log or the command. A second replica (or the next tick) waits
         for the lock, finds the mark and does nothing: one reminder, one rejection command, tested against real PostgreSQL with two

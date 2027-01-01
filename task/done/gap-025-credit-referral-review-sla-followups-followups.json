@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from gap-025-credit-referral-review-sla-followups review",
+  "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups (PR #1002, https://github.com/rohekood/tmf-ai-demo/pull/1002).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "services/pocv, docs",
+  "depends_on": [
+    "gap-025-credit-referral-review-sla-followups"
+  ],
+  "checklist": [
+    {
+      "step": "docs/ARCHITECTURE.md (shared, about line 36) still says the reason 'review expired' alone marks an expiry: change it to say POCV also requires the saga's history mark credit-review-expiry-requested (see services/pocv/docs/ARCHITECTURE.md and docs/design/04_order_capture_saga.md s.7). (Done in services/pocv/docs/ARCHITECTURE.md line 36: the shared docs/ARCHITECTURE.md has no such sentence; that row is the one the task meant.)",
+      "done": true
+    },
+    {
+      "step": "Race: an operator who rejects with the free text 'review expired' after the monitor wrote credit-review-expiry-requested but before Order Management answered the monitor's command is classified as an expiry (CREDIT_REVIEW_EXPIRED instead of CREDIT_REVIEW_REJECTED); the order is rejected either way. Either correlate by a command id carried in evt.order.management.reviewed (needs the order-management contract) or word the 'Reserved reason' paragraph of docs/design/04_order_capture_saga.md and services/pocv/docs/ARCHITECTURE.md so it says the mark must be absent ('without the mark'), not that the operator text is always REJECTED.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T00:29:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The monitor's expiry command now carries reason 'review expired (ref <16 hex>)'; the ref is random, stored in the credit-review-expiry-requested mark and repeated on re-sends. POCV treats a rejection as the expiry only when the mark exists and the reason equals that text. A mark without a ref (written before this change) is matched by the bare text.",
+      "rationale": "TMF622 keeps an operator's rejection and a system expiry as distinct state-change reasons, so the classification must not rest on free text an operator can type. A command id in evt.order.management.reviewed would need an Order Management change (rejected: outside this task; the echoed reason field already round-trips unchanged). Only documenting the race ('without the mark') was rejected because it leaves operator rejections misclassified. The ref is unguessable, so an operator's 'review expired' cannot match, even racing the mark. No Order Management change and no follow-up task needed."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-referral-review-sla-followups-followups",
+    "pr_number": 1016,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1016",
+    "pushed_at": "2027-01-01T00:32:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:22:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1016",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pocv tests (race, per package), coverage gate 100%, golangci-lint, go vet, modules-standalone, jq, mutations (prefix match, ignore ref, new ref per resend) all killed by tests; CI summary passed. Two non-blocking follow-ups filed in gap-025-credit-referral-review-sla-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T02:27:31Z",
+    "verdict": "merge",
+    "notes": "Re-ran pocv tests (race, -p 1, per package) all ok; coverage gate services/pocv 100%; golangci-lint 0 issues; go vet; check-modules-standalone; validate-task-board clean. Read the full diff. Own mutations (prefix match, ignore ref, new ref per re-send) each fail tests. go.mod is go 1.26.2, so the discarded crypto/rand.Read error in newExpiryRef is safe (it cannot return an error since Go 1.24); follow-up item 2 is moot and can be closed with that note. The ref is stored under history key ref; only reason/declineReason keys are exposed by SagaInstance accessors, so it is not shown to operators. CI: first run failed in unrelated services/self-service/bff (TestAppointment_NeverLogsTheCallersArea, flaky; passes locally x5); rerun of failed job passed, CI summary pass."
+  }
+}

@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -164,12 +165,13 @@ func TestReviewSLA_RemindThenExpireAgainstPostgres(t *testing.T) {
 		t.Fatalf("after the expiry: %d, %d; want nothing again", r, e)
 	}
 	cmds := reviewCommands(t, db, repository.StatusPending)
-	if len(cmds) != 1 || cmds[0]["orderId"] != orderID || cmds[0]["decision"] != "rejected" || cmds[0]["reason"] != "review expired" {
+	if len(cmds) != 1 || cmds[0]["orderId"] != orderID || cmds[0]["decision"] != "rejected" || !strings.HasPrefix(fmt.Sprint(cmds[0]["reason"]), "review expired (ref ") {
 		t.Fatalf("review commands = %v, want one rejection of %s with reason 'review expired'", cmds, orderID)
 	}
 	if s := sagaRow(t, db, sagaID); s.Status != string(domain.SagaStatusHeld) {
 		t.Fatalf("status = %s, want HELD until Order Management answers", s.Status)
 	}
+	expiryReason := fmt.Sprint(cmds[0]["reason"])
 
 	// The relay publishes the command (review is not a guarded step command).
 	if published := relay(db); !strings.Contains(strings.Join(published, ","), rabbitmq.CmdOrderManagementReview) {
@@ -177,7 +179,7 @@ func TestReviewSLA_RemindThenExpireAgainstPostgres(t *testing.T) {
 	}
 
 	// Order Management rejects the order and answers; the saga fails as expired and frees the cart.
-	if err := uc.HandleOrderReviewed(context.Background(), sagaID, orderID, "rejected", "applied", "review expired"); err != nil {
+	if err := uc.HandleOrderReviewed(context.Background(), sagaID, orderID, "rejected", "applied", expiryReason); err != nil {
 		t.Fatal(err)
 	}
 	s := sagaRow(t, db, sagaID)
@@ -190,7 +192,7 @@ func TestReviewSLA_RemindThenExpireAgainstPostgres(t *testing.T) {
 		t.Fatalf("the cart's slot is still taken: %v", err)
 	}
 	// A late repeat of the answer changes nothing.
-	if err := uc.HandleOrderReviewed(context.Background(), sagaID, orderID, "rejected", "already_applied", "review expired"); err != nil {
+	if err := uc.HandleOrderReviewed(context.Background(), sagaID, orderID, "rejected", "already_applied", expiryReason); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -221,7 +223,7 @@ func TestReviewSLA_HumanApprovalBeforeExpiryWins(t *testing.T) {
 		t.Fatalf("review commands = %v", got)
 	}
 	// Had the rejection been queued first, Order Management answers it with a conflict: ignored.
-	if err := uc.HandleOrderReviewed(context.Background(), sagaID, orderID, "rejected", "conflict", "review expired"); err != nil {
+	if err := uc.HandleOrderReviewed(context.Background(), sagaID, orderID, "rejected", "conflict", domain.ReviewExpiredReason); err != nil {
 		t.Fatal(err)
 	}
 	if s := sagaRow(t, db, sagaID); s.Status != string(domain.SagaStatusInProgress) || s.CurrentStep != string(domain.StepInventory) {
