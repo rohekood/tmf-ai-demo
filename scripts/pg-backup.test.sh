@@ -258,6 +258,9 @@ SQL
       # a range type is 1 object: its constructor functions (and the multirange's) are not counted on top
       expect_count range_exact "CREATE TYPE r AS RANGE (subtype = int)" 1
       expect_count range_and_function "CREATE TYPE r AS RANGE (subtype = int); CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'" 2
+      # user functions that take and/or return the range type carry a normal (n) dependency on it and must still be counted
+      expect_count range_fn_takes_and_returns "CREATE TYPE r AS RANGE (subtype = int); CREATE FUNCTION g(x r) RETURNS r LANGUAGE sql AS 'SELECT x'" 2
+      expect_count range_fn_takes_only "CREATE TYPE r AS RANGE (subtype = int); CREATE FUNCTION g(x r) RETURNS int LANGUAGE sql AS 'SELECT 1'" 2
       expect schema_only "CREATE SCHEMA extra" positive
       expect table_only "CREATE TABLE t (id int)" positive
       expect extension_only "CREATE EXTENSION pgcrypto; CREATE EXTENSION hstore; CREATE EXTENSION cube; CREATE EXTENSION earthdistance" zero
