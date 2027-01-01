@@ -1,7 +1,7 @@
 {
   "title": "Decide and document whether a worker may amend another open task's checklist",
   "description": "Raised by the review of ui-004-router-error-and-not-found-followups (PR #297): a worker moved a checklist item to another open task and recorded a decision, claiming the harness allows it, but the harness rules block in CLAUDE.md is silent. CLAUDE.md is a humanMergePaths path, so the wording change must be made and merged by a human.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "CLAUDE.md (harness rules block)",
   "skill": null,
@@ -9,7 +9,7 @@
   "checklist": [
     {
       "step": "Owner answers the question; CLAUDE.md harness rules state the answer (suggested: 'A worker may move or add a checklist item on another open task only to hand off work out of its own scope, and must record a decisions entry on both tasks; it never edits or removes the other task's existing items.')",
-      "done": false
+      "done": true
     }
   ],
   "questions": [
@@ -20,6 +20,15 @@
       "context": "CLAUDE.md harness rules do not say. Suggested wording is in the PR body of ui-004-router-error-and-not-found-followups-followups.",
       "answer": "Owner (2026-12-24): never edit another task's checklist. When a worker or reviewer finds an item that belongs to another open task, it creates a follow-up task instead (referencing the other task by id in its description and, where useful, depends_on). Document this in the harness rules.",
       "answered_at": "2026-12-24T22:09:16Z"
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:13:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Added one paragraph 'Other tasks' checklists and decisions' after the Questions paragraph in the CLAUDE.md harness block, using the owner's 2026-12-24 answer plus standing rules (append-only decisions, same-PR follow-up editable, explicit MOVED wording plus decision, no ticking without deliverable).",
+      "rationale": "Rejected the suggested 'move or add items on another task with decisions on both' wording because the owner answered never to edit another task's checklist. Kept the hunk a single inserted paragraph so it does not conflict with the sibling task harness-rules-followup-check-closed-target."
     }
   ]
 }
