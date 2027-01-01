@@ -25,5 +25,11 @@
       "decision": "Sweep test runs 6 goroutines through GormTransactionManager.Run with IsErased then ErasePerson against one Deleted party; the migration 000021 compatibility text goes in SQL comments (up and down) and the ARCHITECTURE.md audit paragraph, no SQL behaviour change.",
       "rationale": "Mirrors handlers.go sweep exactly. Rejected editing the migration statements or adding a new migration: the comment-only change needs no lock and the checklist asks only for a statement of compatibility."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-party-management-followups-followups",
+    "pr_number": 1140,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1140",
+    "pushed_at": "2027-01-01T16:07:27Z"
+  }
 }
