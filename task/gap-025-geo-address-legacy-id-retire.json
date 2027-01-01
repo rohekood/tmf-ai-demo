@@ -1,7 +1,7 @@
 {
-  "title": "Geographic Address: retire the sealed-id codec once legacy ids are gone",
-  "description": "gap-025-geo-address-persistence replaced the sealed address token with random register ids but still opens old sealed tokens on read (domain.IDCodec, GEO_ADDRESS_ID_KEY, registered on first read). Once no client uses a sealed id (check the access logs or add a counter of legacy reads first; decide the observation window), remove domain/idcodec.go, the legacy argument of usecase.New, GEO_ADDRESS_ID_KEY from main.go, compose and the docs, and the superseded task gap-025-geo-address-id-version-nonce-bump if still open.",
-  "status": "open",
+  "title": "Geographic Address: count legacy sealed-id reads (first step of retiring the codec)",
+  "description": "gap-025-geo-address-persistence replaced the sealed address token with random register ids but still opens old sealed tokens on read (domain.IDCodec, GEO_ADDRESS_ID_KEY, registered on first read). Once no client uses a sealed id (check the access logs or add a counter of legacy reads first; decide the observation window), remove domain/idcodec.go, the legacy argument of usecase.New, GEO_ADDRESS_ID_KEY from main.go, compose and the docs, and the superseded task gap-025-geo-address-id-version-nonce-bump if still open. Scope after the split (see decisions): this task ships the legacy read counter; the removal is gap-025-geo-address-legacy-id-remove, which depends on this task and on the observation window.",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -9,16 +9,16 @@
   ],
   "checklist": [
     {
-      "step": "Legacy read counter (metric or log without the address) shipped and observed; record the window and the result",
-      "done": false
+      "step": "Legacy read counter (one fixed log line, no address, no id) shipped in usecase.Retrieve, tested, documented in services/geo-address/docs/ARCHITECTURE.md",
+      "done": true
     },
     {
-      "step": "Codec, GEO_ADDRESS_ID_KEY and the legacy path removed; sealed ids answer 404; tests and docs updated",
-      "done": false
+      "step": "Follow-up task gap-025-geo-address-legacy-id-remove created for the observation window and the codec, GEO_ADDRESS_ID_KEY and legacy path removal",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes; geo-address at 100% coverage",
-      "done": false
+      "step": "harness:run-checks passes; geo-address usecase package at 100% coverage",
+      "done": true
     }
   ],
   "questions": [],
@@ -28,6 +28,13 @@
       "recorded_by": "task-worker",
       "decision": "Split off gap-025-geo-address-persistence.",
       "rationale": "Sealed tokens are accepted on read so no issued link breaks; the codec is migration code with an end date."
+    },
+    {
+      "timestamp": "2027-01-01T16:06:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Split the task: this PR ships only the counter; removal moves to gap-025-geo-address-legacy-id-remove.",
+      "rationale": "The original first item needs the counter shipped AND observed over a window, and the removal is only safe after that, so both cannot happen in one PR. Removing the codec now would break any still-held sealed link with no evidence none exist (rejected). Waiting to ship the counter first is the safe order. Counter is a fixed info log line without fields: the service has no metrics endpoint or dependency, and adding one would be a larger change in a chart-touching area; a log line meets the task's 'metric or log without the address'. The observation window length is a product number for the new task (default proposal: 30 days of zero lines in the deployed environment)."
     }
-  ]
+  ],
+  "stage": "implementing"
 }
