@@ -1,0 +1,20 @@
+{
+  "title": "TMF671 /hub listener registration and promotion notifications (optional slice)",
+  "description": "TMF671 defines POST/DELETE /hub and PromotionCreate/Delete/AttributeValueChange/StateChange events pushed to registered listeners. Not needed by Pricing, which uses the internal evt.campaign.* events. Design: docs/design/05_promotion_campaign_flow.md; contract: docs/interfaces/promotion.json.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "services/promotion",
+  "depends_on": [
+    "promotion-campaign-event-producer"
+  ],
+  "checklist": [
+    {
+      "step": "POST /hub and DELETE /hub/{id} per TMF671, with notifications for the four event types delivered to the callback (outbox, retries); tests",
+      "done": false
+    },
+    {
+      "step": "Decision recorded whether listeners are needed at all; if no consumer exists, close this task as not needed",
+      "done": false
+    }
+  ]
+}

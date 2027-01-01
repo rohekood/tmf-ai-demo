@@ -1,0 +1,28 @@
+{
+  "_": "Event contract of the promotion service (services/promotion, TMF671 Promotion Management; design docs/design/05_promotion_campaign_flow.md). Status: DESIGNED, not yet produced by any service (implementation tasks promotion-service-scaffold and promotion-campaign-event-producer); until then Pricing prices without campaigns. The consumer is services/pricing (services/pricing/docs/ARCHITECTURE.md section 2 'Campaigns'); its reader is HandleCampaignEvent in services/pricing/internal/adapter/handler/rabbitmq_handler.go, so these payloads are exactly what it reads today. Exchange tmf.events (topic), routing keys evt.campaign.created|updated|deleted, already bound to q.pricing.campaign.sync (scripts/rabbitmq/definitions.json). Published through the promotion service's transactional outbox, at-least-once, in the same transaction that changes the promotion.",
+  "evt.campaign.created": {
+    "description": "A promotion enters lifecycleStatus release for the first time (created as release, or draft/test/waitForApproval -> release). Carries the whole campaign. Pricing treats it exactly like evt.campaign.updated. Ordering: Pricing applies a campaign event only when its updatedAt/deletedAt is strictly newer than the timestamp it holds for the campaign id (an equal one is a no-op, an older one changes nothing), so the producer stamps every change of a promotion with a timestamp strictly greater than the previous one for that promotion. An event that is not a valid campaign (id not a UUID, blank name, discountPercent not in (0, 100], validTo not after validFrom, not JSON) is dead-lettered by Pricing (q.pricing.campaign.sync.dlq).",
+    "payload": {
+      "id": "uuid (the promotion's id; required)",
+      "name": "string (the promotion's name; required, non blank; becomes the discount's name on the cart price)",
+      "discountPercent": "decimal in (0, 100] (the one actionValue of the promotion's percentage actions, as a number; a percentage of the LIST price, added to the customer-tier discount, never compounded)",
+      "offeringIds": "[uuid] (the actionEntityRef.id of the actions; [] or omitted: every offering)",
+      "validFrom": "date-time RFC 3339 UTC, inclusive; omitted: open (the promotion's validFor.startDateTime)",
+      "validTo": "date-time RFC 3339 UTC, exclusive; omitted: open (validFor.endDateTime); must be after validFrom",
+      "updatedAt": "date-time RFC 3339 UTC, microsecond precision (the promotion's lastUpdate; required in practice: without it Pricing orders the event by its receipt time)"
+    }
+  },
+  "evt.campaign.updated": {
+    "description": "The promotion changed (name, validFor, actions) while in release, or it came back to release after leaving it. Carries the whole campaign (never a diff). A newer updatedAt than the tombstone of a deleted campaign reactivates it. Ordering: Pricing applies a campaign event only when its updatedAt/deletedAt is strictly newer than the timestamp it holds for the campaign id (an equal one is a no-op, an older one changes nothing), so the producer stamps every change of a promotion with a timestamp strictly greater than the previous one for that promotion. ",
+    "payload": {
+      "_": "same as evt.campaign.created"
+    }
+  },
+  "evt.campaign.deleted": {
+    "description": "The promotion is no longer live for Pricing: it left release (suspend, retirement, back to draft) or a published promotion was deleted. Pricing keeps a tombstone (active = false) ordered by deletedAt, so a delayed older update cannot bring the campaign back. A delete without a UUID id or without deletedAt is dead-lettered by Pricing (a delete without a timestamp has no safe order). deletedAt is strictly greater than the last updatedAt published for the id. Expiry by validTo publishes nothing: Pricing evaluates the window when it prices.",
+    "payload": {
+      "id": "uuid (required)",
+      "deletedAt": "date-time RFC 3339 UTC, microsecond precision (required)"
+    }
+  }
+}

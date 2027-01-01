@@ -1,0 +1,90 @@
+{
+  "title": "Design the TMF671 promotion/campaign producer of evt.campaign.* (id keeps the old TMF677 number)",
+  "description": "Pricing (gap-023-pricing-campaigns) consumes evt.campaign.created|updated|deleted from tmf.events, but no service publishes them: the payload contract is defined only by services/pricing/docs/ARCHITECTURE.md. Design the promotion service (TMF671 Promotion Management; TMF677 is Usage Consumption) that owns campaigns and produces these events. Moved here from gap-023-pricing-campaigns-followups, whose two items only make sense once a producer is designed.",
+  "status": "closed",
+  "milestone": "M3",
+  "area": "docs/design (promotion service TMF677)",
+  "depends_on": [
+    "gap-023-pricing-campaigns"
+  ],
+  "checklist": [
+    {
+      "step": "Design the promotion service (TMF677) and the evt.campaign.created|updated|deleted producer, and file the implementation tasks (docs/design/05_promotion_campaign_flow.md; tasks promotion-service-scaffold, -campaign-event-producer, -rabbitmq-wiring, -chart-and-compose, -api-auth, -tmf-hub, cart-order-price-alteration, promotion-fix-tmf-number-in-analysis)",
+      "done": true
+    },
+    {
+      "step": "Owner confirmation of the campaign shape: percentage of list price, additive non-compounding after the tier discount, validFrom inclusive / validTo exclusive, no coupons / fixed-amount / targeting; and of the evt.campaign.* payload contract (see services/pricing/docs/ARCHITECTURE.md) -- settled from TMF671 and the owner's 2026-12-24 answer, see decisions",
+      "done": true
+    },
+    {
+      "step": "Document the evt.campaign.* event contract where the other event contracts live (docs/interfaces or the design docs) once the producer exists; today it is only in services/pricing/docs/ARCHITECTURE.md -- written as docs/interfaces/promotion.json (design stage; the producer is built by promotion-campaign-event-producer)",
+      "done": true
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2026-12-24T15:36:56Z",
+      "raised_by": "task-worker",
+      "question": "Does the owner confirm the campaign shape (percentage of list price, additive and non-compounding after the tier discount, validFrom inclusive, validTo exclusive, no coupons, fixed-amount discounts or targeting) and the evt.campaign.created|updated|deleted payload that Pricing consumes today?",
+      "context": "Both are defined only by Pricing (services/pricing/docs/ARCHITECTURE.md) and published by nobody. This task can wait for the answer; nothing else is blocked on it.",
+      "answer": "Owner (2026-12-24): build the producer on TM Forum TMF671 Promotion Management (not TMF677, which is Usage Consumption: rename the task/docs). Use the TMF671 resource model (Promotion with validFor, lifecycleStatus, pattern[] with criteria and action[]) but support only the agreed subset: one unconditional percentage-off action, additive after the tier discount and not compounding, validFrom inclusive and validTo exclusive, no coupons, no fixed amounts, no targeting. Keep the evt.campaign.created|updated|deleted payload Pricing reads today (map the subset onto it). The cart/order should show the campaign effect as a TMF priceAlteration (check whether it already does; track if not).",
+      "answered_at": "2026-12-24T22:09:16Z"
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-24T15:36:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Created as its own task from gap-023-pricing-campaigns-followups items 2 and 3.",
+      "rationale": "Both items are conditional on a campaign producer that has no task yet. Raising a blocking question on the follow-ups task would stall its real fixes (topology, UUID validation), so they moved here, where waiting for the owner is harmless."
+    },
+    {
+      "timestamp": "2026-12-31T23:21:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Campaign shape confirmed from TMF671 v4.0.0 plus the owner's 2026-12-24 answer; no question to the owner remains. Percentage: PromotionAction actionType 'percentage' (a free string in TMF671) with actionValue in (0,100]; offerings via PromotionAction.actionEntityRef (TMF: for Discount it is the product offering), none = all offerings; unconditional = empty criteriaGroup; validity = Promotion.validFor with start inclusive and end exclusive; lifecycleStatus draft/test/waitForApproval/release/suspend/retirement, only release is live.",
+      "rationale": "Sources: published TMF671 v4.0.0 swagger (github.com/tmforum-apis/TMF671_Promotion): Promotion.promotionType 'Award/Discount/Reduction', PromotionAction.actionValue 'the value of the discount' and actionEntityRef 'the product offering' for Discount, PromotionPattern.criteriaGroup required, Promotion.lifecycleStatus suggestion list, TimePeriod start/end. TMF is silent on inclusivity of the period end and on stacking with other discounts, so the owner's choices stand (end exclusive, additive and non-compounding after the tier discount). Rejected: Reduction (fixed amount, excluded by the owner); mixed actionValues per promotion (the event carries one discountPercent); pattern priority as precedence (campaigns add up, no precedence)."
+    },
+    {
+      "timestamp": "2026-12-31T23:21:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Not-live promotions are published as evt.campaign.deleted (tombstone), a return to release as evt.campaign.updated; created only on the first release.",
+      "rationale": "Pricing's contract has no status field and the owner said to keep the payload; Pricing already reactivates a tombstone with a newer timestamp. Rejected: adding an 'active' flag to the payload (contract change) and publishing drafts (Pricing would apply them)."
+    },
+    {
+      "timestamp": "2026-12-31T23:21:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The task id keeps 'tmf677'; title, docs and description say TMF671; a task promotion-fix-tmf-number-in-analysis corrects the shared docs/ANALYSIS.md and Pricing docs.",
+      "rationale": "Renaming the id mid-flight would break depends_on references and the orchestrator's handle on the task; docs/ANALYSIS.md is a shared area off-limits to this task."
+    },
+    {
+      "timestamp": "2026-12-31T23:21:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Checked the cart/order for priceAlteration: not present (only Pricing's itemPrices[].discounts and the catalog's productOfferingPrice); tracked as cart-order-price-alteration.",
+      "rationale": "Owner asked to check and track if missing; grep of services/ and docs/interfaces found no priceAlteration outside the catalog."
+    },
+    {
+      "timestamp": "2026-12-31T23:21:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Relied on the published TMF671 v4.0.0 OpenAPI/swagger fetched from GitHub; the TMF671 user-guide document was not fetched.",
+      "rationale": "The tmforum.org page returned 403 to the tool; the swagger holds the normative resource model and field descriptions used here."
+    }
+  ],
+  "git": {
+    "branch": "task/design-tmf677-promotion-campaign-producer",
+    "pr_number": 1007,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1007",
+    "pushed_at": "2026-12-31T23:21:34Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:47:30Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1007",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Design-only PR, no visible surface (smoke not applicable), no code (coverage/checks N/A beyond validate-task-board and JSON parse, both clean). Event contract verified field by field against HandleCampaignEvent, campaignEvent, Campaign.Validate, newerThan and RemoveCampaign. TMF671 mapping verified against the v4.0.0 swagger. Owner statement of 2026-12-24 exists as the answered question on this task. Six non-blocking findings tracked in design-tmf677-promotion-campaign-producer-followups. CI: Go matrix still queued when reviewed (docs-only change)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T00:49:57Z",
+    "verdict": "merge",
+    "notes": "Design-only PR; no code so coverage/checks/smoke N/A. Re-ran validate-task-board (1020 files, clean) and parsed every task JSON plus docs/interfaces/promotion.json and harness.json. Checked promotion.json against services/pricing HandleCampaignEvent/campaignEvent/Campaign.Validate/newerThan: field names and types, UUID id, percent (0,100], validTo after validFrom, deletedAt required all match. Fetched TMF671 v4.0.0 and v4.1.0 swaggers: v4.1.0 only drops the InformationRequired event (four hub events), adds attachment and drops Promotion.name required; Promotion/PromotionAction/Pattern/Criteria/EntityRef/TimePeriod and the open string actionType are unchanged, so nothing the design relies on changes ('percentage' stays an open-string extension; name required is the design's own validation). Weighed the six non-blocking findings, all tracked in design-tmf677-promotion-campaign-producer-followups: (a) republish-on-start timestamp is left unstated, but the design fixes updatedAt = resource lastUpdate and strictly increasing per change, so reuse of the stored lastUpdate is the only consistent reading and fills an empty replica; the follow-up makes the producer task settle and test it, not a design defect; (b) outbox_events migration is not named, but promotion-campaign-event-producer already requires the transactional outbox and the design section 2 mandates it, so the task set is complete, follow-up names it; (c) note v4.1.0 has four hub events, so promotion-tmf-hub saying four is right for v4.1.0. CI green on head 835b2acb including CI summary."
+  }
+}
