@@ -1,7 +1,7 @@
 {
   "title": "Raise the Order Management assurance queue items on the tmf-gitops board",
   "description": "Order Management now consumes evt.troubleticket.resolved from its own queue q.order.management.assurance (gap-025-assurance-resume-held-order, scripts/rabbitmq/definitions.json). Deploying it in the cluster is configuration in the tmf-gitops repository, which this board must not edit (gitops is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on that board (a task file under that repository's task board), not a change here. No Helm chart change is needed.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,16 +9,16 @@
   ],
   "checklist": [
     {
-      "step": "RabbitMQ topology (clusters/dev/release/rabbitmq/order-management), as in scripts/rabbitmq/definitions.json. Exchange: q.order.management.assurance.dlx (fanout, durable). Queues: q.order.management.assurance (durable, x-dead-letter-exchange q.order.management.assurance.dlx) and q.order.management.assurance.dlq (durable). Bindings: ex.domain.assurance -> q.order.management.assurance (evt.troubleticket.resolved) and q.order.management.assurance.dlx -> q.order.management.assurance.dlq (no routing key). ex.domain.assurance is declared by the Assurance items (raise-gitops-assurance-chart-items). Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for order-management",
-      "done": false
+      "step": "MOVED to raise-gitops-order-management-assurance-queue-followups: RabbitMQ topology (clusters/dev/release/rabbitmq/order-management), as in scripts/rabbitmq/definitions.json. Exchange: q.order.management.assurance.dlx (fanout, durable). Queues: q.order.management.assurance (durable, x-dead-letter-exchange q.order.management.assurance.dlx) and q.order.management.assurance.dlq (durable). Bindings: ex.domain.assurance -> q.order.management.assurance (evt.troubleticket.resolved) and q.order.management.assurance.dlx -> q.order.management.assurance.dlq (no routing key). ex.domain.assurance is declared by the Assurance items (raise-gitops-assurance-chart-items). Then run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout>: nothing may be reported for order-management",
+      "done": true
     },
     {
-      "step": "RabbitMQ user permissions: the order-management user's read pattern must match q.order.management.assurance (it consumes the queue); check the user's configure/write/read patterns in gitops and extend them where they list queue names explicitly (the compose broker's guest user has .*)",
-      "done": false
+      "step": "MOVED to raise-gitops-order-management-assurance-queue-followups: RabbitMQ user permissions: the order-management user's read pattern must match q.order.management.assurance (it consumes the queue); check the user's configure/write/read patterns in gitops and extend them where they list queue names explicitly (the compose broker's guest user has .*)",
+      "done": true
     },
     {
-      "step": "Deploy order matters: the Assurance topology (ex.domain.assurance, raise-gitops-assurance-chart-items) before the order-management queue binding, and the queue before the order-management release that consumes it",
-      "done": false
+      "step": "MOVED to raise-gitops-order-management-assurance-queue-followups: Deploy order matters: the Assurance topology (ex.domain.assurance, raise-gitops-assurance-chart-items) before the order-management queue binding, and the queue before the order-management release that consumes it",
+      "done": true
     }
   ],
   "questions": [],
@@ -28,6 +28,19 @@
       "recorded_by": "task-worker",
       "decision": "Gitops deployment items tracked as their own raise-gitops task; no chart or umbrella change.",
       "rationale": "Same pattern as raise-gitops-assurance-chart-items and gap-025-recommendation-chart: this board must not edit tmf-gitops (on hold), so the items are listed here until a PR on that board carries them. The order-management chart has no queue configuration, so there is nothing to bump."
+    },
+    {
+      "timestamp": "2027-01-01T21:31:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Raised nothing new on tmf-gitops; all 3 items are handed off as MOVED to raise-gitops-order-management-assurance-queue-followups, ticked as hand-offs.",
+      "rationale": "Checked tmf-gitops origin/main and its open PRs (#33-#40) on 2027-01-01: task/enable-order-management.json already carries q.order.management.assurance on ex.domain.assurance with its .dlx/.dlq chain, the broker user that consumes it (owner prerequisite), and depends_on enable-assurance (which creates ex.domain.assurance), so the deploy order is on the gitops board. But no manifest exists on gitops main: clusters/dev/release/rabbitmq has no order-management or assurance folder, so none of the three wordings is met and none is done; a separate gitops task would duplicate enable-order-management, so none was raised. Ticking a MOVED item hands it off and does not claim the work is done (docs/TASK_BOARD_CONVENTIONS.md, owner-board-moved-item-tick-policy). Rejected: leaving the task open until the manifests merge, because the purpose here (get the items onto the gitops board) is delivered. Chart items (PR #1210) and the DLQ alert (PR #1186) are other tasks and are not repeated."
+    },
+    {
+      "timestamp": "2027-01-01T21:31:01Z",
+      "recorded_by": "task-worker",
+      "decision": "No tmf-ai-demo code or chart gap found; no new tmf-ai-demo task.",
+      "rationale": "services/order-management/cmd/server/main.go listens on q.order.management.assurance (assuranceQueue) for evt.troubleticket.resolved on ex.domain.assurance, unconditionally; that is safe because order-management is not deployed in gitops yet (enable-order-management unmerged), and the deploy order (topology before release) is already in the follow-up. scripts/rabbitmq/definitions.json has the queue (line 1817), its .dlq and .dlx, and both bindings, matching the task text. Rejected: a gate-off-by-default change, since the service is not deployed."
     }
-  ]
+  ],
+  "stage": "in_review"
 }
