@@ -31,6 +31,11 @@ name: Service CI Template
         required: false
         type: string
         default: ''
+      build_args:
+        description: Newline-separated Docker build args (KEY=value), e.g. CMD_PATH=./cmd/mock-gis/main.go
+        required: false
+        type: string
+        default: ''
       platforms:
         description: Docker build platforms
         required: false
@@ -200,5 +205,6 @@ jobs:
           context: ${{ inputs.docker_context_path != '' && format('./{0}', inputs.docker_context_path) || format('./{0}', inputs.service_path) }}
           file: ${{ inputs.dockerfile_path != '' && format('./{0}', inputs.dockerfile_path) || format('./{0}/Dockerfile', inputs.service_path) }}
           platforms: ${{ inputs.platforms }}
+          build-args: ${{ inputs.build_args }}
           push: ${{ github.actor != 'dependabot[bot]' }}
           tags: ${{ env.DOCKER_TAGS }}

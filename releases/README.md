@@ -254,7 +254,9 @@ database) answers the same GIS query and replaces `mock-gis`: never enable both 
 - Images: `ghcr.io/rohekood/mock-gis` (built from `services/qualification/Dockerfile`
   with `CMD_PATH=./cmd/mock-gis/main.go`) and `mock-billing` (built
   from `services/pocv/Dockerfile` with `CMD_PATH=./cmd/mock-billing/main.go`), as in `docker-compose.yml`.
-  CI does not publish these images yet; they must be built and pushed before enabling the charts.
+  CI publishes both from `.github/workflows/mock-providers-ci.yml` (reusing `_service-ci-template.yml` with its
+  `build_args` input); tags follow `mock-gis-v<semver>` / `mock-billing-v<semver>` plus `latest`. GitOps overrides
+  `image.tag` per release.
 - Env: only `RABBITMQ_URL`, from `tmf-secrets` key `RABBITMQ_URL` like the other consumers.
 - Restarts: the mocks fail fast on connection loss: they do not reconnect in-process, they exit 1
   (`mock-gis` after a 2s pause, so an outage does not spin) and rely on being

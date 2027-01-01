@@ -1,0 +1,64 @@
+{
+  "title": "Publish mock-gis and mock-billing images from CI",
+  "description": "Split from gap-028-mock-provider-charts-followups. The mock charts (releases/charts/mock-*) point at ghcr.io/rohekood/mock-gis and mock-billing, which no CI job publishes, so the charts cannot be enabled. .github/workflows/ is a human-merge path: the PR must be merged by a human.",
+  "status": "closed",
+  "milestone": "M2",
+  "area": ".github/workflows",
+  "depends_on": [
+    "gap-028-mock-provider-charts"
+  ],
+  "checklist": [
+    {
+      "step": "Add jobs reusing .github/workflows/_service-ci-template.yml publishing ghcr.io/rohekood/mock-gis (dockerfile_path services/qualification/Dockerfile, docker_context_path ., CMD_PATH build arg ./cmd/mock-gis/main.go) and mock-billing (services/pocv/Dockerfile, CMD_PATH ./cmd/mock-billing/main.go); extend the template with a build-args input if needed. DONE: mock-providers-ci.yml (mock-gis, mock-billing) + build_args template input; mock-inventory no longer exists, so it is not published.",
+      "done": true
+    },
+    {
+      "step": "Once published, decide whether to pin image tags in tmf-gitops (see the decision in gap-028-mock-provider-charts-followups) and note the images in releases/README.md. DONE: pinning stays in tmf-gitops (GitOps overrides image.tag, per the earlier decision); images noted in releases/README.md.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:33:40Z",
+      "recorded_by": "task-worker",
+      "decision": "No mock-inventory image or job; only mock-gis and mock-billing are published.",
+      "rationale": "The task text predates the removal of mock-inventory (services/resource-allocation answers inventory RPCs; no releases/charts/mock-inventory, no cmd/mock-inventory). Rejected: publishing a non-existent binary."
+    },
+    {
+      "timestamp": "2027-01-01T12:33:40Z",
+      "recorded_by": "task-worker",
+      "decision": "One new workflow mock-providers-ci.yml with two jobs, service_path set to the mock's cmd directory, paths filter on the mock cmd dir, Dockerfile, go.mod/go.sum and pkg/**.",
+      "rationale": "service_path drives semantic-release-monorepo, so a release happens only when the mock itself changes, not on every qualification or pocv commit; tags are mock-gis-v*/mock-billing-v*. Rejected: reusing service_path services/qualification (would cut mock releases on every qualification change) and editing qualification-ci.yml/pocv-ci.yml."
+    },
+    {
+      "timestamp": "2027-01-01T12:33:40Z",
+      "recorded_by": "task-worker",
+      "decision": "Added optional build_args input to _service-ci-template.yml forwarded to docker/build-push-action build-args; no new third-party action added, existing action refs left unchanged.",
+      "rationale": "Needed for CMD_PATH. The template currently references actions by tag (not SHA); re-pinning is unrelated to this task and is left to a separate change. Validated with actionlint (go install) and a YAML parse: both clean."
+    },
+    {
+      "timestamp": "2027-01-01T12:38:20Z",
+      "recorded_by": "task-worker",
+      "decision": "Retitled the task and PR to mock-gis and mock-billing, and reworded the description and step 1 to drop mock-inventory.",
+      "rationale": "mock-inventory no longer exists (services/resource-allocation answers inventory RPCs; no chart or cmd), so the old wording promised an image this task does not deliver. Reviewer flagged it. Workflow files untouched."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-028-mock-images-ci",
+    "pr_number": 1078,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1078",
+    "pushed_at": "2027-01-01T12:34:46Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:38:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1078",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review: PR title, task title, description and step 1 now name only mock-gis and mock-billing; decision recorded; diff since eba92602 touches only the task JSON. Earlier verification of the workflows stands (template backward compatible, both images built locally, actionlint clean, tag prefixes distinct). Human-merge path (.github/workflows). Follow-ups in gap-028-mock-images-ci-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T12:39:59Z",
+    "verdict": "merge",
+    "notes": "Skimmed full diff; actionlint clean on mock-providers-ci, _service-ci-template, qualification-ci; build_args optional with '' default so all 30 existing callers unaffected (none pass it); both Dockerfiles declare ARG CMD_PATH; built mock-gis image locally with CMD_PATH=./cmd/mock-gis/main.go (removed after); permissions contents/packages write only, no pull_request trigger so no fork secrets; stale-image follow-up is non-harmful (workflow_dispatch forces a patch release) and is tracked in gap-028-mock-images-ci-followups."
+  }
+}
