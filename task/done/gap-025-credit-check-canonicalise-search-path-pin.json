@@ -1,0 +1,56 @@
+{
+  "title": "credit-check: pin the canonicalise_customer_id() trigger search_path from the catalog (migration 000009)",
+  "description": "Split out of gap-025-customer-engagement-api-auth-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1004), whose checklist item 1 named customer-engagement and credit-check; the PR did customer-engagement only. credit-check migration 000007 defines canonicalise_customer_id() with search_path = pg_catalog, pg_temp and calls the hard-coded public.canonical_customer_id, which breaks in a deployment whose application schema is not public. Customer-engagement 000009 and agreement 000009 pin pg_catalog, <schema read from the catalog>, pg_temp instead.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/credit-check",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add services/credit-check migration 000009 (CREATE OR REPLACE of canonicalise_customer_id() only): read the schema of canonical_customer_id from the catalog, pin pg_catalog, <schema>, pg_temp, call it unqualified, SET LOCAL lock_timeout; the down migration restores 000007's function exactly (check 000008 first for any later change to it)",
+      "done": true
+    },
+    {
+      "step": "Add a test like customer-engagement's TestMigration000009_TriggerIgnoresAHostileSearchPath (a hostile schema first on the session search_path shadows canonical_customer_id with a function returning a marker; the insert must store the canonical id), and prove it fails with the pin removed (without relying on a pin-text assertion); extend the migrations down-and-up test for the extra step",
+      "done": true
+    },
+    {
+      "step": "Add a test that migrates credit-check into a non-public application schema and inserts into both tables (also under a hostile search_path); it must fail against 000007's function (git stash-free check: temporarily make 000009 a no-op) and pass with 000009",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T00:24:59Z",
+      "recorded_by": "task-worker",
+      "decision": "000009 down restores 000007's trigger function; the hostile-path test asserts only behaviour (inserts into both tables under a hostile search_path), no pin text or proconfig scan.",
+      "rationale": "000008 did not touch canonicalise_customer_id(), so 000007 is the previous definition. Mutation (pin line removed) makes the test fail with 'hijacked' stored, proving the behavioural half stands alone; rejected a proconfig text assertion because it would mask a regression."
+    },
+    {
+      "timestamp": "2027-01-01T00:41:24Z",
+      "recorded_by": "task-worker",
+      "decision": "New test TestMigration000009_NonPublicApplicationSchema runs the real migrations through golang-migrate with search_path=app in the connection URL (fresh schema in a fresh database), then inserts into app.credit_history and app.credit_exemptions on plain connections with search_path 'app' and 'hostile, app'. The existing hostile-path test is kept.",
+      "rationale": "The migrations need no change to run outside public: the only hard-coded public. is 000007's function body, which is exactly what 000009 replaces. Mutation: with 000009 up replaced by 'SELECT 1;' the new test fails with 'function public.canonical_customer_id(character varying) does not exist'; with 000009 it passes. The older hostile-path test passes on 000007 too (pr-decision was right), so it stays only as a regression guard for the pin. Rejected: a proconfig or function-text assertion, since behaviour is what matters."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-check-canonicalise-search-path-pin",
+    "pr_number": 1015,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1015",
+    "pushed_at": "2027-01-01T00:25:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:04:38Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1015",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1. TestMigration000009_NonPublicApplicationSchema verified by mutation: 000009 as 'SELECT 1;' fails (public.canonical_customer_id does not exist); pin kept but public.-qualified call fails; pin pg_catalog, pg_temp only with unqualified call fails (canonical_customer_id does not exist); real 000009 passes, -count=3 stable. Fresh DB dropped in t.Cleanup. All credit-check packages pass with -race, coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone pass, CI summary pass. Non-blocking finding remains tracked in gap-025-credit-check-canonicalise-search-path-pin-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T01:47:50Z",
+    "verdict": "merge",
+    "notes": "Re-ran credit-check tests with -race (adapter and other packages), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board clean. Own mutations: 000009 as SELECT 1 fails TestMigration000009_NonPublicApplicationSchema; pin kept with public.-qualified call fails it; real 000009 passes. Fresh DB dropped in t.Cleanup (DROP DATABASE WITH FORCE). CI incl. CI summary green on head 2c8223fe."
+  }
+}
