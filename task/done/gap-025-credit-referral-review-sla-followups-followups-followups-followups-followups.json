@@ -37,5 +37,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Test-only change. pocv tests by package pass (-race -p 1), coverage gate 100%, golangci-lint/go vet/gofmt/check-modules-standalone clean. Mutations (any heading ends section, fence tracking dropped, '#' inside sql block, same-level not ending, '#nospace') each fail targeted cases. Real RELEASE_NOTES.md test passes. CI: all green except Scripts, which fails only on the wfm.md citation (services/appointment scheduling.go:290), not this PR. Non-blocking hardening tracked in gap-025-credit-referral-review-sla-followups-followups-followups-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T11:40:31Z",
+    "verdict": "merge",
+    "notes": "Re-ran pocv tests by package (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone clean. Skimmed diff (test helper only). Mutations: fence tracking dropped fails 'other fence skipped'; closing-fence HasPrefix survives (only matters for a fence opener nested inside the sql block, not a real form). Trimmed the follow-up task to a single item pinning the helper's supported subset, dropping CommonMark hypotheticals for a repo-owned file that fails loudly."
   }
 }
