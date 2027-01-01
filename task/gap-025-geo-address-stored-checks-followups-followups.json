@@ -13,6 +13,10 @@
       "done": false
     },
     {
+      "step": "A validation's validGeographicAddress href can answer 404 once its register address is pruned (register and validations expire independently; validations have no foreign key to addresses). Cover it with a test or document it in the API docs and the validation response description",
+      "done": false
+    },
+    {
       "step": "List cost and anonymous callers: ARCHITECTURE.md calls the list an operator listing costing a fraction of a second, but the API is unauthenticated (until gap-025-geo-address-api-auth) and a page of a filter with few matches walks the date index (about 250 ms at 100 000, 1.1 s at 400 000 checks). Any anonymous caller can repeat it. Reword the doc, and before the table is large either depend on the auth task for the list route, bound the scan (for instance a statement_timeout on the list query or an effective_date lower bound), or add a rate limit",
       "done": false
     },
