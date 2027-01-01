@@ -12,6 +12,10 @@ type ServiceCharacteristic struct {
 	Value string `json:"value"`
 }
 
+// SiteIDCharacteristic is the service characteristic that carries the place id of the customer's
+// site: personal data (docs/architecture/PERSONAL_DATA.md s.3.12), stripped when the customer is erased.
+const SiteIDCharacteristic = "SiteID"
+
 // matrixRow is one row of the decomposition matrix of docs/ANALYSIS_BROADBAND.md s.5.2: the
 // product characteristic (any of keys, as the order item's productConfig spells it) and the
 // service characteristic it sets, with the value logic.
@@ -30,7 +34,7 @@ var matrix = []matrixRow{
 	{keys: []string{"SLA"}, attribute: "QoS", value: qosForSLA},
 	// SiteID is Lookup(place) in the matrix; there is no site lookup service yet, so the place id
 	// itself names the site.
-	{keys: []string{"Place"}, attribute: "SiteID", value: func(place string) (string, bool) { return place, place != "" }},
+	{keys: []string{"Place"}, attribute: SiteIDCharacteristic, value: func(place string) (string, bool) { return place, place != "" }},
 }
 
 // profileForSpeed maps the Speed=1000 row to its Radius profile: "1000", "1000Mbps" (any case,

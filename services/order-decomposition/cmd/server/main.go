@@ -11,6 +11,7 @@ import (
 
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
@@ -51,6 +52,20 @@ const (
 	evtSpecificationCreated = "evt.service.specification.created"
 	evtSpecificationUpdated = "evt.service.specification.updated"
 	evtSpecificationDeleted = "evt.service.specification.deleted"
+)
+
+// The GDPR erasure consumer (docs/architecture/PERSONAL_DATA.md s.4.3): evt.customer.deleted on the
+// exchange customer.events, on the service's own durable queue (a queue per service, so one
+// service's failure never blocks another's erasure) named by ORDER_DECOMPOSITION_ERASURE_QUEUE,
+// normally q.order-decomposition.customer.erasure, with its dead-letter exchange and DLQ in
+// scripts/rabbitmq/definitions.json. It is off while the variable is unset: the chart and compose
+// must provision ERASURE_REF_KEY and the queue first (services/order-decomposition/docs/ARCHITECTURE.md,
+// "GDPR erasure"), because the broker declares queues passively and a queue missing there would
+// stop the consumers.
+const (
+	erasureQueueEnv    = "ORDER_DECOMPOSITION_ERASURE_QUEUE"
+	erasureExchange    = "customer.events"
+	evtCustomerDeleted = "evt.customer.deleted"
 )
 
 // orderMaxRetries is how often a failed order-completed delivery is retried (backoff 500ms
@@ -163,6 +178,20 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	// With the erasure consumer on, the erasure keys are required: without ERASURE_REF_KEY the
+	// service does not start, unless APP_ENV is one of dev, development, test or local (then the
+	// public development key is used and a warning logged).
+	erasureQueue := getEnv(erasureQueueEnv)
+	var erasureKeys *erasure.Keys
+	var repoOpts []repository.Option
+	if erasureQueue != "" {
+		if erasureKeys, err = erasure.LoadConsumerKeys(getEnv); err != nil {
+			return err
+		}
+		repoOpts = append(repoOpts, repository.WithErasureKeys(erasureKeys))
+	} else {
+		slog.Warn(erasureQueueEnv + " is not set: evt.customer.deleted is not consumed, a deleted customer's decompositions are not anonymised")
+	}
 	dbURL := getEnv("DB_URL")
 	if dbURL == "" {
 		return fmt.Errorf("DB_URL environment variable is required")
@@ -207,7 +236,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	defer func() { _ = pub.Close() }()
 
 	// 5. Layers
-	repo := repository.NewRepository(db)
+	repo := repository.NewRepository(db, repoOpts...)
 	catalogStore := repository.NewCatalogStore(db)
 	uc := usecase.NewDecompositionUseCase(repo, catalogStore)
 	events := handler.NewEventHandler(uc)
@@ -256,6 +285,22 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			if err := specs.Subscribe(sub.key, sub.handle); err != nil {
 				closeAll()
 				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", catalogQueue, sub.key, err)
+			}
+		}
+		if erasureKeys != nil {
+			// evt.customer.deleted: anonymise the customer's decompositions, redact the audit rows and
+			// scrub the outbox rows in one transaction. A malformed body is dead-lettered without
+			// retries, a database failure is retried.
+			eraser := repository.NewEraser(sqlDB, erasureKeys, outboxRetention)
+			erasing, err := newConsumerFunc(conn, erasureExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+			if err != nil {
+				closeAll()
+				return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
+			}
+			closeAll = func() { _ = orders.Close(); _ = specs.Close(); _ = erasing.Close() }
+			if err := erasing.Subscribe(evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)); err != nil {
+				closeAll()
+				return nil, fmt.Errorf("failed to subscribe %s to %s: %w", erasureQueue, evtCustomerDeleted, err)
 			}
 		}
 		return closeAll, nil

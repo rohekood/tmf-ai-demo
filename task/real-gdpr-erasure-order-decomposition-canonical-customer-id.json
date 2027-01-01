@@ -1,0 +1,16 @@
+{
+  "title": "Canonical customer ids in order-decomposition's stored decompositions",
+  "description": "The order-decomposition erase (real-gdpr-erasure-order-decomposition) matches the canonical form of a customer id (erasure.CanonicalCustomerID) exactly, and the service now stores that form. Decompositions stored before it may hold a uuid customer id as it arrived (upper case, braced, urn:uuid: or unhyphenated), in the customer_id column, in service_order.customerId, in outbox payloads and in the audit copies, which an erase by the canonical id would miss. Model: appointment migration 000009_canonical_customer_id.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/order-decomposition",
+  "depends_on": [
+    "real-gdpr-erasure-order-decomposition"
+  ],
+  "checklist": [
+    {
+      "step": "A migration rewrites decompositions.customer_id, service_order.customerId, the customerId of outbox_events payloads and the audit copies (customer_id and the uuid-form user_name) to the canonical form, with a BEFORE INSERT OR UPDATE trigger as the permanent safety net, as appointment 000009; docs/architecture/MIGRATIONS.md s.3 maintenance-window note and a test over every id form",
+      "done": false
+    }
+  ]
+}

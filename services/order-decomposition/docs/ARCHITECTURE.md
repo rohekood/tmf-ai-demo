@@ -269,6 +269,51 @@ The termination order of a product (`services/order-management/docs/ARCHITECTURE
   deterministic, and Service Ordering checks the target exists and is of that specification, failing the delete order with a reason
   otherwise.
 
+### 1.2 GDPR erasure (`real-gdpr-erasure-order-decomposition`)
+Contract: `docs/architecture/PERSONAL_DATA.md` section 4; event shapes `docs/interfaces/customer-erasure.json`.
+`decompositions` is a supporting record of the order behind an invoice (class D3, kept 7 years), so on erasure
+it is **anonymised**, not deleted: the order, saga and item structure stay, the customer link and the place id go.
+
+* **Consumer.** `evt.customer.deleted` (`{"id": ...}`) on the exchange `customer.events`, on the durable queue named by
+  `ORDER_DECOMPOSITION_ERASURE_QUEUE` (`q.order-decomposition.customer.erasure`, dead-letter exchange
+  `q.order-decomposition.customer.erasure.dlx`, DLQ `.dlq`, binding `customer.events ->
+  q.order-decomposition.customer.erasure : evt.customer.deleted`, all in `scripts/rabbitmq/definitions.json` and pinned by
+  `cmd/server/topology_test.go`). A malformed body is dead-lettered without retries, a database failure is retried
+  (`erasure.Handler`). **The consumer is off while the variable is unset** (a warning is logged at start and no ledger
+  is checked): the chart and the compose file must set it together with `ERASURE_REF_KEY` (and `APP_ENV` outside
+  production), and tmf-gitops must declare the queue, because production declares queues passively. With the consumer
+  on, the service does not start without `ERASURE_REF_KEY` (`erasure.LoadConsumerKeys`).
+* **One transaction** (`repository.Eraser.EraseCustomer`, as `system.order-decomposition`, under the customer's
+  advisory lock): in the customer's `decompositions` rows `customer_id` and `service_order.customerId` become one fresh
+  tombstone id (`erased-<uuid>`) and the `SiteID` characteristic (the place id, s.1) is removed from every
+  `serviceOrderItem`; then the customer's `audit.logged_actions` rows are redacted in place (`audit.redact_subject`,
+  migration 000007: a redacted `decompositions` row keeps `id`, `order_id`, `saga_id`, `created_at`, `updated_at`;
+  `service_order` and `unmapped_items` are dropped; `user_name` equal to the customer becomes the tombstone);
+  the `outbox_events` rows whose payload names the customer (`customerId`, or `serviceOrder.customerId` for the
+  nothing-to-fulfil state change) lose their payload (`{"redacted": true}`) and, when still `PENDING`, become `DEAD`,
+  which the relay (it claims `PENDING` only) never publishes; published rows younger than
+  `ORDER_DECOMPOSITION_OUTBOX_RETENTION` lose their payload only; the user is removed from the headers of every row
+  written on behalf of the customer (stored `X-User-ID` or `user` equals the customer), whatever its age. The column
+  has no CHECK constraint, so `DEAD` needs no migration. The tombstone is written to `erased_customers` (migration
+  000006, only HMACs) and `evt.privacy.customer.erased` is queued in the outbox (no user header; the relay publishes
+  it to `privacy.events`). Outcome `erased` when anything changed, else `nothing_found`; a second delivery changes
+  nothing and confirms again. Counts: `decompositions`, `audit.logged_actions`, `outbox_events`,
+  `outbox_events.headers`.
+* **Canonical id.** The use case canonicalises the event's customer id (`erasure.CanonicalCustomerID`) before it stores
+  it, and the erase matches the canonical form. Rows stored before this change under a non-canonical form of a uuid
+  (upper case, braced, unhyphenated) are not found by it: `real-gdpr-erasure-order-decomposition-canonical-customer-id`.
+* **Late writes** (PERSONAL_DATA.md 4.5). `SaveDecomposition` checks the ledger under the customer's lock in the
+  transaction that stores the record. For an erased customer the decomposition is a legal record, so it is **stored
+  anonymised** under a tombstone id of its own, with no place id, and the outbox command (`cmd.service.order.create`
+  or the nothing-to-fulfil state change) is built from that anonymised record, so it never names the customer (the
+  use case hands the repository a builder for the event, not the event). A write whose acting user is an erased customer
+  is audited as `system.order-decomposition` and stores no user in its outbox headers. Without the consumer (no keys)
+  no ledger is read.
+* **Migrations 000006 and 000007.** Both set `lock_timeout = '5s'`. 000006's down file drops the ledger (`-- LOSSY`):
+  rolling back past it needs a backup first (`docs/architecture/MIGRATIONS.md`, `docs/BACKUP_RESTORE.md`); 000007's down
+  drops the two audit functions. The SQL is the kit's templates rendered once
+  (`TestErasureMigrations_AreTheKitsTemplatesRendered` fails when the template changes).
+
 ## 2. Operation
 * `DB_URL` (required), `RABBITMQ_URL`, `HTTP_PORT` (default 8080; `/healthz`, `/readyz`, `/health`),
   `SERVICE_CATALOG_URL` (scheme and host of the service catalog's REST API, for the one initial load of
@@ -276,7 +321,8 @@ The termination order of a product (`services/order-management/docs/ARCHITECTURE
   `http://service-catalog:8080`), `ORDER_DECOMPOSITION_CATALOG_RESYNC_INTERVAL` (a positive duration,
   default `10m`),
   `ORDER_DECOMPOSITION_OUTBOX_RETENTION` (published outbox rows
-  are pruned after it, default `168h`), and the `DB_*` pool settings of `pkg/dbpool`.
+  are pruned after it, default `168h`), `ORDER_DECOMPOSITION_ERASURE_QUEUE` (the GDPR erasure consumer's queue, off
+  while unset, s.1.2) with `ERASURE_REF_KEY` and `APP_ENV` (`docs/PRODUCTION_SECRETS.md`), and the `DB_*` pool settings of `pkg/dbpool`.
 * Compose database `tmf_order_decomposition_db` (`scripts/db-init.sql`, fresh volume only), host
   port `ORDER_DECOMPOSITION_PORT` (default 8090, probes only).
 * Deployment: `releases/charts/order-decomposition` (off by default in the `tmf-platform` umbrella; it
