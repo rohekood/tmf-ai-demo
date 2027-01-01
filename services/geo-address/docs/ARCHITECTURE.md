@@ -307,8 +307,10 @@ an **operator path** by address id (the id that the person's other records hold 
   (`GEO_ADDRESS_OPERATOR_PORT`, off when empty), bound to `127.0.0.1` only and never mounted on the
   public mux (`TestRun_OperatorErasesAnAddressAndWhatStoresIt` asserts both). The public API is
   unauthenticated (`gap-025-geo-address-api-auth`), so the operator path is protected by the
-  network: it is reachable from inside the pod (`kubectl exec`, `kubectl port-forward`), which
-  needs cluster access, and from nowhere else. No chart, Service or network policy change is
+  network: it is reachable only through `kubectl port-forward pod/<pod> <local>:<GEO_ADDRESS_OPERATOR_PORT>`
+  followed by curl from the operator's machine (the image is distroless, so there is
+  no shell or curl to exec into), which needs cluster access, and from nowhere else. The port must be
+  enabled through the chart's `env.extra`. No chart, Service or network policy change is
   needed and none exposes it. Rejected: a route on the public port (anyone could erase), a RabbitMQ
   command (the kit's consumer is customer-keyed, and a queue would be a shared broker change for
   an action with no caller).

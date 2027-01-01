@@ -61,6 +61,12 @@
       "recorded_by": "task-worker",
       "decision": "Retention item is satisfied by the merged #1063 (GEO_ADDRESS_RETENTION_DAYS, default 365, covers the register, stored validations and checks); no code change for it.",
       "rationale": "Owner decision: 365 days; the task only needed to confirm and document it in PERSONAL_DATA.md 3.8 and the service ARCHITECTURE.md."
+    },
+    {
+      "timestamp": "2027-01-01T13:22:50Z",
+      "recorded_by": "task-worker",
+      "decision": "The operator API is reached by `kubectl port-forward pod/<pod> <local>:<GEO_ADDRESS_OPERATOR_PORT>` plus curl from the operator's machine; every kubectl exec instruction was removed from the code comments, the service ARCHITECTURE.md and PERSONAL_DATA.md. The docs say the port is enabled through the chart's env.extra. The gis.md citation of main.go moved from line 192 to 200 (the consumer timeout line, shifted by earlier edits in this PR).",
+      "rationale": "The image is distroless (gcr.io/distroless/static-debian12): no shell or curl, so exec cannot work. Rejected: adding a debug image or a shell to the image (larger attack surface). The runbook step and chart values stay in the follow-up tasks."
     }
   ],
   "git": {
@@ -81,5 +87,5 @@
     ],
     "notes": "Geo-address has no customer-keyed column (contract decision 2026-12-28 of real-gdpr-erasure-contract: no event consumer, not in expectedServices), so an operator path by address id is the intended delivery. Geo-address suite green except peerguard (RabbitMQ testcontainer did not start, environmental, file untouched); coverage 100%; golangci-lint 0; vet/gofmt clean; modules standalone ok; mutation (skip the guard on audit redaction) killed by 3 repository tests; no conflict with #1065 in PERSONAL_DATA.md. Non-blocking findings tracked in real-gdpr-erasure-geo-address-followups. OVERRIDDEN by pr-decision 2027-01-01: shipping erasure instructions that cannot work is a defect in this PR's own deliverable, so the distroless/kubectl exec finding is blocking, not a follow-up. Everything else re-verified: coverage 100%, lint 0, repository mutation killed, merge-tree with main clean. Runbook and chart items stay in follow-ups."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

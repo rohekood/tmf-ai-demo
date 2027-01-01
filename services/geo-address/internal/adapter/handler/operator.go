@@ -13,8 +13,9 @@ const OperatorBase = "/operator/v1"
 
 // Operator serves the operator-only API. It is not part of the TMF API and is never mounted on the
 // public mux: cmd/server serves it on a listener of its own that binds the loopback interface
-// only (GEO_ADDRESS_OPERATOR_PORT), so it is reachable from inside the pod (kubectl exec,
-// kubectl port-forward) and from nowhere else.
+// only (GEO_ADDRESS_OPERATOR_PORT, enabled through the chart's env.extra), so it is reachable
+// only through kubectl port-forward (the image is distroless: nothing to exec into) and from nowhere
+// else.
 type Operator struct{ erase Eraser }
 
 // Eraser is the use case of the erasure.

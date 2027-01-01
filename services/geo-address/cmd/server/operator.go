@@ -9,9 +9,10 @@ import (
 
 // readOperatorPort reads GEO_ADDRESS_OPERATOR_PORT: the port of the operator API, which erases an
 // address by id (DELETE /operator/v1/geographicAddress/{id}). It binds 127.0.0.1 only, so the
-// API is reachable from inside the pod (kubectl exec, kubectl port-forward) and from nowhere
-// else, and it is the only authentication it has: what reaches the loopback interface is the
-// operator's. Empty (the default) is off.
+// API is reachable only through `kubectl port-forward pod/<pod> <local>:<port>` (the image is
+// distroless, so there is no shell or curl in it to use) and from nowhere else, and it is the
+// only authentication it has: what reaches the loopback interface is the operator's. Off by
+// default (empty); enable it through the chart's env.extra.
 func readOperatorPort(getEnv func(string) string) (string, error) {
 	port := strings.TrimSpace(getEnv("GEO_ADDRESS_OPERATOR_PORT"))
 	if port == "" {
