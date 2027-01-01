@@ -59,5 +59,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. All three items verbatim plus MOVED prefix; follow-up carries them in full, unticked. Claims verified on tmf-gitops origin/main 3bcb3d6: no appointment values/rabbitmq/images, expectedServices only shopping-cart, enable-appointment folds this task and carries all three, rabbitmq-queue-metrics-dlq-alerts exists, no open duplicate PR. erase.go ServiceName=appointment with customer-ref HMAC confirmation matches ERASURE_RUNBOOK 8.1/3. Decisions append-only, no other task edited. Reviewer fixed the follow-up description PR reference."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:12:38Z",
+    "verdict": "merge",
+    "notes": "Board-only diff (3 files, this task only). Checklist items verbatim vs origin/main with only the MOVED prefix; follow-up carries all three in full, unticked. Decisions append-only vs earlier commits (first 4 unchanged). Checked tmf-gitops origin/main 3bcb3d6: no appointment values/rabbitmq/images, enable-appointment folds this task and carries all three items; erase.go ServiceName=appointment; queue in scripts/rabbitmq/definitions.json. MOVED items are ticked as hand-off per board convention (same as merged siblings; owner-board-moved-item-tick-policy open); the work itself is not on gitops main and is tracked by the follow-up. validate_tasks.py: no violations."
   }
 }
