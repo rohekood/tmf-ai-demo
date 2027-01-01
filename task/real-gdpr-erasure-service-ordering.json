@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:23:24Z",
@@ -79,5 +79,11 @@
       "decision": "Out of scope, not filed as a question: activation_requests and the service-activation activations rows are not keyed by customer and stay, as PERSONAL_DATA.md 3.12 says; the 7-year deletion of anonymised orders is real-data-retention-policy.",
       "rationale": "Both are stated in PERSONAL_DATA.md already (3.12, 4.7); no new task is needed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-service-ordering",
+    "pr_number": 1099,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1099",
+    "pushed_at": "2027-01-01T13:26:56Z"
+  }
 }
