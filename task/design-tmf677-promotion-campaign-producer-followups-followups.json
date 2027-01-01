@@ -2,7 +2,7 @@
   "title": "Follow-ups from design-tmf677-promotion-campaign-producer-followups review",
   "description": "Non-blocking findings from the review of PR #1021 (https://github.com/rohekood/tmf-ai-demo/pull/1021), parent task design-tmf677-promotion-campaign-producer-followups.",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
   "milestone": "M3",
   "area": "docs/design (promotion service TMF671)",
   "depends_on": [
@@ -21,5 +21,11 @@
       "step": "promotion-campaign-event-producer test for the startup republish should also cover the tombstone case: a republish after Pricing stored a delete tombstone (equal or older timestamp) must not resurrect the campaign (Pricing newerThan is strict)",
       "done": true
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/design-tmf677-promotion-campaign-producer-followups-followups",
+    "pr_number": 1029,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1029",
+    "pushed_at": "2027-01-01T02:50:58Z"
+  }
 }
