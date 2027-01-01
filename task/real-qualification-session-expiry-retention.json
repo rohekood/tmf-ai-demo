@@ -22,7 +22,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:22:58Z",
@@ -54,5 +54,11 @@
       "decision": "docs/architecture/PERSONAL_DATA.md (a listed in-flight area) is edited only in the two qualification rows (3.8 sessions, audit), because the task's checklist requires it.",
       "rationale": "Minimal, row-local edit to avoid conflicts with the other PERSONAL_DATA.md work."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-qualification-session-expiry-retention",
+    "pr_number": 1100,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1100",
+    "pushed_at": "2027-01-01T13:29:03Z"
+  }
 }
