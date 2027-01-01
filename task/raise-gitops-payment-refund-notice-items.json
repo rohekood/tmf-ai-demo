@@ -68,5 +68,5 @@
     ],
     "notes": "Items verbatim with only the MOVED prefix; follow-up carries all five unticked (items 2, 4, 5 corrected and documented); decisions append-only; gitops claims verified on tmf-gitops main 6fa6bae (no rabbitmq account-payment/billing-invoicing folders, tmf-platform.yaml has no account-payment values, issuer egress pattern in network-policies/tmf.yaml, PR #31 merged with the content on enable-account-payment/enable-billing-invoicing); refunds only via the operator route (payment:refund:any) and the order-cancel saga, no scheduler; real-payment-refund-on-cancel-followups tracks 'Nothing consumes evt.payment.refunded'. Board-only; CI not awaited per orchestrator. | pr-decision override: accept withdrawn, see comments. Everything else verified: refunds only via operator route (refund.go:47) and order-cancel saga (saga.go:202); items verbatim with MOVED prefix; decisions append-only; diff is only this task's files."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }

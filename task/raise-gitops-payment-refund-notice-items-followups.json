@@ -13,7 +13,11 @@
       "done": false
     },
     {
-      "step": "account-payment.env.authIssuerUrl (the exact token issuer, trailing slash included) and account-payment.env.authAudience in clusters/dev/release/apps/tmf-platform.yaml (the tmf-platform umbrella guard refuses account-payment.enabled=true without both), and the issuer's JWKS opened for the account-payment pod on HTTPS 443 to public addresses in clusters/dev/release/infra/network-policies/tmf.yaml (chart networkPolicy stays off in dev, so not networkPolicy.egress.auth.to)",
+      "step": "account-payment.env.authIssuerUrl (the exact token issuer, trailing slash included) and account-payment.env.authAudience in clusters/dev/release/apps/tmf-platform.yaml (the account-payment chart is 0.5.0 and the umbrella 0.46.0), and with networkPolicies on, networkPolicy.egress.auth.to pinned for the issuer's JWKS on 443",
+      "done": false
+    },
+    {
+      "step": "Dev correction to the item above: dev keeps the chart networkPolicy off, so the issuer egress on HTTPS 443 goes in clusters/dev/release/infra/network-policies/tmf.yaml, following the allow-bff-auth0-egress pattern, not in networkPolicy.egress.auth.to; the chart versions are now account-payment 0.8.0 and the umbrella 0.56.0",
       "done": false
     },
     {
@@ -36,6 +40,12 @@
       "recorded_by": "task-worker",
       "decision": "Carries the five items of raise-gitops-payment-refund-notice-items unticked; items 2 and 4 are corrected.",
       "rationale": "See the decisions of raise-gitops-payment-refund-notice-items: the manifests are not on tmf-gitops main, and the dev network policy lives in tmf.yaml, not the chart values. Item 4 would otherwise pass vacuously."
+    },
+    {
+      "timestamp": "2027-01-01T21:19:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Restored the original item 2 text verbatim (unticked) and carried the dev correction as a separate new unticked item.",
+      "rationale": "Review found item 2 had been reworded smaller, dropping the networkPolicy.egress.auth.to/JWKS 443 condition and chart-version parenthetical. Rewording a handed-off item loses scope; a separate correction item keeps the original requirement and records the dev-specific network-policy path (tmf.yaml, allow-bff-auth0-egress pattern) and current versions (account-payment 0.8.0, umbrella 0.56.0). Rejected: editing the original text in place."
     }
   ]
 }
