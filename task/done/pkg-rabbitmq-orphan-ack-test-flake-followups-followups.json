@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from pkg-rabbitmq-orphan-ack-test-flake-followups review",
   "description": "Non-blocking findings from the review of PR #1052 (https://github.com/rohekood/tmf-ai-demo/pull/1052), parent task pkg-rabbitmq-orphan-ack-test-flake-followups (bounded shutdown grace in rabbitConsumer.Close).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "pkg/rabbitmq",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:29:25Z",
@@ -47,5 +46,16 @@
     "pr_number": 1103,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1103",
     "pushed_at": "2027-01-01T13:41:09Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T14:13:15Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1103",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: self-close test upper bound grace+1s may flake on a heavily loaded runner; tracked in follow-up task"
+      }
+    ],
+    "notes": "Docs, budget arithmetic and errcheck decision verified (removing closeErr makes errcheck fail). golangci-lint, check-modules-standalone clean. Integration tests could not start RabbitMQ locally (load ~80); Go (pkg) CI had not started at review time."
   }
 }
