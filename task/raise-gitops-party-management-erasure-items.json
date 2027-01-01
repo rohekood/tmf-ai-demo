@@ -33,11 +33,34 @@
       "rationale": "Checked tmf-gitops origin/main (3bcb3d6), its task/ board and open PRs (#33-#38) on 2027-01-01: none concerns party-management erasure. Item 1: tmf-platform.yaml sets party-management.env.erasure.secretName: customer-management-erasure (PR #22, 342b48a), the Secret is SOPS-delivered, so nothing secret is in plain text and the chart key ERASURE_REF_KEY matches. Item 3: the runbook 8.1 says party-management's evt.privacy.customer.erased carries the HMAC of the party id, so customer-management logs 'no request' for it and must not wait for it; gitops deliberately lists only shopping-cart (comment in tmf-platform.yaml). Listing it would leave every erasure request unfinished; rejected, and the item was corrected rather than followed. Item 2: the dev broker has one guest user with .* rights shared by every service (no per-service users in clusters/dev/release/rabbitmq), so publishing to privacy.events already works; restricting rights is the existing task raise-gitops-per-service-broker-users, whose design must include party-management publish on privacy.events; its checklist is not edited here; stays unticked until per-service users exist. Item 4: party-management 0.7.7 is already deployed in dev, so migration 000018 has run; there is no evidence here of a backup or window, and for any further environment (production) the window is still needed; stays unticked. A duplicate gitops task was rejected because it would restate PR #22 and the per-service broker users task."
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "git": {
     "branch": "task/raise-gitops-party-management-erasure-items",
     "pr_number": 1170,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1170",
     "pushed_at": "2027-01-01T21:05:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:02:06Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1170",
+    "verdict": "needs_work",
+    "notes": "Board-only PR. Technical findings verified: tmf-gitops origin/main tmf-platform.yaml sets party-management env.erasure.secretName customer-management-erasure and expectedServices lists only shopping-cart with a comment citing runbook 8.1; runbook 8.1 and customer-management privacy/confirm.go (AddConfirmation keyed by customer_ref, warns 'no request' for unknown ref) confirm party-management must not be in ERASURE_EXPECTED_SERVICES. The defects are in how the checklist was edited.",
+    "comments": [
+      {
+        "summary": "Item 3 was reworded to the opposite meaning and ticked. docs/TASK_BOARD_CONVENTIONS.md: an item that is wrong/superseded/never implemented is never ticked, prefixed or reworded to look done, and items keep original text. Restore the original text 'customer-management's ERASURE_EXPECTED_SERVICES includes party-management' (unticked or handed off as 'MOVED to <task>: <original>' to a follow-up task created in this PR that states the item is wrong and carries the correct check), and append a decision citing runbook 8.1 and privacy/confirm.go.",
+        "file": "task/raise-gitops-party-management-erasure-items.json",
+        "line": 28
+      },
+      {
+        "summary": "Item 1 lost its original wording ('the tmf-gitops owner lifts the hold or approves this item first') when it was extended. Keep the original text verbatim and add the delivered evidence (PR #22, 342b48a) separately or in a decision.",
+        "file": "task/raise-gitops-party-management-erasure-items.json",
+        "line": 12
+      },
+      {
+        "summary": "Items 2 and 4 stay unticked, so the task cannot close. Hand them off per the convention: item 2 as 'MOVED to raise-gitops-per-service-broker-users: <original>' (that task's description does not mention party-management publish on privacy.events, and its checklist must not be edited here, so create <id>-followups in this PR carrying the item unticked); item 4 as MOVED to a follow-up task in this PR (production maintenance window + backup for migration 000018; dev already runs party-management 0.7.7). Each with a decisions entry. Whether a MOVED item is ticked is an open owner question (task owner-board-moved-item-tick-policy); do not tick around the validator.",
+        "file": "task/raise-gitops-party-management-erasure-items.json",
+        "line": 17
+      }
+    ]
   }
 }
