@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:02:15Z",
@@ -105,16 +105,16 @@
     "pushed_at": "2027-01-01T13:07:54Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T13:24:22Z",
+    "reviewed_at": "2027-01-01T17:11:02Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1091",
     "verdict": "needs_work",
     "comments": [
       {
-        "summary": "Down migration 000005 drops the erased_customers tombstone ledger but has no first-line '-- LOSSY: <what is lost>' comment, required by docs/architecture/MIGRATIONS.md s.4 (appointment 000007 has it); also state in the rating docs/PR that rolling back past 000005 needs a backup first",
-        "file": "services/rating/internal/adapter/repository/migrations/000005_erased_customers.down.sql",
-        "line": 1
+        "summary": "PR is DIRTY/CONFLICTING against main: conflicts in docs/architecture/PERSONAL_DATA.md and scripts/check-helm-charts.sh (main changed both after the rebase). Rebase on origin/main, resolve keeping main's hunks plus the rating rows and the rating ERASURE_REF_KEY checks, re-run check-helm-charts and CI, and check migration numbers and the umbrella version (main is 0.55.1) are still the next free ones.",
+        "file": "scripts/check-helm-charts.sh",
+        "line": 673
       }
     ],
-    "notes": "Everything else passed: rating tests by package with -race, coverage gate 100%, golangci-lint 0 issues, go vet, gofmt, check-helm-charts, check-modules-standalone, check-external-doc-citations, check-rabbitmq-gitops-sync against tmf-gitops; Chart.lock equals helm dependency update; merge-tree against #1065 branch and main clean; mutation (skip audit redaction) fails 3 tests. Non-blocking findings are in real-gdpr-erasure-rating-followups. shellcheck is not installed."
+    "notes": "Everything else passed: CI at fa1ee0f8 green (Go services/rating race tests and 100% gate); golangci-lint 0 issues; check-helm-charts OK; check-rabbitmq-gitops-sync against tmf-gitops OK; migrations 000005/000006 follow MIGRATIONS.md (next free numbers, up and down, down 000005 starts with -- LOSSY:); consumer gated by RATING_ERASURE_QUEUE (unset = off); chart rating 0.3.0 and umbrella 0.56.0 with Chart.lock per KUBERNETES.md s.6; PERSONAL_DATA.md touches only rating rows; only tasks created or owned by this PR are edited; mutation by reading: dropping the !erased guard in CreateCharges, the ledger check in CreateUsageCharge or the exchangeFor switch is caught by TestCreateCharges_AfterTheEraseStores..., TestCreateUsageCharge_AfterTheEraseIsRefused... and the outbox worker test. No new non-blocking findings; existing follow-ups stand."
   }
 }
