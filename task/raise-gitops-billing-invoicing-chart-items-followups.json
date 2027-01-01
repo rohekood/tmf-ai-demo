@@ -1,0 +1,69 @@
+{
+  "title": "Follow-ups from raise-gitops-billing-invoicing-chart-items",
+  "description": "Follow-up of raise-gitops-billing-invoicing-chart-items (its six items are handed off here as MOVED, in full and unticked, with the parent's original wording). The Billing and Invoicing items are on the tmf-gitops board as enable-billing-invoicing, but none of the manifests are on tmf-gitops main (checked 2027-01-01: no clusters/dev/release/rabbitmq/billing-invoicing, no clusters/dev/images/billing-invoicing, no billing-invoicing values, no billing-invoicing network-policy rules). The tmf-gitops dev cluster differs from the wording of several parent items; those corrections are separate items at the end of the checklist. Owner rule: bills are charged consent-first, so collection stays off (see the last correction item). Each item is delivered only when it is on tmf-gitops main.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-billing-invoicing-chart-items"
+  ],
+  "checklist": [
+    {
+      "step": "Database tmf_billing_invoicing_db and its role (as in scripts/db-init.sql); the service migrates its schema at start. The chart reads BILLING_INVOICING_DB_URL from tmf-secrets",
+      "done": false
+    },
+    {
+      "step": "Secret key in tmf-secrets: BILLING_INVOICING_DB_URL (postgres://<role>:<password>@<host>:5432/tmf_billing_invoicing_db, sslmode as the others); RABBITMQ_URL already exists (its wiring, the broker credential and topology are in raise-gitops items of gap-025-invoicing-chart-broker)",
+      "done": false
+    },
+    {
+      "step": "Auth API: the scopes bill:read (a customer's own bills and credit notes), bill:read:any (operators) and billrun:create:any (whoever starts a bill run, operators only) on the API of the Auth0 tenant that issues the tokens, with the audience the chart's env.authAudience names; grant them to the operator role and to the caller of the periodic bill run (gap-025-invoicing-periodic-run); the BFF or any service reading bills needs a token with bill:read or bill:read:any. Add the customer-id claim key if it is not the service default (env.customerIdClaimKey)",
+      "done": false
+    },
+    {
+      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml once Rating is deployed: billing-invoicing.enabled=true, billing-invoicing.env.ratingUrl (the rating release's Service, e.g. http://<release>-rating:8080), billing-invoicing.env.authIssuerUrl (exact issuer, trailing slash) and authAudience (the umbrella refuses to render without the three), the broker settings from gap-025-invoicing-chart-broker, and env.appEnv=production where applicable. The API is behind a bearer token but still expose it through no ingress or gateway mapping",
+      "done": false
+    },
+    {
+      "step": "Enable networkPolicy for billing-invoicing with the other charts (see raise-gitops-netpol-enablement-items): pin egress to Postgres, to the rating pods (egress.rating.to) and the broker; 443 stays open for the JWKS; ingress.from names the pods that run the periodic bill run once gap-025-invoicing-periodic-run exists",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    },
+    {
+      "step": "Correction to the database and Secret items: in the dev cluster the Secret is billing-invoicing-secrets (env.secretName), not tmf-secrets, SOPS-encrypted in rainoko/enercon-gitops as in enable-billing-invoicing, with keys BILLING_INVOICING_DB_URL, RABBITMQ_URL, RATING_CLIENT_SECRET, ACCOUNT_PAYMENT_CLIENT_SECRET and ORDER_MANAGEMENT_CLIENT_SECRET (the last only when env.orderManagementUrl is set). scripts/db-init.sql only runs CREATE DATABASE tmf_billing_invoicing_db and creates no role, so the database role is created gitops-side",
+      "done": false
+    },
+    {
+      "step": "Correction to the values item: the umbrella guard (releases/charts/tmf-platform/templates/guards.yaml) requires more than ratingUrl, authIssuerUrl and authAudience: also env.rating.tokenUrl and env.rating.clientId, env.accountPaymentUrl and env.accountPayment.clientId (and env.orderManagementUrl with env.orderManagement.clientId together when order lookups are wanted). Set them as enable-billing-invoicing lists",
+      "done": false
+    },
+    {
+      "step": "Correction to the network policy item: the chart networkPolicy values stay off in dev, so the rules (Postgres, broker and Auth0 443 egress, egress to rating, account-payment and order-management on 8080 and the matching ingress on each callee) go in clusters/dev/release/infra/network-policies/tmf.yaml, as enable-billing-invoicing states. The periodic bill run caller does not exist yet (gap-025-invoicing-periodic-run is open), so the billrun:create:any grant and the ingress for its pods wait on it",
+      "done": false
+    },
+    {
+      "step": "Refresh the stale wording in tmf-gitops task/enable-billing-invoicing.json (image precondition item): it says tmf-ai-demo has no billing-invoicing-v* tag and no billing-invoicing CI workflow (written 2026-12-31), but tags billing-invoicing-v1.0.0 to v1.0.3 exist and .github/workflows/billing-invoicing-ci.yml exists, so the precondition is satisfiable",
+      "done": false
+    },
+    {
+      "step": "Consent-first (owner rule): leave billing-invoicing.env.collectionEnabled unset (BILL_COLLECTION_ENABLED false, the chart default) in the deployment values; enable bill collection only through raise-gitops-billing-collection-items once consent at checkout and proof exist",
+      "done": false
+    },
+    {
+      "step": "Fix the wording of the values correction item: billing-invoicing's umbrella guard (releases/charts/tmf-platform/templates/guards.yaml) does not require env.orderManagementUrl or env.orderManagement.clientId; they are optional and set together (releases/charts/billing-invoicing/values.yaml), so state them as optional rather than as part of what the guard requires",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:24:01Z",
+      "recorded_by": "task-worker",
+      "decision": "Items carried here verbatim from raise-gitops-billing-invoicing-chart-items, unticked; every correction is its own new item at the end.",
+      "rationale": "Follow-up wording rule and docs/TASK_BOARD_CONVENTIONS.md: a MOVED item keeps the parent's original text. The dev-cluster corrections (billing-invoicing-secrets, umbrella guard values, tmf.yaml network policy, stale enable-billing-invoicing image wording, consent-first collection) are checkable on their own. Rejected: appending parentheses to carried items, which rewrites moved wording."
+    }
+  ]
+}
