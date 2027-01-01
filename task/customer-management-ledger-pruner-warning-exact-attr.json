@@ -1,0 +1,22 @@
+{
+  "title": "Make the ledger-pruner warning test match the setting attribute exactly",
+  "description": "Non-blocking finding from PR #1101's pr-decision (merged as 6a74ba6d). TestLedgerPrunerWarnsNamingTheSettingWhenNoRetentionIsSet in services/customer-management/internal/privacy/followups_test.go checked the text log for the substring setting=ERASURE_LEDGER_RETENTION, so a suffix mutation of the setting name (ERASURE_LEDGER_RETENTIONX) still passed. Compare the parsed slog record's attributes for equality instead. Kept to the test file because PR #1137 also touches services/customer-management (erasure_store.go).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/customer-management",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Switch the test to a slog JSON handler and assert level, msg and the setting attr by equality on the parsed record (services/customer-management/internal/privacy/followups_test.go only).",
+      "done": true
+    },
+    {
+      "step": "Prove it: mutate the setting name in worker.go to ERASURE_LEDGER_RETENTIONX, see the test fail, revert the mutation.",
+      "done": true
+    },
+    {
+      "step": "Run golangci-lint and go vet on the package and the privacy tests; CI's Go (customer-management) job is the coverage record.",
+      "done": true
+    }
+  ]
+}

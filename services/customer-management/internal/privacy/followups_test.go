@@ -3,6 +3,7 @@ package privacy_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"testing"
@@ -79,14 +80,16 @@ func TestLedgerPrunerWarnsNamingTheSettingWhenNoRetentionIsSet(t *testing.T) {
 	for _, retention := range []time.Duration{0, -time.Hour} {
 		var buf bytes.Buffer
 		prev := slog.Default()
-		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
 		r := newRig(t)
 		r.svc.LedgerPruner(ctx, retention, time.Millisecond)
 		slog.SetDefault(prev)
 
-		assert.Contains(t, buf.String(), "level=WARN", retention.String())
-		assert.Contains(t, buf.String(), "erasure ledger retention is not set", retention.String())
-		assert.Contains(t, buf.String(), "setting=ERASURE_LEDGER_RETENTION", retention.String())
+		var rec map[string]any
+		require.NoError(t, json.Unmarshal(buf.Bytes(), &rec), "exactly one JSON record: %s", buf.String())
+		assert.Equal(t, "WARN", rec["level"], retention.String())
+		assert.Equal(t, "erasure ledger retention is not set: completed and voided requests are kept for ever", rec["msg"], retention.String())
+		assert.Equal(t, "ERASURE_LEDGER_RETENTION", rec["setting"], retention.String())
 		assert.Empty(t, r.store.pruned)
 	}
 }
