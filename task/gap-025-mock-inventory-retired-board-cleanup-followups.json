@@ -13,8 +13,8 @@
       "done": true
     },
     {
-      "step": "gap-025-checkout-capacity-hold-followups: reword step 1 (resource-allocation now answers both the saga and the capacity query and releases/charts/resource-allocation exists, so drop the mock-inventory chart and README clause) so the remaining work is only stating in the umbrella wiring and releases/charts/tmf-platform/README.md that a deployment running the checkout saga must enable resource-allocation",
-      "done": false
+      "step": "MOVED to checkout-saga-requires-resource-allocation-note: gap-025-checkout-capacity-hold-followups: reword step 1 (resource-allocation now answers both the saga and the capacity query and releases/charts/resource-allocation exists, so drop the mock-inventory chart and README clause) so the remaining work is only stating in the umbrella wiring and releases/charts/tmf-platform/README.md that a deployment running the checkout saga must enable resource-allocation",
+      "done": true
     }
   ],
   "questions": [],
@@ -30,6 +30,12 @@
       "recorded_by": "task-worker",
       "decision": "Item 2 left unticked: gap-025-checkout-capacity-hold-followups step 1 is another task's checklist, which this worker must not edit; the reword is left to that task's owner.",
       "rationale": "The board rule forbids editing another task's checklist, and the task text itself says the owner applies the fix. Rewording it here would also race any agent working that task, and the README/umbrella wiring it describes sits in releases/charts/tmf-platform, an area in flight. Rejected: editing the checklist anyway, and ticking without the deliverable."
+    },
+    {
+      "timestamp": "2027-01-01T16:06:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 ticked as MOVED to the new task checkout-saga-requires-resource-allocation-note instead of being done here.",
+      "rationale": "It rewords another task's checklist (gap-025-checkout-capacity-hold-followups), which a worker must not edit, and its deliverable lives in releases/charts/tmf-platform, which is in flight. The coordinator declined to authorise the edit and asked for a new task carrying the README/values statement. Rejected: editing the other checklist, and leaving the item unticked."
     }
   ],
   "stage": "in_review",
