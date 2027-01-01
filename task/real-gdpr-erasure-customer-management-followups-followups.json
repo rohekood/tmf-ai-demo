@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-customer-management-followups review",
   "description": "Non-blocking findings from the review of PR #1048 (https://github.com/rohekood/tmf-ai-demo/pull/1048) of task real-gdpr-erasure-customer-management-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/customer-management",
   "depends_on": [
@@ -9,16 +9,24 @@
   ],
   "checklist": [
     {
-      "step": "The MOVED item 'audit copies of erasure_requests rows follow the 13 month audit period' points at real-audit-log-retention, but that task (task/real-audit-log-retention.json) does not mention erasure_requests: add a checklist item or a sentence to its description so the audit.logged_actions rows that the erasure_requests audit trigger (migration 17) writes, including the DELETE rows the new pruner now produces, are covered by its per-service retention decision",
-      "done": false
+      "step": "The MOVED item 'audit copies of erasure_requests rows follow the 13 month audit period' points at real-audit-log-retention, but that task (task/real-audit-log-retention.json) does not mention erasure_requests: add a checklist item or a sentence to its description so the audit.logged_actions rows that the erasure_requests audit trigger (migration 17) writes, including the DELETE rows the new pruner now produces, are covered by its per-service retention decision [REWORDED: real-audit-log-retention is another task and is not edited; the item is now: create follow-up task real-audit-log-retention-erasure-requests (depends_on real-audit-log-retention) that covers these rows]",
+      "done": true
     },
     {
       "step": "LockCustomer uses pg_advisory_xact_lock(hashtextextended(...)) with a string prefix per key space ('customer-erasure-ref:', 'customer-erasure-party:'); the 64-bit hash collision only causes waiting, but the lock key space is shared database-wide with any other advisory lock of the service (none exist today). Record the prefix convention in the service ARCHITECTURE.md (one line: every advisory lock key is hashed from a prefixed string; lock order is customer then party) so a later lock cannot introduce an order inversion",
-      "done": false
+      "done": true
     },
     {
       "step": "LedgerPruner logs the \"erasure ledger retention is not set\" warning for retention <= 0 (unset and explicit 0), and the runbook and PRODUCTION_SECRETS.md promise it, but no test asserts the warning: capture slog in TestLedgerPrunerRunsPassesUntilTheContextEndsAndNeverWithoutARetention (internal/privacy/followups_test.go:74) and assert the message and the setting attribute",
-      "done": false
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:28:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 is met by creating the follow-up task real-audit-log-retention-erasure-requests (depends_on real-audit-log-retention) instead of editing real-audit-log-retention.",
+      "rationale": "Rules forbid editing another task's checklist; the description edit the item suggests would also change that task. Rejected: adding a checklist item there. The follow-up carries the erasure_requests coverage (INSERT/UPDATE and pruner DELETE audit rows) once the retention design exists."
     }
   ]
 }
