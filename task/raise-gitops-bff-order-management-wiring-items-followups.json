@@ -13,11 +13,11 @@
       "done": false
     },
     {
-      "step": "Same tmf-gitops task: secret key ORDER_MANAGEMENT_CLIENT_SECRET in tmf-secrets (the key bff env.orderManagement.clientSecretKey reads).",
+      "step": "Same tmf-gitops task: secret key ORDER_MANAGEMENT_CLIENT_SECRET in tmf-secrets (the key bff env.orderManagement.clientSecretKey reads)",
       "done": false
     },
     {
-      "step": "Same tmf-gitops task: values in clusters/dev/release/apps/tmf-platform.yaml: bff.env.orderManagement.url (http://<release>-order-management:8080), clientId; and, when networkPolicy is enabled, order-management.networkPolicy.ingress.bffPods=true (the umbrella refuses bffPods without the bff url, and the url without bffPods, once order-management.networkPolicy.enabled); then drop the ORDER_MANAGEMENT_* entries from bff.env.extra if set there for the appointment routes.",
+      "step": "Same tmf-gitops task: values in clusters/dev/release/apps/tmf-platform.yaml: bff.env.orderManagement.url (http://<release>-order-management:8080), clientId; and, when networkPolicy is enabled, order-management.networkPolicy.ingress.bffPods=true (the umbrella refuses bffPods without the bff url, and the url without bffPods, once order-management.networkPolicy.enabled); then drop the ORDER_MANAGEMENT_* entries from bff.env.extra if set there for the appointment routes",
       "done": false
     },
     {

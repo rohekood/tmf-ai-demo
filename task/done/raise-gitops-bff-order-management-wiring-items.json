@@ -1,7 +1,7 @@
 {
   "title": "Raise the BFF to Order Management wiring items on the tmf-gitops board",
   "description": "releases/charts/bff now has env.orderManagement and the order-management chart has networkPolicy.ingress.bffPods (gap-008-bff-order-read-chart-wiring). Configuring them in the cluster is in the tmf-gitops repository, which this board must not edit; this task tracks getting the items onto the tmf-gitops board (a task file there, done through its own pipeline).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -52,28 +52,11 @@
       "rationale": "Review round 1: the original wording (BFF client allowed only order:read:any and order:cancel:any) is false now that the BFF needs order:create:any (services/self-service/bff/cmd/server/main.go:65; owner-auth0-bff-m2m-order-create-any), so a plain tick would claim something untrue. Rejected: unticking it, because the board task enable-order-management exists and the remaining work is tracked in the follow-up."
     }
   ],
-  "stage": "in_review",
   "review": {
-    "reviewed_at": "2027-01-01T21:21:06Z",
+    "reviewed_at": "2027-01-01T21:23:00Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1194",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Item 1 is ticked but its exact wording ('allowed only order:read:any and order:cancel:any') is no longer true: services/self-service/bff/cmd/server/main.go:65 (orderManagementTerminateScope = order:create:any) makes the BFF also need order:create:any (owner-auth0-bff-m2m-order-create-any), and tmf-gitops main task/enable-order-management.json names only read:any and cancel:any. Untick item 1, or mark it 'MOVED to the follow-up: <original verbatim>' with a decision and carry it verbatim and unticked in the follow-up.",
-        "file": "task/raise-gitops-bff-order-management-wiring-items.json",
-        "line": 15
-      },
-      {
-        "summary": "Follow-up items 1 and 2 are not verbatim: the correction ('Correct check: ...') is appended inside the carried item. Per the follow-up wording rule, carry each MOVED item exactly as in the parent (unticked) and put each correction (bff-secrets, order:create:any, dev netpol via tmf.yaml) in a separate new unticked item.",
-        "file": "task/raise-gitops-bff-order-management-wiring-items-followups.json",
-        "line": 14
-      },
-      {
-        "summary": "Add a separate follow-up item to correct the gitops board task enable-order-management (order:read:any and order:cancel:any only) to include order:create:any; append-only decisions otherwise.",
-        "file": "task/raise-gitops-bff-order-management-wiring-items-followups.json",
-        "line": 14
-      }
-    ],
-    "notes": "Verified: BFF uses order:create:any at main.go:65; owner-auth0-bff-m2m-order-create-any exists; dev Secret is bff-secrets (tmf-platform.yaml lines 21-23); tmf-platform.yaml has no bff.env.orderManagement; diff is only this task's two files. Decisions append-only. Board-only, no CI wait."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after round 1: all four parent items are MOVED with the original text verbatim (ticked as hand-off, decisions appended, none edited); the follow-up carries items 1-4 verbatim and unticked (reviewer removed a trailing period added to follow-up items 2 and 3); corrections (bff-secrets, dev network policy via tmf.yaml, order:create:any in enable-order-management) are separate unticked items. Verified on tmf-gitops origin/main 7cc7792: tmf-platform.yaml has bff-secrets and no bff.env.orderManagement; network-policies/tmf.yaml and rabbitmq dir exist; task/enable-order-management.json lists only order:read:any and order:cancel:any, and its BFF wiring item is open. BFF needs order:create:any at services/self-service/bff/cmd/server/main.go:65; owner-auth0-bff-m2m-order-create-any exists. Diff is only this task's two files; no duplicate gitops task or PR. Board-only, no CI wait."
   }
 }
