@@ -79,5 +79,11 @@
       "rationale": ".devcontainer and .claude/ are outside this task's area and .claude/ is a human merge path; that task already asks for shellcheck pinned to v0.10.0 and a harness check."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-gdpr-erasure-order-management-followups",
+    "pr_number": 1085,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1085",
+    "pushed_at": "2027-01-01T12:44:27Z"
+  }
 }
