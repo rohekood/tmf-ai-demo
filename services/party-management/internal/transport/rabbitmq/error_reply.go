@@ -79,6 +79,10 @@ func classifyError(err error) (code, message string) {
 		return CodeInvalidInput, domain.ErrAttachmentURLOnStored.Error()
 	case errors.Is(err, domain.ErrPartyErased):
 		return CodeConflict, domain.ErrPartyErased.Error()
+	case errors.Is(err, domain.ErrStatusTransition):
+		return CodeConflict, domain.ErrStatusTransition.Error()
+	case errors.Is(err, domain.ErrInvalidStatus):
+		return CodeInvalidInput, domain.ErrInvalidStatus.Error()
 	case errors.Is(err, domain.ErrNotErasable):
 		return CodeConflict, domain.ErrNotErasable.Error()
 	case errors.Is(err, domain.ErrInvalidPayload), errors.As(err, &syntaxErr), errors.As(err, &typeErr):

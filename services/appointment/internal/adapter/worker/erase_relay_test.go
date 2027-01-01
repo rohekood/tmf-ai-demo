@@ -34,9 +34,12 @@ func (c relayingCanceller) CancelForErasure(ctx context.Context, id string) (*do
 }
 
 // The relay runs after every cancel of phase 1 and again after the erase: nothing it publishes names
-// the customer, and no row that names the customer is left for it (PERSONAL_DATA.md 3.6). The visit
-// is cancelled at the workforce system and in the database all the same. Mutation check: wiring the
-// plain Scheduling.Cancel (which records both cancel events) makes this fail.
+// the customer, and no row that names the customer is left for it (PERSONAL_DATA.md 3.6). It does
+// relay the anonymised evt.appointment.cancelled and evt.workorder.cancelled of each visit (TMF646
+// AppointmentStateChangeEvent, TMF697): ids, technician, slot and new state only. Mutation checks:
+// wiring the plain Scheduling.Cancel (both cancel events with the customer and order) fails the
+// customer assertions; wiring CancelForErasure to record nothing removes the cancel events from the
+// relayed keys (the scrub exclusion is covered in the repository package).
 func TestEraseCustomer_TheRelayNeverPublishesTheCancelEventsOfTheErasedCustomer(t *testing.T) {
 	db := newDB(t)
 	at := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
@@ -87,9 +90,20 @@ func TestEraseCustomer_TheRelayNeverPublishesTheCancelEventsOfTheErasedCustomer(
 	for _, c := range pub.calls[booked:] {
 		assert.NotContains(t, c.Body, customer, c.Key)
 		assert.NotContains(t, c.Body, order, c.Key)
-		assert.NotContains(t, c.Key, "cancelled", "no cancel event of the erased visits is relayed")
 	}
-	assert.Equal(t, []string{erasure.ConfirmationRoutingKey}, keysOf(pub.calls[booked:]), "only the confirmation goes out")
+	assert.ElementsMatch(t, []string{
+		"evt.appointment.cancelled", "evt.workorder.cancelled", "evt.appointment.cancelled", "evt.workorder.cancelled", erasure.ConfirmationRoutingKey,
+	}, keysOf(pub.calls[booked:]), "the anonymised cancel events of both visits, then the confirmation")
+	cancelled := 0
+	for _, c := range pub.calls[booked:] {
+		if c.Key == erasure.ConfirmationRoutingKey {
+			continue
+		}
+		cancelled++
+		assert.Contains(t, c.Body, `"anonymised":true`, c.Key)
+		assert.Contains(t, c.Body, `"cancelled"`, c.Key)
+	}
+	assert.Equal(t, 4, cancelled)
 	for _, id := range ids {
 		var status string
 		require.NoError(t, db.Raw("SELECT status FROM appointments WHERE id = ?", id).Scan(&status).Error)

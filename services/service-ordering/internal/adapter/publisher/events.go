@@ -171,3 +171,45 @@ func toDeactivationCreate(a domain.Activation) deactivationCreate {
 		ServiceSpecification: specRef{ID: a.SpecificationID, ReferredType: a.SpecificationType},
 	}
 }
+
+// jeopardyAlertEvent is evt.service.order.jeopardy.alert.created: the TMF641 ServiceOrderJeopardyAlert
+// (id, alertDate, exception, jeopardyType, message, name, serviceOrder: ServiceOrderRef) of a
+// compensating deactivation that failed or was abandoned, leaving a configuration on the network.
+type jeopardyAlertEvent struct {
+	Alert jeopardyAlert `json:"serviceOrderJeopardyAlert"`
+}
+
+type orderRef struct {
+	ID           string `json:"id"`
+	ReferredType string `json:"@referredType"`
+}
+
+type jeopardyAlert struct {
+	ID           string `json:"id"`
+	JeopardyType string `json:"jeopardyType"`
+	Exception    string `json:"exception"`
+	Message      string `json:"message"`
+	Name         string `json:"name"`
+	// ServiceOrder is the TMF641 ServiceOrderRef of the order the configuration belongs to. The
+	// rest are documented extensions: ServiceOrderItemID the item, ActivationExternalID the
+	// activation whose configuration stays on the network, State and Attempts the compensation's.
+	ServiceOrder         orderRef  `json:"serviceOrder"`
+	ServiceOrderItemID   string    `json:"serviceOrderItemId"`
+	ActivationExternalID string    `json:"activationExternalId"`
+	State                string    `json:"state"`
+	Attempts             int       `json:"attempts"`
+	AlertDate            time.Time `json:"alertDate"`
+}
+
+func toJeopardyAlert(c domain.Compensation) jeopardyAlertEvent {
+	exception := "deactivationFailed"
+	if c.State == domain.CompensationAbandoned {
+		exception = "deactivationUnanswered"
+	}
+	return jeopardyAlertEvent{Alert: jeopardyAlert{
+		ID: c.ExternalID, JeopardyType: "compensationFailed", Exception: exception, Message: c.Reason,
+		Name:         "Configuration of a late service activation stays on the network",
+		ServiceOrder: orderRef{ID: c.ServiceOrderID, ReferredType: "ServiceOrder"}, ServiceOrderItemID: c.ItemID, ActivationExternalID: c.ActivationExternalID,
+		State: c.State, Attempts: c.Attempts, AlertDate: c.UpdatedAt,
+	}}
+}

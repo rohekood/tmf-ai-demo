@@ -357,6 +357,11 @@ func (r *PartyRepository) SearchParties(ctx context.Context, criteria map[string
 		query = query.Where("parties.type = ?", val)
 	}
 	if val, ok := criteria["status"]; ok {
+		// Stored capitalised (Deceased); TMF632 spells it lower case. Normalise in Go so the SQL stays an
+		// exact match and an index on status stays usable. Unknown values are matched as sent.
+		if str, isStr := val.(string); isStr {
+			val = domain.CanonicalStatus(str)
+		}
 		query = query.Where("parties.status = ?", val)
 	}
 

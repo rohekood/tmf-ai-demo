@@ -23,9 +23,13 @@ type PartyStatus string
 
 const (
 	PartyStatusInitialized     PartyStatus = "Initialized"
+	PartyStatusValidated       PartyStatus = "Validated"
 	PartyStatusActive          PartyStatus = "Active"
 	PartyStatusDeletionPending PartyStatus = "DeletionPending"
 	PartyStatusDeleted         PartyStatus = "Deleted"
+	// PartyStatusDeceased is the TMF632 final state of an individual, PartyStatusClosed the one of an organization.
+	PartyStatusDeceased PartyStatus = "Deceased"
+	PartyStatusClosed   PartyStatus = "Closed"
 )
 
 // Party is the base party entity shared by individuals and organizations.

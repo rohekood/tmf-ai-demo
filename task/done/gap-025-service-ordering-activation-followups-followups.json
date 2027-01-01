@@ -1,0 +1,90 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-activation-followups review",
+  "description": "Non-blocking findings from the review of PR #1025 (https://github.com/rohekood/tmf-ai-demo/pull/1025), parent task gap-025-service-ordering-activation-followups.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-activation-followups"
+  ],
+  "checklist": [
+    {
+      "step": "A failed compensating deactivation (result with an unknown externalId ending :undo) is only logged at Error: the configuration stays on the network with no alert and no retry. Raise it where an operator or Assurance sees it (a metric/alert on that log, or a fallout/ticket), or retry it, with a test; decide which and record the decision [done: alert evt.service.order.jeopardy.alert.created + bounded idempotent retry; the Assurance binding/consumer is MOVED to gap-025-compensation-alert-assurance-consumer]",
+      "done": true
+    },
+    {
+      "step": "A compensation result is recognised only by the :undo suffix of an externalId no activation row matches (domain.IsCompensation), so a foreign id that happens to end in :undo is logged as a compensation and a compensation that Service Activation never answers is invisible. Consider carrying a marker Service Activation echoes, or storing a small compensation row, so it can be correlated and its absence detected",
+      "done": true
+    },
+    {
+      "step": "Review round 1 (blocking): declare evt.service.order.jeopardy.alert.created in docs/interfaces/service-ordering.json (payload serviceOrderJeopardyAlert, ex.domain.service, non-mandatory, at-least-once, idempotent on its id) and pin it in TestContractDocumentsTheCommandEventAndRoutes [done: removing the declaration makes that test fail with 'evt.service.order.jeopardy.alert.created']",
+      "done": true
+    },
+    {
+      "step": "Migration 000009 up and down set SET LOCAL lock_timeout = '5s' (MIGRATIONS.md s.3), pinned by TestMigration000009_SetsALockTimeout [done: repository tests pass]",
+      "done": true
+    },
+    {
+      "step": "Real-Postgres test TestFindCompensation_ForUpdateWaitsForTheTransactionHoldingTheRow pins the compensation row lock with bounded waits [done: removing the FOR UPDATE clause in FindCompensation makes it fail ('the second forUpdate read did not wait'); reverted]",
+      "done": true
+    },
+    {
+      "step": "Make the jeopardy alert payload match TMF641 ServiceOrderJeopardyAlert (id, href?, alertDate, name, jeopardyType, exception, message, serviceOrder: ServiceOrderRef {id, href?, @referredType}): rename alertType to jeopardyType and replace the flat serviceOrderId with a serviceOrder reference (keep serviceOrderItemId/activationExternalId/state/attempts as documented extensions, or justify each deviation in a decision citing TMF641). Update events.go, docs/interfaces/service-ordering.json, ARCHITECTURE.md s.9 and the publisher/contract tests [done: renamed to jeopardyType and serviceOrder {id, @referredType}; reverting jeopardyType to alertType makes TestCompensation_AFailedResultQueuesOneJeopardyAlert fail; reverted]",
+      "done": true
+    },
+    {
+      "step": "Make migration 000009's down file follow MIGRATIONS.md s.4: it DROPs activation_compensations (data), so its first line must be `-- LOSSY: <what is lost>` (the compensation rows and their retry/alert state; rolling back past 000009 needs a backup first), and the service's ARCHITECTURE.md (migration 000009 paragraph) and the PR description must say rollback past this version means restore. Keep lock_timeout in the down file; add a test or assertion that the first line starts with `-- LOSSY:` if the existing migration test style allows. [done: down file line 1 is -- LOSSY:, lock_timeout kept on line 2; ARCHITECTURE.md and PR body say rollback past 000009 needs a backup; TestMigration000009_DownFileIsMarkedLossy]",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T04:08:27Z",
+      "recorded_by": "task-worker",
+      "decision": "A failed or abandoned compensating deactivation is raised as a TMF641 ServiceOrderJeopardyAlert event (evt.service.order.jeopardy.alert.created) queued in the transaction that records the outcome, plus the Error log, and is retried (same externalId, at most 5 sends, one per fulfilment timeout, driven by the existing fulfilment monitor tick) before it is abandoned and alerted.",
+      "rationale": "TMF641 has no post-final order state or errorMessage for a clean-up, but defines ServiceOrderJeopardyAlert and its create event for an order at risk, which is a configuration left behind by an order. Rejected: a TMF642 alarm raised directly by this service (Assurance's domain, would add a dependency); a new order state (order is final and already ticketed); a metric (the service has no metrics endpoint). The retry reuses the idempotent key so Service Activation answers once, and is bounded so a dead Service Activation is not asked forever."
+    },
+    {
+      "timestamp": "2027-01-01T04:08:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Compensations are recorded in a new table activation_compensations (migration 000009, expand-only), one row per queued deactivation keyed by its externalId; only an id found there is a compensation and domain.IsCompensation (the :undo suffix test) is removed. A redelivered late result that finds the row queues nothing more (the retry covers a lost command) instead of re-queuing the command.",
+      "rationale": "A marker echoed by Service Activation would need a change to that service's contract (out of area); the row gives correlation and detects absence with no change to it. Rejected: keeping the suffix check next to the table (it would accept foreign ids if the row lookup were skipped). Result handling locks the row FOR UPDATE so redelivery, retry and replicas take turns."
+    },
+    {
+      "timestamp": "2027-01-01T04:08:27Z",
+      "recorded_by": "task-worker",
+      "decision": "The Assurance queue, binding and consumer for the alert are MOVED to the new task gap-025-compensation-alert-assurance-consumer.",
+      "rationale": "They need scripts/rabbitmq/definitions.json and Assurance, shared areas off-limits for this task. Until then the broker drops the unbound event (not mandatory, like the state event) and the Error log and the row are the operator's view."
+    },
+    {
+      "timestamp": "2027-01-01T04:27:31Z",
+      "recorded_by": "task-worker",
+      "decision": "The lock_timeout and the row-lock test from the review's non-blocking follow-ups were done in this PR and removed from the follow-up task; 000007 and 000008 were left as they are.",
+      "rationale": "The owner asked for the bar of MIGRATIONS.md on this PR; editing already-released migrations 000007/000008 is out of this task's scope (they are applied, a checksum-free golang-migrate would accept it but it is not needed for the new table)."
+    },
+    {
+      "timestamp": "2027-01-01T05:23:31Z",
+      "recorded_by": "task-worker",
+      "decision": "Jeopardy alert payload aligned to TMF641 ServiceOrderJeopardyAlert: alertType -> jeopardyType, flat serviceOrderId -> serviceOrder {id, @referredType: ServiceOrder}. Kept id, alertDate, exception, message, name (all TMF641). Omitted href, @type, @baseType (optional in TMF641; events carry opaque ids and the publisher does not know the REST base path). Kept serviceOrderItemId, activationExternalId, state, attempts as documented extensions TMF641 lacks (a consumer needs them to locate the configuration and see retry state). Nothing consumes the event (no queue bound), so no compatibility shim.",
+      "rationale": "Source: TMF641 Service Ordering v4 ServiceOrderJeopardyAlert / ServiceOrderRef schema from the spec (no TMF641 OpenAPI is vendored in the repo; checked docs/ and the repo). Ref shape {id, @referredType} follows the repo's specRef convention. Rejected: keeping alertType (not a TMF field), adding href (publisher would need the handler's base path, optional anyway), dropping the extensions (loses information the runbook relies on)."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-service-ordering-activation-followups-followups",
+    "pr_number": 1036,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1036",
+    "pushed_at": "2027-01-01T04:12:02Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T07:12:59Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1036",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 4 (after rework round 3): 000009 down file line 1 is `-- LOSSY: ...` (same form as sibling resource-allocation 000006, appointment 000007, pricing 000008/000009; no tooling parses it), lock_timeout on line 2; TestMigrate_EveryMigrationGoesDownAndUpAgain still runs the down file on real Postgres and passes. ARCHITECTURE.md 000009 paragraph and PR body Rollback paragraph say rollback past 000009 needs a backup. MIGRATIONS.md read in full, s.5 sweep repeated independently: 1 new files only (main highest 000008, only 000009 added); 2 next free version, up+down present; 3 expand-only new table; 4 LOSSY + docs ok; 5 audit trigger in up file, lock_timeout up and down; 6 from-scratch and down/up test ok. Mutations fail their tests: marker removed -> TestMigration000009_DownFileIsMarkedLossy; retry bound >= to > -> TestRetryCompensations_IsBoundedAndAbandonsWithAnAlert and _Failures (earlier rounds verified TMF641 payload mutations). service-ordering tests per package -race pass, coverage gate 100%, golangci-lint 0, vet, gofmt, modules-standalone clean. CI: 37 real jobs of run 53099667283 passed, 3 skipped, none failed; only the CI summary aggregate job was still queued after ~50 min (runner congestion). Non-blocking: no repo-wide enforcement of the LOSSY marker, added to gap-025-service-ordering-activation-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T08:04:58Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-ordering tests per package (-race -p 1, all ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, validate-task-board: all pass. Read MIGRATIONS.md and the 000009 files: next free version (main ends at 000008), up+down present, audit trigger on new table, lock_timeout in both files, expand-only, down line 1 is '-- LOSSY:' with ARCHITECTURE.md and PR body backup note. Mutation: changing the down file's first line to '-- Lossy:' makes TestMigration000009_DownFileIsMarkedLossy fail; reverted. Skimmed the full diff (usecase, repo, publisher, worker, domain): no issue. CI on head 73f57052 all green incl. CI summary."
+  }
+}

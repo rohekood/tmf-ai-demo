@@ -1,6 +1,6 @@
 # Network inventory of record provider contract
 
-Port: `Inventory` (`services/resource-allocation/internal/core/ports/ports.go:44`). Stand-in:
+Port: `Inventory` (`services/resource-allocation/internal/core/ports/ports.go:46`). Stand-in:
 `StandIn` (`services/resource-allocation/internal/adapter/inventory/standin/standin.go:32`).
 Status: the stand-in is a test double, for test and staging only. Production runs a real OSS
 adapter; `RESOURCE_INVENTORY_PROVIDER` selects the adapter and the service refuses the stand-in when
@@ -26,26 +26,26 @@ The only caller is the Resource Allocation service (`services/resource-allocatio
 inventory in four situations, all through `ports.Inventory`:
 
 * **Reserve**, once per order item of a resource order, while the order is created
-  (`CreateOrder` (`services/resource-allocation/internal/usecase/allocation.go:106`), which calls
-  `reserve` (`services/resource-allocation/internal/usecase/allocation.go:174`)). A resource order is requested by Service Ordering
+  (`CreateOrder` (`services/resource-allocation/internal/usecase/allocation.go:111`), which calls
+  `reserve` (`services/resource-allocation/internal/usecase/allocation.go:196`)). A resource order is requested by Service Ordering
   with the command `cmd.resource.order.create` (one per RFS item of a service order) or over REST;
   the answer is stored on the order item and published as `evt.resource.order.completed` or
   `.failed`.
 * **Release**, when a completed order is cancelled
-  (`CancelOrder` (`services/resource-allocation/internal/usecase/allocation.go:262`)) and when an order ends as failed, for the
+  (`CancelOrder` (`services/resource-allocation/internal/usecase/allocation.go:285`)) and when an order ends as failed, for the
   items that were reserved before the empty pool was found
-  (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:222`)).
+  (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:237`)).
 * **Pools** (all pools), for the checkout saga's capacity check (`cmd.inventory.resource.reserve`,
-  `CheckCapacity` (`services/resource-allocation/internal/usecase/allocation.go:418`)) and the pool list of the REST API
-  (`ListPools` (`services/resource-allocation/internal/usecase/allocation.go:310`)).
+  `CheckCapacity` (`services/resource-allocation/internal/usecase/allocation.go:469`)) and the pool list of the REST API
+  (`ListPools` (`services/resource-allocation/internal/usecase/allocation.go:352`)).
 * **Pool** (one pool), for qualification's capacity query
-  (`query.inventory.resource.capacity`, `PoolCapacity` (`services/resource-allocation/internal/usecase/allocation.go:430`)), the
-  pool read of the REST API (`GetPool` (`services/resource-allocation/internal/usecase/allocation.go:312`)) and the low-capacity
+  (`query.inventory.resource.capacity`, `PoolCapacity` (`services/resource-allocation/internal/usecase/allocation.go:481`)), the
+  pool read of the REST API (`GetPool` (`services/resource-allocation/internal/usecase/allocation.go:354`)) and the low-capacity
   warning logged after an allocation, a cancellation or a pool change
-  (`warnWhenLow` (`services/resource-allocation/internal/usecase/allocation.go:389`)).
+  (`warnWhenLow` (`services/resource-allocation/internal/usecase/allocation.go:432`)).
 
 The platform does its own checks first: a valid request
-(`Validate` (`services/resource-allocation/internal/core/domain/domain.go:242`)), a resource
+(`Validate` (`services/resource-allocation/internal/core/domain/domain.go:255`)), a resource
 specification that is in its catalog (`resource_specifications`, seeded by migration 000001 with
 `RS_PORT`, `RS_VLAN` and `RS_ONT`: the specification ids are the platform's names, and the provider
 maps its own resource classes to them), and an external id that has no order yet. The platform keeps
@@ -66,7 +66,7 @@ what is installed from this service's events.
 Every call takes a `context.Context`. The adapter must honour its cancellation and deadline (README,
 "Conventions"), and a call made with a cancelled context fails with the context's error.
 
-### 2.1 Pools and Pool (`Pools` (`services/resource-allocation/internal/core/ports/ports.go:47`), `Pool` (`services/resource-allocation/internal/core/ports/ports.go:49`))
+### 2.1 Pools and Pool (`Pools` (`services/resource-allocation/internal/core/ports/ports.go:49`), `Pool` (`services/resource-allocation/internal/core/ports/ports.go:51`))
 
 Read the stock: `Pools` every pool the inventory has, `Pool` one by specification id. Both are
 reads that **never wait for a reservation in progress**: the checkout saga's capacity check and
@@ -76,7 +76,7 @@ a plain aggregate read, `poolQuery` (`services/resource-allocation/internal/adap
 Neither takes a key and neither changes anything. `Pool` answers `domain.ErrNotFound` for a
 specification the inventory has no pool for; `Pools` answers an empty list when it has none.
 
-A pool (`Pool` (`services/resource-allocation/internal/core/domain/domain.go:86`)):
+A pool (`Pool` (`services/resource-allocation/internal/core/domain/domain.go:95`)):
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -88,23 +88,23 @@ A pool (`Pool` (`services/resource-allocation/internal/core/domain/domain.go:86`
 | Retired | int | no | the resources out of service, informative |
 
 `Available`, the free resources, is `Total - Allocated`
-(`Available` (`services/resource-allocation/internal/core/domain/domain.go:96`)), so a provider that
+(`Available` (`services/resource-allocation/internal/core/domain/domain.go:105`)), so a provider that
 counts differently (for example reserved-but-unconfirmed) must report Total and Allocated so that the
 difference is what `Reserve` can still hand out. A pool is *low* at 20% free or less
-(`LowCapacityPercent` (`services/resource-allocation/internal/core/domain/domain.go:100`)), which only produces a warning in the log
+(`LowCapacityPercent` (`services/resource-allocation/internal/core/domain/domain.go:109`)), which only produces a warning in the log
 and the `capacity.low` field of the pool API. The pools have no location: a pool is every resource of
 one specification, so the platform's answer to qualification's per-location query is the same for
 every location (`docs/ARCHITECTURE.md` of the service, section 11). A provider that holds capacity
 per cabinet would need the port extended first (section 11).
 
-### 2.2 Reserve (`Reserve` (`services/resource-allocation/internal/core/ports/ports.go:58`))
+### 2.2 Reserve (`Reserve` (`services/resource-allocation/internal/core/ports/ports.go:60`))
 
 Takes one free resource of the specification out of its pool for the key, and returns it. Called
 once per order item, **inside the order's database transaction** and under a deadline (section 5).
 Idempotent on the key (section 3).
 
-Request (`ReserveRequest` (`services/resource-allocation/internal/core/domain/domain.go:173`), validated by
-`Validate` (`services/resource-allocation/internal/core/domain/domain.go:186`)):
+Request (`ReserveRequest` (`services/resource-allocation/internal/core/domain/domain.go:182`), validated by
+`Validate` (`services/resource-allocation/internal/core/domain/domain.go:195`)):
 
 | Field | Type | Required | Constraint |
 |---|---|---|---|
@@ -112,18 +112,18 @@ Request (`ReserveRequest` (`services/resource-allocation/internal/core/domain/do
 | SpecificationID | string | yes | 1-64 characters; the resource specification to take a resource of |
 | Reference | string | no | 0-128 characters; the requester's external id of the order (an RFS item, `<service order id>:<item id>`), for the provider's audit trail and for reconciling its reservations with the platform's orders (section 5); no personal data |
 
-Response (`Allocation` (`services/resource-allocation/internal/core/domain/domain.go:162`)):
+Response (`Allocation` (`services/resource-allocation/internal/core/domain/domain.go:171`)):
 
 | Field | Type | Meaning |
 |---|---|---|
 | ID | string | the provider's own id of the resource, required; stored on the order item as `resource_ref` and published as `resource.id` |
-| Value | string | the resource's name, required: a port name (`OLT-01/1/3`), a VLAN id (`100`), an ONT serial (`ONT-0001`); at most 128 characters in the stand-in's pool administration (`maxResourceValueLen` (`services/resource-allocation/internal/core/domain/domain.go:130`)); stored as `resource_value` and published as `resource.name`; it is what the service activation and the installer see |
+| Value | string | the resource's name, required: a port name (`OLT-01/1/3`), a VLAN id (`100`), an ONT serial (`ONT-0001`); at most 128 characters in the stand-in's pool administration (`maxResourceValueLen` (`services/resource-allocation/internal/core/domain/domain.go:139`)); stored as `resource_value` and published as `resource.name`; it is what the service activation and the installer see |
 
 Which free resource is chosen is the provider's decision; the platform depends only on the resource
 being free for the key until it is released. (The stand-in hands out the oldest free one first.) Two
 different keys must never hold the same resource.
 
-### 2.3 Release (`Release` (`services/resource-allocation/internal/core/ports/ports.go:61`))
+### 2.3 Release (`Release` (`services/resource-allocation/internal/core/ports/ports.go:63`))
 
 Gives the reservations of the keys back to their pools. Takes a list because an order holds one
 reservation per item. Idempotent: a key that holds nothing (never reserved, or released already) is
@@ -135,9 +135,9 @@ stand: the use case's transaction rolls back and the command is retried (section
 
 Adding a resource to a pool and retiring one (the REST routes under `/resourcePoolManagement/v1/pool`)
 is the stand-in's own administration of its tables, offered through the optional interface
-`PoolAdmin` (`services/resource-allocation/internal/core/ports/ports.go:67`). With an external inventory of record the stock is
+`PoolAdmin` (`services/resource-allocation/internal/core/ports/ports.go:69`). With an external inventory of record the stock is
 administered in the OSS, so an adapter does not implement it and those three routes answer
-`501 notSupported` (`errNoAdmin` (`services/resource-allocation/internal/usecase/allocation.go:317`)); the read routes still work.
+`501 notSupported` (`errNoAdmin` (`services/resource-allocation/internal/usecase/allocation.go:359`)); the read routes still work.
 
 ### 2.5 What is not on the port
 
@@ -147,7 +147,7 @@ Section 5 explains why the first is the gap that matters, and section 11 lists t
 ## 3. Idempotency
 
 The key is the order item's UID, which the platform derives from the order's external id and the
-item's id (`ItemUID` (`services/resource-allocation/internal/core/domain/domain.go:304`): a name-based UUID, so it is the same on
+item's id (`ItemUID` (`services/resource-allocation/internal/core/domain/domain.go:317`): a name-based UUID, so it is the same on
 every attempt at the same order). The adapter passes it to the provider as the provider's
 idempotency or reservation key, derived the same way on every call, so the provider can recognise a
 repeat across replicas and restarts. The platform repeats a `Reserve` with the same key when the
@@ -179,7 +179,7 @@ answer". The use case decides what to do from that alone.
 | Provider outcome | Port result | Class |
 |---|---|---|
 | a free resource reserved | `Allocation{ID, Value}` | answer |
-| the pool exists and has no free resource | an error wrapping `domain.ErrPoolExhausted` (`ErrPoolExhausted` (`services/resource-allocation/internal/core/domain/domain.go:25`)) | definite: the order is stored as `failed` with the reason `no free resource of <spec> in the pool`, `evt.resource.order.failed` is published, the reservations made for its other items are released (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:222`)), and it is never retried: a new external id is the requester's retry |
+| the pool exists and has no free resource | an error wrapping `domain.ErrPoolExhausted` (`ErrPoolExhausted` (`services/resource-allocation/internal/core/domain/domain.go:25`)) | definite: the order is stored as `failed` with the reason `no free resource of <spec> in the pool`, `evt.resource.order.failed` is published, the reservations made for its other items are released (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:237`)), and it is never retried: a new external id is the requester's retry |
 | a resource looks free but is busy (a lock held by a concurrent reservation, a deadlock, a lock timeout) | an error wrapping `domain.ErrAllocationContended` (`ErrAllocationContended` (`services/resource-allocation/internal/core/domain/domain.go:32`)) | transient and no verdict on the pool: the whole transaction is run again up to 3 times inside the 20 s budget, then the command is retried by the broker consumer and REST answers 503 `contended`; never stored as a failed order |
 | the request is invalid (empty key or specification, a key that already holds another specification) | an error wrapping `domain.ErrInvalidRequest` | definite for a command: it is dead-lettered (`rabbitmq.Permanent`), REST answers 400. The platform validates before the call, so this is a contract violation to fix |
 | the provider has no pool for a specification the catalog has (an unmapped class) | an error that names the status and the provider's error code | transient for the platform: retried until an operator fixes the mapping. **Not** `ErrPoolExhausted`: that would fail customers' orders for a configuration error |
@@ -203,7 +203,7 @@ sends it to the client.
 ### 5.1 The call is made inside the order's transaction
 
 `CreateOrder` reserves inside one database transaction that also stores the order and its items,
-the answers and the outbox event (`CreateOrder` (`services/resource-allocation/internal/usecase/allocation.go:106`)), and
+the answers and the outbox event (`CreateOrder` (`services/resource-allocation/internal/usecase/allocation.go:111`)), and
 `CancelOrder` and the failed-order path release inside the transaction that stores the cancellation
 or the failure. The call therefore holds a database connection and the order's row locks while it
 waits for the provider. Two ways to avoid that were considered and rejected for now:
@@ -220,11 +220,11 @@ waits for the provider. Two ways to avoid that were considered and rejected for 
 So the call is bounded instead. **Per-call deadline (enforced):** the use case gives each `Reserve`,
 each `Release`, each `Pools` and each `Pool` (the checkout capacity check, the capacity query, the
 pool REST reads and the low-capacity warning after a commit) a context with a deadline of 10 seconds
-(`DefaultInventoryTimeout` (`services/resource-allocation/internal/usecase/allocation.go:78`), setting `RESOURCE_INVENTORY_TIMEOUT`
+(`DefaultInventoryTimeout` (`services/resource-allocation/internal/usecase/allocation.go:83`), setting `RESOURCE_INVENTORY_TIMEOUT`
 with a Go duration), and the adapter must stop at it and return the context's error. **Per
 order:** all attempts of one `CreateOrder` stay within the 20 second allocation budget
-(`DefaultContentionBudget` (`services/resource-allocation/internal/usecase/allocation.go:71`)), below the 30 second message
-timeout of the command consumer (`WithMessageTimeout` (`services/resource-allocation/cmd/server/main.go:173`)),
+(`DefaultContentionBudget` (`services/resource-allocation/internal/usecase/allocation.go:76`)), below the 30 second message
+timeout of the command consumer (`WithMessageTimeout` (`services/resource-allocation/cmd/server/main.go:182`)),
 so an order of 20 items against a slow provider ends in a contended error, not an unbounded
 transaction. **Recommendation:** the adapter enforces its own deadline of 5 seconds per call, below
 the platform's, so the platform's deadline is the backstop; a provider that cannot answer
@@ -252,7 +252,7 @@ two, and what happens at each:
 |---|---|---|
 | `Reserve` of item k fails with a transient error | items 1 to k-1 are reserved at the provider; the transaction rolls back; no order stored | the command is retried with the same keys and finds those reservations again; if every retry fails the command is dead-lettered and **they stay held** |
 | every item reserved, the commit fails (database down, deadlock victim, context expired), or the process dies | all items reserved at the provider, no order stored | the same: a retry or an operator's replay from the dead-letter queue reserves the same keys and stores the order; otherwise they stay held |
-| the pool of item k is exhausted | items 1 to k-1 reserved | the failed order's transaction releases every item's key (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:222`)); if that `Release` fails, nothing is stored and the command is retried, which repeats the exhausted answer and the release |
+| the pool of item k is exhausted | items 1 to k-1 reserved | the failed order's transaction releases every item's key (`recordFailure` (`services/resource-allocation/internal/usecase/allocation.go:237`)); if that `Release` fails, nothing is stored and the command is retried, which repeats the exhausted answer and the release |
 | `Release` at cancellation succeeds at the provider, the commit fails | resources free at the provider, order still `completed` locally | the cancellation command is retried: `Release` is idempotent and the cancellation is then stored; if it is dead-lettered the order shows resources it no longer holds until the command is replayed |
 | a concurrent request for the same external id | one inserts the order, the other finds it and reserves nothing | the unique key on the external id; only the transaction that stored a failed order releases, so a request never frees what another completed |
 
@@ -331,8 +331,8 @@ stand-in is refused too, unless `RESOURCE_INVENTORY_ALLOW_STANDIN=true` says it 
 stock the operator keeps by hand), and then a warning is logged at every start.
 `RESOURCE_STANDIN_SEED_POOLS=true` is refused with `APP_ENV=production` even then (fixture ports,
 VLAN ids and ONTs must not become an operator's stock). The choice is made
-before the database or the broker is opened (`services/resource-allocation/cmd/server/main.go:116`, which
-precedes `services/resource-allocation/cmd/server/main.go:127`). A real adapter is one more case in
+before the database or the broker is opened (`services/resource-allocation/cmd/server/main.go:125`, which
+precedes `services/resource-allocation/cmd/server/main.go:136`). A real adapter is one more case in
 `readInventoryConfig` and one more constructor. `docker-compose.yml` forwards `APP_ENV`,
 `RESOURCE_INVENTORY_PROVIDER`, `RESOURCE_INVENTORY_ALLOW_STANDIN` and `RESOURCE_STANDIN_SEED_POOLS` to
 the service (`docker-compose.yml:717`, the service's `environment:` block).

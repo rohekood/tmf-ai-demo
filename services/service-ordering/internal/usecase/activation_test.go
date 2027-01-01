@@ -149,13 +149,17 @@ func TestApplyActivationResult_ALateCompletedResultIsTakenDownByACompensatingDea
 	assert.Equal(t, act.ServiceOrderID, d.ServiceOrderID)
 	assert.Equal(t, act.ItemID, d.ItemID)
 	assert.Equal(t, act.SpecificationID, d.SpecificationID)
-	assert.Equal(t, []string{domain.ActivationCancelled}, activationStates(f.repo), "nothing is stored for the deactivation")
+	assert.Equal(t, []string{domain.ActivationCancelled}, activationStates(f.repo), "the deactivation is no activation")
+	require.Len(t, f.repo.compensations, 1, "it is recorded, keyed by the id this service issued")
+	assert.Equal(t, domain.Compensation{
+		ExternalID: d.ExternalID, ActivationExternalID: act.ExternalID, ServiceOrderID: act.ServiceOrderID, ItemID: act.ItemID,
+		State: domain.CompensationRequested, Attempts: 1, CreatedAt: t0, UpdatedAt: t0,
+	}, f.repo.compensations[0])
 
-	// A redelivery asks for the same deactivation again, which Service Activation answers once.
+	// A redelivery finds it queued and asks for nothing more; the retry covers a lost command.
 	require.NoError(t, f.svc.ApplyActivationResult(ctx, result(act.ExternalID, domain.ActivationCompleted, "")))
-	cmds = commandsOf(f.pub, domain.CmdServiceDeactivationCreate)
-	require.Len(t, cmds, 2)
-	assert.Equal(t, d.ExternalID, cmds[1].activation.ExternalID)
+	assert.Len(t, commandsOf(f.pub, domain.CmdServiceDeactivationCreate), 1)
+	assert.Len(t, f.repo.compensations, 1)
 }
 
 func TestApplyActivationResult_ALateCompletedDeactivationResultHasNothingToTakeDown(t *testing.T) {
@@ -172,33 +176,131 @@ func TestApplyActivationResult_ALateCompletedDeactivationResultHasNothingToTakeD
 	assert.Empty(t, f.pub.commands)
 }
 
-func TestApplyActivationResult_ACompensatingDeactivationsResultIsOnlyLogged(t *testing.T) {
-	for _, tc := range []struct {
-		name, id, state, want string
-	}{
-		{"completed", "so-1:i1:undo", domain.ActivationCompleted, "was taken down"},
-		{"failed", "so-1:i1:undo", domain.ActivationFailed, "the configuration stays on the network"},
-		{"unknown", "so-1:i1", domain.ActivationCompleted, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+// compensating is an order cancelled after its activation was requested, whose late completed
+// result queued a compensating deactivation: the compensation record exists and is requested.
+func compensating(t *testing.T) (*fakeRepoSvc, domain.Compensation) {
+	t.Helper()
+	f, o := allocated(t, 1)
+	_, err := f.svc.Transition(context.Background(), domain.TransitionRequest{Order: byID(o.ID), To: domain.StateCancelled, Reason: "operator"})
+	require.NoError(t, err)
+	require.NoError(t, f.svc.ApplyActivationResult(context.Background(), result(f.repo.activations[0].ExternalID, domain.ActivationCompleted, "")))
+	f.pub.events, f.pub.commands = nil, nil
+	return f, f.repo.compensations[0]
+}
+
+func deactivationResult(id, state, reason string) domain.ActivationResult {
+	r := result(id, state, reason)
+	r.Deactivation = true
+	return r
+}
+
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return &buf
+}
+
+func TestApplyActivationResult_ACompletedCompensatingDeactivationIsRecordedAndRaisesNothing(t *testing.T) {
+	f, c := compensating(t)
+	buf := captureLogs(t)
+
+	require.NoError(t, f.svc.ApplyActivationResult(context.Background(), deactivationResult(c.ExternalID, domain.ActivationCompleted, "")))
+
+	assert.Equal(t, domain.CompensationCompleted, f.repo.compensations[0].State)
+	assert.Empty(t, f.pub.alerts)
+	assert.Empty(t, f.pub.commands)
+	assert.Empty(t, f.pub.events)
+	assert.Contains(t, buf.String(), "was taken down")
+	assert.Equal(t, 1, f.repo.compLocked, "under the row lock")
+
+	// A redelivery, and a failed result after it, change nothing.
+	require.NoError(t, f.svc.ApplyActivationResult(context.Background(), deactivationResult(c.ExternalID, domain.ActivationFailed, "late")))
+	assert.Equal(t, domain.CompensationCompleted, f.repo.compensations[0].State)
+	assert.Empty(t, f.pub.alerts)
+}
+
+func TestApplyActivationResult_AFailedCompensatingDeactivationRaisesAnAlertOnce(t *testing.T) {
+	f, c := compensating(t)
+	buf := captureLogs(t)
+
+	require.NoError(t, f.svc.ApplyActivationResult(context.Background(), deactivationResult(c.ExternalID, domain.ActivationFailed, "NMS refused")))
+
+	got := f.repo.compensations[0]
+	assert.Equal(t, domain.CompensationFailed, got.State)
+	assert.Equal(t, "NMS refused", got.Reason)
+	require.Len(t, f.pub.alerts, 1, "an operator and Assurance are told, in the transaction that recorded it")
+	assert.Equal(t, got, f.pub.alerts[0])
+	assert.Contains(t, buf.String(), "level=ERROR")
+	assert.Contains(t, buf.String(), "the configuration stays on the network")
+	assert.Empty(t, f.pub.commands)
+
+	// A redelivery does not raise it again.
+	require.NoError(t, f.svc.ApplyActivationResult(context.Background(), deactivationResult(c.ExternalID, domain.ActivationFailed, "NMS refused")))
+	assert.Len(t, f.pub.alerts, 1)
+	assert.Contains(t, buf.String(), "settled compensating deactivation, ignored")
+}
+
+func TestApplyActivationResult_AForeignIDEndingUndoIsNotACompensation(t *testing.T) {
+	for _, state := range []string{domain.ActivationCompleted, domain.ActivationFailed} {
+		t.Run(state, func(t *testing.T) {
 			f, _ := allocated(t, 1)
-			var buf bytes.Buffer
-			old := slog.Default()
-			slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
-			t.Cleanup(func() { slog.SetDefault(old) })
+			buf := captureLogs(t)
 
-			r := result(tc.id, tc.state, "NMS refused")
-			r.Deactivation = true
-			require.NoError(t, f.svc.ApplyActivationResult(context.Background(), r))
+			require.NoError(t, f.svc.ApplyActivationResult(context.Background(), deactivationResult("so-1:i1:undo", state, "NMS refused")))
 
+			assert.Empty(t, f.pub.alerts)
 			assert.Empty(t, f.pub.commands)
 			assert.Empty(t, f.pub.events)
-			assert.Contains(t, buf.String(), tc.want)
-			if tc.want == "" {
-				assert.Contains(t, buf.String(), "did not request")
-			}
+			assert.Contains(t, buf.String(), "did not request")
+			assert.NotContains(t, buf.String(), "level=ERROR")
 		})
 	}
+}
+
+func TestApplyActivationResult_ALateAnswerOfAnAbandonedCompensationRecordsItCompleted(t *testing.T) {
+	f, c := compensating(t)
+	f.repo.compensations[0].State = domain.CompensationAbandoned
+
+	require.NoError(t, f.svc.ApplyActivationResult(context.Background(), deactivationResult(c.ExternalID, domain.ActivationFailed, "x")))
+	assert.Equal(t, domain.CompensationAbandoned, f.repo.compensations[0].State, "a failed answer adds nothing")
+	assert.Empty(t, f.pub.alerts)
+
+	require.NoError(t, f.svc.ApplyActivationResult(context.Background(), deactivationResult(c.ExternalID, domain.ActivationCompleted, "")))
+	assert.Equal(t, domain.CompensationCompleted, f.repo.compensations[0].State)
+}
+
+func TestApplyActivationResult_CompensationFailures(t *testing.T) {
+	ctx := context.Background()
+	for name, arrange := range map[string]func(*fakeRepo, *fakePub){
+		"find the compensation": func(r *fakeRepo, _ *fakePub) { r.compFindErr = errBoom },
+		"save the compensation": func(r *fakeRepo, _ *fakePub) { r.compSaveErr = errBoom },
+		"publish the alert":     func(_ *fakeRepo, p *fakePub) { p.alertErr = errBoom },
+	} {
+		for _, state := range []string{domain.ActivationCompleted, domain.ActivationFailed} {
+			t.Run(name+" "+state, func(t *testing.T) {
+				f, c := compensating(t)
+				arrange(f.repo, f.pub)
+				err := f.svc.ApplyActivationResult(ctx, deactivationResult(c.ExternalID, state, "x"))
+				if name == "publish the alert" && state == domain.ActivationCompleted {
+					assert.NoError(t, err, "a completed result raises no alert")
+					return
+				}
+				assert.ErrorIs(t, err, errBoom)
+			})
+		}
+	}
+	t.Run("record the late compensation", func(t *testing.T) {
+		f, o := allocated(t, 1)
+		_, err := f.svc.Transition(ctx, domain.TransitionRequest{Order: byID(o.ID), To: domain.StateCancelled, Reason: "operator"})
+		require.NoError(t, err)
+		f.pub.commands = nil
+		f.repo.compCreateErr = errBoom
+		assert.ErrorIs(t, f.svc.ApplyActivationResult(ctx, result(f.repo.activations[0].ExternalID, domain.ActivationCompleted, "")), errBoom)
+		assert.Empty(t, f.pub.commands)
+	})
 }
 
 func TestApplyActivationResult_AnActivationThisServiceDidNotRequestIsIgnored(t *testing.T) {

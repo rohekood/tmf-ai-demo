@@ -185,3 +185,15 @@ func TestClassifyError_AttachmentSourceRules(t *testing.T) {
 		assert.Equal(t, sentinel.Error(), msg)
 	}
 }
+
+// A status change the erasure saga owns is a conflict (409 at the BFF); an unknown status value is
+// invalid input (422).
+func TestClassifyError_StatusGuard(t *testing.T) {
+	code, msg := classifyError(fmt.Errorf("x: %w", domain.ErrStatusTransition))
+	assert.Equal(t, CodeConflict, code)
+	assert.Equal(t, domain.ErrStatusTransition.Error(), msg)
+
+	code, msg = classifyError(fmt.Errorf("x: %w", domain.ErrInvalidStatus))
+	assert.Equal(t, CodeInvalidInput, code)
+	assert.Equal(t, domain.ErrInvalidStatus.Error(), msg)
+}

@@ -17,9 +17,12 @@ import (
 // appointment event carries the customer id, and every appointment and work order event the id of
 // the appointment, which is how the events of the customer's visits are found whatever they carry
 // ($1 is the customer id). It reads the appointments, so it runs before their links are removed.
-const outboxMatch = `payload->'appointment'->>'customerId' = $1
+// The anonymised cancel events of the visits the erase cancelled (payload.anonymised, ids and state
+// only) are not among them: they name nobody and are relayed.
+const outboxMatch = `COALESCE(payload->>'anonymised', '') <> 'true' AND (
+	payload->'appointment'->>'customerId' = $1
 	OR payload->'appointment'->>'id' IN (SELECT id::text FROM appointments WHERE customer_id = $1)
-	OR payload->'workOrder'->>'appointmentId' IN (SELECT id::text FROM appointments WHERE customer_id = $1)`
+	OR payload->'workOrder'->>'appointmentId' IN (SELECT id::text FROM appointments WHERE customer_id = $1))`
 
 // ErasureRepo is the PostgreSQL side of the erase of a customer's data and of the late-write guard.
 type ErasureRepo struct {
