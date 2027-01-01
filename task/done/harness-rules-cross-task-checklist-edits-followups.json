@@ -26,5 +26,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Docs-only change. CLAUDE.md wording matches docs/TASK_BOARD_CONVENTIONS.md (original text kept, MOVED to <task-id>: prefix, never deleted, decisions entry naming the receiving task); no other rule changed; the MOVED tick policy (owner-board-moved-item-tick-policy) is left unsettled. harness-rules-followup-check-closed-target is closed and merged (#1163) so no hunk conflict; no other open PR touches CLAUDE.md. validate-task-board passes."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:06:42Z",
+    "verdict": "merge",
+    "notes": "Read CLAUDE.md diff: one sentence reworded, matches docs/TASK_BOARD_CONVENTIONS.md MOVED rule (original text kept, 'MOVED to <task-id>: ' prefix, never deleted, decisions entry); no other owner rule changed; MOVED tick policy (owner-board-moved-item-tick-policy) not settled. Checklist item fully delivered. Diff touches only CLAUDE.md and this task file, no other task checklist edited. validate-task-board passes. Docs-only, no code so tests/smoke not applicable. Orchestrator merges (humanMergePaths)."
   }
 }
