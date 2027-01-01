@@ -31,12 +31,16 @@
     {
       "step": "Confirm the image precondition: tag agreement-v1.0.0 and .github/workflows/agreement-ci.yml (build-and-push) exist in tmf-ai-demo, but verify ghcr.io/rohekood/agreement actually has an agreement-v* image (the triage note in enable-agreement says no tag or workflow existed on 2026-12-31, which is now stale); if no image is published, fix the release pipeline in tmf-ai-demo",
       "done": false
+    },
+    {
+      "step": "Deduplicate with raise-gitops-agreement-chart-items-followups and raise-gitops-agreement-erasure-items: the corrections above (dlx->dlq binding, erasure queue, agreement-secrets, tmf.yaml network policy, RABBITMQ_PASSIVE_DECLARE) are restated in all of them. Deliver each fact once in tmf-gitops enable-agreement and close the others by linking its PR",
+      "done": false
     }
   ],
   "questions": [],
   "decisions": [
     {
-      "timestamp": "2027-01-01T21:30:00Z",
+      "timestamp": "2027-01-01T21:30:16Z",
       "recorded_by": "task-worker",
       "decision": "Carried items 2-4 verbatim and unticked; corrections are separate items.",
       "rationale": "Follow-up wording rule and docs/TASK_BOARD_CONVENTIONS.md. Corrections: tmf-secrets is not used in dev (agreement-secrets), the dev netpol is tmf.yaml, the RabbitMQ item omitted the dlx->dlq binding and erasure queue (scripts/rabbitmq/definitions.json lines 1241-1378, 2589-2797), and the image-precondition note in enable-agreement is stale (agreement-v1.0.0 tag and agreement-ci.yml exist). The overlap with raise-gitops-agreement-chart-items (#1196) is cited, not duplicated."
