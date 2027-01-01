@@ -51,5 +51,11 @@
       "rationale": "Never edit another task's checklist; nothing open remains to close or fold."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-product-termination-self-service-followups",
+    "pr_number": 1104,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1104",
+    "pushed_at": "2027-01-01T13:50:00Z"
+  }
 }
