@@ -58,6 +58,9 @@
   ],
   "stage": "in_review",
   "git": {
-    "branch": "task/real-bff-rate-limiting-followups"
+    "branch": "task/real-bff-rate-limiting-followups",
+    "pr_number": 1106,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1106",
+    "pushed_at": "2027-01-01T14:17:31Z"
   }
 }
