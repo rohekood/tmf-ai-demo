@@ -17,11 +17,11 @@
       "done": true
     },
     {
-      "step": "The production RabbitMQ user (scripts/rabbitmq-setup-prod.sh) must be allowed to bind exchange to exchange: binding customer.events -> tmf.events needs write on tmf.events and read on customer.events; check the permission patterns there once gitops resumes (configure is empty, write and read are .* today, which suffices, but confirm against the applied user)",
+      "step": "MOVED to rabbitmq-prod-user-permissions-live-check: The production RabbitMQ user (scripts/rabbitmq-setup-prod.sh) must be allowed to bind exchange to exchange: binding customer.events -> tmf.events needs write on tmf.events and read on customer.events; check the permission patterns there once gitops resumes (configure is empty, write and read are .* today, which suffices, but confirm against the applied user)",
       "done": true
     },
     {
-      "step": "Correction to the item above: tmf-gitops is no longer on hold and the binding is applied from gitops main (PR #29); confirm the permissions against the applied production user now, not 'once gitops resumes'",
+      "step": "MOVED to rabbitmq-prod-user-permissions-live-check: Correction to the item above: tmf-gitops is no longer on hold and the binding is applied from gitops main (PR #29); confirm the permissions against the applied production user now, not 'once gitops resumes'",
       "done": true
     }
   ],
@@ -38,9 +38,15 @@
       "recorded_by": "task-worker",
       "decision": "Items 3 and 4: the permissions are confirmed from evidence, not by querying the live broker (no access from here). The binding customer-events-to-tmf-events is a Binding CRD on tmf-gitops main (customer-management/bindings.yaml), declared by the topology operator with rabbitmq-topology-credentials, not by the tmf_* users. rabbitmq-setup-prod.sh gives tmf_* configure empty, write and read .*, which also covers read on customer.events and write on tmf.events. Added a comment in the script. No gitops item needed; the live GET /api/permissions check remains an operator spot check if wanted.",
       "rationale": "Rejected a raise-gitops task: no gitops change is needed. Users are not managed in gitops (no User/Permission CRD there)."
+    },
+    {
+      "timestamp": "2027-01-01T23:49:37Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 3 and 4 (confirm the tmf_* permissions against the applied production user on the live broker) are handed off verbatim to the new task rabbitmq-prod-user-permissions-live-check, which needs someone with production broker access. Both stay ticked here as MOVED hand-offs. The static evidence stays as recorded in the earlier decision: the binding is a Binding CRD on tmf-gitops main declared by the topology operator with rabbitmq-topology-credentials, and rabbitmq-setup-prod.sh gives tmf_* configure empty, write and read .*.",
+      "rationale": "Review round 1 rejected ticking items that require live broker access without the deliverable. Rejected leaving them unticked (blocks this PR on access no worker has) and rewording them (board rules forbid rewording except the MOVED prefix)."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-created-exchange-mismatch-followups-followups",
     "pr_number": 1253,
