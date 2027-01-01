@@ -551,8 +551,10 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
 
 * **Failing path: a redemption reference under two spellings of one customer.** The migration raises
   `canonical_customer_id: N redemption reference(s) of loyalty_transactions exist under two spellings`
-  and applies nothing, so the pod does not start (the next start retries, and fails the same way until
-  the rows are fixed). Find the rows (the migration has not run, so look at the raw ids):
+  and applies nothing, so the pod does not start. The rows are rolled back, but golang-migrate has
+  already marked `schema_migrations` **dirty at version 8**, and a dirty database is never retried: every
+  later start fails at once with `Dirty database version 8. Fix and force version.`, whatever was done to
+  the rows, until a person resets it (the recovery step after the script below). Find the rows (the migration has not run, so look at the raw ids):
   `SELECT canonical_customer_id(customer_id) AS customer, reference, count(*), array_agg(id), array_agg(customer_id), array_agg(points), array_agg(created_at) FROM loyalty_transactions WHERE reference IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1;`
   `canonical_customer_id` exists only once 000008 has been applied or tried. If the migration failed
   and rolled back it does not exist: create it in the session with the `CREATE OR REPLACE FUNCTION
@@ -562,15 +564,17 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
   runs the migrations (the migration role), not as a separate operator role, and end the session with
   `DROP FUNCTION canonical_customer_id(text);` before the pod restarts.** A function created by
   another role is owned by it, and 000008 (`CREATE OR REPLACE` of the same function) then fails with
-  `must be owner of function canonical_customer_id (42501)` and the pod does not start. The `DROP` is
-  the safety net if the wrong role was used (run it as that role or as a superuser); the migration
-  creates the function again. Do not use `lower(btrim(customer_id))` to decide
+  `must be owner of function canonical_customer_id (42501)` and the pod does not start. If the wrong
+  role was used, run the `DROP` as that role or as a superuser and then do the recovery step after the
+  script below (the `DROP` alone does not clear the dirty mark); the migration creates the function
+  again. Do not use `lower(btrim(customer_id))` to decide
   anything: it is only a first look and misses the `urn:uuid:`, braced and 32-hex spellings, so it
   hides duplicates the migration will find.
   Then decide per group which row is the real redemption (check the order or checkout that carries the
   reference), and in a reviewed, reversible script run by a person, never by the app, delete the other
   row (or give it a distinct reference). Take a backup first (`BACKUP_RESTORE.md`), keep the script in
-  the change record, rehearse it once ending in `ROLLBACK`, and restart the pod afterwards.
+  the change record, rehearse it once ending in `ROLLBACK`, do the recovery step after the script below, and only then
+  restart the pod.
 
   The direction: a redemption is stored with negative points (`loyalty_transactions_sign` in
   migration 000004: only an accrual is >= 0), and the balance must equal the sum of the customer's
@@ -591,7 +595,12 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
   gets its share back (it was spent from that lot): the expiry job forfeits it again on its next run
   (an `expiry` row and a lower balance), so the balance is briefly higher, by design. A lot that had
   already expired at the redemption was not touched by it and gets nothing. The script takes the
-  result as a list of (lot, points) pairs and refuses to run when it does not add up.
+  result as a list of (lot, points) pairs and refuses to run when it does not add up. It checks only
+  that the points of the pairs sum to the removed redemption and that each pair fits its lot (an accrual
+  of this customer whose `remaining` plus the points stays within its `points`). It does **not** check
+  that these are the lots `Redeem` actually used: pairs that sum right and fit but name the wrong lots
+  pass. The per-lot split rests entirely on the operator's replay of the candidate-lot query above, so
+  have the replay reviewed with the change record.
 
   If the customer has two account rows (two spellings), the earliest receives the sum and the others 0,
   because the migration then sums the rows. Run with psql, e.g. `psql -v ON_ERROR_STOP=1 -v
@@ -681,6 +690,20 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
 
   COMMIT; -- or ROLLBACK for a rehearsal
   ```
+
+  **Recovery step (required before the restart; the last step of this runbook).** This service runs its
+  migrations in the process at startup (`repository.Migrate`, golang-migrate `Up`), and the image has no
+  `migrate` CLI, so clear the dirty mark with SQL, as the migration role, once the rows are fixed and
+  `canonical_customer_id` is dropped or owned by the migration role. 000008 failed as a whole and rolled
+  back, so the schema is at version 7. `SELECT version, dirty FROM schema_migrations;` must show `8 | t`;
+  then run `UPDATE schema_migrations SET version = 7, dirty = false;` (the table has one row; the CLI
+  equivalent is `migrate -path <dir> -database <dsn> force 7`). Restart the pod: it applies 000008 and
+  000009 and leaves `9 | f`. Do this only for a 000008 that failed and rolled back, never to get past a
+  migration that is half applied. Verified against a Postgres 15 with a migration role and a separate
+  operator role that had created the function: the first start failed with `must be owner of function
+  canonical_customer_id (42501)`, `schema_migrations` showed `8 | t`, a second start without the
+  recovery failed with `Dirty database version 8. Fix and force version.`, and after the `DROP` and the
+  `UPDATE` the next start reached `9 | f` and a further start changed nothing.
 * **The account merge is not audited.** `loyalty_accounts` rows that differ only in spelling are
   deleted and re-inserted as one with the audit trigger disabled, so `audit.logged_actions` has no row
   stating the merge itself (and none is written: an audit row per merged account would only copy the old
@@ -693,7 +716,8 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
   when re-enabling it, then creating the safety-net triggers), with `lock_timeout = 5s`. The accrual
   transaction of the app touches `loyalty_accounts`, `loyalty_accruals` and `loyalty_transactions` in
   its own order, so a lock wait during a rolling deploy fails the migration (not a deadlock that
-  never ends) and it is retried on the next pod start. Before applying: stop the consumers of the order
+  never ends); like any failed 000008 it leaves `schema_migrations` dirty at version 8, so a restart does
+  **not** retry it: do the recovery step of the failing-path notes above first. Before applying: stop the consumers of the order
   and bill events (scale the service to zero, or pause the queues `q.customer.engagement*`), apply in the
   agreed window, and afterwards check that the new pod started (`schema_migrations.version >= 8`, not
   dirty) and that the queues drain. If the pod keeps restarting with a lock timeout, find the holder
