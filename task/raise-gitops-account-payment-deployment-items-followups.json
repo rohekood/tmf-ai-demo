@@ -1,0 +1,37 @@
+{
+  "title": "Follow-ups from raise-gitops-account-payment-deployment-items",
+  "description": "Follow-up of raise-gitops-account-payment-deployment-items. The account-payment items are on the tmf-gitops board as enable-account-payment (tmf-gitops PR #31), but the manifests are not on tmf-gitops main (no account-payment block in clusters/dev/release/apps/tmf-platform.yaml, no clusters/dev/images/account-payment, rabbitmq/account-payment or network-policy rule). The three items of the parent are carried here unticked with their original text; the first is corrected in the first checklist entry below because the original is wrong: the service does need RabbitMQ topology and RABBITMQ_URL, dev uses the Secret account-payment-secrets (SOPS, rainoko/enercon-gitops) rather than tmf-secrets, and dev enforces network policy through clusters/dev/release/infra/network-policies/tmf.yaml rather than the chart networkPolicy values. Close it when the gitops task is merged.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-account-payment-deployment-items"
+  ],
+  "checklist": [
+    {
+      "step": "Corrected check for the parent's item 1, delivered on tmf-gitops main by enable-account-payment: the account-payment image (ghcr.io/rohekood/account-payment) with its ImageRepository/ImagePolicy, the tmf_account_payment_db database and role, and ACCOUNT_PAYMENT_DB_URL and RABBITMQ_URL in the Secret account-payment-secrets (keys read by env.postgres.secretKey and env.rabbitmq.secretKey); the RabbitMQ topology for q.account.payment and q.account.payment.saga (see raise-gitops-account-payment-rabbitmq-topology); the database accepts up to dbPool.maxOpenConns (default 10) connections per replica (a payment capture holds one connection for its whole duration); the account-payment pod is in the allow-rabbitmq-egress and allow-postgres-egress lists of clusters/dev/release/infra/network-policies/tmf.yaml (the chart networkPolicy values stay off in dev)",
+      "done": false
+    },
+    {
+      "step": "Open a PR on the tmf-gitops board adding a task for the account-payment image (ghcr.io/rohekood/account-payment), the tmf_account_payment_db database and role, and ACCOUNT_PAYMENT_DB_URL in tmf-secrets (the key the chart's env.postgres.secretKey reads; the service needs no RabbitMQ topology and no RABBITMQ_URL). The database must accept up to dbPool.maxOpenConns (default 10) connections per replica: a payment capture holds one connection for its whole duration. If networkPolicy is enabled in the cluster, pin networkPolicy.egress.postgres.to to the database (it is open to any destination on 5432 by default)",
+      "done": false
+    },
+    {
+      "step": "Same tmf-gitops task: set account-payment.enabled=true in clusters/dev/release/apps/tmf-platform.yaml once the items above exist; the API stays cluster-internal (no ingress) until gap-025-account-payment-api-auth",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops PR here and close this task when it is merged",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:19:23Z",
+      "recorded_by": "task-worker",
+      "decision": "The parent's three items live here unticked, plus a corrected version of item 1.",
+      "rationale": "Never tick an item without its deliverable: tmf-gitops PR #31 only added the board task enable-account-payment; the manifests are not on gitops main. The parent's item 1 wording is wrong (see the parent's decision), so the corrected check is first, and the original stays for traceability."
+    }
+  ]
+}
