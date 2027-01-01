@@ -14,5 +14,11 @@
       "done": true
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/harness-rules-cross-task-checklist-edits-followups",
+    "pr_number": 1175,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1175",
+    "pushed_at": "2027-01-01T21:05:22Z"
+  }
 }
