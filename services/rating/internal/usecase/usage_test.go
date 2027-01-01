@@ -29,10 +29,49 @@ func (f *fakePricer) PriceUsage(_ context.Context, q domain.UsagePriceQuery) (do
 func n(s string) *json.Number { v := json.Number(s); return &v }
 
 func usageSetup() (*usecase.Service, *fakeRepo, *fakeTM, *fakePricer) {
+	svc, repo, tm, pricer, _ := usageSetupPub()
+	return svc, repo, tm, pricer
+}
+
+func usageSetupPub() (*usecase.Service, *fakeRepo, *fakeTM, *fakePricer, *fakePub) {
 	repo := &fakeRepo{}
 	tm := &fakeTM{repo: repo}
+	pub := &fakePub{repo: repo}
 	pricer := &fakePricer{answer: domain.UsagePriceAnswer{Currency: "EUR", NetAmount: n("10"), TaxAmount: n("2"), TaxRate: n("0.2")}}
-	return usecase.New(repo, tm, pricer), repo, tm, pricer
+	return usecase.New(repo, tm, pricer, pub), repo, tm, pricer, pub
+}
+
+// One event for the usage charge that was inserted, in the transaction; none for a redelivery,
+// for the loser of a race, for free usage, or when the announcement fails (which fails the rating).
+func TestRateUsage_AnnouncesTheInsertedChargeOnce(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _, pub := usageSetupPub()
+	u := usage()
+	res, err := svc.RateUsage(ctx, u)
+	require.NoError(t, err)
+	require.Len(t, pub.charges, 1)
+	assert.Equal(t, res.Charge, pub.charges[0])
+	assert.Equal(t, []bool{true}, pub.inTx)
+	_, err = svc.RateUsage(ctx, u)
+	require.NoError(t, err)
+	assert.Len(t, pub.charges, 1, "a redelivery announces nothing")
+
+	svc, repo, _, _, pub := usageSetupPub()
+	repo.racer = &domain.Charge{UsageID: "x"}
+	_, _ = svc.RateUsage(ctx, usage())
+	assert.Empty(t, pub.charges, "the loser of a race inserted nothing")
+
+	svc, _, _, pricer, pub := usageSetupPub()
+	pricer.answer = domain.UsagePriceAnswer{Currency: "EUR", NetAmount: n("0"), TaxAmount: n("0"), TaxRate: n("0")}
+	res, err = svc.RateUsage(ctx, usage())
+	require.NoError(t, err)
+	assert.True(t, res.Free)
+	assert.Empty(t, pub.charges, "free usage is stored but never announced")
+
+	svc, _, _, _, pub = usageSetupPub()
+	pub.err = errors.New("outbox down")
+	_, err = svc.RateUsage(ctx, usage())
+	assert.ErrorIs(t, err, pub.err)
 }
 
 func usage() domain.UsageRecord {
@@ -114,7 +153,7 @@ func TestRateUsage_Failures(t *testing.T) {
 	ctx := context.Background()
 	boom := errors.New("db down")
 
-	svc := usecase.New(&fakeRepo{}, &fakeTM{}, nil)
+	svc := usecase.New(&fakeRepo{}, &fakeTM{}, nil, &fakePub{})
 	_, err := svc.RateUsage(ctx, usage())
 	assert.ErrorIs(t, err, domain.ErrUsageDisabled, "no Pricing configured")
 
@@ -156,7 +195,7 @@ func TestRateUsage_ALookupFailureAfterALostRaceIsReturned(t *testing.T) {
 	boom := errors.New("db down")
 	// First lookup: not found. After the lost insert the reload fails.
 	failing := &failAfterInsert{fakeRepo: repo, err: boom}
-	svc := usecase.New(failing, &fakeTM{repo: repo}, &fakePricer{answer: domain.UsagePriceAnswer{Currency: "EUR", NetAmount: n("1"), TaxAmount: n("0"), TaxRate: n("0")}})
+	svc := usecase.New(failing, &fakeTM{repo: repo}, &fakePricer{answer: domain.UsagePriceAnswer{Currency: "EUR", NetAmount: n("1"), TaxAmount: n("0"), TaxRate: n("0")}}, &fakePub{})
 	_, err := svc.RateUsage(context.Background(), usage())
 	assert.ErrorIs(t, err, boom)
 }

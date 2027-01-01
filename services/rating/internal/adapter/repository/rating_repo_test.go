@@ -49,7 +49,7 @@ func TestMigrate_ReportsAConflictingSchema(t *testing.T) {
 func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
-	require.NoError(t, repository.Steps(url, -3))
+	require.NoError(t, repository.Steps(url, -4))
 	var n int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'charges'`).Scan(&n).Error)
 	assert.Zero(t, n)
@@ -60,7 +60,8 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	db := newDB(t)
 	var tables []string
 	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
-		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations'`).Scan(&tables).Error)
+		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN ('schema_migrations', 'outbox_events')`).Scan(&tables).Error)
+	// outbox_events is deliberately not audited (migration 000004): transient relay bookkeeping.
 	require.ElementsMatch(t, []string{"charges"}, tables)
 	for _, table := range tables {
 		var n int64
@@ -99,15 +100,15 @@ func TestCreateCharges_AreInsertedOncePerOrderItemAndType(t *testing.T) {
 	order := uuid.NewString()
 	first := []domain.Charge{charge(order, "i1", domain.TypeRecurring), charge(order, "i1", domain.TypeOneTime)}
 
-	var n int64
+	var n []domain.Charge
 	require.NoError(t, run(t, db, func(ctx context.Context) (err error) { n, err = repo.CreateCharges(ctx, first); return err }))
-	assert.EqualValues(t, 2, n)
+	assert.Equal(t, first, n)
 
 	changed := charge(order, "i1", domain.TypeRecurring)
 	changed.Net, changed.Gross = 1, 2001
 	again := []domain.Charge{changed, charge(order, "i1", domain.TypeOneTime), charge(order, "i2", domain.TypeRecurring)}
 	require.NoError(t, run(t, db, func(ctx context.Context) (err error) { n, err = repo.CreateCharges(ctx, again); return err }))
-	assert.EqualValues(t, 1, n, "only the new item is inserted")
+	assert.Equal(t, []domain.Charge{again[2]}, n, "only the new item is inserted and returned")
 
 	var rows int64
 	require.NoError(t, db.Table("charges").Where("order_id = ?", order).Count(&rows).Error)
@@ -117,7 +118,7 @@ func TestCreateCharges_AreInsertedOncePerOrderItemAndType(t *testing.T) {
 	assert.Equal(t, first[0], stored, "the stored record is the first one, never replaced")
 
 	require.NoError(t, run(t, db, func(ctx context.Context) (err error) { n, err = repo.CreateCharges(ctx, again); return err }))
-	assert.Zero(t, n, "a full redelivery inserts nothing")
+	assert.Empty(t, n, "a full redelivery inserts nothing")
 }
 
 func TestCreateCharges_ConcurrentRedeliveriesInsertOnce(t *testing.T) {
@@ -133,7 +134,7 @@ func TestCreateCharges_ConcurrentRedeliveriesInsertOnce(t *testing.T) {
 			cs := []domain.Charge{charge(order, "i1", domain.TypeRecurring), charge(order, "i1", domain.TypeOneTime)}
 			assert.NoError(t, run(t, db, func(ctx context.Context) error {
 				n, err := repo.CreateCharges(ctx, cs)
-				inserted.Add(n)
+				inserted.Add(int64(len(n)))
 				return err
 			}))
 		}()
