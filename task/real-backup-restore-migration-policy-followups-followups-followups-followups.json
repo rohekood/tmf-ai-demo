@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T10:43:18Z",
@@ -25,5 +25,11 @@
       "decision": "No test case for the refclassid = 'pg_type'::regclass term; documented it as defensive in the object_count comment instead.",
       "rationale": "Queried pg_depend on postgres:16.6 (fresh catalog: 0 rows with classid pg_proc and deptype 'i'; a database with range and multirange types, domain, enum, composite, cast, aggregate, operator, FK, generated column, trigger: every 'i' row from pg_proc has refclassid pg_type, and all other deps are n or e). No function with an internal dependency on a non-type object exists, so a test would be vacuous: dropping the term could not change any result. Rejected a synthetic pg_depend insert (needs superuser catalog writes, not a real scenario)."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-backup-restore-migration-policy-followups-followups-followups-followups",
+    "pr_number": 1068,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1068",
+    "pushed_at": "2027-01-01T10:43:41Z"
+  }
 }
