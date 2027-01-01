@@ -58,5 +58,18 @@
       "rationale": "Item 1 and 2 say the keys live in tmf-secrets: the dev cluster uses per-service Secrets (appointment-secrets, and APPOINTMENT_CLIENT_SECRET in bff-secrets), SOPS-encrypted in rainoko/enercon-gitops, per enable-appointment and the workspace rule that Secrets go through SOPS; the chart default secretName is tmf-secrets (releases/charts/appointment/values.yaml) and is overridden by env.secretName. Item 4 lists only read and create for the Appointment API and the BFF application: the BFF now also needs appointment:update:any (releases/charts/bff/values.yaml env.appointment comment, releases/charts/tmf-platform/values.yaml appointment note, raise-gitops-appointment-order-cancel). Item 5 puts ORDER_MANAGEMENT_URL and its client in bff.env.extra: the bff chart has first-class env.orderManagement (url, clientId, clientSecretKey; releases/charts/bff/templates/deployment.yaml), and enable-appointment deliberately leaves it to enable-order-management. Item 6 asks to enable the chart networkPolicy: dev keeps chart networkPolicy off (dev-network-policies decision); the rules belong in clusters/dev/release/infra/network-policies/tmf.yaml. Rejected: rewording the items here (never reword smaller) and ticking them as done."
     }
   ],
-  "stage": "in_review"
+  "stage": "needs_work",
+  "review": {
+    "reviewed_at": "2027-01-01T21:21:09Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1195",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Follow-up items 1, 2, 4, 5 and 6 replace the original wording with corrected checks. Rule: every MOVED item appears in the follow-up VERBATIM and unticked; a correction (appointment-secrets/bff-secrets instead of tmf-secrets, appointment:update:any, bff.env.orderManagement instead of bff.env.extra, dev netpol via network-policies/tmf.yaml) goes in a SEPARATE new item. Restore items 1, 2, 4, 5, 6 verbatim from the parent and add the corrections as new unticked items; update the follow-up description and decision (no longer 'carry the corrected check').",
+        "file": "task/raise-gitops-appointment-chart-items-followups.json",
+        "line": 12
+      }
+    ],
+    "notes": "Parent task file is fine (items verbatim with MOVED prefix, decisions append-only, no other task touched). Factual claims verified: gitops main 7cc7792 has task/enable-appointment.json only, no appointment manifest, tmf.yaml, rabbitmq or image policy; enable-appointment states appointment-secrets/bff-secrets and appointment:update:any and leaves orderManagement to enable-order-management; bff chart has env.orderManagement and appointment:update:any notes; appointment chart default secretName is tmf-secrets. No duplicate gitops task."
+  }
 }
