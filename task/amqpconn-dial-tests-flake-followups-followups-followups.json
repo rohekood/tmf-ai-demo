@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from amqpconn-dial-tests-flake-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1076 (task amqpconn-dial-tests-flake-followups-followups).",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "depends_on": [
+    "amqpconn-dial-tests-flake-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The decision to keep per-package awaitBroker copies cites amqp-broker-readiness-rollout as already using the per-service copy, but that task is still open and its first checklist item (decide per-service copy vs shared pkg/ helper) is undecided. When that decision lands, confirm it is per-service copy; if it chooses a shared pkg/ helper, revisit the three qualification copies.",
+      "done": false
+    }
+  ]
+}
