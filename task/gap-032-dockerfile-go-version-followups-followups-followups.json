@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-032-dockerfile-go-version-followups-followups review",
   "description": "Non-blocking findings from the review of gap-032-dockerfile-go-version-followups-followups (PR #1071, https://github.com/rohekood/tmf-ai-demo/pull/1071).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": ".github/dependabot.yml",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "Add a check (script or CI step) that every go.work module and every Dockerfile dir with ARG GO_VERSION has a matching gomod/docker entry in .github/dependabot.yml, so future services cannot be missed again (the drift that created this task)",
-      "done": false
+      "done": true
     },
     {
       "step": "Consider restricting go-deps/docker-deps groups to update-types minor and patch (majors as separate PRs) so one breaking major bump does not block a whole directory's grouped PR; with limit 1 a stuck grouped PR also delays later updates for that directory",
-      "done": false
+      "done": true
     },
     {
       "step": "Add Dependabot docker entries (grouped, limit 1) for scripts/rabbitmq/Dockerfile and scripts/seed/Dockerfile, or record why they're excluded",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:06:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Coverage check is scripts/check-dependabot-coverage.sh (+ fixture test), not a CI workflow step.",
+      "rationale": "Workflow files are owned by other open PRs (#1119, #1084) and are human-merge paths; a standalone script with a real-repo test case is runnable locally and can be wired into CI in a follow-up. It already caught a real gap: services/promotion had neither a gomod nor a docker entry, so both were added."
+    },
+    {
+      "timestamp": "2027-01-01T16:06:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Groups go-deps/docker-deps restricted to update-types minor and patch.",
+      "rationale": "Majors then arrive as separate PRs, so one breaking major cannot block the grouped PR. Rejected keeping majors grouped (status quo) because limit 1 stalls the directory."
+    },
+    {
+      "timestamp": "2027-01-01T16:06:12Z",
+      "recorded_by": "task-worker",
+      "decision": "Added docker entries for scripts/rabbitmq, scripts/seed and scripts (postgres.Dockerfile); rabbitmq minor/major and postgres major are ignored.",
+      "rationale": "Dependabot scans every Dockerfile in a directory and the new check requires an entry per Dockerfile directory. rabbitmq is pinned to the broker version tmf-gitops runs and postgres major is a data migration, so those bumps stay manual."
     }
   ]
 }

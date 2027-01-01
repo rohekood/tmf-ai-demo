@@ -16,6 +16,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/self-service/bff
@@ -27,6 +32,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/party-management
@@ -38,6 +48,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/pocv
@@ -49,6 +64,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/product-catalog-management
@@ -60,6 +80,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/qualification
@@ -71,6 +96,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/shopping-cart
@@ -82,6 +112,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/account-payment
@@ -93,6 +128,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/agreement
@@ -104,6 +144,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/appointment
@@ -115,6 +160,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/assurance
@@ -126,6 +176,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/billing-invoicing
@@ -137,6 +192,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/credit-check
@@ -148,6 +208,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/customer-engagement
@@ -159,6 +224,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/geo-address
@@ -170,6 +240,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/order-decomposition
@@ -181,6 +256,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/order-management
@@ -192,6 +272,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/pricing
@@ -203,6 +288,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/product-configurator
@@ -214,6 +304,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/product-inventory
@@ -225,6 +320,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/quote
@@ -236,6 +336,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/rating
@@ -247,6 +352,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/recommendation
@@ -258,6 +368,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/resource-allocation
@@ -269,6 +384,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/resource-inventory
@@ -280,6 +400,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/service-activation
@@ -291,6 +416,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/service-catalog
@@ -302,6 +432,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/service-inventory
@@ -313,6 +448,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /services/service-ordering
@@ -324,6 +464,27 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: gomod
+    directory: /services/promotion
+    schedule:
+      interval: weekly
+      day: tuesday
+    open-pull-requests-limit: 1
+    groups:
+      go-deps:
+        patterns:
+          - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /pkg
@@ -335,6 +496,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /pkg/erasure/s3journal
@@ -346,6 +512,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /pkg/erasure/pgtest
@@ -357,6 +528,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: gomod
     directory: /tests/e2e
@@ -368,6 +544,11 @@ updates:
       go-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   # npm (self-service frontend)
   - package-ecosystem: npm
@@ -394,6 +575,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -414,6 +600,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -434,6 +625,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: docker
     directory: /services/party-management
@@ -445,6 +641,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -465,6 +666,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -485,6 +691,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -505,6 +716,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -525,6 +741,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -545,6 +766,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -565,6 +791,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -585,6 +816,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -605,6 +841,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -625,6 +866,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -645,6 +891,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -665,6 +916,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -685,6 +941,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -705,6 +966,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -725,6 +991,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -745,6 +1016,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -765,6 +1041,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -785,6 +1066,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -805,6 +1091,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -825,6 +1116,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -845,6 +1141,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -865,6 +1166,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -885,6 +1191,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -905,6 +1216,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -925,6 +1241,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -945,6 +1266,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -965,6 +1291,11 @@ updates:
       docker-deps:
         patterns:
           - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
     ignore:
       # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
       # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
@@ -973,4 +1304,90 @@ updates:
       - dependency-name: golang
         update-types:
           - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /services/promotion
+    schedule:
+      interval: weekly
+      day: thursday
+    open-pull-requests-limit: 1
+    groups:
+      docker-deps:
+        patterns:
+          - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # Patch releases of golang keep flowing; minor/major bumps are manual because go.work
+      # is the minimum toolchain (scripts/check-dockerfile-go-version.sh). Dependabot cannot
+      # rewrite the `ARG GO_VERSION` default behind `FROM golang:${GO_VERSION}`: see the
+      # "Go toolchain patch bumps" section of README.md.
+      - dependency-name: golang
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /scripts/rabbitmq
+    schedule:
+      interval: weekly
+      day: friday
+    open-pull-requests-limit: 1
+    groups:
+      docker-deps:
+        patterns:
+          - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # The RabbitMQ line is pinned to the broker version tmf-gitops runs
+      # (clusters/dev/release/rabbitmq); a minor/major bump here would diverge from it.
+      - dependency-name: rabbitmq
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  - package-ecosystem: docker
+    directory: /scripts/seed
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 1
+    groups:
+      docker-deps:
+        patterns:
+          - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: docker
+    directory: /scripts
+    schedule:
+      interval: weekly
+      day: tuesday
+    open-pull-requests-limit: 1
+    groups:
+      docker-deps:
+        patterns:
+          - "*"
+        # Majors arrive as separate PRs so one breaking major cannot block the grouped
+        # minor/patch PR (open-pull-requests-limit 1 would otherwise stall the directory).
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # postgres:15 is the version the services and tmf-gitops run; a major bump is a data
+      # migration, not an image refresh.
+      - dependency-name: postgres
+        update-types:
           - version-update:semver-major
