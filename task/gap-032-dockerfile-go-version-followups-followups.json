@@ -22,7 +22,7 @@
     },
     {
       "step": "group updates (e.g. one gomod group and one docker group per schedule, or an all-Go-modules group) and cap open-pull-requests-limit so the first run opens a bounded number of PRs",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -31,6 +31,12 @@
       "recorded_by": "task-worker",
       "decision": "Added docker (with the golang semver-minor/major ignore block) and gomod Dependabot entries for all 22 Go services that had none, not just credit-check, pricing and service-catalog: account-payment, agreement, appointment, assurance, billing-invoicing, credit-check, customer-engagement, geo-address, order-decomposition, order-management, pricing, product-configurator, product-inventory, quote, rating, recommendation, resource-allocation, resource-inventory, service-activation, service-catalog, service-inventory, service-ordering. No deliberate exclusions.",
       "rationale": "Checklist item 3 requires every go.work module and every Dockerfile directory with ARG GO_VERSION to have an entry; verified by script against go.work and services/**/Dockerfile*. Rejected adding only the three named services because that would leave the third item failing. services/self-service/bff/Dockerfile.devissuer is covered by the existing bff docker entry (same directory)."
+    },
+    {
+      "timestamp": "2027-01-01T12:37:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Every gomod and docker entry (33 + 30 = 63, including the pre-existing ones) now has a group (go-deps / docker-deps with patterns \"*\"), open-pull-requests-limit: 1, and a schedule day staggered round-robin Monday to Friday (13/13/13/12/12 entries per day). Worst case on the first run: at most 1 version-update PR per entry, so 63 PRs in total and at most 13 on any single day (plus 1 github-actions and 1 npm PR, unchanged). The golang ignore block is untouched.",
+      "rationale": "Grouping batches all updates of a directory into one PR; limit 1 caps the open queue per directory; staggering bounds each day's burst (down from up to ~220 PRs in one run). Rejected limit 2 (allows a second concurrent PR with no benefit once grouped) and a single cross-directory group (Dependabot groups are per-entry, and one giant PR would break all services at once). Security-update PRs use a separate limit and are unaffected. Verified: YAML parses, 65 entries, no duplicate ecosystem+directory, directories unchanged so go.work and Dockerfile coverage holds, scripts/check-dockerfile-go-version.sh OK."
     }
   ],
   "git": {
@@ -52,5 +58,5 @@
     ],
     "notes": "Dependabot YAML valid (version 2, 65 entries, no duplicate ecosystem+directory, all weekly). Every go.work module and every Dockerfile dir with GO_VERSION has an entry; golang ignore block identical on all docker Go entries; check-dockerfile-go-version.sh OK (30 Dockerfiles) and its test passes; board validates. Non-blocking: queue-flood risk (no groups/limits) and no drift check, tracked in gap-032-dockerfile-go-version-followups-followups-followups. pr-decision override: the queue-flood finding was recorded as non-blocking but is an operational harm on merge; moved into this PR as a checklist item and removed from the follow-up task."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
