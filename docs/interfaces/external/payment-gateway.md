@@ -1,6 +1,6 @@
 # Payment gateway provider contract
 
-Port: `services/account-payment/internal/core/ports/ports.go:78` (`Gateway`). Mock:
+Port: `services/account-payment/internal/core/ports/ports.go:98` (`Gateway`). Mock:
 `services/account-payment/internal/adapter/gateway/mock.go:42` (`Mock`).
 Status: the mock is a test double, for test and staging only. Production runs a real provider's
 adapter; `GATEWAY_PROVIDER` selects the adapter and the service refuses the mock when
@@ -19,12 +19,12 @@ customer's payment method and gives it back. It is built, run and owned outside 
 The only caller is the Account Payment service (`services/account-payment`). It calls the gateway
 in three situations, all through `ports.Gateway`:
 
-* **Capture** (`useCase.capture`, `services/account-payment/internal/usecase/usecase.go:190`),
+* **Capture** (`useCase.capture`, `services/account-payment/internal/usecase/usecase.go:188`),
   reached by two routes with one code path: the TMF676 `POST payment` REST call
-  (`CapturePayment`, `services/account-payment/internal/usecase/usecase.go:162`) and the checkout saga's
+  (`CapturePayment`, `services/account-payment/internal/usecase/usecase.go:160`) and the checkout saga's
   `cmd.payment.transaction.authorize` command (`AuthorizeSagaPayment`,
   `services/account-payment/internal/usecase/saga.go:25`), which captures with the saga id as the idempotency key.
-  The answer is stored as a payment (`domain.NewPayment`, `services/account-payment/internal/core/domain/domain.go:283`)
+  The answer is stored as a payment (`domain.NewPayment`, `services/account-payment/internal/core/domain/domain.go:310`)
   before anything is replied: `done` with the gateway's reference, or `declined` with the reason.
 * **Void** (`voidUnderLock`, `services/account-payment/internal/usecase/saga.go:128`): the saga's
   compensation (`cmd.payment.void`, `VoidSagaPayment`, `services/account-payment/internal/usecase/saga.go:111`) gives back
@@ -36,10 +36,10 @@ in three situations, all through `ports.Gateway`:
   (section 2.3).
 
 The platform asks the gateway only after its own checks: a valid request
-(`CaptureRequest.Validate`, `services/account-payment/internal/core/domain/domain.go:217`), an existing, active billing
+(`CaptureRequest.Validate`, `services/account-payment/internal/core/domain/domain.go:230`), an existing, active billing
 account, and no stored payment for the key. A free cart (amount zero) never reaches the gateway.
 The caller holds a database lock on (account, key) while it asks, so for one key the gateway sees
-one call at a time per platform (`WithPaymentLock`, `services/account-payment/internal/core/ports/ports.go:41`).
+one call at a time per platform (`WithPaymentLock`, `services/account-payment/internal/core/ports/ports.go:50`).
 
 This is not the checkout saga's RabbitMQ interface (`cmd.payment.*`, `evt.payment.*`): that is the
 platform's own contract between order management and Account Payment. `ports.Gateway` is Account
@@ -50,12 +50,12 @@ Payment to the external system behind it.
 Every call takes a `context.Context`. The adapter must honour its cancellation and deadline
 (README, "Conventions").
 
-### 2.1 Capture (`Gateway.Capture`, `services/account-payment/internal/core/ports/ports.go:85`)
+### 2.1 Capture (`Gateway.Capture`, `services/account-payment/internal/core/ports/ports.go:105`)
 
 Captures money for one payment. Idempotent on (account id, idempotency key) (section 3). One call
 per distinct key in normal operation; a repeat only after a failed commit or a retry.
 
-Request (`domain.CaptureRequest`, `services/account-payment/internal/core/domain/domain.go:194`), already validated:
+Request (`domain.CaptureRequest`, `services/account-payment/internal/core/domain/domain.go:198`), already validated:
 
 | Field | Type | Required | Constraint |
 |---|---|---|---|
@@ -71,7 +71,7 @@ The minor unit is cents, a fixed two decimals: the platform does not model curre
 decimals. A provider whose currency uses another exponent must be converted by the adapter, or the
 platform extended first (section 11).
 
-Response (`domain.GatewayResult`, `services/account-payment/internal/core/domain/domain.go:248`):
+Response (`domain.GatewayResult`, `services/account-payment/internal/core/domain/domain.go:273`):
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -108,7 +108,7 @@ The idempotency rules of section 3 are what make a collection safe to repeat: th
 carries the same key and amount, so a repeat after a lost answer must give the first result. `OffSession`
 is part of the request fingerprint only when true, so earlier keys are unaffected.
 
-### 2.2 Void (`Gateway.Void`, `services/account-payment/internal/core/ports/ports.go:89`)
+### 2.2 Void (`Gateway.Void`, `services/account-payment/internal/core/ports/ports.go:109`)
 
 Gives back the money of an approved capture, named by its `Reference`. Called by the saga's
 compensation only, and only for a payment that is `done`. Idempotent: voiding a reference twice
@@ -186,13 +186,13 @@ The key is the pair (`AccountID`, `IdempotencyKey`). The adapter passes it to th
 provider's idempotency key (for example a header), derived the same way on every call, so the
 provider can recognise a repeat across replicas and restarts. The platform repeats a call with the
 same pair when the first answer was lost: a failed commit after a capture
-(the `Gateway` comment, `services/account-payment/internal/core/ports/ports.go:81-84`, states it), or a redelivered saga command.
+(the `Gateway` comment, `services/account-payment/internal/core/ports/ports.go:94-98`, states it), or a redelivered saga command.
 
 * **Same pair, same request:** the provider returns the first answer (approved with the same
   reference, or the same refusal) and captures nothing more. A refusal is also remembered: asking
   again with the key does not try a second time.
 * **Same pair, another request** (another amount, currency, method, name or description; the
-  platform fingerprints them with `CaptureRequest.Hash`, `services/account-payment/internal/core/domain/domain.go:240`): the
+  platform fingerprints them with `CaptureRequest.Hash`, `services/account-payment/internal/core/domain/domain.go:258`): the
   adapter returns an error that wraps `domain.ErrKeyReused` (section 4). It must not capture and
   must not return the first answer.
 * **How long:** the provider must honour a key for at least the longest time a repeat can come.
@@ -225,7 +225,7 @@ error stores nothing (`services/account-payment/internal/usecase/usecase.go:213`
 | card or method refused: insufficient funds, expired, do-not-honour, stolen, fraud rule, limit exceeded | `GatewayResult{Approved: false, DeclineReason}`, nil error | definite: recorded as `declined`, replied, never retried |
 | authentication (SCA/3DS) needed or failed, or required but not provided | `Approved: false`, `DeclineReason: AuthenticationRequired` (section 2.1 and the next section) | definite for this attempt |
 | the amount, currency or method id refused as invalid by the provider (4xx for a request the platform believes valid) | an error naming the status and the provider's error code, never the method id or amount | transient for the platform: retried; an operator fixes the cause (a contract or configuration error, not the customer's) |
-| idempotency key reused with another request (409 or 422 from the provider) | an error wrapping `domain.ErrKeyReused` | definite: REST 422 `idempotencyKeyReused` (`services/account-payment/internal/adapter/handler/rest_handler.go:326`), saga decline `IdempotencyKeyReused` (`services/account-payment/internal/core/domain/saga.go:30`) |
+| idempotency key reused with another request (409 or 422 from the provider) | an error wrapping `domain.ErrKeyReused` | definite: REST 422 `idempotencyKeyReused` (`services/account-payment/internal/adapter/handler/rest_handler.go:394-395`), saga decline `IdempotencyKeyReused` (`services/account-payment/internal/core/domain/saga.go:30`) |
 | 401 or 403 (credential rejected or expired) | an error | transient: retried; alerts an operator |
 | 429, 5xx, timeout, connection failure, cancelled context | an error (a cancelled context returns the context's error) | transient |
 | 2xx with a body that is not an answer (no reference on an approval, unknown status) | an error | transient |
@@ -279,7 +279,7 @@ inside a port call. The contract therefore splits it from the capture:
 
 * **Per call (recommendation):** the adapter enforces its own deadline of 10 seconds per `Capture`,
   10 seconds per `Void` and 10 seconds per `Refund`, below the 30-second message timeout the saga consumer sets
-  (`services/account-payment/cmd/server/main.go:178`), because the same budget has to cover the database
+  (`services/account-payment/cmd/server/main.go:275`), because the same budget has to cover the database
   work and the retries below. A card network can need several seconds; do not set it below 5.
 * **Per call (enforced by the platform):** every `Capture`, `Void` and `Refund` runs inside the payment
   lock's database transaction (an advisory lock and a connection held for the duration of the call), so the
@@ -383,7 +383,7 @@ capture (test tokens), refused under `APP_ENV=production` (or `prod`) unless
 (`services/self-service/bff/internal/config/payment.go`). Name the same provider on both sides: a
 token is only good at the provider that issued it. The
 choice is made before the database or the broker is opened
-(`services/account-payment/cmd/server/main.go:90`). A real adapter is one more case in `newGateway` and one
+(`services/account-payment/cmd/server/main.go:130`). A real adapter is one more case in `newGateway` and one
 more constructor; `docker-compose.yml` forwards `APP_ENV`, `GATEWAY_PROVIDER` and
 `GATEWAY_ALLOW_MOCK` to the service, and so does the Helm chart (`releases/charts/account-payment`:
 values `env.appEnv`, `env.gatewayProvider`, `env.gatewayAllowMock`, each empty by default and then
