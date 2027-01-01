@@ -1,0 +1,26 @@
+{
+  "title": "service-ordering chart: env.erasure (ERASURE_REF_KEY) and env.erasureQueue values",
+  "description": "Found while raising the tmf-gitops erasure items (raise-gitops-service-ordering-erasure-items). The service-ordering service fails closed without ERASURE_REF_KEY unless APP_ENV is a development value and consumes evt.customer.deleted from q.service-ordering.customer.erasure (SERVICE_ORDERING_ERASURE_QUEUE overrides it), but chart releases/charts/service-ordering 0.1.0 has no env.erasure or env.erasureQueue value and its values.yaml comment still says the service reads no ERASURE_REF_KEY and consumes no erasure event. The pod could not start in production. Mirror the agreement chart (env.erasure.secretName/secretKey, ERASURE_REF_KEY from default env.secretName) and render SERVICE_ORDERING_ERASURE_QUEUE when set. Bump the chart and the umbrella releases/charts/tmf-platform/Chart.yaml by the same step (docs/KUBERNETES.md 6) and correct the values.yaml comment and the umbrella comment listing the queues.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts/service-ordering",
+  "depends_on": [
+    "raise-gitops-service-ordering-erasure-items"
+  ],
+  "checklist": [
+    {
+      "step": "values.yaml: env.erasure.secretName and secretKey (ERASURE_REF_KEY, same value in every service) and env.erasureQueue; deployment.yaml renders ERASURE_REF_KEY from default env.secretName env.erasure.secretName and SERVICE_ORDERING_ERASURE_QUEUE when set, as the agreement chart does; values.yaml comments corrected (the service does read ERASURE_REF_KEY and consumes evt.customer.deleted)",
+      "done": false
+    },
+    {
+      "step": "Chart service-ordering and the umbrella releases/charts/tmf-platform/Chart.yaml bumped by the same minor step, Chart.lock refreshed; scripts/check-helm-charts.sh passes and helm template shows the env vars",
+      "done": false
+    },
+    {
+      "step": "The umbrella comment for service-ordering lists q.service-ordering.customer.erasure with its .dlx and .dlq among the broker topology",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}

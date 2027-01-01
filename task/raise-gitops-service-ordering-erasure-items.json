@@ -1,7 +1,7 @@
 {
   "title": "Raise tmf-gitops items for service-ordering GDPR erasure (ERASURE_REF_KEY, erasure queue)",
   "description": "Split from real-gdpr-erasure-service-ordering (tmf-gitops work needs the owner's approval, so nothing was changed there). The service-ordering service now fails closed without ERASURE_REF_KEY (key ERASURE_REF_KEY of tmf-secrets, the same value in every service; docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) unless APP_ENV is a development value. It consumes evt.customer.deleted from q.service-ordering.customer.erasure (bound to customer.events; override SERVICE_ORDERING_ERASURE_QUEUE) with dead-letter exchange q.service-ordering.customer.erasure.dlx and DLQ q.service-ordering.customer.erasure.dlq: the queue, exchange, DLQ and the two bindings are in scripts/rabbitmq/definitions.json and must be mirrored in the gitops RabbitMQ sync (scripts/check-rabbitmq-gitops-sync.sh); the DLQ depth alert must cover the new DLQ. The pod's outbox relay now publishes evt.privacy.customer.erased on privacy.events, so its broker user needs publish rights on that exchange. ERASURE_EXPECTED_SERVICES of customer-management must list service-ordering once the service is deployed (the service has no chart yet: gap-025-service-ordering-chart).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "tmf-gitops",
   "depends_on": [
@@ -9,16 +9,34 @@
   ],
   "checklist": [
     {
-      "step": "tmf-gitops: service-ordering release values (env.erasure secret reference through SOPS, env.appEnv); the tmf-gitops owner lifts the hold or approves this item first",
-      "done": false
+      "step": "MOVED to raise-gitops-service-ordering-erasure-items-followups: tmf-gitops: service-ordering release values (env.erasure secret reference through SOPS, env.appEnv); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": true
     },
     {
-      "step": "scripts/check-rabbitmq-gitops-sync.sh passes with q.service-ordering.customer.erasure, its dead-letter exchange and DLQ, the service-ordering broker user may publish to privacy.events, and the DLQ depth alert covers the new DLQ",
-      "done": false
+      "step": "MOVED to raise-gitops-service-ordering-erasure-items-followups: scripts/check-rabbitmq-gitops-sync.sh passes with q.service-ordering.customer.erasure, its dead-letter exchange and DLQ, the service-ordering broker user may publish to privacy.events, and the DLQ depth alert covers the new DLQ",
+      "done": true
     },
     {
-      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes service-ordering",
-      "done": false
+      "step": "MOVED to raise-gitops-service-ordering-erasure-items-followups: customer-management's ERASURE_EXPECTED_SERVICES includes service-ordering",
+      "done": true
     }
-  ]
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "All three items handed off as MOVED (ticked as hand-offs) to raise-gitops-service-ordering-erasure-items-followups, which carries them unticked and in full. A new tmf-gitops task enable-service-ordering-erasure was raised (tmf-gitops PR #40, owner merges) and a tmf-ai-demo chart task service-ordering-chart-erasure-env was created.",
+      "rationale": "Checked tmf-gitops origin/main (3bcb3d6), its board and open PRs #33-#39 on 2027-01-01. enable-service-ordering folds raise-gitops-service-ordering-chart-items and -assurance-queue only: it names ERASURE_REF_KEY in its description but has no checklist step for env.erasure, the erasure queue (its RabbitMQ step lists the five q.service.ordering* queues), the privacy.events publish right or expectedServices; no rabbitmq/service-ordering directory, no service-ordering block in tmf-platform.yaml, and expectedServices is only shopping-cart. rabbitmq-queue-metrics-dlq-alerts covers every .dlq generically (open task). So none of the three outcomes is on gitops main, and ticking them as delivered was rejected. Item 1 is also blocked by a chart gap: releases/charts/service-ordering 0.1.0 has no env.erasure or env.erasureQueue (its values.yaml still says the service reads no ERASURE_REF_KEY), so the release cannot set the key from customer-management-erasure; hence the chart task. Rejected: editing enable-service-ordering (another task's checklist) and duplicating it."
+    },
+    {
+      "timestamp": "2027-01-01T21:12:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (customer-management's ERASURE_EXPECTED_SERVICES includes service-ordering) is technically right and kept verbatim, unlike the party-management sibling.",
+      "rationale": "services/service-ordering/internal/usecase/erase.go calls erasure.NewConfirmation(u.keys, ServiceName, customerID, ...), so the confirmation carries the customer ref, which is what customer-management's AddConfirmation is keyed by (docs/ERASURE_RUNBOOK.md 8.1); listing it is correct once the service is deployed. It stays a hand-off because tmf-platform.yaml lists only shopping-cart and the service is not deployed. Item 2 mentions scripts/check-rabbitmq-gitops-sync.sh and the privacy.events publish right; the queue and bindings exist in scripts/rabbitmq/definitions.json (lines 520, 1433-1442, 2853-2861), so nothing is missing on this side. The publish right overlaps raise-gitops-per-service-broker-users, whose checklist is not edited here."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-service-ordering-erasure-items"
+  }
 }
