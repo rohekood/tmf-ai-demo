@@ -41,5 +41,11 @@
       "rationale": "The read API hides zero charges and there is nothing to bill, so an event would be noise; announcing every stored row was rejected. A batched INSERT .. ON CONFLICT DO NOTHING cannot say which rows it skipped (RETURNING maps positionally in GORM), and an event must never exist for a skipped charge, so the per-charge insert on the same transaction was chosen over a batch with RETURNING. The routing key and exchange constants live in services/rating (pkg/ is off limits for this task)."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/gap-025-rating-charge-created-event",
+    "pr_number": 1040,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1040",
+    "pushed_at": "2027-01-01T04:42:36Z"
+  }
 }
