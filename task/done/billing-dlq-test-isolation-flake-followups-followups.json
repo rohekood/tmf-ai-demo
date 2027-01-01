@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from billing-dlq-test-isolation-flake-followups review",
   "description": "Non-blocking findings from the review of PR #1094 (task billing-dlq-test-isolation-flake-followups).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/billing-invoicing",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:39:28Z",
@@ -35,5 +34,12 @@
     "pr_number": 1231,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1231",
     "pushed_at": "2027-01-01T21:39:49Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T22:12:07Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1231",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Local run with containers (host override, -race -p 1 -count=1): all TestRun_ tests plus TestStartServiceWith_IsolatesByDefault, TestGuardSequential_FailsWhenAnotherTestIsolating and TestStartContainer_RetriesOnce pass; coverage gate services/billing-invoicing 100%; golangci-lint 0 issues, go vet and gofmt clean. Mutations all caught: removing isolatedBroker from startServiceWith, disabling the guard, never releasing the guard, removing the retry. Wait strategy 'Server startup complete' matches the module default (which is a regex, 60s); only the timeout changed. Three items ticked on delivered code and proven by the run."
   }
 }
