@@ -68,5 +68,10 @@
       }
     ],
     "notes": "Counter: one fixed slog.Info after a successful Decode and before Register; register ids, unknown ids and undecodable tokens are not counted; test asserts exactly one line, no address or id in output, and no count for register/unknown ids. Restored items 2 and 3 keep the original text verbatim after the MOVED prefix; the remove task carries the observation and removal items unticked (reworded, same scope) and depends_on the parent. gis.md citations 58/121/128/133/146 match the code and check-external-doc-citations.sh passes (253). Diff touches only this task and the new remove task. CI Go (services/geo-address) ran the coverage gate at head 36c243a0 (Coverage gate passed 100%, race)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T19:07:21Z",
+    "verdict": "merge",
+    "notes": "Read the full diff: slog.Info(LegacyReadMessage) in usecase.Retrieve after successful Decode, no fields/PII; test asserts exactly one line, no address/id, no count for register or bad ids. gis.md citations 58/121/128/133/146 match code; check-external-doc-citations.sh ok (253). MOVED items keep original text, remove task carries work unticked. Run-checks parenthetical only appends text; acceptable, follow-up filed. Ran golangci-lint on services/geo-address (0 issues), the targeted test, validate-task-board (clean). 36c243a0..HEAD is task JSON only; no other task checklist edited. CI run 53170691283 green with Go coverage gate 100% (containers unavailable locally)."
   }
 }
