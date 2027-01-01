@@ -1,7 +1,7 @@
 {
   "title": "Wire the Dockerfile Go version drift check into CI and harness checks",
   "description": "Moved from gap-032-dockerfile-go-version-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/372). scripts/check-dockerfile-go-version.sh (arg: root) and its fixture test scripts/check-dockerfile-go-version.test.sh exist but are run by hand. Add both to CI and to the checks in .claude/harness.json. NEEDS A HUMAN MERGE: it touches .github/workflows/ and .claude/harness.json, which are humanMergePaths. Can be combined with ci-modules-standalone-guard.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": ".github/workflows, .claude/harness.json",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:14:00Z",
@@ -37,5 +36,12 @@
     "pr_number": 1150,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1150",
     "pushed_at": "2027-01-01T16:14:24Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T19:50:18Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1150",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI Scripts job log at 5a9878a6 shows the self-test and then OK: 31 Dockerfiles. Local mutation (account-payment GO_VERSION=1.25.1) fails rc=1, reverted. ci-plan.test.sh passes incl. dockerfile cases; harness.json valid; shellcheck v0.12.0 clean. Only this task file edited. Human-merge paths (.github/workflows, .claude). Possible trivial textual conflict with #1138 in the ci.yml Scripts job."
   }
 }
