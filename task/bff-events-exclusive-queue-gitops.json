@@ -49,5 +49,11 @@
       "decision": "Created tmf-ai-demo task rabbitmq-setup-prod-bff-configure-permission for a real gap in this repository, not fixed here.",
       "rationale": "scripts/rabbitmq-setup-prod.sh lines 43-49 grant every service user configure=\"\" including tmf_bff, so a bff in EVENTS_QUEUE_MODE=exclusive (now deployed in dev) fails its queue.declare and crash-loops on a broker provisioned by that script. Checked for duplicates: no task mentions amq.gen or this script's configure grant."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/bff-events-exclusive-queue-gitops",
+    "pr_number": 1221,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1221",
+    "pushed_at": "2027-01-01T21:30:00Z"
+  }
 }
