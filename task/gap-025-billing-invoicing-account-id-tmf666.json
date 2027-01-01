@@ -9,6 +9,10 @@
   ],
   "checklist": [
     {
+      "step": "services/billing-invoicing filters and consumes charges by the account id (or maps it back to the customer); its tests updated",
+      "done": false
+    },
+    {
       "step": "billing-invoicing's billRun, paymentAllocation, customerBill and credit note APIs take and return the TMF666 account id as billingAccount.id (href included), with the customer claim mapped to its account for ownership; tests updated at 100%",
       "done": false
     },

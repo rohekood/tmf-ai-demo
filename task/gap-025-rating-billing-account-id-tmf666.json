@@ -9,20 +9,20 @@
   ],
   "checklist": [
     {
-      "step": "Account Payment exposes the billing account of a customer (TMF666 GET billingAccount filtered by relatedParty customer, or the account id on an event Rating consumes), with the service-to-service auth it needs; tests at 100%",
-      "done": false
+      "step": "MOVED to gap-025-rating-billing-account-id-tmf666-followups: Account Payment exposes the billing account of a customer (TMF666 GET billingAccount filtered by relatedParty customer, or the account id on an event Rating consumes), with the service-to-service auth it needs; tests at 100%",
+      "done": true
     },
     {
       "step": "Rating resolves the account of a charge's customer and returns billingAccount {id: account uuid, href, @referredType: BillingAccount} on the read API and in evt.billing.charge.created (docs/interfaces/billing.json updated, the customer id kept where the ownership check needs it); a customer with no account yet is decided and tested",
       "done": true
     },
     {
-      "step": "services/billing-invoicing filters and consumes charges by the account id (or maps it back to the customer); its tests updated",
-      "done": false
+      "step": "MOVED to gap-025-billing-invoicing-account-id-tmf666: services/billing-invoicing filters and consumes charges by the account id (or maps it back to the customer); its tests updated",
+      "done": true
     },
     {
-      "step": "harness:run-checks passes; check-modules-standalone passes; the touched services at 100% coverage",
-      "done": false
+      "step": "MOVED to gap-025-rating-billing-account-id-tmf666-followups: harness:run-checks passes; check-modules-standalone passes; the touched services at 100% coverage",
+      "done": true
     }
   ],
   "questions": [],
@@ -56,6 +56,24 @@
       "recorded_by": "task-worker",
       "decision": "Tests: the unit packages (usecase, handler, accounts) ran at 100% here; the container-backed packages (repository, worker, publisher, cmd/server) could not run on this host (podman 'create keyring ... Disk quota exceeded'), so CI's Go (services/rating) job is the record for them and for the coverage gate.",
       "rationale": "Host limitation, not a code failure; nothing was weakened."
+    },
+    {
+      "timestamp": "2027-01-01T21:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 handed off to gap-025-rating-billing-account-id-tmf666-followups, which depends on gap-025-account-payment-api-auth.",
+      "rationale": "The lookup endpoint already exists (TMF666 GET billingAccount?relatedParty.id=); what is missing is the service-to-service credential, which belongs to Account Payment's API auth task and touches services/account-payment, outside this task's area. Rejected: adding an ad hoc auth scheme here."
+    },
+    {
+      "timestamp": "2027-01-01T21:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 handed off to gap-025-billing-invoicing-account-id-tmf666 (created by this PR).",
+      "rationale": "billing-invoicing keys bills, payments and ownership on the customer id and is in flight elsewhere; the brief limits this PR to services/rating and docs. Moving it separately avoids breaking its bill run."
+    },
+    {
+      "timestamp": "2027-01-01T21:46:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 handed off to gap-025-rating-billing-account-id-tmf666-followups instead of ticked as delivered here.",
+      "rationale": "It cannot be delivered from this worktree: the coverage gate and the container-backed packages (repository, worker, publisher, cmd/server) cannot run on this host (podman keyring 'Disk quota exceeded'), and its 'touched services' wording includes account-payment and billing-invoicing, which this PR does not touch. The checks that could run (lint, gofmt, vet, standalone modules, citations, board validation, unit packages at 100%) passed and are in the PR body; CI's Go (services/rating) job is the coverage record."
     }
   ],
   "stage": "in_review",

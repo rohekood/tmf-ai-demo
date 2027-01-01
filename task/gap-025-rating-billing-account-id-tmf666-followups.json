@@ -1,0 +1,23 @@
+{
+  "title": "Rating billing account id (TMF666): Account Payment lookup auth and final checks",
+  "description": "Follow-up of gap-025-rating-billing-account-id-tmf666 (PR #1240). Rating now looks up a customer's TMF666 billing account in Account Payment, which asks for no credential yet; once gap-025-account-payment-api-auth defines one, Rating must send it. The final checks and coverage of the touched services could not run on the PR's host and are carried here.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/rating",
+  "depends_on": [
+    "gap-025-account-payment-api-auth",
+    "gap-025-rating-billing-account-id-tmf666"
+  ],
+  "checklist": [
+    {
+      "step": "Account Payment exposes the billing account of a customer (TMF666 GET billingAccount filtered by relatedParty customer, or the account id on an event Rating consumes), with the service-to-service auth it needs; tests at 100%",
+      "done": false
+    },
+    {
+      "step": "harness:run-checks passes; check-modules-standalone passes; the touched services at 100% coverage",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
