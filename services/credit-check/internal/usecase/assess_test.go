@@ -321,8 +321,32 @@ func TestAssessReferralWhenTheBureauAnswersAnInvalidReport(t *testing.T) {
 	}
 }
 
+// assessWithin runs Assess and fails the test, rather than hanging it, when it has not returned
+// within limit: a missing deadline shows as a failed assertion in milliseconds, not a package
+// timeout minutes later.
+func assessWithin(t *testing.T, uc *usecase.AssessCredit, ctx context.Context, req domain.Request, limit time.Duration) (domain.Assessment, time.Duration, error) {
+	t.Helper()
+	type result struct {
+		a   domain.Assessment
+		err error
+	}
+	done := make(chan result, 1)
+	start := time.Now()
+	go func() {
+		a, err := uc.Assess(ctx, req)
+		done <- result{a, err}
+	}()
+	select {
+	case r := <-done:
+		return r.a, time.Since(start), r.err
+	case <-time.After(limit):
+		t.Fatalf("Assess did not return within %s: the bureau deadline is not enforced", limit)
+		return domain.Assessment{}, 0, nil
+	}
+}
+
 // A bureau that does not answer within its deadline is an outage: the referral comes back after the
-// deadline, not after the caller's own timeout.
+// deadline, not after the caller's own timeout. The fake honours the context here.
 func TestAssessReferralWhenTheBureauIsSlow(t *testing.T) {
 	bureau := &fakeBureau{fn: func(ctx context.Context, _ domain.BureauQuery) (domain.BureauReport, error) {
 		<-ctx.Done()
@@ -330,13 +354,59 @@ func TestAssessReferralWhenTheBureauIsSlow(t *testing.T) {
 	}}
 	uc := usecase.NewAssessCredit(mustPolicy(nil, nil), &fakeStore{}, &fakeExemptions{}, bureau, 20*time.Millisecond, discard(), func() time.Time { return now })
 
-	start := time.Now()
-	got, err := uc.Assess(context.Background(), domain.Request{CustomerID: "c-1"})
+	got, took, err := assessWithin(t, uc, context.Background(), domain.Request{CustomerID: "c-1"}, 2*time.Second)
 
 	require.NoError(t, err)
-	assert.Less(t, time.Since(start), 2*time.Second)
+	assert.GreaterOrEqual(t, took, 20*time.Millisecond)
 	assert.Equal(t, domain.Referred, got.Decision)
 	assert.Equal(t, []domain.Reason{domain.ReasonBureauUnavailable}, got.Reasons)
+}
+
+// An adapter that ignores the context must not hold Assess past the deadline: the use case
+// returns the same referral at deadline plus a little, and the late answer the adapter gives
+// afterwards is discarded (it must neither panic nor change the outcome already returned).
+func TestAssessReferralWhenTheBureauIgnoresItsDeadline(t *testing.T) {
+	release := make(chan struct{})
+	finished := make(chan struct{})
+	bureau := &fakeBureau{fn: func(_ context.Context, q domain.BureauQuery) (domain.BureauReport, error) {
+		defer close(finished)
+		<-release
+		return domain.BureauReport{DefaultsLast24Months: 9, Currency: q.Currency}, nil
+	}}
+	uc := usecase.NewAssessCredit(mustPolicy(nil, nil), &fakeStore{}, &fakeExemptions{}, bureau, 50*time.Millisecond, discard(), func() time.Time { return now })
+
+	got, took, err := assessWithin(t, uc, context.Background(), domain.Request{CustomerID: "c-1"}, 2*time.Second)
+
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, took, 50*time.Millisecond)
+	assert.Less(t, took, time.Second)
+	assert.Equal(t, domain.Referred, got.Decision)
+	assert.Equal(t, []domain.Reason{domain.ReasonBureauUnavailable}, got.Reasons)
+
+	close(release)
+	select {
+	case <-finished: // the late call ended; its buffered answer is dropped with the channel
+	case <-time.After(2 * time.Second):
+		t.Fatal("the late bureau call did not end")
+	}
+}
+
+// A caller that gives up while an adapter that ignores the context is still busy gets its error
+// at once, not after the bureau deadline.
+func TestAssessFailsAtOnceWhenTheCallerGivesUpOnABureauIgnoringItsContext(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	bureau := &fakeBureau{fn: func(context.Context, domain.BureauQuery) (domain.BureauReport, error) {
+		<-release
+		return domain.BureauReport{}, nil
+	}}
+	uc := usecase.NewAssessCredit(mustPolicy(nil, nil), &fakeStore{}, &fakeExemptions{}, bureau, time.Minute, discard(), func() time.Time { return now })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	_, _, err := assessWithin(t, uc, ctx, domain.Request{CustomerID: "c-1"}, 2*time.Second)
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 // The caller giving up is not a bureau outage: there is no one to answer, so no decision is made

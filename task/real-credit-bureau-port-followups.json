@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-credit-bureau-port review",
   "description": "Non-blocking findings from the review of PR #799 (https://github.com/rohekood/tmf-ai-demo/pull/799), task real-credit-bureau-port.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check, docs/interfaces/external",
   "depends_on": [
@@ -9,20 +9,41 @@
   ],
   "checklist": [
     {
-      "step": "lookupBureau relies on the adapter honouring the context; an adapter that ignores it blocks Assess until the 30 s consumer timeout. Enforce the deadline in the use case (call in a goroutine, select on the call context) or state why not in docs/interfaces/external/credit-bureau.md section 5, with a test using a non-honouring adapter",
-      "done": false
+      "step": "lookupBureau relies on the adapter honouring the context; an adapter that ignores it blocks Assess until the 30 s consumer timeout. Enforce the deadline in the use case (call in a goroutine, select on the call context) or state why not in docs/interfaces/external/credit-bureau.md section 5, with a test using a non-honouring adapter [done: lookupBureau runs the call in a goroutine and selects on the call context; late answers go to a buffered channel and are dropped; section 5 updated; TestAssessReferralWhenTheBureauIgnoresItsDeadline]",
+      "done": true
     },
     {
-      "step": "The timeout in assess_test.go is only caught by hanging (removing context.WithTimeout makes the usecase package time out after 2 minutes instead of failing an assertion); make the slow-bureau test fail fast when the deadline is not applied",
-      "done": false
+      "step": "The timeout in assess_test.go is only caught by hanging (removing context.WithTimeout makes the usecase package time out after 2 minutes instead of failing an assertion); make the slow-bureau test fail fast when the deadline is not applied [done: assessWithin fails the test after 2 s with a message; mutation sweep in the PR]",
+      "done": true
     },
     {
-      "step": "The citation check of docs/interfaces/external/credit-bureau.md (32 citations) is a one-off script not kept in the repo; commit a small checker (or a Go test) so line citations cannot drift unnoticed",
-      "done": false
+      "step": "The citation check of docs/interfaces/external/credit-bureau.md (32 citations) is a one-off script not kept in the repo; commit a small checker (or a Go test) so line citations cannot drift unnoticed [done: scripts/check-external-doc-citations.sh (#1047) is the checker; credit-bureau.md passes it, no citation of it is reported]",
+      "done": true
     },
     {
-      "step": "Run the full order flow in compose (BFF credit pre-check, POCV held saga, Order Management note, UI copy) with CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS set, to see BUREAU_UNAVAILABLE end to end; only per-service tests cover it today",
-      "done": false
+      "step": "Run the full order flow in compose (BFF credit pre-check, POCV held saga, Order Management note, UI copy) with CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS set, to see BUREAU_UNAVAILABLE end to end; only per-service tests cover it today [done: full compose run, results in the PR; the UI copy was checked from the data the UI reads and its unit tests, no browser render]",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T10:05:02Z",
+      "recorded_by": "task-worker",
+      "decision": "The deadline is enforced in lookupBureau with a goroutine and a select on the call context, answering over a channel of capacity 1.",
+      "rationale": "A buffered channel lets a late adapter finish and exit without a reader, so nothing leaks beyond the adapter's own blocked call and the late answer is dropped unread. Rejected: documenting only that adapters must honour the context (the port contract already says so, and a single bad adapter would hold checkout until the 30 s consumer timeout); a worker pool or kill switch (Go cannot stop a goroutine, more machinery for no gain)."
+    },
+    {
+      "timestamp": "2027-01-01T10:05:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 3 (committed citation checker) is closed by evidence, not new code: scripts/check-external-doc-citations.sh (#1047) is the deliverable and guards every docs/interfaces/external citation in CI. Run on this branch it reports one bad citation, in wfm.md (out of scope, not credit-bureau.md); credit-bureau.md has none, after the assess.go line citation was corrected to 123.",
+      "rationale": "A second checker would duplicate the repo-wide one; scripts/ is off-limits for this task and the wfm.md finding belongs to that doc's owner."
+    },
+    {
+      "timestamp": "2027-01-01T10:05:02Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose run done with a reduced stack (bff, token-issuer in the dev-auth profile, credit-check, pocv, order-management, shopping-cart, pricing, product-catalog-management, product-configurator, resource-allocation, account-payment, customer-management, party-management, rabbitmq, postgres), CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS passed on the command line to the customer id the BFF provisioned. The self-service UI was not started or browsed.",
+      "rationale": "The UI step is covered by REASON_COPY (creditRefusal.ts) and its unit tests, and the run showed the data it reads (saga status creditReferral.reasons, order note). A browser render needs the dev UI image and a headless browser, which this environment does not offer; rejected moving the whole item for that one gap since BFF, POCV and Order Management were seen end to end."
     }
   ]
 }

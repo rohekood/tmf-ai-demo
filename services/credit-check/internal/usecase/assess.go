@@ -114,15 +114,35 @@ func (u *AssessCredit) Assess(ctx context.Context, req domain.Request) (domain.A
 
 // lookupBureau asks the bureau under its deadline and validates what it answers, so an adapter
 // that passes a bad report on cannot move a score.
+//
+// The deadline is enforced here, not left to the adapter: the call runs in its own goroutine and
+// this function returns as soon as the call context is done, even if the adapter ignores the
+// context. The goroutine hands its answer over a channel with room for it, so when it finishes
+// late it sends, finds no reader and ends: the late answer is dropped unread and nothing is held
+// beyond the adapter's own call (an adapter that never returns keeps only that one goroutine).
 func (u *AssessCredit) lookupBureau(ctx context.Context, q domain.BureauQuery) (domain.BureauReport, error) {
 	callCtx, cancel := context.WithTimeout(ctx, u.bureauTimeout)
 	defer cancel()
-	report, err := u.bureau.Lookup(callCtx, q)
-	if err != nil {
-		return domain.BureauReport{}, fmt.Errorf("credit bureau lookup: %w", err)
+	type answer struct {
+		report domain.BureauReport
+		err    error
 	}
-	if err := report.Validate(q); err != nil {
+	answers := make(chan answer, 1)
+	go func() {
+		report, err := u.bureau.Lookup(callCtx, q)
+		answers <- answer{report, err}
+	}()
+	var a answer
+	select {
+	case a = <-answers:
+	case <-callCtx.Done():
+		return domain.BureauReport{}, fmt.Errorf("credit bureau lookup: %w", callCtx.Err())
+	}
+	if a.err != nil {
+		return domain.BureauReport{}, fmt.Errorf("credit bureau lookup: %w", a.err)
+	}
+	if err := a.report.Validate(q); err != nil {
 		return domain.BureauReport{}, err
 	}
-	return report, nil
+	return a.report, nil
 }

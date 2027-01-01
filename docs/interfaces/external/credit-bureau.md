@@ -102,7 +102,7 @@ reason to call once per assessment.
 ## 4. Errors and mapping
 
 There is no typed error from the adapter: any non-nil error means the bureau gave no usable answer.
-`lookupBureau` (`services/credit-check/internal/usecase/assess.go:117`) applies the deadline and
+`lookupBureau` (`services/credit-check/internal/usecase/assess.go:123`) applies the deadline and
 validates the report; `Assess` maps the outcome.
 
 | Provider outcome | Adapter returns | Platform behaviour |
@@ -162,7 +162,13 @@ use case gives the call a deadline: `CREDIT_BUREAU_TIMEOUT`, default 3 s
 (`DefaultBureauTimeout`, `services/credit-check/internal/usecase/assess.go:17`), a positive Go
 duration of at most 8 s: the BFF waits 10 s, so a longer deadline would let the checkout give up
 before the referral could be returned, and the service refuses to start with such a value
-(`maxBureauTimeout`, `services/credit-check/cmd/server/bureau.go`). The adapter must honour it through the context and must return an error by then. No
+(`maxBureauTimeout`, `services/credit-check/cmd/server/bureau.go`). The adapter should honour it through the context and return an error by then, but the
+deadline does not depend on it: the use case runs the call in its own goroutine and stops waiting
+when the call context is done (`lookupBureau`, `services/credit-check/internal/usecase/assess.go`), so
+an adapter that ignores the context cannot hold `Assess` past the deadline. The answer goes over a
+channel with room for one value: an answer that arrives late finds no reader, is dropped, and the
+goroutine ends with the adapter's call (a call that never returns holds that one goroutine and
+nothing else; the adapter's own client timeouts bound it). No
 retry inside `Lookup` beyond one quick retry within the deadline; the use case does not retry.
 A call that runs out of time is an outage (a referral, section 4), not a failure of the request.
 
