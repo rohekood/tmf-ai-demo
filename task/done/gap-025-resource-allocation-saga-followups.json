@@ -44,5 +44,10 @@
       }
     ],
     "notes": "Worker tests pass with -race; coverage gate services/service-ordering 100%; golangci-lint 0 issues, gofmt/vet clean. Mutation: removing rabbitmq.WithMandatory in outbox_worker.go makes TestProcessBatch_OnlyRoutedCommandsArePublishedMandatory fail (expected true, actual false), so a changed ctx format fails loudly, never passes silently. Item 2 verified: raise-gitops-service-ordering-chart-items step 2 lists q.service.ordering.resource with dlx/dlq and evt.resource.order.completed/.failed bindings; that task file is unchanged by this PR. CI on the PR showed only CodeQL checks pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:18:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran go test -race -p 1 -count=1 ./... in services/service-ordering (pass), coverage gate services/service-ordering 100%, golangci-lint 0 issues, board validator. Repeated mutation: removing rabbitmq.WithMandatory in outbox_worker.go fails TestProcessBatch_OnlyRoutedCommandsArePublishedMandatory; reverted. Read the diff. Item 2 wording is 'add ... to the gitops items of gap-025-service-ordering-chart' (a recording item, not the gitops change); raise-gitops-service-ordering-chart-items step 2 lists q.service.ordering.resource with dlx/dlq and both evt.resource.order.* bindings, so the tick is valid. Decisions append-only, timestamps consistent with commits, follow-up task well formed."
   }
 }
