@@ -52,6 +52,12 @@
       "recorded_by": "task-worker",
       "decision": "The alert consumer is gated off by default behind ASSURANCE_SERVICE_ALERT_QUEUE (unset = off; the value is the queue name). Migration 000008 up and down start with SET LOCAL lock_timeout = '5s'.",
       "rationale": "Reviewer rework round 1. Apps run with RABBITMQ_PASSIVE_DECLARE=true and Flux rolls out images, so a new consumer on a queue the gitops broker lacks would crash-loop assurance when it is enabled; gating mirrors ERASURE_QUEUE style env gating in other services. Rejected: always-on (fails start on missing queue) and a boolean flag (a second knob beside the queue name). The migration runner (golang-migrate postgres driver) sends each file as one multi-statement Exec, an implicit transaction, so SET LOCAL applies, as in the appointment, rating and customer-engagement migrations; the LOSSY marker stays first as a comment. Tests cover the on state (topology and failure tests set the env) and the off state (TestRun_AlertConsumerOffByDefault)."
+    },
+    {
+      "timestamp": "2027-01-01T15:36:50Z",
+      "recorded_by": "task-worker",
+      "decision": "Added the q.assurance.service.alert binding to the expected map in service-catalog TestDefinitionsDeclareTheEventsExchange, and rebased onto origin/main.",
+      "rationale": "The test is an allow-list of every binding on ex.domain.service and says to add each new consumer; the new jeopardy alert binding in definitions.json is correct and intended, so the test's list was stale, not wrong. Rejected removing the binding, which the assurance consumer needs."
     }
   ],
   "git": {
