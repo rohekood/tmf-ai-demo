@@ -13,7 +13,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:49:10Z",
@@ -27,5 +27,18 @@
     "pr_number": 1156,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1156",
     "pushed_at": "2027-01-01T16:52:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:48:50Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1156",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "The PR appends a decision to another task's file (task/amqp-broker-readiness-rollout.json). Only that task's own PR (or same-PR follow-ups) may edit it; it also pre-empts that task's open 'decide per-service vs shared' item without its owner. Revert that file to main. Keep the decision only in this task's decisions (reword so it no longer claims the rollout task records it), and raise the rollout's open decision via a follow-up task if needed.",
+        "file": "task/amqp-broker-readiness-rollout.json",
+        "line": 135
+      }
+    ],
+    "notes": "Task-JSON-only change, no code or visible surface; CI green. Single blocking finding: edit of another task's file."
   }
 }
