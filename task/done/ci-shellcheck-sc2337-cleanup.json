@@ -36,5 +36,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review at 27e692e5. Earlier finding (CI item ticked before CI ran) resolved: CI run 53142628813 on 27e692e5 is green, including Scripts (shellcheck v0.12.0 digest-pinned), Go jobs, Helm charts and CI summary. Code previously verified (63 rewrites mechanically equivalent, shellcheck 0.12.0 clean, check-helm-charts and pg-backup.test.sh pass). No container tests run locally (host quota); CI covers them. No visible surface. No non-blocking findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T15:04:45Z",
+    "verdict": "merge",
+    "notes": "Confirmed f9433c36 differs from CI-green 27e692e5 only in task JSON. Skimmed diff: ci.yml pins koalaman/shellcheck:v0.12.0 with a well-formed 64-hex sha256 digest; 62 grep rewrites in check-helm-charts.sh and 1 in pg-backup.test.sh turn 'grep A | grep -q B' into 'grep -q B < <(grep A)', equivalent (script is bash). Ran scripts/check-helm-charts.sh: helm charts OK. validate-task-board: no violations. No container tests (host quota); CI covers them."
   }
 }
