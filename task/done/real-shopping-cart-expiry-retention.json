@@ -1,7 +1,7 @@
 {
   "title": "shopping-cart: expire abandoned carts and prune the erasure ledger",
   "description": "Split from real-gdpr-erasure-shopping-cart-followups (real-data-retention-policy is another task and its checklist is not edited from here). Nothing deletes an abandoned cart: carts.valid_for_end is stored and ignored, so a cart of a customer who never checked out stays for ever (PERSONAL_DATA.md D2 operational data, storage limitation). The erased_customers tombstone ledger is never pruned either.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/shopping-cart, docs",
   "depends_on": [
@@ -18,7 +18,7 @@
     },
     {
       "step": "Failing tests first (real Postgres); services/shopping-cart at 100% statement coverage with -race; harness:run-checks passes; chart shopping-cart bumped per docs/KUBERNETES.md s.6 for the new env keys, and the umbrella tmf-platform bumped with it in the same PR (0.56.0, Chart.lock refreshed)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
@@ -60,11 +60,17 @@
       "rationale": "worker/retention.go was run in isolation against a fake store at 100%; cmd/server tests (loadRetention, run wiring, end-to-end prune) are written but not run locally. CI's Go (services/shopping-cart) job is the test and coverage record."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-shopping-cart-expiry-retention",
     "pr_number": 1147,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1147",
     "pushed_at": "2027-01-01T16:12:33Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:48:51Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1147",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at 36e8ac6b (Go shopping-cart race tests and 100% gate, Helm charts, standalone modules). Local container tests could not start (keyring disk quota), so the mutation run was static: the GREATEST(...) cutoff is pinned by the editedAfterValidity case. Default grace 168h is a documented recommendation with owner-decision task; ledger retention unset keeps rows. No schema change so no migration. Chart 0.7.0, umbrella 0.56.0, Chart.lock refreshed; needs rebase after another 0.56.0 bump merges."
   }
 }
