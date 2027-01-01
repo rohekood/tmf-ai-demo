@@ -252,20 +252,24 @@ func (s *Scheduling) Book(ctx context.Context, r ports.BookingRequest) (*domain.
 // so a cancel racing either of them serialises behind it. Cancelling a cancelled appointment changes
 // nothing and records nothing; a completed one is refused (domain.ErrInvalidTransition).
 func (s *Scheduling) Cancel(ctx context.Context, id string) (*domain.Appointment, error) {
-	return s.cancel(ctx, id, true)
-}
-
-// CancelForErasure is Cancel for a visit of a customer whose erase is running (EraseCustomer, phase 1):
-// the same transaction, work order, slot and dispatch withdrawal, but it records no outbox row. The
-// events carry the customer (evt.appointment.cancelled) and the order and work order ids, and a row
-// committed here would wait PENDING for the erase transaction to scrub it, where the relay could
-// publish it first. Nothing is relayed for it (PERSONAL_DATA.md 3.6).
-func (s *Scheduling) CancelForErasure(ctx context.Context, id string) (*domain.Appointment, error) {
 	return s.cancel(ctx, id, false)
 }
 
-// cancel is Cancel; publish says whether the two cancel events are recorded.
-func (s *Scheduling) cancel(ctx context.Context, id string, publish bool) (*domain.Appointment, error) {
+// CancelForErasure is Cancel for a visit of a customer whose erase is running (EraseCustomer, phase 1):
+// the same transaction, work order, slot and dispatch withdrawal, but the two cancel events are
+// recorded anonymised (PublishAppointmentCancelledAnonymised, PublishWorkOrderCancelledAnonymised):
+// only the ids, the technician, the slot and the new state, never the customer, order or place. The
+// ordinary events carry the customer (evt.appointment.cancelled) and the order (both), and a row
+// committed here would wait PENDING for the erase transaction to scrub it, where the relay could
+// publish it first. The anonymised rows name nobody, so they are relayed (TMF646 notifies every state
+// change of an appointment, TMF697 of a work order) and the erase's scrub leaves them
+// (PERSONAL_DATA.md 3.6).
+func (s *Scheduling) CancelForErasure(ctx context.Context, id string) (*domain.Appointment, error) {
+	return s.cancel(ctx, id, true)
+}
+
+// cancel is Cancel; anonymised says the two cancel events are recorded without personal data.
+func (s *Scheduling) cancel(ctx context.Context, id string, anonymised bool) (*domain.Appointment, error) {
 	var out *domain.Appointment
 	err := s.tm.Run(ctx, func(ctx context.Context) error {
 		w, err := s.repo.LockWorkOrderByAppointment(ctx, id)
@@ -291,8 +295,11 @@ func (s *Scheduling) cancel(ctx context.Context, id string, publish bool) (*doma
 			return err
 		}
 		a.Status, a.UpdatedAt = domain.AppointmentCancelled, next.UpdatedAt
-		if !publish {
-			return nil
+		if anonymised {
+			if err := s.events.PublishAppointmentCancelledAnonymised(ctx, *a); err != nil {
+				return err
+			}
+			return s.events.PublishWorkOrderCancelledAnonymised(ctx, next)
 		}
 		if err := s.events.PublishAppointmentCancelled(ctx, *a); err != nil {
 			return err
