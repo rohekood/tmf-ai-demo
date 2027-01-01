@@ -9,15 +9,15 @@
   ],
   "checklist": [
     {
-      "step": "Charges stored under a non-canonical customer id are missed by the erase (it matches customer_id exactly, and nothing canonicalises on write). Either canonicalise customer ids at write together with a data migration that rewrites stored ids, or confirm no such row exists in any environment; gate enabling rating in tmf-gitops (enable-rating) on that result, as order-decomposition and account-payment did",
+      "step": "Charges stored under a non-canonical customer id are missed by the erase (it matches customer_id exactly, and nothing canonicalises on write). Either canonicalise customer ids at write together with a data migration that rewrites stored ids, or confirm no such row exists in any environment; gate enabling rating in tmf-gitops (enable-rating) on that result, as order-decomposition and account-payment did. Enabling the erasure consumer (setting RATING_ERASURE_QUEUE in tmf-gitops) must wait for this item",
       "done": false
     },
     {
-      "step": "The erasure consumer on q.rating.customer.erasure is always on (no env queue name gate like ORDER_DECOMPOSITION_ERASURE_QUEUE); rating is not deployed anywhere yet (tmf-gitops enable-rating is open), so it is safe today, but with RABBITMQ_PASSIVE_DECLARE=true the pod fails to start until the gitops broker sync has the queue. Make the enable-rating task depend on raise-gitops-rating-erasure-items, or gate the consumer on an env queue name",
+      "step": "The erasure consumer is gated off by default behind RATING_ERASURE_QUEUE (done in PR #1091 rework). Remaining: when enable-rating is done, set RATING_ERASURE_QUEUE=q.rating.customer.erasure under env.extra in tmf-gitops once the broker sync has the queue and the id canonicalisation item above is done",
       "done": false
     },
     {
-      "step": "services/rating/docs/ARCHITECTURE.md usage answer table (section 7, around line 230) lacks the new 409 customerErased row, and no docs/interfaces file documents the usage POST answers (account-payment documents its 409 customerErased in docs/interfaces/account-payment.json); document it and add a contract test pinning it",
+      "step": "No docs/interfaces file documents the usage POST answers (account-payment documents its 409 customerErased in docs/interfaces/account-payment.json); add one and a contract test pinning the 409 customerErased answer (the ARCHITECTURE.md table row is done in PR #1091 rework)",
       "done": false
     },
     {

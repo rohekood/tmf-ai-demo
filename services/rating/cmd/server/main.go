@@ -53,6 +53,9 @@ const (
 	customerExchange   = "customer.events"
 	evtCustomerDeleted = "evt.customer.deleted"
 	erasureQueue       = "q.rating.customer.erasure"
+	// erasureQueueEnv names the queue the erasure is consumed from; unset, the consumer is off (the
+	// service is rolled out with RABBITMQ_PASSIVE_DECLARE=true, so the queue must exist first).
+	erasureQueueEnv = "RATING_ERASURE_QUEUE"
 	// defaultOutboxRetention is how long a published outbox row is kept, unless
 	// RATING_OUTBOX_RETENTION says otherwise.
 	defaultOutboxRetention = 7 * 24 * time.Hour
@@ -99,7 +102,8 @@ func main() {
 
 // run wires the service and blocks until ctx is cancelled. It returns an error instead of
 // exiting so every startup failure path is testable. Configuration comes from the environment:
-// DB_URL and RABBITMQ_URL (both required), ERASURE_REF_KEY (required unless APP_ENV is dev, development,
+// DB_URL and RABBITMQ_URL (both required), RATING_ERASURE_QUEUE (the queue evt.customer.deleted is consumed
+// from, normally q.rating.customer.erasure; unset, the erasure consumer is off), ERASURE_REF_KEY (required unless APP_ENV is dev, development,
 // test or local), AUTH_ISSUER_URL and AUTH_AUDIENCE (both required, see
 // pkg/apiauth: a service without them does not start), HTTP_PORT (default 8080) and the DB_* pool settings of
 // pkg/dbpool and RATING_OUTBOX_RETENTION (how long published outbox rows are kept, default 168h).
@@ -185,6 +189,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		pricer, publisher.NewOutboxPublisher(), opts...)
 	eraser := repository.NewEraser(db, erasureKeys, retention)
 	events := handler.NewEvents(uc)
+	erasureFrom := getEnv(erasureQueueEnv)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
@@ -198,18 +203,21 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", ratingQueue, rabbitmq.EvtOrderManagementCompleted, err)
 		}
 		stop := func() { _ = c.Close() }
+		if erasureFrom == "" {
+			return stop, nil
+		}
 		// evt.customer.deleted: anonymise the customer's charges, redact the audit rows and scrub the
 		// outbox rows in one transaction. A malformed body is dead-lettered without retries, a
 		// database failure is retried.
-		ec, err := newConsumerFunc(conn, customerExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		ec, err := newConsumerFunc(conn, customerExchange, erasureFrom, rabbitmq.WithMessageTimeout(30*time.Second))
 		if err != nil {
 			stop()
-			return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
+			return nil, fmt.Errorf("failed to create consumer %s: %w", erasureFrom, err)
 		}
 		if err := ec.Subscribe(evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)); err != nil {
 			_ = ec.Close()
 			stop()
-			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", erasureQueue, evtCustomerDeleted, err)
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", erasureFrom, evtCustomerDeleted, err)
 		}
 		return func() { _ = ec.Close(); stop() }, nil
 	}

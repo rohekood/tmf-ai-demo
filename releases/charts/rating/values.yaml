@@ -61,8 +61,9 @@ readinessProbe:
 # (all required), ERASURE_REF_KEY (required outside a dev APP_ENV), CUSTOMER_ID_CLAIM_KEY, APP_ENV,
 # HTTP_PORT and the DB_* pool variables (dbPool below). The service dials the broker at start (it
 # does not start without RABBITMQ_URL) and consumes q.rating (bound to evt.order.management.completed
-# on ex.domain.order) and q.rating.customer.erasure (evt.customer.deleted from customer.events), each
-# with a dead-letter exchange and queue. It publishes evt.billing.charge.created and the erasure
+# on ex.domain.order) and, only when RATING_ERASURE_QUEUE is set (env.extra; normally
+# q.rating.customer.erasure, evt.customer.deleted from customer.events), the erasure queue, each
+# with a dead-letter exchange and queue. Unset, the erasure consumer is off. It publishes evt.billing.charge.created and the erasure
 # confirmation (evt.privacy.customer.erased, to privacy.events) through its transactional outbox. The
 # broker topology is provisioned externally (GitOps): set RABBITMQ_PASSIVE_DECLARE=true under
 # env.extra there (read by the shared consumer), so the consumers only check that their queues exist.

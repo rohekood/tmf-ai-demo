@@ -208,6 +208,8 @@ func testEnv(k string) string {
 		return testIssuer.URL
 	case "AUTH_AUDIENCE":
 		return apiauthtest.Audience
+	case erasureQueueEnv:
+		return erasureQueue
 	case "APP_ENV":
 		// A development environment: the erasure consumer then falls back to the public key
 		// instead of refusing to start without ERASURE_REF_KEY.
@@ -420,6 +422,37 @@ func TestRun_ConsumerFailures(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to subscribe q.rating.customer.erasure to evt.customer.deleted")
+	})
+}
+
+// Unset RATING_ERASURE_QUEUE the erasure consumer is not built at all (a rollout whose broker does not
+// have the queue yet must still start); set, it consumes from the named queue.
+func TestRun_ErasureConsumerIsGatedByItsQueueName(t *testing.T) {
+	queues := func(t *testing.T, name, value string) []string {
+		var got []string
+		orig := newConsumerFunc
+		newConsumerFunc = func(_ *amqp.Connection, _, queue string, _ ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			got = append(got, queue)
+			calls, failOn := 0, 0
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+		probePort := boundProbePort(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			done <- run(ctx, envWith(map[string]string{"HTTP_PORT": testProbePort, "DB_URL": newDatabase(t, name), erasureQueueEnv: value}))
+		}()
+		waitProbe(t, probePort(), "/readyz", http.StatusOK)
+		cancel()
+		require.NoError(t, <-done)
+		return got
+	}
+	t.Run("unset is off", func(t *testing.T) {
+		assert.Equal(t, []string{ratingQueue}, queues(t, "rating_erasure_off", ""))
+	})
+	t.Run("set is on", func(t *testing.T) {
+		assert.Equal(t, []string{ratingQueue, "q.custom.erasure"}, queues(t, "rating_erasure_on", "q.custom.erasure"))
 	})
 }
 

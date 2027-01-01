@@ -174,7 +174,9 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
   `system.rating`), 000003 usage charges (section 7). **Rolling back past 000003 is lossy**: its down migration deletes every
   usage charge (`-- LOSSY:` first line), so take a backup first (`docs/BACKUP_RESTORE.md`,
   `docs/architecture/MIGRATIONS.md` s.4). The up file sets `lock_timeout = '5s'` and is tested as an
-  upgrade from version 2 with order charges in place.
+  upgrade from version 2 with order charges in place. **Rolling back past 000005 is lossy** too: its down migration drops
+  the `erased_customers` tombstone ledger (`-- LOSSY:` first line), so a late booking for an erased customer would
+  recreate data; take a backup first (`docs/BACKUP_RESTORE.md`, `docs/architecture/MIGRATIONS.md` s.4).
 * Optional `ACCOUNT_PAYMENT_URL` (absolute http(s) URL of Account Payment): charges name the customer's TMF666 billing account (section 2).
 * Optional `PRICING_URL` (absolute http(s) URL of Pricing) enables usage rating; with it `AUTH_TOKEN_URL`,
   `AUTH_AUDIENCE` and `PRICING_CLIENT_ID` (and `PRICING_CLIENT_SECRET`) are required, else the service does
@@ -293,7 +295,7 @@ row; the order consumer's writes keep their own audit user (`system.rating`), th
 | `200` | rated before: the stored charge |
 | `204` | free usage (stored as a zero charge, nothing to bill) |
 | `400` | not a usage record (the message names the field) |
-| `409` | the id was used with other content |
+| `409` | the id was used with other content, or the customer was erased (`customerErased`, see section 9) |
 | `422` | Pricing has no usage price for the offering and type |
 | `502` | Pricing could not answer; nothing stored, resend |
 | `422` `noBillingAccount` | the customer has no billing account |
@@ -349,7 +351,10 @@ charge, in the audit copies and in the outbox rows of `evt.billing.charge.create
 (`docs/architecture/PERSONAL_DATA.md` s.3.9). It consumes `evt.customer.deleted` from `customer.events` on
 its own durable queue `q.rating.customer.erasure` (dead-letter exchange `q.rating.customer.erasure.dlx`,
 DLQ `q.rating.customer.erasure.dlq`, all in `scripts/rabbitmq/definitions.json`), so the failure of another
-service never blocks this erasure. The kit is `pkg/erasure`: `erasure.Handler` dead-letters a malformed body
+service never blocks this erasure. **The consumer is off unless `RATING_ERASURE_QUEUE` names the queue**
+(normally `q.rating.customer.erasure`, set under the chart's `env.extra` once the broker has the queue, because the
+pods run with `RABBITMQ_PASSIVE_DECLARE=true`); enabling it also waits for the id canonicalisation follow-up
+(`task/real-gdpr-erasure-rating-followups.json`). Tests: `TestRun_ErasureConsumerIsGatedByItsQueueName`. The kit is `pkg/erasure`: `erasure.Handler` dead-letters a malformed body
 without retries and retries a database failure. The service does not start without `ERASURE_REF_KEY`
 (chart `env.erasure`, `docker-compose.yml`) unless `APP_ENV` is `dev`, `development`, `test` or `local`.
 

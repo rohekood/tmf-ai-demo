@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:02:15Z",
@@ -72,6 +72,18 @@
       "recorded_by": "task-worker",
       "decision": "Shared files touched with small hunks: scripts/rabbitmq/definitions.json (q.rating.customer.erasure with its dlx and dlq, bound to customer.events evt.customer.deleted), docker-compose.yml (rating APP_ENV and ERASURE_REF_KEY), docs/KUBERNETES.md (rating row), releases/charts/rating 0.3.0 with env.erasure, and tmf-platform 0.56.0 with a refreshed Chart.lock; the gitops mirror is the new task raise-gitops-rating-erasure-items.",
       "rationale": "The service now fails closed without ERASURE_REF_KEY and its queue must exist in the provisioned broker, so the compose stack, the chart and the definitions have to change with the code; docs/KUBERNETES.md s.6 requires the umbrella bump and lock refresh. Whoever merges second in these files rebases (the hunks are additive). Rejected: leaving the chart and compose for a later task (the merged service would crash-loop until then)."
+    },
+    {
+      "timestamp": "2027-01-01T13:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure consumer is gated by RATING_ERASURE_QUEUE (unset = off; the queue name it consumes from, normally q.rating.customer.erasure). The chart gets no new value (env.extra carries it) and docker-compose.yml is not touched; only the values.yaml comment changed (no further chart bump, 0.3.0 stands).",
+      "rationale": "RABBITMQ_PASSIVE_DECLARE=true plus automatic Flux rollout means an always-on consumer crash-loops until the broker has the queue; this mirrors ORDER_DECOMPOSITION_ERASURE_QUEUE. Rejected: a default chart value for the queue (it would enable the consumer before the id canonicalisation follow-up is done) and a compose entry (docker-compose.yml is in flight elsewhere, and local runs are not rolled out by Flux). Tested on and off by TestRun_ErasureConsumerIsGatedByItsQueueName; the unit tests' env sets the queue so the existing erasure tests still run the consumer."
+    },
+    {
+      "timestamp": "2027-01-01T13:27:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Id canonicalisation stays a follow-up; the follow-up item now says enabling the consumer (setting RATING_ERASURE_QUEUE in tmf-gitops) must wait for it. The matching follow-up item for the gate was narrowed to the gitops enabling step and the 409 table half was removed (the contract test half stays). Down 000005 now has the -- LOSSY: first line and rating ARCHITECTURE.md says rollback past 000005 needs a backup.",
+      "rationale": "Reviewer instructions; follow-up file was created by this PR so editing it is allowed. Rejected: ticking the gate item (the gitops half is still open)."
     },
     {
       "timestamp": "2027-01-01T23:42:17Z",
