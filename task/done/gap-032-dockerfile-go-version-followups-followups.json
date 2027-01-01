@@ -51,5 +51,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Rework verified: YAML parses (version 2, 65 entries, no duplicate ecosystem+directory); all 33 gomod and 30 docker entries have open-pull-requests-limit 1, group go-deps/docker-deps with patterns \"*\" (valid Dependabot v2 syntax), schedule.day monday-friday (13/13/13/12/12). Worst case 63 version-update PRs, max 13 per day. Security updates use a separate hard limit (10) and ignore open-pull-requests-limit, so they are not blocked. golang ignore blocks on docker entries are unchanged from main (29 entries now carry ignore vs 7 before, the new Go ones). Every go.work module has a gomod entry; check-dockerfile-go-version.sh OK (30 Dockerfiles); Dependabot config check on PR passes; board validates. No code changed, no smoke surface. Non-blocking follow-up tracked: pattern * also groups major bumps into one PR."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T12:39:33Z",
+    "verdict": "merge",
+    "notes": "Re-ran: dependabot.yml parses (65 entries: 33 gomod, 30 docker, 1 actions, 1 npm); no duplicate ecosystem+directory; every go.work module has a gomod entry; git diff vs origin/main is additions only so pre-existing golang ignore blocks are unchanged; worst-case open PRs 73 (63 gomod/docker at limit 1 plus actions/npm defaults); scripts/check-dockerfile-go-version.sh OK (30 Dockerfiles Go 1.26.x); validate_tasks.py: no violations. Note: scripts/rabbitmq and scripts/seed Dockerfiles (non-Go dev images) have no docker entry; same as on main, not blocking, worth a small follow-up. Grouped major bumps behind limit 1 accepted as follow-up."
   }
 }
