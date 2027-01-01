@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Tests by package with -race, coverage gate 100%, golangci-lint, go vet, standalone modules, board validation and CI summary all pass. Mutations (scrub exclusion removed, technicianId set from customer id, plain Cancel wired to anonymised) each fail a test. Two non-blocking findings tracked in real-appointment-erasure-cancel-events-followups (PERSONAL_DATA.md 3.6 now false; pseudonymous-linkage wording)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T08:16:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran appointment tests by package with -race (all ok), coverage gate services/appointment 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone ok, validate-task-board clean; skimmed the full diff. Own mutation: dropping the payload.anonymised exclusion from outboxMatch fails TestAnonymise_LeavesTheAnonymisedCancelEvents (reverted). PERSONAL_DATA.md s.4 item 1 states evt.customer.deleted means erase from every service; the join-back caveat and the PERSONAL_DATA 3.6/line 195 fix are specific follow-up items in task/real-appointment-erasure-cancel-events-followups.json. CI all green incl. CI summary."
   }
 }
