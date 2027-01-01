@@ -156,6 +156,29 @@ const apiRoutes = {
 
 // DataTable on the customers list: sortable headers are buttons (keyboard-operable) with aria-sort,
 // the action column has a hidden header name, and the table sits in a focusable scroll region.
+// A saga held for credit review (docs/design/04_order_capture_saga.md s.7): HELD at ORDER_HOLD, the held order's id and
+// the Credit Check referral reasons in the payload. `status` overrides it for the first poll of a sequence.
+function heldSaga(id, orderId, reasons, status = 'HELD') {
+    return { id, cartId: 'cart-1', status, currentStep: 'ORDER_HOLD', orderId, payload: { creditReferral: { reasons } } };
+}
+
+// The under-review notice: its title, the reason in plain words, the order id, a warning (not danger) badge, and no
+// failure alert. Asserted by text, so a missing notice or a leaked code fails the run.
+async function checkUnderReview(page, problems, shot, name) {
+    const notice = page.getByRole('status').filter({ hasText: 'Your order is under review' });
+    await notice.waitFor({ timeout: 10_000 });
+    const text = (await notice.textContent()) ?? '';
+    if (!/We could not reach the credit agency to complete the check/i.test(text)) problems.push(`held notice lacks the bureau reason: ${text}`);
+    if (/BUREAU_UNAVAILABLE/.test(text)) problems.push(`held notice leaks the reason code: ${text}`);
+    if (!/Nothing has been reserved or charged/.test(text)) problems.push(`held notice does not say nothing was charged: ${text}`);
+    if (!text.includes('ord-held')) problems.push(`held notice lacks the order id: ${text}`);
+    const badge = await page.getByText('HELD', { exact: true }).getAttribute('class');
+    if (!badge?.includes('badge-warning')) problems.push(`HELD badge is not warning: ${badge}`);
+    if (await page.getByRole('alert').count()) problems.push('a held order shows a failure alert');
+    await expectContrast(notice, problems, 'under-review notice');
+    await shot(name);
+}
+
 async function checkCustomersTable(page, problems, { narrow }) {
     const region = page.getByRole('region', { name: 'customers table' });
     if (await region.getAttribute('tabindex') !== '0') problems.push('scroll region is not focusable');
@@ -1054,6 +1077,43 @@ const scenarios = [
             if (!/nothing was charged/i.test(text)) problems.push(`alert must say nothing was charged: ${text}`);
         },
     })),
+    {
+        // A checkout whose credit check was referred: the BFF still answers 202 {sagaId, PENDING}, the page moves to
+        // the order status, and the saga then reads HELD with the referral reasons. The customer sees that the order
+        // is under review and why (BUREAU_UNAVAILABLE in plain words), not a failure and not the raw code.
+        name: 'checkout-referred-under-review', path: '/order/checkout', expect: 'Order Summary', storage: { cartId: 'cart-1' },
+        routes: { 'POST /api/orders/checkout': { sagaId: 'saga-held', status: 'PENDING', cartId: 'cart-1' } },
+        statuses: { 'POST /api/orders/checkout': 202 },
+        sequence: { '/api/orders/saga/saga-held': [heldSaga('saga-held', 'ord-held', ['BUREAU_UNAVAILABLE'], 'PENDING'), heldSaga('saga-held', 'ord-held', ['BUREAU_UNAVAILABLE'])] },
+        async check(page, problems, requests, shot) {
+            await page.getByRole('button', { name: 'Use this card' }).click();
+            await page.getByRole('button', { name: 'Place Order' }).click();
+            await page.waitForURL(/\/order\/status\/saga-held$/, { timeout: 5_000 });
+            await checkUnderReview(page, problems, shot, 'checkout-referred-under-review');
+        },
+    },
+    {
+        // The held-for-credit-review screen itself (a customer who returns to the status link later): a warning
+        // badge, role=status notice with the plain-words reason, the order id, and no failure alert.
+        name: 'order-status-held-bureau-unavailable', path: '/order/status/saga-held', expect: 'Your order is under review',
+        routes: { '/api/orders/saga/saga-held': heldSaga('saga-held', 'ord-held', ['BUREAU_UNAVAILABLE']) },
+        async check(page, problems, requests, shot) {
+            await checkUnderReview(page, problems, shot, 'order-status-held-bureau-unavailable');
+        },
+    },
+    {
+        // Reasons in favour of the customer (tenure) are not listed and a code this UI does not know is never shown raw.
+        name: 'order-status-held-reasons', path: '/order/status/saga-held2', expect: 'Your order is under review',
+        routes: { '/api/orders/saga/saga-held2': heldSaga('saga-held2', 'ord-held2', ['TENURE_12M', 'ARREARS', 'SOME_NEW_CODE']) },
+        async check(page, problems, requests, shot) {
+            const notice = page.getByRole('status').filter({ hasText: 'Your order is under review' });
+            const text = (await notice.textContent()) ?? '';
+            if (!/There is an outstanding balance on your account/.test(text)) problems.push(`ARREARS reason missing: ${text}`);
+            if (!/A rule of our credit policy applies to this order/.test(text)) problems.push(`unknown code not generalised: ${text}`);
+            if (/TENURE|SOME_NEW_CODE|ARREARS/.test(text)) problems.push(`notice leaks a raw reason code: ${text}`);
+            await shot('order-status-held-reasons');
+        },
+    },
     ...[
         // A PAYMENT_FAILED saga also carries the provider's decline code (declineReason, the shape the BFF returns for a
         // real decline in compose): the page says why, in neutral words, never the code or anything internal.
@@ -2126,7 +2186,8 @@ async function newContext(browser, baseURL, problems, requests, scenario = {}, l
         if (route.request().method() === 'GET' && /^\/api\/me\/orders\/[^/]+\/appointment$/.test(pathname)) return route.fulfill({ json: { appointment: null } });
         // Non-GET mocks are keyed `POST /api/...` in the scenario's routes.
         const methodKey = `${route.request().method()} ${pathname}`;
-        if (methodKey in routes) return route.fulfill({ json: routes[methodKey] });
+        // `statuses`: `METHOD /api/...` keys answered with this HTTP status instead of 200 (the checkout's 202).
+        if (methodKey in routes) return route.fulfill({ status: scenario.statuses?.[methodKey] ?? 200, json: routes[methodKey] });
         problems.push(`unmocked API request: ${route.request().method()} ${pathname}`);
         return route.fulfill({ status: 501, json: { error: 'not mocked by smoke' } });
     });
