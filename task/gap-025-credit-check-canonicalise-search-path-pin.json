@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T00:24:59Z",
@@ -25,5 +25,11 @@
       "decision": "000009 down restores 000007's trigger function; the hostile-path test asserts only behaviour (inserts into both tables under a hostile search_path), no pin text or proconfig scan.",
       "rationale": "000008 did not touch canonicalise_customer_id(), so 000007 is the previous definition. Mutation (pin line removed) makes the test fail with 'hijacked' stored, proving the behavioural half stands alone; rejected a proconfig text assertion because it would mask a regression."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-credit-check-canonicalise-search-path-pin",
+    "pr_number": 1015,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1015",
+    "pushed_at": "2027-01-01T00:25:21Z"
+  }
 }
