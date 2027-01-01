@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from party-management-status-transition-guard review",
   "description": "Non-blocking findings from the review of PR #1035 (https://github.com/rohekood/tmf-ai-demo/pull/1035), parent task party-management-status-transition-guard.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/party-management",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T15:40:30Z",
@@ -31,5 +30,12 @@
     "pr_number": 1133,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1133",
     "pushed_at": "2027-01-01T15:41:01Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:09:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1133",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "PARTY_STATUSES matches party-management statusesFor (Initialized, Validated, Active, Deceased, Closed, DeletionPending, Deleted). No party Inactive left in the UI (customer inactive is CustomerStatus). BFF passes ?status= through and the UI only sends Active, so item 2 needs no change. Mutation (adding Inactive) fails the new test. tsc clean; vitest src/features/parties 166 passed."
   }
 }
