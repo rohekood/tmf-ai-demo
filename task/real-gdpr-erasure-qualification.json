@@ -35,7 +35,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T07:38:08Z",
@@ -85,5 +85,11 @@
       "decision": "Mutation sweep of the guards: each of these mutations was applied, the listed tests were run and failed (killed): ValidateCustomerID removed, storable forced true, set_config to the system user removed, customer lock removed in the erase and in erased(), sessions delete disabled, audit redaction, outbox scrub, header clearing, tombstone insert and confirmation insert removed, IN_FLIGHT removed from Relayable, id canonicalisation removed, outcome forced to erased and to nothing_found, ledger check removed in CreateIfAbsent, actor check removed in RunAs, actor-erased flag and system user removed, withoutUser removed, worker exchange and bare context for the confirmation removed, keys-nil and blank-id guards of erased() removed, each of the two header keys of the outbox match disabled, use-case ErrCustomerErased handling and both canonical header conversions removed, main.go options for the session repository and the transaction manager and the consumer handler removed. One guard found redundant and removed instead (the `headers ? key` pre-filter of the header clearing: the match implies the key). Run from a script, each mutation against the package tests named in the PR body.",
       "rationale": "Every new guard or abort has a test that fails when it is removed."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-qualification",
+    "pr_number": 1049,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1049",
+    "pushed_at": "2027-01-01T07:38:37Z"
+  }
 }
