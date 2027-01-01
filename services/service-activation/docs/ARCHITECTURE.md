@@ -77,7 +77,7 @@ retry gets the same one) and passes every test, except those it is told to fail:
 specification id contains one. Empty (the default) fails nothing. That is how tests and the smoke run
 produce a failure on demand without a code path that exists only for tests.
 
-The mock stays the default (and what the tests use). `SERVICE_ACTIVATION_NMS_URL` selects the real adapter
+The mock stays the default (and what the tests use), but with `APP_ENV=production` or `prod` the service refuses to start on it unless `SERVICE_ACTIVATION_ALLOW_MOCK_NMS=true` (then it logs a warning), and refuses the `SERVICE_ACTIVATION_MOCK_FAIL_*` hooks outright: a production deployment must not report activations as done while nothing was configured. `SERVICE_ACTIVATION_NMS_URL` selects the real adapter
 (section 10).
 
 ## 4. The result event
@@ -206,7 +206,7 @@ When a product is terminated, Service Ordering takes each of its resource facing
   `q.service.activation.dlq`, the bindings from `ex.domain.service` for `cmd.service.activation.create` and
   `cmd.service.deactivation.create` and from the dlx to the dlq, the database `tmf_service_activation_db` with its
   role and the `SERVICE_ACTIVATION_DB_URL` secret key) are tracked in `raise-gitops-service-activation-chart-items`
-  (tmf-gitops work is on hold). The mock NMS is not refused in production.
+  (tmf-gitops work is on hold). The mock NMS is refused with `APP_ENV=production`/`prod` unless `SERVICE_ACTIVATION_ALLOW_MOCK_NMS=true` (the chart's `env.mockNms.allow`), and its `SERVICE_ACTIVATION_MOCK_FAIL_*` hooks are refused there always, as resource-allocation does for its stand-in inventory.
 
 ## 8. Tests
 `internal/core/domain` (validation limits, outcomes, truncation), `internal/usecase` (pass, refusal, failed

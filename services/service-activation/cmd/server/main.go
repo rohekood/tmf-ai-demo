@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -245,6 +247,40 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	return nil
 }
 
+// checkMockAllowed refuses the mock NMS with APP_ENV=production (or prod, case-insensitive): it
+// configures nothing on a real network, so a production deployment running it would report every
+// activation as done while nothing changed. The same rule as the stand-in network inventory of the
+// resource-allocation service: SERVICE_ACTIVATION_ALLOW_MOCK_NMS=true says the mock is intended (a
+// pilot before a real NMS exists) and a warning is logged then. The failure hooks
+// (SERVICE_ACTIVATION_MOCK_FAIL_*) are test hooks and are refused in production even when the mock
+// is allowed. Configure SERVICE_ACTIVATION_NMS_URL for a real network.
+func checkMockAllowed(getEnv func(string) string) error {
+	switch strings.ToLower(strings.TrimSpace(getEnv("APP_ENV"))) {
+	case "production", "prod":
+	default:
+		return nil
+	}
+	for _, hook := range []string{"SERVICE_ACTIVATION_MOCK_FAIL_APPLY", "SERVICE_ACTIVATION_MOCK_FAIL_TEST", "SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK"} {
+		if getEnv(hook) != "" {
+			return fmt.Errorf("%s is refused with APP_ENV=production: the mock NMS failure hooks are for tests and staging", hook)
+		}
+	}
+	raw := strings.TrimSpace(getEnv("SERVICE_ACTIVATION_ALLOW_MOCK_NMS"))
+	allowed := false
+	if raw != "" {
+		var err error
+		if allowed, err = strconv.ParseBool(raw); err != nil {
+			return fmt.Errorf("SERVICE_ACTIVATION_ALLOW_MOCK_NMS must be true or false, got %q", raw)
+		}
+	}
+	if !allowed {
+		return errors.New("the mock NMS, a test double that configures nothing on a real network, is refused with APP_ENV=production " +
+			"(set SERVICE_ACTIVATION_NMS_URL for a real network, or SERVICE_ACTIVATION_ALLOW_MOCK_NMS=true to run the mock knowingly)")
+	}
+	slog.Warn("running the mock NMS in production: activations are recorded but nothing is configured on a network")
+	return nil
+}
+
 // newNetwork returns the network and service test adapters: the HTTP adapter when
 // SERVICE_ACTIVATION_NMS_URL is set, else the mock. The HTTP adapter reads its configuration
 // templates from the JSON file SERVICE_ACTIVATION_NMS_TEMPLATES_FILE (required), authenticates with
@@ -254,6 +290,9 @@ func run(ctx context.Context, getEnv func(string) string) error {
 func newNetwork(getEnv func(string) string) (ports.Network, ports.ServiceTester, error) {
 	nmsURL := getEnv("SERVICE_ACTIVATION_NMS_URL")
 	if nmsURL == "" {
+		if err := checkMockAllowed(getEnv); err != nil {
+			return nil, nil, err
+		}
 		mock := nms.NewMock(getEnv("SERVICE_ACTIVATION_MOCK_FAIL_APPLY"), getEnv("SERVICE_ACTIVATION_MOCK_FAIL_TEST")).
 			RefusingRollbackOf(getEnv("SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK"))
 		slog.Warn("using the mock NMS: no network is configured (SERVICE_ACTIVATION_NMS_URL is unset)",

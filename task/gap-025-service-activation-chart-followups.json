@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-activation-chart review",
   "description": "Non-blocking findings from the review of PR #863 (https://github.com/rohekood/tmf-ai-demo/pull/863) for gap-025-service-activation-chart.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "releases/charts, services/service-activation",
   "depends_on": [
@@ -10,17 +10,37 @@
   "checklist": [
     {
       "step": "Close gap-025-service-activation-api-auth-chart-env: this chart (PR #863) already covers its chart item (env.authIssuerUrl/authAudience wired, umbrella guard refuses service-activation.enabled=true without them, check-helm-charts.sh cases) and its gitops item is in raise-gitops-service-activation-chart-items. Tick its checklist, run the render check and move it to done/",
-      "done": false
+      "done": true
     },
     {
       "step": "Decide whether Service Activation should refuse the mock NMS in production (APP_ENV=production/prod, as resource-allocation does for its stand-in, #861) or the chart should gain an allowStandin-style value and render guard; today the documentation (values.yaml, umbrella values, releases/README.md, service ARCHITECTURE.md s.7) says a deployment activates nothing on a real network, which is adequate for now but is not enforced. Record a decision; if yes, implement in the service and chart with tests",
-      "done": false
+      "done": true
     },
     {
       "step": "Cosmetic: releases/charts/service-activation/values.yaml networkPolicy.ingress comment has one over-long line ('List a caller ... as NetworkPolicyPeer items; they reach service.port. With `from` empty'); rewrap",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:13:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Service Activation refuses the mock NMS with APP_ENV=production or prod unless SERVICE_ACTIVATION_ALLOW_MOCK_NMS=true (chart: env.mockNms.allow), which logs a warning; the SERVICE_ACTIVATION_MOCK_FAIL_* test hooks are refused in production even then. The chart refuses to render the same combinations. A real NMS (SERVICE_ACTIVATION_NMS_URL) is unaffected.",
+      "rationale": "Precedent: resource-allocation refuses its stand-in network inventory in production unless RESOURCE_INVENTORY_ALLOW_STANDIN=true and refuses its fixture seed even then (#861 and its chart value env.inventory.allowStandin). A mock that reports activations as done while configuring nothing is the same hazard. Rejected: documentation only (not enforced, the status quo this item questioned); a chart-only guard (the service would still start on an env-var edit); no allow escape (a pilot before a real NMS exists would be impossible). Safe to roll out: service-activation is not deployed in tmf-gitops, so no running deployment changes."
+    },
+    {
+      "timestamp": "2027-01-01T16:13:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Bumped service-activation 0.1.1 to 0.2.0 and the tmf-platform umbrella 0.55.1 to 0.56.0 with Chart.lock refreshed from a temp copy, despite other open PRs bumping the umbrella.",
+      "rationale": "docs/KUBERNETES.md s.6 and the worker rules require the umbrella bump with any chart change (new value and template: minor); the later merger rebases. Rejected: leaving the bump as a follow-up."
+    },
+    {
+      "timestamp": "2027-01-01T16:13:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Closed gap-025-service-activation-api-auth-chart-env (moved to done/ with an accepted review) and filed gap-025-service-activation-gitops-mock-wording instead of editing raise-gitops-service-activation-chart-items.",
+      "rationale": "All three of its items are verifiably delivered (values and deployment env, umbrella guard, check-helm-charts.sh cases, gitops items recorded). The raise-gitops task's wording about the mock in production became stale with this change; another task's checklist is not edited, so a follow-up carries it."
+    }
+  ],
+  "stage": "implementing"
 }

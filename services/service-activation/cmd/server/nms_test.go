@@ -69,6 +69,42 @@ func TestNewNetwork_ChoosesTheAdapterByConfiguration(t *testing.T) {
 	}
 }
 
+func TestNewNetwork_RefusesTheMockInProduction(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	for _, appEnv := range []string{"production", "prod", " Production "} {
+		_, _, err := newNetwork(env(map[string]string{"APP_ENV": appEnv}))
+		require.Error(t, err, appEnv)
+		assert.Contains(t, err.Error(), "SERVICE_ACTIVATION_ALLOW_MOCK_NMS")
+	}
+	// Explicitly allowed: the mock runs (with a warning).
+	for _, v := range []string{"true", "TRUE", " 1 "} {
+		n, _, err := newNetwork(env(map[string]string{"APP_ENV": "production", "SERVICE_ACTIVATION_ALLOW_MOCK_NMS": v}))
+		require.NoError(t, err, v)
+		assert.Contains(t, typeName(n), "Mock")
+	}
+	for _, v := range []string{"false", "0"} {
+		_, _, err := newNetwork(env(map[string]string{"APP_ENV": "prod", "SERVICE_ACTIVATION_ALLOW_MOCK_NMS": v}))
+		require.Error(t, err, v)
+	}
+	_, _, err := newNetwork(env(map[string]string{"APP_ENV": "production", "SERVICE_ACTIVATION_ALLOW_MOCK_NMS": "maybe"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "must be true or false")
+	// The failure hooks are refused in production even with the mock allowed.
+	for _, hook := range []string{"SERVICE_ACTIVATION_MOCK_FAIL_APPLY", "SERVICE_ACTIVATION_MOCK_FAIL_TEST", "SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK"} {
+		_, _, err := newNetwork(env(map[string]string{"APP_ENV": "production", "SERVICE_ACTIVATION_ALLOW_MOCK_NMS": "true", hook: "x"}))
+		require.Error(t, err, hook)
+		assert.Contains(t, err.Error(), hook)
+	}
+	// Outside production, and with a real NMS in production, nothing changes.
+	for _, appEnv := range []string{"", "staging", "development"} {
+		_, _, err := newNetwork(env(map[string]string{"APP_ENV": appEnv, "SERVICE_ACTIVATION_MOCK_FAIL_APPLY": "x"}))
+		require.NoError(t, err, appEnv)
+	}
+	n, _, err := newNetwork(env(map[string]string{"APP_ENV": "production", "SERVICE_ACTIVATION_NMS_URL": "https://nms.example", "SERVICE_ACTIVATION_NMS_TEMPLATES_FILE": templatesFile(t, gponTemplate)}))
+	require.NoError(t, err)
+	assert.Contains(t, typeName(n), "HTTP")
+}
+
 func typeName(v any) string { return fmt.Sprintf("%T", v) }
 
 func TestRun_InvalidRetryAndResumeSettings(t *testing.T) {

@@ -1,0 +1,18 @@
+{
+  "title": "Correct the service-activation mock NMS wording on raise-gitops-service-activation-chart-items",
+  "description": "gap-025-service-activation-chart-followups made the service and chart refuse the mock NMS with APP_ENV=production or prod unless env.mockNms.allow=\"true\" (or env.nms.url is set). The checklist step of raise-gitops-service-activation-chart-items that says 'the service does not refuse it in production' is now wrong: gitops must not set service-activation.env.appEnv=production without env.nms.url or env.mockNms.allow=\"true\". That task belongs to another worker, so its wording is fixed here.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "task board",
+  "depends_on": [
+    "gap-025-service-activation-chart-followups"
+  ],
+  "checklist": [
+    {
+      "step": "raise-gitops-service-activation-chart-items step 3 no longer says the mock is not refused in production; it states the refusal and the two ways out (env.nms.url, or env.mockNms.allow=\"true\" for a pilot)",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

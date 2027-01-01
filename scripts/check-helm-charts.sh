@@ -847,14 +847,25 @@ for c in */; do
       grep -q 'secretKeyRef:' < <(grep -A3 'name: DB_URL$' "$tmp/service-activation.default.yaml") || fail "service-activation DB_URL is not a secretKeyRef"
       grep -q 'key: RABBITMQ_URL$' < <(grep -A5 'name: RABBITMQ_URL$' "$tmp/service-activation.default.yaml") || fail "service-activation RABBITMQ_URL is not from the RABBITMQ_URL secret key"
       grep -q 'secretKeyRef:' < <(grep -A3 'name: RABBITMQ_URL$' "$tmp/service-activation.default.yaml") || fail "service-activation RABBITMQ_URL is not a secretKeyRef"
-      helm template r service-activation --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.appEnv=production --set env.outboxRetention=24h --set env.mockNms.failApply=bad --set env.mockNms.failTest=worse --set env.mockNms.failRollback=mock-nms:x >"$tmp/sa.env.yaml" || fail "service-activation settings do not render"
+      helm template r service-activation --set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud --set env.appEnv=staging --set env.outboxRetention=24h --set env.mockNms.failApply=bad --set env.mockNms.failTest=worse --set env.mockNms.failRollback=mock-nms:x >"$tmp/sa.env.yaml" || fail "service-activation settings do not render"
       [ "$(env_value "$tmp/sa.env.yaml" AUTH_ISSUER_URL)" = https://t.example/ ] || fail "service-activation env.authIssuerUrl not rendered as AUTH_ISSUER_URL"
       [ "$(env_value "$tmp/sa.env.yaml" AUTH_AUDIENCE)" = aud ] || fail "service-activation env.authAudience not rendered as AUTH_AUDIENCE"
-      [ "$(env_value "$tmp/sa.env.yaml" APP_ENV)" = production ] || fail "service-activation env.appEnv not rendered as APP_ENV"
+      [ "$(env_value "$tmp/sa.env.yaml" APP_ENV)" = staging ] || fail "service-activation env.appEnv not rendered as APP_ENV"
       [ "$(env_value "$tmp/sa.env.yaml" SERVICE_ACTIVATION_OUTBOX_RETENTION)" = 24h ] || fail "service-activation env.outboxRetention override not rendered"
       [ "$(env_value "$tmp/sa.env.yaml" SERVICE_ACTIVATION_MOCK_FAIL_APPLY)" = bad ] || fail "service-activation env.mockNms.failApply not rendered"
       [ "$(env_value "$tmp/sa.env.yaml" SERVICE_ACTIVATION_MOCK_FAIL_TEST)" = worse ] || fail "service-activation env.mockNms.failTest not rendered"
       [ "$(env_value "$tmp/sa.env.yaml" SERVICE_ACTIVATION_MOCK_FAIL_ROLLBACK)" = mock-nms:x ] || fail "service-activation env.mockNms.failRollback not rendered"
+      # The mock NMS is refused in production (the service refuses it too) unless env.mockNms.allow=true; the test hooks always.
+      sa_prod="--set env.authIssuerUrl=https://t.example/ --set env.authAudience=aud"
+      for e in production prod; do
+        helm template r service-activation $sa_prod --set env.appEnv=$e >/dev/null 2>&1 && fail "service-activation renders the mock NMS with appEnv=$e"
+        helm template r service-activation $sa_prod --set env.appEnv=$e --set-string env.mockNms.allow=false >/dev/null 2>&1 && fail "service-activation renders the mock NMS with appEnv=$e and allow=false"
+        helm template r service-activation $sa_prod --set env.appEnv=$e --set-string env.mockNms.allow=true --set env.mockNms.failApply=x >/dev/null 2>&1 && fail "service-activation renders the mock failure hooks with appEnv=$e"
+      done
+      helm template r service-activation $sa_prod --set env.appEnv=production --set-string env.mockNms.allow=true >"$tmp/sa.allow.yaml" || fail "service-activation allowed mock does not render in production"
+      [ "$(env_value "$tmp/sa.allow.yaml" SERVICE_ACTIVATION_ALLOW_MOCK_NMS)" = true ] || fail "service-activation env.mockNms.allow not rendered as SERVICE_ACTIVATION_ALLOW_MOCK_NMS"
+      helm template r service-activation $sa_prod --set env.appEnv=production --set env.nms.url=https://nms.example --set env.nms.templatesConfigMap=tpl >/dev/null || fail "service-activation with a real NMS does not render in production"
+      grep -q "name: SERVICE_ACTIVATION_ALLOW_MOCK_NMS\$" "$tmp/service-activation.default.yaml" && fail "service-activation default renders SERVICE_ACTIVATION_ALLOW_MOCK_NMS"
     fi
     if [ "$c" = resource-inventory ]; then
       # No ingress by default (no in-cluster HTTP caller); `from` peers open only service.port.

@@ -1,3 +1,4 @@
+{{- include "service-activation.checkMock" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -68,6 +69,10 @@ spec:
             {{- end }}
             {{- with .Values.env.outboxRetention }}
             - name: SERVICE_ACTIVATION_OUTBOX_RETENTION
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.env.mockNms.allow }}
+            - name: SERVICE_ACTIVATION_ALLOW_MOCK_NMS
               value: {{ . | quote }}
             {{- end }}
             {{- with .Values.env.mockNms.failApply }}

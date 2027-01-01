@@ -85,20 +85,25 @@ env:
   # dev-auth one) is refused in Kubernetes and with APP_ENV=production or prod.
   authIssuerUrl: ""
   authAudience: ""
-  # APP_ENV, empty = not set in the pod. The only thing the service does with it is the refusal of a
-  # plain-http token issuer under "production" or "prod" (also refused in Kubernetes anyway). It does
-  # NOT refuse the mock NMS: see mockNms below.
+  # APP_ENV, empty = not set in the pod. The service refuses, under "production" or "prod", a
+  # plain-http token issuer (also refused in Kubernetes anyway) and the mock NMS unless
+  # env.mockNms.allow is "true" (see mockNms below); the chart refuses to render those too.
   appEnv: ""
   # SERVICE_ACTIVATION_OUTBOX_RETENTION, a Go duration: how long a PUBLISHED outbox row is kept
   # before it is pruned (service default 168h, 7 days).
   outboxRetention: "168h"
   # The network the services are configured on. The only adapter of this slice is the MOCK NMS:
   # deterministic, no real network, it makes no outgoing call (so the chart has no egress for an
-  # NMS) and the service logs a warning at start that no network is configured. It is NOT refused in
-  # production: a deployment of this chart activates nothing on a real network. Add the egress under
-  # networkPolicy.egress.extra when a real adapter exists. The settings below are test hooks, all
-  # empty = not set in the pod (nothing fails); leave them empty outside tests and smoke runs.
+  # NMS) and the service logs a warning at start that no network is configured. With appEnv
+  # production or prod the mock is REFUSED (the service does not start, the chart does not render)
+  # unless allow is "true": it activates nothing on a real network, the same rule as the stand-in
+  # inventory of resource-allocation. Set env.nms.url for a real network. The fail* settings below
+  # are test hooks, all empty = not set in the pod (nothing fails); leave them empty outside tests
+  # and smoke runs; they are refused with appEnv production even when allow is "true".
   mockNms:
+    # SERVICE_ACTIVATION_ALLOW_MOCK_NMS, "true" or "false": with appEnv production or prod the mock is
+    # refused unless this is "true" (a pilot before a real NMS exists); a warning is logged then.
+    allow: ""
     # SERVICE_ACTIVATION_MOCK_FAIL_APPLY, comma-separated patterns: a command whose externalId or
     # specification id contains one has its configuration refused.
     failApply: ""
@@ -205,8 +210,9 @@ networkPolicy:
   enabled: false
   ingress:
     # Nothing is admitted by default: no service in this repository calls the REST API over HTTP.
-    # List a caller (a BFF, an operator tool, a namespace/pod of an operator ingress) here as NetworkPolicyPeer items; they reach service.port. With `from` empty
-    # the policy denies all ingress.
+    # List a caller (a BFF, an operator tool, a namespace/pod of an operator ingress) here as
+    # NetworkPolicyPeer items; they reach service.port. With `from` empty the policy denies all
+    # ingress.
     from: []
   egress:
     dns:

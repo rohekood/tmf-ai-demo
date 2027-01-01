@@ -213,8 +213,8 @@ and publishes the result; it is a sub-chart of `tmf-platform` with `service-acti
 Enabling it needs `service-activation.env.authIssuerUrl` and `authAudience` (the render fails without
 them), the `SERVICE_ACTIVATION_DB_URL` and `RABBITMQ_URL` keys of `tmf-secrets`, the database
 `tmf_service_activation_db` and the queue `q.service.activation` with its `.dlx` and `.dlq` (tmf-gitops).
-The only network adapter is a mock NMS: a deployment configures nothing on a real network, and the
-service does not refuse the mock in production. The REST API is read-only, operators only
+Without `env.nms.url` the network adapter is a mock NMS that configures nothing on a real network: with
+`env.appEnv=production` the service and the chart refuse it unless `env.mockNms.allow=true`. The REST API is read-only, operators only
 (`serviceactivation:read:any`, `servicetest:read:any`) and has no in-cluster caller: keep it ClusterIP,
 and list a caller under `networkPolicy.ingress.from` when the policy is on.
 

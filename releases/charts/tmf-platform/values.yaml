@@ -254,8 +254,9 @@ resource-inventory:
   enabled: false
 # Service Activation (TMF640 monitor, TMF653 service test): consumes cmd.service.activation.create
 # and cmd.service.deactivation.create (one per RFS item), configures the service on the network
-# through a MOCK NMS (no real network in this slice: it is not refused in production and a deployment
-# activates nothing on a real network), runs the post-activation service test and announces the
+# through a MOCK NMS unless service-activation.env.nms.url is set (the mock activates nothing on a real
+# network: with env.appEnv=production it is refused, by the service and by the render, unless
+# service-activation.env.mockNms.allow is "true"), runs the post-activation service test and announces the
 # result through the outbox (evt.service.activation.completed and .failed, and the deactivation
 # results); read-only REST API. It stays off until the deployment provides what it needs: enabling it
 # REQUIRES service-activation.env.authIssuerUrl and authAudience (its API needs a bearer token,

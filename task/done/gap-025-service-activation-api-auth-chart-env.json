@@ -1,7 +1,7 @@
 {
   "title": "Chart and gitops env for the authenticated Service Activation API",
   "description": "gap-025-service-activation-api-auth makes Service Activation refuse requests without a bearer token and start only with AUTH_ISSUER_URL and AUTH_AUDIENCE (docs/architecture/API_AUTH.md). The Helm chart (gap-025-service-activation-chart) was not touched by that task. Wire the two settings so a deployment of the service starts; no service calls the REST API (fulfilment flows over RabbitMQ), so there is no client credential to add.",
-  "status": "open",
+  "status": "closed",
   "milestone": "M6",
   "area": "releases/charts, tmf-gitops (separate repository)",
   "depends_on": [
@@ -11,17 +11,24 @@
   "checklist": [
     {
       "step": "releases/charts/service-activation: AUTH_ISSUER_URL and AUTH_AUDIENCE values (https issuer; the service refuses a plain-http one in Kubernetes) wired into the deployment, and the umbrella guard refuses service-activation.enabled=true without them, as for rating; helm lint passes",
-      "done": false
+      "done": true
     },
     {
       "step": "tmf-gitops items recorded (gitops work is on hold): the issuer and audience values for the service",
-      "done": false
+      "done": true
     },
     {
       "step": "harness:run-checks passes (helm lint)",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [],
+  "review": {
+    "reviewed_at": "2027-01-01T16:13:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/863",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Closed by the checklist of gap-025-service-activation-chart-followups after verifying each item against main: (1) releases/charts/service-activation/values.yaml env.authIssuerUrl/authAudience and templates/deployment.yaml render AUTH_ISSUER_URL/AUTH_AUDIENCE; the umbrella guard (tmf-platform/templates/guards.yaml) refuses service-activation.enabled=true without either; scripts/check-helm-charts.sh covers both missing cases and the rendered env (delivered in PR #863). (2) the gitops items (issuer, audience, scopes) are recorded in raise-gitops-service-activation-chart-items. (3) scripts/check-helm-charts.sh (helm lint and render cases) passes on the follow-up branch."
+  }
 }
