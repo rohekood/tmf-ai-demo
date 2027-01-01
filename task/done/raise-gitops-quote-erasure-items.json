@@ -51,5 +51,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Items verbatim with MOVED prefix, carried unticked in the follow-up; gitops claims verified on tmf-gitops main 3bcb3d6 (no quote rabbitmq dir, enable-quote and rabbitmq-queue-metrics-dlq-alerts tasks exist, no duplicate PR). Non-blocking: quote chart uses env.erasureRefKey while all other charts use env.erasure, and enable-quote says env.erasure.secretName (ignored by the chart today); tracked on the follow-up. Board-only PR, no tests needed; CI analyze jobs were still pending."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:13:05Z",
+    "verdict": "merge",
+    "notes": "Items verbatim vs origin/main with only the MOVED prefix (ticked, same convention as raise-gitops-quote-deployment-items); follow-up carries all four unticked plus correct-check and chart-alignment items; decisions append-only; diff holds only this task's 3 files; validate-task-board clean (1199 files). tmf-gitops origin/main 3bcb3d6 has no quote manifests, only task/enable-quote.json, matching the decision claims; enable-quote says env.erasure.secretName (line 21) while releases/charts/quote/deployment.yaml:48 reads env.erasureRefKey.secretName, confirming the chart-key mismatch, which is tracked as follow-up items 6 and 7. Board-only PR, no code tests needed."
   }
 }
