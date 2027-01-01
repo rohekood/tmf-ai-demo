@@ -1,0 +1,22 @@
+{
+  "title": "Follow-ups from gap-025-resource-allocation-delete-action-followups review",
+  "description": "Non-blocking finding from the review of PR #1060 (https://github.com/rohekood/tmf-ai-demo/pull/1060), parent task gap-025-resource-allocation-delete-action-followups. The wfm.md citation drift on main is tracked by fix-wfm-doc-citation-drift (PR #1064).",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation-delete-action-followups"
+  ],
+  "checklist": [
+    {
+      "step": "The PR added a deploy-order sentence to the description of task/raise-gitops-resource-inventory-chart-items.json, an unrelated task; prefer that a task's own agent carries such a note as a checklist item or decision. Verify the sentence is carried into the tmf-gitops PR when that task runs, and do not repeat the practice",
+      "done": false
+    },
+    {
+      "step": "TestMigrate_TheCancelledCheckIsAddedNotValid (services/resource-allocation/internal/adapter/repository/migrate_test.go) passes when NOT VALID is dropped from 000007 alone, because it reads the state through the 000008 down file; make it check 000007's own effect (e.g. migrate to version 7 only and assert convalidated = false) so that mutation fails it directly",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

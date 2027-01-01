@@ -229,9 +229,25 @@ empty). No item named is the whole order.
   (a precheck stops the migration if an item is cancelled in an order that is not). The check and
   unique constraints stay as they were: the live pool-item unique index only names `completed` items
   and `ReleaseResources` unlinks a released item, so a released resource can be handed out at once.
-  Not added: `CHECK ((state = 'cancelled') = (cancelled_at IS NOT NULL))`, because the previous
-  release still cancels items without a date during a rolling deploy (expand/contract,
-  `docs/architecture/MIGRATIONS.md` s.3): it is the contract step of a later task.
+  Migrations 000007 and 000008 are the contract step: `CHECK ((state = 'cancelled') = (cancelled_at
+  IS NOT NULL))` (`resource_order_items_cancelled_at_check`), added `NOT VALID` in 000007 and
+  validated in 000008 (which first gives an item that a previous-release pod cancelled without a date
+  the date its order was cancelled), each with `SET LOCAL lock_timeout = '5s'`. **Every image built
+  before #943 violates it**: the previous release cancels the items of an order with
+  `UPDATE ... SET state = 'cancelled'` and no date (no `resource-allocation-v*` tag existed when this
+  was written, so the images are the `latest` ones built from `main`). From 000007 on such a pod
+  fails the cancellation of an order (its transaction is rolled back, the command is retried and
+  dead-lettered), and an image older than 000006 cannot start on the database at all (MIGRATIONS.md
+  s.1). So 000007 ships only once the delete-action release (000006) is on every replica and no
+  rollback to an older image is wanted (MIGRATIONS.md s.3, N+2). Rolling back to an image that embeds
+  000006 only is safe for the schema (it knows the column and writes the date) and the constraint
+  stays. No resource-allocation image older than #943 was ever released (no `resource-allocation-v*`
+  tag, not deployed via gitops), so 000007 and 000008 may ship with the first release that carries
+  000006; the N+2 rule applies from the first deployed tag on.
+* **Deploy order: Resource Inventory before Resource Allocation** (also `docs/RELEASING.md`, section
+  5). An older Resource Inventory retires the whole order on a partial `evt.resource.order.cancelled`;
+  the delete-action release of Resource Inventory (which retires only the items the event lists) must
+  be running before Resource Allocation starts sending partial events.
 * A `completed` order that has cancelled items is completed in the TMF652 sense (it still holds
   resources); over REST each item shows its `state` and, extensions, `cancellationReason` and
   `cancellationDate`.

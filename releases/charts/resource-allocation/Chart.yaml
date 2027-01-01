@@ -2,5 +2,5 @@ apiVersion: v2
 name: resource-allocation
 description: Resource Allocation (TMF652 resource ordering, TMF634 resource catalog, TMF685 resource pools), allocates ports, VLAN ids and ONTs from the network inventory (a stand-in over its own pool tables) for a resource order, answers the checkout capacity hold and qualification's capacity query, and serves a REST API
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "latest"

@@ -243,3 +243,21 @@ owner.
 
 After all six are rolled and stable, resume the remaining image repositories (the HelmRelease is already
 resumed from step 5), and, as a separate step, do the self-service switch described in section 1.
+
+### 5. Services that must roll in a fixed order
+
+A service that publishes an event whose meaning a consumer must understand first is released after that
+consumer; rolling them together or the other way round has a visible effect.
+
+| First | Then | Why |
+|---|---|---|
+| resource-inventory (the release that retires only the items an `evt.resource.order.cancelled` lists, `gap-025-resource-allocation-delete-action`) | resource-allocation (the delete action, migration 000006) | An older resource-inventory retires every resource of the order on any cancelled event, so one partial release (`cancelResourceOrder` with `orderItem`) would retire the resources of the items that are still held. |
+| every replica of resource-allocation on migration 000006 or newer | resource-allocation migrations 000007 and 000008 (`resource_order_items_cancelled_at_check`) | The constraint refuses an item cancelled without a date, which is what every older image writes; see `services/resource-allocation/docs/ARCHITECTURE.md` section 4. Do not roll back to an image older than 000006 afterwards. |
+
+No resource-allocation image older than #943 was ever released (no `resource-allocation-v*` tag exists and no
+environment runs the service via gitops), so migrations 000007 and 000008 may ship with the first release that
+carries 000006; once a tag is deployed, the contract-after-expand rule of MIGRATIONS.md section 3 applies to every
+later contract step.
+
+The chart notes (`templates/NOTES.txt`) of resource-inventory and resource-allocation and the `raise-gitops-resource-inventory-chart-items`
+task carry the same order for the tmf-gitops deployment.

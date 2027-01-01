@@ -1,0 +1,72 @@
+{
+  "title": "Follow-ups from gap-025-resource-allocation-delete-action review",
+  "description": "Non-blocking findings of the review of PR #943 (https://github.com/rohekood/tmf-ai-demo/pull/943) for gap-025-resource-allocation-delete-action.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "services/resource-allocation",
+  "depends_on": [
+    "gap-025-resource-allocation-delete-action"
+  ],
+  "checklist": [
+    {
+      "step": "Record the deploy order (resource-inventory before resource-allocation: an older resource-inventory retires the whole order on a partial evt.resource.order.cancelled) in docs/RELEASING.md and the resource-inventory/resource-allocation chart notes, and in the raise-gitops resource-inventory task; today it is only in the two ARCHITECTURE.md files and the event contract",
+      "done": true
+    },
+    {
+      "step": "Add the contract-step migration CHECK ((state='cancelled') = (cancelled_at IS NOT NULL)) on resource_order_items (NOT VALID then VALIDATE) once the delete-action release is on every replica; the decision names it a followup but no task existed",
+      "done": true
+    },
+    {
+      "step": "Record the rejected literal TMF652 delete form (new order with a delete item) in the docs/ANALYSIS.md row, not only in services/resource-allocation/docs/ARCHITECTURE.md s.4",
+      "done": true
+    },
+    {
+      "step": "Fix the comment above TestDeleteAction_RacingTheCancellationOfTheOrderNeverFreesAResourceTwice in outbox_publisher_test.go: it says one event per released item, but a whole-order cancel releases several items in one event (the test asserts each item is announced once)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T09:26:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The contract step is two migrations: 000007 adds resource_order_items_cancelled_at_check NOT VALID, 000008 backfills any cancelled item left without a date and VALIDATEs it; 000008's down drops and re-adds it NOT VALID.",
+      "rationale": "MIGRATIONS.md s.3 puts VALIDATE in a later file than ADD CONSTRAINT NOT VALID. The backfill in 000008 covers rows a previous-release pod stored between 000006 and 000007, which would otherwise fail VALIDATE on every replica start. Rejected: one file with both statements (against s.3), and a down that does nothing (it would leave a validated constraint where 000007 left an unvalidated one). Every image built before #943 writes cancelled items without a date (no resource-allocation-v* tag exists), so 000007 must ship only after the delete-action release is on every replica; documented in ARCHITECTURE.md s.4 and RELEASING.md s.5."
+    },
+    {
+      "timestamp": "2027-01-01T09:26:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The deploy order is recorded in docs/RELEASING.md s.5, the service ARCHITECTURE.md and the raise-gitops-resource-inventory-chart-items task description; chart notes under releases/charts are not edited.",
+      "rationale": "charts are off-limits for this task; the chart notes stay a follow-up for the chart owner."
+    },
+    {
+      "timestamp": "2027-01-01T09:39:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Supersedes the earlier decision that left the chart notes unedited: the deploy order is now also in templates/NOTES.txt of both the resource-inventory and resource-allocation charts.",
+      "rationale": "Rework round 1 made the chart notes a blocking review item; the charts have no README, so NOTES.txt (shown on install/upgrade) carries the operator note. Rejected: untick the item and move it to a new task, because the edit is small and within this PR."
+    },
+    {
+      "timestamp": "2027-01-01T10:21:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Rework round 2: bumped resource-inventory and resource-allocation 0.1.0 to 0.2.0 (new templates/NOTES.txt, minor per docs/KUBERNETES.md s.6), umbrella tmf-platform 0.54.1 to 0.55.0, refreshed Chart.lock via the s.6 temp-copy procedure (temp copy under the session scratchpad).",
+      "rationale": "origin/main umbrella version is still 0.54.1 and main has no chart changes, so no rebase. Umbrella dependency constraints are \">=0.0.0-0\" (unpinned), so left unchanged. No CHANGELOG convention exists for the umbrella. Rejected a patch bump: a new template is minor."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-delete-action-followups",
+    "pr_number": 1060,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1060",
+    "pushed_at": "2027-01-01T09:26:59Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T11:04:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1060",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round-2 item fixed: resource-inventory and resource-allocation 0.2.0, tmf-platform 0.55.0 (origin/main umbrella is still 0.54.1, charts 0.1.0), Chart.lock pins 0.2.0 with new digest, no .tgz committed, only those files plus the task JSON changed since 9e6509c7, one decision appended. scripts/check-helm-charts.sh OK. Tests by package -race green, coverage gate 100%, golangci-lint 0 issues, go vet and check-modules-standalone clean, validate-task-board clean. CI: all jobs green except Scripts (External interface doc citations), which fails on origin/main too (wfm.md cites a blank line in appointment scheduling.go:290) and is unrelated; tracked as a follow-up. Go (services/recommendation) was still queued at last look; resource-allocation and resource-inventory jobs passed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T11:11:26Z",
+    "verdict": "merge",
+    "notes": "Re-ran resource-allocation tests by package with -race (all ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, check-helm-charts OK. Read the full diff: migrations 000007 (NOT VALID, lock_timeout, down drops) and 000008 (backfill + VALIDATE, down re-adds NOT VALID, lossless) match MIGRATIONS.md s.3/s.4; no resource-allocation tag exists on origin and tmf-gitops has no resource-allocation manifest (only board tasks), so the no-released-older-image claim in RELEASING.md s.5 / ARCHITECTURE.md s.4 holds. Chart bumps 0.2.0/0.2.0/umbrella 0.55.0 and Chart.lock consistent; decisions append-only (main had none). Mutations: dropping NOT VALID in 000007, deleting the 000008 backfill, and deleting VALIDATE each make migrate tests fail. Note: TestMigrate_TheCancelledCheckIsAddedNotValid alone passes when NOT VALID is dropped from 000007 (it observes the state via 000008 down); the backfill test catches it. Removed the duplicate wfm.md citation item from the -followups task (tracked by fix-wfm-doc-citation-drift, PR #1064). CI Scripts job failure is only main's wfm.md citation."
+  }
+}

@@ -76,10 +76,10 @@ dependencies:
   version: 0.1.0
 - name: resource-allocation
   repository: file://../resource-allocation
-  version: 0.1.0
+  version: 0.2.0
 - name: resource-inventory
   repository: file://../resource-inventory
-  version: 0.1.0
+  version: 0.2.0
 - name: service-activation
   repository: file://../service-activation
   version: 0.1.0
@@ -95,5 +95,5 @@ dependencies:
 - name: shopping-cart
   repository: file://../shopping-cart
   version: 0.6.0
-digest: sha256:c04d6569bacd594cfc354919e82dd06d6bbd6c7e2aef7629b2acf8c4e22ad0cf
-generated: "2027-01-01T00:44:27.706926763Z"
+digest: sha256:a80cef26940e61cb2b45e582a57c05bb6d648b2124e71f506d56e9c4d545ce1d
+generated: "2027-01-01T10:20:04.460196278Z"

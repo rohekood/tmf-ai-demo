@@ -1,6 +1,6 @@
 {
   "title": "Raise the Resource Inventory chart items on the tmf-gitops board",
-  "description": "releases/charts/resource-inventory and the tmf-platform umbrella wiring (resource-inventory.enabled, default false) landed in gap-025-resource-inventory-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here.",
+  "description": "releases/charts/resource-inventory and the tmf-platform umbrella wiring (resource-inventory.enabled, default false) landed in gap-025-resource-inventory-chart. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and which is on hold). This task tracks getting those items onto the tmf-gitops board as a PR there, not a change here. Deploy order: resource-inventory must run the release that retires only the items of a cancelled event (gap-025-resource-allocation-delete-action) before resource-allocation runs its delete-action release; an older resource-inventory retires the whole order on a partial cancel (docs/RELEASING.md section 5).",
   "status": "open",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",

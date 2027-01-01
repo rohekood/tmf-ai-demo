@@ -501,7 +501,7 @@ func TestMigrate_RetirementGoesDownAndKeepsTheResources(t *testing.T) {
 	db := openDB(t, url)
 	seedPools(t, db)
 	require.NoError(t, db.Exec("UPDATE pool_items SET retired_at = now() WHERE value = '100'").Error)
-	require.NoError(t, repository.Steps(url, -3)) // the item release columns, the order item columns, then the retirement
+	require.NoError(t, repository.Steps(url, -5)) // the cancelled check and its validation, the item release columns, the order item columns, then the retirement
 	var n int64
 	require.NoError(t, db.Table("pool_items").Count(&n).Error)
 	assert.EqualValues(t, 24, n)

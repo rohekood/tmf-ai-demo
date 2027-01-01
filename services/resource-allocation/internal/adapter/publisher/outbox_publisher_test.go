@@ -420,7 +420,8 @@ func TestDeleteAction_ReleasesOneItemAndRecordsAnEventOfThatItemAlone(t *testing
 }
 
 // A cancellation of the order and the deletion of one of its items race, many times: each resource
-// is freed once and the one event per released item is recorded, whoever wins.
+// is freed once and every released item is announced exactly once, whoever wins (a whole-order
+// cancellation lists the several items it releases in one event; the deletion lists its own item).
 func TestDeleteAction_RacingTheCancellationOfTheOrderNeverFreesAResourceTwice(t *testing.T) {
 	for round := 0; round < 5; round++ {
 		f := newFlow(t)

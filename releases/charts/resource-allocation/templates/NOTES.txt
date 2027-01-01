@@ -1,0 +1,8 @@
+Deploy order: resource-inventory BEFORE resource-allocation.
+Roll out the resource-inventory release that retires only the items an evt.resource.order.cancelled
+lists first, then this chart's delete-action release (migration 000006). An older resource-inventory
+retires every resource of the order on a partial cancellation.
+Migrations 000007/000008 (resource_order_items_cancelled_at_check) ship with the first release
+that carries 000006; once a resource-allocation-v* tag is deployed, later contract steps wait until
+every replica runs the expand step (docs/MIGRATIONS.md section 3).
+See docs/RELEASING.md section 5.
