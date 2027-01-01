@@ -57,6 +57,17 @@ type Repository interface {
 	ListActivations(ctx context.Context, serviceOrderID string) ([]domain.Activation, error)
 	// SaveActivation stores the state and reason of a.
 	SaveActivation(ctx context.Context, a domain.Activation) error
+	// CreateCompensation stores the record of a compensating deactivation unless one exists for its
+	// externalId, and reports whether it was inserted (false: it was queued before).
+	CreateCompensation(ctx context.Context, c domain.Compensation) (inserted bool, err error)
+	// FindCompensation returns the compensation with the external id, domain.ErrNotFound when this
+	// service queued no such deactivation; forUpdate locks its row until the transaction ends.
+	FindCompensation(ctx context.Context, externalID string, forUpdate bool) (domain.Compensation, error)
+	// SaveCompensation stores the state, attempts, reason and update time of c.
+	SaveCompensation(ctx context.Context, c domain.Compensation) error
+	// ListStaleCompensations returns the external ids of at most limit compensations still
+	// requested whose last send was before cutoff, oldest first (candidates, read without a lock).
+	ListStaleCompensations(ctx context.Context, cutoff time.Time, limit int) ([]string, error)
 }
 
 // TransactionManager runs fn in one database transaction.
@@ -79,6 +90,9 @@ type EventPublisher interface {
 	// PublishDeactivationCreate records cmd.service.deactivation.create for the deactivation a
 	// (an activation of a delete item, a.TargetExternalID naming the activation it undoes).
 	PublishDeactivationCreate(ctx context.Context, a domain.Activation) error
+	// PublishCompensationAlert records evt.service.order.jeopardy.alert.created for a compensation
+	// that failed or was abandoned: a configuration that stays on the network.
+	PublishCompensationAlert(ctx context.Context, c domain.Compensation) error
 }
 
 // Ordering is what the command handlers and the REST handlers call.
@@ -119,4 +133,8 @@ type FulfilmentTimeout interface {
 	// resource orders or the results of their activations, releasing the resources, and returns how many it failed. An order that
 	// moved on, or that another transaction is working on, is left alone.
 	ExpireStale(ctx context.Context, timeout time.Duration) (int, error)
+	// RetryCompensations sends again the compensating deactivations that were not answered within
+	// timeout (at most domain.MaxCompensationAttempts sends each) and abandons, with an alert, those
+	// still unanswered after the last one; it returns how many it resent and abandoned.
+	RetryCompensations(ctx context.Context, timeout time.Duration) (retried, abandoned int, err error)
 }

@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-activation-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1036 (https://github.com/rohekood/tmf-ai-demo/pull/1036), parent task gap-025-service-ordering-activation-followups-followups. The migration lock_timeout and the real-Postgres row-lock test from the same review were done in that PR's rework round 1.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-activation-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "A retry cannot recover a lost result event: Service Activation answers a repeated deactivation key that is already final with the stored result and announces nothing again (service-activation ARCHITECTURE.md Deactivation), so a compensation whose result event was lost is resent up to 5 times and abandoned with an alert although the configuration is down. Decide and record: have Service Activation re-announce on a redelivery of a final deactivation, or document in service-ordering ARCHITECTURE.md that the retry only covers a lost command",
+      "done": false
+    },
+    {
+      "step": "The moved task gap-025-compensation-alert-assurance-consumer should name the broker parts explicitly: queue, q.<name>.dlx exchange and q.<name>.dlq queue, the binding in scripts/rabbitmq/definitions.json, the topology test, and the gitops/chart mirror of the queues (tmf-gitops, owner merges); and it should update docs/interfaces/assurance.json for the consumed event",
+      "done": false
+    },
+    {
+      "step": "The jeopardy alert omits the optional TMF641 href on the alert and on the serviceOrder ref (publisher does not know the REST base path). Decide whether consumers need it (Assurance consumer task gap-025-compensation-alert-assurance-consumer): if so, add a configured public base path and emit both hrefs (plus @type ServiceOrderJeopardyAlert) with a test; otherwise record that consumers resolve the order by id. Also pin the Go struct against the documented payload keys (the contract test pins doc text, the publisher test pins the struct, nothing ties them)",
+      "done": false
+    },
+    {
+      "step": "No tooling enforces the MIGRATIONS.md s.4 first-line `-- LOSSY:` marker on a data-dropping down file; each service has its own prefix test (service-ordering TestMigration000009_DownFileIsMarkedLossy) and the round-3 miss shows the convention slips past authors. Add one repo-wide check (script or test, run in CI) that fails a new *.down.sql containing DROP TABLE/DROP COLUMN/DELETE without the marker",
+      "done": false
+    }
+  ]
+}

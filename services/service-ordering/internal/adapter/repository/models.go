@@ -212,3 +212,26 @@ func (m ActivationModel) toDomain() domain.Activation {
 		State: m.State, Reason: m.Reason, CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
 	}
 }
+
+// CompensationModel is the activation_compensations row.
+type CompensationModel struct {
+	ExternalID           string `gorm:"primaryKey"`
+	ActivationExternalID string
+	ServiceOrderID       string `gorm:"type:uuid"`
+	ItemID               string
+	State                string
+	Attempts             int
+	Reason               string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+}
+
+// TableName is the table of the model.
+func (CompensationModel) TableName() string { return "activation_compensations" }
+
+func (m CompensationModel) toDomain() domain.Compensation {
+	return domain.Compensation{
+		ExternalID: m.ExternalID, ActivationExternalID: m.ActivationExternalID, ServiceOrderID: m.ServiceOrderID, ItemID: m.ItemID,
+		State: m.State, Attempts: m.Attempts, Reason: m.Reason, CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
+	}
+}

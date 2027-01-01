@@ -1,0 +1,24 @@
+{
+  "title": "Bind and consume the service order jeopardy alert for a failed compensating deactivation",
+  "description": "Service Ordering (gap-025-service-ordering-activation-followups-followups) now publishes evt.service.order.jeopardy.alert.created (a TMF641 ServiceOrderJeopardyAlert: alertType compensationFailed, exception deactivationFailed|deactivationUnanswered, serviceOrderId, serviceOrderItemId, activationExternalId) when a compensating deactivation fails or is abandoned, so a configuration stays on the network. No queue is bound for it, so the broker drops it and only the Error log and the activation_compensations row show it. The binding and the consumer are in shared areas (scripts/rabbitmq/definitions.json, Assurance), so they were split out of that task. Contract: services/service-ordering/docs/ARCHITECTURE.md s.9, 'Compensating deactivations'.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/assurance",
+  "depends_on": [
+    "gap-025-service-ordering-activation-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Add a queue for Assurance with dead letters and bind evt.service.order.jeopardy.alert.created on ex.domain.service in scripts/rabbitmq/definitions.json (and the gitops/chart topology if the queues are declared there), pinned by Assurance's topology test",
+      "done": false
+    },
+    {
+      "step": "Assurance consumes the alert and opens a ticket (or a TMF642 alarm, per its existing pattern for fallout) naming the service order, item and activation externalId, idempotent per compensation id (a redelivery opens no second one), with a test",
+      "done": false
+    },
+    {
+      "step": "Update services/service-ordering/docs/ARCHITECTURE.md ('What is not done here') to say the alert is consumed",
+      "done": false
+    }
+  ]
+}

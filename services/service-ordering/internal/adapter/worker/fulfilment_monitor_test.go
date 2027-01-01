@@ -21,6 +21,17 @@ type fakeExpirer struct {
 	n        int
 	err      error
 	called   chan struct{}
+	// The compensation retry: what it returns, and the timeouts it was asked with.
+	retried, abandoned int
+	retryErr           error
+	retryTimeouts      []time.Duration
+}
+
+func (f *fakeExpirer) RetryCompensations(_ context.Context, timeout time.Duration) (int, int, error) {
+	f.mu.Lock()
+	f.retryTimeouts = append(f.retryTimeouts, timeout)
+	f.mu.Unlock()
+	return f.retried, f.abandoned, f.retryErr
 }
 
 func (f *fakeExpirer) ExpireStale(_ context.Context, timeout time.Duration) (int, error) {
@@ -57,6 +68,22 @@ func TestFulfilmentMonitor_TickPassesTheTimeoutAndReportsWhatItDid(t *testing.T)
 	assert.Contains(t, buf.String(), "tick failed")
 	assert.Contains(t, buf.String(), "db down")
 	assert.NotContains(t, buf.String(), "timed out count")
+}
+
+func TestFulfilmentMonitor_TickRetriesCompensationsAndReportsWhatItDid(t *testing.T) {
+	buf := logs(t)
+	exp := &fakeExpirer{retried: 2, abandoned: 1}
+	worker.NewFulfilmentMonitor(exp, 30*time.Minute, time.Second).Tick(context.Background())
+	assert.Equal(t, []time.Duration{30 * time.Minute}, exp.retryTimeouts)
+	assert.Contains(t, buf.String(), "compensating deactivations retried")
+	assert.Contains(t, buf.String(), "resent=2")
+	assert.Contains(t, buf.String(), "abandoned=1")
+
+	buf.Reset()
+	exp.retried, exp.abandoned, exp.retryErr = 0, 0, errors.New("db down")
+	worker.NewFulfilmentMonitor(exp, time.Minute, time.Second).Tick(context.Background())
+	assert.Contains(t, buf.String(), "compensating deactivation retry tick failed")
+	assert.NotContains(t, buf.String(), "deactivations retried")
 }
 
 func TestFulfilmentMonitor_RunTicksEveryIntervalUntilTheContextEnds(t *testing.T) {

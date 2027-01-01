@@ -50,6 +50,70 @@ type fakeRepo struct {
 	actCreateErr, actFindErr, actListErr, actSaveErr error
 	// actSaveFailAfter, when set, lets that many SaveActivation calls work and fails the later ones.
 	actSaveFailAfter, actSaves int
+	// compensations are the compensating deactivation records in creation order; the err fields
+	// make one call fail.
+	compensations                                        []domain.Compensation
+	compCreateErr, compFindErr, compSaveErr, compListErr error
+	// compLocked counts the FindCompensation calls that took the row lock.
+	compLocked int
+	// compStaleIDs, when set, is what ListStaleCompensations returns whatever the records are.
+	compStaleIDs []string
+}
+
+func (r *fakeRepo) CreateCompensation(_ context.Context, c domain.Compensation) (bool, error) {
+	if r.compCreateErr != nil {
+		return false, r.compCreateErr
+	}
+	for _, e := range r.compensations {
+		if e.ExternalID == c.ExternalID {
+			return false, nil
+		}
+	}
+	r.compensations = append(r.compensations, c)
+	return true, nil
+}
+
+func (r *fakeRepo) FindCompensation(_ context.Context, externalID string, forUpdate bool) (domain.Compensation, error) {
+	if r.compFindErr != nil {
+		return domain.Compensation{}, r.compFindErr
+	}
+	if forUpdate {
+		r.compLocked++
+	}
+	for _, c := range r.compensations {
+		if c.ExternalID == externalID {
+			return c, nil
+		}
+	}
+	return domain.Compensation{}, domain.ErrNotFound
+}
+
+func (r *fakeRepo) SaveCompensation(_ context.Context, c domain.Compensation) error {
+	if r.compSaveErr != nil {
+		return r.compSaveErr
+	}
+	for i := range r.compensations {
+		if r.compensations[i].ExternalID == c.ExternalID {
+			r.compensations[i] = c
+		}
+	}
+	return nil
+}
+
+func (r *fakeRepo) ListStaleCompensations(_ context.Context, cutoff time.Time, _ int) ([]string, error) {
+	if r.compListErr != nil {
+		return nil, r.compListErr
+	}
+	if r.compStaleIDs != nil {
+		return r.compStaleIDs, nil
+	}
+	var ids []string
+	for _, c := range r.compensations {
+		if c.State == domain.CompensationRequested && c.UpdatedAt.Before(cutoff) {
+			ids = append(ids, c.ExternalID)
+		}
+	}
+	return ids, nil
 }
 
 func (r *fakeRepo) LockExternalID(_ context.Context, id string) error {
@@ -299,6 +363,17 @@ type fakePub struct {
 	failEvent int
 	// cmdErr makes the resource commands fail.
 	cmdErr error
+	// alerts are the compensation alerts; alertErr makes that publish fail.
+	alerts   []domain.Compensation
+	alertErr error
+}
+
+func (p *fakePub) PublishCompensationAlert(_ context.Context, c domain.Compensation) error {
+	if p.alertErr != nil {
+		return p.alertErr
+	}
+	p.alerts = append(p.alerts, c)
+	return nil
 }
 
 func (p *fakePub) command(key string, r domain.ResourceRequest, reason string) error {
