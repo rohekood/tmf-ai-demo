@@ -70,5 +70,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Parent items verbatim with MOVED prefix; follow-up items 1-7 verbatim and unticked, the four corrections are separate new unticked items; decisions append-only; tmf-gitops main 7cc7792 has only task/enable-appointment.json, no appointment manifests, no open duplicate gitops PR; no other task edited. Board-only, no code, no smoke surface; CI not awaited."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:23:33Z",
+    "verdict": "merge",
+    "notes": "Re-checked after rework round 1: parent items verbatim vs origin/main with only the MOVED prefix; follow-up holds all 7 originals verbatim and unticked plus 4 separate unticked corrections; decisions append-only vs 44da4f0d and main; tmf-gitops origin/main (11f95f6) has only task/enable-appointment.json and no appointment manifests or network-policy rules, so hand-off ticks follow board practice; spot-checked correction claims (bff env.orderManagement and env.extra refusal in deployment.yaml, appointment:update:any in bff/tmf-platform values, chart secretName default tmf-secrets); only this task's three files in the diff; validate-task-board passes."
   }
 }
