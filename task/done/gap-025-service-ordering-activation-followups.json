@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-ordering-activation review",
   "description": "Non-blocking findings from the review of PR #777 (https://github.com/rohekood/tmf-ai-demo/pull/777), parent task gap-025-service-ordering-activation.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-ordering",
   "depends_on": [
@@ -18,7 +18,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T02:17:05Z",
@@ -38,5 +37,12 @@
     "pr_number": 1025,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1025",
     "pushed_at": "2027-01-01T02:19:38Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T02:51:47Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1025",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Full service-ordering tests (-race, all 7 packages), coverage gate 100%, golangci-lint, go vet, modules-standalone pass. Consumer in service-activation exists, dedups per externalId, routing in definitions.json exists. Mutations (drop compensation; completed emitted twice) both fail the race tests. Two non-blocking findings tracked in gap-025-service-ordering-activation-followups-followups."
   }
 }
