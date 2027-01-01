@@ -26,7 +26,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:50:24Z",
@@ -46,5 +46,11 @@
       "decision": "Test fix: after Close, drain the queue with Get and assert no message has the orphan body; any message that does come back must be Redelivered (only the in-flight 'ok'). Stress -race -count=200 passes; it also passes with the injected 30ms ack delay, and fails if the orphan Ack is removed.",
       "rationale": "Keeps the assertion that the orphan was acked and not requeued, without a polling deadline. Rejected: polling readyMessages to 0, since the requeued 'ok' would never go away. bff-rabbitmq-debug-consumer-test-race is not on the board or on origin/main (not found), so no same-cause link could be checked."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/pkg-rabbitmq-orphan-ack-test-flake",
+    "pr_number": 1042,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1042",
+    "pushed_at": "2027-01-01T04:51:00Z"
+  }
 }
