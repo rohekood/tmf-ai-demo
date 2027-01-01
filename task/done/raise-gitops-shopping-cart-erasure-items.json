@@ -48,5 +48,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "All three items verified verbatim and met on tmf-gitops main (8d13e97 #19 with check-rabbitmq-gitops-sync.sh passing, a9017f4 #20, 99e0729 #28). Image shopping-cart-v0.5.12 contains the erasure consumer (first in v0.5.5). Live Secret contents unverifiable: tracked in raise-gitops-shopping-cart-erasure-items-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:13:04Z",
+    "verdict": "merge",
+    "notes": "Checklist steps verbatim vs origin/main (3 of 3, all ticked, no MOVED prefixes); decisions append-only (original entry unchanged, one appended); diff holds only this task's 3 files (done file, followups, deleted open file); validate-task-board passes (1199 files). Verified on tmf-gitops origin/main: 8d13e97, a9017f4, 99e0729 are ancestors; shopping-cart queue/DLX/DLQ/dlx binding/customer.events binding (evt.customer.deleted) present; tmf-platform.yaml shopping-cart erasure.secretName customer-management-erasure, appEnv staging, expectedServices lists shopping-cart; chart shopping-cart 0.6.0, umbrella 0.56.0. Re-ran scripts/check-rabbitmq-gitops-sync.sh against an archive of gitops main: passes. Follow-up holds the unticked owner-side Secret check."
   }
 }
