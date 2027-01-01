@@ -576,3 +576,25 @@ func TestLedgerDatabaseFailuresAreReturned(t *testing.T) {
 		assert.ErrorIs(t, err, boom)
 	})
 }
+
+// A lot the job already forfeited cannot be forfeited again: the second expiry row of the order
+// violates loyalty_transactions_order_type_key, and the lot keeps its remaining. This is why the
+// runbook of docs/ARCHITECTURE.md section 8.1 refuses to give points back to a forfeited lot.
+func TestExpire_AForfeitedLotCannotBeForfeitedTwice(t *testing.T) {
+	e := newLedger(t)
+	due := t0.AddDate(0, 0, 30)
+	order := e.accrue("c1", 10, t0, &due)
+	lot := e.lot(order)
+	taken, err := e.expire(lot.ID, due.Add(time.Hour))
+	require.NoError(t, err)
+	assert.EqualValues(t, 10, taken)
+
+	// Points put back on the lot after the forfeit (what the runbook script must not do).
+	require.NoError(t, e.db.Exec(`UPDATE loyalty_transactions SET remaining = 3 WHERE id = ?`, lot.ID).Error)
+	due2, err := e.repo.DueLots(context.Background(), due.Add(2*time.Hour), 10)
+	require.NoError(t, err)
+	require.Len(t, due2, 1, "the sweeper picks the lot up again")
+	_, err = e.expire(lot.ID, due.Add(2*time.Hour))
+	require.ErrorIs(t, err, gorm.ErrDuplicatedKey)
+	assert.EqualValues(t, 3, e.lot(order).Remaining, "the points stay on the lot")
+}

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1014), all about services/customer-engagement/docs/ARCHITECTURE.md section 8.1.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -10,27 +10,54 @@
   "checklist": [
     {
       "step": "8.1 does not say what happens when the lot given back to is already past expires_at (its remaining was forfeited by an expiry row): the points given back sit on an expired lot until the expiry job forfeits them (a further expiry row, balance and ledger both fall by those points). Verified to stay consistent, but add one sentence so the operator is not surprised by the balance dropping again",
-      "done": false
+      "done": true
     },
     {
       "step": "The 8.1 script is documented but not exercised by any test; consider moving the verified seed (two spellings, partly consumed lot, expired lot, one-account case) into a repository test that runs the doc's SQL against migrations 1 to 7 and then 000008+, so the runbook cannot rot",
-      "done": false
+      "done": true
     },
     {
       "step": "8.1 script: the rehearsal needs the last line edited from COMMIT to ROLLBACK, and the seeded give_back lot ids are placeholders; let the script end with `:end_cmd` (psql -v end_cmd=ROLLBACK for the rehearsal, default to failing if unset) and say in one line that the two placeholder lot ids must be replaced",
-      "done": false
+      "done": true
     },
     {
       "step": "8.1 recovery UPDATE is unguarded (UPDATE schema_migrations SET version = 7, dirty = false): run on a database that is not at 8|dirty it silently rewinds the version and 000008 would rerun or a later migration be skipped. Add WHERE version = 8 AND dirty and say to check the row count is 1 (the text already says to SELECT first)",
-      "done": false
+      "done": true
     },
     {
       "step": "The dirty-migration recovery (failed 000008, UPDATE schema_migrations, restart to 9|f) was verified by a throwaway test only; fold it into the repository test suggested above (non-owner role pre-creates the function, expect 42501, dirty 8, runbook SQL, Migrate reaches head) so the runbook cannot rot",
-      "done": false
+      "done": true
     },
     {
-      "step": "8.1 failing-path bullet is one very long paragraph with a 100+ character line in the 000008 header comment: split the runbook into numbered steps (find, fix script, recovery, restart) for readability",
-      "done": false
+      "step": "8.1 failing-path bullet is one very long paragraph with a 100+ character line in the 000008 header comment: split the runbook into numbered steps (find, fix script, recovery, restart) for readability [Done: numbered steps 1-6 in section 8.1. The 000008 header comment line was NOT wrapped: docs/architecture/MIGRATIONS.md s.2 makes a merged migration immutable (its only exception is fixture data), and golang-migrate does not checksum, so an edit would diverge silently between databases that ran it and new ones. See decisions.]",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T04:19:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Runbook 8.1 stays in docs/ARCHITECTURE.md; TestRunbook81_* reads its two sql blocks (fix script, recovery) from the document and runs them, with psql variables substituted in Go. The SQL is not extracted to a separate file.",
+      "rationale": "Reading the doc block means the operator reads and the test runs the same text, with no second copy to drift. Rejected: a separate .sql file referenced by the doc (operators read the doc, and the script is edited in place, so an include adds a hop) and a duplicated copy in the test (drifts)."
+    },
+    {
+      "timestamp": "2027-01-01T04:19:13Z",
+      "recorded_by": "task-worker",
+      "decision": "A lot that already has an expiry row is refused by the fix script (NOT EXISTS guard on the give_back UPDATE); the doc says so and that handling such a share is a separate change to agree with the owner.",
+      "rationale": "Checked the code: Expire inserts an expiry row with the lot's order_id, and loyalty_transactions_order_type_key (order_id, type) makes a second one fail, so the claim in the follow-up ('a further expiry row, the balance falls again') is wrong for a lot already forfeited; pinned by TestExpire_AForfeitedLotCannotBeForfeitedTwice. ExpirePoints returns the error and, taking lots oldest expiry first, stops at that lot every hour, so later lots would never be forfeited. An expired-but-unswept lot is unaffected (one expiry row of the whole remaining). Settled from TMF658: points carry a validity period, so points already past it have no claim. Rejected: giving back anyway (poisons the sweeper), editing the expiry row or inserting an extra expiry row with a NULL order_id (ledger rewrites nobody asked for; owner decision). Not solved here: how the customer's share of an already forfeited lot is recorded; the script aborts instead."
+    },
+    {
+      "timestamp": "2027-01-01T04:19:13Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000008's header comment is not edited (the 100+ character line is left).",
+      "rationale": "MIGRATIONS.md s.2: a merged migration is immutable, the only exception is removing fixture data; golang-migrate stores no checksum so the edit would not be detected and databases that ran it would diverge in text from new ones. Readability is served by the numbered runbook in the doc instead."
+    },
+    {
+      "timestamp": "2027-01-01T04:19:13Z",
+      "recorded_by": "task-worker",
+      "decision": "The recovery UPDATE is wrapped in a DO block that raises unless exactly one row was rewound (WHERE version = 8 AND dirty, GET DIAGNOSTICS), instead of only saying to check the row count.",
+      "rationale": "A check the operator must remember is weaker than one that aborts; psql prints DO on success. Rejected: a bare guarded UPDATE with text saying to check UPDATE 1."
     }
   ]
 }
