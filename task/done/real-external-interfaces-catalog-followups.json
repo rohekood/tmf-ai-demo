@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-external-interfaces-catalog review",
   "description": "Non-blocking findings from the review of real-external-interfaces-catalog (PR https://github.com/rohekood/tmf-ai-demo/pull/788).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "docs/interfaces/external",
   "depends_on": [
@@ -33,7 +33,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T06:59:34Z",
@@ -47,5 +46,12 @@
     "pr_number": 1047,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1047",
     "pushed_at": "2027-01-01T06:59:55Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T07:50:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1047",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Guard and self-test pass (253 citations; count equals a grep of file:N in the docs, including table cells and lines with two citations). My own broken citations failed as expected: missing file, past EOF, line 0, reversed range, bare ambiguous name (main.go). Spot-checked 24 re-pointed citations (credit-check, pocv, geo-address, resource-allocation, service-activation): all land on the symbol the prose names. ci-plan.test.sh and ci-summary.test.sh pass; shellcheck v0.10.0 clean on the three changed scripts (run via docker stdin); CI Scripts job (shellcheck, self-tests, guard) and Workflow lint passed; Scripts job costs about 1 minute. No visible surface (docs and scripts). Non-blocking findings tracked in real-external-interfaces-catalog-followups-followups, chiefly that the nms.md deactivation prose (lines 69, 89-93, 118) is stale versus takeDown's retry-budget failure. At review time 45 of 46 CI checks had passed and CI summary was still pending (slow runner queue); none had failed."
   }
 }
