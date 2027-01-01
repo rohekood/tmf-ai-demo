@@ -99,6 +99,12 @@
       "recorded_by": "task-worker",
       "decision": "Clarifies the two earlier entries about real-gdpr-erasure-account-payment-followups-followups, which disagree (one says deleted, one says moved out): final state is that the file exists, closed, in task/done/real-gdpr-erasure-account-payment-followups-followups.json with its one item ticked, because this PR's financial_year_test.go already sweeps 84, 90, 96 and 143 months. It was neither deleted nor left open.",
       "rationale": "Decisions are append-only, so the earlier entries stay as written and this one states the outcome. Rejected: editing the earlier entries."
+    },
+    {
+      "timestamp": "2027-01-01T17:20:26Z",
+      "recorded_by": "task-worker",
+      "decision": "Rebased onto current origin/main (0.55.1 umbrella, account-payment 0.7.0): kept main's hunks, account-payment chart stays 0.8.0, umbrella 0.56.0, Chart.lock regenerated from a temp copy.",
+      "rationale": "Only Chart.lock and Chart.yaml conflicted. Task was already accepted and closed (in done/), so status stays closed; reopening to in_review would break the closed<=>done/ rule."
     }
   ],
   "git": {
