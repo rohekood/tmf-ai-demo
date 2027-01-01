@@ -33,5 +33,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Diff is pkg/rabbitmq test-only; account-payment CI failure is unrelated (passes locally; clean merge-tree). pkg/rabbitmq race tests ok, pkg coverage 100%, lint clean, mutation killed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:28:52Z",
+    "verdict": "merge",
+    "notes": "Re-ran with TESTCONTAINERS_HOST_OVERRIDE: COVERAGE_MODULES=pkg scripts/coverage-gate.sh go passed at 100%; golangci-lint on pkg 0 issues; board validator clean (1199 files). Mutation (AwaitConsumerWatchers with a leaking waiter goroutine on timeout) made TestAwaitConsumerWatchersTimeoutLeavesNoGoroutine fail (2 before, 22 after goroutines); reverted. Read the full diff: pkg/rabbitmq test files and task JSON only; decisions are append-only (one entry, none in the base); the single checklist item is backed by these runs. The account-payment CI log was not readable (run still in progress), so the failing test name is not yet in the follow-up; CI failure is unrelated to this diff."
   }
 }
