@@ -66,5 +66,11 @@
       "rationale": "enable-billing-invoicing in tmf-gitops already covers these items (a duplicate would be wrong). Its image precondition says tmf-ai-demo has no billing-invoicing-v* tag or CI workflow (written 2026-12-31), but tags billing-invoicing-v1.0.0..v1.0.3 and .github/workflows/billing-invoicing-ci.yml exist; that wording is stale on the gitops side and is recorded as a follow-up item, not a tmf-ai-demo gap. The chart and service match what the items say apart from the corrections above."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-billing-invoicing-chart-items",
+    "pr_number": 1206,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1206",
+    "pushed_at": "2027-01-01T21:24:22Z"
+  }
 }
