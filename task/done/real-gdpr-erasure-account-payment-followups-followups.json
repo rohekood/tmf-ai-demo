@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-account-payment-followups review",
+  "description": "Non-blocking findings from the review of PR #1092 (https://github.com/rohekood/tmf-ai-demo/pull/1092), parent task real-gdpr-erasure-account-payment-followups.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/account-payment",
+  "depends_on": [
+    "real-gdpr-erasure-account-payment-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Test the purge instant for a retention other than 84 months: ACCOUNT_PAYMENT_RETENTION_MONTHS is configurable (minimum 84), but TestPurgeAtSweepNeverPurgesEarly and the boundary tests only use legalMonths, and wantPurge (financial_year_test.go) assumes months is a multiple of 12 (year += months/12). Parametrise the sweep over e.g. 84, 90 and 96 and make wantPurge handle months not divisible by 12 (reviewer probe with 85, 90, 96, 120 and 143 passed, so this is test coverage only). -- DONE in PR #1092 itself: services/account-payment/internal/adapter/repository/financial_year_test.go sweeps 84, 90, 96 and 143 months (sweepPurgeAt per retention) and wantPurge adds the months to the year end's month with time.Date normalisation, so it handles retentions that are not whole years.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T14:19:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Closed in task/done/ with its only item ticked, instead of deleting it: the test change of PR #1092 (commit dd7a4b63, financial_year_test.go) already delivers the item.",
+      "rationale": "Read the test: the sweep runs over 84, 90, 96 and 143 months (90 and 143 are not multiples of 12) and wantPurge computes the purge instant from the year end month plus the months, not year += months/12, as the item asks. Kept for the audit trail; rejected: deleting the file, which loses the record that the reviewer's finding was handled."
+    }
+  ]
+}

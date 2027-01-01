@@ -93,6 +93,12 @@
       "recorded_by": "pr-reviewer",
       "decision": "Unchecked test-coverage item (purge instant for a retention other than 84 months) moved out to task real-gdpr-erasure-account-payment-followups-followups so this task can close.",
       "rationale": "It is a non-blocking finding (reviewer probe with 85, 90, 96, 120 and 143 months passed) and a closed task may not carry an open item; the item text is kept verbatim on the new task."
+    },
+    {
+      "timestamp": "2027-01-01T14:19:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Clarifies the two earlier entries about real-gdpr-erasure-account-payment-followups-followups, which disagree (one says deleted, one says moved out): final state is that the file exists, closed, in task/done/real-gdpr-erasure-account-payment-followups-followups.json with its one item ticked, because this PR's financial_year_test.go already sweeps 84, 90, 96 and 143 months. It was neither deleted nor left open.",
+      "rationale": "Decisions are append-only, so the earlier entries stay as written and this one states the outcome. Rejected: editing the earlier entries."
     }
   ],
   "git": {
