@@ -91,5 +91,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "CI passed at 09d996ce (Go services/service-ordering race tests and 100% coverage gate); rebase to cb564125 only changed PERSONAL_DATA.md rows (range-diff). Local: golangci-lint, vet, gofmt, modules-standalone, citations, rabbitmq-gitops-sync pass; outbox-scrub mutation killed by TestErase_AnonymisesOrders.... Migrations 000010/000011 follow MIGRATIONS.md. Four non-blocking findings in real-gdpr-erasure-service-ordering-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T15:41:15Z",
+    "verdict": "merge",
+    "notes": "Read the diff (erase.go id matching over canonical and raw ids, outbox match whitelist, migrations 000010/000011 with lock_timeout, LOSSY header on the ledger drop, idempotent CREATE/DROP IF EXISTS for older-image compatibility). git range-diff of 09d996ce against f25c4f35: rebase changed no code. golangci-lint 0 issues; validate-task-board clean; follow-ups task has the four items. Mutation read: dropping the audit.redact_subject calls is caught by TestErase_AnonymisesOrdersStripsThePlaceRedactsAuditAndScrubsTheOutbox (asserts no customer or place id in audit copies). Tests and coverage rest on CI (containers cannot start locally)."
   }
 }
