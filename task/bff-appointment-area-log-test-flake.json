@@ -1,0 +1,35 @@
+{
+  "title": "Fix the flaky TestAppointment_NeverLogsTheCallersArea in the bff",
+  "description": "CI on PR #1016 (which does not touch the bff) failed once on TestAppointment_NeverLogsTheCallersArea (services/self-service/bff/internal/transport/http/me_appointment_handlers_test.go); a rerun passed. The failing log (run 53068668747, attempt 1) shows the assertion fired on the postcode probe \"99999\" matching a digit run inside the slog JSON 'time' field (\"...49.029999957Z\"), not on any caller data. Same class as the payment-method flake fixed in PR #1020 (random or clock-derived text in the captured log matching the forbidden string). The random correlation_id (uuid) can match in the same way. The fix must keep the privacy assertion as strong: the whole log line, minus only the generated time and correlation_id attributes, is still searched for the caller's area.",
+  "status": "inprogress",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "depends_on": [],
+  "checklist": [
+    {
+      "step": "Root cause shown from the CI log: run 53068668747 attempt 1 failed with the logs containing \"99999\" in the time field of a 'bad request' record.",
+      "done": true
+    },
+    {
+      "step": "Fix in me_appointment_handlers_test.go: capture the logs with the generated time and correlation_id attributes removed, and keep searching every other byte of every record for both \"secret\" and \"99999\" (no probe dropped, no field of caller data exempted).",
+      "done": true
+    },
+    {
+      "step": "Proof: go test -race -count=200 -run TestAppointment_NeverLogsTheCallersArea passes, and a mutation that logs the area in the handler still makes the test fail (then reverted).",
+      "done": true
+    },
+    {
+      "step": "bff tests (split by package, -race -p 1 -count=1), COVERAGE_MODULES=services/self-service/bff scripts/coverage-gate.sh go at 100%, golangci-lint, gofmt, go vet, scripts/check-modules-standalone.sh and the task board validation pass.",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T02:34:53Z",
+      "recorded_by": "task-worker",
+      "decision": "Test-only fix: a local capture helper drops the generated time and correlation_id attributes; the probes \"secret\" and \"99999\" are still searched in everything else.",
+      "rationale": "The failing match was the nanosecond timestamp, and a uuid can match the same way. Rejected: changing the probe to the longer \"99999-secret\" (weaker, would miss a postcode logged alone), and editing shared captureLogs (other tests read correlation_id). Production code is not at fault."
+    }
+  ]
+}

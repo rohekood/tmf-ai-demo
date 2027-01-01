@@ -1,10 +1,12 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -485,10 +487,29 @@ func TestHandler_EnableAppointmentRegistersTheRoutes(t *testing.T) {
 	}
 }
 
+// captureLogsWithoutGeneratedFields is captureLogs minus the time and correlation_id attributes. Both
+// are generated, never caller data, and their digits (a nanosecond timestamp, a random uuid) can
+// contain a probe such as "99999" by chance. Every other byte of every record is kept.
+func captureLogsWithoutGeneratedFields(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if len(groups) == 0 && (a.Key == slog.TimeKey || a.Key == "correlation_id") {
+				return slog.Attr{}
+			}
+			return a
+		},
+	})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return &buf
+}
+
 // The caller's area is personal data: it reaches the appointment service and nothing else, not the
 // logs, on success and on every failure.
 func TestAppointment_NeverLogsTheCallersArea(t *testing.T) {
-	buf := captureLogs(t)
+	buf := captureLogsWithoutGeneratedFields(t)
 	e := newApptEnv(t, 200, apptOrder)
 	area := `"city":"Tallinn-secret-city","postcode":"99999-secret"`
 	run := func() {
