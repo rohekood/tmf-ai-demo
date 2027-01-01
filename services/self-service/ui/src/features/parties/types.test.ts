@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getPartyDisplayName, isIndividual, isOrganization, type PartyUnion, type NewAttachment } from './types'
+import { getPartyDisplayName, isIndividual, isOrganization, PARTY_STATUSES, type PartyUnion, type NewAttachment } from './types'
 
 const person = { id: '1', '@type': 'Individual', givenName: 'Ann', familyName: 'Lee' } as PartyUnion
 const org = { id: '2', '@type': 'Organization', tradingName: 'Acme' } as PartyUnion
@@ -39,5 +39,14 @@ describe('NewAttachment', () => {
         const missing: NewAttachment = { name: 'n', mimeType: 'text/plain', attachmentType: 'Doc' }
         expect(ok.url).toBe('https://example.com/a')
         expect(missing.name).toBe('n')
+    })
+})
+
+describe('PARTY_STATUSES', () => {
+    it('lists exactly the statuses party-management accepts and never Inactive', () => {
+        expect([...PARTY_STATUSES].sort()).toEqual(
+            ['Active', 'Closed', 'Deceased', 'Deleted', 'DeletionPending', 'Initialized', 'Validated'],
+        )
+        expect(PARTY_STATUSES).not.toContain('Inactive')
     })
 })

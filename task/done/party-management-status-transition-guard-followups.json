@@ -1,0 +1,46 @@
+{
+  "title": "Follow-ups from party-management-status-transition-guard review",
+  "description": "Non-blocking findings from the review of PR #1035 (https://github.com/rohekood/tmf-ai-demo/pull/1035), parent task party-management-status-transition-guard.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/party-management",
+  "depends_on": [
+    "party-management-status-transition-guard"
+  ],
+  "checklist": [
+    {
+      "step": "Self-service UI PartyStatus type (services/self-service/ui/src/features/parties/types.ts line 7) lists 'Inactive', which party-management now rejects with 422 and which no service produces. Align the type with the accepted party statuses.",
+      "done": true
+    },
+    {
+      "step": "Check other services' status filters on party lists (BFF /api/parties passthrough, self-service UI status filter options) send values CanonicalStatus understands (TMF632 lower case or stored capitalised); the filter now accepts both.",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T15:40:30Z",
+      "recorded_by": "task-worker",
+      "decision": "PartyStatus in the self-service UI now lists every status party-management accepts (Initialized, Validated, Active, Deceased, Closed, DeletionPending, Deleted) via an exported PARTY_STATUSES const; Inactive is removed. No service change for the filter item: the BFF /api/parties passes ?status= through unchanged and the UI only sends Active.",
+      "rationale": "TMF632 party status values are initialized/validated/deceased (individual) and closed (organization); Active, DeletionPending, Deleted are the project extensions that party-management CheckStatusTransition accepts. CustomerEditForm \"inactive\" is a customer status (CustomerStatus), a different resource, so it is left alone. Rejected: a party-management or BFF change, since CanonicalStatus already accepts TMF lower case and the stored capitalised spelling and nothing sends another value."
+    }
+  ],
+  "git": {
+    "branch": "task/party-management-status-transition-guard-followups",
+    "pr_number": 1133,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1133",
+    "pushed_at": "2027-01-01T15:41:01Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:09:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1133",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "PARTY_STATUSES matches party-management statusesFor (Initialized, Validated, Active, Deceased, Closed, DeletionPending, Deleted). No party Inactive left in the UI (customer inactive is CustomerStatus). BFF passes ?status= through and the UI only sends Active, so item 2 needs no change. Mutation (adding Inactive) fails the new test. tsc clean; vitest src/features/parties 166 passed."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:16:54Z",
+    "verdict": "merge",
+    "notes": "Read diff; PARTY_STATUSES (7 values, no Inactive) equals union of Go statusesFor for both party types; no party Inactive left in UI (only customer status). diff 86bd1100..HEAD is task JSON only. Re-ran tsc --noEmit (clean), vitest src/features/parties (18 files, 166 tests pass), validate-task-board clean."
+  }
+}
