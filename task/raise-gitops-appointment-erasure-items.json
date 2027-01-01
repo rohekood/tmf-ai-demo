@@ -47,5 +47,11 @@
       "decision": "MOVED items are ticked per current board practice; the work is done only when the follow-up delivers it.",
       "rationale": "Same as the merged siblings raise-gitops-credit-check-erasure-items (#1169), party-management (#1170) and account-payment (#1171). The owner's tick policy is still open in owner-board-moved-item-tick-policy. Rejected: leaving the items unticked, which would keep this task open beside a tracking task that already exists."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/raise-gitops-appointment-erasure-items",
+    "pr_number": 1182,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1182",
+    "pushed_at": "2027-01-01T21:11:06Z"
+  }
 }
