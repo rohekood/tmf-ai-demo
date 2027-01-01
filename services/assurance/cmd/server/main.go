@@ -45,8 +45,16 @@ const (
 	assuranceExchange = "ex.domain.assurance"
 	serviceExchange   = "ex.domain.service"
 	serviceQueue      = "q.assurance.service"
-	orderExchange     = "ex.domain.order"
-	orderQueue        = "q.assurance.order"
+	// serviceAlertQueue feeds the jeopardy alert of a failed compensating deactivation (from
+	// ex.domain.service), with its own dead-letter chain so it never blocks the fallout tickets.
+	// The consumer is off unless ASSURANCE_SERVICE_ALERT_QUEUE names the queue (this is the name the
+	// broker topology provisions): apps declare queues passively, so a rollout must not fail to start
+	// on a queue the broker does not have yet.
+	serviceAlertQueue = "q.assurance.service.alert"
+	// serviceAlertQueueEnv is the env that turns the alert consumer on; unset = off.
+	serviceAlertQueueEnv = "ASSURANCE_SERVICE_ALERT_QUEUE"
+	orderExchange        = "ex.domain.order"
+	orderQueue           = "q.assurance.order"
 	// orderSLAQueue feeds the B2B order level SLA clock (created, reviewed, fulfilment changed, cancelled,
 	// all from ex.domain.order), with its own dead-letter chain so an order event that cannot be
 	// classified never blocks the credit review tickets.
@@ -206,7 +214,7 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			key    string
 			handle rabbitmq.ConsumerHandler
 		}
-		for _, in := range []struct {
+		inputs := []struct {
 			exchange, queue string
 			subs            []subscription
 		}{
@@ -218,7 +226,18 @@ func run(ctx context.Context, getEnv func(string) string) error {
 				{domain.EvtOrderFulfilmentChanged, orderEvents.HandleFulfilmentChanged},
 				{domain.EvtOrderManagementCancelled, orderEvents.HandleOrderCancelled},
 			}},
-		} {
+		}
+		// The alert consumer joins the list only when its queue is named (second, after the service queue).
+		if alertQueue := getEnv(serviceAlertQueueEnv); alertQueue != "" {
+			alert := inputs[0]
+			alert.queue = alertQueue
+			alert.subs = []subscription{{domain.EvtServiceOrderJeopardyAlertCreated, events.HandleJeopardyAlert}}
+			inputs = append(inputs[:1], append([]struct {
+				exchange, queue string
+				subs            []subscription
+			}{alert}, inputs[1:]...)...)
+		}
+		for _, in := range inputs {
 			c, err := newConsumerFunc(conn, in.exchange, in.queue, rabbitmq.WithMessageTimeout(30*time.Second))
 			if err != nil {
 				closeAll()

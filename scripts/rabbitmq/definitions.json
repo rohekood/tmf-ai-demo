@@ -292,6 +292,15 @@
       "arguments": {}
     },
     {
+      "name": "q.assurance.service.alert.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.assurance.order.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1616,6 +1625,22 @@
     },
     {
       "name": "q.assurance.service.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.assurance.service.alert",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.assurance.service.alert.dlx"
+      }
+    },
+    {
+      "name": "q.assurance.service.alert.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -3109,6 +3134,22 @@
       "destination": "q.assurance.service",
       "destination_type": "queue",
       "routing_key": "evt.service.order.state.changed",
+      "arguments": {}
+    },
+    {
+      "source": "ex.domain.service",
+      "vhost": "/",
+      "destination": "q.assurance.service.alert",
+      "destination_type": "queue",
+      "routing_key": "evt.service.order.jeopardy.alert.created",
+      "arguments": {}
+    },
+    {
+      "source": "q.assurance.service.alert.dlx",
+      "vhost": "/",
+      "destination": "q.assurance.service.alert.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
       "arguments": {}
     },
     {

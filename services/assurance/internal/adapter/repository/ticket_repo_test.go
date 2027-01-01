@@ -54,6 +54,22 @@ func TestCreateAndFindTicket_RoundTrips(t *testing.T) {
 	assert.Nil(t, got.ResolvedAt)
 }
 
+// A compensation alert ticket (source compensationAlert) is stored and a repeated alert id
+// stores nothing new: the database accepts the source and the partial unique index holds.
+func TestCreateTicket_ACompensationAlertIsStoredOnceAndRepeatedAlertsStoreNothing(t *testing.T) {
+	db := newDB(t)
+	repo, tm := repository.NewRepo(db), repository.NewTransactionManager(db)
+	req, err := domain.CompensationAlert{ID: "comp-1", Exception: "deactivationFailed", Message: "boom", ServiceOrderID: "so-1", ServiceOrderItemID: "i-1", ActivationExternalID: "act-1"}.Request()
+	require.NoError(t, err)
+
+	first, inserted := create(t, repo, db, tm, domain.NewTicket(req, t0))
+	require.True(t, inserted)
+	assert.Equal(t, domain.SourceCompensationAlert, first.Source)
+	second, inserted := create(t, repo, db, tm, domain.NewTicket(req, t0.Add(time.Hour)))
+	assert.False(t, inserted)
+	assert.Equal(t, first, second)
+}
+
 func TestCreateTicket_ARepeatedSourceKeyStoresNothingNew(t *testing.T) {
 	db := newDB(t)
 	repo, tm := repository.NewRepo(db), repository.NewTransactionManager(db)

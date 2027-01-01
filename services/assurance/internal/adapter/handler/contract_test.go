@@ -24,7 +24,7 @@ func TestContractDocumentsTheEventsAndRoutes(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(raw, &iface))
 
-	for _, key := range []string{domain.EvtServiceOrderStateChanged, domain.EvtOrderManagementHeld, domain.EvtTicketCreated, domain.EvtTicketResolved, domain.EvtTicketSLABreached,
+	for _, key := range []string{domain.EvtServiceOrderStateChanged, domain.EvtOrderManagementHeld, domain.EvtServiceOrderJeopardyAlertCreated, domain.EvtTicketCreated, domain.EvtTicketResolved, domain.EvtTicketSLABreached,
 		domain.EvtOrderManagementCreated, domain.EvtOrderManagementReviewed, domain.EvtOrderFulfilmentChanged, domain.EvtOrderManagementCancelled, domain.EvtOrderSLABreached} {
 		doc, ok := iface[key]
 		require.True(t, ok, key)
@@ -55,6 +55,10 @@ func TestContractDocumentsTheEventsAndRoutes(t *testing.T) {
 	assert.Contains(t, iface[domain.EvtOrderManagementCreated].Description, "query.customer.get")
 	assert.Contains(t, iface[domain.EvtTicketCreated].Payload["troubleTicket"], "expectedResolutionDate")
 	assert.Contains(t, iface[domain.EvtOrderManagementHeld].Payload, "orderId")
+	alert := iface[domain.EvtServiceOrderJeopardyAlertCreated]
+	assert.Contains(t, alert.Payload, "serviceOrderJeopardyAlert")
+	assert.Contains(t, alert.Description, "q.assurance.service.alert")
+	assert.Contains(t, alert.Description, "compensation:<id>")
 
 	routes := map[string]bool{}
 	for r := range iface["rest"].Payload {

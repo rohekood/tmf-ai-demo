@@ -304,6 +304,45 @@ func TestEvents_ServiceOrderStateChanged(t *testing.T) {
 	require.NoError(t, handler.NewEvents(&fakeSvc{created: false}).HandleServiceOrderStateChanged(context.Background(), []byte(failed)))
 }
 
+func TestEvents_JeopardyAlert(t *testing.T) {
+	alert := `{"serviceOrderJeopardyAlert":{"id":"comp-1","jeopardyType":"compensationFailed","exception":"deactivationFailed","message":"device refused",` +
+		`"name":"n","serviceOrder":{"id":"so-1","@referredType":"ServiceOrder"},"serviceOrderItemId":"i-1","activationExternalId":"act-1"}}`
+	svc := &fakeSvc{}
+	e := handler.NewEvents(svc)
+
+	require.NoError(t, e.HandleJeopardyAlert(context.Background(), []byte(alert)))
+	assert.Equal(t, 1, svc.opened)
+	assert.Equal(t, "compensation:comp-1", svc.gotReq.SourceKey)
+	assert.Equal(t, "so-1", svc.gotReq.ServiceOrderID)
+	for _, want := range []string{"so-1", "i-1", "act-1", "device refused", "deactivationFailed"} {
+		assert.Contains(t, svc.gotReq.Description, want)
+	}
+
+	// Another jeopardyType is not this service's business.
+	svc.opened = 0
+	require.NoError(t, e.HandleJeopardyAlert(context.Background(), []byte(`{"serviceOrderJeopardyAlert":{"id":"a","jeopardyType":"lateStart","serviceOrder":{"id":"so-1"}}}`)))
+	assert.Zero(t, svc.opened)
+
+	// A repeated alert is answered by the use case (nothing new), not an error.
+	require.NoError(t, handler.NewEvents(&fakeSvc{created: false}).HandleJeopardyAlert(context.Background(), []byte(alert)))
+}
+
+func TestEvents_JeopardyAlertFailures(t *testing.T) {
+	ctx := context.Background()
+	e := handler.NewEvents(&fakeSvc{err: domain.ErrInvalidRequest})
+	for name, err := range map[string]error{
+		"not json":      e.HandleJeopardyAlert(ctx, []byte(`{`)),
+		"no id":         e.HandleJeopardyAlert(ctx, []byte(`{"serviceOrderJeopardyAlert":{"jeopardyType":"compensationFailed","serviceOrder":{"id":"so-1"}}}`)),
+		"use case says": e.HandleJeopardyAlert(ctx, []byte(`{"serviceOrderJeopardyAlert":{"id":"a","jeopardyType":"compensationFailed","serviceOrder":{"id":"so-1"}}}`)),
+	} {
+		require.Error(t, err, name)
+		assert.True(t, rabbitmq.IsPermanent(err), name)
+	}
+	err := handler.NewEvents(&fakeSvc{err: errBoom}).HandleJeopardyAlert(ctx, []byte(`{"serviceOrderJeopardyAlert":{"id":"a","jeopardyType":"compensationFailed","serviceOrder":{"id":"so-1"}}}`))
+	assert.ErrorIs(t, err, errBoom)
+	assert.False(t, rabbitmq.IsPermanent(err))
+}
+
 func TestEvents_AnEventThatCanNeverBeProcessedIsDeadLettered(t *testing.T) {
 	e := handler.NewEvents(&fakeSvc{err: domain.ErrInvalidRequest})
 	ctx := context.Background()

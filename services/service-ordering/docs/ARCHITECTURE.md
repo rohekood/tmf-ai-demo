@@ -138,7 +138,7 @@ ids and states, no characteristics. Contract: `docs/interfaces/service-ordering.
 `adapter/handler/contract_test.go`.
 
 * A second, rare event, **`evt.service.order.jeopardy.alert.created`**, announces a compensating deactivation that failed or
-  was abandoned (s.9, "Compensating deactivations"); nothing is bound to it yet.
+  was abandoned (s.9, "Compensating deactivations"); Assurance consumes it (`q.assurance.service.alert`) and opens a ticket.
 * **One event with the state in it, not one routing key per state.** Same shape as
   `evt.order.saga.status.changed`: a consumer that wants the end of fulfilment binds one key and
   filters on `state`, and a new state needs no new key, binding or gitops object. Rejected: per-state
@@ -617,10 +617,11 @@ list of configurations still on the network.
 repository's ref convention (`{id, @referredType}`, as `specRef`). `href` is omitted (optional in TMF; events carry opaque ids
 and the publisher does not know the REST base path), as are `@type`/`@baseType`. `serviceOrderItemId`, `activationExternalId`,
 `state` and `attempts` are extensions TMF does not have: a consumer needs them to find the configuration and the retry state.
-Nothing consumes the event yet (no queue is bound), so the rename from `alertType`/`serviceOrderId` needs no shim.
-*What is not done here.* No queue is bound for the alert yet, so the broker drops it and the operator sees the Error
-log and the row. Binding it for Assurance needs `scripts/rabbitmq/definitions.json` and Assurance's consumer, shared areas:
-MOVED to `gap-025-compensation-alert-assurance-consumer`.
+Assurance now consumes the event (it reads `id`, `jeopardyType`, `exception`, `message`, `serviceOrder.id`, `serviceOrderItemId`, `activationExternalId`).
+*Consumed by Assurance.* `q.assurance.service.alert` (bound on `ex.domain.service` for this key only, dead letters
+`q.assurance.service.alert.dlx` -> `.dlq`, `scripts/rabbitmq/definitions.json`) feeds Assurance, which opens one major ticket
+(ticketType `compensationFailed`, source `compensationAlert`) naming the service order, item and activation externalId, once per
+compensation (source key `compensation:<alert id>`): a redelivered alert opens no second one (`services/assurance/docs/ARCHITECTURE.md` s.1).
 
 Results are consumed from `q.service.ordering.activation` (dead-letter exchange `q.service.ordering.activation.dlx`,
 queue `.dlq`; bound on `ex.domain.service` for the two result keys; `scripts/rabbitmq/definitions.json`, pinned by

@@ -170,6 +170,9 @@ func testEnv(k string) string {
 		return testIssuer.URL
 	case "AUTH_AUDIENCE":
 		return apiauthtest.Audience
+	case serviceAlertQueueEnv:
+		// On for the suite (the broker of the tests provisions the queue); the off state sets "".
+		return serviceAlertQueue
 	}
 	return ""
 }
@@ -360,7 +363,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 			return -1
 		}
 		total := 0
-		for _, name := range []string{serviceQueue, orderQueue, orderSLAQueue} {
+		for _, name := range []string{serviceQueue, serviceAlertQueue, orderQueue, orderSLAQueue} {
 			q, err := ch.QueueDeclarePassive(name, true, false, false, false, nil)
 			if err != nil {
 				return -1
@@ -372,7 +375,7 @@ func TestRun_ResumesConsumingAfterBrokerConnectionLoss(t *testing.T) {
 	}
 	waitConsumers := func() {
 		t.Helper()
-		require.Eventually(t, func() bool { return consumers() == 3 }, 60*time.Second, 200*time.Millisecond,
+		require.Eventually(t, func() bool { return consumers() == 4 }, 60*time.Second, 200*time.Millisecond,
 			"every queue must have a consumer")
 	}
 
@@ -405,7 +408,7 @@ func purgeSharedQueues(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		for _, name := range []string{serviceQueue, orderQueue, orderSLAQueue, orderSLAQueue + ".dlq"} {
+		for _, name := range []string{serviceQueue, serviceAlertQueue, orderQueue, orderSLAQueue, orderSLAQueue + ".dlq"} {
 			ch, err := conn.Channel()
 			if err != nil {
 				return
@@ -546,7 +549,7 @@ func TestRun_ConsumerFailures(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to create consumer q.assurance.order.sla")
-		assert.Equal(t, 2, closed)
+		assert.Equal(t, 3, closed)
 	})
 
 	t.Run("create the order consumer closes the first", func(t *testing.T) {
@@ -564,7 +567,7 @@ func TestRun_ConsumerFailures(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to create consumer q.assurance.order")
-		assert.Equal(t, 1, closed, "the consumer that was built is closed")
+		assert.Equal(t, 2, closed, "the consumers that were built are closed")
 	})
 
 	for name, tc := range map[string]struct {
@@ -573,11 +576,12 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		closed int
 	}{
 		"subscribe the service consumer":    {1, "failed to subscribe q.assurance.service to evt.service.order.state.changed", 1},
-		"subscribe the order consumer":      {2, "failed to subscribe q.assurance.order to evt.order.management.held", 2},
-		"subscribe the clock to created":    {3, "failed to subscribe q.assurance.order.sla to evt.order.management.created", 3},
-		"subscribe the clock to reviewed":   {4, "failed to subscribe q.assurance.order.sla to evt.order.management.reviewed", 3},
-		"subscribe the clock to fulfilment": {5, "failed to subscribe q.assurance.order.sla to evt.order.management.fulfilment.changed", 3},
-		"subscribe the clock to cancelled":  {6, "failed to subscribe q.assurance.order.sla to evt.order.management.cancelled", 3},
+		"subscribe the alert consumer":      {2, "failed to subscribe q.assurance.service.alert to evt.service.order.jeopardy.alert.created", 2},
+		"subscribe the order consumer":      {3, "failed to subscribe q.assurance.order to evt.order.management.held", 3},
+		"subscribe the clock to created":    {4, "failed to subscribe q.assurance.order.sla to evt.order.management.created", 4},
+		"subscribe the clock to reviewed":   {5, "failed to subscribe q.assurance.order.sla to evt.order.management.reviewed", 4},
+		"subscribe the clock to fulfilment": {6, "failed to subscribe q.assurance.order.sla to evt.order.management.fulfilment.changed", 4},
+		"subscribe the clock to cancelled":  {7, "failed to subscribe q.assurance.order.sla to evt.order.management.cancelled", 4},
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls, closed := 0, 0
@@ -723,6 +727,29 @@ func TestRun_EndToEnd(t *testing.T) {
 	heldTicket := got["id"].(string)
 	publishRouted(t, conn, "ex.domain.order", "evt.order.management.held", held)
 	noEvent("a redelivered held event")
+
+	// The jeopardy alert of a failed compensating deactivation opens one ticket per compensation; a
+	// redelivery, an alert of another type and a malformed one open nothing.
+	compID := uuid.NewString()
+	alert := func(id, jeopardyType string) []byte {
+		raw, err := json.Marshal(map[string]any{"serviceOrderJeopardyAlert": map[string]any{
+			"id": id, "jeopardyType": jeopardyType, "exception": "deactivationFailed", "message": "device refused",
+			"serviceOrder": map[string]any{"id": soID, "@referredType": "ServiceOrder"}, "serviceOrderItemId": "item-1", "activationExternalId": "act-1",
+		}})
+		require.NoError(t, err)
+		return raw
+	}
+	publishRouted(t, conn, "ex.domain.service", "evt.service.order.jeopardy.alert.created", alert(compID, "compensationFailed"))
+	key, got = nextEvent()
+	assert.Equal(t, "evt.troubleticket.created", key)
+	assert.Equal(t, "compensationFailed", got["ticketType"])
+	assert.Equal(t, "compensationAlert", got["source"])
+	assert.Equal(t, soID, got["serviceOrderId"])
+	assert.Contains(t, got["description"], "act-1")
+	publishRouted(t, conn, "ex.domain.service", "evt.service.order.jeopardy.alert.created", alert(compID, "compensationFailed"))
+	publishRouted(t, conn, "ex.domain.service", "evt.service.order.jeopardy.alert.created", alert(uuid.NewString(), "lateStart"))
+	publishRouted(t, conn, "ex.domain.service", "evt.service.order.jeopardy.alert.created", []byte(`{`))
+	noEvent("a redelivered, another type or a malformed alert")
 
 	var list []map[string]any
 	require.Equal(t, http.StatusOK, send(http.MethodGet, "/tmf-api/troubleTicket/v4/troubleTicket?orderId=po-1&source=serviceOrderFailed", nil, &list))
