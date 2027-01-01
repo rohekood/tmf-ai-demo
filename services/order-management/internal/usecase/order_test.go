@@ -542,6 +542,8 @@ func TestRecordFulfilment_AFailedTerminationIsAnAlertAndTheEventSaysItIsATermina
 	assert.Contains(t, logs.String(), "level=ERROR")
 	assert.Contains(t, logs.String(), "alert="+AlertTerminationFailed)
 	assert.Contains(t, logs.String(), "orderId="+cmd.OrderID)
+	assert.Contains(t, logs.String(), "reasonLength=11")
+	assert.NotContains(t, logs.String(), cmd.Reason, "the free-text reason is not logged: logs are not erasable")
 	assert.Contains(t, string(repo.fulfilEvents[0].Payload), `"kind":"termination"`)
 
 	// A purchase that failed stays the Warn it was; a termination that moves on is no alert.
@@ -550,6 +552,8 @@ func TestRecordFulfilment_AFailedTerminationIsAnAlertAndTheEventSaysItIsATermina
 	repo.fulfilOrder = order
 	require.NoError(t, NewOrderUseCase(repo).RecordFulfilment(context.Background(), cmd))
 	assert.Contains(t, logs.String(), "level=WARN")
+	assert.Contains(t, logs.String(), "reasonLength=11")
+	assert.NotContains(t, logs.String(), cmd.Reason)
 	assert.NotContains(t, logs.String(), "alert=")
 	assert.Contains(t, string(repo.fulfilEvents[1].Payload), `"kind":"purchase"`)
 }
