@@ -1,7 +1,7 @@
 {
   "title": "Raise the Billing and Invoicing payment allocation items on the tmf-gitops board",
   "description": "gap-025-invoicing-payment-allocation made billing-invoicing consume evt.order.management.completed (new binding ex.domain.order -> q.billing.invoicing in scripts/rabbitmq/definitions.json) and read Account Payment (new required env ACCOUNT_PAYMENT_URL, chart value env.accountPaymentUrl, egress networkPolicy.egress.accountPayment). The deployment is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board through its own pipeline. Complements raise-gitops-billing-invoicing-broker-items, whose checklist is not changed.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -46,11 +46,17 @@
       "rationale": "(a) dev keeps the chart networkPolicy values off (gitops decision dev-network-policies), so the egress to account-payment is a rule in clusters/dev/release/infra/network-policies/tmf.yaml (egress on billing-invoicing, ingress on account-payment), not networkPolicy.egress.accountPayment.to. (b) The umbrella releases/charts/tmf-platform/templates/guards.yaml refuses billing-invoicing.enabled=true without env.accountPaymentUrl and without env.accountPayment.clientId plus the ACCOUNT_PAYMENT_CLIENT_SECRET key (releases/charts/billing-invoicing/templates/deployment.yaml reads both), which the item does not mention. (c) The dev release name is tmf-platform, so the URL is http://tmf-platform-account-payment:8080."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-billing-invoicing-payment-items",
     "pr_number": 1227,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1227",
     "pushed_at": "2027-01-01T21:33:52Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:36:00Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1227",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. 4 items verbatim with only the MOVED prefix; follow-up carries them verbatim unticked with corrections as separate items; decisions append-only; only this task's files changed. Verified: definitions.json has three q.billing.invoicing bindings (termination.requested, completed, payment.refunded); billing-invoicing deployment.yaml reads env.accountPayment.clientId and ACCOUNT_PAYMENT_CLIENT_SECRET and the umbrella guards.yaml requires them; tmf-gitops origin/main (b8cd851) has no billing-invoicing in apps, infra or rabbitmq; enable-billing-invoicing is open and folds this task (PR #31 merged); no overlap with #1225 (order-management Secret, different files and keys). Board-only, no CI wait."
   }
 }
