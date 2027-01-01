@@ -75,5 +75,10 @@
       }
     ],
     "notes": "Tests (service-inventory per package, -race, 100% gate), golangci-lint, vet, standalone modules, order-management contract tests pass; lock test passes 5/5 and fails when the advisory lock is a no-op; merge-tree clean against origin/main and the #1016 branch; keep-forever tables hold only order/service-item ids plus timestamps (PERSONAL_DATA.md s.3 says no customer id), no GDPR conflict; CI all green. No visible surface, no smoke run."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T03:57:28Z",
+    "verdict": "merge",
+    "notes": "Re-ran service-inventory tests per package (-race, -p 1, all ok), coverage gate 100%, golangci-lint 0 issues, go vet, check-modules-standalone, order-management contract test, validate-task-board clean. Own mutation: product-order advisory lock (postgres_repo.go:188) made a no-op -> lock test fails in both arrival orders; reverted. Tables cancelled_product_orders and terminated_service_items hold only order/item ids and timestamps, PERSONAL_DATA.md s.3 agrees. Read the full diff (docs only plus the test). Gitops tick judged acceptable: the item's last directive was to fold it into the gitops chart work, and task/raise-gitops-service-inventory-chart-items.json carries the cancel queue, dlx/dlq, binding and the sync check; the reword of the stale step text is tracked in the follow-ups task. CI green on head ae73515b incl. CI summary."
   }
 }
