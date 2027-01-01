@@ -48,6 +48,7 @@ type Issuer struct {
 	mu     sync.Mutex
 	tokens int
 	scope  string
+	scopes []string
 }
 
 // New starts an issuer that is stopped when the test ends.
@@ -79,6 +80,7 @@ func Start() (i *Issuer, stop func()) {
 		i.mu.Lock()
 		i.tokens++
 		i.scope = scope
+		i.scopes = append(i.scopes, scope)
 		i.mu.Unlock()
 		writeJSON(w, map[string]any{
 			"access_token": i.Token(Claims{Sub: r.PostForm.Get("client_id"), Scopes: strings.Fields(scope)}),
@@ -95,6 +97,14 @@ func (i *Issuer) Calls() (int, string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	return i.tokens, i.scope
+}
+
+// Scopes returns the scope of every token request, in order, so a test can assert that none asked
+// for more (or other) than it should, not only the last one.
+func (i *Issuer) Scopes() []string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return append([]string(nil), i.scopes...)
 }
 
 // Config is the apiauth.Config a service under test uses to trust the issuer.

@@ -68,6 +68,11 @@ func TestEndpoints(t *testing.T) {
 	n, scope := iss.Calls()
 	assert.Equal(t, 1, n)
 	assert.Equal(t, "x y", scope)
+
+	resp2, err := http.PostForm(iss.URL+"token", url.Values{"client_id": {"svc"}, "scope": {"z"}})
+	require.NoError(t, err)
+	_ = resp2.Body.Close()
+	assert.Equal(t, []string{"x y", "z"}, iss.Scopes(), "every request's scope is recorded, not only the last")
 }
 
 func TestTokenOverrides(t *testing.T) {

@@ -1,0 +1,50 @@
+{
+  "title": "Follow-ups from recommendation-holdings-token-e2e review",
+  "description": "Non-blocking findings from the review of recommendation-holdings-token-e2e (PR #1066).",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/recommendation",
+  "depends_on": [
+    "recommendation-holdings-token-e2e"
+  ],
+  "checklist": [
+    {
+      "step": "tests/e2e Test22: the local variable `url` shadows the imported net/url package inside the function; rename it (e.g. recURL) so a later edit that needs url.Values does not trip over it",
+      "done": true
+    },
+    {
+      "step": "tests/e2e Test22: the first recommendation instance is stopped only by an explicit s.stopService mid-test (no defer), so a failed Require before it leaves the process until TearDownSuite; register the stop with defer (stopService is idempotent) for symmetry with the other instances",
+      "done": true
+    },
+    {
+      "step": "tests/e2e Test22: the scope assertion reads only the last token request's scope (Issuer.Calls returns the last scope); it would not notice a first request with a wrong scope followed by a right one. Acceptable today (one scope per service), but consider recording every scope in apiauthtest.Issuer if more services get client-credentials e2e cases",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:05:27Z",
+      "recorded_by": "task-worker",
+      "decision": "Implemented the third item (record every token scope) by adding Issuer.Scopes() to pkg/apiauth/apiauthtest, and kept Calls() unchanged.",
+      "rationale": "The item says 'consider'; the change is small, additive and covered by a unit test, so it is done rather than deferred. It touches pkg/ (shared area, other work in flight) but only adds a method, so no conflict is expected. Rejected: changing Calls()'s signature, which would break existing callers."
+    }
+  ],
+  "git": {
+    "branch": "task/recommendation-holdings-token-e2e-followups",
+    "pr_number": 1141,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1141",
+    "pushed_at": "2027-01-01T16:07:45Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T17:49:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1141",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at 5879b517 (Go pkg, Go tests/e2e, all modules). Test22 still proves the holdings-token path (Greater on token calls, every recorded scope equals product:read:any, Basic holder offered Plus and not Basic). Issuer.Scopes() is additive and unit tested. Only own checklist edited. No docs govern this. No findings."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:51:38Z",
+    "verdict": "merge",
+    "notes": "Read full diff: Test22 loop over Scopes()[scopesBefore:] is non-vacuous (Greater on token calls plus count-equality assertion), Issuer.Scopes() has unit test, Calls() unchanged, stopService idempotent (nil-check, delete). Re-ran go test ./pkg/apiauth/... (pass), golangci-lint on pkg and tests/e2e (0 issues), check-modules-standalone (ok), validate-task-board (clean). diff 5879b517..HEAD is task JSON only; only own task file edited. e2e relies on CI (green)."
+  }
+}
