@@ -1,11 +1,28 @@
 {
   "title": "Clean up shellcheck SC2337 findings for newer shellcheck versions",
   "description": "CI pins shellcheck v0.10.0. Newer shellcheck versions report SC2337 on some scripts, which blocks bumping the pin. Fix or annotate them so the pin can be raised. Follow-up of ci-quality-gates.",
-  "status": "open",
+  "status": "inprogress",
   "area": "scripts/",
-  "depends_on": ["ci-quality-gates"],
+  "depends_on": [
+    "ci-quality-gates"
+  ],
   "checklist": [
-    {"step": "Run the latest shellcheck over scripts/*.sh and fix or justify every SC2337 finding", "done": false},
-    {"step": "Bump SHELLCHECK_IMAGE in .github/workflows/ci.yml to the newer version and CI passes", "done": false}
+    {
+      "step": "Run the latest shellcheck over scripts/*.sh and fix or justify every SC2337 finding",
+      "done": true
+    },
+    {
+      "step": "Bump SHELLCHECK_IMAGE in .github/workflows/ci.yml to the newer version and CI passes",
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:42:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed all 63 SC2337 findings (62 in scripts/check-helm-charts.sh, 1 in scripts/pg-backup.test.sh) by rewriting 'grep A | grep -q B' as 'grep -q B < <(grep A)'. Pinned SHELLCHECK_IMAGE to koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149.",
+      "rationale": "With pipefail, grep -q exits at first match and the upstream grep can die of SIGPIPE, so the pipeline status is racy; process substitution ignores the producer's status and keeps the same match semantics. Rejected '# shellcheck disable=SC2337': it would hide a real race across 63 sites. scripts/pg-backup.sh has no finding and is untouched. The previous pin was tag-only (no digest); the new one adds the index digest as requested."
+    }
   ]
 }
