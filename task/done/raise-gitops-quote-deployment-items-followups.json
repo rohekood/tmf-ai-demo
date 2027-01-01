@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from raise-gitops-quote-deployment-items review",
+  "description": "Follow-up of raise-gitops-quote-deployment-items (PR #1136). Item 5 of that task (link the tmf-gitops PR that delivers the quote manifests) cannot be ticked yet: the quote items are on the tmf-gitops board as enable-quote (tmf-gitops PR #31) but the manifests are not on tmf-gitops main, and enable-quote is blocked because no quote-v* image has been published to ghcr.io/rohekood/quote (tmf-ai-demo has no quote release pipeline).",
+  "status": "closed",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-quote-deployment-items"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to raise-gitops-quote-deployment-items-followups-followups: Link the tmf-gitops PR that delivers the quote manifests (enable-quote: quote queues, quote.enabled, network policy) on the task once it is merged to tmf-gitops main, and close this follow-up then (replaces item 5 of raise-gitops-quote-deployment-items)",
+      "done": true
+    },
+    {
+      "step": "MOVED to raise-gitops-quote-deployment-items-followups-followups: Unblock enable-quote: publish a quote-v* release image to ghcr.io/rohekood/quote (add a quote release/CI workflow if missing) so the gitops image precondition can be met",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T17:02:20Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Item 5 of raise-gitops-quote-deployment-items lives here, unticked, until the manifests PR is merged.",
+      "rationale": "Never tick an item without its deliverable: PR #31 only added the board task, the manifests are not on gitops main, and enable-quote is blocked on a missing quote image. The parent closes because its purpose (items on the gitops board) is delivered."
+    },
+    {
+      "timestamp": "2027-01-01T21:29:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Both items handed off as MOVED to raise-gitops-quote-deployment-items-followups-followups (created in this PR, depends on this task), unticked there, carried verbatim.",
+      "rationale": "Item 1: tmf-gitops main (b8cd851) has only task/enable-quote.json (tmf-gitops PR #31); no quote manifests (no clusters/dev/release/rabbitmq/quote, no clusters/dev/images/quote, no quote block in tmf-platform.yaml, quote not in network-policies/tmf.yaml), and no open gitops PR delivers them, so the wording is not met. Item 2 is technically out of date: .github/workflows/quote-ci.yml exists (uses _service-ci-template.yml, semantic-release tagFormat quote-v${version}) and release quote-v1.0.0 was published on 2027-01-01T21:24:17Z, so there is no workflow to add; what remains is confirming the ghcr.io/rohekood/quote image exists (gh here lacks read:packages, so it could not be verified). Per the MOVED convention the original text is kept and the correct check is a separate item in the follow-up. No new gitops task: enable-quote already covers every gitops item. Rejected: ticking without the deliverable; rewording the items."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-quote-deployment-items-followups",
+    "pr_number": 1219,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1219",
+    "pushed_at": "2027-01-01T21:29:10Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:30:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1219",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Both items are MOVED verbatim-prefixed and carried verbatim and unticked in the follow-up; quote-ci.yml and release quote-v1.0.0 exist; gitops main (b8cd851) has only task/enable-quote.json. Non-blocking: the erasureRefKey vs erasure mismatch was only cited in a description (pointing at a non-existent task); added as an unticked item on the follow-up. Board-only PR, CI not awaited."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:31:17Z",
+    "verdict": "merge",
+    "notes": "Re-checked: both MOVED items verbatim vs origin/main with only the prefix; follow-up carries both verbatim and unticked plus corrections as separate items; decisions append-only; diff holds only this task's 3 files; validate-task-board passes. Checked against tmf-gitops main b8cd851 (only task/enable-quote.json, no quote manifests), quote-ci.yml exists, release quote-v1.0.0 published 2027-01-01T21:24:17Z, chart uses erasureRefKey, raise-gitops-quote-erasure-items-followups does not exist. Bookkeeping fix: worker's decision timestamps 21:30:00Z changed to the real commit time 21:29:06Z (both files) and git.pushed_at 21:33:00Z to PR creation time 21:29:10Z. Non-blocking note: follow-up description says the erasure mismatch is tracked elsewhere, but its last item says that task does not exist; the item is the tracking."
+  }
+}

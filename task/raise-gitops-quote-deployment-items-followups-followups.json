@@ -1,0 +1,40 @@
+{
+  "title": "Follow-ups from raise-gitops-quote-deployment-items-followups review",
+  "description": "Follow-up of raise-gitops-quote-deployment-items-followups. Carries its two items, verbatim, because tmf-gitops main holds only the enable-quote board task (tmf-gitops PR #31), not the quote manifests. Corrections to the carried items are separate items below: the quote release workflow already exists and quote-v1.0.0 was released on 2027-01-01, so only the ghcr image check is left. Known mismatch, not tracked here: the quote chart uses env.erasureRefKey.* while the other charts and tmf-gitops enable-quote use env.erasure.*; it is tracked on raise-gitops-quote-erasure-items-followups, do not duplicate it.",
+  "status": "open",
+  "milestone": "M4",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "raise-gitops-quote-deployment-items-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Link the tmf-gitops PR that delivers the quote manifests (enable-quote: quote queues, quote.enabled, network policy) on the task once it is merged to tmf-gitops main, and close this follow-up then (replaces item 5 of raise-gitops-quote-deployment-items)",
+      "done": false
+    },
+    {
+      "step": "Unblock enable-quote: publish a quote-v* release image to ghcr.io/rohekood/quote (add a quote release/CI workflow if missing) so the gitops image precondition can be met",
+      "done": false
+    },
+    {
+      "step": "Correction to item 2: .github/workflows/quote-ci.yml and release quote-v1.0.0 (2027-01-01T21:24:17Z) already exist, so no workflow needs adding; confirm with read:packages access that ghcr.io/rohekood/quote has a 1.0.0 tag and record it on the tmf-gitops task enable-quote, or open a tmf-ai-demo task if the CI run did not push the image",
+      "done": false
+    },
+    {
+      "step": "Correction to item 1: cite the tmf-gitops PR that delivers enable-quote (PR #31 only added its board task; the manifests are not yet on tmf-gitops main)",
+      "done": false
+    },
+    {
+      "step": "Resolve the quote erasure env key mismatch: releases/charts/quote uses env.erasureRefKey.* while the other charts and tmf-gitops enable-quote use env.erasure.*; align the chart (or the enable-quote values) and bump the chart version. The description of this task says it is tracked on raise-gitops-quote-erasure-items-followups, but that task does not exist and raise-gitops-quote-erasure-items does not mention it, so this item is its only tracking",
+      "done": false
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T21:29:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Created to carry the items MOVED from raise-gitops-quote-deployment-items-followups, verbatim and unticked, with the corrections as separate items.",
+      "rationale": "See the decision on raise-gitops-quote-deployment-items-followups. The erasure env key mismatch (env.erasureRefKey vs env.erasure) is already tracked on raise-gitops-quote-erasure-items-followups, so it is cited in the description rather than duplicated."
+    }
+  ]
+}
