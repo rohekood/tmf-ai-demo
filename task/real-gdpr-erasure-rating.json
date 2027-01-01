@@ -86,6 +86,12 @@
       "rationale": "Reviewer instructions; follow-up file was created by this PR so editing it is allowed. Rejected: ticking the gate item (the gitops half is still open)."
     },
     {
+      "timestamp": "2027-01-01T15:34:14Z",
+      "recorded_by": "task-worker",
+      "decision": "TestErasureMigrations_AreTheKitsTemplatesRendered now expects 000005 down to be exactly one first line starting '-- LOSSY:' followed by the kit's down template byte for byte (same approach as appointment and order-decomposition). The kit template is unchanged; no kit follow-up task.",
+      "rationale": "MIGRATIONS.md s.4 requires the LOSSY marker and the kit's down template has none, so the round-1 marker broke the equality assert. Rejected: deleting or loosening the assert to Contains (a drifted template would pass), and editing pkg/ (out of scope, other services already add the marker locally). Mutating the body of the down file, or removing the marker, still fails the test. Rebased onto origin/main; umbrella stays 0.56.0 over main's 0.55.1 with Chart.lock regenerated."
+    },
+    {
       "timestamp": "2027-01-01T23:42:17Z",
       "recorded_by": "task-worker",
       "decision": "Umbrella releases/charts/tmf-platform is bumped to 0.60.0 (not 0.56.0 as in the earlier decision); rating chart stays 0.3.0; Chart.lock regenerated with helm dependency update on a temp copy.",

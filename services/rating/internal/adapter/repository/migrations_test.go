@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -34,7 +35,11 @@ func TestErasureMigrations_AreTheKitsTemplatesRendered(t *testing.T) {
 	}
 	up, down := erasure.LedgerMigration()
 	assert.Equal(t, up, read("000005_erased_customers.up.sql"))
-	assert.Equal(t, down, read("000005_erased_customers.down.sql"))
+	// The down file drops the ledger, so MIGRATIONS.md s.4 wants a first-line `-- LOSSY:` comment;
+	// the kit's template has none, so the file is that one line plus the template, byte for byte.
+	lossy := read("000005_erased_customers.down.sql")
+	require.True(t, strings.HasPrefix(lossy, "-- LOSSY:"), "a down file that drops data says so (MIGRATIONS.md s.4)")
+	assert.Equal(t, down, lossy[strings.Index(lossy, "\n")+1:], "below the marker the down file is the kit's template, unedited")
 
 	auditUp, auditDown, err := erasure.AuditRedactMigration(auditRedactConfig())
 	require.NoError(t, err)
