@@ -92,6 +92,13 @@ func TestLedgerRetentionIsOptionalAndNeverUnderTheNinetyDayFloor(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, privacy.MinLedgerRetention, cfg.ledgerRetention, "exactly 90 days is allowed")
 
+	cfg, err = loadErasureSettings(envOf(map[string]string{"ERASURE_LEDGER_RETENTION": "0"}))
+	require.NoError(t, err)
+	assert.Zero(t, cfg.ledgerRetention, "an explicit 0 means the same as unset: keep for ever, not refused")
+
+	// The floor is a legal guard: one nanosecond under it is refused, exactly on it is accepted.
+	_, err = loadErasureSettings(envOf(map[string]string{"ERASURE_LEDGER_RETENTION": (privacy.MinLedgerRetention - time.Nanosecond).String()}))
+	assert.ErrorContains(t, err, "under the floor of 2160h0m0s")
 	_, err = loadErasureSettings(envOf(map[string]string{"ERASURE_LEDGER_RETENTION": "2159h"}))
 	assert.ErrorContains(t, err, "under the floor of 2160h0m0s")
 	_, err = loadErasureSettings(envOf(map[string]string{"ERASURE_LEDGER_RETENTION": "soon"}))

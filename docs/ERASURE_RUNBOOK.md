@@ -56,7 +56,7 @@ Two concurrent `cmd.customer.delete` of one customer are serialised by a lock pe
 request that deleted it, and leaves no extra request row.
 
 **Ledger retention.** Completed and voided rows are pruned daily once `ERASURE_LEDGER_RETENTION` is set (the backup retention plus 30 days,
-never under 90 days; PRODUCTION_SECRETS.md). Unset, the ledger is kept for ever and the service logs a warning at start: set it when
+never under 90 days; PRODUCTION_SECRETS.md). Unset (or an explicit `0`, which means the same), the ledger is kept for ever and the service logs a warning at start: set it when
 the deployment's backup retention is known. An open request (`committed`, `deleted`) is never pruned. Pruning a row also ends the
 idempotent answer to a redelivered delete command for that customer (after the retention no such message can be in flight).
 

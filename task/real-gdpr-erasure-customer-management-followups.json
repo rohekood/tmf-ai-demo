@@ -46,11 +46,11 @@
     },
     {
       "step": "Boundary test for the 90 day ledger-retention floor in cmd/server/erasure.go (loadErasureSettings): exactly 2160h is accepted and 2160h minus 1ns is refused, so a mutation `retention < privacy.MinLedgerRetention-1` fails a test (pr-decision confirmed it survives today: only 2159h is tested)",
-      "done": false
+      "done": true
     },
     {
       "step": "State in docs/PRODUCTION_SECRETS.md that ERASURE_LEDGER_RETENTION=0 (or 0s) is the same as unset (nothing pruned, warning logged; the safe side), and assert it in TestLedgerRetentionIsOptionalAndNeverUnderTheNinetyDayFloor",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -123,5 +123,5 @@
     ],
     "notes": "Tests per package, 100% coverage gate, vet, golangci-lint, check-modules-standalone pass. Lock (pg_advisory_xact_lock, prefixed key, order customer then party), pruner (completed/voided only) and go.work.sum revert (identical to inverse of #822 hunk) verified; mutations killed except an off-by-one on the 90 day floor (follow-up). 4 non-blocking items in real-gdpr-erasure-customer-management-followups-followups. CI: all jobs passed, CI summary still queued at review time. PR-DECISION OVERRIDE: the reviewer left the floor boundary test and the explicit-zero documentation as follow-ups; both are tiny and guard a legal rule, so they are pulled into this PR (items 1 and 2 of the follow-up task removed)."
   },
-  "stage": "needs_work"
+  "stage": "in_review"
 }
