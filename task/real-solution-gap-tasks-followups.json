@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-solution-gap-tasks review",
   "description": "Non-blocking findings from PR #784 review of real-solution-gap-tasks.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "task",
   "depends_on": [
@@ -9,14 +9,28 @@
   ],
   "checklist": [
     {
-      "step": "Board has no way to close a task as superseded/wontfix: gap-008-onetime-fee-payment had to mark unimplemented items done with a '[superseded...]' prefix. Decide (harness issue or board convention) a 'superseded' marker the validator accepts, and document it",
-      "done": false
+      "step": "Board has no way to close a task as superseded/wontfix: gap-008-onetime-fee-payment had to mark unimplemented items done with a '[superseded...]' prefix. Decide (harness issue or board convention) a 'superseded' marker the validator accepts, and document it [done: board convention in docs/TASK_BOARD_CONVENTIONS.md]",
+      "done": true
     },
     {
-      "step": "real-no-default-credentials says guest:guest is in 19 files; grep of services/*/cmd/server/main.go finds guest:guest in 17 (rest use postgres:password). Re-check the count when the task is picked up",
-      "done": false
+      "step": "real-no-default-credentials says guest:guest is in 19 files; grep of services/*/cmd/server/main.go finds guest:guest in 17 (rest use postgres:password). Re-check the count when the task is picked up [done: re-checked, see decision]",
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:14:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Superseded items are closed with a board convention, documented in docs/TASK_BOARD_CONVENTIONS.md: done=true, step prefixed '[superseded by <ref>, not implemented] ', plus a decision entry; the validator already accepts this.",
+      "rationale": "Rejected a new 'superseded' status or validator change: the validator lives in the harness plugin, outside this repo, and the existing shape checks already pass. Rejected leaving items done=false in a closed task: it breaks the closed rule. A harness feature request remains optional and is noted in the doc."
+    },
+    {
+      "timestamp": "2027-01-01T16:14:58Z",
+      "recorded_by": "task-worker",
+      "decision": "Re-checked the credential-fallback count: services/*/cmd/server/main.go has guest:guest in 17 files and postgres:password in 2 more (customer-management, qualification), so 19 files in total; the 'about 19 files' in real-no-default-credentials is correct. No edit to that task.",
+      "rationale": "The review compared 17 (guest:guest only) to 19 (both patterns). Non-test Go files repo-wide with either pattern number 23, so the picking-up worker should still grep the whole tree (not only cmd/server/main.go) at the time. Did not edit the other task's description or checklist per board rules."
+    }
+  ],
+  "stage": "implementing"
 }
