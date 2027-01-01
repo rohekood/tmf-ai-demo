@@ -43,6 +43,14 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 	url := newDatabaseURL(t)
 	require.NoError(t, repository.Migrate(url))
 	require.NoError(t, repository.Steps(url, -1))
+	var redact int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM pg_proc WHERE proname = 'redact_subject'`).Scan(&redact).Error)
+	assert.Zero(t, redact, "the audit redaction migration is reverted on its own")
+	require.NoError(t, repository.Steps(url, -1))
+	var erased int64
+	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM information_schema.tables WHERE table_name = 'erased_customers'`).Scan(&erased).Error)
+	assert.Zero(t, erased, "the tombstone ledger migration is reverted on its own")
+	require.NoError(t, repository.Steps(url, -1))
 	var pinned int64
 	require.NoError(t, openDB(t, url).Raw(`SELECT count(*) FROM pg_proc WHERE proname = 'canonicalise_customer_id' AND proconfig::text LIKE '%public%'`).Scan(&pinned).Error)
 	assert.Zero(t, pinned, "the search_path pin migration is reverted on its own: the function is back to 000008's")
@@ -86,8 +94,11 @@ func TestEveryTableHasTheAuditTrigger(t *testing.T) {
 	var tables []string
 	require.NoError(t, db.Raw(`SELECT table_name FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations'`).Scan(&tables).Error)
-	require.ElementsMatch(t, []string{"communication_messages", "loyalty_accounts", "loyalty_accruals", "loyalty_transactions", "dead_lettered_completions"}, tables)
+	require.ElementsMatch(t, []string{"communication_messages", "loyalty_accounts", "loyalty_accruals", "loyalty_transactions", "dead_lettered_completions", "erased_customers"}, tables)
 	for _, table := range tables {
+		if table == "erased_customers" {
+			continue // the tombstone ledger holds an HMAC, no personal data, and is written by the erase only
+		}
 		var n int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM information_schema.triggers
 			WHERE event_object_table = ? AND trigger_name = 'audit_trigger'`, table).Scan(&n).Error)
@@ -227,7 +238,7 @@ func TestMessageTable_HoldsExactlyOneSubjectAndMigration6DropsBillMessagesOnTheW
 	require.NoError(t, insert(o, ""))
 	require.NoError(t, insert("", b))
 
-	require.NoError(t, repository.Steps(url, -4), "the search_path pin, the canonical ids migration, the dead-lettered completions one, then the bill messages one")
+	require.NoError(t, repository.Steps(url, -6), "the audit redaction, the tombstone ledger, the search_path pin, the canonical ids migration, the dead-lettered completions one, then the bill messages one")
 	var n int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM communication_messages`).Scan(&n).Error)
 	assert.EqualValues(t, 1, n, "only the order message is left: order_id is NOT NULL again")

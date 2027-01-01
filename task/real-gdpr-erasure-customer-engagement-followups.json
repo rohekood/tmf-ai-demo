@@ -1,0 +1,18 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-customer-engagement",
+  "description": "Things the customer-engagement erasure leaves for other tasks (parent task real-gdpr-erasure-customer-engagement). None blocks its merge.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "real-gdpr-erasure-customer-engagement"
+  ],
+  "checklist": [
+    {
+      "step": "Prune erased_customers (erasure.LedgerPruneSQL) at the period decided in docs/architecture/PERSONAL_DATA.md 4.5 item 4 (the backup retention plus 30 days, never under 90 days) through real-data-retention-policy, with a test and the retention value exposed as chart configuration",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

@@ -52,6 +52,20 @@ spec:
             - name: APP_ENV
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.env.erasure.queue }}
+            # The GDPR erasure consumer (evt.customer.deleted on this queue) is ON only while the queue
+            # is named: the broker declares queues passively, so the queue, its dead-letter exchange and
+            # the binding must exist first. The key of the customer_ref the tombstone ledger and the
+            # confirmation hold instead of the id (docs/PRODUCTION_SECRETS.md) is the same value in every
+            # service; a missing key stops the pod unless APP_ENV is a development one.
+            - name: CUSTOMER_ENGAGEMENT_ERASURE_QUEUE
+              value: {{ . | quote }}
+            - name: ERASURE_REF_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default $.Values.env.secretName $.Values.env.erasure.secretName }}
+                  key: {{ $.Values.env.erasure.secretKey }}
+            {{- end }}
             {{- with .Values.env.customerIdClaimKey }}
             - name: CUSTOMER_ID_CLAIM_KEY
               value: {{ . | quote }}

@@ -165,3 +165,16 @@ type Engagement interface {
 	// many points it took.
 	ExpirePoints(ctx context.Context) (int64, error)
 }
+
+// ErasureStore erases the data of a customer who was deleted, in one local transaction
+// (docs/architecture/PERSONAL_DATA.md 4.3, 4.6): messages and the loyalty account, accruals and
+// ledger are deleted (the points are forfeited), the audit rows are redacted and the tombstone is
+// written. It is idempotent: a second run finds nothing and still succeeds.
+type ErasureStore interface {
+	EraseCustomer(ctx context.Context, customerID string) (domain.ErasureResult, error)
+}
+
+// ErasureUseCase is what the evt.customer.deleted consumer needs.
+type ErasureUseCase interface {
+	EraseCustomer(ctx context.Context, customerID string) error
+}

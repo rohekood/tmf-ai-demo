@@ -1,0 +1,38 @@
+{
+  "title": "Raise tmf-gitops items for customer-engagement GDPR erasure (ERASURE_REF_KEY, erasure queue, enabling the consumer)",
+  "description": "Split from real-gdpr-erasure-customer-engagement (tmf-gitops work is not edited from this board). customer-engagement chart 0.2.0 has the GDPR erasure consumer OFF by default: it starts only while env.erasure.queue (CUSTOMER_ENGAGEMENT_ERASURE_QUEUE) names a queue, because apps declare queues passively (RABBITMQ_PASSIVE_DECLARE=true) and Flux rolls images out by itself. Enabling it needs, in tmf-gitops: the RabbitMQ objects of scripts/rabbitmq/definitions.json (queue q.customer-engagement.customer.erasure with x-dead-letter-exchange q.customer-engagement.customer.erasure.dlx, that fanout exchange, the queue q.customer-engagement.customer.erasure.dlq with its binding, and the binding customer.events -> q.customer-engagement.customer.erasure for evt.customer.deleted); ERASURE_REF_KEY (the same value in every service, docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) in the tmf-secrets Secret the chart reads (env.erasure.secretKey); env.appEnv set to the real environment name. The pod publishes evt.privacy.customer.erased on privacy.events once enabled, so its broker user needs publish rights on that exchange. Enable the consumer (env.erasure.queue) only after real-gdpr-erasure-customer-engagement-dead-letters has merged, so that an erased customer's dead_lettered_completions rows are deleted too. ERASURE_EXPECTED_SERVICES of customer-management must list customer-engagement once it is enabled. The task raises items for the owner; the owner merges tmf-gitops PRs.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "real-gdpr-erasure-customer-engagement",
+    "real-gdpr-erasure-customer-engagement-dead-letters"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: RabbitMQ objects q.customer-engagement.customer.erasure, its dead-letter exchange and DLQ and the two bindings mirrored from scripts/rabbitmq/definitions.json; scripts/check-rabbitmq-gitops-sync.sh passes and the DLQ depth alert covers q.customer-engagement.customer.erasure.dlq",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops: customer-engagement release values: env.erasure.secretName/secretKey pointing at ERASURE_REF_KEY delivered through SOPS, env.appEnv the real environment name; the customer-engagement broker user may publish to privacy.events",
+      "done": false
+    },
+    {
+      "step": "tmf-gitops: set env.erasure.queue to q.customer-engagement.customer.erasure only after the three items above exist and real-gdpr-erasure-customer-engagement-dead-letters has merged",
+      "done": false
+    },
+    {
+      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes customer-engagement",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T14:23:16Z",
+      "recorded_by": "task-worker",
+      "decision": "Gitops erasure items tracked as their own raise-gitops task, depending on the dead-letters task.",
+      "rationale": "Same pattern as raise-gitops-agreement-erasure-items. Rejected: reusing raise-gitops-customer-engagement-chart-items, which is about deploying the service at all (database, Auth0, enabled flag) and depends on an earlier chart task. The consumer is off by default in the chart, so the gitops work is what turns it on; it must not happen before the dead_lettered_completions erase exists."
+    }
+  ]
+}

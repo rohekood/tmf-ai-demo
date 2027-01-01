@@ -708,6 +708,15 @@ services:
       # AUTH_ISSUER_URL=http://token-issuer:9000/ (refused when APP_ENV=production or in Kubernetes).
       - AUTH_ISSUER_URL=${AUTH_ISSUER_URL:-https://${AUTH0_DOMAIN:-rohekood.eu.auth0.com}/}
       - AUTH_AUDIENCE=${AUTH0_AUDIENCE:-http://localhost/api}
+      # evt.customer.deleted erases the customer's messages and loyalty points
+      # (q.customer-engagement.customer.erasure, provisioned by scripts/rabbitmq/definitions.json,
+      # docs/architecture/PERSONAL_DATA.md s.4). The consumer is off while the queue variable is unset.
+      # With it on, the service does not start without ERASURE_REF_KEY unless APP_ENV is dev,
+      # development, test or local, so compose defaults to local (a public development key and a
+      # warning); a shared or production run sets both.
+      - CUSTOMER_ENGAGEMENT_ERASURE_QUEUE=q.customer-engagement.customer.erasure
+      - APP_ENV=${APP_ENV:-local}
+      - ERASURE_REF_KEY=${ERASURE_REF_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

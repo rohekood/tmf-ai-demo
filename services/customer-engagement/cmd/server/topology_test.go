@@ -182,3 +182,91 @@ func TestDefinitionsBindTheBillQueueToBillingsExchange(t *testing.T) {
 	assert.Equal(t, billQueue+".dlx", queues[billQueue]["x-dead-letter-exchange"])
 	assert.Contains(t, queues, billQueue+".dlq")
 }
+
+// With the erasure consumer on, the service also consumes its own erasure queue, which is provisioned
+// in scripts/rabbitmq/definitions.json.
+func TestRun_ErasureQueueMatchesDefinitions(t *testing.T) {
+	var rec topologytest.Recorder
+	orig := newConsumerFunc
+	newConsumerFunc = rec.NewConsumerWithConnection
+	defer func() { newConsumerFunc = orig }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, erasureEnv(map[string]string{"DB_URL": newDatabase(t, "engagement_erasure_topology")}))
+	}()
+
+	require.True(t, rec.Await(3, 60*time.Second), "consumers recorded: %v", rec.Queues())
+	cancel()
+	require.NoError(t, <-done)
+
+	topologytest.AssertConsumes(t, &rec, "q.customer.engagement", "q.customer.engagement.bills", "q.customer-engagement.customer.erasure")
+}
+
+// The erasure queue has its own dead-letter exchange and DLQ and is bound to customer.events for
+// evt.customer.deleted only (a queue per service, so one service's failure never blocks another's
+// erasure); the broker declares queues passively, so all of it must be in definitions.json.
+func TestDefinitionsBindTheErasureQueue(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "rabbitmq", "definitions.json"))
+	require.NoError(t, err)
+	var defs struct {
+		Exchanges []struct {
+			Name       string `json:"name"`
+			Type       string `json:"type"`
+			Durable    bool   `json:"durable"`
+			AutoDelete bool   `json:"auto_delete"`
+		} `json:"exchanges"`
+		Queues []struct {
+			Name       string         `json:"name"`
+			Durable    bool           `json:"durable"`
+			AutoDelete bool           `json:"auto_delete"`
+			Arguments  map[string]any `json:"arguments"`
+		} `json:"queues"`
+		Bindings []struct {
+			Source          string `json:"source"`
+			Destination     string `json:"destination"`
+			DestinationType string `json:"destination_type"`
+			Key             string `json:"routing_key"`
+		} `json:"bindings"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &defs))
+	const queue = erasureTestQueue
+
+	assert.Equal(t, "customer.events", customerEventsExchange)
+	fed := map[string]bool{}
+	dead := false
+	for _, b := range defs.Bindings {
+		if b.Destination == queue {
+			assert.Equal(t, "queue", b.DestinationType)
+			fed[b.Source+" : "+b.Key] = true
+		}
+		dead = dead || (b.Source == queue+".dlx" && b.Destination == queue+".dlq" && b.Key == "")
+	}
+	assert.Equal(t, map[string]bool{"customer.events : evt.customer.deleted": true}, fed)
+	assert.True(t, dead, "the dead-letter exchange feeds the dead-letter queue")
+
+	queues := map[string]map[string]any{}
+	for _, q := range defs.Queues {
+		queues[q.Name] = q.Arguments
+		if q.Name == queue || q.Name == queue+".dlq" {
+			assert.True(t, q.Durable, q.Name)
+			assert.False(t, q.AutoDelete, q.Name)
+		}
+	}
+	require.Contains(t, queues, queue)
+	assert.Equal(t, queue+".dlx", queues[queue]["x-dead-letter-exchange"])
+	assert.Contains(t, queues, queue+".dlq")
+
+	found := 0
+	for _, e := range defs.Exchanges {
+		if e.Name == queue+".dlx" {
+			found++
+			assert.Equal(t, "fanout", e.Type)
+			assert.True(t, e.Durable)
+			assert.False(t, e.AutoDelete)
+		}
+	}
+	assert.Equal(t, 1, found, "the dead-letter exchange is declared exactly once")
+}

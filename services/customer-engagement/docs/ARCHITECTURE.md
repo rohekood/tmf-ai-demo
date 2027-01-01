@@ -13,7 +13,7 @@ This is the **first slice**: notifications go through a **mock channel** that wr
 line to the log, and the points follow one rule (section 4). Northbound: a REST API (read-only but for the operator message resend),
 behind a bearer token (section 5.1). Southbound: one RPC query to
 Customer Management (`query.customer.get`, section 4.4) to learn whether a customer is B2C or B2B;
-the service publishes no events (so it has no outbox). Notifications leave through the
+the service has no outbox and publishes one event only, the erasure confirmation (section 10). Notifications leave through the
 `ports.Channel` port, whose provider contract is `docs/interfaces/external/notification-channel.md`.
 
 ```
@@ -26,6 +26,8 @@ ex.domain.order  evt.order.management.created   -> q.customer.engagement -> noti
                  (dead letters: q.customer.engagement.dlx -> q.customer.engagement.dlq)
 ex.domain.billing evt.bill.issued               -> q.customer.engagement.bills -> notification "billIssued"
                  (dead letters: q.customer.engagement.bills.dlx -> q.customer.engagement.bills.dlq)
+customer.events  evt.customer.deleted           -> q.customer-engagement.customer.erasure -> the customer's data erased (section 10)
+                 (dead letters: q.customer-engagement.customer.erasure.dlx -> q.customer-engagement.customer.erasure.dlq)
 ```
 
 ## 1. Model (`internal/core/domain`)
@@ -391,9 +393,11 @@ cannot be priced at all) and `other` (a database failure, a failed notification)
   the event's), so an `unknown_vat` order of a customer who is B2C stays refused.
 * **Audit and erasure.** The table has the audit trigger, so the operator's token subject is on every
   change. It holds the customer id and the order's items: personal data, covered by erasure
-  (`docs/architecture/PERSONAL_DATA.md` 3.5): rows are deleted with the customer's other rows
-  (`real-gdpr-erasure-customer-engagement`; the service has no erasure path yet), and a replay of an
-  erased customer's order is then `404`.
+  (`docs/architecture/PERSONAL_DATA.md` 3.5): rows are to be deleted with the customer's other rows
+  (`real-gdpr-erasure-customer-engagement-dead-letters`: the erase of section 10 does not delete them
+  yet), and a replay of an erased customer's order is `404`: the erase path already refuses a replay
+  whose customer was erased (the accrual finds the tombstone), and a completed event of an erased
+  customer is not recorded as a dead letter (section 10.3).
 * **Does Customer Management re-read a changed `partyType`?** Not decided here: it is Customer
   Management's behaviour, recorded as an open question on the task. The replay needs nothing from it:
   it reads whatever Customer Management answers at replay time.
@@ -474,7 +478,7 @@ Bearer JWT through `pkg/apiauth` (`docs/architecture/API_AUTH.md`), secure by de
   sendFailed` when the channel refuses it, the message is then `failed` with `attempts` = 1 (reset,
   then the one refusal; the channel's cause is not logged, it may hold a contact). A success resets
   `attempts` to 0. The operator's token subject is the audit user of the change and is logged
-  (`message resend requested by an operator`). Erasure (`real-gdpr-erasure-customer-engagement`)
+  (`message resend requested by an operator`). Erasure (section 10)
   deletes an erased customer's messages (`docs/architecture/PERSONAL_DATA.md` 3.5), so a resend of
   one is `404` and nothing is sent. The event path takes the same row lock (section 3, Send), so a
   resend and an event consumer never send one message at once (the loser of a resend is `409`, the
@@ -538,7 +542,9 @@ HTTP request logs carry method, path, status and correlation id, **never the que
 Environment: `DB_URL`, `RABBITMQ_URL`, `AUTH_ISSUER_URL` and `AUTH_AUDIENCE` (required; section 5.1), `HTTP_PORT` (default 8080), the `DB_*` pool
 settings of `pkg/dbpool`, `LOYALTY_POINTS_EXPIRY_DAYS` (0-3650, default 0: never),
 `LOYALTY_POINT_VALUE` (default 0.01) and `LOYALTY_REDEEM_MAX_SHARE` (default 0.5); a bad value stops
-the start, and so does the retired `LOYALTY_POINTS_BASIS`. The service needs Customer Management
+the start, and so does the retired `LOYALTY_POINTS_BASIS`. `CUSTOMER_ENGAGEMENT_ERASURE_QUEUE` turns the GDPR
+erasure consumer on (default off, section 10.1), with `ERASURE_REF_KEY` and `APP_ENV` (the
+kit's key rules, `docs/PRODUCTION_SECRETS.md`). The service needs Customer Management
 answering `query.customer.get` on `customer.events` to accrue points (section 4.4). Compose: service `customer-engagement`, port
 `${CUSTOMER_ENGAGEMENT_PORT:-8094}`, database from `scripts/db-init.sql`. The broker topology is in
 `scripts/rabbitmq/definitions.json` (queue, dead-letter exchange and queue, six bindings; pinned
@@ -797,3 +803,76 @@ Migration `000008_canonical_customer_id` rewrites customer ids in five tables, i
 * Rating's charges and the payment of a cancelled order are not reversed here
   (`gap-025-product-order-cancel-followups`).
 * Appointment notifications: `gap-025-customer-engagement-appointment-notifications`.
+
+## 10. GDPR erasure (`real-gdpr-erasure-customer-engagement`)
+Contract: `docs/architecture/PERSONAL_DATA.md` section 4; the inventory of this service is its 3.5;
+event shapes `docs/interfaces/customer-erasure.json`. The service consumes `evt.customer.deleted` and
+erases the customer's data with the shared kit `pkg/erasure`.
+
+### 10.1 The consumer
+`evt.customer.deleted` on `customer.events` is consumed from the service's own durable queue
+`q.customer-engagement.customer.erasure` (its dead-letter exchange `.dlx` and queue `.dlq` and the
+binding are in `scripts/rabbitmq/definitions.json`, pinned by `TestDefinitionsBindTheErasureQueue`). A
+queue per service, so one service's failure never blocks another's erasure. `erasure.Handler` parses
+the body: a body that is not `{"id": <string of 1-255 characters>}` is `rabbitmq.Permanent`
+(dead-lettered without retries), a database failure is retried, and the message is acknowledged
+only after the commit.
+
+**The consumer is off by default.** It starts only while `CUSTOMER_ENGAGEMENT_ERASURE_QUEUE` names the
+queue (the chart's `env.erasure.queue`; compose sets it). Apps declare their queues passively
+(`RABBITMQ_PASSIVE_DECLARE=true`) and Flux rolls a new image out by itself, so a consumer for a queue
+the broker does not have yet would stop the pod's other consumers too. With the variable unset the
+service logs a warning and behaves as before. With it set the service loads the erasure keys
+(`ERASURE_REF_KEY`, the same value in every service) and does not start without them unless
+`APP_ENV` is `dev`, `development`, `test` or `local` (the public development key and a warning).
+Enabling it in a cluster waits for the tmf-gitops items (`raise-gitops-customer-engagement-erasure-items`).
+
+### 10.2 The erase (`repository.Eraser`, `usecase.EraseCustomer`)
+One local transaction, as the system user `system.customer-engagement` (never the user of the event:
+a self-service deletion carries the customer's own id), under the customer's advisory lock:
+
+| Step | Effect |
+|---|---|
+| delete `loyalty_transactions`, `loyalty_accruals`, `loyalty_accounts`, `communication_messages` of the customer | D2 data with no legal duty: deleted, the unspent points are forfeited (PERSONAL_DATA.md 4.6) |
+| `audit.redact_subject(customer, tombstone)` | the audit copies are redacted in place, after the data change (4.8). The actor pseudonymisation is on (migration `000011`, `PseudonymiseActor: true`, owner decision 2026-12-29): an audit `user_name` equal to the customer's id (their own self-service writes; `audituser.FromContext` records a uuid actor canonical) becomes the tombstone id |
+| insert into `erased_customers` | the tombstone ledger (4.5): `customer_ref` is the HMAC of the canonical id, never the id |
+
+The customer id is canonicalised (`domain.CanonicalCustomerID`) first, so an id in any spelling of a
+uuid finds the rows migration `000008` and the trigger store in canonical form. A second delivery
+deletes nothing and succeeds; an unknown customer is `nothing_found`.
+
+**No outbox rows to scrub.** The service has no outbox (PERSONAL_DATA.md 3.5), so the scrub of 4.9 has
+nothing to do. The confirmation `evt.privacy.customer.erased` (`privacy.events`) is published
+**after the commit, and again on every redelivery** (4.10: the service has no outbox), with
+`erasure.ConfirmationPublisher`, which strips the identity from the context. A failed publish returns the
+error, so the message is redelivered and the idempotent erase confirms again. The counts are the rows
+deleted per table and the audit rows redacted; the outcome is `erased` when data was deleted, otherwise
+`nothing_found`.
+
+`dead_lettered_completions` (3.5) is not deleted by this erase: it is the follow-up
+`real-gdpr-erasure-customer-engagement-dead-letters` (which also owns the broker's
+`q.customer.engagement.dlq`). Enabling the consumer in a cluster is gated on that task
+(`raise-gitops-customer-engagement-erasure-items`).
+
+### 10.3 Late writes (the tombstone ledger check)
+A completed or created event can arrive after the erase (a redelivery, a dead-letter re-drive, the
+checkout still running). With the consumer on, every write that could recreate the customer's data takes
+the customer's advisory lock and reads the ledger inside its own transaction (`Repo.guardWrite`):
+`CreateMessage`, `Accrue` and `SaveDeadLetter` return `domain.ErrCustomerErased`. The use case
+(`droppedWhenErased`) turns it into a dropped event: nothing is stored or sent, the event is acknowledged
+and the log line names the order or bill, never the customer. The advisory lock serialises the write with the erase, so a
+write either commits first (and the erase removes it) or sees the ledger: `TestErase_RacesWithWritesWithoutLeavingTheCustomer`. An
+order-completed event whose notification finds the customer erased is dropped before the customer lookup
+(an erased customer is unknown to Customer Management, which would dead-letter the event and keep its
+body). A replay of a dead letter whose customer was erased meanwhile answers `404`. `Reverse`, `Redeem`
+and `Expire` write only on top of an existing account or lot, which the erase deleted, so they cannot
+recreate data. The read APIs need no check: the rows are gone.
+
+### 10.4 Migrations
+`000010_erased_customers` (the ledger) and `000011_audit_redact` (the function, rendered from the kit
+with the whitelist of each table: a redacted audit row keeps ids, state, points, amounts and times, never
+the subject, the content, the redemption reference, the items or the detail of a dead letter;
+`TestAuditWhitelistCoversTheNonPersonalColumns` fails when a column is added without a decision).
+Both start with `SET LOCAL lock_timeout = '5s'` (MIGRATIONS.md s.3). The down of 000010 is lossy (marked
+`-- LOSSY:`): it drops the ledger. The older image still works after the up (the tables and functions are
+new and unused by it).

@@ -589,6 +589,15 @@
       "arguments": {}
     },
     {
+      "name": "q.customer-engagement.customer.erasure.dlx",
+      "vhost": "/",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
       "name": "q.rating.dlx",
       "vhost": "/",
       "type": "fanout",
@@ -1518,6 +1527,22 @@
     },
     {
       "name": "q.customer.engagement.bills.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "q.customer-engagement.customer.erasure",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "q.customer-engagement.customer.erasure.dlx"
+      }
+    },
+    {
+      "name": "q.customer-engagement.customer.erasure.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -2921,6 +2946,22 @@
       "source": "q.customer.engagement.bills.dlx",
       "vhost": "/",
       "destination": "q.customer.engagement.bills.dlq",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "customer.events",
+      "vhost": "/",
+      "destination": "q.customer-engagement.customer.erasure",
+      "destination_type": "queue",
+      "routing_key": "evt.customer.deleted",
+      "arguments": {}
+    },
+    {
+      "source": "q.customer-engagement.customer.erasure.dlx",
+      "vhost": "/",
+      "destination": "q.customer-engagement.customer.erasure.dlq",
       "destination_type": "queue",
       "routing_key": "",
       "arguments": {}

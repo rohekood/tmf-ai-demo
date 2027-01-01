@@ -59,7 +59,8 @@ readinessProbe:
 # .completed, .held, .cancelled and .reviewed from ex.domain.order) and q.customer.engagement.bills
 # (evt.bill.issued from ex.domain.billing), each with a dead-letter exchange and queue, and asks
 # Customer Management for the customer's type by RPC (query.customer.get on customer.events). It
-# publishes no events (no outbox). Notifications go through the mock log channel: no e-mail or SMS
+# publishes nothing but, when env.erasure.queue is set, the erasure confirmation (evt.privacy.customer.erased
+# on privacy.events; no outbox). Notifications go through the mock log channel: no e-mail or SMS
 # provider is configured by this chart.
 env:
   secretName: tmf-secrets
@@ -96,6 +97,19 @@ env:
     # LOYALTY_REDEEM_MAX_SHARE: the largest share of an order points may pay for, a decimal above 0
     # and up to 1 with at most four places (service default 0.5).
     redeemMaxShare: ""
+  # GDPR erasure (docs/architecture/PERSONAL_DATA.md s.4): the queue the service consumes
+  # evt.customer.deleted from (CUSTOMER_ENGAGEMENT_ERASURE_QUEUE), normally
+  # q.customer-engagement.customer.erasure. EMPTY (the default) = the consumer is OFF and nothing is
+  # erased. Set it only once the queue, its dead-letter exchange and DLQ and the binding to
+  # customer.events exist on the broker (scripts/rabbitmq/definitions.json; the broker is provisioned
+  # by GitOps and the consumer declares queues passively) and the secret holds ERASURE_REF_KEY: hex,
+  # at least 32 bytes, the same value in every service (docs/PRODUCTION_SECRETS.md; delivered through
+  # SOPS in the gitops repository, keep it out of values). With the queue set the pod does not start
+  # without the key unless appEnv is a development value (dev, development, test, local).
+  erasure:
+    queue: ""
+    secretName: ""
+    secretKey: ERASURE_REF_KEY
   # Extra container env (list of EnvVar).
   extra: []
 

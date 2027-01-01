@@ -128,7 +128,7 @@ func (s *Service) OrderCreated(ctx context.Context, e domain.OrderEvent) error {
 	if skip {
 		return err
 	}
-	return s.notify(ctx, domain.TypeOrderCreated, e)
+	return droppedWhenErased(ctx, s.notify(ctx, domain.TypeOrderCreated, e), e.OrderID)
 }
 
 // OrderCompleted notifies the customer, then accrues the order's points. Both are idempotent per
@@ -141,9 +141,20 @@ func (s *Service) OrderCompleted(ctx context.Context, e domain.OrderEvent) error
 		return err
 	}
 	if err := s.notify(ctx, domain.TypeOrderCompleted, e); err != nil {
+		return droppedWhenErased(ctx, err, e.OrderID)
+	}
+	return droppedWhenErased(ctx, s.accrue(ctx, e), e.OrderID)
+}
+
+// droppedWhenErased turns domain.ErrCustomerErased into a success: the customer was erased
+// (docs/architecture/PERSONAL_DATA.md 4.5), so an event of theirs that arrives late stores nothing
+// and is acknowledged. The log line names the order or bill (ref), never the customer. Any other error is returned.
+func droppedWhenErased(ctx context.Context, err error, ref string) error {
+	if !errors.Is(err, domain.ErrCustomerErased) {
 		return err
 	}
-	return s.accrue(ctx, e)
+	slog.InfoContext(ctx, "event of an erased customer dropped: nothing stored", "ref", ref)
+	return nil
 }
 
 // accrue credits the completed order's points on the basis its customer's type decides: gross
@@ -215,7 +226,7 @@ func (s *Service) RecordDeadLetter(ctx context.Context, e domain.OrderEvent, cau
 		OrderID: e.OrderID, CustomerID: e.CustomerID, Items: e.Items, Reason: domain.ReasonOf(cause),
 		Detail: cause.Error(), State: domain.DeadLetterOpen, DeadLetteredAt: s.now().UTC(),
 	}
-	return s.tm.Run(ctx, func(ctx context.Context) error { return s.repo.SaveDeadLetter(ctx, d) })
+	return droppedWhenErased(ctx, s.tm.Run(ctx, func(ctx context.Context) error { return s.repo.SaveDeadLetter(ctx, d) }), e.OrderID)
 }
 
 // ListDeadLetters is the operator's list of dead-lettered completed events.
@@ -310,6 +321,10 @@ func (s *Service) ReplayCompleted(ctx context.Context, orderID string) (domain.R
 		out.Points = a.Points
 		return settle(domain.DeadLetterAccrued, d.Reason, d.Detail)
 	}); err != nil {
+		if errors.Is(err, domain.ErrCustomerErased) {
+			// The customer was erased meanwhile: their points are forfeited and the order is no longer known.
+			return domain.Replay{}, domain.ErrNotFound
+		}
 		return domain.Replay{}, err
 	}
 	if refused != nil {
@@ -346,7 +361,7 @@ func (s *Service) OrderHeld(ctx context.Context, e domain.OrderEvent) error {
 	if skip {
 		return err
 	}
-	return s.notify(ctx, domain.TypeOrderHeld, e)
+	return droppedWhenErased(ctx, s.notify(ctx, domain.TypeOrderHeld, e), e.OrderID)
 }
 
 // OrderCancelled reverses the order's loyalty points and notifies the customer when the cancel
@@ -370,7 +385,7 @@ func (s *Service) OrderCancelled(ctx context.Context, e domain.OrderEvent) error
 	if skip {
 		return err
 	}
-	return s.notify(ctx, domain.TypeOrderCancelled, e)
+	return droppedWhenErased(ctx, s.notify(ctx, domain.TypeOrderCancelled, e), e.OrderID)
 }
 
 // reversePoints takes back what of the order's points is still unspent, once per order. An order
@@ -507,7 +522,7 @@ func (s *Service) OrderReviewed(ctx context.Context, e domain.OrderEvent) error 
 	if skip {
 		return err
 	}
-	return s.notify(ctx, domain.TypeOrderRejected, e)
+	return droppedWhenErased(ctx, s.notify(ctx, domain.TypeOrderRejected, e), e.OrderID)
 }
 
 // triage decides what to do with an event before anything is written: an invalid one is refused
@@ -546,13 +561,14 @@ func (s *Service) notify(ctx context.Context, typ string, e domain.OrderEvent) e
 // BillIssued tells the customer a bill was issued: one message per bill (unique per bill and
 // type), sent through the channel like the order messages, with the same retry and ceiling. An
 // event that fails validation is refused (domain.ErrInvalidEvent, dead-lettered for an operator): a
-// bill notice is never dropped silently, as the event has no customer-less case.
+// bill notice is never dropped silently, as the event has no customer-less case (the one exception
+// is a customer who was erased: docs/architecture/PERSONAL_DATA.md 4.5).
 func (s *Service) BillIssued(ctx context.Context, e domain.BillEvent) error {
 	e.CustomerID = domain.CanonicalCustomerID(e.CustomerID)
 	if err := e.Validate(); err != nil {
 		return err
 	}
-	return s.deliver(ctx, domain.NewBillMessage(e, s.now()))
+	return droppedWhenErased(ctx, s.deliver(ctx, domain.NewBillMessage(e, s.now())), e.BillID)
 }
 
 // deliver stores the message (once), claims it, sends it through the channel and marks it sent;

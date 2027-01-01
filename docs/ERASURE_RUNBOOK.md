@@ -98,6 +98,7 @@ removes it.
 | `q.agreement.customer.erasure` (`.dlq`) | customer deleted (the id) | `customer.events` |
 | (party-management has no erasure queue of its own: it does not consume `evt.customer.deleted`; its confirmations go out through its outbox to `privacy.events`) | party deletion finalised (`cmd.party.finalize_deletion`, the party id), purge command | `party.events` (`customer.dlq` for commands) |
 | `q.agreement` (`.dlq`) | order completed (the customer id and the order items) | `ex.domain.order` |
+| `q.customer.engagement` and `q.customer.engagement.bills` (each with its `.dlq`) | order events and bills that name the customer id (a completed order with its items: a dead-lettered one is kept until an operator replays or purges it; the erase does not purge it yet, `real-gdpr-erasure-customer-engagement-dead-letters`) | `ex.domain.order`, `ex.domain.billing` |
 | `q.pricing.customer.sync` (`.dlq`) | customer created, updated | `tmf.events` |
 | `party.events` (`customer.dlq` for commands) | customer created | `tmf.events` |
 | `customer.events` (queue; `tmf.dlx` then `customer.dlq`) | party events (`evt.party.*`), not customer data | `tmf.events` |

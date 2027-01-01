@@ -172,18 +172,24 @@ stored in POCV for the length of a checkout (section 3.10) and arrive here as
 
 | Table | Personal data | Class | Purpose | Retention today | Erase |
 |---|---|---|---|---|---|
-| `communication_messages` (`customer-engagement/000001_init_schema.up.sql:3`; `bill_id` `000006_bill_messages.up.sql:6`) | `customer_id`, `subject`, `content` (order or bill ids, period, amount), `state`, `send_time` | D2 | TMF681 messages; idempotent per order or bill and type | none | delete |
-| `loyalty_accounts` (`:19`) | `customer_id`, `balance` | D2 | TMF658 account | none | delete (the points are forfeited) |
-| `loyalty_accruals` (`:28`; `customer_type` `000005_accrual_customer_type.up.sql:3`) | `customer_id`, `order_id`, points, basis | D2 | legacy ledger | none | delete |
-| `loyalty_transactions` (`000004_loyalty_transactions.up.sql:10`) | `customer_id`, `order_id`, `reference`, points | D2 | the ledger | none (points expire, rows stay) | delete |
+| `communication_messages` (`customer-engagement/000001_init_schema.up.sql:3`; `bill_id` `000006_bill_messages.up.sql:6`) | `customer_id`, `subject`, `content` (order or bill ids, period, amount), `state`, `send_time` | D2 | TMF681 messages; idempotent per order or bill and type | none | delete (done: `real-gdpr-erasure-customer-engagement`, `repository.Eraser`) |
+| `loyalty_accounts` (`:19`) | `customer_id`, `balance` | D2 | TMF658 account | none | delete (the points are forfeited; done) |
+| `loyalty_accruals` (`:28`; `customer_type` `000005_accrual_customer_type.up.sql:3`) | `customer_id`, `order_id`, points, basis | D2 | legacy ledger | none | delete (done) |
+| `loyalty_transactions` (`000004_loyalty_transactions.up.sql:10`) | `customer_id`, `order_id`, `reference`, points | D2 | the ledger | none (points expire, rows stay) | delete (done) |
 | `dead_lettered_completions` (`000007_dead_lettered_completions.up.sql`; `gap-025-customer-engagement-unclassified-replay`) | `customer_id`, `order_id`, `items` (the order's items with prices and VAT rates), `detail` (the error that refused it: the customer id again, no contact) | D2 | the completed-order events the consumer dead-lettered, kept so an operator can list them with their reason and replay the points by order id | none (a row stays after its replay, as the record of it) | **delete every row of the customer's `customer_id`, open and accrued ones alike** (a replay of an erased customer's order is then `404`: the order's points are forfeited with the account); no other service holds a copy. The broker's `q.customer.engagement.dlq` also holds the same event body: purge it of the customer's messages at erasure (`real-gdpr-erasure-customer-engagement`) |
-| `audit.logged_actions` | triggers `000002_audit.up.sql:62-66`, `000004_loyalty_transactions.up.sql:34`, `000007_dead_lettered_completions.up.sql` | D6 | audit (`user_name` of a replay is the operator's token subject: staff data) | none | redact |
+| `audit.logged_actions` | triggers `000002_audit.up.sql:62-66`, `000004_loyalty_transactions.up.sql:34`, `000007_dead_lettered_completions.up.sql` | D6 | audit (`user_name` of a replay is the operator's token subject: staff data) | none | redact (done: `000011_audit_redact.up.sql`, with the actor pseudonymisation: a `user_name` equal to the customer's id becomes the tombstone id) |
+| `erased_customers` (`000010_erased_customers.up.sql`) | `customer_ref` (HMAC of the canonical id, never the id), `erased_at` | none | the tombstone ledger (4.5): a late write of an erased customer is refused (`Repo.guardWrite`) | at least the backup retention plus 30 days, never under 90 days (4.5) | no prune job yet: `real-gdpr-erasure-customer-engagement-followups` (`erasure.LedgerPruneSQL`) |
 
 No e-mail or phone is stored: the recipient is resolved from Customer Management at send time
 (`internal/adapter/customer/rpc.go`), and the mock channel logs ids only
 (`services/customer-engagement/docs/ARCHITECTURE.md:312`). No outbox, no processed-event table:
 idempotency is the unique keys (`communication_messages_order_type_key`, `000001_init_schema.up.sql:14`,
-`communication_messages_bill_type_key`, `000006_bill_messages.up.sql:7`). Does **not** consume the event.
+`communication_messages_bill_type_key`, `000006_bill_messages.up.sql:7`). It consumes the event since
+`real-gdpr-erasure-customer-engagement` (`q.customer-engagement.customer.erasure`, off until
+`CUSTOMER_ENGAGEMENT_ERASURE_QUEUE` is set): the table rows above are deleted or redacted in one
+transaction, and the confirmation is published after the commit and on every redelivery (no outbox,
+so nothing to scrub, 4.9). `dead_lettered_completions` and the broker's `q.customer.engagement.dlq`
+stay with `real-gdpr-erasure-customer-engagement-dead-letters`.
 
 ### 3.6 appointment
 
@@ -895,7 +901,7 @@ concurrent transactions.
 | party-management | yes (3.2) | no `evt.customer.deleted` (the party is the person, not the customer): finalising a party deletion (`cmd.party.finalize_deletion`) hard-erases the person in one transaction (every table, attachment bytes included), redacts audit, scrubs the outbox, writes the ledger and confirms through the outbox; the manual purge goes through the same erase; a start-up sweep erases the parties earlier releases soft-deleted; no consumer queue of its own | `real-gdpr-erasure-party-management` |
 | account-payment | yes (3.3) | closes only | `real-gdpr-erasure-account-payment` |
 | credit-check | yes (3.4) | yes: deletes exemptions and a clean history, keeps and restricts a history with open arrears or a recent default (retention job), redacts audit, confirms (`retained` when kept) | `real-gdpr-erasure-credit-check` |
-| customer-engagement | yes (3.5) | no | `real-gdpr-erasure-customer-engagement` |
+| customer-engagement | yes (3.5) | yes (off until the queue variable is set; `dead_lettered_completions` pending) | `real-gdpr-erasure-customer-engagement`, `real-gdpr-erasure-customer-engagement-dead-letters` |
 | appointment | yes (3.6) | yes: cancels the live visits and withdraws their dispatch from the WFM (each in its own transaction, before the erase transaction, so a slow provider cannot roll the erase back; a retry carries on), then in one transaction sets the customer, order and place links to empty, redacts audit (work orders by order id), scrubs the outbox (except the pseudonymised cancel events of the visits it cancelled, which the relay publishes), writes the ledger and confirms through the outbox; a late booking is refused (`customerErased`, 409) | `real-gdpr-erasure-appointment`, `real-gdpr-erasure-appointment-followups` |
 | order-management | yes (3.7) | yes: anonymises orders, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-order-management` |
 | quote | yes (3.7) | yes: deletes unaccepted quotes and priced carts, anonymises accepted quotes, redacts audit, scrubs outbox, confirms | `real-gdpr-erasure-quote` |

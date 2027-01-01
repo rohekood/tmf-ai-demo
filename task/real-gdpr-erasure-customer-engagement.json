@@ -1,7 +1,7 @@
 {
   "title": "GDPR erasure: customer-engagement erases or anonymises a customer's data on evt.customer.deleted",
   "description": "Priority: P1. customer-engagement holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Notifications and the loyalty ledger are keyed by customer id (migrations 000001, 000004, 000006). Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/customer-engagement",
   "skill": "service-architecture-review",
@@ -12,7 +12,7 @@
   "checklist": [
     {
       "step": "customer-engagement consumes evt.customer.deleted from its own durable queue q.customer-engagement.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
-      "done": false
+      "done": true
     },
     {
       "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: communication_messages, loyalty_accounts, loyalty_accruals, loyalty_transactions deleted for the customer (points forfeited); a second delivery changes nothing and still confirms; unknown customer is nothing_found",
@@ -33,6 +33,69 @@
     {
       "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
       "done": false
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T14:36:23Z",
+      "recorded_by": "task-worker",
+      "decision": "The erasure confirmation is published directly after the commit and again on every redelivery, and there is no outbox scrub (the checklist's outbox step is not applicable).",
+      "rationale": "customer-engagement has no outbox and no outbox_events table (PERSONAL_DATA.md 3.5), so nothing names the customer there; PERSONAL_DATA.md 4.10 and 4.13 say a service without an outbox publishes with erasure.ConfirmationPublisher after the commit and on every redelivery, as agreement does. Rejected: adding an outbox table and relay just for one event (a new relay, migration and pruner for a service that publishes nothing else)."
+    },
+    {
+      "timestamp": "2027-01-01T14:36:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer ids were already canonical before this task: no canonical-id follow-up task and no gate on it.",
+      "rationale": "Migration 000008 (gap-025 API auth follow-up, merged in #1057) rewrote every stored customer id to canonical form on all five tables and added a BEFORE INSERT OR UPDATE trigger that keeps it so; the use case canonicalises every id it stores and matches (domain.CanonicalCustomerID). The eraser canonicalises the event's id the same way, so an id in any form of a uuid finds the rows (TestErase_FindsTheCustomerWhateverTheFormOfTheId). Unlike order-decomposition no row can hold a non-canonical id, so enabling the consumer does not wait on a canonicalisation task."
+    },
+    {
+      "timestamp": "2027-01-01T14:36:23Z",
+      "recorded_by": "task-worker",
+      "decision": "The consumer is off by default: CUSTOMER_ENGAGEMENT_ERASURE_QUEUE unset = not consumed and no publisher or key needed; the chart value env.erasure.queue is empty by default; compose sets it.",
+      "rationale": "Apps run with RABBITMQ_PASSIVE_DECLARE=true and Flux rolls images out automatically, so a consumer of a queue the broker does not have yet would stop the pod's consumers (worker rule for new consumers). I did not check tmf-gitops (on hold, and the rule says to gate unless confirmed not deployed). The chart renders ERASURE_REF_KEY and the queue variable only when env.erasure.queue is set, so an old secret without the key does not stop the pod. Chart 0.2.0, umbrella 0.56.0, Chart.lock refreshed from a temp copy. Compose turns it on because its broker is provisioned from definitions.json."
+    },
+    {
+      "timestamp": "2027-01-01T14:36:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Queue name q.customer-engagement.customer.erasure, as the checklist says, not q.customer.engagement.customer.erasure.",
+      "rationale": "The existing queues of this service use dots (q.customer.engagement), the checklist and the convention q.<service>.customer.erasure with the service name customer-engagement use a hyphen; the checklist is authoritative and the order-decomposition sibling did the same. The queue is a constant of the deployment (env), not of the code."
+    },
+    {
+      "timestamp": "2027-01-01T14:36:23Z",
+      "recorded_by": "task-worker",
+      "decision": "audit user_name is pseudonymised on erasure (PseudonymiseActor: true in migration 000011).",
+      "rationale": "Owner decision 2026-12-29 (PERSONAL_DATA.md 4.8): the customer's own self-service writes carry their id as user_name. TransactionManager.Run already records the actor through audituser.FromContext, which canonicalises a uuid actor, so the exact match finds it (TestErase_PseudonymisesTheCustomersOwnActorName). Staff and system names are kept."
+    },
+    {
+      "timestamp": "2027-01-01T14:36:23Z",
+      "recorded_by": "task-worker",
+      "decision": "What a redacted audit row keeps: ids, state, type, points, balance, amounts, order and bill ids and timestamps; dropped are subject, content, the redemption reference, and the items and detail of a dead letter.",
+      "rationale": "PERSONAL_DATA.md 4.8 keeps only non-personal keys. subject and content are free text with order ids and amounts; reference is a caller-chosen string that may embed something identifying; items and detail of a dead letter are the order body and the error (which names the customer). order_id and bill_id stay: they are ids the other services keep as well. TestAuditWhitelistCoversTheNonPersonalColumns forces a decision for every column added later."
+    },
+    {
+      "timestamp": "2027-01-01T14:36:23Z",
+      "recorded_by": "task-worker",
+      "decision": "The tombstone guard (late writes) covers CreateMessage, Accrue and SaveDeadLetter, and drops the event; a replay of an erased customer's order answers 404. SaveDeadLetter's guard is done here, its row deletion and the DLQ purge stay with real-gdpr-erasure-customer-engagement-dead-letters.",
+      "rationale": "Section 4.5 says every handler or command that could recreate the customer's data checks the ledger. Reverse, Redeem and Expire only write on top of an existing account or lot, which the erase deleted, so they cannot recreate data. An erased customer is unknown to Customer Management, so without a check an erased customer's completed event would be dead-lettered and the dead letter (items, detail) stored: guarding SaveDeadLetter and dropping the event before the lookup prevents that. The dead-letters task keeps its own checklist (not edited): deleting existing dead_lettered_completions rows and the DLQ. Enabling the consumer in a cluster is gated on that task through raise-gitops-customer-engagement-erasure-items, so no erased customer keeps a dead letter in production."
+    },
+    {
+      "timestamp": "2027-01-01T14:36:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Tombstone check holds the customer's advisory lock (pg_advisory_xact_lock on the customer_ref) for the rest of the writing transaction, as agreement and order-decomposition do.",
+      "rationale": "Serialises a late write with the erase: it commits first (and the erase removes it) or sees the ledger. It serialises deliveries of one customer while a send is in flight (up to the 10 s send bound); acceptable because the consumer handles one message at a time anyway. Rejected: a ledger check without the lock (a write that started before the erase committed could survive it)."
+    },
+    {
+      "timestamp": "2027-01-01T14:36:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Compose: the customer-engagement block gets CUSTOMER_ENGAGEMENT_ERASURE_QUEUE, APP_ENV (default local) and ERASURE_REF_KEY. definitions.json: only this service's exchange, queue, DLQ and two bindings were added.",
+      "rationale": "Same as agreement. The shared files were edited only in customer-engagement's own blocks; the umbrella Chart.yaml version is bumped by one minor and Chart.lock refreshed, as docs/KUBERNETES.md s.6 requires even when another PR bumps it (the later merger rebases)."
+    },
+    {
+      "timestamp": "2027-01-01T14:36:23Z",
+      "recorded_by": "task-worker",
+      "decision": "Ledger pruning is a follow-up (real-gdpr-erasure-customer-engagement-followups), not part of this task.",
+      "rationale": "Every erasing service defers it to real-data-retention-policy; the retention figure depends on the deployer's backup retention, which the repository does not record (PERSONAL_DATA.md 4.5 item 4)."
     }
   ]
 }

@@ -21,6 +21,7 @@ import (
 
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/rabbitmq"
@@ -47,6 +48,21 @@ const (
 	billQueue       = "q.customer.engagement.bills"
 )
 
+// The GDPR erasure consumer (docs/architecture/PERSONAL_DATA.md 4.3): evt.customer.deleted on the
+// exchange customer.events, on the service's own durable queue (a queue per service, so one
+// service's failure never blocks another's erasure) named by CUSTOMER_ENGAGEMENT_ERASURE_QUEUE,
+// normally q.customer-engagement.customer.erasure, with its dead-letter exchange and DLQ in
+// scripts/rabbitmq/definitions.json. It is off while the variable is unset: the deployment must
+// provision ERASURE_REF_KEY and the queue first (services/customer-engagement/docs/ARCHITECTURE.md,
+// "GDPR erasure"), because the broker declares queues passively and a queue missing there would stop
+// the consumers.
+const (
+	erasureQueueEnv        = "CUSTOMER_ENGAGEMENT_ERASURE_QUEUE"
+	customerEventsExchange = "customer.events"
+	// publisherConnectionName is the name the broker UI lists the erasure confirmations' connection under.
+	publisherConnectionName = "tmf-customer-engagement-publisher"
+)
+
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
 // and the HTTP bind, so run's failure paths can be reached without breaking a live dependency and
 // the port can be kernel-assigned.
@@ -60,6 +76,10 @@ var (
 	listen           = health.Listen
 	// newRPCClient builds the Customer Management query client (its own broker connection: the
 	// consumer's one is rebuilt on reconnect, the RPC client reconnects itself).
+	// newPublisher builds the publisher of the erasure confirmations.
+	newPublisher = func(url string) (rabbitmq.Publisher, error) {
+		return rabbitmq.NewNamedPublisher(url, publisherConnectionName)
+	}
 	newRPCClient = func(url string) (rpcClient, error) {
 		c, err := rabbitmq.NewRPCClient(url, rabbitmq.WithConnectionName(connectionName+"-rpc"))
 		if err != nil {
@@ -195,6 +215,21 @@ func run(ctx context.Context, getEnv func(string) string) error {
 		return err
 	}
 
+	// With the erasure consumer on, the erasure keys are required: without ERASURE_REF_KEY the
+	// service does not start, unless APP_ENV is one of dev, development, test or local (then the
+	// public development key is used and a warning logged).
+	erasureQueue := getEnv(erasureQueueEnv)
+	var erasureKeys *erasure.Keys
+	var repoOpts []repository.Option
+	if erasureQueue != "" {
+		if erasureKeys, err = erasure.LoadConsumerKeys(getEnv); err != nil {
+			return err
+		}
+		repoOpts = append(repoOpts, repository.WithErasureKeys(erasureKeys))
+	} else {
+		slog.Warn(erasureQueueEnv + " is not set: evt.customer.deleted is not consumed, a deleted customer's messages and loyalty points are not erased")
+	}
+
 	db, err := gormpool.Open(gormPostgres.Open(dbURL), getEnv, repository.GormConfig())
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
@@ -214,9 +249,21 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	}
 	defer func() { _ = rpc.Close() }()
 
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), channel.NewLog(logger),
+	uc := usecase.New(repository.NewRepo(db, repoOpts...), repository.NewTransactionManager(db), channel.NewLog(logger),
 		customer.New(rpc), usecase.WithRules(rules))
 	events := handler.NewEvents(uc)
+	var eraser *handler.ErasureHandler
+	if erasureKeys != nil {
+		// The service has no outbox, so the erasure confirmation is published directly, after the
+		// commit and again on every redelivery of evt.customer.deleted; a failed publish is retried.
+		pub, err := newPublisher(rabbitURL)
+		if err != nil {
+			return fmt.Errorf("failed to create publisher: %w", err)
+		}
+		defer func() { _ = pub.Close() }()
+		eraser = handler.NewErasureHandler(usecase.NewEraseCustomer(repository.NewEraser(db, erasureKeys), erasureKeys,
+			erasure.NewConfirmationPublisher(pub), time.Now))
+	}
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
@@ -250,7 +297,23 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", billQueue, rabbitmq.EvtBillIssued, err)
 		}
-		return func() { _ = bills.Close(); _ = c.Close() }, nil
+		closeAll := func() { _ = bills.Close(); _ = c.Close() }
+		if eraser != nil {
+			// evt.customer.deleted: erase the customer's messages and points, redact the audit rows
+			// and write the tombstone in one transaction. A malformed body is dead-lettered without
+			// retries, a database failure is retried.
+			xc, err := newConsumerFunc(conn, customerEventsExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+			if err != nil {
+				closeAll()
+				return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
+			}
+			closeAll = func() { _ = xc.Close(); _ = bills.Close(); _ = c.Close() }
+			if err := eraser.Bind(xc); err != nil {
+				closeAll()
+				return nil, fmt.Errorf("failed to subscribe %s: %w", erasureQueue, err)
+			}
+		}
+		return closeAll, nil
 	}
 	conn, err := dialRabbit(rabbitURL)
 	if err != nil {

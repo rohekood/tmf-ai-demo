@@ -9,15 +9,25 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"tmf/pkg/erasure"
 	"tmf/services/customer-engagement/internal/core/domain"
 	"tmf/services/customer-engagement/internal/core/ports"
 )
 
 // Repo implements ports.Repository.
-type Repo struct{ db *gorm.DB }
+type Repo struct {
+	db   *gorm.DB
+	keys *erasure.Keys // nil: the tombstone ledger is not read (the erasure consumer is off)
+}
 
 // NewRepo returns a repository over db.
-func NewRepo(db *gorm.DB) *Repo { return &Repo{db: db} }
+func NewRepo(db *gorm.DB, opts ...Option) *Repo {
+	r := &Repo{db: db}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
+}
 
 var _ ports.Repository = (*Repo)(nil)
 
@@ -30,10 +40,13 @@ func notFound(err error) error {
 
 // CreateMessage inserts the message unless its order already has one of the type (the unique key
 // on (order_id, type)), or its bill (the unique key on (bill_id, type)), in which case the stored
-// one is returned.
+// one is returned. domain.ErrCustomerErased when the customer was erased (nothing is stored).
 func (r *Repo) CreateMessage(ctx context.Context, m domain.Message) (domain.Message, bool, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
+		return domain.Message{}, false, err
+	}
+	if err := r.guardWrite(tx, m.CustomerID); err != nil {
 		return domain.Message{}, false, err
 	}
 	row := messageModel(m)
@@ -178,10 +191,14 @@ func (r *Repo) ListMessages(ctx context.Context, customerID string, offset, limi
 
 // Accrue records the accrual and credits the customer's account (created with accountID on the
 // first one). The unique key on the order is the idempotency: a second accrual of an order inserts
-// nothing, credits nothing and reports false.
+// nothing, credits nothing and reports false. domain.ErrCustomerErased when the customer was
+// erased (nothing is stored).
 func (r *Repo) Accrue(ctx context.Context, a domain.Accrual, accountID string) (bool, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
+		return false, err
+	}
+	if err := r.guardWrite(tx, a.CustomerID); err != nil {
 		return false, err
 	}
 	row := AccrualModel{
@@ -416,10 +433,14 @@ func (r *Repo) GetTransaction(ctx context.Context, id string) (domain.Transactio
 }
 
 // SaveDeadLetter inserts the dead letter, or refreshes an open one of the same order (an event
-// dead-lettered again after a manual re-drive); an accrued one is left alone.
+// dead-lettered again after a manual re-drive); an accrued one is left alone. domain.ErrCustomerErased
+// when the customer was erased (nothing is stored).
 func (r *Repo) SaveDeadLetter(ctx context.Context, d domain.DeadLetter) error {
 	tx, err := WriteTx(ctx)
 	if err != nil {
+		return err
+	}
+	if err := r.guardWrite(tx, d.CustomerID); err != nil {
 		return err
 	}
 	row := DeadLetterModel{
