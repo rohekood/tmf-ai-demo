@@ -1,7 +1,7 @@
 {
   "title": "qualification: enforce the session expiry and delete expired sessions",
   "description": "Priority: P2. qualification_sessions.expires_at is set to 24 hours but never enforced by storage: the RPC refuses to serve an expired session, yet the row, with the typed street address (personal data, docs/architecture/PERSONAL_DATA.md 3.8), stays for ever, and so do the anonymous ones (no customer id) that a customer erasure cannot reach. Split from real-gdpr-erasure-qualification, which deletes a customer's sessions on evt.customer.deleted. The period between expiry and deletion is a retention value (see real-data-retention-policy); the recommendation is to delete a session as soon as it has expired plus a short grace period (default 24 hours, configuration).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification",
   "skill": "service-architecture-review",
@@ -22,7 +22,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:22:58Z",
@@ -60,5 +59,12 @@
     "pr_number": 1100,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1100",
     "pushed_at": "2027-01-01T13:29:03Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T15:05:28Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1100",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI at head 32c249c1 green, incl. Go (services/qualification) (race tests with TestSessionPruner_*, expired-session tests, 100% coverage gate), Go modules standalone. Local container tests could not run (kernel key quota full); locally passed: lint, vet, gofmt, check-modules-standalone, check-external-doc-citations, non-DB unit tests, migration 9-11 round trip. merge-tree clean against origin/main and PR #1076's branch. The two mutations (skip redaction; prune without grace) were assessed by reading only, not run: the redaction test asserts no street/customer/plain id remains in audit rows, and the grace tests keep an expired-inside-grace row that must survive. Clock: columns are TIMESTAMP, now() AT TIME ZONE 'UTC' is correct and shared by Get, FindExpired and pruner. Migration 000011 has lock_timeout in up and down, additive, older image unaffected. 24h grace is a configurable service default (TMF679/TMF645 set no post-validity lifecycle). Non-blocking findings in real-qualification-session-expiry-retention-followups."
   }
 }
