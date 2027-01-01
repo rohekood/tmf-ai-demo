@@ -64,5 +64,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Pin 0.12.0 + digest consistent across ci.yml, scripts/shellcheck.sh, harness.json setup and scripts/README.md. Local v0.12.0 shellcheck -x clean on scripts/shellcheck.sh; harness.json valid. Devcontainer install is not in this PR by design (no .devcontainer in repo; split to ci-shellcheck-workspace-devcontainer-install, stale v0.10.0 text corrected to v0.12.0 by reviewer). Follow-ups in ci-shellcheck-devcontainer-setup-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T20:23:02Z",
+    "verdict": "merge",
+    "notes": "Read full diff; pin v0.12.0+digest identical in ci.yml SHELLCHECK_IMAGE, scripts/shellcheck.sh, harness.json setup, scripts/README.md. Workspace install task (created by this PR) asks checksum-verified v0.12.0 install. Checklist vs origin/main and 52f5ea1e: no item deleted, MOVED item text unchanged from 52f5ea1e. Local shellcheck 0.12.0 -x clean, harness.json valid, validate-task-board clean (1158 files). diff 52f5ea1e..HEAD is task JSON only; only tasks created by this PR touched. CI green at 52f5ea1e."
   }
 }
