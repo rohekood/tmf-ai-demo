@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from e2e-order-state-completed-after-saga-followups-followups review",
   "description": "Non-blocking findings from the review of PR #977 (https://github.com/rohekood/tmf-ai-demo/pull/977) for task e2e-order-state-completed-after-saga-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "tests/e2e",
   "depends_on": [
@@ -13,11 +13,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/e2e-order-state-completed-after-saga-followups-followups-followups",
     "pr_number": 1022,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1022",
     "pushed_at": "2027-01-01T01:35:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T02:25:26Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1022",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Guard on repo ok; ci-changed-modules.test.sh passes; shellcheck v0.10.0 clean on both scripts; check-modules-standalone ok; CI summary pass. Mutations: old script fails trailing-comment-with-quotes case; quote toggle broken fails slashes-in-string case. Escaped quotes handled. Go raw strings containing // or quote are not handled (fails loud, false FAIL); a // inside a /* */ block comment truncates the line, so a real call after it on the same line is dropped (false pass, contrived, non-gofmt). Both tracked as follow-ups."
   }
 }
