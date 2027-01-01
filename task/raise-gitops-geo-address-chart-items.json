@@ -64,7 +64,7 @@
       "rationale": "Checked code and charts: no gap found beyond the wording drift above. The Secret, queue-argument and strict-default items are already tracked by raise-gitops-geo-address-id-key-secret, raise-gitops-geo-address-rpc-queue-ttl and raise-gitops-geo-address-strict-default; the follow-up references them rather than duplicating their scope."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/raise-gitops-geo-address-chart-items",
     "pr_number": 1200,
