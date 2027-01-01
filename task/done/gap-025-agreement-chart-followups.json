@@ -48,5 +48,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework 1 (board-only PR). Duplicate task file deleted; item 3 text identical to main and ticked; items 1 and 2 verbatim MOVED, carried unticked on gap-025-agreement-chart-auth-wiring; decisions append-only; validator clean. Both raise-gitops tasks confirmed closed in task/done on main (#1223). Minor: decision cites 'item 8' but the overlap/dedup item in raise-gitops-agreement-deployment-items-followups is item 7 (7 items on main); tracked in gap-025-agreement-chart-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T23:43:41Z",
+    "verdict": "merge",
+    "notes": "Board-only PR. Re-checked: item 3 text identical to main and ticked; items 1 and 2 verbatim MOVED, carried unticked in gap-025-agreement-chart-auth-wiring (depends_on gap-025-agreement-read-api-auth); no duplicate gitops task on main or branch; both raise-gitops-agreement-chart-items and -deployment-items are in task/done on main; decisions append-only (main had none); follow-up file well formed (item 8 is really item 7, confirmed against main); validate_tasks.py clean (1264 files). No code changed, so tests/coverage not applicable."
   }
 }
