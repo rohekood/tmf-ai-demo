@@ -1,6 +1,6 @@
 # Field workforce management (WFM) provider contract
 
-Port: `Workforce` (`services/appointment/internal/core/ports/ports.go:130`). Stand-in:
+Port: `Workforce` (`services/appointment/internal/core/ports/ports.go:134`). Stand-in:
 `StandIn` (`services/appointment/internal/adapter/workforce/standin/standin.go:27`).
 Status: the stand-in is a test double, for test and staging only. Production runs a real
 provider's adapter; `APPOINTMENT_WFM_PROVIDER` selects the adapter and the service refuses the
@@ -19,16 +19,16 @@ repository.
 The only caller is the Appointment service (`services/appointment`). It talks to the WFM in four
 situations:
 
-* **Search**: `SearchTimeSlots` (`SearchTimeSlots`, `services/appointment/internal/usecase/scheduling.go:123`) reads the
+* **Search**: `SearchTimeSlots` (`SearchTimeSlots`, `services/appointment/internal/usecase/scheduling.go:140`) reads the
   roster with `Technicians` and offers a slot when at least one technician can take it and holds
   no appointment of the platform in it.
-* **Booking, reschedule and reassignment** (`Book`, `services/appointment/internal/usecase/scheduling.go:178`;
-  `moveTo`, `services/appointment/internal/usecase/scheduling.go:317`; `AssignTechnician`,
-  `services/appointment/internal/usecase/scheduling.go:374`): the technician is read again with
+* **Booking, reschedule and reassignment** (`Book`, `services/appointment/internal/usecase/scheduling.go:195`;
+  `moveTo`, `services/appointment/internal/usecase/scheduling.go:393`; `AssignTechnician`,
+  `services/appointment/internal/usecase/scheduling.go:450`): the technician is read again with
   `TechnicianForBooking` just before the change commits, then the work order is handed over with
-  `Dispatch` inside the same database transaction (`services/appointment/internal/usecase/scheduling.go:208`).
-* **Cancellation** (`Cancel`, `services/appointment/internal/usecase/scheduling.go:232`): `CancelDispatch`
-  withdraws the work order in the cancel transaction (`CancelDispatch`, `services/appointment/internal/usecase/scheduling.go:254`).
+  `Dispatch` inside the same database transaction (`services/appointment/internal/usecase/scheduling.go:230`).
+* **Cancellation** (`Cancel`, `services/appointment/internal/usecase/scheduling.go:254`): `CancelDispatch`
+  withdraws the work order in the cancel transaction (`CancelDispatch`, `services/appointment/internal/usecase/scheduling.go:294`).
 * **Status** (inbound): the WFM tells the platform that a visit started or finished, section 2.6.
 
 The platform keeps its own booking record, the guard against a technician being booked twice in a
@@ -44,7 +44,7 @@ All outbound operations take a `context.Context`; the adapter enforces the deadl
 and honours cancellation. Reads are idempotent by nature; `Dispatch` and `CancelDispatch` are
 idempotent by key (section 3). Checks and changes of different work orders may run concurrently.
 
-### 2.1 Technicians (`Technicians`, `services/appointment/internal/core/ports/ports.go:133`)
+### 2.1 Technicians (`Technicians`, `services/appointment/internal/core/ports/ports.go:137`)
 
 Returns every technician the provider offers, ordered by id, with the availability in force. Called
 once per slot search and once per booking without a requested technician. An empty list is a valid
@@ -75,12 +75,12 @@ Shift times are UTC: the provider converts its local schedule, including dayligh
 UTC before it answers. The platform validates what it reads (`Validated`,
 `services/appointment/internal/core/domain/availability.go:142`); an adapter must not return a technician that fails it.
 
-### 2.2 Technician (`Technician`, `services/appointment/internal/core/ports/ports.go:135`)
+### 2.2 Technician (`Technician`, `services/appointment/internal/core/ports/ports.go:139`)
 
 Returns one technician by id. An id the provider does not have is `domain.ErrNotFound`
 (`ErrNotFound`, `services/appointment/internal/core/domain/domain.go:52`). It must return what `Technicians` lists for the same id.
 
-### 2.3 TechnicianForBooking (`TechnicianForBooking`, `services/appointment/internal/core/ports/ports.go:141`)
+### 2.3 TechnicianForBooking (`TechnicianForBooking`, `services/appointment/internal/core/ports/ports.go:145`)
 
 Same request and answer as 2.2, for the last check before a booking, reschedule or reassignment
 commits: the platform asks "can this technician still take the slot?" on the answer. It is called
@@ -90,14 +90,14 @@ asked to lock anything. If the provider changes a shift between this read and th
 booking stands and the provider learns of it by the dispatch of the same transaction (section 2.4),
 which it may refuse with `domain.ErrSlotUnavailable`.
 
-### 2.4 Dispatch (`Dispatch`, `services/appointment/internal/core/ports/ports.go:146`)
+### 2.4 Dispatch (`Dispatch`, `services/appointment/internal/core/ports/ports.go:150`)
 
 Hands a work order to the provider, or replaces the version it holds. Called when an appointment is
 booked, rescheduled or its technician changed, before the platform's transaction commits, so a
 failure undoes the change.
 
-Request (`DispatchRequest`, `services/appointment/internal/core/ports/ports.go:100`, built by `dispatchOf`,
-`services/appointment/internal/usecase/scheduling.go:495`):
+Request (`DispatchRequest`, `services/appointment/internal/core/ports/ports.go:104`, built by `dispatchOf`,
+`services/appointment/internal/usecase/scheduling.go:571`):
 
 | Field | Type | Required | Constraint |
 |---|---|---|---|
@@ -120,7 +120,7 @@ does not end after it starts), or an error wrapping `domain.ErrWorkforceUnavaila
 On `ErrSlotUnavailable` a booking without a requested technician tries the next technician; with a
 requested one the customer sees a conflict.
 
-### 2.5 CancelDispatch (`CancelDispatch`, `services/appointment/internal/core/ports/ports.go:149`)
+### 2.5 CancelDispatch (`CancelDispatch`, `services/appointment/internal/core/ports/ports.go:153`)
 
 Withdraws the work order from the provider. Called when the appointment is cancelled. A work order
 the provider does not hold, or has already had withdrawn, succeeds. The only request field is the
@@ -133,14 +133,14 @@ The provider reports what happens in the field by calling the platform, not the 
 `PATCH /tmf-api/workOrderManagement/v4/workOrder/{workOrderId}` with
 `Content-Type: application/merge-patch+json` and the body `{"state": "inProgress"}` when the
 technician has started the visit, then `{"state": "completed"}` when it is done. The handler is
-`services/appointment/internal/adapter/handler/handler.go:258` (`ChangeWorkOrderState`), the use case
-`ChangeWorkOrderState` (`services/appointment/internal/usecase/scheduling.go:574`). Rules, from `Transition`
-(`Transition`, `services/appointment/internal/core/domain/domain.go:131`):
+`services/appointment/internal/adapter/handler/handler.go:381` (`ChangeWorkOrderState`), the use case
+`ChangeWorkOrderState` (`services/appointment/internal/usecase/scheduling.go:667`). Rules, from `Transition`
+(`Transition`, `services/appointment/internal/core/domain/domain.go:135`):
 
 * A visit starts before it is completed: `completed` on a work order that is not `inProgress` is a
   409.
 * **Neither can happen before the slot starts.** A request whose time (the platform's clock) is
-  before `start` of the slot is a 409 (`services/appointment/internal/core/domain/domain.go:145`, `Before`).
+  before `start` of the slot is a 409 (`services/appointment/internal/core/domain/domain.go:149`, `Before`).
   The first instant of the slot is allowed. The provider reports real visits, which are never
   early; if it must report an early start it asks for the appointment to be rescheduled.
   This also holds for an order that is already `inProgress` with a slot still ahead (the clock
@@ -192,14 +192,14 @@ Section 6 says how the provider authenticates.
 **Definite** outcomes (`ErrNotFound`, `ErrSlotUnavailable`, a validation error) are final: the
 platform records nothing and tells the caller. A **transient** outcome has the same effect on the
 platform's data (the transaction rolls back: no appointment, no event) and is answered to the
-caller as 503 (`ErrWorkforceUnavailable`, `services/appointment/internal/adapter/handler/handler.go:377`); the
+caller as 503 (`ErrWorkforceUnavailable`, `services/appointment/internal/adapter/handler/handler.go:553`); the
 caller tries again. The use case never retries a failed call itself, so a transient error reaches
 the customer unless the adapter's own retry (section 5) absorbed it. An error from the provider is
 never passed to the customer; the handler logs it and answers a fixed message.
 
-`domain.ErrNotSupported` (`ErrNotSupported`, `services/appointment/internal/core/domain/domain.go:66`) is not a provider outcome: it is the use case saying
+`domain.ErrNotSupported` (`ErrNotSupported`, `services/appointment/internal/core/domain/domain.go:70`) is not a provider outcome: it is the use case saying
 the technician admin API does not exist when the adapter owns the roster elsewhere (501, `ErrNotSupported`,
-`services/appointment/internal/adapter/handler/handler.go:380`).
+`services/appointment/internal/adapter/handler/handler.go:556`).
 
 An error must never carry a customer id, order id or place. The adapter strips them before it
 wraps a provider's message.
@@ -216,9 +216,9 @@ The platform needs, and recommends as the contract of an adapter:
   (`appointmentTimeout`, `services/self-service/bff/internal/transport/http/me_appointment_handlers.go:25`).
 * **Ceiling in the use case:** the platform does not rely on the adapter for that bound. Every
   `Dispatch` and `CancelDispatch` made inside a transaction (`boundedWFM`,
-  `services/appointment/internal/usecase/scheduling.go:447`; used by `dispatch` and `cancelDispatch`
+  `services/appointment/internal/usecase/scheduling.go:523`; used by `dispatch` and `cancelDispatch`
   in `Book`, `Cancel`, `moveTo` and `AssignTechnician`) runs under a context with a deadline,
-  5 seconds by default (`DefaultWorkforceTimeout`, `services/appointment/internal/usecase/scheduling.go:51`),
+  5 seconds by default (`DefaultWorkforceTimeout`, `services/appointment/internal/usecase/scheduling.go:61`),
   set with `APPOINTMENT_WFM_TIMEOUT` (a positive Go duration such as `3s`; anything else stops the
   start, `readWorkforceConfig`, `services/appointment/cmd/server/workforce.go:51`). A call
   still running at the deadline is cut off and the write fails as `domain.ErrWorkforceUnavailable`
@@ -308,9 +308,9 @@ adapter there is; any other value stops the start (`readWorkforceConfig`,
 `services/appointment/cmd/server/workforce.go:51`). With `APP_ENV=production` (or `prod`) the stand-in is
 refused too, unless `APPOINTMENT_WFM_ALLOW_STANDIN=true` says it is meant (a pilot on a crew kept
 in the table), and then a warning is logged at every start. The choice is read and checked before
-the database or the broker is opened (`readWorkforceConfig`, `services/appointment/cmd/server/main.go:105`). A real adapter
+the database or the broker is opened (`readWorkforceConfig`, `services/appointment/cmd/server/workforce.go:51`). A real adapter
 is one more case in `readWorkforceConfig` and one more constructor next to `standin.New`
-(`New`, `services/appointment/cmd/server/main.go:145`).
+(`New`, `services/appointment/cmd/server/main.go:190`).
 
 Two settings exist for the stand-in only: `APPOINTMENT_STANDIN_SEED_CREW=true` loads the fixture
 crew (`DefaultCrew`, `services/appointment/internal/adapter/workforce/standin/standin.go:44`) into an empty crew table,

@@ -316,6 +316,37 @@ foo() // see buildService(\"b\", \"../../services/b/cmd/x\", \"x\")"
 e2e_case trailing-comment-after-call-kept pass "$tmp/in-ab.txt" "$call_a
 $one_b // builds b \"quoted\" // and more"
 e2e_case slashes-in-string-kept pass "$tmp/in-a.txt" 's.buildService("a", "../../services/a/cmd/server", "http://x//y") // c'
+# Comment/string tracking: // inside a block comment, raw strings (backticks, also across lines), rune literals.
+e2e_case slashes-in-block-comment-call-kept pass "$tmp/in-ab.txt" "$call_a
+/* see http://x */ $one_b"
+e2e_case multiline-block-comment-slashes-call-kept pass "$tmp/in-ab.txt" "$call_a
+/* first // line
+   second line http://x */ $one_b"
+e2e_case multiline-block-comment-call-not-counted fail "$tmp/in-ab.txt" "$call_a
+/* first
+// $one_b
+*/"
+e2e_case raw-string-slashes-call-kept pass "$tmp/in-ab.txt" "$call_a
+x := \`http://x\` ; $one_b"
+e2e_case raw-string-lone-quote-call-kept pass "$tmp/in-ab.txt" "$call_a
+x := \`http://x \\\"\` ; $one_b"
+e2e_case raw-string-lone-quote-only-call pass "$tmp/in-a.txt" "x := \`a \" b\` ; $call_a"
+e2e_case multiline-raw-string-call-kept pass "$tmp/in-ab.txt" "$call_a
+x := \`line // one
+line \" two\`
+$one_b"
+e2e_case multiline-raw-string-commented-call-counted-as-text pass "$tmp/in-a.txt" "x := \`
+// not a comment
+\`
+$call_a"
+e2e_case rune-quote-comment-not-counted fail "$tmp/in-ab.txt" "$call_a
+r := '\"' // $one_b"
+e2e_case rune-quote-call-kept pass "$tmp/in-ab.txt" "$call_a
+r := '\"'; $one_b"
+e2e_case rune-escaped-quote-comment-not-counted fail "$tmp/in-ab.txt" "$call_a
+r := '\\'' // $one_b"
+e2e_case comment-after-raw-string-not-counted fail "$tmp/in-ab.txt" "$call_a
+x := \`a\` // $one_b"
 e2e_case unparsable-call-shape fail "$tmp/in-a.txt" "$call_a
 s.buildService(name, svcPath, srcDir)"
 e2e_case zero-calls fail "$tmp/in-a.txt" "package e2e"

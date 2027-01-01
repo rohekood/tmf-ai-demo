@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/qualification/internal/core/domain"
 	"tmf/services/qualification/internal/core/ports"
@@ -282,6 +283,12 @@ func (uc *CheckEligibility) saveResult(ctx context.Context, logger *slog.Logger,
 func (uc *CheckEligibility) store(ctx context.Context, session *domain.QualificationSession, event domain.OutboxEvent) error {
 	if session != nil {
 		inserted, err := uc.sessions.CreateIfAbsent(ctx, session)
+		if errors.Is(err, domain.ErrCustomerErased) {
+			// A late command of an erased customer (PERSONAL_DATA.md s.4.5): neither the session (it
+			// holds the typed address) nor its event is stored, and the command is acknowledged.
+			uc.logger.Info("Dropped an eligibility result for an erased customer")
+			return nil
+		}
 		if err != nil || !inserted {
 			return err
 		}
@@ -297,10 +304,10 @@ func outboxHeaders(ctx context.Context, correlationID string) json.RawMessage {
 		headers[rabbitmq.HeaderCorrelationID] = correlationID
 	}
 	if user, ok := ctx.Value(rabbitmq.ContextKeyUser).(string); ok && user != "" {
-		headers[rabbitmq.HeaderUser] = user
+		headers[rabbitmq.HeaderUser] = erasure.CanonicalCustomerID(user)
 	}
 	if uid, ok := ctx.Value(rabbitmq.ContextKeyUserID).(string); ok && uid != "" {
-		headers[rabbitmq.HeaderUserID] = uid
+		headers[rabbitmq.HeaderUserID] = erasure.CanonicalCustomerID(uid)
 	}
 	// Marshalling a map[string]string cannot fail.
 	b, _ := json.Marshal(headers)
