@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-inventory-terminate-on-cancel-followups review",
   "description": "Non-blocking findings from the review of PR #1026 (https://github.com/rohekood/tmf-ai-demo/pull/1026), parent task gap-025-service-inventory-terminate-on-cancel-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/service-inventory",
   "depends_on": [
@@ -32,7 +32,6 @@
       "rationale": "Another task's checklist must not be edited and this task must be closable. The retention task's author reads PERSONAL_DATA.md s.3 when writing the per-table doc; a follow-up task in the retention area is not needed since the note is documentation and no work remains there. Rejected: a new retention follow-up task (nothing to implement)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-service-inventory-terminate-on-cancel-followups-followups",
     "pr_number": 1075,
@@ -40,21 +39,10 @@
     "pushed_at": "2027-01-01T12:33:44Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T12:35:04Z",
+    "reviewed_at": "2027-01-01T12:36:35Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1075",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Adds a checklist step to ANOTHER task (task/real-data-retention-policy.json), which the owner ruling of 2026-12-24 forbids. Revert that hunk; the PERSONAL_DATA.md s.3 note already carries the exclusion. If the retention task must see it, record it as a decision on this task or raise a follow-up task; reword step 2 of this task accordingly",
-        "file": "task/real-data-retention-policy.json",
-        "line": 13
-      },
-      {
-        "summary": "The task says it closes only after the gitops PR of task/raise-gitops-service-inventory-chart-items.json merges; that task is still status open, so the task cannot be accepted as closed. Split the wait into its own open follow-up item/task (depends_on raise-gitops-service-inventory-chart-items) and remove the 'Close only once...' clause from step 1 so this PR can close",
-        "file": "task/gap-025-service-inventory-terminate-on-cancel-followups-followups.json",
-        "line": 12
-      }
-    ],
-    "notes": "Checked OK: PERSONAL_DATA.md note merges cleanly with PR #1065 (git merge-tree, no conflicts) and its claim is true (ARCHITECTURE.md s.1 line 69-79 decides kept forever for both tables). MOVED reword of the closed parent step is acceptable: explicit 'MOVED to <task>' wording, hand-off stated, decision recorded. No code changed; coverage not applicable. CI was still pending."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: retention-task edit reverted (git diff origin/main...HEAD on it is empty); gitops wait split into open task ...-followups-followups-followups depending on raise-gitops-service-inventory-chart-items (well-formed, validates). Both checklist items delivered (MOVED reword of parent step; PERSONAL_DATA.md s.3 note, claim verified earlier). Decisions append-only. validate_tasks.py: no violations. No code changed; coverage/smoke not applicable. CI was still pending at review time."
   }
 }
