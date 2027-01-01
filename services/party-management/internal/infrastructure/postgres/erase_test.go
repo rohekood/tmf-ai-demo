@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -629,4 +630,48 @@ func TestErasePerson_InternalAttachmentsOnlyLeaveNoExternalCount(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.NotContains(t, res.Counts, "external_attachments_left")
+}
+
+// Several replicas sweep the same soft-deleted party at once, each as the sweep does: IsErased, then
+// ErasePerson, in one transaction. The advisory lock serialises them, so exactly one erases (and queues
+// one confirmation) and the others find the ledger entry and skip.
+func TestErasePerson_MultiReplicaSweepErasesOnce(t *testing.T) {
+	db, _ := setupTestDB(t)
+	repo := NewPartyRepository(db, testKeys, testOutboxRetention)
+	tm := NewTransactionManager(db)
+	ctx := context.Background()
+	ind := newInd(uuid.NewString())
+	ind.Status = string(domain.PartyStatusDeleted)
+	require.NoError(t, repo.CreateIndividual(ctx, ind))
+
+	const replicas = 6
+	var erased, skipped atomic.Int32
+	fns := make([]func() error, replicas)
+	for i := range fns {
+		fns[i] = func() error {
+			return tm.Run(ctx, func(txCtx context.Context) error {
+				done, err := repo.IsErased(txCtx, ind.ID)
+				if err != nil {
+					return err
+				}
+				if done {
+					skipped.Add(1)
+					return nil
+				}
+				res, err := repo.ErasePerson(txCtx, ind.ID, domain.PartyStatusDeleted)
+				if err == nil && res.Found {
+					erased.Add(1)
+				}
+				return err
+			})
+		}
+	}
+	for _, err := range runParallel(fns...) {
+		require.NoError(t, err)
+	}
+
+	assert.EqualValues(t, 1, erased.Load(), "exactly one replica erases")
+	assert.EqualValues(t, replicas-1, skipped.Load(), "the others skip")
+	assert.Len(t, confirmations(t, db), 1, "one confirmation in the outbox")
+	assert.EqualValues(t, 1, countOf(t, db, `SELECT count(*) FROM erased_customers`))
 }
