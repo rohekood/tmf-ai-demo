@@ -76,5 +76,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review at ed0f4109. Parent: 7 items are verbatim with only the MOVED prefix, ticked with decisions; original decision kept (append-only). Follow-up: the 7 originals are verbatim and unticked (checked programmatically vs origin/main), corrections (a)-(f) are separate items, including GEO_GAZETTEER_STRICT default true. Decision claims verified on tmf-gitops main: task/enable-geo-address.json exists and no geo-address manifest is deployed. Diff is only these two task files; no other checklist edited; no duplicate gitops task or PR. One non-blocking item (decision order/wording) added to the follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:24:34Z",
+    "verdict": "merge",
+    "notes": "Checked programmatically vs origin/main: all 7 parent items verbatim with only the MOVED prefix, title/description/area/depends_on unchanged; follow-up carries the 7 originals verbatim and unticked plus corrections (a)-(f) as separate items; original decision kept (append-only). Spot-checked: tmf-gitops main has task enable-geo-address (PR #31, edcf83f) and no geo-address manifests; chart values gazetteerStrict true and definitions.json x-message-ttl 15000 / dlq x-max-length 1000 match the decision claims. Diff is only the three task files; validate-task-board passes. Ticked MOVED items are hand-offs per board practice and a decision records it. Non-blocking: decision timestamps and pushed_at (21:25-21:30Z) are later than the actual commit times (21:23Z), and the follow-up's decisions are out of order; already noted in the follow-up."
   }
 }
