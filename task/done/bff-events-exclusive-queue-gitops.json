@@ -61,5 +61,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Items 1, 2, 4 verified on tmf-gitops main (PR #30, 2b61c86): rabbitmq/bff folder and kustomization entry gone, ANALYSIS.md Issue 5 superseded note present, tmf-platform.yaml bff.env.eventsQueueMode exclusive. Items 3 and 5 MOVED verbatim and unticked to the follow-up; corrections are separate items. Decisions append-only, no other task's checklist edited. New task rabbitmq-setup-prod-bff-configure-permission is real (script grants configure \"\" to all users) but overlaps #1216 on the same script; split tracked as a follow-up item. Board-only, no CI awaited."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:32:07Z",
+    "verdict": "merge",
+    "notes": "Board-only PR. Checked: items verbatim vs origin/main task file, only the MOVED prefix added on items 3 and 5; both carried verbatim and unticked in the follow-up, with corrections as separate items. Items 1, 2, 4 verified on tmf-gitops origin/main (2b61c86, PR #30): rabbitmq/bff folder and kustomization entry gone, ANALYSIS.md superseded note added, tmf-platform.yaml sets eventsQueueMode exclusive in the same commit; wording met. Decision claims spot-checked: scripts/rabbitmq-setup-prod.sh grants configure \"\" to all users; tmf-gitops task bff-events-exclusive-queue has unticked items 6 (broker permission) and 7 (rollout check). Decisions append-only (main had none). Diff holds only this task's 4 files. validate-task-board passes (1200 files). New task rabbitmq-setup-prod-bff-configure-permission is well formed (title, description, status, milestone, area, depends_on, checklist, questions, decisions). Per board practice, ticked MOVED items are hand-offs."
   }
 }
