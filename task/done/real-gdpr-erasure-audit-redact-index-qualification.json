@@ -1,7 +1,7 @@
 {
   "title": "qualification: index the audit redaction lookup",
   "description": "Parent task real-gdpr-erasure-audit-redact-scan-cost added to the erasure kit the opt-in indexed lookup of audit.redact_subject: audit.redact_subject scans all of audit.logged_actions in the erase transaction (measured 4 to 6 s over 1 000 000 audit rows, linear in the table, under the per-customer advisory lock). The kit now renders, as new migrations, the expression indexes (erasure.AuditRedactIndexMigrations: one CREATE INDEX CONCURRENTLY file each) and the function re-rendered with AuditRedactConfig.IndexedLookup true (13 to 24 ms). This task adopts them in qualification (services/qualification/internal/infrastructure/postgres/migrations). Read docs/architecture/MIGRATIONS.md s.3 (CONCURRENTLY files) first.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/qualification",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:02:29Z",
@@ -43,16 +42,10 @@
     "pushed_at": "2027-01-01T21:04:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T23:07:07Z",
+    "reviewed_at": "2027-01-01T23:37:24Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1174",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "TestMigrations000012To000015_IndexesOnExistingAuditRowsKeepTheEraseTheSame fails deterministically (CI job 164776913524 and locally with -race -p 1 -count=1): expected int(2), actual int64(4) for Counts[\"audit.logged_actions\"] vs wantRows. wantRows is counted before the erase, but the erase's own deletes/updates write further audit rows carrying the customer id, which the function also redacts; the assertion compares unlike quantities. Fix the expectation (e.g. count the redacted rows with the scanning function 000010 on an identical twin customer, or count after the erase's own writes) so it proves indexed == scanning. Not a flake and not fixed on main.",
-        "file": "services/qualification/internal/infrastructure/postgres/erase_test.go",
-        "line": 642
-      }
-    ],
-    "notes": "Go (services/qualification) failed in 'Race tests and coverage gate' on the PR's own new test; reproduced locally. Branch merges cleanly with main and with PR #1241 (gap-025 touches no migrations; only ARCHITECTURE.md overlaps, merge-tree clean). Checklist items 2 and 3 stay unticked until the test and coverage gate pass."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review at bce9ddd7. Migration test now compares the indexed erase's confirmation count with a twin customer erased by the scanning function 000010 before migrating (real oracle, no hard-coded number). Mutation: narrowing the WHERE in 000015 to original_data only fails the test (expected 4, actual 2, plus 2 unredacted rows); reverted. Weaker narrowings (dropping only new_data or only user_name) survive because the seeded customer's rows are also reached by the other predicates: tracked as a follow-up. Local: full qualification tests -race -p 1 -count=1 pass, coverage gate 100.0%, golangci-lint 0 issues, go vet, gofmt, check-modules-standalone clean. Items 2 and 3 are met as worded (tests apply 000012-000015 from version 11 over existing audit rows, check 3 valid indexes and erase equivalence, rollback of 000015; ARCHITECTURE.md documents indexes and that rollback needs nothing). Decisions append-only (first entry unchanged). PR merges cleanly with #1241 (merge-tree clean; only ARCHITECTURE.md overlaps). CI was still pending when reviewed."
   }
 }
