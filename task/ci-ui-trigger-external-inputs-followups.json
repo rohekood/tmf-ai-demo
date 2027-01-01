@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from ci-ui-trigger-external-inputs review",
   "description": "Non-blocking findings from the review of PR #944 (https://github.com/rohekood/tmf-ai-demo/pull/944), task ci-ui-trigger-external-inputs.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M4",
   "area": "scripts/, .github/workflows/",
   "depends_on": [
@@ -14,7 +14,16 @@
     },
     {
       "step": "A deleted or renamed ui input (e.g. testdata/attachment-url/cases.json) fails the UI job (the test reads it) but leaves a stale rule that only the scripts job 'rules paths exist' self-test catches later; consider making ci-plan.sh trigger the scripts job when scripts/ci-module-inputs.txt-mapped ui paths change, or accept and document",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "in_review",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T15:08:27Z",
+      "recorded_by": "task-worker",
+      "decision": "ci-plan.sh runs the scripts job whenever a ui-mapped input of scripts/ci-module-inputs.txt changes (including deletion or rename, as git diff --no-renames lists the old path). The first checklist item (CRLF case) was already present in ci-plan.test.sh on main and is verified by mutation here.",
+      "rationale": "Rejected accept-and-document: the stale rule is a real gap and the fix is one regex alternative reusing ui_inputs; the scripts job is cheap. Only the scripts job gets it, no new job."
     }
   ]
 }

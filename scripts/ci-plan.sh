@@ -8,7 +8,9 @@
 # go, ui, helm, scripts, workflows (true/false). The "touched" rules below are the one place that says
 # which paths trigger which job: edit them here, not in the workflow. The UI's external inputs are
 # the `ui` lines of scripts/ci-module-inputs.txt; the scripts job also runs on go.work, which
-# ci-changed-modules.test.sh reads. Tested by ci-plan.test.sh.
+# ci-changed-modules.test.sh reads. A change to one of those UI inputs also runs the scripts job: a
+# deleted or renamed input leaves a stale rule that only its "rules paths exist" self-test catches.
+# Tested by ci-plan.test.sh.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -47,5 +49,5 @@ echo "ui=$(touched "^(services/self-service/ui/|scripts/coverage-gate|\.github/w
 echo "helm=$(touched '^(releases/|scripts/check-helm-charts\.sh|\.github/workflows/ci\.yml)')"
 # The scripts job also checks the file:line citations of docs/interfaces/external/ against the code
 # (scripts/check-external-doc-citations.sh), so it runs when either side moves.
-echo "scripts=$(touched '^(scripts/|go\.work$|\.github/workflows/ci\.yml|docs/interfaces/external/|services/.*\.(go|ts|tsx)$)')"
+echo "scripts=$(touched "^(scripts/|go\.work\$|\.github/workflows/ci\.yml|docs/interfaces/external/|services/.*\.(go|ts|tsx)\$$ui_inputs)")"
 echo "workflows=$(touched '^\.github/workflows/')"
