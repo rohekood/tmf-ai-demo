@@ -148,6 +148,14 @@ credentials and the network policy to restrict them are in `API_AUTH.md` (Operat
   service inventory), the self-service page (`gap-025-product-inventory-customer-products-ui`).
 
 ## 4. Known limitations
+* **A cancelled product order leaves its instances `active` (`gap-025-product-order-cancel-followups`).** This service consumes
+  `evt.order.management.completed` (creation) and `.termination.requested` (termination) but not `evt.order.management.cancelled`, so
+  a completed order that the customer then cancels (TMF622 `cancelProductOrder`, `services/order-management/docs/ARCHITECTURE.md`
+  s.1.5) keeps its products `active` for the customer's read and for whoever bills from them. Decision: the event will end the products
+  (each instance of the order, once, under the row lock, audited, the first date standing, like s.1.1), which is the TMF637 lifecycle of a
+  product whose order is cancelled; refusing the cancel once instances exist is rejected (the instances exist from the order's completion, so
+  no completed order could ever be cancelled). Until then an operator ends the instances by hand. Task `gap-025-product-inventory-cancel-consumer`
+  (a new queue consumer, gated off by default until the gitops topology has it).
 * The identity provider does not emit the customer claim yet (`real-auth0-customer-id-claim`), so
   `product:read` works only for tokens that carry it (the dev-auth issuer's `customerId`); until then
   the BFF reads with its service credential. The role model that grants the scopes to people is

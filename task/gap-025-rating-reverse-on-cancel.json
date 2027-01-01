@@ -1,0 +1,26 @@
+{
+  "title": "Rating reverses the charges of a cancelled product order",
+  "description": "Decision of gap-025-product-order-cancel-followups (TMF622 cancelProductOrder): rating rates on evt.order.management.completed, so an order cancelled afterwards stays charged and invoicing bills it.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/rating, docs/interfaces",
+  "depends_on": [
+    "gap-025-product-order-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "Consume evt.order.management.cancelled (result cancelled or already_cancelled) and record a reversal of every charge of the order: idempotent per order, never a delete; a cancel of an order with no charges (or a not_found result) is a no-op; the consumer is gated off by default until the topology has it",
+      "done": false
+    },
+    {
+      "step": "Decide with billing-invoicing how a charge already invoiced is corrected (credit note) versus one not yet invoiced (not billed); record it as a decision and document it in services/rating/docs/ARCHITECTURE.md (replace the s.6 limitation)",
+      "done": false
+    },
+    {
+      "step": "Tests for the consumer, redelivery and the reversal; full tests and the 100% coverage gate",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

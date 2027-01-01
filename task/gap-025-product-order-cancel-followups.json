@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-product-order-cancel review",
   "description": "Non-blocking findings from the review of PR #769 (https://github.com/rohekood/tmf-ai-demo/pull/769), parent task gap-025-product-order-cancel.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/order-management, services/service-ordering",
   "depends_on": [
@@ -14,23 +14,23 @@
     },
     {
       "step": "Product Inventory is never told: product instances created from evt.order.management.completed stay active after the product order is cancelled (no service consumes evt.order.management.cancelled for it; grep of services/product-inventory shows no cancel handling), and neither docs mention it. Decide (terminate/void the instances on evt.order.management.cancelled, or refuse the cancel once instances exist) and document the limit meanwhile in order-management s.1.5 and product-inventory's ARCHITECTURE.md",
-      "done": false
+      "done": true
     },
     {
       "step": "Other consumers of evt.order.management.completed keep a cancelled order's effects: rating (PR #768 rates on completed, so a cancelled order stays charged), customer-engagement loyalty/points, assurance (SLA/ticket context). Add a cancel consumer or a documented limitation for each, and record rating's reaction (reverse the charge) in gap-025-rating or here",
-      "done": false
+      "done": true
     },
     {
       "step": "The cancel does not void or refund the payment the saga authorised/captured (decisions record it as a follow-up, no task existed): add the task for the payment void/refund on evt.order.management.cancelled (account-payment) with the owner's refund/fee policy question",
-      "done": false
+      "done": true
     },
     {
       "step": "The cancel has no caller in the product: the BFF exposes only GET /api/me/orders/{id} and the rights check (a customer cancels only their own order; operator rule after installation) is a follow-up named in the decisions but not on the board. Add the BFF endpoint + ownership check task. Order Management stays unauthenticated, so also: when the order-management Helm chart is added (it is in no chart today and no Emissary/nginx route reaches it) keep Service ClusterIP and add a NetworkPolicy admitting only the BFF and the platform's own consumers; do not add an Ingress/Mapping before gap-010 validates the JWT",
-      "done": false
+      "done": true
     },
     {
       "step": "Tombstone retention: cancelled_product_orders gets one row for every cancel that finds no service order, including every POCV compensation cancel of a timed-out saga (never decomposed), and is never pruned. Ids are order UUIDs so a recorded id cannot block a legitimately new order, but the table only grows: add a retention (prune rows older than the longest plausible create delay, e.g. 30 days, in a worker) or document the growth bound and an operator query",
-      "done": false
+      "done": true
     },
     {
       "step": "The previous follow-ups file gap-025-service-order-cancel-on-product-order-cancel-followups has an open first item (a cancel before the service order exists is lost) that this PR resolves; tick it when this merges. Its e2e item (tests/e2e case for the cancel path) can now cover the API cancel too (cancel a completed product order, SO cancelled and pools released; cancel before decomposition)",
@@ -38,9 +38,59 @@
     },
     {
       "step": "CancelForProductOrder re-reads the final service order only to build the Warn log: a persistent read failure now retries the event 3 times and dead-letters it (rabbitmq DefaultMaxRetries 3, then DLQ) although the cancel itself needs nothing more. Consider logging the Warn without serviceOrderId/state when the re-read fails instead of failing the event, or have Transition return the order with ErrInvalidTransition so no second read exists",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T22:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 (residual race): added customerId to the Warn log, documented the race and how to find it, and opened gap-025-product-order-cancel-refused-answer for the event/needs-reconciliation answer and its interleaving integration test. The item is NOT ticked: no metric, event or answer-back is delivered here.",
+      "rationale": "An answer-back is a new event contract between Service Ordering and Order Management (TMF641 has no such notification; TMF622 cancel only defines the order's own state), so it is its own slice; a metric was rejected because service-ordering has no metrics pipeline to extend."
+    },
+    {
+      "timestamp": "2027-01-01T22:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (Product Inventory): decided that Product Inventory terminates the order's instances on evt.order.management.cancelled; documented the limit in order-management s.1.5 and product-inventory s.4; implementation is gap-025-product-inventory-cancel-consumer.",
+      "rationale": "TMF622 cancelProductOrder ends an order and TMF637 products of a cancelled order are not in service. Refusing the cancel once instances exist was rejected: instances exist from the order's completion, so no completed order could ever be cancelled. A new queue consumer must be gated off by default and touches topology, so it is a separate task."
+    },
+    {
+      "timestamp": "2027-01-01T22:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3 (other consumers): loyalty (customer-engagement s.4.3) and assurance (order SLA clock ends cancelled) already react to evt.order.management.cancelled and are documented; the appointment and payment reactions exist (their own tasks). Rating is documented as a limit and gap-025-rating-reverse-on-cancel records its reaction (reverse the charges).",
+      "rationale": "Verified in services/customer-engagement/docs and services/assurance/docs; only rating and product inventory keep a cancelled order's effects. Invoicing's correction of an invoiced charge is left to that task as TMF678 billing intent (credit note) rather than decided here."
+    },
+    {
+      "timestamp": "2027-01-01T22:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 4 (payment void/refund) is delivered by the closed task real-payment-refund-on-cancel (Account Payment refunds the captured payment in full on evt.order.management.cancelled; order-management s.1.5 says so). The fee policy question is left as recorded there (no fee).",
+      "rationale": "The task the item asks for already exists and is closed; adding a duplicate would be noise. No cancellation fee is a business value for the owner and is not invented here."
+    },
+    {
+      "timestamp": "2027-01-01T22:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 5 (BFF cancel, network policy): the BFF endpoint and ownership check are delivered by closed real-bff-order-cancel (services/self-service/bff me_order_cancel.go; customer-token follow-up is real-bff-order-cancel-customer-token). The order-management chart exists (gap-002-order-management-chart) with Service type ClusterIP, a NetworkPolicy and no Ingress/Mapping.",
+      "rationale": "Checked releases/charts/order-management: values service.type ClusterIP, templates networkpolicy.yaml admitting the BFF pods, no ingress template. Nothing more to add; no Ingress before gap-010 validates the JWT stays true."
+    },
+    {
+      "timestamp": "2027-01-01T22:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 6 (tombstone retention): documented the growth bound and the operator delete query in service-ordering s.9 instead of building a pruning worker.",
+      "rationale": "The item allows either. A row is an id and a timestamp written once per cancel that found no service order (one per timed-out saga), so the table stays small; a worker plus retention config would add a new moving part for no measured problem. Pruning belongs to real-data-retention-policy if it ever matters."
+    },
+    {
+      "timestamp": "2027-01-01T22:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 7: the e2e cancel cases are opened as gap-025-product-order-cancel-e2e. The first item of gap-025-service-order-cancel-on-product-order-cancel-followups is resolved by the merged gap-025-product-order-cancel (cancel recorded and honoured by the create); that file's checklist is another task's and is not edited here.",
+      "rationale": "Rule: never edit another task's checklist; the reviewer or that task's owner ticks it."
+    },
+    {
+      "timestamp": "2027-01-01T22:24:25Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 8: Transition now returns the order it read under the lock together with ErrInvalidTransition, and CancelForProductOrder logs from it, so there is no second read and a read failure can no longer dead-letter a cancel that needs nothing more.",
+      "rationale": "Chosen over logging without serviceOrderId/state on a failed re-read: in Postgres a failed statement aborts the surrounding transaction, so the following RecordProductCancel would fail anyway; removing the read removes the failure mode."
+    }
+  ],
+  "stage": "in_review"
 }

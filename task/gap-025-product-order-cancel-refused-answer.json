@@ -1,0 +1,26 @@
+{
+  "title": "Service Ordering answers a product order cancel it cannot honour",
+  "description": "Residual race of gap-025-product-order-cancel-followups (item 1): a cancel accepted by Order Management while the service order is already completed or failed leaves the product order cancelled, the service order final and the pools allocated; the only trace is a Warn log in Service Ordering.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering, services/order-management",
+  "depends_on": [
+    "gap-025-product-order-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "Service Ordering publishes a fact (for example evt.service.order.cancel.refused {orderId, serviceOrderId, customerId, state}) in the same transaction that finds the final order, through its outbox",
+      "done": false
+    },
+    {
+      "step": "Order Management records it on the product order (needs-reconciliation flag shown by the REST read) and an operator can list such orders; a redelivery changes nothing",
+      "done": false
+    },
+    {
+      "step": "An integration test of the interleaving (cancel accepted while the recorded fulfilment lags, service order completes first) and a compose smoke; docs in order-management s.1.5 and service-ordering s.9 updated; full tests and the 100% coverage gate",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}

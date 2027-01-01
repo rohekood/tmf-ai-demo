@@ -1,0 +1,26 @@
+{
+  "title": "e2e cases for the product order cancel path",
+  "description": "Follow-up of gap-025-product-order-cancel-followups (item 7): tests/e2e has no case for the cancel path.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "tests/e2e",
+  "depends_on": [
+    "gap-025-product-order-cancel"
+  ],
+  "checklist": [
+    {
+      "step": "Case: cancel a completed product order through cancelProductOrder; the service order ends cancelled and its pool resources are released",
+      "done": false
+    },
+    {
+      "step": "Case: cancel before the decomposition creates the service order; the later create is stored cancelled and nothing is allocated",
+      "done": false
+    },
+    {
+      "step": "Run the e2e suite against the compose stack and record the result",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
