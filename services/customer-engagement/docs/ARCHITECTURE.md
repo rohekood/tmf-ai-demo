@@ -255,8 +255,9 @@ their original ids.
   discount on an order of `orderAmount` (a decimal string, up to six decimals) in `currency` (an
   ISO 4217 code, three capitals; otherwise `ErrInvalidRequest`). **The discount is rounded down to
   the currency's minor unit** (never up) and written with exactly that many decimals: 2 for most
-  (`0.99`), 0 for JPY, KRW, VND and the like (`999`), 3 for KWD, BHD and the like (`0.999`), 4 for CLF and UYW (`0.0012`), from a
-  table in `domain.MinorUnits`; the same for `RedemptionLimit.MaxDiscount`. **What a point is
+  (`0.99`), 0 for JPY, KRW, VND and the like (`999`), 3 for KWD, BHD and the like (`0.999`), 4
+  for CLF and UYW (`0.0012`), from a table in `domain.MinorUnits`; the same for
+  `RedemptionLimit.MaxDiscount`. **What a point is
   worth** is `LOYALTY_POINT_VALUE` (a decimal above 0 and up to 1000 with at most six decimals,
   default `0.01`: 1 point = 0.01 in the order's currency; points are currency-agnostic) and **the
   largest share of the order points may pay for** is `LOYALTY_REDEEM_MAX_SHARE` (above 0 and up to
@@ -271,8 +272,9 @@ their original ids.
   table also has `CHECK (balance >= 0)` as the last guard. The `reference` makes a redemption
   idempotent per customer: a repeat spends nothing more and is not an error, even when the balance
   would no longer cover it. **Redemption is a use case with no caller in this service**: it is not
-  on the REST API (a write needs its own scope and caller design first: section 5.1) and no bus command reaches it. The checkout flow that spends points as a discount, with
-  the points reserved in the saga and released on compensation, is the task
+  on the REST API (a write needs its own scope and caller design first: section 5.1) and no bus
+  command reaches it. The checkout flow that spends points as a discount, with the points
+  reserved in the saga and released on compensation, is the task
   `real-loyalty-checkout-redemption`; it takes the limit and the discount from here. Points
   earned and redeemed are currency-agnostic, so the B2C gross / B2B net rule above is about earning
   only; a redemption is capped on the order amount the checkout passes.

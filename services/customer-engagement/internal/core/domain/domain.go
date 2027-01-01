@@ -162,8 +162,8 @@ func (r Rules) Limit(orderAmount, currency string) (RedemptionLimit, error) {
 
 // Discount is what points are worth as money in the currency, rounded down to its minor unit
 // (never up: the customer is never given more than the points are worth) and written with exactly
-// that many decimals ("999" for yen, "0.99" for euro, "0.999" for Kuwaiti dinar, "0.0012" for the Chilean unit of account). A currency
-// that is no ISO 4217 code is written with two decimals.
+// that many decimals ("999" for yen, "0.99" for euro, "0.999" for Kuwaiti dinar, "0.0012" for the
+// Chilean unit of account). A currency that is no ISO 4217 code is written with two decimals.
 func (r Rules) Discount(points int64, currency string) string {
 	exp, err := MinorUnits(currency)
 	if err != nil {

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-points-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-points-followups-followups (PR #979).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -10,13 +10,21 @@
   "checklist": [
     {
       "step": "TestEngagementConsumerOptions_KeepTheRetryDefaults pins the consumer options by counting them (an option is an opaque func in pkg/rabbitmq): expose the effective retry settings from pkg/rabbitmq (e.g. a Consumer or options accessor returning max retries and backoff) so the test can assert the real values against customer.BreakerCooldown instead of a count that also trips on harmless options",
-      "done": false
+      "done": true
     },
     {
       "step": "services/customer-engagement/docs/ARCHITECTURE.md (4.2 discount paragraph, and the domain.Discount comment) now has lines well over the 100 column wrap of the surrounding text after the CLF/UYW addition: re-wrap them",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:05:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Added pkg/rabbitmq.EffectiveRetryPolicy(opts ...ConsumerOption) RetryPolicy, which applies the options to a defaults-only consumer and returns the max retries and backoff; the engagement test asserts those against the defaults and customer.BreakerCooldown.",
+      "rationale": "Rejected exporting fields from the opaque consumer or a Consumer interface accessor: the interface has other implementations and the settings are needed before a broker connection exists. A function over the options needs no connection and leaves the Consumer API unchanged. TMF658 (Loyalty) does not speak to consumer retry, so it does not apply."
+    }
+  ],
+  "stage": "implementing"
 }
