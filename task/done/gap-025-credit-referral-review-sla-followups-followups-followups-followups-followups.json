@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-sla-followups-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups-followups-followups-followups (PR #1056, https://github.com/rohekood/tmf-ai-demo/pull/1056).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T10:43:04Z",
@@ -31,5 +30,12 @@
     "pr_number": 1067,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1067",
     "pushed_at": "2027-01-01T10:43:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T11:27:37Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1067",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Test-only change. pocv tests by package pass (-race -p 1), coverage gate 100%, golangci-lint/go vet/gofmt/check-modules-standalone clean. Mutations (any heading ends section, fence tracking dropped, '#' inside sql block, same-level not ending, '#nospace') each fail targeted cases. Real RELEASE_NOTES.md test passes. CI: all green except Scripts, which fails only on the wfm.md citation (services/appointment scheduling.go:290), not this PR. Non-blocking hardening tracked in gap-025-credit-referral-review-sla-followups-followups-followups-followups-followups-followups."
   }
 }
