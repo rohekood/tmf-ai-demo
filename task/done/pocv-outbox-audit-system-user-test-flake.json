@@ -1,8 +1,7 @@
 {
   "title": "Fix the TestOutboxWorker_AuditsTheSystemUser CI flake (reaper race on first container start)",
   "description": "TestOutboxWorker_AuditsTheSystemUser failed in CI on unrelated PRs #1136 (run 53171291561) and #1147 (run 53175954362), in ~0.6s with 'get logs: ... can not get logs from container which is dead or marked for removal'. Root cause: the test is not at fault. The full message is 'cannot start postgres: run postgres: generic container: create container: reaper: from container ...: wait for reaper ...: unexpected container status \"removing\"'. testcontainers-go shares one Ryuk reaper container across every package of one `go test ./...` session; the worker package's first container start (this test, first alphabetically) finds the previous package's reaper still being removed. The next start in the same package succeeded. Fix is test-only: retry the container start when (and only when) it fails with that reaper race, with no sleeps. The assertion on the audited system user is unchanged. Kept out of outbox_worker.go/outbox_worker_erasure_test.go (PR #1107) and out of pkg/. The same race can hit every other testcontainers start; that is a follow-up (pocv-container-start-reaper-race-rollout).",
-  "status": "inprogress",
-  "stage": "in_review",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/pocv",
   "depends_on": [],
@@ -21,7 +20,7 @@
     },
     {
       "step": "services/pocv lint (golangci-lint, gofmt, go vet) clean; pocv coverage gate stays 100% (CI 'Go (services/pocv)' job; containers cannot start locally because of a keyring quota error)",
-      "done": false
+      "done": true
     }
   ],
   "decisions": [
@@ -38,5 +37,12 @@
     "pr_number": 1166,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1166",
     "pushed_at": "2027-01-01T20:17:23Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T23:22:10Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1166",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ran locally (containers started): TestRetryReaperRace + TestOutboxWorker_AuditsTheSystemUser -race -count=3 pass; full worker package -race -p 1 passes; COVERAGE_MODULES=services/pocv scripts/coverage-gate.sh go = 100%; golangci-lint 0 issues, gofmt and go vet clean. Mutation (retry loop never retries) makes TestRetryReaperRace fail on the recover and give-up cases. PR #1230 touches infrastructure/postgres/migrate_test.go only, no file overlap. Last checklist item ticked because the local run proves it. Rollout follow-up task pocv-container-start-reaper-race-rollout already in the PR."
   }
 }
