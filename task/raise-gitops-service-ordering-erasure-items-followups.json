@@ -1,0 +1,31 @@
+{
+  "title": "Follow-ups from raise-gitops-service-ordering-erasure-items (service-ordering erasure in tmf-gitops)",
+  "description": "Follow-up of raise-gitops-service-ordering-erasure-items, which hands these three items off (MOVED). They are carried on the tmf-gitops board by enable-service-ordering-erasure (tmf-gitops PR #40, open, owner merges), beside enable-service-ordering, and depend on the chart task service-ordering-chart-erasure-env (chart 0.1.0 has no env.erasure). The publish right for privacy.events overlaps raise-gitops-per-service-broker-users (not edited). Tick each once its manifests are on tmf-gitops main.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "raise-gitops-service-ordering-erasure-items",
+    "service-ordering-chart-erasure-env"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: service-ordering release values (env.erasure secret reference through SOPS, env.appEnv); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": false
+    },
+    {
+      "step": "scripts/check-rabbitmq-gitops-sync.sh passes with q.service-ordering.customer.erasure, its dead-letter exchange and DLQ, the service-ordering broker user may publish to privacy.events, and the DLQ depth alert covers the new DLQ",
+      "done": false
+    },
+    {
+      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes service-ordering",
+      "done": false
+    },
+    {
+      "step": "Coordinate env.appEnv with tmf-gitops enable-service-ordering, whose Values step also sets it: the release sets it once (tmf-gitops PR #40 carries the same note)",
+      "done": false
+    }
+  ],
+  "decisions": [],
+  "questions": []
+}
