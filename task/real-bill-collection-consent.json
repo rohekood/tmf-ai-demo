@@ -93,5 +93,11 @@
       "rationale": "PR #1018 edits PERSONAL_DATA.md (orchestrator instruction). An unresolvable depends_on fails validate-task-board, which would fail this PR."
     }
   ],
-  "stage": "implementing"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/real-bill-collection-consent",
+    "pr_number": 1030,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1030",
+    "pushed_at": "2027-01-01T02:55:04Z"
+  }
 }
