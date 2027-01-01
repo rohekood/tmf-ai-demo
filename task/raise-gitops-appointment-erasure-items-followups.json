@@ -1,0 +1,24 @@
+{
+  "title": "Follow-ups from raise-gitops-appointment-erasure-items review",
+  "description": "Created with raise-gitops-appointment-erasure-items (PR #1182). Carries the three items that need manifests on tmf-gitops main, in full and unticked. They are tracked there by enable-appointment (which folds raise-gitops-appointment-erasure-items) and rabbitmq-queue-metrics-dlq-alerts; the broker-user clause also depends on raise-gitops-per-service-broker-users (tmf-ai-demo). Listing appointment in ERASURE_EXPECTED_SERVICES is right, with the service name 'appointment' (services/appointment/internal/usecase/erase.go), and only once the deployed image confirms erasures (docs/ERASURE_RUNBOOK.md section 3 item 4). Tick each once the manifests are on tmf-gitops main.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "raise-gitops-appointment-erasure-items"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: appointment release values (env.erasure secret reference through SOPS, env.appEnv); the tmf-gitops owner lifts the hold or approves this item first",
+      "done": false
+    },
+    {
+      "step": "scripts/check-rabbitmq-gitops-sync.sh passes with q.appointment.customer.erasure, its dead-letter exchange and DLQ, the appointment broker user may publish to privacy.events, and the DLQ depth alert covers the new DLQ",
+      "done": false
+    },
+    {
+      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes appointment",
+      "done": false
+    }
+  ]
+}
