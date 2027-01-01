@@ -47,5 +47,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. Item 2 now honestly reworded as 'Not needed: ... already closed in task/done/' (both referenced tasks verified in done/, errNoTokenSource present in bearer.go). Code unchanged since first accept; own mutation (apiauth.FromEnv after DB open) fails the refusal tests. Tests -race -p 1 pass, coverage 100%, golangci-lint 0 issues, go vet and standalone modules clean. CI green after one rerun of Go (pkg), whose only failure was the known flaky TestConsumer_AcksMessageWithoutRegisteredHandler; the gofmt line was script text, not a finding. 3 non-blocking findings tracked in real-product-inventory-api-auth-followups-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T05:25:38Z",
+    "verdict": "merge",
+    "notes": "Re-ran on head ea898ff5: product-inventory tests -race -p 1 pass; coverage gate 100%; golangci-lint 0 issues; go vet clean; check-modules-standalone clean; validate-task-board clean. Own mutation (apiauth.FromEnv moved after DB open) makes TestRun_Refuses* fail, reverted. No t.Parallel in cmd/server. Item 2 reword is honest (both referenced tasks closed in done/). CI all green incl. CI summary on the head."
   }
 }
