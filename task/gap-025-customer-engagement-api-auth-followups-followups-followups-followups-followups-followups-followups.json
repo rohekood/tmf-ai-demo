@@ -17,7 +17,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T23:45:23Z",
@@ -31,5 +31,11 @@
       "decision": "The poison-lot runbook (ARCHITECTURE.md 8.2) fixes the one diagnosable cause (an expiry row already exists for the lot's order) by adding the remainder to that expiry row, zeroing the lot and lowering the balance in one guarded transaction; forfeiting is the default, keeping the points needs an owner-agreed ledger correction and is not scripted.",
       "rationale": "TMF658 gives loyalty points a validity period, and 8.1 already treats points given back to a forfeited lot as expired. Folding into the order's single expiry row keeps the unique (order_id, type) key, balance = ledger sum and sum(remaining) consistent. Rejected: only zeroing remaining (balance would hold points no lot holds) and inserting a second expiry row (refused by loyalty_transactions_order_type_key). Other failure causes (timeouts) are said to heal on their own. The script is pinned by TestRunbook82_* which reads the block from the document."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 1252,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1252",
+    "pushed_at": "2027-01-01T23:45:54Z"
+  }
 }
