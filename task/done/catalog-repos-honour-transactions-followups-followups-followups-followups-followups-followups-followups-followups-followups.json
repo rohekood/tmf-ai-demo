@@ -1,0 +1,42 @@
+{
+  "title": "Follow-ups from catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/721).",
+  "status": "closed",
+  "milestone": "M2",
+  "area": "pkg/rabbitmq",
+  "depends_on": [
+    "catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/rabbitmq: activeWatchers (sync.WaitGroup) in progress.go exists only so tests can wait for watcher goroutines; consider whether a test-only hook (e.g. a watcherStarted/watcherDone seam counter set from export_test.go) can replace it so production carries no test-support state; if kept, document the Add-before-Wait rule (Wait only at test boundaries, Add only from trackConsumer under the registry lock) next to the variable",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T01:49:55Z",
+      "recorded_by": "task-worker",
+      "decision": "Replaced the activeWatchers sync.WaitGroup in progress.go with a nil-by-default watcherLifecycle(started bool) seam; export_test.go installs it in init and keeps the WaitGroup (testWatchers).",
+      "rationale": "Production never waits on watchers (shutdown does not need them bounded), so the WaitGroup was test-only state. The seam is captured under the registry lock at arming, like watcherDone, so it is race-clean. Rejected keeping the WaitGroup with a comment: no production use justifies it. Mutation (dropping the exit call) makes the progress_test.go watcher tests fail."
+    }
+  ],
+  "git": {
+    "branch": "task/catalog-repos-honour-transactions-followups-followups-followups-followups-followups-followups-followups-followups-followups",
+    "pr_number": 1023,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1023",
+    "pushed_at": "2027-01-01T01:52:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T02:46:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1023",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pkg/rabbitmq -race -count=3 pass; coverage gate pkg 100%; lint, vet, gofmt, standalone modules clean; mutation (no exit hook) fails 2 watcher tests; seam read under registry lock; no callers outside pkg/rabbitmq; 1 follow-up filed. No visible surface, smoke not applicable."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T03:33:01Z",
+    "verdict": "merge",
+    "notes": "Re-ran: pkg tests split per package (-race -p 1 -count=1) all ok; pkg/rabbitmq -race -count=2 ok; coverage gate pkg 100%; golangci-lint 0 issues; go vet clean; check-modules-standalone ok; validate-task-board clean. No callers of watcherLifecycle/AwaitConsumerWatchers outside pkg/rabbitmq; seam is set once in test init and read under registry lock in trackConsumer, lifecycle(true) runs before go statement (Add-before-Wait). Mutation (drop exit hook) fails 3 watcher tests; reverted. Single reviewer comment, no duplicate. CI green on head incl. CI summary."
+  }
+}
