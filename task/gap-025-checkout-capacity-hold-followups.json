@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-checkout-capacity-hold review",
   "description": "Non-blocking findings from the review of gap-025-checkout-capacity-hold (PR #764, https://github.com/rohekood/tmf-ai-demo/pull/764).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/resource-allocation, services/qualification, services/pocv",
   "depends_on": [
@@ -10,15 +10,36 @@
   "checklist": [
     {
       "step": "A chart-deployed pocv has no INVENTORY responder: mock-inventory (chart, umbrella opt-in --set mock-inventory.enabled=true) no longer answers the saga and resource-allocation has no chart (gap-025-resource-allocation-chart). Make that task's umbrella wiring state the dependency (a chart deployment running the checkout saga must enable resource-allocation), and note it in releases/charts/tmf-platform/README.md, whose mock-inventory line does not say it only answers the capacity query now",
-      "done": false
+      "done": true
     },
     {
-      "step": "scripts/check-rabbitmq-gitops-sync.sh does not flag the new q.resource.checkout objects (definitions.json may hold more than gitops): when tmf-gitops work resumes, add q.resource.checkout, its dlx/dlq and the two ex.domain.order bindings to the gitops broker definitions (decision 3 of the parent task) and confirm the script is clean",
-      "done": false
+      "step": "MOVED to tmf-gitops task/enable-resource-allocation.json (its RabbitMQ step and its offline-validation step carry the topology and the script run): scripts/check-rabbitmq-gitops-sync.sh does not flag the new q.resource.checkout objects (definitions.json may hold more than gitops): when tmf-gitops work resumes, add q.resource.checkout, its dlx/dlq and the two ex.domain.order bindings to the gitops broker definitions (decision 3 of the parent task) and confirm the script is clean",
+      "done": true
     },
     {
       "step": "scripts/smoke-pocv-saga-payment.sh has no exhausted-pool scenario (only e2e Test3b covers it): add one once its tooling runs, or record that e2e is the only cover",
-      "done": false
+      "done": true
+    }
+  ],
+  "stage": "implementing",
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T23:01:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 is documentation in the umbrella (values.yaml comment above pocv, README pocv and resource-allocation lines) plus an umbrella patch bump 0.56.0 to 0.56.1; no render-time guard.",
+      "rationale": "The resource-allocation chart now exists and the umbrella answers the mock-inventory question (releases/README.md already says there is none). A helm fail when pocv.enabled and not resource-allocation.enabled was rejected: pocv is on by default and resource-allocation off by default, so it would break every default install and the umbrella's own CI render. No subchart changed, so Chart.lock is unchanged."
+    },
+    {
+      "timestamp": "2027-01-01T23:01:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 (q.resource.checkout and its two ex.domain.order bindings in the gitops broker definitions, script clean) is MOVED to tmf-gitops task/enable-resource-allocation.json, not done here.",
+      "rationale": "It is a tmf-gitops change (a separate repository, owner merges) and cannot be delivered in this PR. That task already lists q.resource.checkout with its ex.domain.order bindings (cmd.inventory.resource.reserve, .release) and a step running scripts/check-rabbitmq-gitops-sync.sh; the orchestrator should make sure its wording carries the item verbatim, because this worker may not edit another repository's board."
+    },
+    {
+      "timestamp": "2027-01-01T23:01:22Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 3: recorded that tests/e2e Test3b is the only cover of the exhausted-pool scenario, in the smoke script header; no scenario added.",
+      "rationale": "Draining a pool needs the resource-allocation REST API with a bearer token, which the AMQP-only smoke script does not use, and the compose stack cannot be run on the loaded host to prove a new scenario. An unrunnable blind scenario was rejected as unverified; the item explicitly allows recording e2e as the cover."
     }
   ]
 }

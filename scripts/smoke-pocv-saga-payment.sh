@@ -11,6 +11,11 @@
 #               compensates (releases the inventory, resource-allocation confirms) and the saga ends
 #               FAILED; no order is created.
 #
+# Not covered here: a checkout whose resource pool is exhausted (refused at the INVENTORY step with
+# InsufficientCapacity before any payment, saga FAILED). Draining a pool needs the resource-allocation
+# REST API and a bearer token, which this AMQP-only script does not use; tests/e2e
+# Test3b_UnhappyPath_PoolExhausted_CheckoutRefusedBeforePayment is the only cover of that path.
+#
 # Unlike smoke-mock-billing.sh (which feeds mock-billing synthetic sagaIds), every step here is
 # the real service: shopping-cart + pricing price a cart, pocv runs the saga, Order Management
 # stores the order. The script plays only the BFF and the customer service: it creates an

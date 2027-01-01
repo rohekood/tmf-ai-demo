@@ -140,6 +140,11 @@ mock-gis:
   enabled: false
 party-management:
   enabled: true
+# pocv runs the checkout saga, whose INVENTORY step asks resource-allocation to hold capacity
+# (cmd.inventory.resource.reserve, released by .release on compensation; TMF685 resource pools). No
+# other chart answers it (there is no mock-inventory any more), so a release whose checkout is used
+# must also set resource-allocation.enabled=true and its requirements (see resource-allocation
+# below); without it every checkout waits for the INVENTORY reply and the saga times out.
 pocv:
   enabled: true
 # Pricing needs its own database, the PRICING_DB_URL secret key and the q.pricing.* queue
