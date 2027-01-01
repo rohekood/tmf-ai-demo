@@ -1,0 +1,16 @@
+{
+  "title": "Follow-ups from gap-025-recommendation-ai-ranking-followups review",
+  "description": "Non-blocking finding from the review of gap-025-recommendation-ai-ranking-followups, PR #1043.",
+  "milestone": "M6",
+  "area": "services/recommendation",
+  "depends_on": [
+    "gap-025-recommendation-ai-ranking-followups"
+  ],
+  "status": "open",
+  "checklist": [
+    {
+      "step": "usecase.Service.Recommend: move the limit<1 guard before s.rank so a request that returns nothing does not spend a paid ranker call (test: fake ranker records zero calls for limit 0/-1)",
+      "done": false
+    }
+  ]
+}
