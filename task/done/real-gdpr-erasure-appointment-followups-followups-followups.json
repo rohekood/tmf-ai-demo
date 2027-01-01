@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-appointment-followups-followups review",
   "description": "Non-blocking findings of the review of PR #1105 (https://github.com/rohekood/tmf-ai-demo/pull/1105), task real-gdpr-erasure-appointment-followups-followups.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T17:54:10Z",
@@ -53,5 +52,12 @@
     "pr_number": 1158,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1158",
     "pushed_at": "2027-01-01T17:54:21Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T20:18:35Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1158",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI green at d17d453f (Go services/appointment with the 100% gate). Citation checker ok (253). Mutations killed: margin reverted to a constant (TheCancelMarginFollowsTheWorkforceTimeout fails), >= relaxed to > in readWorkforceConfig (TheTimeoutMustFitTheMessageTimeout fails). No migrations. No other task's checklist edited. Non-blocking findings tracked in real-gdpr-erasure-appointment-followups-followups-followups-followups."
   }
 }
