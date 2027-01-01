@@ -67,5 +67,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Diagnosis verified by reading main_test.go. Fix resolves the broker URL on the test goroutine and bounds the wait to 60s; no sleeps added. No other t.Fatal runs off the test goroutine (all go func bodies in the file only send on channels or poll; newDB/rabbitURL are called from test goroutines). CI green incl. Go (services/qualification) 100% gate. Item 4 moved to follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T19:06:53Z",
+    "verdict": "merge",
+    "notes": "Read main_test.go diff: rabbitURL resolved on test goroutine, 60s bounded select with clear message, no sleeps. Checklist item 4 keeps original text after MOVED prefix; follow-up carries the unticked -count=20 run. gofmt, go vet, golangci-lint clean on services/qualification; validate-task-board clean; diff vs da92f37b is task JSON only; only this task and its follow-up touched. Tests not re-run locally (container key quota); CI at da92f37b green incl. 100% gate."
   }
 }
