@@ -622,9 +622,14 @@ func TestMigrations000012To000015_IndexesOnExistingAuditRowsKeepTheEraseTheSame(
 	db, url := startPGAt(t, 11)
 	before, after := uuid.NewString(), uuid.NewString()
 	seeded(t, db, before)
-	wantRows := count(t, db, `SELECT count(*) FROM audit.logged_actions WHERE original_data->>'customer_id' = $1 OR new_data->>'customer_id' = $1 OR user_name = $1`, before)
-	require.Positive(t, wantRows)
 	require.NoError(t, newEraser(t, db).EraseCustomer(context.Background(), before))
+	// The twin erased with the scanning function: its confirmation counts the seeded rows and the
+	// audit rows the erase's own writes produced (they carry the customer id too), so the count is
+	// only comparable with another customer seeded and erased the same way.
+	wantGot := confirmations(t, db, testKeys(t).CustomerRef(before))
+	require.Len(t, wantGot, 1)
+	wantRows := wantGot[0].Counts["audit.logged_actions"]
+	require.Positive(t, wantRows)
 	assert.Equal(t, 0, count(t, db, `SELECT count(*) FROM pg_indexes WHERE schemaname = 'audit' AND indexname LIKE 'audit_redact_%'`))
 
 	m, err := migrate.New("file://migrations", url)

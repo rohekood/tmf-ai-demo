@@ -14,20 +14,26 @@
     },
     {
       "step": "The service's migration test asserts the files equal the kit's rendering (as its existing audit redact test does), applies them on a real Postgres from the previous version with audit rows in place, checks the indexes are valid and that an erase redacts the same rows as before",
-      "done": false
+      "done": true
     },
     {
       "step": "Run the service's erase tests and coverage gate; note in the service docs/ARCHITECTURE.md the indexes and that rolling back past the function migration needs nothing (the older function works with the indexes)",
-      "done": false
+      "done": true
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:02:29Z",
       "recorded_by": "task-worker",
       "decision": "Migrations 000012 to 000014 are the kit's three index files (original_data customer_id, new_data customer_id, user_name); 000015 re-renders audit.redact_subject with IndexedLookup and keeps the 'SET LOCAL lock_timeout' prefix the service's other function files carry. Its down is the 000010 up rendering (CREATE OR REPLACE, idempotent). Checklist items 2 and 3 are left unticked: the containers cannot start on this host (keyring quota), so the new migration test and the coverage gate have not run locally; CI's Go (qualification) job is the record.",
       "rationale": "Ticking container-verified items without evidence is not allowed. Rejected: a down that drops the function (would break erase on rollback), and omitting the lock prefix on 000015 (harmless, but consistent with 000010/000011)."
+    },
+    {
+      "timestamp": "2027-01-01T23:22:38Z",
+      "recorded_by": "task-worker",
+      "decision": "Fixed the migration test's expectation, not the code: wantRows is now the audit.logged_actions count from the confirmation of a twin customer (seeded and erased with the scanning function before migrating), compared with the confirmation of a second customer erased with the indexed function.",
+      "rationale": "The old wantRows was counted before the erase, but the erase's own writes add audit rows carrying the customer id, which are redacted too (2 seeded vs 4 confirmed). Comparing twin confirmations proves the erase is unchanged. Rejected: hard-coding 4 (brittle) and loosening to >=. Full qualification tests with -race, coverage gate (100.0%), golangci-lint and the board validator all passed locally."
     }
   ],
   "git": {
