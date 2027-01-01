@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-geo-address-register-retention",
   "description": "Items the register retention task deliberately left out (it may not edit docs/architecture/PERSONAL_DATA.md or the chart).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -9,12 +9,12 @@
   ],
   "checklist": [
     {
-      "step": "docs/architecture/PERSONAL_DATA.md 3.8 and the service table (line ~893): the addresses row now has a retention (last_seen_at, GEO_ADDRESS_RETENTION_DAYS default 365, 404 once expired, pruner every GEO_ADDRESS_PRUNE_INTERVAL) and its audit copies are redacted (geo-address migration 000008); address_validations and service_qualification_items remain for real-gdpr-erasure-geo-address",
-      "done": false
+      "step": "[MOVED to gap-025-geo-address-register-retention-followups-followups: another task is editing PERSONAL_DATA.md] docs/architecture/PERSONAL_DATA.md 3.8 and the service table (line ~893): the addresses row now has a retention (last_seen_at, GEO_ADDRESS_RETENTION_DAYS default 365, 404 once expired, pruner every GEO_ADDRESS_PRUNE_INTERVAL) and its audit copies are redacted (geo-address migration 000008); address_validations and service_qualification_items remain for real-gdpr-erasure-geo-address",
+      "done": true
     },
     {
-      "step": "The geo-address Helm chart (releases/charts) exposes GEO_ADDRESS_RETENTION_DAYS and GEO_ADDRESS_PRUNE_INTERVAL as values (defaults unchanged), if the owner answers the retention question with another period",
-      "done": false
+      "step": "[MOVED to gap-025-geo-address-register-retention-followups-followups: waits on the owner's retention answer, task gap-025-geo-address-retention-default] The geo-address Helm chart (releases/charts) exposes GEO_ADDRESS_RETENTION_DAYS and GEO_ADDRESS_PRUNE_INTERVAL as values (defaults unchanged), if the owner answers the retention question with another period",
+      "done": true
     },
     {
       "step": "Prune redaction cost: pruneBatch calls audit.redact_subject once per deleted id and each call scans audit.logged_actions (no index on original_data/new_data id keys), so a batch of 200 is 200 scans of a growing audit table. Redact a batch in one call (array variant) or add an expression index, and measure with a large audit table",
@@ -48,13 +48,25 @@
       "recorded_by": "task-worker",
       "decision": "Items 1 (PERSONAL_DATA.md) and 2 (Helm chart values) left unticked.",
       "rationale": "Another task is editing PERSONAL_DATA.md now; the chart is a shared area and waits on the owner's retention-period answer."
+    },
+    {
+      "timestamp": "2027-01-01T08:13:27Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Items 1 (PERSONAL_DATA.md) and 2 (Helm chart values) are ticked here as MOVED to gap-025-geo-address-register-retention-followups-followups, not done.",
+      "rationale": "A closed task cannot keep unticked items. Item 1 is blocked by another task editing PERSONAL_DATA.md, item 2 by the owner's retention-period answer (gap-025-geo-address-retention-default); neither is a defect of this PR, so each is carried as an explicit open item in the follow-up task (item 2 depends on the owner-question task) instead of being silently dropped."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-register-retention-followups",
     "pr_number": 1050,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1050",
     "pushed_at": "2027-01-01T07:40:41Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:13:27Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1050",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted. geo-address tests per package pass with -race; coverage gate 100%; golangci-lint 0 issues; go vet and check-modules-standalone clean. redact_subjects matches N calls of redact_subject (snapshot test); SECURITY DEFINER, search_path and REVOKE/GRANT match 000008; ids are UUID column values and tombstones erased-<uuid>, so the comma split is safe; arrays of different length, null/blank subjects and bad tombstones are rejected. Measured on 20000 audit rows: one call for 200 subjects 0.44s, 200 single calls 7.9s. Mutations all caught: dropping new_data id lookup, keeping query, dropping cardinality check, dropping blank check, per-id loop in pruneBatch, removing time.Since in Find. Items 1 and 2 moved to the follow-up task. CI: all jobs green at review time."
   }
 }
