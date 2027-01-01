@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "in_review",
+  "stage": "needs_work",
   "decisions": [
     {
       "timestamp": "2027-01-01T12:41:27Z",
@@ -85,5 +85,18 @@
     "pr_number": 1083,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1083",
     "pushed_at": "2027-01-01T12:41:54Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T12:59:56Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1083",
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "Migration 000021 (up and down) alters live tables (CREATE/DROP TRIGGER takes SHARE ROW EXCLUSIVE and queues writes behind any long transaction) but sets no `SET LOCAL lock_timeout = '5s'`, which docs/architecture/MIGRATIONS.md s.3 (Locks) and s.5 item 5 require for migrations written from now on. Add it to the up and down files (first statement, inside the migration transaction).",
+        "file": "services/party-management/internal/infrastructure/postgres/migrations/000021_audit_child_tables.up.sql",
+        "line": 1
+      }
+    ],
+    "notes": "Everything else verified: party-management suite green by package (-race -p 1), golangci-lint/vet/gofmt clean, check-modules-standalone passes, IsErased skip mutation fails TestEraseDeletedParties, scratch 4-way concurrent IsErased+ErasePerson test (3 runs, discarded) gave exactly 1 confirmation and 3 skips; the lock is pg_advisory_xact_lock held to tx end; merge-tree with PR #1065 branch is clean. Follow-ups tracked in real-gdpr-erasure-party-management-followups-followups."
   }
 }
