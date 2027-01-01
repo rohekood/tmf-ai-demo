@@ -1,0 +1,27 @@
+{
+  "title": "Fix flaky TestCheckout_MissingOrMalformedPaymentMethodIsRefused no-echo check",
+  "description": "The test asserts that a refused checkout does not echo the payment token by searching the whole response body for \"4111\" in every case. The body also carries correlationId, a random UUID, which contains \"4111\" by chance, so the test failed in CI (run 53059881537, PR #1011, which changes no Go code) at payment_method_test.go:82 (empty token case) and was green on an earlier run. Fix the test so the search covers only the fields that could echo a secret (every field except the random correlationId), without weakening the no-echo property for the card-number and free-text cases.",
+  "status": "inprogress",
+  "stage": "implementing",
+  "milestone": "M5",
+  "area": "services/self-service/bff",
+  "skill": null,
+  "checklist": [
+    {
+      "step": "The no-echo check in TestCheckout_MissingOrMalformedPaymentMethodIsRefused ignores the random correlationId and still checks every other field of the refusal",
+      "done": true
+    },
+    {
+      "step": "Mutation: making the handler echo the token in the refusal message makes the test fail for the card-number and free-text cases",
+      "done": true
+    },
+    {
+      "step": "The test passes with -count=200 -race",
+      "done": true
+    },
+    {
+      "step": "bff tests, coverage gate (100%), golangci-lint, gofmt, go vet and check-modules-standalone pass",
+      "done": true
+    }
+  ]
+}
