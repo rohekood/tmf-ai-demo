@@ -25,7 +25,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T10:05:02Z",
@@ -45,5 +45,11 @@
       "decision": "Compose run done with a reduced stack (bff, token-issuer in the dev-auth profile, credit-check, pocv, order-management, shopping-cart, pricing, product-catalog-management, product-configurator, resource-allocation, account-payment, customer-management, party-management, rabbitmq, postgres), CREDIT_BUREAU_STANDIN_UNAVAILABLE_IDS passed on the command line to the customer id the BFF provisioned. The self-service UI was not started or browsed.",
       "rationale": "The UI step is covered by REASON_COPY (creditRefusal.ts) and its unit tests, and the run showed the data it reads (saga status creditReferral.reasons, order note). A browser render needs the dev UI image and a headless browser, which this environment does not offer; rejected moving the whole item for that one gap since BFF, POCV and Order Management were seen end to end."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-credit-bureau-port-followups",
+    "pr_number": 1062,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1062",
+    "pushed_at": "2027-01-01T10:08:06Z"
+  }
 }
