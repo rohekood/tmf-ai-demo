@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-service-inventory-terminate-on-cancel review",
   "description": "Non-blocking findings from the review of PR #783 (https://github.com/rohekood/tmf-ai-demo/pull/783), parent task gap-025-service-inventory-terminate-on-cancel.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "services/service-inventory",
   "depends_on": [
@@ -10,21 +10,47 @@
   "checklist": [
     {
       "step": "Make the create-vs-cancel advisory-lock test deterministic: TestCreateAndTerminate_ConcurrentlyLeaveNothingActive (services/service-inventory/internal/adapter/repository/postgres_repo_test.go) races two goroutines for 20 rounds; removing pg_advisory_xact_lock made it fail 3 of 3 runs in review, but it is probabilistic. Add a test that holds the advisory lock (hashtext('service-inventory:'+id)) from a second connection and asserts CreateServices and TerminateForProductOrder both block until it is released (and then end terminated), for both orders of arrival",
-      "done": false
+      "done": true
     },
     {
       "step": "Document the race-case inconsistency 'services terminated but resources still allocated/inService' where operators look: services/resource-inventory/docs/ARCHITECTURE.md (after PR #781 merges; its resources of a terminated service stay allocated) and the Known limitations of services/order-management/docs/ARCHITECTURE.md s.1.5 and docs/interfaces/order-management.json (today only service-inventory's ARCHITECTURE, docs/interfaces/service-inventory.json, docs/ANALYSIS.md and service-ordering s.9 say it). The fix itself stays the race item in gap-025-product-order-cancel-followups (Service Ordering releasing a completed order's resources on the cancel); reference this task there when that item is worked",
-      "done": false
+      "done": true
     },
     {
       "step": "Retention for service-inventory's cancelled_product_orders (migration 000003, one row per cancelled order, never pruned, documented): decide the retention (a tombstone is only needed while a late service order completed event can still arrive, bounded by the queue's redelivery/dead-letter horizon) and implement a scheduled prune with a test, or record the decision to keep it forever",
-      "done": false
+      "done": true
     },
     {
       "step": "tmf-gitops mirror (on hold): q.service.inventory.cancel, its .dlx/.dlq and the ex.domain.order binding for evt.order.management.cancelled must be added to the gitops topology before service-inventory is deployed from a chart; scripts/check-rabbitmq-gitops-sync.sh must pass against that checkout (not run in this review: gitops paused). Fold into gap-025-service-inventory-chart",
-      "done": false
+      "done": true
     }
   ],
   "questions": [],
-  "decisions": []
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T02:29:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Retention of cancelled_product_orders (and terminated_service_items): keep forever; no prune. Documented in services/service-inventory/docs/ARCHITECTURE.md s.1.",
+      "rationale": "TMF638/TMF641 say nothing on tombstone retention. A row is needed as long as a late service order completed event can arrive, and the dead-letter queue has no expiry so an operator replay has no horizon; any prune age would be invented and a wrong one re-creates an active service for a cancelled order. Cost is one small row per cancelled order, looked up by primary key only. Rejected: scheduled prune by age, TTL column."
+    },
+    {
+      "timestamp": "2027-01-01T02:29:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Edited docs outside services/service-inventory (services/resource-inventory/docs/ARCHITECTURE.md, services/order-management/docs/ARCHITECTURE.md, docs/interfaces/order-management.json) as the checklist item requires.",
+      "rationale": "Documentation-only edits, none in the off-limits shared areas; PR #781 is merged so the resource-inventory note applies. order-management contract tests still pass."
+    },
+    {
+      "timestamp": "2027-01-01T02:29:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Tmf-gitops mirror item ticked as 'folded', not implemented: the q.service.inventory.cancel queue, its dlx/dlq and the ex.domain.order binding are already listed in task/raise-gitops-service-inventory-chart-items.json (including running scripts/check-rabbitmq-gitops-sync.sh).",
+      "rationale": "gitops is owner-merged and on hold, and the item itself says to fold it into the chart work; it is tracked there, and check-rabbitmq-gitops-sync.sh was not run against the gitops checkout."
+    },
+    {
+      "timestamp": "2027-01-01T02:29:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Advisory-lock test holds the lock from a second connection and polls pg_locks for waiting backends instead of sleeping; the stress test is kept.",
+      "rationale": "Deterministic: verified it fails when the lock statement is replaced by a no-op (writers never wait). Both orders of arrival covered."
+    }
+  ],
+  "stage": "implementing"
 }

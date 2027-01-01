@@ -361,6 +361,93 @@ func TestCreateAndTerminate_ConcurrentlyLeaveNothingActive(t *testing.T) {
 	}
 }
 
+// holdProductOrderLock takes the advisory lock of the product order (the key lockProductOrders
+// uses) in a transaction on a connection of its own, and returns the function that commits it.
+func holdProductOrderLock(t *testing.T, db *gorm.DB, po string) (release func()) {
+	t.Helper()
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	conn, err := sqlDB.Conn(context.Background())
+	require.NoError(t, err)
+	_, err = conn.ExecContext(context.Background(), "BEGIN")
+	require.NoError(t, err)
+	_, err = conn.ExecContext(context.Background(), "SELECT pg_advisory_xact_lock(hashtext($1))", "service-inventory:"+po)
+	require.NoError(t, err)
+	released := false
+	release = func() {
+		if released {
+			return
+		}
+		released = true
+		_, err := conn.ExecContext(context.Background(), "COMMIT")
+		require.NoError(t, err)
+		require.NoError(t, conn.Close())
+	}
+	t.Cleanup(release)
+	return release
+}
+
+// waitingOnAdvisoryLocks polls pg_locks until n backends wait for an advisory lock.
+func waitingOnAdvisoryLocks(t *testing.T, db *gorm.DB, n int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var waiting int
+		require.NoError(t, db.Raw(`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).Scan(&waiting).Error)
+		return waiting == n
+	}, 10*time.Second, 20*time.Millisecond, "%d writers waiting on the advisory lock", n)
+}
+
+// The create-vs-cancel race is closed by the advisory lock of the product order, not by luck: while
+// another transaction holds it, the creation and the cancel both block, and once it is released they
+// take turns and end, in either order of arrival, with the order's service terminated. (The stress
+// test above is probabilistic; this one fails every time the lock is removed: without it the
+// writers do not wait.)
+func TestCreateAndTerminate_BlockOnTheProductOrderLockInEitherOrder(t *testing.T) {
+	for _, createFirst := range []bool{true, false} {
+		name := "cancel arrives first"
+		if createFirst {
+			name = "creation arrives first"
+		}
+		t.Run(name, func(t *testing.T) {
+			db := setupDB(t)
+			repo := repository.NewRepository(db, testKeys)
+			po := uuid.NewString()
+			s := newService(uuid.NewString(), "1", "c", domain.StateActive, t0)
+			s.ProductOrderID = po
+			create := func() error { return repo.CreateServices(context.Background(), []domain.Service{s}) }
+			cancel := func() error { _, err := repo.TerminateForProductOrder(context.Background(), po, t0); return err }
+			first, second := cancel, create
+			if createFirst {
+				first, second = create, cancel
+			}
+
+			release := holdProductOrderLock(t, db, po)
+			done := make(chan error, 2)
+			go func() { done <- first() }()
+			waitingOnAdvisoryLocks(t, db, 1)
+			go func() { done <- second() }()
+			waitingOnAdvisoryLocks(t, db, 2)
+
+			// Both are parked on the lock: neither has written anything.
+			select {
+			case err := <-done:
+				t.Fatalf("a writer went through while the product order lock was held: %v", err)
+			default:
+			}
+			var rows int64
+			require.NoError(t, db.Raw("SELECT count(*) FROM services WHERE product_order_id = ?", po).Scan(&rows).Error)
+			assert.Zero(t, rows)
+			require.NoError(t, db.Raw("SELECT count(*) FROM cancelled_product_orders WHERE product_order_id = ?", po).Scan(&rows).Error)
+			assert.Zero(t, rows)
+
+			release()
+			require.NoError(t, <-done)
+			require.NoError(t, <-done)
+			assert.Equal(t, domain.StateTerminated, stateOf(t, repo, s.ID))
+		})
+	}
+}
+
 func TestTerminateForProductOrder_Failures(t *testing.T) {
 	for _, tc := range []struct{ name, kind, needle string }{
 		{"set_config", "raw", "set_config"},
