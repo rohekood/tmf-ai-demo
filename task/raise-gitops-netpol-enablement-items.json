@@ -29,7 +29,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:06:00Z",
@@ -68,5 +68,11 @@
       "rationale": "The gitops task for this item is dev-network-policies, PR https://github.com/rohekood/tmf-gitops/pull/23 (merged 2026-12-31T13:03:27Z), with open follow-ups in dev-network-policies-followups (PR #36) and monitoring-stack-prometheus-operator. The remaining scope of items 2-4 moves to raise-gitops-netpol-enablement-items-followups; this task only raises items, so closing it is right."
     }
   ],
-  "questions": []
+  "questions": [],
+  "git": {
+    "branch": "task/raise-gitops-netpol-enablement-items",
+    "pr_number": 1177,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1177",
+    "pushed_at": "2027-01-01T21:09:00Z"
+  }
 }
