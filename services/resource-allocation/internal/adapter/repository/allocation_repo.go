@@ -137,9 +137,12 @@ AND retired_at IS NULL ORDER BY seq LIMIT 1 FOR UPDATE`
 )
 
 // maxRounds bounds the rounds of try, wait for the contenders, try again. A round that waits ends
-// when its contender does, so more than a few rounds means the pool keeps changing under the
-// request: ErrAllocationContended (retried by the caller) rather than an unbounded wait.
-var maxRounds = 5
+// when its contender does and the wait holds no lock afterwards (see waitForContender), so with
+// many waiters one request may need a round per transaction that holds a resource of the pool: the
+// bound is well above the size of a pool that is worked by that many concurrent orders. More than
+// that means the pool keeps changing under the request: ErrAllocationContended (retried by the
+// caller) rather than an unbounded wait.
+var maxRounds = 64
 
 // contentionTimeout bounds one wait for a contending transaction (lock_timeout): a holder stuck
 // with its transaction open must not hold the request for ever.
@@ -157,8 +160,10 @@ type held struct{ ID, Value, SpecificationID string }
 // item that holds one of another specification is a domain.ErrInvalidRequest). ErrPoolExhausted means the pool
 // has no resource that is free or might still become so; a resource that is free but locked by a
 // concurrent transaction is waited for, so a contender that rolls back never turns a request into
-// a false exhaustion. The wait can deadlock with another allocation that waits the other way
-// round, or time out: both are ErrAllocationContended, to retry the whole order.
+// a false exhaustion. The wait holds no lock once it ends (see round), so allocations of one
+// resource each never deadlock with each other; an order of several items can still deadlock with
+// another that holds what it waits for, and a wait can time out: both are ErrAllocationContended,
+// to retry the whole order.
 func (r *Repo) Allocate(ctx context.Context, itemUID, specificationID string, now time.Time) (domain.Allocation, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
@@ -176,39 +181,63 @@ func (r *Repo) Allocate(ctx context.Context, itemUID, specificationID string, no
 	}
 	args := map[string]any{"item": itemUID, "now": now, "spec": specificationID}
 	for round := 0; round < maxRounds; round++ {
-		var got []allocated
-		if err := tx.Raw(allocateSQL, args).Scan(&got).Error; err != nil {
-			return domain.Allocation{}, contended(err)
-		}
-		if len(got) > 0 {
-			if err := tx.Model(&OrderItemModel{}).Where("id = ?", itemUID).Update("pool_item_id", got[0].ID).Error; err != nil {
-				return domain.Allocation{}, err
-			}
-			return domain.Allocation{ID: got[0].ID, Value: got[0].Value}, nil
-		}
-		var free int64
-		if err := tx.Raw(freeLookingSQL, specificationID).Scan(&free).Error; err != nil {
-			return domain.Allocation{}, err
-		}
-		if free == 0 {
-			return domain.Allocation{}, domain.ErrPoolExhausted
-		}
-		if err := r.waitForContender(ctx, tx, specificationID); err != nil {
-			return domain.Allocation{}, err
+		done, alloc, err := r.round(ctx, tx, itemUID, specificationID, args)
+		if done || err != nil {
+			return alloc, err
 		}
 	}
 	return domain.Allocation{}, fmt.Errorf("%w: the pool of %s kept changing for %d rounds", domain.ErrAllocationContended, specificationID, maxRounds)
 }
 
+// round is one try of Allocate: take a free resource, or else wait for the contender of one. It
+// runs in a savepoint, and a round that takes nothing rolls back to it (before it waits, and again
+// when the wait ends), which frees every row lock the round took on the way. FOR UPDATE keeps the lock of a row that no longer qualifies once a
+// contender committed its allocation (in the statement that takes the resource, which meets such
+// rows, and in the wait), and waiters that keep such locks while they wait for other rows wait for
+// each other in a cycle: a deadlock (40P01), which is no pool exhaustion. A round that takes a
+// resource releases the savepoint instead and keeps what it took. done is false when the round
+// waited and the caller is to try again.
+func (r *Repo) round(ctx context.Context, tx *gorm.DB, itemUID, specificationID string, args map[string]any) (done bool, alloc domain.Allocation, err error) {
+	if err := tx.Exec("SAVEPOINT " + roundSavepoint).Error; err != nil {
+		return true, alloc, err
+	}
+	var got []allocated
+	if err := tx.Raw(allocateSQL, args).Scan(&got).Error; err != nil {
+		return true, alloc, contended(err)
+	}
+	if len(got) > 0 {
+		if err := tx.Exec("RELEASE SAVEPOINT " + roundSavepoint).Error; err != nil {
+			return true, alloc, err
+		}
+		if err := tx.Model(&OrderItemModel{}).Where("id = ?", itemUID).Update("pool_item_id", got[0].ID).Error; err != nil {
+			return true, alloc, err
+		}
+		return true, domain.Allocation{ID: got[0].ID, Value: got[0].Value}, nil
+	}
+	// Nothing was taken: free the locks of the rows the statement passed before it waits for others.
+	if err := tx.Exec("ROLLBACK TO SAVEPOINT " + roundSavepoint).Error; err != nil {
+		return true, alloc, err
+	}
+	var free int64
+	if err := tx.Raw(freeLookingSQL, specificationID).Scan(&free).Error; err != nil {
+		return true, alloc, err
+	}
+	if free == 0 {
+		return true, alloc, domain.ErrPoolExhausted
+	}
+	if err := r.waitForContender(ctx, tx, specificationID); err != nil {
+		return true, alloc, err
+	}
+	// The rollback also puts lock_timeout back: a transaction-local setting made inside a
+	// savepoint is undone with it, so the rest of the transaction is not bound by the wait's.
+	return false, alloc, tx.Exec("ROLLBACK TO SAVEPOINT " + roundSavepoint).Error
+}
+
 // waitForContender blocks until the transaction holding the oldest free-looking resource of the
 // pool ends, bounded by contentionTimeout and by the deadline of ctx (a wait must not outlive the
-// caller's budget). lock_timeout is set for this statement only: it is put back afterwards, so the
-// rest of the transaction (the next items, the outbox insert) is not bound by it.
+// caller's budget). The wait is only there to block: the round that called it rolls its locks back
+// and the next round takes the resource, if there still is one.
 func (r *Repo) waitForContender(ctx context.Context, tx *gorm.DB, specificationID string) error {
-	var previous string
-	if err := tx.Raw("SELECT current_setting('lock_timeout')").Scan(&previous).Error; err != nil {
-		return err
-	}
 	if err := setLockTimeout(tx, waitBound(ctx)); err != nil {
 		return err
 	}
@@ -216,8 +245,11 @@ func (r *Repo) waitForContender(ctx context.Context, tx *gorm.DB, specificationI
 	if err := tx.Raw(waitSQL, specificationID).Scan(&ids).Error; err != nil {
 		return contended(err)
 	}
-	return tx.Exec("SELECT set_config('lock_timeout', ?, true)", previous).Error
+	return nil
 }
+
+// roundSavepoint names the savepoint of a round of Allocate.
+const roundSavepoint = "allocate_round"
 
 // waitBound is how long one wait may last: contentionTimeout, or less when ctx expires sooner. It
 // is at least a millisecond, because lock_timeout 0 would mean no bound at all.

@@ -432,7 +432,7 @@ order-decomposition service-ordering`, then `catalog-seed`:
 * **Provider timeouts, retries, circuit breaker, authentication, rate limits** (sections 5 to 7):
   none. The per-call deadline is the platform's, but the stand-in's statements run on the
   transaction's own connection and are bounded by the lock timeout and the allocation budget
-  (`contentionTimeout` (`services/resource-allocation/internal/adapter/repository/allocation_repo.go:146`)), not by that deadline.
+  (`contentionTimeout` (`services/resource-allocation/internal/adapter/repository/allocation_repo.go:149`)), not by that deadline.
 * **Locations:** a pool is all the resources of one specification (the capacity query ignores the
   location). A provider that holds capacity per cabinet, OLT or street needs a location on the
   request and on `Pool`, an additive change (section 8).
