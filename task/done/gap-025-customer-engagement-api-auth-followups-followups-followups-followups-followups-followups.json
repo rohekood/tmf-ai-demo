@@ -45,5 +45,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1. The round-1 item is fixed: p1 dropped from expireTakes, total 7. Mutation (taken == 0 && failedHere == 0) -> taken == 0 now fails TestExpirePoints_PagesPastPoisonLotsWithoutRetryingThem (reverted). Own mutation, DueLots skip list passed as nil, also fails that test (reverted). The test still checks the failing lot p0 is not retried (countOf 1, dueSkips[1]==[p0]) and that the later lot is read. Tests -race all packages pass, coverage gate 100%, golangci-lint 0 issues, go vet clean, modules-standalone pass. CI: every job incl. Go (services/customer-engagement) and standalone build passed; the CI summary job was still pending at review time. No new findings; the open follow-ups (poison-lot runbook, accrual guard decision) are in the x7 followups task."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T09:58:09Z",
+    "verdict": "merge",
+    "notes": "Head 63acd387. Skimmed the full diff (DueLots skip list, bound 50, ctx-cancel return, runbookBlocks by content, 8.1 guard tests, ARCHITECTURE.md). Mutation taken == 0 (from taken == 0 && failedHere == 0) fails TestExpirePoints_PagesPastPoisonLotsWithoutRetryingThem (expected 7, got 0). Own mutation: removing the id NOT IN skip filter in DueLots fails TestExpire_ForfeitsTheUnspentPointsOfADueLotOnce. Both reverted. Re-ran: go test -race -p 1 all customer-engagement packages pass, coverage gate 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone pass, validate-task-board clean. Open follow-ups (poison-lot runbook, accrual guard decision) are in the x7 followups task. CI was still pending (queued, no jobs started) at decision time; orchestrator must re-check CI before merging."
   }
 }
