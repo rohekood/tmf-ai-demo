@@ -515,7 +515,7 @@ func TestReplayWithoutTheLedgerKeyAfterARealRestore(t *testing.T) {
 	restoredDB := openDB(t)
 	replayer := wiring.NewErasure(restoredDB, consumerOnly, failingJournal{}, []string{"quote"}, time.Hour)
 
-	ids, skipped, err := replayer.Service.ReplayWithoutLedgerKey(ctx, e.journal)
+	ids, skipped, _, err := replayer.Service.ReplayWithoutLedgerKey(ctx, e.journal)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{erased}, ids)

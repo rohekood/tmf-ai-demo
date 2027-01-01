@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 
@@ -139,11 +140,12 @@ const customerIDPage = 500
 // key names. Object keys are unsigned without the ledger key: a voided request (a voids/ key exists)
 // is skipped, the cautious side, and listed so the operator can check it by hand. Only customers the
 // restored database holds can match: customers erased before the backup are reached only through
-// the other services' ledgers, which is why losing the key is an incident.
-func (s *Service) ReplayWithoutLedgerKey(ctx context.Context, store kit.ObjectReader) (replayed, skipped []string, err error) {
+// the other services' restored databases, which is why losing the key is an incident. The refs that
+// matched nothing are returned (unmatched) so the operator can hand them to those services.
+func (s *Service) ReplayWithoutLedgerKey(ctx context.Context, store kit.ObjectReader) (replayed, skipped, unmatched []string, err error) {
 	voidKeys, err := store.List(ctx, kit.VoidPrefix)
 	if err != nil {
-		return nil, nil, fmt.Errorf("erasure journal: list voids: %w", err)
+		return nil, nil, nil, fmt.Errorf("erasure journal: list voids: %w", err)
 	}
 	voided := map[string]bool{}
 	for _, k := range voidKeys {
@@ -153,7 +155,7 @@ func (s *Service) ReplayWithoutLedgerKey(ctx context.Context, store kit.ObjectRe
 	}
 	requestKeys, err := store.List(ctx, kit.RequestPrefix)
 	if err != nil {
-		return nil, nil, fmt.Errorf("erasure journal: list requests: %w", err)
+		return nil, nil, nil, fmt.Errorf("erasure journal: list requests: %w", err)
 	}
 	wanted := map[string]string{} // customer_ref -> request id
 	for _, k := range requestKeys {
@@ -171,7 +173,7 @@ func (s *Service) ReplayWithoutLedgerKey(ctx context.Context, store kit.ObjectRe
 	for {
 		ids, err := s.store.CustomerIDs(ctx, after, customerIDPage)
 		if err != nil {
-			return replayed, skipped, err
+			return replayed, skipped, nil, err
 		}
 		for _, id := range ids {
 			ref := s.keys.CustomerRef(id)
@@ -179,17 +181,30 @@ func (s *Service) ReplayWithoutLedgerKey(ctx context.Context, store kit.ObjectRe
 			if !hit {
 				continue
 			}
+			delete(wanted, ref)
 			row, err := s.ReplayRequest(ctx, kit.Request{RequestID: requestID, CustomerRef: ref, CustomerID: id, RequestedAt: s.now()})
 			if err != nil {
-				return replayed, skipped, fmt.Errorf("replay request %s: %w", requestID, err)
+				return replayed, skipped, nil, fmt.Errorf("replay request %s: %w", requestID, err)
 			}
 			if row != "" {
 				replayed = append(replayed, row)
 			}
 		}
 		if len(ids) < customerIDPage {
-			return replayed, skipped, nil
+			return replayed, skipped, sortedRefs(wanted), nil
 		}
 		after = ids[len(ids)-1]
 	}
+}
+
+// sortedRefs lists the customer_refs of the journal requests that matched no restored customer, in
+// order. They are HMACs, never ids: the erasures made before the newest backup, which only the other
+// services' restored databases can still hold (each one matches them against its own customers).
+func sortedRefs(wanted map[string]string) []string {
+	refs := make([]string, 0, len(wanted))
+	for ref := range wanted {
+		refs = append(refs, ref)
+	}
+	sort.Strings(refs)
+	return refs
 }

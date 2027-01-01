@@ -315,6 +315,9 @@ func TestErasureStore_WritesNeedATransaction(t *testing.T) {
 	_, err = store.StripOutboxIdentity(ctx, "c")
 	assert.ErrorIs(t, err, ErrNoTransaction)
 	assert.ErrorIs(t, store.LockParty(ctx, "p"), ErrNoTransaction)
+	assert.ErrorIs(t, store.LockCustomer(ctx, "ref"), ErrNoTransaction)
+	_, err = store.PruneLedger(ctx, time.Now())
+	assert.ErrorIs(t, err, ErrNoTransaction)
 }
 
 func TestErasureStore_RedactsTheAuditCopiesAndScrubsTheOutbox(t *testing.T) {
@@ -711,4 +714,99 @@ func TestErasureStore_LockPartyReportsADatabaseError(t *testing.T) {
 		return store.LockParty(ctx, "p")
 	})
 	assert.ErrorContains(t, err, "failed to lock the party")
+}
+
+func TestErasureStore_LockCustomerSerialisesTransactionsOfOneRef(t *testing.T) {
+	_, tm, store := erasureEnv(t)
+	holding, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = tm.RunInTransaction(context.Background(), func(ctx context.Context) error {
+			if err := store.LockCustomer(ctx, "ref-1"); err != nil {
+				return err
+			}
+			close(holding)
+			<-release
+			return nil
+		})
+	}()
+	<-holding
+
+	inTx(t, tm, func(ctx context.Context) { require.NoError(t, store.LockCustomer(ctx, "ref-2")) })
+	// A party lock of the same text is another lock: the namespaces do not collide.
+	inTx(t, tm, func(ctx context.Context) { require.NoError(t, store.LockParty(ctx, "ref-1")) })
+	acquired := make(chan struct{})
+	go func() {
+		inTx(t, tm, func(ctx context.Context) { require.NoError(t, store.LockCustomer(ctx, "ref-1")) })
+		close(acquired)
+	}()
+	select {
+	case <-acquired:
+		t.Fatal("the lock of ref-1 was granted while another transaction held it")
+	case <-time.After(500 * time.Millisecond):
+	}
+	close(release)
+	<-done
+	select {
+	case <-acquired:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the lock of ref-1 was not granted after the holder committed")
+	}
+}
+
+func TestErasureStore_LockCustomerReportsADatabaseError(t *testing.T) {
+	_, tm, store := erasureEnv(t)
+	err := tm.RunInTransaction(context.Background(), func(ctx context.Context) error {
+		tx, _ := WriteTx(ctx)
+		_ = tx.Exec("SELECT broken").Error // aborts the transaction
+		return store.LockCustomer(ctx, "r")
+	})
+	assert.ErrorContains(t, err, "failed to lock the customer")
+}
+
+func TestErasureStore_PruneLedgerDeletesOnlyEndedRequestsOlderThanTheCutoff(t *testing.T) {
+	_, tm, store := erasureEnv(t)
+	ctx := context.Background()
+	inTx(t, tm, func(ctx context.Context) {
+		for _, id := range []string{"old-completed", "new-completed", "old-voided", "new-voided", "old-committed", "old-deleted"} {
+			_, _, err := store.RecordIntent(ctx, intent(id, "ref-"+id))
+			require.NoError(t, err)
+		}
+		tx, _ := WriteTx(ctx)
+		require.NoError(t, tx.Exec(`UPDATE erasure_requests SET state = 'completed',
+			completed_at = CASE request_id WHEN 'old-completed' THEN now() - interval '200 days' ELSE now() END
+			WHERE request_id IN ('old-completed', 'new-completed')`).Error)
+		require.NoError(t, tx.Exec(`UPDATE erasure_requests SET state = 'voided',
+			voided_at = CASE request_id WHEN 'old-voided' THEN now() - interval '200 days' ELSE now() END
+			WHERE request_id IN ('old-voided', 'new-voided')`).Error)
+		// Pending requests are never pruned, however old.
+		require.NoError(t, tx.Exec(`UPDATE erasure_requests SET state = 'deleted', requested_at = now() - interval '900 days',
+			deleted_at = now() - interval '900 days' WHERE request_id = 'old-deleted'`).Error)
+		require.NoError(t, tx.Exec(`UPDATE erasure_requests SET requested_at = now() - interval '900 days' WHERE request_id = 'old-committed'`).Error)
+	})
+
+	var removed int64
+	inTx(t, tm, func(ctx context.Context) {
+		var err error
+		removed, err = store.PruneLedger(ctx, time.Now().Add(-100*24*time.Hour))
+		require.NoError(t, err)
+	})
+
+	assert.EqualValues(t, 2, removed)
+	for id, want := range map[string]bool{"old-completed": false, "old-voided": false, "new-completed": true,
+		"new-voided": true, "old-committed": true, "old-deleted": true} {
+		_, err := store.Get(ctx, id)
+		assert.Equal(t, want, err == nil, id)
+	}
+}
+
+func TestErasureStore_PruneLedgerReportsADatabaseError(t *testing.T) {
+	_, tm, store := erasureEnv(t)
+	err := tm.RunInTransaction(context.Background(), func(ctx context.Context) error {
+		tx, _ := WriteTx(ctx)
+		_ = tx.Exec("SELECT broken").Error
+		_, err := store.PruneLedger(ctx, time.Now())
+		return err
+	})
+	assert.ErrorContains(t, err, "failed to prune the erasure ledger")
 }

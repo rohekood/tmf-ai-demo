@@ -90,6 +90,7 @@ Customer-management only, not secrets (set in the chart's values or the environm
 | `APP_ENV` | `production` (or `staging`) in a real deployment. The dev keys are used only for `dev`, `development`, `test` or `local`. |
 | `ERASURE_EXPECTED_SERVICES` | **Required**, comma-separated: the services whose `evt.privacy.customer.erased` confirmation completes an erasure request (the `service` field of their confirmations, for example `account-payment,quote`). Empty or unset: the service does not start. Every consumer of `evt.customer.deleted` must be listed (PERSONAL_DATA.md section 5). |
 | `ERASURE_RETRY_INTERVAL` | optional Go duration, default `30s`: how often the retry worker finishes requests whose journal append or delete is still pending. |
+| `ERASURE_LEDGER_RETENTION` | customer-management only, optional Go duration: how long a `completed` or `voided` request of the completion ledger is kept (PERSONAL_DATA.md 4.5 item 4: at least the backup retention plus 30 days, **never under 90 days**: a value under `2160h` stops the service). Unset, or an explicit `0` (the same thing, not refused): nothing is pruned and a warning is logged. |
 
 K8s Secret example (customer-management; the other consumers get only `ERASURE_REF_KEY`):
 

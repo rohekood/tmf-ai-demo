@@ -1,0 +1,32 @@
+{
+  "title": "Set ERASURE_LEDGER_RETENTION for customer-management in the chart and the deployment",
+  "description": "Moved from real-gdpr-erasure-customer-management-followups. customer-management now prunes completed and voided erasure_requests rows older than ERASURE_LEDGER_RETENTION (optional; unset keeps them and logs a warning; a value under 2160h stops the service). PERSONAL_DATA.md 4.5 item 4 fixes the rule (the backup retention plus 30 days, never under 90 days) but the figure depends on the deployer's backup retention, which the repository does not record. Expose it as a chart value (releases/charts/customer-management, env on the deployment, a values comment) and have the owner pick the figure for each environment.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "releases/charts/customer-management",
+  "depends_on": [
+    "real-gdpr-erasure-customer-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Chart value `erasure.ledgerRetention` rendered as ERASURE_LEDGER_RETENTION when set, with a helm template test; a value under 2160h is rejected by a schema or a fail() in the template",
+      "done": false
+    },
+    {
+      "step": "The owner's figure for each environment is set through the tmf-gitops values (an owner-merged PR)",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; harness:run-checks passes",
+      "done": false
+    }
+  ],
+  "questions": [
+    {
+      "timestamp": "2027-01-01T07:27:00Z",
+      "raised_by": "task-worker",
+      "question": "What is the backup retention of the production Postgres backups, so that ERASURE_LEDGER_RETENTION = backup retention + 30 days (never under 90 days) can be set?",
+      "context": "PERSONAL_DATA.md 4.5 item 4 decides the rule, BACKUP_RESTORE.md only says 'at least 7 daily and 4 weekly, retention of your choice'. The figure is a deployer fact and a business and compliance choice, so the repository cannot settle it. Until answered, the ledger is kept for ever (warning logged), which is the safe side for accountability."
+    }
+  ]
+}

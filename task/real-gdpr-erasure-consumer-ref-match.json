@@ -1,0 +1,28 @@
+{
+  "title": "GDPR erasure: consumer services match the journal's unmatched customer_refs after a lost-ledger-key restore",
+  "description": "Moved from real-gdpr-erasure-customer-management-followups (item: how each consumer ledger takes part in the lost-key incident procedure, docs/ERASURE_RUNBOOK.md s.6). With ERASURE_LEDGER_KEY lost, `erasure-replay -ledger-key-lost` re-erases only customers customer-management's restored database still holds, and now prints the journal customer_refs that matched no restored customer (HMACs, never ids). A consumer service restored from an older backup than customer-management can still hold such a customer; only its own database can tell (rows carry the customer id; HMAC(id, ERASURE_REF_KEY) is compared with the list). Build one kit helper and a per-service replay so the incident procedure can run it, instead of the manual check the runbook describes. TMF has no say here (platform privacy internals); GDPR Art. 17 and 5(2) accountability apply.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "pkg/erasure and every erasing service",
+  "depends_on": [
+    "real-gdpr-erasure-customer-management-followups"
+  ],
+  "checklist": [
+    {
+      "step": "pkg/erasure: a helper that reads a list of customer_refs and, given a service's customer-id lister, returns the ids whose ref is in the list (paged, no id logged), with tests at 100%",
+      "done": false
+    },
+    {
+      "step": "Each erasing consumer service exposes a command or flag that runs its own erase for the matched ids and writes its tombstone, idempotently (one small task per service, listed here as its checklist is filled)",
+      "done": false
+    },
+    {
+      "step": "docs/ERASURE_RUNBOOK.md s.6 replaces the manual check with the command",
+      "done": false
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage; harness:run-checks passes",
+      "done": false
+    }
+  ]
+}

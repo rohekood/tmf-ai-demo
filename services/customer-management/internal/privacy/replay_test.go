@@ -138,9 +138,11 @@ func TestReplayWithoutTheLedgerKeyMatchesRefsAgainstTheRestoredCustomers(t *test
 	r.journal.objects["requests/not-a-valid-key"] = []byte("x")
 	r.svc = newServiceWithKeys(r, consumerKeys(t))
 
-	replayed, skipped, err := r.svc.ReplayWithoutLedgerKey(ctx, r.journal)
+	replayed, skipped, unmatched, err := r.svc.ReplayWithoutLedgerKey(ctx, r.journal)
 
 	require.NoError(t, err)
+	assert.Equal(t, []string{r.keys.CustomerRef("gone-customer")}, unmatched,
+		"the ref no restored customer has is listed (erased before the backup); a matched or voided one is not")
 	assert.Equal(t, []string{"req-cust-1"}, replayed, "cust-1 matches by ref and is re-erased")
 	assert.Equal(t, []string{"req-cust-3"}, skipped, "a voided request is skipped, cautiously")
 	assert.Equal(t, []string{"cust-1"}, r.repo.deleted)
@@ -161,22 +163,22 @@ func TestReplayWithoutTheLedgerKeyPagesAndReportsFailures(t *testing.T) {
 	_, err := r.journal.AppendRequest(ctx, "req-last", "c-1000")
 	require.NoError(t, err)
 
-	replayed, _, err := r.svc.ReplayWithoutLedgerKey(ctx, r.journal)
+	replayed, _, _, err := r.svc.ReplayWithoutLedgerKey(ctx, r.journal)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"req-last"}, replayed, "a customer on the third page is found")
 
 	r.store.errs["CustomerIDs"] = errors.New("page failed")
-	_, _, err = r.svc.ReplayWithoutLedgerKey(ctx, r.journal)
+	_, _, _, err = r.svc.ReplayWithoutLedgerKey(ctx, r.journal)
 	assert.ErrorContains(t, err, "page failed")
 	r.store.errs["CustomerIDs"] = nil
 
 	r.store.errs["Restore"] = errors.New("restore failed")
-	_, _, err = r.svc.ReplayWithoutLedgerKey(ctx, r.journal)
+	_, _, _, err = r.svc.ReplayWithoutLedgerKey(ctx, r.journal)
 	assert.ErrorContains(t, err, "replay request req-last")
 
-	_, _, err = r.svc.ReplayWithoutLedgerKey(ctx, failingReader{kit.VoidPrefix})
+	_, _, _, err = r.svc.ReplayWithoutLedgerKey(ctx, failingReader{kit.VoidPrefix})
 	assert.ErrorContains(t, err, "list voids")
-	_, _, err = r.svc.ReplayWithoutLedgerKey(ctx, failingReader{kit.RequestPrefix})
+	_, _, _, err = r.svc.ReplayWithoutLedgerKey(ctx, failingReader{kit.RequestPrefix})
 	assert.ErrorContains(t, err, "list requests")
 }
 

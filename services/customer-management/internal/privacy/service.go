@@ -94,18 +94,27 @@ func (s *Service) Record(ctx context.Context, customerID, actor string) (string,
 	}
 	ctx = withUser(ctx, s.cfg.SystemUser)
 	ref := s.keys.CustomerRef(customerID)
-	if _, err := s.repo.GetCustomer(ctx, customerID); err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			if erased, findErr := s.store.FindErased(ctx, ref); findErr == nil {
-				return erased.RequestID, nil // a redelivery: the delete committed, the reply was lost
-			} else if !errors.Is(findErr, domain.ErrNotFound) {
-				return "", findErr
-			}
-		}
-		return "", err // domain.ErrNotFound: nothing is recorded
-	}
 	var requestID string
 	err := s.tm.RunInTransaction(ctx, func(ctx context.Context) error {
+		// The lock is shared with the delete transaction: the customer is checked under it, so a
+		// delete that commits first is seen (the reply is that request) and none commits in between.
+		if err := s.store.LockCustomer(ctx, ref); err != nil {
+			return err
+		}
+		if _, err := s.repo.GetCustomer(ctx, customerID); err != nil {
+			if !errors.Is(err, domain.ErrNotFound) {
+				return err
+			}
+			erased, findErr := s.store.FindErased(ctx, ref)
+			if findErr == nil {
+				requestID = erased.RequestID // a redelivery: the delete committed, the reply was lost
+				return nil
+			}
+			if !errors.Is(findErr, domain.ErrNotFound) {
+				return findErr
+			}
+			return err // domain.ErrNotFound: nothing is recorded
+		}
 		id := s.newID()
 		sealed, version, err := s.keys.SealID(id, customerID)
 		if err != nil {
@@ -192,6 +201,9 @@ func (s *Service) Process(ctx context.Context, requestID string) error {
 // When startParty is set and the customer had a party, the party is locked first and, once the customer
 // is gone, the person is erased as well if no other customer is left (startPartyDeletion).
 func (s *Service) erase(ctx context.Context, customerID string, startParty bool) error {
+	if err := s.store.LockCustomer(ctx, s.keys.CustomerRef(customerID)); err != nil {
+		return err
+	}
 	partyID, err := s.lockPartyOf(ctx, customerID, startParty)
 	if err != nil {
 		return err
@@ -324,7 +336,7 @@ func (s *Service) Void(ctx context.Context, requestID, reason, operator, approve
 		return errors.New("a void needs a reason")
 	case isBlank(operator) || isBlank(approver):
 		return errors.New("a void needs the operator and a second approver")
-	case operator == approver:
+	case strings.EqualFold(strings.TrimSpace(operator), strings.TrimSpace(approver)):
 		return ErrSameApprover
 	}
 	req, err := s.store.Get(ctx, requestID)

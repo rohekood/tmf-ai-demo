@@ -336,6 +336,34 @@ func (s *ErasureStore) LockParty(ctx context.Context, partyID string) error {
 	return nil
 }
 
+// LockCustomer takes pg_advisory_xact_lock on a 64-bit hash of the customer_ref, held until the
+// transaction ends. A hash collision of two refs only makes their transactions wait for each other.
+func (s *ErasureStore) LockCustomer(ctx context.Context, customerRef string) error {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return err
+	}
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "customer-erasure-ref:"+customerRef).Error; err != nil {
+		return fmt.Errorf("failed to lock the customer: %w", err)
+	}
+	return nil
+}
+
+// PruneLedger deletes the completed and voided requests that ended before the cutoff (completed_at,
+// or voided_at for a voided one). A committed or deleted request is pending and never pruned.
+func (s *ErasureStore) PruneLedger(ctx context.Context, cutoff time.Time) (int64, error) {
+	tx, err := WriteTx(ctx)
+	if err != nil {
+		return 0, err
+	}
+	res := tx.Exec(`DELETE FROM erasure_requests
+		WHERE (state = 'completed' AND completed_at < ?) OR (state = 'voided' AND voided_at < ?)`, cutoff, cutoff)
+	if res.Error != nil {
+		return 0, fmt.Errorf("failed to prune the erasure ledger: %w", res.Error)
+	}
+	return res.RowsAffected, nil
+}
+
 // InTx implements erasure.TxRunner: fn runs in one transaction of the TransactionManager (so the
 // audit user is set and the repositories find the transaction in the context).
 func (s *ErasureStore) InTx(ctx context.Context, fn func(ctx context.Context, tx erasure.StateTx) error) error {

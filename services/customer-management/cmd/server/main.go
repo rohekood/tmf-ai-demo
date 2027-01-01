@@ -289,7 +289,7 @@ func run(ctx context.Context,
 	// run must not return before the outbox worker goroutine has logged its stop and
 	// exited: main exits right after run, which would cut the goroutine (and its log
 	// line) off.
-	outboxDone, prunerDone, erasureDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	outboxDone, prunerDone, erasureDone, ledgerDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(outboxDone)
 		outboxWorker.Start(workerCtx)
@@ -303,6 +303,10 @@ func run(ctx context.Context,
 		defer close(erasureDone)
 		erasures.Worker(workerCtx, erasureCfg.retryInterval)
 	}()
+	go func() {
+		defer close(ledgerDone)
+		erasures.LedgerPruner(workerCtx, erasureCfg.ledgerRetention, ledgerPruneInterval)
+	}()
 	defer func() {
 		workerCancel()
 		// A publish stalled in a TCP write ignores the context and would hang shutdown
@@ -315,6 +319,7 @@ func run(ctx context.Context,
 		// The pruner's only blocking call is a statement bound to workerCtx, so it ends at once.
 		<-prunerDone
 		<-erasureDone
+		<-ledgerDone
 	}()
 	defer outboxWorker.Stop()
 
