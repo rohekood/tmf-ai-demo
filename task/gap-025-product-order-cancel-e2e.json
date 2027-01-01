@@ -19,6 +19,10 @@
     {
       "step": "Run the e2e suite against the compose stack and record the result",
       "done": false
+    },
+    {
+      "step": "The previous follow-ups file gap-025-service-order-cancel-on-product-order-cancel-followups has an open first item (a cancel before the service order exists is lost) that this PR resolves; tick it when this merges. Its e2e item (tests/e2e case for the cancel path) can now cover the API cancel too (cancel a completed product order, SO cancelled and pools released; cancel before decomposition)",
+      "done": false
     }
   ],
   "questions": [],

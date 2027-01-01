@@ -9,8 +9,8 @@
   ],
   "checklist": [
     {
-      "step": "Residual race is real and wide enough to hit in a compose smoke, and its trace is only an Info log: with resource allocation auto-completing, a cancel sent right after the service order showed inProgress (Order Management's recorded fulfilment still inProgress, because the evt.service.order.state.changed outbox lags about 1 s) ended with the product order cancelled, the service order completed and the three pools still allocated (RS_ONT/RS_PORT/RS_VLAN stayed at 1); the only trace is Service Ordering's Info 'product order cancelled, its service order is final and stays'. Make it findable and closable: (rework 1 already logs it at Warn with orderId, serviceOrderId and state, no customerId) add customerId to that log if wanted, add a metric or an event (or have Service Ordering answer the cancel back so Order Management records the product order's cancel as refused/needs-reconciliation), and add a smoke or integration test of the interleaving; keep the documented limit (order-management s.1.5, service-ordering s.9) in step",
-      "done": false
+      "step": "MOVED to gap-025-product-order-cancel-refused-answer: Residual race is real and wide enough to hit in a compose smoke, and its trace is only an Info log: with resource allocation auto-completing, a cancel sent right after the service order showed inProgress (Order Management's recorded fulfilment still inProgress, because the evt.service.order.state.changed outbox lags about 1 s) ended with the product order cancelled, the service order completed and the three pools still allocated (RS_ONT/RS_PORT/RS_VLAN stayed at 1); the only trace is Service Ordering's Info 'product order cancelled, its service order is final and stays'. Make it findable and closable: (rework 1 already logs it at Warn with orderId, serviceOrderId and state, no customerId) add customerId to that log if wanted, add a metric or an event (or have Service Ordering answer the cancel back so Order Management records the product order's cancel as refused/needs-reconciliation), and add a smoke or integration test of the interleaving; keep the documented limit (order-management s.1.5, service-ordering s.9) in step",
+      "done": true
     },
     {
       "step": "Product Inventory is never told: product instances created from evt.order.management.completed stay active after the product order is cancelled (no service consumes evt.order.management.cancelled for it; grep of services/product-inventory shows no cancel handling), and neither docs mention it. Decide (terminate/void the instances on evt.order.management.cancelled, or refuse the cancel once instances exist) and document the limit meanwhile in order-management s.1.5 and product-inventory's ARCHITECTURE.md",
@@ -33,11 +33,15 @@
       "done": true
     },
     {
-      "step": "The previous follow-ups file gap-025-service-order-cancel-on-product-order-cancel-followups has an open first item (a cancel before the service order exists is lost) that this PR resolves; tick it when this merges. Its e2e item (tests/e2e case for the cancel path) can now cover the API cancel too (cancel a completed product order, SO cancelled and pools released; cancel before decomposition)",
-      "done": false
+      "step": "MOVED to gap-025-product-order-cancel-e2e: The previous follow-ups file gap-025-service-order-cancel-on-product-order-cancel-followups has an open first item (a cancel before the service order exists is lost) that this PR resolves; tick it when this merges. Its e2e item (tests/e2e case for the cancel path) can now cover the API cancel too (cancel a completed product order, SO cancelled and pools released; cancel before decomposition)",
+      "done": true
     },
     {
       "step": "CancelForProductOrder re-reads the final service order only to build the Warn log: a persistent read failure now retries the event 3 times and dead-letters it (rabbitmq DefaultMaxRetries 3, then DLQ) although the cancel itself needs nothing more. Consider logging the Warn without serviceOrderId/state when the re-read fails instead of failing the event, or have Transition return the order with ErrInvalidTransition so no second read exists",
+      "done": true
+    },
+    {
+      "step": "Delivered here from item 1: the Warn log of a cancel that finds a final service order now carries customerId (with orderId, serviceOrderId and state), and the race and how to find it are documented",
       "done": true
     }
   ],
@@ -90,9 +94,27 @@
       "recorded_by": "task-worker",
       "decision": "Item 8: Transition now returns the order it read under the lock together with ErrInvalidTransition, and CancelForProductOrder logs from it, so there is no second read and a read failure can no longer dead-letter a cancel that needs nothing more.",
       "rationale": "Chosen over logging without serviceOrderId/state on a failed re-read: in Postgres a failed statement aborts the surrounding transaction, so the following RecordProductCancel would fail anyway; removing the read removes the failure mode."
+    },
+    {
+      "timestamp": "2027-01-01T22:35:05Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 is handed off as MOVED to gap-025-product-order-cancel-refused-answer, which carries the original text verbatim as an unticked item beside its reworded items. The customerId log change delivered here is its own ticked item.",
+      "rationale": "Review round 1: a hand-off must carry the original wording so nothing is lost. Deleting the target's reworded items was rejected; they stay as separate items."
+    },
+    {
+      "timestamp": "2027-01-01T22:35:06Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 7 is handed off as MOVED to gap-025-product-order-cancel-e2e with the original text verbatim, unticked. Its part about ticking the first item of gap-025-service-order-cancel-on-product-order-cancel-followups travels inside that text: the receiving task carries it, and the owner of that other task closes it (its checklist is not edited here).",
+      "rationale": "Rule: never edit another task's checklist. Splitting it into a separate item here was rejected since the reviewer allowed the verbatim hand-off."
+    },
+    {
+      "timestamp": "2027-01-01T22:35:07Z",
+      "recorded_by": "task-worker",
+      "decision": "Receiving tasks for this round: gap-025-product-order-cancel-refused-answer (item 1) and gap-025-product-order-cancel-e2e (item 7).",
+      "rationale": "Names the hand-off targets for the reviewer; earlier decisions stay unedited."
     }
   ],
-  "stage": "needs_work",
+  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-product-order-cancel-followups",
     "pr_number": 1242,
