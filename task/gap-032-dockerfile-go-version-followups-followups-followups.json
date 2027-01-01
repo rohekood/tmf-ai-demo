@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T16:06:12Z",
@@ -41,5 +41,11 @@
       "decision": "Added docker entries for scripts/rabbitmq, scripts/seed and scripts (postgres.Dockerfile); rabbitmq minor/major and postgres major are ignored.",
       "rationale": "Dependabot scans every Dockerfile in a directory and the new check requires an entry per Dockerfile directory. rabbitmq is pinned to the broker version tmf-gitops runs and postgres major is a data migration, so those bumps stay manual."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-032-dockerfile-go-version-followups-followups-followups",
+    "pr_number": 1138,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1138",
+    "pushed_at": "2027-01-01T16:06:33Z"
+  }
 }
