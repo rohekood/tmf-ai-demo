@@ -124,10 +124,11 @@ Pricing evaluates the window at pricing time.
 than the stored one (an equal timestamp is a no-op), so the producer must stamp every change of a
 promotion with a timestamp **strictly greater than the previous one for that promotion** (clock
 time, bumped by 1 microsecond if the clock did not advance), and `deletedAt` greater than the last
-`updatedAt`. `lastUpdate` on the resource is that same value, so REST and events agree. The one exception to "strictly greater" is the startup republish of section 6, which repeats the stored value (it is not a change). The
-timestamp is set in the transaction that changes the promotion and the event is written to the
-outbox in the **same transaction** (never a dual write); redelivery is harmless (Pricing is
-idempotent per timestamp).
+`updatedAt`. `lastUpdate` on the resource is that same value, so REST and events agree. The one
+exception to "strictly greater" is the startup republish of section 6, which repeats the stored
+value (it is not a change). The timestamp is set in the transaction that changes the promotion and
+the event is written to the outbox in the **same transaction** (never a dual write); redelivery is
+harmless (Pricing is idempotent per timestamp).
 
 **Rejected alternatives**: (a) emit a status-carrying event instead of `deleted` on suspend:
 would change Pricing's contract, and the owner said to keep the payload. (b) Publish TMF671's own

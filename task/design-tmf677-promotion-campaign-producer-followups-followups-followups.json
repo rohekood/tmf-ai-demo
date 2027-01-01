@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from design-tmf677-promotion-campaign-producer-followups-followups review",
   "description": "Non-blocking findings from the review of PR #1029 (https://github.com/rohekood/tmf-ai-demo/pull/1029), parent task design-tmf677-promotion-campaign-producer-followups-followups.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M3",
   "area": "docs/design (promotion service TMF671)",
   "depends_on": [
@@ -10,7 +10,8 @@
   "checklist": [
     {
       "step": "docs/design/05_promotion_campaign_flow.md line 127 (Ordering paragraph) has a very long line ending in the startup-republish exception sentence; rewrap it to the doc's usual line width",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
