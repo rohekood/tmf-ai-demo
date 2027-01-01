@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-order-management",
   "description": "Things the order-management erasure leaves for other repositories or tasks (parent task real-gdpr-erasure-order-management). None blocks its merge.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/order-management, releases, tmf-gitops",
   "depends_on": [
@@ -85,7 +85,6 @@
       "rationale": "Moving an erased order to a terminal state is not small or safe: TMF622 (cancelProductOrder, ProductOrder state cancelled; failed is for an order that could not be fulfilled) intends cancelled for an order abandoned before completion, but the cancel rule (RequestCancel) refuses orders whose service order completed or whose installation visit is booked, so the erasure consumer needs its own path with a reason, product-inventory and evt.order.management.cancelled implications, state-machine and audit/outbox handling, and a mutation-tested erasure test. That touches the erasure transaction and saga contract in services/order-management, which is in flight elsewhere. Rejected: forcing state=cancelled in the erasure SQL (would skip the refusal rules and leave resources allocated); doing it here (widens a docs/log-only follow-up PR)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/real-gdpr-erasure-order-management-followups",
     "pr_number": 1085,
@@ -93,21 +92,10 @@
     "pushed_at": "2027-01-01T12:44:27Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T12:52:23Z",
+    "reviewed_at": "2027-01-01T12:54:16Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1085",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Items 1-5 and 8 are hand-offs but their checklist steps are unchanged and ticked done with no 'MOVED to <task>' wording (decisions say 'handed off'/'carried by'). Rewrite each step to start 'MOVED to <task-id>: ...' (1,2 -> raise-gitops-order-management-erasure-items; 3,4 -> real-gdpr-erasure-order-management-retention; 5 -> real-gdpr-erasure-audit-user-pseudonymise-services PR #840; 8 -> ci-shellcheck-devcontainer-setup), keeping a decision per item.",
-        "file": "task/real-gdpr-erasure-order-management-followups.json",
-        "line": 12
-      },
-      {
-        "summary": "Item 7 gap is only in a runbook: an anonymised order of an erased customer can stay acknowledged/inProgress forever (no late created reply can trigger the compensating cancel). Add an open checklist item (on this task, or a new task with a decision) for a real fix, e.g. an operator/automatic job that cancels or terminalises non-terminal erased-* orders, and leave it unticked.",
-        "file": "services/order-management/docs/ARCHITECTURE.md",
-        "line": 536
-      }
-    ],
-    "notes": "Verified OK: tests by package (race, p1) pass; coverage gate order-management 100%; golangci-lint 0 issues; go vet, gofmt clean; check-modules-standalone passes; mutation (log reason again) fails TestRecordFulfilment_AFailedTerminationIsAnAlertAndTheEventSaysItIsATermination; alert keeps alert key, orderId, serviceOrderId, reasonLength (text readable via REST fulfilment_reason); runbook queries match schema (product_orders.customer_id/state/saga_id/created_at, outbox_events status DEAD and payload {\"redacted\": true}, saga_instances status/current_step/updated_at); migration 000010 exists in services/order-management (item 5 claim true); ci-shellcheck-devcontainer-setup covers devcontainer install plus harness check (item 8 ok); new tasks well-formed, depends_on resolve, no other task checklist edited. CI still pending at review time."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review of rework round 1 (head 511baac5). Items 1-5 and 8 reworded MOVED / Already delivered (targets verified to exist; migration 000010 exists in order-management); decision appended (append-only confirmed via git diff a5eb4c05 HEAD); item-7 gap tracked in new open task real-gdpr-erasure-order-management-stuck-orders (well-formed, depends_on resolves, TMF622 cancelled-vs-failed rationale sound). Only task JSON changed since first review; validate-task-board clean. Earlier code verification stands."
   }
 }
