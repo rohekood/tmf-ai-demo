@@ -41,7 +41,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:48:00Z",
@@ -79,5 +79,11 @@
       "decision": "Item 8: documented the rolling-deploy read window (old pods read by the as-arrived id and see a clean record) with drain-before-migrate as the recommendation, plus the session_replication_role and DISABLE TRIGGER bypass.",
       "rationale": "A read-compatible shim (a view or a second lookup) would change the lookup SQL of a release that is already deployed, so the fix available here is operational. The window is inherent to rewriting ids in place; draining old pods removes it."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-credit-check-followups",
+    "pr_number": 1041,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1041",
+    "pushed_at": "2027-01-01T04:50:04Z"
+  }
 }
