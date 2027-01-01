@@ -19,6 +19,18 @@
     {
       "step": "8.1 script: the rehearsal needs the last line edited from COMMIT to ROLLBACK, and the seeded give_back lot ids are placeholders; let the script end with `:end_cmd` (psql -v end_cmd=ROLLBACK for the rehearsal, default to failing if unset) and say in one line that the two placeholder lot ids must be replaced",
       "done": false
+    },
+    {
+      "step": "8.1 recovery UPDATE is unguarded (UPDATE schema_migrations SET version = 7, dirty = false): run on a database that is not at 8|dirty it silently rewinds the version and 000008 would rerun or a later migration be skipped. Add WHERE version = 8 AND dirty and say to check the row count is 1 (the text already says to SELECT first)",
+      "done": false
+    },
+    {
+      "step": "The dirty-migration recovery (failed 000008, UPDATE schema_migrations, restart to 9|f) was verified by a throwaway test only; fold it into the repository test suggested above (non-owner role pre-creates the function, expect 42501, dirty 8, runbook SQL, Migrate reaches head) so the runbook cannot rot",
+      "done": false
+    },
+    {
+      "step": "8.1 failing-path bullet is one very long paragraph with a 100+ character line in the 000008 header comment: split the runbook into numbered steps (find, fix script, recovery, restart) for readability",
+      "done": false
     }
   ]
 }
