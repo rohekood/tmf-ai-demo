@@ -23,6 +23,10 @@
     {
       "step": "Migration 000010 builds idx_address_validations_validation_date with a plain CREATE INDEX in a file that also redefines the redaction functions: it blocks inserts into address_validations (every unauthenticated POST) for the build, and MIGRATIONS.md s.3 asks for CONCURRENTLY in a file of its own for large tables (the doc's own precedent, order-management 000012, is a plain index). Decide with a measured build time on a table of realistic size, or split the index into its own migration and document in the runbook how to create it CONCURRENTLY beforehand (CREATE INDEX IF NOT EXISTS would then make the file a no-op)",
       "done": false
+    },
+    {
+      "step": "List vs by-id consistency (review round 2): the list route still returns and counts checks past retention until the job deletes them (up to one GEO_ADDRESS_PRUNE_INTERVAL, 1h by default), whose by-id GET is now 404, so a listed item can have a dead href. Documented as unchanged; decide whether to filter the list by the same effective_date bound (this also gives the lower bound that the list-cost item above suggests) and record the decision",
+      "done": false
     }
   ],
   "questions": [],

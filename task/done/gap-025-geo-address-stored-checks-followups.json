@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-geo-address-stored-checks review",
   "description": "Non-blocking findings from the review of PR #756 (https://github.com/rohekood/tmf-ai-demo/pull/756) of gap-025-geo-address-stored-checks.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/geo-address",
   "depends_on": [
@@ -71,7 +71,6 @@
       "rationale": "Supersedes the earlier decision that a GET of an expired record answers 200 until the job deletes it. TMF settles it: TMF645 (checkServiceQualification GET by id) and TMF673 (geographicAddressValidation GET by id) answer 404 for a resource that does not exist, and a record past retention is deleted as far as the client is concerned; it also matches the register (Find). Age is measured as Prune measures it: the same column (validation_date / effective_date), the database clock now() and the same period (GEO_ADDRESS_RETENTION_DAYS via WithRecordsRetention), so the read refuses exactly what the job deletes; boundary test one minute inside and outside. Rejected: a 200 for up to one prune interval (my earlier choice; inconsistent with the register and with TMF) and filtering the list (cost item stays a follow-up)."
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-geo-address-stored-checks-followups",
     "pr_number": 1063,
@@ -79,16 +78,10 @@
     "pushed_at": "2027-01-01T10:20:00Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T10:23:52Z",
+    "reviewed_at": "2027-01-01T11:23:47Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1063",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "Flaky test: TestRun_ExpiredAddressAnswers404AndIsPruned waits only until addresses is empty, but the job prunes validations and checks in a later step, so the audit-leak assertion (and the per-table counts) can run before the second step commits. Failed 1 in about 5 runs locally (once inside scripts/coverage-gate.sh, which then failed the gate; the rerun passed). Wait (Eventually) until the validation, check and item tables are empty and the audit leak count is zero before asserting.",
-        "file": "services/geo-address/cmd/server/retention_test.go",
-        "line": 135
-      }
-    ],
-    "notes": "Tests per package, golangci-lint 0 issues, go vet, check-modules-standalone pass; coverage gate 100% on rerun. Mutations killed: redaction skipped, prune order/direction flipped, HasControl disabled. Non-blocking findings tracked in gap-025-geo-address-stored-checks-followups-followups. CI was still pending at review time."
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2: the flaky test is fixed (-race -count=30 and cmd/server x3 clean, full package tests, coverage gate 100% twice, golangci-lint, go vet, standalone modules all pass). FindValidation/FindCheck use validation_date/effective_date >= now() - retention, the exact complement of the pruner (< now() - retention, same setting); boundary test and a mutation (dropping the filter) is killed. List unchanged and documented. Decisions append-only vs 8af9e76c. Non-blocking findings are in the -followups task. CI: Scripts fails only on the main-branch wfm.md citation (PR #1064); Go (services/geo-address) passes; remaining jobs were still queued at review time."
   }
 }
