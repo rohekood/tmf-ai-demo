@@ -92,5 +92,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after round 1. Board-only. All 5 items verbatim with the MOVED prefix vs origin/main; ticked per current MOVED practice (#1169-#1171). Decisions append-only (first 6 identical to the needs_work commit; 2 appended). Follow-up carries items 1-5 in full, unticked, plus the host-pin item. Only these two task files changed; no other task checklist edited. Non-blocking: follow-up description numbers its items inconsistently with its checklist (tracked as a follow-up checklist item). Item 1 closure relies on an owner decision (see follow-up description)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:09:31Z",
+    "verdict": "merge",
+    "notes": "Board-only; no code, so tests/coverage/smoke not applicable. Verified programmatically: all 5 items verbatim vs origin/main with only the MOVED prefix; follow-up carries the 5 items in full, unticked, plus host-pin, link and numbering items; decisions append-only (first 6 identical to cf32319f, 2 appended); diff is exactly the two task files (plus the move from task/); validate-task-board passes (1199 files). Gitops origin/main checked: dev-network-policies PR #23 merged (699af5b), decision keeps chart networkPolicy off, tmf.yaml pins 192.168.10.254, dev-network-policies-followups and monitoring-stack-prometheus-operator exist and the latter names this task."
   }
 }
