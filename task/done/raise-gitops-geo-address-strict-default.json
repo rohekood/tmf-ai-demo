@@ -38,5 +38,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Board-only. Items verbatim plus MOVED prefix; follow-up carries both unticked; decisions append-only; code claims verified (values.yaml gazetteerStrict true, deployment passes GEO_GAZETTEER_STRICT, parseStrict unset/empty is true); tmf-gitops 3bcb3d6 has no geo-address manifests, only task/enable-geo-address. One non-blocking finding tracked on the follow-up."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:15:46Z",
+    "verdict": "merge",
+    "notes": "Items verbatim vs origin/main with only the MOVED prefix (ticked per the current MOVED convention, owner tick policy pending); follow-up carries both items unticked plus the finding; decisions append-only (2 at the handoff commit, 2 now, first unchanged); diff is only the 3 task files; validate-task-board clean. tmf-gitops origin/main 6fa6bae: no geo-address manifests, only task/enable-geo-address (gazetteer prerequisite, README item, gazetteerStrict: true in its text). Code claims re-checked: chart values and deployment pass GEO_GAZETTEER_STRICT, parseStrict treats empty as true."
   }
 }
