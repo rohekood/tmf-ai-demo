@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-credit-referral-review-sla-followups review",
   "description": "Non-blocking findings from the review of gap-025-credit-referral-review-sla-followups (PR #1002, https://github.com/rohekood/tmf-ai-demo/pull/1002).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M4",
   "area": "services/pocv, docs",
   "depends_on": [
@@ -17,7 +17,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T00:29:00Z",
@@ -31,5 +30,12 @@
     "pr_number": 1016,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1016",
     "pushed_at": "2027-01-01T00:32:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T01:22:41Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1016",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "pocv tests (race, per package), coverage gate 100%, golangci-lint, go vet, modules-standalone, jq, mutations (prefix match, ignore ref, new ref per resend) all killed by tests; CI summary passed. Two non-blocking follow-ups filed in gap-025-credit-referral-review-sla-followups-followups-followups."
   }
 }
