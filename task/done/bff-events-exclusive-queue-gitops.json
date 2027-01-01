@@ -1,7 +1,7 @@
 {
   "title": "Move the bff to per-replica exclusive event queues in tmf-gitops",
   "description": "The bff supports EVENTS_QUEUE_MODE=exclusive as an OPT-IN (chart value env.eventsQueueMode; the default is shared): each replica declares its own exclusive, auto-delete, server-named queue bound to catalog_events (evt.#), ex.domain.order (evt.order.saga.#) and ex.domain.market (evt.qual.#), so every replica receives every event and the chart can scale (task bff-events-fanout-multi-replica). tmf-gitops (clusters/dev/release/rabbitmq/bff, apps/tmf-platform.yaml) provisions the shared queue q.bff.events and runs the apps with RABBITMQ_PASSIVE_DECLARE=true, which covers only the exchanges, never the server-named queue. gitops declares no broker user permissions (external broker), so it cannot be proven that the bff user may declare queues; if it may not, an exclusive bff exits at startup and crash-loops. PRECONDITION for exclusive: the operator-declared durable q.bff.events (no max-length or TTL, bound to catalog_events) would get no consumer and grow without bound, so removing that Queue and Binding (or setting x-max-length / x-message-ttl) must happen in the SAME gitops change that sets exclusive. Work in the tmf-gitops repository; this task only records what it must change.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M3",
   "area": "tmf-gitops",
   "depends_on": [
@@ -29,7 +29,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T21:30:00Z",
@@ -55,5 +54,12 @@
     "pr_number": 1221,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1221",
     "pushed_at": "2027-01-01T21:30:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:30:54Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1221",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Items 1, 2, 4 verified on tmf-gitops main (PR #30, 2b61c86): rabbitmq/bff folder and kustomization entry gone, ANALYSIS.md Issue 5 superseded note present, tmf-platform.yaml bff.env.eventsQueueMode exclusive. Items 3 and 5 MOVED verbatim and unticked to the follow-up; corrections are separate items. Decisions append-only, no other task's checklist edited. New task rabbitmq-setup-prod-bff-configure-permission is real (script grants configure \"\" to all users) but overlaps #1216 on the same script; split tracked as a follow-up item. Board-only, no CI awaited."
   }
 }

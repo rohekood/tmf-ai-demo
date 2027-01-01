@@ -27,6 +27,10 @@
     {
       "step": "Link the tmf-gitops task bff-events-exclusive-queue (done on tmf-gitops) here and close this task when its two unticked items are ticked on tmf-gitops main",
       "done": false
+    },
+    {
+      "step": "Split of scripts/rabbitmq-setup-prod.sh between task rabbitmq-setup-prod-bff-configure-permission and raise-gitops-per-service-broker-users-followups (PR #1216), which both edit its create_user permission payload: the bff configure ^amq\\.gen-.* grant is the small, immediately needed exception and belongs to rabbitmq-setup-prod-bff-configure-permission (land it first); the per-service narrowing of write/read, topic permissions and the extra users stay in #1216's follow-up, which must keep that bff configure grant and not reset it to configure=\"\". Record this split as a decision on both tasks (and add a depends_on or a note so the second to land rebases over the first)",
+      "done": false
     }
   ],
   "questions": [],
