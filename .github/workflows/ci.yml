@@ -302,6 +302,12 @@ jobs:
           scripts/pg-backup.test.sh
           scripts/review-held-order.test.sh
 
+      # Every file:line citation in docs/interfaces/external/*.md must still point at real code.
+      - name: External interface doc citations
+        run: |
+          scripts/check-external-doc-citations.sh --self-test
+          scripts/check-external-doc-citations.sh
+
   actionlint:
     name: Workflow lint
     needs: changes

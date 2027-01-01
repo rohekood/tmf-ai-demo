@@ -1,0 +1,117 @@
+{
+  "title": "GDPR erasure: qualification erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P1. qualification holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Sessions keep the qualified address in JSON for ever (expires_at is never enforced). Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/qualification",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "qualification consumes evt.customer.deleted from its own durable queue q.qualification.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: qualification_sessions of the customer deleted (they hold the typed street address); a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/qualification/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the qualification rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T07:38:08Z",
+      "recorded_by": "task-worker",
+      "decision": "The consumer is gated by QUALIFICATION_ERASURE_QUEUE (off while unset), like pricing; the queue, DLQ and bindings are in scripts/rabbitmq/definitions.json now.",
+      "rationale": "The brief limits shared areas to definitions.json and PERSONAL_DATA.md, so the chart and docker-compose cannot set ERASURE_REF_KEY and the queue. LoadConsumerKeys fails closed without the key, so an unconditional consumer would stop qualification starting in compose and broker queues are declared passively in gitops. Rejected: unconditional (as quote) because it breaks startup until the shared wiring lands; the wiring is in the new task real-gdpr-erasure-qualification-followups."
+    },
+    {
+      "timestamp": "2027-01-01T07:38:08Z",
+      "recorded_by": "task-worker",
+      "decision": "A late eligibility command of an erased customer is acknowledged and stores neither the session nor its evt.qual.checked.",
+      "rationale": "PERSONAL_DATA.md 4.5.3: a D2 record is dropped, not tombstoned (a session holds the typed address and has no legal duty). The event is dropped too, since it only announces a session that does not exist. Rejected: storing the session with a NULL customer (the address would still be kept for a customer who asked for erasure) and publishing the event (it would point to a session the RPC cannot find)."
+    },
+    {
+      "timestamp": "2027-01-01T07:38:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Sessions are deleted, not anonymised; the audit whitelist keeps id, status, created_at and expires_at and drops address and qualified_offers.",
+      "rationale": "PERSONAL_DATA.md 4.6: D1/D2 data with no legal record is deleted (3.8 says delete). qualified_offers holds catalogue prices only, but it is per-address information, so it is not kept in the redacted audit copy either."
+    },
+    {
+      "timestamp": "2027-01-01T07:38:08Z",
+      "recorded_by": "task-worker",
+      "decision": "The actor pseudonymisation (PseudonymiseActor) is adopted in migration 000010 from the start, and a write whose acting user (X-User-ID) is an erased customer is audited as system.qualification with no user in its outbox headers.",
+      "rationale": "Owner decision 2026-12-29 (audit.user_name pseudonymised); PERSONAL_DATA.md 4.8 says the id must not come back after the erase, where no later erase would redact it. The outbox stores the acting user in canonical form so the erase's exact match finds it. Rejected: leaving the actor alone (the customer's own id would stay in audit.user_name of every self-service write)."
+    },
+    {
+      "timestamp": "2027-01-01T07:38:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Outbox scrub matches rows by the stored user headers (X-User-ID or user), treats IN_FLIGHT as relayable, and clears the user from those rows' headers instead of nulling them.",
+      "rationale": "evt.qual.checked payloads name a session, not a customer; the customer is only in the headers. The relay here has a lease state IN_FLIGHT that the kit's default Relayable list lacks: a scrubbed IN_FLIGHT row left as is would be republished with the empty payload when its lease expires. headers is NOT NULL, so the user keys are removed and the correlation id stays."
+    },
+    {
+      "timestamp": "2027-01-01T07:38:08Z",
+      "recorded_by": "task-worker",
+      "decision": "expires_at enforcement is not part of this task; it is the new task real-qualification-session-expiry-retention (depends_on this task).",
+      "rationale": "The checklist asks only for the customer erase. Deleting expired sessions, and the anonymous ones a customer erasure cannot reach, is a retention value (real-data-retention-policy: the grace period has no decided value; recommendation 24h after expiry, configurable), which TM Forum does not settle (TMF679 has no retention rule), and it does not block the core work, so it is its own small task and the PERSONAL_DATA.md row still says no job deletes expired sessions."
+    },
+    {
+      "timestamp": "2027-01-01T07:38:08Z",
+      "recorded_by": "task-worker",
+      "decision": "The confirmation (evt.privacy.customer.erased) is not claimed to be a TM Forum event; it is the platform's internal erasure contract (docs/interfaces/customer-erasure.json).",
+      "rationale": "There is no TMF event for a per-service erasure confirmation; the docs say so, so nothing here has to match a TMF spec."
+    },
+    {
+      "timestamp": "2027-01-01T07:38:08Z",
+      "recorded_by": "task-worker",
+      "decision": "Mutation sweep of the guards: each of these mutations was applied, the listed tests were run and failed (killed): ValidateCustomerID removed, storable forced true, set_config to the system user removed, customer lock removed in the erase and in erased(), sessions delete disabled, audit redaction, outbox scrub, header clearing, tombstone insert and confirmation insert removed, IN_FLIGHT removed from Relayable, id canonicalisation removed, outcome forced to erased and to nothing_found, ledger check removed in CreateIfAbsent, actor check removed in RunAs, actor-erased flag and system user removed, withoutUser removed, worker exchange and bare context for the confirmation removed, keys-nil and blank-id guards of erased() removed, each of the two header keys of the outbox match disabled, use-case ErrCustomerErased handling and both canonical header conversions removed, main.go options for the session repository and the transaction manager and the consumer handler removed. One guard found redundant and removed instead (the `headers ? key` pre-filter of the header clearing: the match implies the key). Run from a script, each mutation against the package tests named in the PR body.",
+      "rationale": "Every new guard or abort has a test that fails when it is removed."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-qualification",
+    "pr_number": 1049,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1049",
+    "pushed_at": "2027-01-01T07:38:37Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T08:33:46Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1049",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: PERSONAL_DATA.md 3.8 qualification rows say erase Done without the 'when QUALIFICATION_ERASURE_QUEUE is set' qualifier that only the section 5 table carries; tracked in real-gdpr-erasure-qualification-followups",
+        "file": "docs/architecture/PERSONAL_DATA.md",
+        "line": 223
+      },
+      {
+        "summary": "Non-blocking: no test ties the chart/compose QUALIFICATION_ERASURE_QUEUE value to definitions.json; tracked in real-gdpr-erasure-qualification-followups",
+        "file": "services/qualification/cmd/server/main.go",
+        "line": 52
+      }
+    ],
+    "notes": "Qualification tests by package, coverage gate (100%), go vet, golangci-lint, modules-standalone, pkg/erasure and topologytest pass. Mutations repeated (audit redaction, ledger/late-write drop, nothing_found confirmation, outbox retention window, header clearing) all killed. Consumer off by default matches the pricing precedent; the section 5 row and service docs say so and the follow-up enables it. CI: all 41 jobs pass; only the aggregate 'CI summary' job was still pending at review time."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T09:28:48Z",
+    "verdict": "merge",
+    "notes": "Re-ran: qualification tests per package (-race -p 1), pkg/erasure and topologytest, coverage gate 100%, go vet, golangci-lint, check-modules-standalone, validate-task-board: all pass. Skimmed full diff; migrations 000009/000010 follow MIGRATIONS.md (lock_timeout 5s, down files, -- LOSSY first line + backup note in service docs); confirmation contract is internal, not claimed as TMF. Own experiment: making the session DELETE match nothing fails 3 erase tests (killed). PERSONAL_DATA.md 3.8 'Done' without the 'when QUALIFICATION_ERASURE_QUEUE is set' qualifier judged non-blocking: the section 5 status row states it, and the follow-up task has an explicit checklist item to fix it. CI: all 41 jobs pass; the aggregate CI summary job was still pending (queued for a runner) when written."
+  }
+}

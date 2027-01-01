@@ -1,6 +1,6 @@
 # GIS provider contract
 
-Port: `services/geo-address/internal/core/ports/ports.go:58` (`GIS`). Stand-in:
+Port: `services/geo-address/internal/core/ports/ports.go:67` (`GIS`). Stand-in:
 `services/geo-address/internal/adapter/gis/standin.go:16` (`StandIn`).
 Status: the stand-in is a test double, for test and staging only. Production runs a real
 provider's adapter; `GEO_GIS_PROVIDER` selects the adapter and the service refuses the stand-in
@@ -15,14 +15,14 @@ and owned outside this repository.
 The only caller is the Geographic Address service (`services/geo-address`). It asks the GIS in two
 situations, both through `ports.GIS`:
 
-* **Feasibility** (`usecase.Address.CheckFeasibility`, `services/geo-address/internal/usecase/address.go:117`):
+* **Feasibility** (`usecase.Address.CheckFeasibility`, `services/geo-address/internal/usecase/address.go:113`):
   a valid, normalized address is asked about with `Coverage`. This serves the TMF645
   `CheckServiceQualification` REST call and the geography query qualification sends over RabbitMQ
-  (`services/geo-address/internal/adapter/handler/rpc.go:50`). The answer becomes the
+  (`services/geo-address/internal/adapter/handler/rpc.go:51`). The answer becomes the
   feasibility: served with zone and technology, or not served with a reason. A service
   specification's technology requirement is applied afterwards by the platform
-  (`AssessService`, `services/geo-address/internal/usecase/address.go:133`), not by the GIS.
-* **Completeness** (`usecase.Address.Validate`, `services/geo-address/internal/usecase/address.go:59`): when a valid address has no
+  (`AssessService`, `services/geo-address/internal/usecase/address.go:138`), not by the GIS.
+* **Completeness** (`usecase.Address.Validate`, `services/geo-address/internal/usecase/address.go:53`): when a valid address has no
   house number, `StreetRanges` says which numbers exist on the street. If a house number is
   needed to place the address, the validation is `partial` and lists up to
   `domain.MaxAlternatives` (5, `services/geo-address/internal/core/domain/partial.go:10`) candidates.
@@ -40,7 +40,7 @@ system behind it.
 
 Both operations are reads, take a `context.Context`, and are idempotent.
 
-### 2.1 Coverage (`services/geo-address/internal/core/ports/ports.go:63`)
+### 2.1 Coverage (`services/geo-address/internal/core/ports/ports.go:72`)
 
 Says whether the network serves an address. Called once per feasibility check; checks are
 independent and may run concurrently.
@@ -101,7 +101,7 @@ Both operations are reads. There is no idempotency key. Asking again about the s
 the same answer unless the GIS's data changed in between; the platform does not cache an answer
 (qualification caches the platform's reply, `services/qualification/internal/adapter/rpc/cached_gis_client.go`),
 so a provider sees every check. Because a check only reads, a redelivered query is safe to
-repeat and the consumer redelivers on any error (`services/geo-address/internal/adapter/handler/rpc.go:63`).
+repeat and the consumer redelivers on any error (`services/geo-address/internal/adapter/handler/rpc.go:62-64`).
 
 ## 4. Errors and mapping
 
@@ -114,9 +114,9 @@ repeat and the consumer redelivers on any error (`services/geo-address/internal/
 | 5xx, timeout, connection failure, cancelled context | an error (a cancelled context returns `ctx.Err()`) | transient |
 | 2xx with a body that is not an answer (missing zone or technology when served, unknown parity) | an error | transient |
 
-The use case wraps an adapter error as `look up GIS: ...` (`services/geo-address/internal/usecase/address.go:119`) and returns it; the
+The use case wraps an adapter error as `look up GIS: ...` (`services/geo-address/internal/usecase/address.go:120`) and returns it; the
 REST API answers 500 `internal error`, and the geography query handler returns the error so the
-broker redelivers (`services/geo-address/internal/adapter/handler/rpc.go:63`). There is no definite error: the port has no "recorded, not
+broker redelivers (`services/geo-address/internal/adapter/handler/rpc.go:62-64`). There is no definite error: the port has no "recorded, not
 retried" outcome because a failed check records nothing.
 
 An error must never carry the address (street, number, city are personal data). The stand-in's
@@ -126,7 +126,7 @@ PostgreSQL adapter already strips parameters from its errors (`services/geo-addr
 
 * **Per call:** the adapter enforces a deadline of 2 seconds per `Coverage` and per `StreetRanges`
   call, below the 30-second message timeout of the consumer
-  (`services/geo-address/cmd/server/main.go:168`). It also honours the caller's context.
+  (`services/geo-address/cmd/server/main.go:192`). It also honours the caller's context.
 * **Retries:** the adapter makes at most one immediate retry of a connection failure or a 502,
   503 or 504, within the same deadline budget; it does not retry other errors. Beyond that the
   error goes to the caller, and for the geography query the broker redelivers.
@@ -187,7 +187,7 @@ customer list. The platform logs no address (`docs/interfaces/external/README.md
 is; any other value stops the start (`services/geo-address/cmd/server/gis.go:20`). With
 `APP_ENV=production` the stand-in is refused too, unless `GEO_GIS_ALLOW_STANDIN=true` says it is
 meant (a pilot on loaded table data), and then a warning is logged at every start. A real adapter
-is one more case in `checkGISProvider` and one more constructor in `services/geo-address/cmd/server/main.go:154`.
+is one more case in `checkGISProvider` and one more constructor in `services/geo-address/cmd/server/main.go:176`.
 
 ### The stand-in
 

@@ -20,6 +20,10 @@ const (
 	CmdServiceDeactivationCreate    = "cmd.service.deactivation.create"
 	EvtServiceDeactivationCompleted = "evt.service.deactivation.completed"
 	EvtServiceDeactivationFailed    = "evt.service.deactivation.failed"
+
+	// EvtServiceOrderJeopardyAlert announces that a compensating deactivation could not be done (a
+	// TMF641 ServiceOrderJeopardyAlert), on ex.domain.service like the order's state event.
+	EvtServiceOrderJeopardyAlert = "evt.service.order.jeopardy.alert.created"
 )
 
 // Activation request states. An activation is the configuration and post-activation test this
@@ -129,12 +133,9 @@ func CompensationExternalID(activationExternalID string) string {
 	return hex.EncodeToString(sum[:]) + compensationSuffix
 }
 
-// IsCompensation reports whether the externalId is that of a compensating deactivation.
-func IsCompensation(externalID string) bool { return strings.HasSuffix(externalID, compensationSuffix) }
-
 // PlanCompensation returns the deactivation that undoes act, an activation that completed after its
-// service order failed, timed out or was cancelled. It is not stored: nothing waits for its result
-// (the order is final), so only the command is sent, keyed by CompensationExternalID.
+// service order failed, timed out or was cancelled, as the command is sent (and sent again by the
+// retry), keyed by CompensationExternalID. What tracks it is the Compensation row (NewCompensation).
 func PlanCompensation(act Activation, now time.Time) Activation {
 	return Activation{
 		ExternalID: CompensationExternalID(act.ExternalID), ServiceOrderID: act.ServiceOrderID, ItemID: act.ItemID, SagaID: act.SagaID,
@@ -177,4 +178,46 @@ func (r ActivationResult) FailureReason() string {
 		rs = rs[:maxReasonLen]
 	}
 	return string(rs)
+}
+
+// Compensation states. A compensation is the record of one compensating deactivation this service
+// queued: requested until Service Activation answers, then completed (the configuration is down),
+// failed (Service Activation refused, the configuration stays on the network) or abandoned (no
+// answer after the last attempt). failed and abandoned raise a jeopardy alert.
+const (
+	CompensationRequested = "requested"
+	CompensationCompleted = "completed"
+	CompensationFailed    = "failed"
+	CompensationAbandoned = "abandoned"
+)
+
+// MaxCompensationAttempts bounds how many times the deactivation command is sent, the first send
+// included; a compensation still unanswered after the last one (and one more fulfilment timeout)
+// is abandoned and alerted.
+const MaxCompensationAttempts = 5
+
+// Compensation is the stored record of a compensating deactivation. Only an externalId found here
+// is the result of a compensation: a foreign id that merely looks like one is not.
+type Compensation struct {
+	// ExternalID is the key of the deactivation command (CompensationExternalID).
+	ExternalID string
+	// ActivationExternalID is the activation whose configuration it takes down.
+	ActivationExternalID string
+	ServiceOrderID       string
+	ItemID               string
+	State                string
+	// Attempts is how many times the command was sent.
+	Attempts  int
+	Reason    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// NewCompensation returns the record of the first send of the compensation of act.
+func NewCompensation(act Activation, now time.Time) Compensation {
+	return Compensation{
+		ExternalID: CompensationExternalID(act.ExternalID), ActivationExternalID: act.ExternalID,
+		ServiceOrderID: act.ServiceOrderID, ItemID: act.ItemID,
+		State: CompensationRequested, Attempts: 1, CreatedAt: stamp(now), UpdatedAt: stamp(now),
+	}
 }

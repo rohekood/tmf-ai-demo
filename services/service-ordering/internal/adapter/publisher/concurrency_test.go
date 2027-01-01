@@ -232,6 +232,11 @@ func eventState(t *testing.T, row repository.OutboxEventModel) string {
 	return evt.ServiceOrder.State
 }
 
+// PublishCompensationAlert passes through: the alert is not staged.
+func (g *gate) PublishCompensationAlert(ctx context.Context, c domain.Compensation) error {
+	return g.inner.PublishCompensationAlert(ctx, c)
+}
+
 // PublishDeactivationCreate passes through: the races of a termination are not staged.
 func (g *gate) PublishDeactivationCreate(ctx context.Context, a domain.Activation) error {
 	return g.inner.PublishDeactivationCreate(ctx, a)

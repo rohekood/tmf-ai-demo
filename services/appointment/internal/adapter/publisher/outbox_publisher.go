@@ -42,6 +42,18 @@ func (p *OutboxPublisher) PublishAppointmentCancelled(ctx context.Context, a dom
 	return p.save(ctx, domain.EvtAppointmentCancelled, toAppointment(a))
 }
 
+// PublishAppointmentCancelledAnonymised records evt.appointment.cancelled of a visit cancelled by a
+// customer erase, without the customer, order and place.
+func (p *OutboxPublisher) PublishAppointmentCancelledAnonymised(ctx context.Context, a domain.Appointment) error {
+	return p.save(ctx, domain.EvtAppointmentCancelled, toAnonymisedAppointment(a))
+}
+
+// PublishWorkOrderCancelledAnonymised records evt.workorder.cancelled of a visit cancelled by a
+// customer erase, without the product order.
+func (p *OutboxPublisher) PublishWorkOrderCancelledAnonymised(ctx context.Context, w domain.WorkOrder) error {
+	return p.save(ctx, domain.EvtWorkOrderCancelled, toAnonymisedWorkOrder(w))
+}
+
 // PublishAppointmentRescheduled records evt.appointment.rescheduled, with the slot it left.
 func (p *OutboxPublisher) PublishAppointmentRescheduled(ctx context.Context, a, previous domain.Appointment) error {
 	return p.save(ctx, domain.EvtAppointmentRescheduled, toRescheduled(a, previous))

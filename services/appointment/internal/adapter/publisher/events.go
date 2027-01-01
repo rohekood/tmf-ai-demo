@@ -93,3 +93,52 @@ func toWorkOrder(w domain.WorkOrder) workOrderEvent {
 	}
 	return workOrderEvent{WorkOrder: p}
 }
+
+// The top level field anonymised marks the cancel events of a visit cancelled by a customer erase:
+// the erase's outbox scrub (repository outboxMatch) leaves the rows that carry it, they name nobody.
+
+// anonymisedAppointmentEvent is the appointment body of evt.appointment.cancelled for an erase: the
+// fields are listed one by one, so the customer, order and place cannot reach it.
+type anonymisedAppointmentEvent struct {
+	Appointment struct {
+		ID           string    `json:"id"`
+		Status       string    `json:"status"`
+		TechnicianID string    `json:"technicianId"`
+		StartTime    time.Time `json:"startDateTime"`
+		EndTime      time.Time `json:"endDateTime"`
+		WorkOrderID  string    `json:"workOrderId,omitempty"`
+	} `json:"appointment"`
+	Anonymised bool `json:"anonymised"`
+}
+
+func toAnonymisedAppointment(a domain.Appointment) anonymisedAppointmentEvent {
+	var e anonymisedAppointmentEvent
+	e.Appointment.ID, e.Appointment.Status, e.Appointment.TechnicianID = a.ID, a.Status, a.TechnicianID
+	e.Appointment.StartTime, e.Appointment.EndTime, e.Appointment.WorkOrderID = a.Start.UTC(), a.End.UTC(), a.WorkOrderID
+	e.Anonymised = true
+	return e
+}
+
+// anonymisedWorkOrderEvent is the body of evt.workorder.cancelled for an erase: the work order
+// without its product order id.
+type anonymisedWorkOrderEvent struct {
+	WorkOrder struct {
+		ID             string    `json:"id"`
+		State          string    `json:"state"`
+		Type           string    `json:"type"`
+		AppointmentID  string    `json:"appointmentId"`
+		TechnicianID   string    `json:"technicianId"`
+		ScheduledStart time.Time `json:"scheduledStartDateTime"`
+		ScheduledEnd   time.Time `json:"scheduledEndDateTime"`
+	} `json:"workOrder"`
+	Anonymised bool `json:"anonymised"`
+}
+
+func toAnonymisedWorkOrder(w domain.WorkOrder) anonymisedWorkOrderEvent {
+	var e anonymisedWorkOrderEvent
+	e.WorkOrder.ID, e.WorkOrder.State, e.WorkOrder.Type = w.ID, w.State, w.WorkType
+	e.WorkOrder.AppointmentID, e.WorkOrder.TechnicianID = w.AppointmentID, w.TechnicianID
+	e.WorkOrder.ScheduledStart, e.WorkOrder.ScheduledEnd = w.ScheduledStart.UTC(), w.ScheduledEnd.UTC()
+	e.Anonymised = true
+	return e
+}

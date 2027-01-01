@@ -243,6 +243,7 @@ type fakeEvents struct {
 	// assigned is (new, previous) technician per evt.workorder.assigned; reassigned the appointments.
 	assigned   [][2]string
 	reassigned [][2]domain.Appointment
+	anonymised []domain.Appointment
 	log        []string
 	fail       map[string]error
 }
@@ -269,6 +270,15 @@ func (e *fakeEvents) PublishWorkOrderCompleted(context.Context, domain.WorkOrder
 
 func (e *fakeEvents) PublishAppointmentCancelled(context.Context, domain.Appointment) error {
 	return e.record("appointment-cancelled")
+}
+
+func (e *fakeEvents) PublishAppointmentCancelledAnonymised(_ context.Context, a domain.Appointment) error {
+	e.anonymised = append(e.anonymised, a)
+	return e.record("appointment-cancelled-anonymised")
+}
+
+func (e *fakeEvents) PublishWorkOrderCancelledAnonymised(context.Context, domain.WorkOrder) error {
+	return e.record("workorder-cancelled-anonymised")
 }
 
 func (e *fakeEvents) PublishAppointmentRescheduled(_ context.Context, a, previous domain.Appointment) error {
@@ -661,6 +671,37 @@ func TestCancel_Failures(t *testing.T) {
 		uc, _, ev, a, _ := booked(t)
 		ev.fail[name] = errBoom
 		_, err := uc.Cancel(ctx, a.ID)
+		assert.ErrorIs(t, err, errBoom, name)
+	}
+}
+
+// A cancel for an erase records the two anonymised events and never the ordinary ones, once (a
+// repeat records nothing). Mutation checks: passing anonymised=false from CancelForErasure records the
+// ordinary events; dropping either anonymised publish removes its entry from the log.
+func TestCancelForErasure_RecordsTheAnonymisedEventsOnly(t *testing.T) {
+	ctx := context.Background()
+	uc, repo, ev, a, w := booked(t)
+	ev.log = nil
+
+	got, err := uc.CancelForErasure(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.AppointmentCancelled, got.Status)
+	assert.Equal(t, domain.WorkCancelled, repo.works[w.ID].State)
+	assert.Equal(t, []string{"appointment-cancelled-anonymised", "workorder-cancelled-anonymised"}, ev.log)
+	require.Len(t, ev.anonymised, 1)
+	assert.Equal(t, domain.AppointmentCancelled, ev.anonymised[0].Status)
+
+	_, err = uc.CancelForErasure(ctx, a.ID)
+	require.NoError(t, err)
+	assert.Len(t, ev.log, 2, "a repeat records no event")
+}
+
+func TestCancelForErasure_AnEventFailureRollsTheCancelBack(t *testing.T) {
+	ctx := context.Background()
+	for _, name := range []string{"appointment-cancelled-anonymised", "workorder-cancelled-anonymised"} {
+		uc, _, ev, a, _ := booked(t)
+		ev.fail[name] = errBoom
+		_, err := uc.CancelForErasure(ctx, a.ID)
 		assert.ErrorIs(t, err, errBoom, name)
 	}
 }

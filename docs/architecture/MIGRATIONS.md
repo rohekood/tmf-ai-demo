@@ -93,6 +93,9 @@ as a checklist for a migration PR:
 * **Locks**: DDL that needs `ACCESS EXCLUSIVE` queues behind long transactions and blocks everything
   behind it. Set `lock_timeout` in the file (`SET LOCAL lock_timeout = '5s'`) so a migration fails
   fast instead of stalling every replica's startup; the pod restarts and retries.
+  The rule applies to migrations written from now on: applied migrations are never edited (the
+  file's checksum is its identity in every database that ran it), so earlier files that alter a
+  table without it stay as they are. geo-address `000005` and `000006` predate the rule.
 * **Outbox and events**: the schema of `outbox_events` rows and of events is a contract with other
   services; an event payload change follows the same expand/contract steps (add fields, never
   repurpose one).

@@ -1,0 +1,42 @@
+{
+  "title": "Decide whether an appointment erase relays anonymised cancel events",
+  "description": "Split from real-gdpr-erasure-appointment-followups. The evt.appointment.cancelled and evt.workorder.cancelled events of a live visit cancelled by a customer erase are never written (Scheduling.CancelForErasure records no outbox row, so no row naming the customer can be relayed before the erase transaction scrubs the rest). No service consumes them today (the BFF reads the REST API; order management consumes only evt.workorder.completed). TMF646 notifies AppointmentStateChangeEvent for every state change, so a future subscriber would expect the cancellation; this task applies when such a consumer appears.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/appointment",
+  "depends_on": [
+    "real-gdpr-erasure-appointment-followups"
+  ],
+  "checklist": [
+    {
+      "step": "When a consumer of the cancel events exists, decide and implement relaying anonymised cancel events (no customer, order or place; written already anonymised by CancelForErasure) for the visits an erase cancels, with a test, or record that the consumer derives the cancellation from evt.customer.deleted",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T06:58:44Z",
+      "recorded_by": "task-worker",
+      "decision": "A customer erase relays anonymised evt.appointment.cancelled and evt.workorder.cancelled for the visits it cancels: same routing keys, written through the outbox in the cancel transaction (Scheduling.CancelForErasure) already anonymised, body limited to the ids, technician, slot and new state plus an additive anonymised:true marker; the erase's outbox scrub (outboxMatch) skips rows carrying the marker.",
+      "rationale": "TMF646 sends AppointmentStateChangeEvent on every appointment state change and TMF697 does the same for a work order, so a subscriber expects the cancellation; the erase must not hide it. Rejected: (a) relaying nothing (the earlier decision: leaves a future subscriber with a live visit it never hears cancelled); (b) deriving the cancellation from evt.customer.deleted (couples every subscriber to a customer event and exposes that the customer id is related to a visit); (c) writing the ordinary events and relying on the scrub (a PENDING row naming the customer is publishable before the scrub). Technician and slot are kept because they are the booking the row keeps anonymously after the erase and identify no customer. The repo's event envelope is the service's own body shape ({appointment}/{workOrder}), not the TMF eventType/event wrapper, as for every other event of this service, so no TMF envelope is claimed."
+    }
+  ],
+  "git": {
+    "branch": "task/real-appointment-erasure-cancel-events",
+    "pr_number": 1046,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1046",
+    "pushed_at": "2027-01-01T06:59:38Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T07:30:36Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1046",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Tests by package with -race, coverage gate 100%, golangci-lint, go vet, standalone modules, board validation and CI summary all pass. Mutations (scrub exclusion removed, technicianId set from customer id, plain Cancel wired to anonymised) each fail a test. Two non-blocking findings tracked in real-appointment-erasure-cancel-events-followups (PERSONAL_DATA.md 3.6 now false; pseudonymous-linkage wording)."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T08:16:00Z",
+    "verdict": "merge",
+    "notes": "Re-ran appointment tests by package with -race (all ok), coverage gate services/appointment 100%, golangci-lint 0 issues, go vet clean, check-modules-standalone ok, validate-task-board clean; skimmed the full diff. Own mutation: dropping the payload.anonymised exclusion from outboxMatch fails TestAnonymise_LeavesTheAnonymisedCancelEvents (reverted). PERSONAL_DATA.md s.4 item 1 states evt.customer.deleted means erase from every service; the join-back caveat and the PERSONAL_DATA 3.6/line 195 fix are specific follow-up items in task/real-appointment-erasure-cancel-events-followups.json. CI all green incl. CI summary."
+  }
+}

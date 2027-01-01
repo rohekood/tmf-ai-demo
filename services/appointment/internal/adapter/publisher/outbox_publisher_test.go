@@ -608,3 +608,33 @@ func TestConcurrentReschedules_ToTheSameSlotApplyOnce(t *testing.T) {
 	assert.Equal(t, 1, f.count(t, domain.EvtWorkOrderRescheduled))
 	f.assertSlotHeldOnce(t, "partial unique index")
 }
+
+// The cancel events of a visit cancelled for an erase are exactly the ids, the technician, the slot and
+// the new state, marked anonymised: no customer, order or place anywhere in the row, whatever the
+// booking carried. Mutation checks: publishing the ordinary events from CancelForErasure adds customerId,
+// productOrderId and placeId; dropping the anonymised flag fails the JSON comparison (the scrub would
+// then redact the row).
+func TestCancelForErasure_WritesAnonymisedCancelEvents(t *testing.T) {
+	f := newFlow(t)
+	ctx := userCtx()
+	a, w, err := f.uc.Book(ctx, ports.BookingRequest{Start: tue, End: tue.Add(2 * time.Hour), CustomerID: "cust-1", OrderID: "ord-1", PlaceID: "place-1"})
+	require.NoError(t, err)
+
+	_, err = f.uc.CancelForErasure(ctx, a.ID)
+	require.NoError(t, err)
+
+	rows := f.outbox(t)
+	require.Len(t, rows, 4)
+	assert.Equal(t, domain.EvtAppointmentCancelled, rows[2].RoutingKey)
+	assert.Equal(t, repository.StatusPending, rows[2].Status)
+	assert.JSONEq(t, `{"appointment":{"id":"`+a.ID+`","status":"cancelled","technicianId":"TECH-001",
+		"startDateTime":"2026-12-29T10:00:00Z","endDateTime":"2026-12-29T12:00:00Z","workOrderId":"`+w.ID+`"},"anonymised":true}`, string(rows[2].Payload))
+	assert.Equal(t, domain.EvtWorkOrderCancelled, rows[3].RoutingKey)
+	assert.JSONEq(t, `{"workOrder":{"id":"`+w.ID+`","state":"cancelled","type":"installation","appointmentId":"`+a.ID+`",
+		"technicianId":"TECH-001","scheduledStartDateTime":"2026-12-29T10:00:00Z","scheduledEndDateTime":"2026-12-29T12:00:00Z"},"anonymised":true}`, string(rows[3].Payload))
+	for _, r := range rows[2:] {
+		for _, personal := range []string{"cust-1", "ord-1", "place-1"} {
+			assert.NotContains(t, string(r.Payload), personal)
+		}
+	}
+}
