@@ -2,7 +2,7 @@
   "title": "Follow-ups from gap-025-resource-allocation-delete-action review",
   "description": "Non-blocking findings of the review of PR #943 (https://github.com/rohekood/tmf-ai-demo/pull/943) for gap-025-resource-allocation-delete-action.",
   "status": "inprogress",
-  "stage": "implementing",
+  "stage": "in_review",
   "milestone": "M6",
   "area": "services/resource-allocation",
   "depends_on": [
@@ -39,5 +39,11 @@
       "decision": "The deploy order is recorded in docs/RELEASING.md s.5, the service ARCHITECTURE.md and the raise-gitops-resource-inventory-chart-items task description; chart notes under releases/charts are not edited.",
       "rationale": "charts are off-limits for this task; the chart notes stay a follow-up for the chart owner."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/gap-025-resource-allocation-delete-action-followups",
+    "pr_number": 1060,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1060",
+    "pushed_at": "2027-01-01T09:26:59Z"
+  }
 }
