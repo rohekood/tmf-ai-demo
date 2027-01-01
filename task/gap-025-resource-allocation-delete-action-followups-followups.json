@@ -9,10 +9,6 @@
   ],
   "checklist": [
     {
-      "step": "State in docs/RELEASING.md s.5 and ARCHITECTURE.md s.4 why 000007/000008 may ship in the first release that carries 000006: no resource-allocation-v* tag exists and no environment runs the service yet (tmf-gitops enable-resource-allocation open), so no image older than #943 can meet this schema; once the first tag is deployed the rule of MIGRATIONS.md s.3 (contract only after the expand is on every replica) applies to every later contract step. The docs now read as if older images exist in the field",
-      "done": false
-    },
-    {
       "step": "The PR added a deploy-order sentence to the description of task/raise-gitops-resource-inventory-chart-items.json, an unrelated task; prefer that a task's own agent carries such a note as a checklist item or decision. Verify the sentence is carried into the tmf-gitops PR when that task runs, and do not repeat the practice",
       "done": false
     }

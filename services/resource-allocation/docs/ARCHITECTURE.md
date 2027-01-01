@@ -241,7 +241,9 @@ empty). No item named is the whole order.
   s.1). So 000007 ships only once the delete-action release (000006) is on every replica and no
   rollback to an older image is wanted (MIGRATIONS.md s.3, N+2). Rolling back to an image that embeds
   000006 only is safe for the schema (it knows the column and writes the date) and the constraint
-  stays.
+  stays. No resource-allocation image older than #943 was ever released (no `resource-allocation-v*`
+  tag, not deployed via gitops), so 000007 and 000008 may ship with the first release that carries
+  000006; the N+2 rule applies from the first deployed tag on.
 * **Deploy order: Resource Inventory before Resource Allocation** (also `docs/RELEASING.md`, section
   5). An older Resource Inventory retires the whole order on a partial `evt.resource.order.cancelled`;
   the delete-action release of Resource Inventory (which retires only the items the event lists) must

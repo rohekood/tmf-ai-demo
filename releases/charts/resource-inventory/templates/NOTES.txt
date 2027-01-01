@@ -1,0 +1,7 @@
+Deploy order: resource-inventory BEFORE resource-allocation.
+The resource-inventory release that retires only the resources of the items an
+evt.resource.order.cancelled lists must be running before the resource-allocation release that
+adds the delete action (migration 000006). An older resource-inventory retires every resource of
+the order on any cancelled event, so one partial release (cancelResourceOrder with orderItem)
+would retire the resources of items that are still held.
+See docs/RELEASING.md section 5.
