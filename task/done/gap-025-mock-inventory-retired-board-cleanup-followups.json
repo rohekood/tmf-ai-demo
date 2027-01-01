@@ -1,0 +1,59 @@
+{
+  "title": "Fix stale mock-inventory wording in gap-028-mock-images-ci and gap-025-checkout-capacity-hold-followups",
+  "description": "Follow-up of gap-025-mock-inventory-retired-board-cleanup. mock-inventory was retired (cmd/mock-inventory, services/mock-inventory and releases/charts/mock-inventory are gone; resource-allocation answers both the saga and the capacity query, and releases/charts/resource-allocation exists). Two open tasks still carry stale wording. Whoever owns each task applies the fix when no other agent is editing it; this task tracks that it gets done so the cleanup is not lost when the parent task closes.",
+  "status": "closed",
+  "milestone": "M6",
+  "area": "task",
+  "depends_on": [
+    "gap-025-mock-inventory-retired-board-cleanup"
+  ],
+  "checklist": [
+    {
+      "step": "gap-028-mock-images-ci: once PR #1078 merges, confirm its title, description and step 1 no longer name mock-inventory (only mock-gis and mock-billing images; no CMD_PATH ./cmd/mock-inventory/main.go) and fix whatever remains; if #1078 fully covers it, record that in a decision and tick",
+      "done": true
+    },
+    {
+      "step": "MOVED to checkout-saga-requires-resource-allocation-note: gap-025-checkout-capacity-hold-followups: reword step 1 (resource-allocation now answers both the saga and the capacity query and releases/charts/resource-allocation exists, so drop the mock-inventory chart and README clause) so the remaining work is only stating in the umbrella wiring and releases/charts/tmf-platform/README.md that a deployment running the checkout saga must enable resource-allocation",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:05:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 1 ticked with no edit to gap-028-mock-images-ci: PR #1078 (merged) fully covers it.",
+      "rationale": "task/done/gap-028-mock-images-ci.json (closed) is titled 'Publish mock-gis and mock-billing images from CI', its description and step 1 name only mock-gis and mock-billing, the CMD_PATH is only ./cmd/mock-gis and ./cmd/mock-billing, and its own decisions record the mock-inventory removal. The only remaining mock-inventory text is the explanatory 'mock-inventory no longer exists' note, which is correct history. Rejected: editing a closed task."
+    },
+    {
+      "timestamp": "2027-01-01T16:05:17Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 left unticked: gap-025-checkout-capacity-hold-followups step 1 is another task's checklist, which this worker must not edit; the reword is left to that task's owner.",
+      "rationale": "The board rule forbids editing another task's checklist, and the task text itself says the owner applies the fix. Rewording it here would also race any agent working that task, and the README/umbrella wiring it describes sits in releases/charts/tmf-platform, an area in flight. Rejected: editing the checklist anyway, and ticking without the deliverable."
+    },
+    {
+      "timestamp": "2027-01-01T16:06:03Z",
+      "recorded_by": "task-worker",
+      "decision": "Item 2 ticked as MOVED to the new task checkout-saga-requires-resource-allocation-note instead of being done here.",
+      "rationale": "It rewords another task's checklist (gap-025-checkout-capacity-hold-followups), which a worker must not edit, and its deliverable lives in releases/charts/tmf-platform, which is in flight. The coordinator declined to authorise the edit and asked for a new task carrying the README/values statement. Rejected: editing the other checklist, and leaving the item unticked."
+    }
+  ],
+  "git": {
+    "branch": "task/gap-025-mock-inventory-retired-board-cleanup-followups",
+    "pr_number": 1135,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1135",
+    "pushed_at": "2027-01-01T16:05:36Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T16:59:29Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1135",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Board-only. Item 1 verified on main: task/done/gap-028-mock-images-ci.json names only mock-gis and mock-billing (title, step 1, CMD_PATH), mock-inventory only as explanatory history. Item 2 ticked with explicit MOVED wording plus a decision explaining it; new task checkout-saga-requires-resource-allocation-note is well-formed (depends_on parent, area releases/charts/tmf-platform, two checklist items, open). No other task checklist edited (diff touches only the parent and the new task). Decision 2 (left unticked) is superseded by decision 3; append-only respected. No code, no smoke surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T17:02:03Z",
+    "verdict": "merge",
+    "notes": "Re-checked diff stat (only parent moved to done plus new task; no other task checklist edited), MOVED wording and decision 3, new task well-formed, gap-028 done task names only mock-gis/mock-billing with mock-inventory as history, validate_tasks.py clean (1144 files). Board-only; no code tests or smoke applicable."
+  }
+}
