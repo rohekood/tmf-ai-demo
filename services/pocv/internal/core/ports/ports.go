@@ -60,7 +60,7 @@ type SagaUseCase interface {
 	// HandleOrderHeld handles evt.order.management.held: the saga waits HELD for the review.
 	HandleOrderHeld(ctx context.Context, sagaID, orderID string) error
 	// HandleOrderReviewed handles evt.order.management.reviewed: an approval resumes a HELD saga, a
-	// rejection fails it (reason is the review's note; domain.ReviewExpiredReason marks the saga
+	// rejection fails it (reason is the review's note; domain.ExpiryReason(ref of the history mark) marks the saga
 	// monitor's automatic rejection); a conflict or a decision that does not fit the saga is ignored.
 	HandleOrderReviewed(ctx context.Context, sagaID, orderID, decision, result, reason string) error
 	// StartSagaFromQuote starts the saga of an accepted quote, idempotent on the quote id.

@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -267,8 +269,8 @@ func (m *TimeoutMonitor) expiryFollowUp(s *domain.SagaInstance, entries []map[st
 // expiryCommand is the review command of the automatic rejection: the one a person's rejection is.
 // It carries no user, so Order Management audits it as the system, not as the customer who
 // started the saga.
-func expiryCommand(ctx context.Context, orderID string) domain.OutboxEvent {
-	cmd, _ := json.Marshal(map[string]any{"orderId": orderID, "decision": orderDecisionRejected, "reason": domain.ReviewExpiredReason})
+func expiryCommand(ctx context.Context, orderID, ref string) domain.OutboxEvent {
+	cmd, _ := json.Marshal(map[string]any{"orderId": orderID, "decision": orderDecisionRejected, "reason": domain.ExpiryReason(ref)})
 	return newOutboxEvent(ctx, rabbitmq.CmdOrderManagementReview, cmd, "")
 }
 
@@ -293,9 +295,10 @@ func (m *TimeoutMonitor) review(ctx context.Context, id string) (reminded, expir
 			slog.WarnContext(ctx, domain.OperatorReminderLogMessage, attrs...)
 			reminded = 1
 		case reviewExpire:
-			saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": domain.HistoryCreditReviewExpiryRequested, "orderId": *saga.OrderID})
+			ref := newExpiryRef()
+			saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": domain.HistoryCreditReviewExpiryRequested, "orderId": *saga.OrderID, "ref": ref})
 			saga.UpdatedAt = now
-			if uerr := m.repo.Update(ctx, saga, []domain.OutboxEvent{expiryCommand(ctx, *saga.OrderID)}); uerr != nil {
+			if uerr := m.repo.Update(ctx, saga, []domain.OutboxEvent{expiryCommand(ctx, *saga.OrderID, ref)}); uerr != nil {
 				return uerr
 			}
 			slog.WarnContext(ctx, domain.OperatorExpiryLogMessage, attrs...)
@@ -303,7 +306,8 @@ func (m *TimeoutMonitor) review(ctx context.Context, id string) (reminded, expir
 		case reviewResend:
 			saga.History = appendHistory(saga.History, map[string]any{"at": now, "event": domain.HistoryCreditReviewExpiryResent, "orderId": *saga.OrderID})
 			saga.UpdatedAt = now
-			if uerr := m.repo.Update(ctx, saga, []domain.OutboxEvent{expiryCommand(ctx, *saga.OrderID)}); uerr != nil {
+			ref := expiryRef(historyEntries(saga.History))
+			if uerr := m.repo.Update(ctx, saga, []domain.OutboxEvent{expiryCommand(ctx, *saga.OrderID, ref)}); uerr != nil {
 				return uerr
 			}
 			slog.WarnContext(ctx, domain.OperatorExpiryResentLogMessage, attrs...)
@@ -321,6 +325,24 @@ func (m *TimeoutMonitor) review(ctx context.Context, id string) (reminded, expir
 		return 0, 0, err
 	}
 	return reminded, expired, nil
+}
+
+// newExpiryRef is the random, unguessable ref of one expiry request (see domain.ExpiryReason).
+func newExpiryRef() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// expiryRef is the ref stored in the saga's expiry mark ("" when there is no mark or it has no ref).
+func expiryRef(entries []map[string]any) string {
+	for _, e := range entries {
+		if e["event"] == domain.HistoryCreditReviewExpiryRequested {
+			ref, _ := e["ref"].(string)
+			return ref
+		}
+	}
+	return ""
 }
 
 // historyEntries decodes a saga's history (a JSON array; nil or unreadable counts as empty).

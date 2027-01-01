@@ -63,6 +63,19 @@ const CreditReviewExpired = "CREDIT_REVIEW_EXPIRED"
 // HistoryCreditReviewExpiryRequested (only the monitor writes it).
 const ReviewExpiredReason = "review expired"
 
+// ExpiryReason is the reason of one expiry request: ReviewExpiredReason plus the random ref the
+// monitor stored in its history mark. POCV classifies an answer as the monitor's expiry only when
+// the reason equals ExpiryReason(ref) of the mark, so an operator's free text, even the bare
+// ReviewExpiredReason, is never taken for it: that is the distinction between an operator's
+// rejection and a system expiry (TMF622 state-change reasons). An empty ref (a mark written
+// before refs existed) gives the bare ReviewExpiredReason.
+func ExpiryReason(ref string) string {
+	if ref == "" {
+		return ReviewExpiredReason
+	}
+	return ReviewExpiredReason + " (ref " + ref + ")"
+}
+
 // History entries the saga monitor writes for a HELD saga (the review SLA). The "credit-review-held" entry of the
 // hold itself carries the time the SLA counts from.
 const (
