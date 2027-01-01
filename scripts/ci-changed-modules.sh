@@ -7,6 +7,7 @@
 # .golangci.yml, pkg/ (the shared library and its nested modules), scripts/ and the Go workflow itself.
 # A module is also listed when a file it reads from outside its own directory changed, as declared in
 # scripts/ci-module-inputs.txt (e.g. account-payment's contract test reads customer-management's sources).
+# A rule may end in the filter `go-only`: only changed *.go, go.mod and go.sum files under the path count.
 # The pseudo-module `ui` in that file lists the files the self-service UI tests read from outside
 # services/self-service/ui/; it is never a go.work module, so it never appears in the matrix: only
 # scripts/ci-plan.sh reads those lines (for its ui output).
@@ -63,10 +64,11 @@ if [ -n "$base" ]; then
     exit 1
   fi
   extra=""
-  while read -r mod prefix _; do
-    # A CRLF rules file must not leave a \r on the prefix (it would never match).
+  while read -r mod prefix filter _; do
+    # A CRLF rules file must not leave a \r on the prefix or the filter (it would never match).
     mod="${mod%$'\r'}"
     prefix="${prefix%$'\r'}"
+    filter="${filter%$'\r'}"
     case "$mod" in "" | "#"*) continue ;; esac
     if [ -z "$prefix" ] || { [ "$mod" != "*" ] && [ "$mod" != "ui" ] && ! grep -qxF "$mod" <<<"$modules"; }; then
       echo "FAIL: bad rule in $inputs: $mod $prefix" >&2
@@ -77,7 +79,15 @@ if [ -n "$base" ]; then
       echo "FAIL: directory rule needs a trailing slash in $inputs: $mod $prefix" >&2
       exit 1
     fi
+    if [ -n "$filter" ] && [ "$filter" != "go-only" ]; then
+      echo "FAIL: unknown filter in $inputs: $mod $prefix $filter" >&2
+      exit 1
+    fi
     while IFS= read -r f; do
+      # go-only: only Go sources and module files count (an import guard does not read a README or a migration).
+      if [ "$filter" = "go-only" ]; then
+        case "${f##*/}" in *.go | go.mod | go.sum) ;; *) continue ;; esac
+      fi
       if [[ "$f" == "$prefix" || ( "$prefix" == */ && "$f" == "$prefix"* ) ]]; then
         extra="$extra$mod"$'\n'
         break

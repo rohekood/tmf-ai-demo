@@ -2,7 +2,8 @@
 # scripts/ci-changed-modules.sh selects <module> when a changed file starts with <path>, in
 # addition to a change under the module's own directory.
 #
-# Format: <module, as listed in go.work, or * for every module> <path prefix, repo-relative>
+# Format: <module, as listed in go.work, or * for every module> <path prefix, repo-relative> [go-only]
+# With the optional last field `go-only` only a changed *.go, go.mod or go.sum file under the path selects the module.
 # A path ending in / is a directory, anything else a single file. Blank lines and # comments are ignored.
 # Add a line here whenever a test starts reading another module's files (os.ReadFile("../../..."),
 # a runtime.Caller repo-root helper, a repo walk). An unknown module is an error, not ignored.
@@ -26,11 +27,14 @@ services/self-service/bff releases/charts/
 # quote's contract test reads the shopping-cart sources that define the cart it consumes.
 services/quote services/shopping-cart/internal/
 
-# Import guards walk every non-test .go file of the repository.
-pkg services/
-pkg tests/
-services/pocv services/
-services/pocv tests/
+# Import guards walk every non-test .go file of the repository, so only Go sources (and module files) count:
+# a README, a migration or a values file under services/ does not run the pkg and pocv jobs.
+pkg services/ go-only
+pkg tests/ go-only
+services/pocv services/ go-only
+services/pocv tests/ go-only
+# pocv's saga tests read the self-service contract fixtures (JSON, so not covered by the go-only lines above).
+services/pocv services/self-service/docs/contracts/
 
 # tests/e2e builds and starts these services (buildService in e2e_test.go), so a change to one of them
 # must run the end-to-end suite: a stale e2e assertion otherwise only shows up after the merge.
