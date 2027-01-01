@@ -180,7 +180,11 @@ func (s *ErasureStore) RecordAttempt(ctx context.Context, requestID string, caus
 	}).Error
 }
 
-// AddConfirmation stores the confirmation on the customer's latest request, under its row lock.
+// outcomeNothingFound is the erasure.Outcome a service reports when it had nothing left to change.
+const outcomeNothingFound = "nothing_found"
+
+// AddConfirmation stores the confirmation on the customer's latest request, under its row lock. A
+// nothing_found confirmation does not replace a stored retained or erased one of the same service.
 func (s *ErasureStore) AddConfirmation(ctx context.Context, customerRef, service string, c domain.ErasureConfirmation) (bool, bool, error) {
 	tx, err := WriteTx(ctx)
 	if err != nil {
@@ -197,7 +201,13 @@ func (s *ErasureStore) AddConfirmation(ctx context.Context, customerRef, service
 		return false, false, fmt.Errorf("failed to read the erasure request: %w", err)
 	}
 	r := m.toDomain()
-	r.Confirmations[service] = c
+	// A redelivery finds nothing left to change and reports nothing_found: it must not replace an
+	// outcome that says what the erase did (retained or erased). Completion does not look at it.
+	prev, had := r.Confirmations[service]
+	keepPrev := had && c.Outcome == outcomeNothingFound && prev.Outcome != "" && prev.Outcome != outcomeNothingFound
+	if !keepPrev {
+		r.Confirmations[service] = c
+	}
 	updates := map[string]any{"confirmations": requestToModel(r).Confirmations}
 	completed := r.State == domain.ErasureDeleted && len(r.MissingServices()) == 0
 	if completed {
