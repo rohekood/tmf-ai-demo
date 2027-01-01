@@ -1,7 +1,7 @@
 {
   "title": "Harness rules: check the target task is not already closed before generating a prioritisation follow-up",
   "description": "Raised by the review of real-product-inventory-api-auth-followups-followups (PR #1032): a follow-up item to prioritise another task was ticked with no deliverable other than a decision that the task was already done. Guidance for follow-up generation (pr-reviewer and task-worker): before adding a prioritisation item for a task, check whether it is already closed in task/done/ and skip the item if so. The harness rules live in CLAUDE.md, a humanMergePaths path, so a human must make and merge the change. Related: harness-rules-cross-task-checklist-edits (same block of rules; the owner ruled there that items for another task become follow-up tasks).",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M2",
   "area": "CLAUDE.md (harness rules block)",
   "skill": null,
@@ -9,7 +9,8 @@
   "checklist": [
     {
       "step": "CLAUDE.md harness rules tell follow-up generation to check task/done/ and not add a prioritisation item for an already-closed task; a human merges it",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }
