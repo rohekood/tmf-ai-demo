@@ -1,7 +1,7 @@
 {
   "title": "Fix flaky TestConsumer_AcksMessageWithoutRegisteredHandler in pkg/rabbitmq",
   "description": "TestConsumer_AcksMessageWithoutRegisteredHandler (pkg/rabbitmq/consumer_integration_test.go) failed CI twice on 2027-01-01 on unrelated PRs (#1014 run 53080144036, and #1032) with 'expected 0, actual 1: the orphan message was acknowledged, not requeued'. Flaky tests block unrelated PRs. The test must keep proving that a message with no registered handler is acked (not requeued) and that the loop keeps going.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "pkg/rabbitmq",
   "checklist": [
@@ -26,7 +26,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T04:50:24Z",
@@ -52,5 +51,12 @@
     "pr_number": 1042,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1042",
     "pushed_at": "2027-01-01T04:51:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T05:46:08Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1042",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Reproduced with a 30ms delay before the success ack: old test fails (expected 0, actual 1), new passes. Removing the orphan Ack makes the new test fail. Orphan ack precedes delivery of 'ok' to the handler (sequential loop, Ack frame written before process(); prefetch 10 does not matter). -race -count=200 passes; pkg rabbitmq tests, coverage gate 100%, vet, golangci-lint, standalone modules pass. Follow-ups in pkg-rabbitmq-orphan-ack-test-flake-followups (Close non-draining redelivery per deploy; other tests with the same race). bff-rabbitmq-debug-consumer-test-race not on the board (grep for debug-consumer in task/ and task/done/ finds only an unrelated mention)."
   }
 }
