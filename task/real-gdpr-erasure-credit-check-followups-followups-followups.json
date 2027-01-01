@@ -9,11 +9,7 @@
   ],
   "checklist": [
     {
-      "step": "MIGRATIONS.md s.3 exempts a migration that 'only runs CREATE OR REPLACE FUNCTION', but the AuditRedactMigration template also issues GRANT USAGE ON SCHEMA audit and GRANT EXECUTE ON FUNCTION; both are catalog-only (no table lock) so the exemption holds, but reword it to name the GRANTs so the template is literally covered",
-      "done": false
-    },
-    {
-      "step": "customer-management AddConfirmation overwrites Confirmations[service] on every delivery, so a redelivery that reports nothing_found replaces a stored retained/erased outcome (for legacy NULL-outcome credit-check rows, and for any service on rerun); completion is unaffected, but decide whether the ledger should keep the first non-nothing_found outcome (and then correct the 'no functional effect' wording in customer-erasure.json if needed)",
+      "step": "customer-management AddConfirmation overwrites Confirmations[service] on every delivery, so a redelivery that reports nothing_found replaces a stored retained/erased outcome; completion is unaffected. Decide whether the ledger should keep the first non-nothing_found outcome (the wording fixes are done in PR 1097, not here)",
       "done": false
     }
   ]

@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-credit-check-followups review",
   "description": "Non-blocking findings from the review of PR 1041 (task real-gdpr-erasure-credit-check-followups).",
-  "status": "closed",
+  "status": "inprogress",
   "milestone": "M5",
   "area": "services/credit-check",
   "depends_on": [
@@ -50,8 +50,20 @@
   "review": {
     "reviewed_at": "2027-01-01T13:22:44Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1097",
-    "verdict": "accepted",
-    "comments": [],
-    "notes": "Docs only. Exemption verified in a throwaway postgres:16: an open transaction holding a row insert that fires a trigger calling f() did not block CREATE OR REPLACE FUNCTION + GRANT EXECUTE under lock_timeout 2s (0.6 s). customer-management ignores outcome for completion (MissingServices checks keys only). check-external-doc-citations ok (253), JSON valid, pkg/erasure and customer-management privacy tests pass."
-  }
+    "verdict": "needs_work",
+    "comments": [
+      {
+        "summary": "pr-decision: docs/architecture/MIGRATIONS.md s.3 (line ~99) says a migration that 'only runs CREATE OR REPLACE FUNCTION' is exempt, but pkg/erasure/sql/audit_redact.up.sql.tmpl:84-85 also issues GRANT USAGE ON SCHEMA and GRANT EXECUTE ON FUNCTION; reword the exemption to name the GRANTs (function-only migrations: CREATE OR REPLACE FUNCTION plus GRANT), in s.3 and s.5 item 5.",
+        "file": "docs/architecture/MIGRATIONS.md",
+        "line": 99
+      },
+      {
+        "summary": "pr-decision: the 'no functional effect' claim in this task's third decision rationale is wrong: services/customer-management/internal/infrastructure/postgres/erasure_store.go:200 (AddConfirmation) sets r.Confirmations[service]=c unconditionally, so a nothing_found redelivery replaces a stored retained/erased outcome. Completion is unaffected, but the stored outcome changes. Correct the rationale, and make docs/interfaces/customer-erasure.json say the stored outcome is replaced on redelivery (not only that the redelivery reports nothing_found).",
+        "file": "docs/interfaces/customer-erasure.json",
+        "line": null
+      }
+    ],
+    "notes": "Docs only. Exemption verified in a throwaway postgres:16: an open transaction holding a row insert that fires a trigger calling f() did not block CREATE OR REPLACE FUNCTION + GRANT EXECUTE under lock_timeout 2s (0.6 s). customer-management ignores outcome for completion (MissingServices checks keys only). check-external-doc-citations ok (253), JSON valid, pkg/erasure and customer-management privacy tests pass. Overridden by pr-decision: both non-blocking wording findings were verified against the code and are real inaccuracies in a repo-wide rule doc and a contract doc, so they are fixed in this PR instead of deferred. Re-ran: check-external-doc-citations ok (253); pkg/erasure tests pass except the two real-broker tests, which fail here only for the testcontainers host override."
+  },
+  "stage": "needs_work"
 }
