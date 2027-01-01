@@ -117,6 +117,15 @@ append a new one rather than rewriting the old.
 decision, a missing credential, conflicting requirements). Agents don't stop and ask
 interactively: they add the question, which blocks the task, and move on to other work.
 
+**Other tasks' checklists and decisions.** A worker or reviewer never edits another task's
+checklist: not to add, reword, remove, move or tick an item. When it finds work that belongs to
+another open task, it creates a follow-up task instead, naming the other task by id in the
+description and, where useful, in `depends_on`. `decisions` are append-only on every task: to
+correct one, append a new entry. The one exception is a follow-up task created by the same PR,
+which that PR may keep editing. If an item is handed off, its text on the original task says
+"MOVED to <task-id>" explicitly and the task records a `decisions` entry naming the receiving
+task. Never tick a checklist item unless its deliverable is in the change.
+
 To decide what to work on next, use the `harness:next-task` agent. To add work, use the
 `harness:add-task` skill.
 
