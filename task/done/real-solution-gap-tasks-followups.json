@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-solution-gap-tasks review",
   "description": "Non-blocking findings from PR #784 review of real-solution-gap-tasks.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "task",
   "depends_on": [
@@ -51,22 +51,10 @@
     "pushed_at": "2027-01-01T16:15:20Z"
   },
   "review": {
-    "reviewed_at": "2027-01-01T17:36:20Z",
+    "reviewed_at": "2027-01-01T17:39:07Z",
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1151",
-    "verdict": "needs_work",
-    "comments": [
-      {
-        "summary": "docs/TASK_BOARD_CONVENTIONS.md step 4 of 'Handing an item off' ticks the MOVED item although its work is undelivered, contradicting the doc's own rule (never tick an item whose deliverable is not in the change) and the CLAUDE.md paragraph (#1149), which is silent on ticking MOVED items. Remove the ticking claim or make it match CLAUDE.md; do not ship a doc that permits ticking undelivered work.",
-        "file": "docs/TASK_BOARD_CONVENTIONS.md",
-        "line": 31
-      },
-      {
-        "summary": "Same doc cites PR #1136 as established practice for ticked MOVED items, but #1136 is still open (not merged). False claim; cite a merged task file or drop the citation.",
-        "file": "docs/TASK_BOARD_CONVENTIONS.md",
-        "line": 32
-      }
-    ],
-    "notes": "Round 1 finding fixed: docs/TASK_BOARD_CONVENTIONS.md no longer ticks undelivered work; gap-008 example gone; says never edit another task's checklist, decisions append-only, same-PR follow-ups editable, MOVED to <id>: <original> with decision and unticked item on receiving task, never delete or reword smaller. Matches the CLAUDE.md paragraph in #1149. The MOVED-ticked wording states it does not claim the work is done. Validator clean, citation checker ok (253). Docs-only, no smoke surface. Non-blocking points tracked on real-solution-gap-tasks-followups-followups. pr-decision override: the review deferred both points to the followups task as non-blocking, but the first contradicts the owner's rule 'never tick without the deliverable' inside the doc being merged, and the second is a false claim; fix in this PR rather than merge a doc known to contradict itself."
-  },
-  "stage": "in_review"
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Round 2 re-review. Both pr-decision findings fixed: the doc no longer claims MOVED items are ticked and no longer cites open PR #1136; it says the tick policy is an owner call tracked in owner-board-moved-item-tick-policy (open question, unanswered; created in this PR). Followups item 1 is MOVED there, unticked. Doc agrees with the CLAUDE.md paragraph on task/harness-rules-cross-task-checklist-edits (never edit another task's checklist, decisions append-only, same-PR follow-up exception, MOVED text plus decision, never tick without deliverable). PR touches only docs/TASK_BOARD_CONVENTIONS.md, this task, and tasks created by this PR. Decisions append-only (round-2 entry appended). Validator clean (1145 files), citation checker ok (253). Docs/task-only, no smoke surface, no code tests; CI shows only CodeQL jobs pending. One non-blocking wording point tracked on the followups task."
+  }
 }

@@ -15,6 +15,10 @@
     {
       "step": "docs/TASK_BOARD_CONVENTIONS.md cites PR #1136 as established practice for ticked MOVED items, but #1136 is still open. Cite a merged task file that shows the MOVED form instead",
       "done": true
+    },
+    {
+      "step": "docs/TASK_BOARD_CONVENTIONS.md step 4 of 'Handing an item off' says 'ticking a MOVED item does not claim the work is done', which can still read as permitting a tick. Reword to 'leave a MOVED item unticked until the owner decides' (or drop the sentence) until owner-board-moved-item-tick-policy is answered",
+      "done": false
     }
   ],
   "decisions": [
