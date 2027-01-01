@@ -1,0 +1,34 @@
+{
+  "title": "Follow-ups for bff-events-exclusive-queue-gitops: broker permission and rollout check for the exclusive bff",
+  "description": "Carries the two items of bff-events-exclusive-queue-gitops that cannot be met from manifests: the tmf-gitops change (PR #30, commit 2b61c86) already set bff.env.eventsQueueMode=exclusive and removed q.bff.events. They are tracked on tmf-gitops by task bff-events-exclusive-queue (unticked items: broker permission for the bff user, and the post-merge rollout check). Both need the owner's external broker and the deployed cluster.",
+  "status": "open",
+  "milestone": "M3",
+  "area": "tmf-gitops (separate repository)",
+  "depends_on": [
+    "bff-events-exclusive-queue-gitops"
+  ],
+  "checklist": [
+    {
+      "step": "Verify on the broker that the bff user has configure/write/read on the vhost so it can declare exclusive server-named queues and bind them to catalog_events, ex.domain.order and ex.domain.market (and that those exchanges exist, since RABBITMQ_PASSIVE_DECLARE=true declares them passively and never covers the queue)",
+      "done": false
+    },
+    {
+      "step": "Check the demo that /ws/events delivers the order saga and qualification events through the deployed bff with more than one replica",
+      "done": false
+    },
+    {
+      "step": "Correction to the first item: write and read on the vhost are already granted by scripts/rabbitmq-setup-prod.sh; what is missing is configure on server-named queues for the bff user (tmf_bff), e.g. configure ^amq\\.gen-.*. It is the owner's broker change and is tracked by tmf-gitops task bff-events-exclusive-queue (item 'BEFORE MERGE', question raised); tick this when that item is ticked on tmf-gitops main",
+      "done": false
+    },
+    {
+      "step": "Correction to the second item: the deployed bff binds four routing keys, not two: catalog_events evt.#, ex.domain.order evt.order.saga.#, ex.domain.market evt.qual.# and ex.domain.commerce evt.cart.item.add_failed. Check all four deliver over /ws/events, with at least two bff replicas",
+      "done": false
+    },
+    {
+      "step": "Link the tmf-gitops task bff-events-exclusive-queue (done on tmf-gitops) here and close this task when its two unticked items are ticked on tmf-gitops main",
+      "done": false
+    }
+  ],
+  "questions": [],
+  "decisions": []
+}
