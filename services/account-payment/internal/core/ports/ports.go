@@ -16,7 +16,9 @@ var ErrNoTransaction = errors.New("ports: outbox event saved outside WithPayment
 // Repository is the secondary port: the stored billing accounts and payments.
 type Repository interface {
 	// CreateAccount stores the account, or returns domain.ErrAccountExists when its customer
-	// already has one (the customer id is unique).
+	// already has one (the customer id is unique), or domain.ErrCustomerErased when the customer
+	// was erased (the ledger is read under the customer's erase lock, so a create racing an erase
+	// either commits first, and the erase anonymises it, or sees the ledger and stores nothing).
 	CreateAccount(ctx context.Context, a domain.Account) error
 	// GetAccount returns the account with the id, or domain.ErrNotFound.
 	GetAccount(ctx context.Context, id string) (domain.Account, error)
@@ -30,6 +32,9 @@ type Repository interface {
 	// SetAccountState sets the state of the customer's account and reports whether it changed a
 	// row; no account, or one already in that state, is false, not an error.
 	SetAccountState(ctx context.Context, customerID, state string, now time.Time) (bool, error)
+	// CustomerErased reports whether the customer is in the tombstone ledger (PERSONAL_DATA.md 4.5):
+	// an event or a request that would store data of an erased customer writes nothing.
+	CustomerErased(ctx context.Context, customerID string) (bool, error)
 	// SavePayment stores the payment unless the account already has one for the same
 	// idempotency key. It returns the stored payment (the argument when created, else the earlier
 	// one) and whether this call created it, so two concurrent captures with one key store one
@@ -112,28 +117,50 @@ type Gateway interface {
 	Refund(ctx context.Context, req domain.RefundRequest) (domain.RefundResult, error)
 }
 
+// CustomerEraser is the port of evt.customer.deleted (PERSONAL_DATA.md 4): one local transaction
+// that anonymises the customer's billing account and payments, redacts the audit copies, scrubs the
+// outbox rows that name the customer, writes the tombstone and queues the confirmation. It is
+// idempotent: a second call changes nothing and still queues a confirmation.
+type CustomerEraser interface {
+	EraseCustomer(ctx context.Context, customerID string) error
+}
+
+// RetentionResult is what one run of the retention job deleted.
+type RetentionResult struct {
+	Payments int64
+	Accounts int64
+}
+
+// RetentionStore is the store of the retention job (PERSONAL_DATA.md 4.7): it deletes the
+// anonymised payments and billing accounts whose legal period has passed.
+type RetentionStore interface {
+	// PurgeErased deletes the payments of anonymised accounts whose financial year of issue ended
+	// at least retentionMonths ago, then the anonymised accounts that have no payment left and were
+	// created at least retentionMonths ago. Accounts and payments of customers that exist are never touched.
+	PurgeErased(ctx context.Context, retentionMonths int) (RetentionResult, error)
+}
+
 // UseCase is the primary port.
 type UseCase interface {
-	// CreateAccount creates the billing account of a customer, or domain.ErrAccountExists.
+	// CreateAccount creates the billing account of a customer, or domain.ErrAccountExists, or
+	// domain.ErrCustomerErased.
 	CreateAccount(ctx context.Context, customerID, name, description string) (domain.Account, error)
 	// EnsureAccount makes sure the customer has a billing account, for the customer-created event:
 	// it creates the account (named after customerName, which may be empty) and reports true, or
 	// reports false when the customer already has one (a redelivery, or the account a POST created
-	// first). Concurrent calls, and a concurrent POST, create one account. A blank or over-long
-	// customer id is domain.ErrInvalid.
+	// first), or when the customer was erased (nothing is stored, PERSONAL_DATA.md 4.5). Concurrent
+	// calls, and a concurrent POST, create one account. A blank or over-long customer id is
+	// domain.ErrInvalid.
 	EnsureAccount(ctx context.Context, customerID, customerName string) (created bool, err error)
 	// SyncCustomer follows a customer change (evt.customer.updated, evt.customer.stateChange): it
 	// renames the customer's account to "Billing account of <customerName>" when the account's name
 	// is derived (a name a client chose with POST is kept) and the customer has a name, and sets
 	// the account state from customerStatus (Active, Suspended, Closed: domain.AccountStateFor)
 	// when it is not empty. changed reports whether anything was written. A customer without an
-	// account is not an error (nothing to follow), an unknown status or a blank or over-long
-	// customer id is domain.ErrInvalid and nothing is written. Idempotent.
+	// account is not an error (nothing to follow), and neither is an erased customer (nothing is
+	// written, PERSONAL_DATA.md 4.5); an unknown status or a blank or over-long customer id is
+	// domain.ErrInvalid and nothing is written. Idempotent.
 	SyncCustomer(ctx context.Context, customerID, customerName, customerStatus string) (changed bool, err error)
-	// CloseCustomerAccount closes the account of a deleted customer (evt.customer.deleted) and
-	// reports whether it did; the account and its payments are kept. A customer without an
-	// account, or one already closed, is false, not an error. Idempotent.
-	CloseCustomerAccount(ctx context.Context, customerID string) (closed bool, err error)
 	GetAccount(ctx context.Context, id string) (domain.Account, error)
 	ListAccounts(ctx context.Context, customerID string, offset, limit int) ([]domain.Account, error)
 	// CapturePayment captures a payment against a billing account. It is idempotent on

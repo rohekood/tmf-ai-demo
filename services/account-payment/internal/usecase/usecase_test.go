@@ -41,6 +41,8 @@ type fakeRepo struct {
 	// outbox are the events SaveOutboxEvent stored, in order; a failed commit loses them with the
 	// payments.
 	outbox []outboxRow
+	// erased are the customers of the tombstone ledger; CreateAccount refuses them.
+	erased map[string]bool
 	// lock, when set, makes WithPaymentLock mutually exclusive, as the database's advisory lock is
 	// across replicas.
 	lock *sync.Mutex
@@ -56,9 +58,19 @@ func newFakeRepo() *fakeRepo {
 	return &fakeRepo{accounts: map[string]domain.Account{}, payments: map[string]domain.Payment{}, fail: map[string]error{}, voids: map[string]bool{}}
 }
 
+func (r *fakeRepo) CustomerErased(_ context.Context, customerID string) (bool, error) {
+	if err := r.fail["CustomerErased"]; err != nil {
+		return false, err
+	}
+	return r.erased[customerID], nil
+}
+
 func (r *fakeRepo) CreateAccount(_ context.Context, a domain.Account) error {
 	if err := r.fail["CreateAccount"]; err != nil {
 		return err
+	}
+	if r.erased[a.CustomerID] {
+		return domain.ErrCustomerErased
 	}
 	for _, e := range r.accounts {
 		if e.CustomerID == a.CustomerID {
@@ -521,7 +533,7 @@ func TestCaptureFailures(t *testing.T) {
 		repo, gw, uc := setup()
 		acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
 		repo.afterLock = func() {
-			_, err := uc.CloseCustomerAccount(ctx, "cust-1")
+			_, err := uc.SyncCustomer(ctx, "cust-1", "", "Closed")
 			require.NoError(t, err)
 		}
 		_, _, err := uc.CapturePayment(ctx, request(acc.ID))
@@ -783,32 +795,6 @@ func TestSyncCustomerRefusals(t *testing.T) {
 	assert.ErrorIs(t, err, errBoom)
 }
 
-func TestCloseCustomerAccountClosesAndKeepsTheAccount(t *testing.T) {
-	repo, _, uc := setup()
-	ctx := context.Background()
-	_, err := uc.EnsureAccount(ctx, "cust-1", "Ada")
-	require.NoError(t, err)
-
-	closed, err := uc.CloseCustomerAccount(ctx, "cust-1")
-	require.NoError(t, err)
-	assert.True(t, closed)
-	assert.Equal(t, domain.AccountClosed, accountOf(t, uc, "cust-1").State)
-	assert.Len(t, repo.accounts, 1, "the account is never deleted: payments reference it")
-
-	closed, err = uc.CloseCustomerAccount(ctx, "cust-1")
-	require.NoError(t, err)
-	assert.False(t, closed, "idempotent")
-	closed, err = uc.CloseCustomerAccount(ctx, "nobody")
-	require.NoError(t, err)
-	assert.False(t, closed)
-
-	_, err = uc.CloseCustomerAccount(ctx, "")
-	assert.ErrorIs(t, err, domain.ErrInvalid)
-	repo.fail["SetAccountState"] = errBoom
-	_, err = uc.CloseCustomerAccount(ctx, "cust-1")
-	assert.ErrorIs(t, err, errBoom)
-}
-
 func TestClosedIsTerminalForLateCustomerEvents(t *testing.T) {
 	ctx := context.Background()
 	for name, late := range map[string]string{"updated Active after deleted stays closed": "Active", "Suspended after Closed stays closed": "Suspended"} {
@@ -816,7 +802,7 @@ func TestClosedIsTerminalForLateCustomerEvents(t *testing.T) {
 			_, _, uc := setup()
 			_, err := uc.EnsureAccount(ctx, "cust-1", "Ada")
 			require.NoError(t, err)
-			closed, err := uc.CloseCustomerAccount(ctx, "cust-1")
+			closed, err := uc.SyncCustomer(ctx, "cust-1", "", "Closed")
 			require.NoError(t, err)
 			require.True(t, closed)
 
@@ -850,7 +836,7 @@ func TestReplayOfACaptureMadeBeforeTheAccountClosedReturnsTheOriginal(t *testing
 	acc, _ := uc.CreateAccount(ctx, "cust-1", "", "")
 	first, _, err := uc.CapturePayment(ctx, request(acc.ID))
 	require.NoError(t, err)
-	_, err = uc.CloseCustomerAccount(ctx, "cust-1")
+	_, err = uc.SyncCustomer(ctx, "cust-1", "", "Closed")
 	require.NoError(t, err)
 
 	again, replayed, err := uc.CapturePayment(ctx, request(acc.ID))
@@ -866,4 +852,31 @@ func TestReplayOfACaptureMadeBeforeTheAccountClosedReturnsTheOriginal(t *testing
 	other.IdempotencyKey = "key-2"
 	_, _, err = uc.CapturePayment(ctx, other)
 	assert.ErrorIs(t, err, domain.ErrAccountNotActive, "a new key is a new charge")
+}
+
+func TestAnErasedCustomerGetsNoAccountAndNothingFollowsIt(t *testing.T) {
+	ctx := context.Background()
+	repo, _, uc := setup()
+	repo.erased = map[string]bool{"cust-1": true}
+
+	created, err := uc.EnsureAccount(ctx, "cust-1", "Ada")
+	require.NoError(t, err, "the late created event is acknowledged")
+	assert.False(t, created)
+	assert.Empty(t, repo.accounts)
+
+	_, err = uc.CreateAccount(ctx, "cust-1", "", "")
+	assert.ErrorIs(t, err, domain.ErrCustomerErased, "the REST create is refused")
+
+	changed, err := uc.SyncCustomer(ctx, "cust-1", "Ada King", "Active")
+	require.NoError(t, err)
+	assert.False(t, changed)
+	_, err = uc.EnsureAccount(ctx, "cust-2", "Grace")
+	require.NoError(t, err)
+	changed, err = uc.SyncCustomer(ctx, "cust-2", "Grace H", "")
+	require.NoError(t, err)
+	assert.True(t, changed, "another customer is followed as before")
+
+	repo.fail["CustomerErased"] = errBoom
+	_, err = uc.SyncCustomer(ctx, "cust-1", "Ada", "")
+	assert.ErrorIs(t, err, errBoom, "a ledger that cannot be read is retried, never skipped")
 }

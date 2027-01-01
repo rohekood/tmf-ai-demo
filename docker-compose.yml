@@ -1281,9 +1281,13 @@ services:
       - DB_URL=postgres://postgres:password@postgres:5432/tmf_account_payment_db?sslmode=disable
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - SAGA_PAYMENT_CONSUMER=${SAGA_PAYMENT_CONSUMER:-true}
-      # Empty: the service's defaults (the mock gateway, no production refusal). With
-      # APP_ENV=production the mock is refused unless GATEWAY_ALLOW_MOCK=true.
-      - APP_ENV=${APP_ENV:-}
+      # Compose defaults to local: the erasure consumer (evt.customer.deleted, docs/architecture/
+      # PERSONAL_DATA.md s.4) refuses to start without ERASURE_REF_KEY unless APP_ENV is dev,
+      # development, test or local (then the public development key is used, with a warning). Real
+      # deployments set both (docs/PRODUCTION_SECRETS.md). With APP_ENV=production the mock gateway
+      # is refused unless GATEWAY_ALLOW_MOCK=true.
+      - APP_ENV=${APP_ENV:-local}
+      - ERASURE_REF_KEY=${ERASURE_REF_KEY:-}
       - GATEWAY_PROVIDER=${GATEWAY_PROVIDER:-}
       - GATEWAY_ALLOW_MOCK=${GATEWAY_ALLOW_MOCK:-}
       # Deadline of each gateway call (a Go duration, below 30s); empty: the default, 10s.

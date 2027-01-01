@@ -1224,10 +1224,12 @@ func TestOutboxMigrationGoesDownAndUpAgain(t *testing.T) {
 	}
 	require.True(t, exists())
 
-	require.NoError(t, m.Steps(-1))
+	// The outbox is migration 7; the erasure migrations (8 to 10) that came after it go down first.
+	require.NoError(t, m.Migrate(6))
 	assert.False(t, db.Migrator().HasTable("outbox_events"))
-	assert.True(t, db.Migrator().HasTable("payments"), "only the outbox goes")
+	assert.True(t, db.Migrator().HasTable("payments"), "only the outbox and what came after it go")
 
-	require.NoError(t, m.Steps(1))
+	require.NoError(t, m.Up())
 	assert.True(t, exists())
+	assert.True(t, db.Migrator().HasTable("erased_customers"))
 }

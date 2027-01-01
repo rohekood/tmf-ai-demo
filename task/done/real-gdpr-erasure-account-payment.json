@@ -1,0 +1,158 @@
+{
+  "title": "GDPR erasure: account-payment erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P1. account-payment holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. It consumes the event today but only sets the account state to closed (event_handler.go:80); the customer's name (the account name is made up from it) and customer_id stay. #800 (payment tokenization) is in flight in this service. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/account-payment",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "account-payment consumes evt.customer.deleted through the kit's erasure.Handler: a malformed body is dead-lettered without retries, a database failure is retried. The queue is configurable (ACCOUNT_PAYMENT_ERASURE_QUEUE) and defaults to the existing q.account.payment, which definitions.json already binds to evt.customer.deleted; the dedicated q.account-payment.customer.erasure (definitions.json is shared) is the follow-up real-gdpr-erasure-account-payment-followups plus raise-gitops-account-payment-erasure-items",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: billing_accounts: customer_id replaced by the tombstone id, name and description replaced by a neutral text, state closed (kept); payments: payment_method_id replaced by 'erased', name and description cleared, amounts, status, gateway_reference and dates kept for the legal period; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "SyncCustomer and account creation from evt.customer.created|updated check the ledger first, so a late event cannot rename or recreate the account",
+      "done": true
+    },
+    {
+      "step": "A retention job deletes anonymised accounts and payments after the legal period (period confirmed by the owner, recommendation 7 years; with real-data-retention-policy)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/account-payment/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the account-payment rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    },
+    {
+      "step": "Retention clock follows the owner rule (end of the FINANCIAL year of issue + 84 months, PERSONAL_DATA.md 4.7): validated deployer setting for the financial year end (month/day, default 31 December, documented as a setting), PurgeErased computes from it, startup log states the effective clock, test with a non-December year end either side of the boundary; or purge disabled by default until configured",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2026-12-31T19:38:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Erase from the existing queue q.account.payment by default; ACCOUNT_PAYMENT_ERASURE_QUEUE selects a dedicated queue (then a second consumer on customer.events carries evt.customer.deleted and q.account.payment stops subscribing to it).",
+      "rationale": "q.account.payment is already bound to customer.events for evt.customer.deleted, so the erase works on today's topology. Rejected: defaulting to q.account-payment.customer.erasure (the broker's queues are declared passively in production, so the service would not start until the shared definitions.json and gitops change), declaring it from the service (the topology belongs to definitions.json), editing definitions.json here (shared). Follow-ups filed for the file and for gitops."
+    },
+    {
+      "timestamp": "2026-12-31T19:38:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Payments and the closed billing account are anonymised, not deleted: payment_method_id becomes 'erased', name, description cleared, request_hash replaced by a hash of the payment id; amounts, currency, status, gateway_reference, decline_reason, dates and the bill link stay; the account keeps its id, gets a tombstone customer_id, a neutral name, closed state, name_derived false and erased_at set.",
+      "rationale": "PERSONAL_DATA.md 4.6 (D3 anonymise, D4 erase the token) and 4.7 (payment records 7 years, anonymised, deleted when the period ends). Rejected: deleting at once (accounting duty), keeping the customer id or a hash of it (a hash links records across services, 4.4), keeping request_hash (it hashes the token and the free text, so it would let anyone confirm a guessed token or text), and nulling columns (they are NOT NULL; the neutral text keeps the schema as it is)."
+    },
+    {
+      "timestamp": "2026-12-31T19:38:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The confirmation goes through the existing outbox in the erase transaction, and OutboxWorker.exchangeFor sends the routing key evt.privacy.customer.erased to privacy.events and every other key to the worker's own exchange; the row stores only the correlation id, never a user.",
+      "rationale": "4.10: a service with an outbox confirms through it. Rejected: publishing directly after the commit (the service has an outbox, and a crash between commit and publish would lose it until a redelivery), a second outbox table."
+    },
+    {
+      "timestamp": "2026-12-31T19:38:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit: migration 000009 adopts PseudonymiseActor, billing_accounts rows are found by customer_id and payments rows by account_id (a payment has no customer id), so the erase calls audit.redact_subject with the customer id (and each stored form of it) and with each account id, sharing one tombstone.",
+      "rationale": "A payment's audit copy holds the token, name and description but no customer id, and the kit matches by id keys only. Rejected: adding a customer_id column to payments (a schema change on the money table for an audit match), matching by payment_method_id (a token is not unique to a customer). The cost: account_id in a payment's redacted audit row becomes the tombstone, the payment's own id stays. PseudonymiseActor because the customer's own writes carry his id as actor (4.8); the account-payment adoption row in PERSONAL_DATA.md is a follow-up (shared file)."
+    },
+    {
+      "timestamp": "2026-12-31T19:38:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Outbox scrub matches payload->>'customerId' = customer or payload->>'billingAccountId' in the customer's accounts, also nulls the stored headers (the acting user), and runs before the account's customer_id is replaced.",
+      "rationale": "The refund notice names the customer (customerId) and the account (billingAccountId); the lookup of the account by customer id must run before the data change. Rejected: matching customerId only (the order-cancel refund notice carries only the account id), and leaving headers (X-User-ID is the customer id of a self-service write)."
+    },
+    {
+      "timestamp": "2026-12-31T19:38:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Late events: the ledger is read under the customer's advisory lock in the same transaction as the account insert (CreateAccount); EnsureAccount acknowledges an erased customer, POST is 409 customerErased, SyncCustomer returns early for a ledger customer. CloseCustomerAccount and the HandleCustomerDeleted close-only path are removed.",
+      "rationale": "4.5. The lock makes a create racing an erase either commit first (and be anonymised) or see the ledger; a test races them 15 times. Rejected: checking the ledger without the lock (the create could commit after the erase looked), 422 for POST (an erased customer is a conflict with state, like accountExists), keeping the close path (dead code the erase replaces, and 100% coverage)."
+    },
+    {
+      "timestamp": "2026-12-31T19:38:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer ids are matched as given, in canonical form, and case-insensitively for stored upper case; audit subjects are the stored forms. No migration rewrites stored ids and CleanCustomerID does not canonicalise.",
+      "rationale": "The column is text and rows keep the id the creating event or POST gave. Rejected: canonicalising at write plus a data migration (would collide with the unique customer_id, could create a second account for a customer, and alters the REST filter semantics for existing clients). A braced or unhyphenated stored uuid is not matched; follow-up item."
+    },
+    {
+      "timestamp": "2026-12-31T19:38:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Retention: a payment of an anonymised account is deleted when the calendar year of its payment_date ended ACCOUNT_PAYMENT_RETENTION_MONTHS ago (default and minimum 84); an anonymised account is deleted when it has no payment left and was created that long ago; the job runs at start and every ACCOUNT_PAYMENT_RETENTION_INTERVAL (default 24h) as the system user; only rows with erased_at are touched.",
+      "rationale": "4.7: 7 years, same clock as the invoice (end of the financial year of issue, taken as the calendar year). Rejected: counting from the erasure (an old payment would be kept 7 more years, or a new one dropped early), a floor below 84 months (the operator could shorten a legal duty), deleting accounts independently of payments (foreign key). Whether the financial year is the calendar year is a follow-up for the owner."
+    },
+    {
+      "timestamp": "2026-12-31T19:38:56Z",
+      "recorded_by": "task-worker",
+      "decision": "Migration 000010 (erased_at column and partial index) sets lock_timeout 5s; 000008 and 000009 are the kit's templates verbatim (a test compares them) and create only new objects.",
+      "rationale": "MIGRATIONS.md s.3: DDL on a live table fails fast; the template files are asserted equal to the kit's render, so adding a SET LOCAL there would break the equality that every erasing service keeps. The down files of the data-dropping migrations start with -- LOSSY: (s.4)."
+    },
+    {
+      "timestamp": "2026-12-31T19:38:56Z",
+      "recorded_by": "task-worker",
+      "decision": "The existing outbox migration test now migrates to version 6 and back up instead of Steps(-1).",
+      "rationale": "Steps(-1) steps down the latest migration, which is no longer the outbox; the assertion of the test (down drops outbox_events and its indexes, up restores them) is unchanged and it also checks the ledger is back."
+    },
+    {
+      "timestamp": "2026-12-31T19:56:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Edited docker-compose.yml, account-payment's environment block only: APP_ENV defaults to local (was empty) and ERASURE_REF_KEY is passed through, as product-inventory does.",
+      "rationale": "Orchestrator go-ahead (message during this task) after sibling erasure PRs #990 and #993 restart-looped the stack: the service now refuses to start without the key unless APP_ENV is a development value. local is not production, so the mock gateway default is unchanged. Rejected: leaving compose alone (breaks a working stack) and touching other services' blocks, definitions.json or the chart (follow-ups)."
+    },
+    {
+      "timestamp": "2026-12-31T21:01:00Z",
+      "recorded_by": "task-worker",
+      "decision": "The retention clock of PurgeErased is the end of the financial year holding payment_date, plus the retention months (84 minimum). The year end is the deployer setting ACCOUNT_PAYMENT_FINANCIAL_YEAR_END (MM-DD, default 12-31), validated at startup (02-30, 04-31, other forms refuse the start), logged at startup as 'payment retention clock', documented in services/account-payment/docs/ARCHITECTURE.md and PERSONAL_DATA.md 4.7. The default is a deployer setting, not a fact about the business: it is the calendar year until the deployer says otherwise. 02-29 is accepted and means the last day of February (29 Feb in leap years, 28 Feb otherwise). The cutoff is computed in SQL on payment_date (timestamp without time zone, written in UTC) as the day after the year end, compared with now() AT TIME ZONE 'UTC'.",
+      "rationale": "PERSONAL_DATA.md 4.7 (owner, 2026-12-28) says 7 years from the end of the financial year of issue; the calendar year deleted irreversibly up to 11 months early when the year does not end in December. Rejected: purge disabled by default (the default 12-31 is the safe common case and the setting is explicit and logged); separate MONTH and DAY variables (one MM-DD value cannot be half set); refusing 02-29 (a last-day-of-February year end is real); reading 02-29 as 1 March in common years (setting would not say what it does). Proven by tests on both sides of a 03-31 boundary (TestPurgeCutoffIsTheDayAfterTheFinancialYear, TestPurgeErasedUsesTheFinancialYearEnd) and by mutations: reverting to date_trunc('year') fails TestPurgeErasedUsesTheFinancialYearEnd, changing > to >= in the year-end comparison fails the cutoff table test."
+    },
+    {
+      "timestamp": "2026-12-31T21:44:33Z",
+      "recorded_by": "task-worker",
+      "decision": "The financial year is evaluated in a business time zone: ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE (IANA name, default Europe/Amsterdam, validated at startup: unknown or malformed names refuse the start). payment_date (UTC) is converted to that zone before its year is derived, and the local cutoff midnight is converted back to UTC before comparing with the job's clock, now passed from the eraser's clock (UTC) instead of SQL now().",
+      "rationale": "A payment at 23:30 UTC on 31 Dec is 1 Jan in Amsterdam (next FY) and was deleted a year early, under-running PERSONAL_DATA.md 4.7. No credit-referral SLA time-zone setting exists in this tree (PR #975 not merged), so naming follows ACCOUNT_PAYMENT_FINANCIAL_YEAR_END. Rejected: a one-day margin on the cutoff (keeps data longer than needed and still wrong around DST); default UTC (the bug). The name must match a conservative regexp and load in Go (time/tzdata embedded), so it is safe to write into SQL. Tests: TestPurgeCutoffIsEvaluatedInTheBusinessZone and TestPurgeErasedKeepsAPaymentOfTheNextLocalYear (23:30 UTC on 31 Dec winter, 22:30 UTC on 31 Mar summer, kept until local cutoff, deleted at it) fail if the zone conversion is dropped. Compose has no account-payment block for these settings, left unchanged; the default applies."
+    },
+    {
+      "timestamp": "2026-12-31T22:47:46Z",
+      "recorded_by": "task-worker",
+      "decision": "The payment purge instant is computed in local time: purgeCutoffSQL returns a local timestamp without time zone (zone and months as named bind parameters @zone/@months), the retention months are added to the first of the year end's month in local time, and only then is it converted with AT TIME ZONE zone to a timestamptz compared with the UTC now.",
+      "rationale": "Adding months to the UTC cutoff purged an hour early across DST (year end 10-26: 22:00 UTC instead of 23:00) and a day early for 02-29. The months are added to the 1st of the month, not to the day after the end, because Postgres month addition clamps the day (28 Feb + 84 months from 29 Feb) and would purge a day early for year end 02-28 in a leap year; LEAST(first+1 month, first+Day days) keeps 29 Feb meaning the last of February. Rejected: interpolating the zone (bind parameter instead, no injection surface to re-validate); keeping UTC arithmetic. Tests: boundary tests (10-26, 02-29, 02-28) and a sweep of every year end x 6 payment years x 3 payment dates x 3 zones against real Postgres, checked against an independent Go time.Date computation; the UTC-arithmetic mutation fails them."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-account-payment",
+    "pr_number": 994,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/994",
+    "pushed_at": "2026-12-31T19:39:26Z"
+  },
+  "review": {
+    "reviewed_at": "2026-12-31T23:20:52Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/994",
+    "verdict": "accepted",
+    "comments": [
+      {
+        "summary": "Non-blocking: retention months other than 84 are not tested (ACCOUNT_PAYMENT_RETENTION_MONTHS is configurable, minimum 84); wantPurge assumes a multiple of 12; reviewer probe with 85, 90, 96, 120, 143 passed; tracked in real-gdpr-erasure-account-payment-followups"
+      }
+    ],
+    "notes": "Round 4 (head 53fd7522): months are added to the first of the year-end month in local time, LEAST(first + 1 month, first + Day days) gives local midnight after the year end, converted with AT TIME ZONE @zone; zone and months are bind parameters, no interpolation. Mutations (UTC month arithmetic, drop LEAST, day off by one, months added to the clamped day-after) all fail tests. Probe sweep with 6 retention values x 2 zones x every MM-DD passed. Tests, race, coverage 100%, lint, vet, standalone modules, compose, CI summary green."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T00:00:22Z",
+    "verdict": "merge",
+    "notes": "Round 4 re-check on head 8b9f3acb. Re-ran account-payment tests with -race -p 1 (adapter pkgs and cmd/domain/usecase all ok), coverage gate 100%, golangci-lint 0 issues, check-modules-standalone ok, docker compose config -q ok, validate-task-board clean; CI all green incl. CI summary. Mutations in financial_year.go each fail the purge tests: removing LEAST, applying the months in UTC (subtract/add around AT TIME ZONE), and day-1. Reasoned through year ends 03-31, 09-30, 12-31, 02-29 (LEAST(first+1 month, first+Day days) gives the 1st after the end; 02-29 lands on 1 Mar in common and leap years) including DST zones; zone and months are only sql.Named params, never formatted into SQL (only validated ints). Non-84 retention (env is IntAtLeast 84, so never below the legal floor) is probed correct by the reviewer; the untested non-multiple-of-12 path is acceptable as the filed follow-up, not blocking."
+  }
+}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"tmf/pkg/audituser"
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/account-payment/internal/core/domain"
 	"tmf/services/account-payment/internal/core/ports"
@@ -20,10 +21,27 @@ import (
 // systemUser is the audit identity of a write that carries no user.
 var systemUser = audituser.SystemUser("account-payment")
 
-type postgresRepo struct{ db *gorm.DB }
+type postgresRepo struct {
+	db   *gorm.DB
+	keys *erasure.Keys
+}
+
+// Option configures NewRepository.
+type Option func(*postgresRepo)
+
+// WithErasureKeys gives the repository the keys that turn a customer id into the customer_ref of the
+// tombstone ledger (PERSONAL_DATA.md 4.5). Without them the repository cannot tell that a customer
+// was erased and never refuses a write for that reason: the service always passes them.
+func WithErasureKeys(keys *erasure.Keys) Option { return func(r *postgresRepo) { r.keys = keys } }
 
 // NewRepository returns the PostgreSQL repository.
-func NewRepository(db *gorm.DB) ports.Repository { return &postgresRepo{db: db} }
+func NewRepository(db *gorm.DB, opts ...Option) ports.Repository {
+	r := &postgresRepo{db: db}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
+}
 
 func accountRow(a domain.Account) AccountTable {
 	return AccountTable{
@@ -102,9 +120,24 @@ func (r *postgresRepo) insertIgnoringConflict(ctx context.Context, row any, conf
 	return inserted, err
 }
 
+// CreateAccount stores the account. The ledger is read under the customer's erase lock, in the same
+// transaction as the insert: an erase that committed first is seen (nothing is stored), one that
+// starts later waits for this commit and then anonymises the account.
 func (r *postgresRepo) CreateAccount(ctx context.Context, a domain.Account) error {
 	row := accountRow(a)
-	inserted, err := r.insertIgnoringConflict(ctx, &row, "customer_id")
+	var inserted bool
+	err := r.withAuditUser(ctx, func(tx *gorm.DB) error {
+		erased, err := r.erasedLocked(tx, a.CustomerID)
+		if err != nil {
+			return err
+		}
+		if erased {
+			return domain.ErrCustomerErased
+		}
+		res := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "customer_id"}}, DoNothing: true}).Create(&row)
+		inserted = res.RowsAffected == 1
+		return res.Error
+	})
 	if err != nil {
 		return fmt.Errorf("db create account failed: %w", err)
 	}
@@ -145,6 +178,18 @@ func (r *postgresRepo) updateAccount(ctx context.Context, what, where string, ar
 		return false, fmt.Errorf("db %s failed: %w", what, err)
 	}
 	return changed, nil
+}
+
+// CustomerErased reads the tombstone ledger (PERSONAL_DATA.md 4.5).
+func (r *postgresRepo) CustomerErased(ctx context.Context, customerID string) (bool, error) {
+	if r.keys == nil {
+		return false, nil
+	}
+	var erased bool
+	if err := r.conn(ctx).Raw(erasure.LedgerCheckSQL, r.keys.CustomerRef(customerID)).Scan(&erased).Error; err != nil {
+		return false, fmt.Errorf("db check erased customer failed: %w", err)
+	}
+	return erased, nil
 }
 
 func (r *postgresRepo) GetAccount(ctx context.Context, id string) (domain.Account, error) {

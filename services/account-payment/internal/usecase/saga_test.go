@@ -62,7 +62,7 @@ func TestAuthorizeSagaPaymentDeclines(t *testing.T) {
 		},
 		"closed account": {
 			prepare: func(t *testing.T, _ *fakeRepo, _ *fakeGateway, uc *useCase) {
-				_, err := uc.CloseCustomerAccount(context.Background(), "cust-1")
+				_, err := uc.SyncCustomer(context.Background(), "cust-1", "", "Closed")
 				require.NoError(t, err)
 			},
 			reason: domain.DeclineAccountNotActive,

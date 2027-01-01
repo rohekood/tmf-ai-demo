@@ -33,7 +33,7 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   one). Not an idempotent create: a client that wants the existing account reads it with the
   `relatedParty.id` filter.
 * The state is `active` when the account is created and then follows the customer (`inactive` when
-  it is suspended, `closed` when it is closed or deleted; see "Following the customer" below); no currency is stored on the account (a payment carries its own `unit`).
+  it is suspended, `closed` when it is closed or its customer is erased; see "Following the customer" below); no currency is stored on the account (a payment carries its own `unit`).
 * **How an account is created (decision).** Two ways, one result: explicitly by POST, and from
   `evt.customer.created` (next section), so every customer gets an account without a caller asking
   (the saga's payment step, `gap-025-account-payment-saga-payment-step`, needs one). Rejected:
@@ -67,7 +67,7 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   `active`, no description, and **no currency**: the account stores none (a payment carries its own
   `unit`) and the customer entity has none to give, so inventing one (EUR) would be a guess. The
   customer's status is not looked at (a created customer gets its account).
-### Following the customer (`evt.customer.updated`, `stateChange`, `deleted`)
+### Following the customer (`evt.customer.updated`, `stateChange`; `deleted` is the erasure below)
 * **Contract (checked in customer-management).** It publishes `evt.customer.updated` with the full
   customer entity (`id`, `name`, `status` Active/Suspended/Closed, ...) for every update, a status
   change included (there is no other way to change a status over its RPC), and `evt.customer.deleted`
@@ -97,8 +97,10 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
   freeze every account derived from an event, which then never follows a rename). Only accounts that
   existed when 000003 ran are affected; every account created since sets the flag from how its name was made. A customer update without a name keeps the name.
 * **Which state (decision).** TMF666 `BillingAccount.state` is a lifecycle: Active -> `active`,
-  Suspended -> `inactive`, Closed -> `closed`; a deleted customer's account is `closed`. The account is
-  never deleted: payments reference it (`payments.account_id` is a foreign key) and must stay readable.
+  Suspended -> `inactive`, Closed -> `closed`; an erased customer's account is `closed` (and anonymised, see
+  "Erasing a customer"). The account is not deleted with its customer: payments reference it
+  (`payments.account_id` is a foreign key) and must stay readable; the retention job deletes it after the
+  legal period.
   An Active status reactivates an `inactive` account, but `closed` is terminal: a late or redelivered Active or Suspended update never reopens an account closed by the customer's deletion or a Closed status (the write is `WHERE state <> 'closed'`; closing is unconditional). Rejected: letting Active reopen a closed account (an old event would undo a deletion); deleting the
   account with its customer (loses payment history), and a `suspended` state (not a TMF666 value; the
   account is `inactive`). Any other status string is dead-lettered as malformed.
@@ -123,6 +125,82 @@ dead-letter chains in `scripts/rabbitmq/definitions.json`.
 * **Malformed events are dead-lettered** (`rabbitmq.Permanent`, no retries): a body that is not a JSON
   object, an `id` or `name` that is not a string, or a missing, blank or over-long (255) id. A database
   failure is returned and retried.
+
+### Erasing a customer (`evt.customer.deleted`, `real-gdpr-erasure-account-payment`)
+Contract: `docs/architecture/PERSONAL_DATA.md` section 4; rows: section 3.3. The event used to close the
+account only; the customer's name and id stayed for ever. It now erases the customer in one local transaction
+(`repository.Eraser.EraseCustomer`, behind `handler.ErasureHandler` and `erasure.Handler`):
+
+* **Consumption.** A body that is not `{"id": <string of 1-255 characters>}` is dead-lettered without
+  retries (`rabbitmq.Permanent`); a database failure is retried and never acknowledged; the ack follows the
+  commit. **Queue (decision).** The contract wants a queue of its own, `q.account-payment.customer.erasure`, so one failing
+  consumer never blocks another's erasure. `scripts/rabbitmq/definitions.json` (shared) does not declare it and
+  the broker's queues are declared passively in production, so the service reads the queue from
+  `ACCOUNT_PAYMENT_ERASURE_QUEUE`, **default `q.account.payment`**: that queue is already bound to
+  `customer.events` for `evt.customer.deleted`, so the service starts on today's topology and erases from the first
+  deploy. Rejected: defaulting to the contract's name (a passive declare of a queue that does not exist stops
+  the service in production until a shared file is changed) and declaring the queue from the service (the
+  topology is owned by `definitions.json`). Switching is two steps, in this order: add the queue, its
+  dead-letter exchange and DLQ and the binding `customer.events` -> `q.account-payment.customer.erasure` for
+  `evt.customer.deleted` to `definitions.json` and gitops (follow-up
+  `real-gdpr-erasure-account-payment-followups`), then set the variable; the customer queue then no longer
+  subscribes to the key (a message of it that is still queued there is acknowledged without a handler, the
+  binding to be removed with the switch).
+* **What the transaction does**, as the system user (`system.account-payment`), under the customer's advisory
+  lock: (1) scrubs the outbox rows that name the customer or his account (`payload->>'customerId'`, or a
+  `billingAccountId` of his account: the refund notice) with `erasure.OutboxScrubStatement`: stored `X-User-ID`
+  headers are nulled, payloads become `{"redacted": true}`, a row still to be relayed becomes `DEAD`, which the
+  relay never selects; (2) **billing_accounts** (kept for the legal period): `customer_id` becomes a tombstone id
+  (`erased-<uuid>`, fresh per run), `name` "Erased billing account", `description` empty, `name_derived` false (a late
+  customer update cannot rename it), `state` closed, `erased_at` set; (3) **payments** (kept: amounts, currency, status,
+  `gateway_reference`, dates, bill link, the idempotency key): `payment_method_id` becomes `erased` (D4: the provider
+  token), `name` and `description` (free text) are cleared, and `request_hash`, which fingerprints the token and the text
+  and so is a dictionary oracle for them, is replaced by a hash of the payment id; (4) the audit rows are
+  redacted in place (`audit.redact_subject`, after the data change because the trigger copies the old row; a payment
+  has no customer id, so its audit rows are matched by the account id, which becomes the tombstone, and the whitelist
+  keeps ids, amounts, status, dates); `audit.logged_actions.user_name` equal to the customer (the customer's own
+  writes) is pseudonymised (`PseudonymiseActor`, 4.8, adopted here: migration 000009); (5) the tombstone ledger row;
+  (6) the confirmation `evt.privacy.customer.erased` in the outbox, with the correlation id and no user. The relay publishes
+  it to `privacy.events` (`OutboxWorker.exchangeFor`), the service's own events to `ex.domain.billing` as before.
+* **Idempotent.** A second delivery finds no account of the id (it carries a tombstone id now), changes nothing,
+  mints no second tombstone and confirms again with outcome `nothing_found`; an unknown customer is `nothing_found` and
+  is written to the ledger too. The id is matched as the event gave it, in canonical form (a uuid in lower case with
+  hyphens) and, for an account stored in upper case, case-insensitively (decision: the column is text and rows keep the
+  id as the creating event or POST gave it; rejected: rewriting every stored id in a migration, which could collide with
+  the unique `customer_id`). Braced and unhyphenated forms of a stored uuid are not matched.
+* **Late events (4.5).** The ledger is read with the customer's lock before an account is created, so a create
+  racing the erase either commits first (and is anonymised) or sees the ledger: `EnsureAccount` (the created event) acknowledges
+  and writes nothing, POST billingAccount is 409 `customerErased`, `SyncCustomer` (updated, stateChange) is a no-op for a
+  ledger customer. A saga or capture for an erased customer finds no account of that customer id; an anonymised account is
+  `closed`, so it takes no new charge, and a replay of an old capture is 422 `idempotencyKeyReused` (the stored request
+  fingerprint is gone).
+* **What is kept, and why (decision, 4.6 and 4.7).** The payments and the closed account are accounting records (payment
+  records: 7 years, decided by the owner 2026-12-28), so they are **anonymised, not deleted**. Rejected: deleting them at
+  once (accounting and payment-scheme duties), and keeping them under the customer's id or a hash of it (a hash links the
+  records across services, 4.4). The money fields, the gateway reference and the dates stay: they identify no person
+  without the token.
+* **Retention job.** `usecase.PurgeErased` runs at start and every `ACCOUNT_PAYMENT_RETENTION_INTERVAL` (default 24h): it
+  deletes the payments of anonymised accounts whose financial year (the one that holds the payment date, 4.7) ended
+  `ACCOUNT_PAYMENT_RETENTION_MONTHS` ago (default and minimum 84: the period can be made longer, never shorter than the legal
+  one), then the anonymised accounts that have no payment left and were created that long ago. Only accounts with
+  `erased_at` are ever touched: a customer who exists keeps everything. The deletes are audited as the system; the audit
+  rows already hold anonymised data. The financial year ends on `ACCOUNT_PAYMENT_FINANCIAL_YEAR_END` (`MM-DD`, default
+  `12-31`): a **deployer setting, not a fact about the business**: the default is the calendar year until the deployer says
+  what the financial year is, and a deployer whose year ends on another day must set it, or the job counts from the wrong
+  day (deleting a payment up to 11 months early cannot be undone). The year end is a local business date, so `payment_date` (a
+  timestamp without time zone, written in UTC) is read in the zone `ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE` (IANA name, default
+  `Europe/Amsterdam`; an unknown name stops the start): a payment at 23:30 UTC on 31 December is 1 January in Amsterdam and belongs
+  to the next year. The cutoff is the local midnight after that year end, converted back to UTC and compared with the job's UTC clock,
+  plus the retention months. Rejected: reading the date in UTC (a payment made in the last hour or two of the year would be deleted a year early). An impossible day (`02-30`, `04-31`) or any other
+  form stops the start; `02-29` is accepted and means the last day of February (29 February in a leap year, 28 February
+  otherwise). The start logs the effective clock (`payment retention clock`). Rejected: counting from the erasure date (the clock of the legal duty is the
+  invoice's, and an old payment would be kept 7 more years).
+* **Not here.** Asking the payment provider to delete the vaulted method (D4, task `real-gdpr-erasure-external-systems`);
+  the platform-wide audit retention (`real-audit-log-retention`); the ledger's own retention (4.5).
+* **Deployment.** The service needs `ERASURE_REF_KEY` (`docs/PRODUCTION_SECRETS.md`; without it it starts only with
+  `APP_ENV` dev, development, test or local) and, for the confirmation to be delivered, `privacy.events` and the queue of Customer
+  Management in the broker (already in `definitions.json`). Chart and compose values for the key are a follow-up
+  (`real-gdpr-erasure-account-payment-followups`).
 
 ## 2. Payment capture
 `POST /tmf-api/paymentManagement/v4/payment` with header `Idempotency-Key` and body
@@ -326,7 +404,7 @@ topology carries the queue.
 ## 3. Interfaces
 Contract: `docs/interfaces/account-payment.json` (pinned by
 `internal/adapter/handler/contract_test.go`). Errors are `{code, reason}`: 400 `badRequest`, 404
-`notFound`, 409 `accountExists` / `notRefundable`, 409 `noPaymentMethod`, 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused` / `notBillPayment` / `refundDeclined`, 500 `internalError`.
+`notFound`, 409 `accountExists` / `customerErased` / `notRefundable`, 409 `noPaymentMethod`, 422 `unknownAccount` / `accountNotActive` / `idempotencyKeyReused` / `notBillPayment` / `refundDeclined`, 500 `internalError`.
 
 **Authentication: two routes only.** The operator's refund of a bill payment (section 3a, scope `payment:refund:any`) and the
 collection of a bill (section 3b, scope `payment:collect:any`) are behind a bearer token (`pkg/apiauth`); the rest of the API is
@@ -428,6 +506,9 @@ on an order cancel) and so that Billing and Invoicing can notice it (`docs/inter
   `CUSTOMER_ID_CLAIM_KEY` is not used) validate the token of the operator's refund route. The publisher is created at start whether or not
   the saga consumer is on, because the outbox relay and the saga's replies need it.
 * `ACCOUNT_PAYMENT_OUTBOX_RETENTION` (default `168h`): how long the relay's published outbox rows are kept before the hourly pruner deletes them.
+* `ERASURE_REF_KEY` (required unless `APP_ENV` is dev, development, test or local), `ACCOUNT_PAYMENT_ERASURE_QUEUE` (default
+  `q.account.payment`), `ACCOUNT_PAYMENT_RETENTION_MONTHS` (default and minimum `84`), `ACCOUNT_PAYMENT_FINANCIAL_YEAR_END` (`MM-DD`, default
+  `12-31`, a deployer setting), `ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE` (IANA name, default `Europe/Amsterdam`), `ACCOUNT_PAYMENT_RETENTION_INTERVAL` (default `24h`): see "Erasing a customer".
 * `SAGA_PAYMENT_CONSUMER` (default on; `false` turns the saga's payment consumer and publisher off).
 * `GATEWAY_TIMEOUT` (default `10s`): the deadline of each gateway call, a Go duration above 0 and below
   30s; anything else stops the start.

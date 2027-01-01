@@ -1,0 +1,64 @@
+{
+  "title": "Follow-ups from real-gdpr-erasure-account-payment",
+  "description": "Open items left by task real-gdpr-erasure-account-payment, none blocking it. The service erases on evt.customer.deleted from the queue it already had (ACCOUNT_PAYMENT_ERASURE_QUEUE defaults to q.account.payment) because scripts/rabbitmq/definitions.json, charts, compose and docs/architecture/PERSONAL_DATA.md are shared areas the task did not edit.",
+  "status": "open",
+  "milestone": "M5",
+  "area": "services/account-payment",
+  "depends_on": [
+    "real-gdpr-erasure-account-payment"
+  ],
+  "checklist": [
+    {
+      "step": "scripts/rabbitmq/definitions.json: declare q.account-payment.customer.erasure with its dead-letter exchange q.account-payment.customer.erasure.dlx and DLQ q.account-payment.customer.erasure.dlq (as q.agreement.customer.erasure) and bind it to customer.events for evt.customer.deleted; deploy it; set ACCOUNT_PAYMENT_ERASURE_QUEUE=q.account-payment.customer.erasure in the chart and compose; then remove the evt.customer.deleted binding of q.account.payment and extend cmd/server/topology_test.go (TestDefinitionsBindTheCustomerEventFlow, TestRun_ConsumedQueuesMatchDefinitions) to the new queue. Raise-gitops task: raise-gitops-account-payment-erasure-items",
+      "done": false
+    },
+    {
+      "step": "Deployment values: ERASURE_REF_KEY (the same value in every service, docs/PRODUCTION_SECRETS.md) in the account-payment chart (releases/charts) and docker-compose.yml, and ACCOUNT_PAYMENT_RETENTION_MONTHS / ACCOUNT_PAYMENT_RETENTION_INTERVAL if the defaults are not wanted; without the key the service does not start unless APP_ENV is a development value. Also ERASURE_EXPECTED_SERVICES of customer-management lists account-payment",
+      "done": false
+    },
+    {
+      "step": "docs/architecture/PERSONAL_DATA.md (shared): update section 3.3 (the account-payment rows say the event only closes and that there is no outbox: the erase anonymises, and the outbox exists since migration 000007), the account-payment row of section 5 and the actor pseudonymisation table (adopted, migration 000009), and add account-payment to the retention list of 4.7 with the job (ACCOUNT_PAYMENT_RETENTION_MONTHS, minimum 84, clock = end of the calendar year of the payment date)",
+      "done": false
+    },
+    {
+      "step": "Decide with the owner whether the 7-year clock of a payment should be the financial year of the tenant instead of the calendar year (the job assumes the calendar year), and whether an anonymised account with no payment may be deleted earlier than 7 years after it was created",
+      "done": false
+    },
+    {
+      "step": "The vaulted payment method at the provider is not deleted (PERSONAL_DATA.md 4.6 D4): wire the erase to the payment-gateway port's delete operation when real-gdpr-erasure-external-systems defines it (docs/interfaces/external/payment-gateway.md), with retries and reporting",
+      "done": false
+    },
+    {
+      "step": "An account stored with a braced or unhyphenated uuid customer id is not found by the erase (only upper case is matched besides the canonical form). Either canonicalise customer ids at write (CleanCustomerID) together with a data migration that rewrites the stored ids, or confirm no such row exists in any environment",
+      "done": false
+    },
+    {
+      "step": "Review finding (pr-reviewer, PR 994): the retention job (PurgeErased) deletes payment records and has no off switch, and the calendar-year clock can delete a payment up to about 11 months before the end of a financial year that does not follow the calendar (owner decided 7 years on 2026-12-28, clock 'end of the financial year of issue'). Until the owner answers the financial-year item above, consider an ACCOUNT_PAYMENT_RETENTION_ENABLED switch or a configurable financial-year end month, and have the billing-invoicing retention job use the same clock",
+      "done": false
+    },
+    {
+      "step": "Same clock in billing-invoicing (review finding, PR 994 round 2): billing-invoicing has no invoice retention job or financial-year setting yet (only the outbox retention), so nothing is inconsistent today. When it gets one it must read an equal setting (BILLING_INVOICING_FINANCIAL_YEAR_END, MM-DD, default 12-31, same 02-29 meaning, same ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE-style zone setting, default Europe/Amsterdam), and gitops must set both to the same value; consider moving ParseFinancialYearEnd and the cutoff expression into a shared package (pkg) so the two cannot drift",
+      "done": false
+    },
+    {
+      "step": "The two items above that ask the owner about the financial year versus the calendar year and propose a configurable year end are met by ACCOUNT_PAYMENT_FINANCIAL_YEAR_END (round 1 rework); what stays open is the owner's actual financial year end for each deployment, to set in the account-payment chart values and docker-compose.yml",
+      "done": false
+    },
+    {
+      "step": "Harden the zone handling in services/account-payment/internal/adapter/repository/financial_year.go: purgeCutoffSQL writes FinancialYearEnd.Zone (an exported field) into the SQL text and relies on ParseFinancialYearZone having been called; validate in the constructor (NewEraser) or pass the zone as a bind parameter (AT TIME ZONE ?)",
+      "done": true
+    },
+    {
+      "step": "Add the 84 months in the business zone, not to the UTC cutoff: convert the local cutoff to UTC after adding make_interval, so a year end in the last week of March or October cannot purge up to 1 hour before local midnight when the DST offset differs between the payment year and the purge year; add a test for 03-29 / 10-27",
+      "done": true
+    },
+    {
+      "step": "Expose ACCOUNT_PAYMENT_FINANCIAL_YEAR_TIMEZONE in the account-payment chart values and docker-compose.yml next to ACCOUNT_PAYMENT_FINANCIAL_YEAR_END (default Europe/Amsterdam); pocv has no time-zone setting to align the name with",
+      "done": false
+    },
+    {
+      "step": "Test the purge instant for a retention other than 84 months: ACCOUNT_PAYMENT_RETENTION_MONTHS is configurable (minimum 84), but TestPurgeAtSweepNeverPurgesEarly and the boundary tests only use legalMonths, and wantPurge (financial_year_test.go) assumes months is a multiple of 12 (year += months/12). Parametrise the sweep over e.g. 84, 90 and 96 and make wantPurge handle months not divisible by 12 (reviewer probe with 85, 90, 96, 120 and 143 passed, so this is test coverage only).",
+      "done": false
+    }
+  ]
+}

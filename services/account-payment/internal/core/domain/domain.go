@@ -81,6 +81,10 @@ var ErrAccountNotActive = errors.New("the billing account is not active")
 // ErrAccountExists is returned when the customer already has a billing account.
 var ErrAccountExists = errors.New("the customer already has a billing account")
 
+// ErrCustomerErased is returned when a billing account is asked for a customer that was erased
+// (docs/architecture/PERSONAL_DATA.md 4.5): its data must not come back, so nothing is stored.
+var ErrCustomerErased = errors.New("the customer was erased")
+
 // ErrKeyReused is returned when an idempotency key that already captured a payment comes with a
 // different request.
 var ErrKeyReused = errors.New("the idempotency key was already used with a different request")
