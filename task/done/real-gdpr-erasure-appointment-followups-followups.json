@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from real-gdpr-erasure-appointment-followups review",
   "description": "Non-blocking findings of the review of PR #1018 (task real-gdpr-erasure-appointment-followups), about the two-phase appointment erase.",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M5",
   "area": "services/appointment",
   "depends_on": [
@@ -21,7 +21,6 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T13:40:00Z",
@@ -53,5 +52,12 @@
     "pr_number": 1105,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1105",
     "pushed_at": "2027-01-01T13:45:23Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T15:49:13Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1105",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Ledger is read only by Book (IsErased); EraseCustomer never short-circuits on it and the confirmation is queued only in the anonymise transaction. ErrDeliveryBudget is retryable, at least one cancel per attempt. Cancelled count from anonymised cancel rows, no double count. usecase/repository/worker tests and lint green locally, all 4 mutations killed; CI Go (services/appointment) incl. TestRun_ErasesACustomerEndToEnd passed. Non-blocking findings in real-gdpr-erasure-appointment-followups-followups-followups."
   }
 }
