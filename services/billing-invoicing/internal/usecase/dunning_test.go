@@ -3,6 +3,9 @@ package usecase
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"sort"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +21,7 @@ type fakeDunning struct {
 	cases    map[string]*domain.DunningCase // by bill
 	fail     map[string]error               // a method name that fails
 	lostRace bool                           // StartDunning answers "someone else did"
+	pages    []string                       // the afterBillID of every OpenCases call
 }
 
 func (f *fakeDunning) err(name string) error { return f.fail[name] }
@@ -32,12 +36,17 @@ func (f *fakeDunning) NewOverdue(_ context.Context, before time.Time, limit int)
 	return out, f.err("NewOverdue")
 }
 
-func (f *fakeDunning) OpenCases(context.Context) ([]domain.DunningCase, error) {
+func (f *fakeDunning) OpenCases(_ context.Context, after string, limit int) ([]domain.DunningCase, error) {
+	f.pages = append(f.pages, after)
 	var out []domain.DunningCase
 	for _, c := range f.cases {
-		if c.State == domain.DunningOverdue || (c.State == domain.DunningResolved && c.AmountDue > 0) {
+		if c.BillID > after && (c.State == domain.DunningOverdue || (c.State == domain.DunningResolved && c.AmountDue > 0)) {
 			out = append(out, *c)
 		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].BillID < out[j].BillID })
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	return out, f.err("OpenCases")
 }
@@ -227,7 +236,12 @@ type staleOpen struct {
 	open []domain.DunningCase
 }
 
-func (s staleOpen) OpenCases(context.Context) ([]domain.DunningCase, error) { return s.open, nil }
+func (s staleOpen) OpenCases(_ context.Context, after string, _ int) ([]domain.DunningCase, error) {
+	if after != "" {
+		return nil, nil
+	}
+	return s.open, nil
+}
 
 func TestDunningPass_FailuresAreReportedOrLoggedAndRetriedByTheNextPass(t *testing.T) {
 	boom := errors.New("db down")
@@ -275,4 +289,96 @@ func TestDunningPass_APublishFailureRollsTheStepBack(t *testing.T) {
 	n, err := r.svc.DunningPass(context.Background())
 	require.NoError(t, err)
 	assert.Zero(t, n, "a step whose event could not be recorded is not counted (the transaction rolls back)")
+}
+
+func TestDunningPass_OpenCasesAreReadAPageAtATimeAndEveryCaseIsWorked(t *testing.T) {
+	r := newDunningRig()
+	for _, id := range []string{"b2", "b3", "b4", "b5"} {
+		r.dun.cases[id] = &domain.DunningCase{
+			DunningRecord: domain.DunningRecord{BillID: id, BillingAccountID: "c1", State: domain.DunningOverdue, OverdueAt: now}, Currency: "EUR", BillDate: now, AmountDue: 1200,
+		}
+	}
+	r.dun.cases["b1"].State, r.dun.cases["b1"].OverdueAt = domain.DunningOverdue, now
+	r.svc.dunPage = 2
+	assert.Equal(t, 5, r.pass(t, 3), "the first reminder of all five cases, though no page holds them all")
+	assert.Equal(t, []string{"", "b2", "b4"}, r.dun.pages, "each page starts after the last bill of the one before: 2, 2 and 1 cases")
+	for _, id := range []string{"b1", "b2", "b3", "b4", "b5"} {
+		assert.Equal(t, 1, r.dun.cases[id].RemindersSent, id)
+	}
+
+	r.dun.pages = nil
+	r.svc.dunPage = 5
+	r.pass(t, 3)
+	assert.Equal(t, []string{"", "b5"}, r.dun.pages, "a full last page is followed by one more read, which is empty")
+}
+
+func TestDunningPass_ABillRecordedOverdueByAPassIsFirstWorkedByTheNextOne(t *testing.T) {
+	r := newDunningRig()
+	assert.Equal(t, 1, r.pass(t, 40), "40 days on, the bill is recorded as overdue: no reminder or suspension in the same pass")
+	assert.Equal(t, []string{domain.DunningEventOverdue}, r.pub.kinds())
+	assert.Equal(t, 1, r.pass(t, 40), "the next pass works it by the schedule: the latest reminder due")
+	assert.Equal(t, []string{domain.DunningEventOverdue, domain.DunningEventReminder}, r.pub.kinds()[:2])
+}
+
+// logged collects the records of the default logger while a test runs.
+type logged struct {
+	mu      sync.Mutex
+	records []slog.Record
+}
+
+func (l *logged) Enabled(context.Context, slog.Level) bool { return true }
+func (l *logged) Handle(_ context.Context, r slog.Record) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.records = append(l.records, r)
+	return nil
+}
+func (l *logged) WithAttrs([]slog.Attr) slog.Handler { return l }
+func (l *logged) WithGroup(string) slog.Handler      { return l }
+
+func captureLogs(t *testing.T) *logged {
+	t.Helper()
+	l := &logged{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(l))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return l
+}
+
+func (l *logged) failures() (msgs []string, counts []int64) {
+	for _, r := range l.records {
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "consecutiveFailures" {
+				msgs, counts = append(msgs, r.Message), append(counts, a.Value.Int64())
+			}
+			return true
+		})
+	}
+	return msgs, counts
+}
+
+func TestDunningPass_ABillWhoseStepKeepsFailingIsReportedAsStuckUntilItMoves(t *testing.T) {
+	logs := captureLogs(t)
+	r := newDunningRig()
+	r.dun.fail["StartDunning"] = errors.New("db down")
+	for range stuckAfter + 1 {
+		assert.Zero(t, r.pass(t, 20))
+	}
+	msgs, counts := logs.failures()
+	assert.Equal(t, []int64{1, 2, 3, 4}, counts, "the failures in a row are counted per bill")
+	assert.Equal(t, "dunning step failed: the next pass tries again", msgs[0])
+	assert.Equal(t, "dunning is stuck on a bill: its step keeps failing", msgs[stuckAfter-1], "from stuckAfter in a row it is a stuck bill")
+	assert.Equal(t, msgs[stuckAfter-1], msgs[stuckAfter])
+
+	delete(r.dun.fail, "StartDunning")
+	assert.Equal(t, 1, r.pass(t, 20), "it moves again")
+	r.dun.fail["Resolve"], r.dun.cases["b1"].AmountDue = errors.New("db down"), 0
+	r.pass(t, 20)
+	_, counts = logs.failures()
+	assert.Equal(t, int64(1), counts[len(counts)-1], "the count started again after the bill moved")
+	assert.Len(t, r.svc.failing, 1)
+
+	delete(r.dun.fail, "Resolve")
+	assert.Equal(t, 1, r.pass(t, 20))
+	assert.Empty(t, r.svc.failing, "a bill that moved is not remembered")
 }

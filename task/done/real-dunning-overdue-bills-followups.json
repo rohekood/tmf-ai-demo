@@ -1,0 +1,84 @@
+{
+  "title": "Follow-ups from real-dunning-overdue-bills review",
+  "description": "Non-blocking findings from the review of PR #1108 (https://github.com/rohekood/tmf-ai-demo/pull/1108) of real-dunning-overdue-bills.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/billing-invoicing",
+  "depends_on": [
+    "real-dunning-overdue-bills"
+  ],
+  "checklist": [
+    {
+      "step": "The bill API does not expose TMF678 paymentDueDate although dunning docs and code cite it as the due date (bill date + DUNNING_PAYMENT_TERMS_DAYS): expose paymentDueDate on the bill (or reword the docs) so the customer sees the date that makes the bill overdue; keep it consistent with the policy once the owner sets terms",
+      "done": true
+    },
+    {
+      "step": "DunningRepository.OpenCases loads every overdue and reopenable record unbounded each pass (NewOverdue is limited by batch): page or bound it, with a test, before dunning is enabled on a large backlog",
+      "done": true
+    },
+    {
+      "step": "NewOverdue inner-joins bill_collections, so an issued bill without a collection row is never chased: confirm every issued bill always gets one in the same transaction (test) or use a LEFT JOIN with the predates rule",
+      "done": true
+    },
+    {
+      "step": "Dunning worker/event gaps: add a metric or log for cases failing repeatedly (count() only logs), so a stuck bill is visible",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T19:17:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Expose TMF678 CustomerBill.paymentDueDate (bill date + DUNNING_PAYMENT_TERMS_DAYS, RFC 3339) on every bill the API returns, computed by DunningPolicy.DueDate from the same policy the dunning uses (REST.WithPaymentTerms, wired in main); OverdueAt is now DueDate + grace.",
+      "rationale": "TMF678 defines paymentDueDate on CustomerBill as the way lateness is expressed. Rejected: rewording the docs only (the customer could not see the date that makes the bill overdue) and storing the date in a bills column (a migration, and it would freeze the terms per bill while the owner has not set them; computing from the policy keeps one source of truth and touches no migration/umbrella chart)."
+    },
+    {
+      "timestamp": "2027-01-01T19:17:35Z",
+      "recorded_by": "task-worker",
+      "decision": "OpenCases is paged by bill id (keyset, page of 200 = usecase.DefaultDunningPage) and a pass works the open cases first, then records new overdue bills.",
+      "rationale": "Keyset on the primary key is stable while cases change state mid-pass and needs no new index. Ordering by overdue_at (the old order) would need a composite cursor with no functional benefit. Recording new bills after the open pages keeps the earlier behaviour that a bill made overdue by a pass is first worked by the next (paging lazily would otherwise have picked it up in the same pass)."
+    },
+    {
+      "timestamp": "2027-01-01T19:17:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Kept the INNER JOIN of NewOverdue on bill_collections and documented why it is safe, instead of a LEFT JOIN with a predates rule.",
+      "rationale": "Repo.CreateBills inserts the collection row in the bill's own transaction (so no issued bill lacks one) and migration 000011 backfilled every earlier bill with predatesCollection. A repository test asserts no bill is left without a row. A LEFT JOIN would add a rule for a state that cannot occur."
+    },
+    {
+      "timestamp": "2027-01-01T19:17:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Stuck-bill visibility is structured logging, not a metric: the dunning service counts consecutive failing passes per bill in memory and logs consecutiveFailures on every failure, at the message 'dunning is stuck on a bill: its step keeps failing' from 3 in a row, until a step of the bill ends without an error.",
+      "rationale": "billing-invoicing has no metrics pipeline (no OTel meter provider or Prometheus endpoint; only an indirect otel dependency), and adding one is a cross-cutting change outside this task. Logs are what the service's alerts use today. The counter is per replica and resets on restart, which is acceptable for an alert on a repeated message."
+    },
+    {
+      "timestamp": "2027-01-01T19:17:35Z",
+      "recorded_by": "task-worker",
+      "decision": "Local evidence: usecase, handler and domain packages pass with -race at 100.0% coverage, golangci-lint is clean and modules build standalone. The repository tests (OpenCases paging, collection row per bill) and cmd/server could not run here: testcontainers fail with 'crun: create keyring ... Disk quota exceeded' (tried twice). So checklist items 2 and 3 stay unticked until CI's Go (billing-invoicing) job shows them passing.",
+      "rationale": "Never tick a test item without evidence; the SQL paging query is only verified by CI."
+    },
+    {
+      "timestamp": "2027-01-01T20:55:04Z",
+      "recorded_by": "pr-reviewer",
+      "decision": "Items 2 and 3 ticked on CI evidence at head 051d4337: job Go (services/billing-invoicing) (run 53186778695, job 164723341147) ran scripts/coverage-gate.sh with RACE_MODULES, i.e. go test -race ./... with testcontainers, over the repository package (no t.Skip in it), and ended '[ok] services/billing-invoicing: 100.0%' and 'Coverage gate passed'. The new TestOpenCases_ArePagedByBillID... and TestCreateBills_EveryIssuedBillGetsItsCollection... live in that package and OpenCases is gated at 100%, so they ran and passed.",
+      "rationale": "The gate log does not list test names (no -v); a skipped or failing repository test would fail the job or the 100% gate."
+    }
+  ],
+  "git": {
+    "branch": "task/real-dunning-overdue-bills-followups",
+    "pr_number": 1160,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1160",
+    "pushed_at": "2027-01-01T19:18:38Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T20:55:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1160",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Accepted at 051d4337. CI Go (services/billing-invoicing) race tests and 100% gate passed, incl. repository tests. paymentDueDate is a DateTime in RFC 3339 on CustomerBill, computed by DunningPolicy.DueDate, same source as OverdueAt. Keyset paging by uuid bill_id is correct at boundaries (tests: 5 cases/pages of 2, and exact-multiple page followed by an empty read). Order of work changed from overdue_at to bill_id; open cases still read before NewOverdue so a bill made overdue in pass N is worked in pass N+1 (test). Mutations of the page-end check and cursor were killed by the usecase test. No migration, no other task edited. Non-blocking findings in real-dunning-overdue-bills-followups-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T20:56:35Z",
+    "verdict": "merge",
+    "notes": "Read the full diff (paymentDueDate DateTime from DunningPolicy.DueDate wired via WithPaymentTerms; OpenCases keyset by bill_id; open cases worked before NewOverdue; stuck-bill log from 3 consecutive failures). Items 2 and 3 backed by read repository tests (TestOpenCases_ArePagedByBillID: 5 cases, pages of 2, 3 pages; TestCreateBills_EveryIssuedBillGetsItsCollection...), no t.Skip in the package, CI run 53186778695 at 051d4337 green with 100% gate. Re-ran: golangci-lint 0 issues, usecase/handler/domain tests -race pass, check-modules-standalone ok, validate-task-board clean. diff 051d4337..HEAD is task JSON only (done file plus follow-up task); no other task edited."
+  }
+}

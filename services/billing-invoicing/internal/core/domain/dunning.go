@@ -153,10 +153,15 @@ func addDays(t time.Time, days int) time.Time {
 	return t.UTC().Add(time.Duration(days) * hoursPerDay * time.Hour)
 }
 
-// OverdueAt is when a bill issued at billDate becomes overdue: its due date (the bill date plus the
-// payment terms, TMF678 paymentDueDate) plus the grace.
+// DueDate is the date a bill issued at billDate has to be paid by: the bill date plus the payment
+// terms (TMF678 CustomerBill.paymentDueDate).
+func (p DunningPolicy) DueDate(billDate time.Time) time.Time {
+	return addDays(billDate, p.PaymentTermsDays)
+}
+
+// OverdueAt is when a bill issued at billDate becomes overdue: its due date plus the grace.
 func (p DunningPolicy) OverdueAt(billDate time.Time) time.Time {
-	return addDays(billDate, p.PaymentTermsDays+p.GraceDays)
+	return addDays(p.DueDate(billDate), p.GraceDays)
 }
 
 // BilledBefore is the latest bill date of a bill that is overdue at now.

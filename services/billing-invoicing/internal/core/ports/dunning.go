@@ -15,8 +15,11 @@ type DunningRepository interface {
 	// a bill made before collection existed (failure reason predatesCollection) and have no dunning
 	// record yet, oldest first.
 	NewOverdue(ctx context.Context, billedBefore time.Time, limit int) ([]domain.DunningCase, error)
-	// OpenCases returns every overdue record, and every resolved one whose bill owes money again.
-	OpenCases(ctx context.Context) ([]domain.DunningCase, error)
+	// OpenCases returns up to limit overdue records, and resolved ones whose bill owes money again,
+	// whose bill id is greater than afterBillID (empty: from the start), ordered by bill id. The
+	// caller pages by passing the last id of a page until a page has fewer than limit cases, so a
+	// large backlog is never loaded at once.
+	OpenCases(ctx context.Context, afterBillID string, limit int) ([]domain.DunningCase, error)
 	// StartDunning records the bill as overdue since c.OverdueAt; false when it already has a record.
 	StartDunning(ctx context.Context, c domain.DunningCase, now time.Time) (bool, error)
 	// Reopen moves a resolved record back to overdue (its bill owes money again) and clears the

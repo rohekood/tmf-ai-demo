@@ -16,6 +16,7 @@ func days(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }
 func TestDunningPolicy_DefaultIsValidAndItsDatesFollowFromTheBillDate(t *testing.T) {
 	p := domain.DefaultDunningPolicy()
 	assert.NoError(t, p.Validate())
+	assert.Equal(t, day0.Add(days(14)), p.DueDate(day0), "the due date (TMF678 paymentDueDate) is the bill date plus the terms")
 	assert.Equal(t, day0.Add(days(17)), p.OverdueAt(day0), "overdue = bill date + terms (the due date, TMF678 paymentDueDate) + grace")
 	assert.Equal(t, day0, p.BilledBefore(day0.Add(days(17))), "a bill of exactly that age is overdue, a later one is not")
 }

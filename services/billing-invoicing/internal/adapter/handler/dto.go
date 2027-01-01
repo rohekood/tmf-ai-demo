@@ -66,9 +66,13 @@ type lineDTO struct {
 // billDTO is a TMF678 CustomerBill. billingAccount.id is the id Rating uses for the account (the
 // customer id).
 type billDTO struct {
-	ID                string `json:"id"`
-	Href              string `json:"href"`
-	BillDate          string `json:"billDate"`
+	ID       string `json:"id"`
+	Href     string `json:"href"`
+	BillDate string `json:"billDate"`
+	// PaymentDueDate is the date the bill has to be paid by: the bill date plus the payment terms
+	// of the dunning policy (TMF678 paymentDueDate). A bill owing money past it (and the grace) is
+	// overdue, see Dunning.
+	PaymentDueDate    string `json:"paymentDueDate"`
 	LastUpdate        string `json:"lastUpdate"`
 	Category          string `json:"category"`
 	State             string `json:"state"`
@@ -224,7 +228,7 @@ func decimal(minor int64, currency string) money {
 	return money{Unit: currency, Value: json.Number(domain.FormatMinor(minor))}
 }
 
-func fromBill(b domain.Bill) billDTO {
+func fromBill(b domain.Bill, p domain.DunningPolicy) billDTO {
 	lines := make([]lineDTO, len(b.Lines))
 	for i, l := range b.Lines {
 		id := l.ChargeID
@@ -268,7 +272,8 @@ func fromBill(b domain.Bill) billDTO {
 	return billDTO{
 		PaidAmount: decimal(b.Paid, b.Currency), Payment: payments,
 		ID: b.ID, Href: BillPath + "/" + b.ID, BillDate: b.BillDate.Format(time.RFC3339),
-		LastUpdate: b.BillDate.Format(time.RFC3339), Category: "normal", State: b.State,
+		PaymentDueDate: p.DueDate(b.BillDate).Format(time.RFC3339),
+		LastUpdate:     b.BillDate.Format(time.RFC3339), Category: "normal", State: b.State,
 		BillingPeriod:              period{StartDateTime: b.PeriodStart.Format(time.RFC3339), EndDateTime: b.PeriodEnd.Format(time.RFC3339)},
 		AmountDue:                  decimal(b.AmountDue(), b.Currency),
 		RemainingAmount:            decimal(b.AmountDue(), b.Currency),
@@ -288,10 +293,10 @@ func fromBill(b domain.Bill) billDTO {
 	}
 }
 
-func fromRun(accountID string, r domain.BillRunResult) billRunDTO {
+func fromRun(accountID string, r domain.BillRunResult, p domain.DunningPolicy) billRunDTO {
 	bills := make([]billDTO, len(r.Bills))
 	for i, b := range r.Bills {
-		bills[i] = fromBill(b)
+		bills[i] = fromBill(b, p)
 	}
 	held := make([]heldDTO, len(r.Held))
 	for i, h := range r.Held {

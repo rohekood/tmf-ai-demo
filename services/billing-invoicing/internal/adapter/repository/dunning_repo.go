@@ -85,13 +85,14 @@ func (r *Repo) NewOverdue(ctx context.Context, billedBefore time.Time, limit int
 	return out, nil
 }
 
-// OpenCases returns the overdue records, and the resolved ones whose bill owes money again.
-func (r *Repo) OpenCases(ctx context.Context) ([]domain.DunningCase, error) {
+// OpenCases returns a page of the overdue records, and of the resolved ones whose bill owes money
+// again, by bill id after afterBillID (see ports).
+func (r *Repo) OpenCases(ctx context.Context, afterBillID string, limit int) ([]domain.DunningCase, error) {
 	var rows []dunningRow
-	err := GetTx(ctx, r.db).Raw(`SELECT d.*, b.currency, b.bill_date, ` + amountDueSQL + ` AS amount_due
+	err := GetTx(ctx, r.db).Raw(`SELECT d.*, b.currency, b.bill_date, `+amountDueSQL+` AS amount_due
 		FROM bill_dunning d JOIN bills b ON b.id = d.bill_id
-		WHERE d.state = 'overdue' OR (d.state = 'resolved' AND ` + amountDueSQL + ` > 0)
-		ORDER BY d.overdue_at, d.bill_id`).Scan(&rows).Error
+		WHERE d.bill_id > COALESCE(NULLIF(?, '')::uuid, '00000000-0000-0000-0000-000000000000') AND (d.state = 'overdue' OR (d.state = 'resolved' AND `+amountDueSQL+` > 0))
+		ORDER BY d.bill_id LIMIT ?`, afterBillID, limit).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}

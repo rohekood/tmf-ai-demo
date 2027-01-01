@@ -9,10 +9,13 @@ import (
 	"tmf/services/billing-invoicing/internal/core/ports"
 )
 
+// DefaultDunningPage is how many open cases one read of the dunning store returns.
+const DefaultDunningPage = 200
+
 // WithDunning sets what finds and works the overdue bills (DunningPass needs it): the schedule, the
 // store of the overdue records and the publisher of their events.
 func (s *Service) WithDunning(p domain.DunningPolicy, repo ports.DunningRepository, pub ports.DunningPublisher) *Service {
-	s.dunPolicy, s.dun, s.dunPub = p, repo, pub
+	s.dunPolicy, s.dun, s.dunPub, s.dunPage = p, repo, pub, DefaultDunningPage
 	return s
 }
 
@@ -25,15 +28,16 @@ func (s *Service) WithDunning(p domain.DunningPolicy, repo ports.DunningReposito
 // A failure of one case is logged and never stops the others; the next pass tries again.
 func (s *Service) DunningPass(ctx context.Context) (int, error) {
 	now := s.now()
+	// The open cases come first, a page at a time, so a backlog is never loaded whole and a bill
+	// recorded as overdue by this pass is first worked by the next one.
+	moved, err := s.workOpenCases(ctx, now)
+	if err != nil {
+		return moved, err
+	}
 	fresh, err := s.dun.NewOverdue(ctx, s.dunPolicy.BilledBefore(now), s.batch)
 	if err != nil {
-		return 0, err
+		return moved, err
 	}
-	open, err := s.dun.OpenCases(ctx)
-	if err != nil {
-		return 0, err
-	}
-	moved := 0
 	for _, c := range fresh {
 		c.OverdueAt = s.dunPolicy.OverdueAt(c.BillDate)
 		ok, err := s.dunningMove(ctx, c, func(ctx context.Context) (bool, domain.DunningEvent, error) {
@@ -42,21 +46,57 @@ func (s *Service) DunningPass(ctx context.Context) (int, error) {
 		})
 		moved += s.count(ctx, c, ok, err)
 	}
-	for _, c := range open {
-		for _, step := range s.dunPolicy.Plan(c, now) {
-			ok, err := s.dunningMove(ctx, c, s.step(c, step, now))
-			moved += s.count(ctx, c, ok, err)
-		}
-	}
 	return moved, nil
 }
 
+// workOpenCases plans and moves every open case, one page of dunPage at a time by bill id.
+func (s *Service) workOpenCases(ctx context.Context, now time.Time) (int, error) {
+	moved, after := 0, ""
+	for {
+		page, err := s.dun.OpenCases(ctx, after, s.dunPage)
+		if err != nil {
+			return moved, err
+		}
+		for _, c := range page {
+			for _, step := range s.dunPolicy.Plan(c, now) {
+				ok, err := s.dunningMove(ctx, c, s.step(c, step, now))
+				moved += s.count(ctx, c, ok, err)
+			}
+		}
+		if len(page) < s.dunPage {
+			return moved, nil
+		}
+		after = page[len(page)-1].BillID
+	}
+}
+
+// stuckAfter is how many passes in a row a bill's step may fail before it is reported as stuck.
+const stuckAfter = 3
+
+// count tells how many moves a step made (1 or 0) and keeps the failures in a row per bill: each
+// failure is logged with its count, and from stuckAfter of them in a row it is logged as a stuck
+// bill (an alert on that message finds a bill the dunning cannot move), until a step of the bill
+// ends without an error.
 func (s *Service) count(ctx context.Context, c domain.DunningCase, ok bool, err error) int {
+	s.failMu.Lock()
+	defer s.failMu.Unlock()
 	switch {
 	case err != nil:
-		slog.ErrorContext(ctx, "dunning step failed: the next pass tries again", "billId", c.BillID, "billingAccountId", c.BillingAccountID, "error", err)
-	case ok:
-		return 1
+		if s.failing == nil {
+			s.failing = map[string]int{}
+		}
+		s.failing[c.BillID]++
+		n := s.failing[c.BillID]
+		msg := "dunning step failed: the next pass tries again"
+		if n >= stuckAfter {
+			msg = "dunning is stuck on a bill: its step keeps failing"
+		}
+		slog.ErrorContext(ctx, msg, "billId", c.BillID, "billingAccountId", c.BillingAccountID, "consecutiveFailures", n, "error", err)
+	default:
+		delete(s.failing, c.BillID)
+		if ok {
+			return 1
+		}
 	}
 	return 0
 }

@@ -492,6 +492,26 @@ func TestABillShowsItsOverdueRecordAndKeepsTheTMF678State(t *testing.T) {
 	}, got["dunning"])
 }
 
+func TestABillShowsItsPaymentDueDateFromThePaymentTerms(t *testing.T) {
+	// TMF678 CustomerBill.paymentDueDate: the bill date plus the payment terms, the date after which
+	// (and the grace) the dunning calls the bill overdue.
+	read := func(h http.Handler) map[string]any {
+		return decode[map[string]any](t, do(h, http.MethodGet, handler.BillPath+"/b1", ""))
+	}
+	assert.Equal(t, "2026-12-24T08:00:00Z", read(serve(&fakeSvc{get: bill()}))["paymentDueDate"], "the default terms are 14 days")
+
+	authn, err := apiauth.New(testIssuer.Config())
+	require.NoError(t, err)
+	api := http.NewServeMux()
+	policy := domain.DefaultDunningPolicy()
+	policy.PaymentTermsDays = 30
+	handler.NewREST(&fakeSvc{get: bill(), run: domain.BillRunResult{Period: "2026-12", State: domain.RunCreated, Bills: []domain.Bill{bill()}}}, authn).
+		WithPaymentTerms(policy).Register(api)
+	assert.Equal(t, "2027-01-09T08:00:00Z", read(api)["paymentDueDate"], "the terms of the dunning policy")
+	run := decode[map[string]any](t, do(api, http.MethodPost, handler.BillRunPath, `{"billingAccount":{"id":"c1"},"period":"2026-12"}`))
+	assert.Equal(t, "2027-01-09T08:00:00Z", run["customerBill"].([]any)[0].(map[string]any)["paymentDueDate"], "a bill the run just made shows it too")
+}
+
 func TestPaymentAllocation_AnOperatorAllocatesTheLaterPaymentsOfAnAccount(t *testing.T) {
 	svc := &fakeSvc{alloc: domain.AllocationResult{
 		Allocated: []domain.Allocation{{PaymentID: "p1", BillID: "b1", Kind: domain.AllocBill, Amount: 700, AllocatedAt: at}},
