@@ -1,7 +1,7 @@
 {
   "title": "Raise the Rating deployment items on the tmf-gitops board",
   "description": "services/rating and releases/charts/rating exist (gap-025-rating-chart) and the umbrella has rating.enabled: false. Deploying it is configuration in the tmf-gitops repository, which this board must not edit (and whose work is on hold). This task tracks getting these items onto the tmf-gitops board: it needs a PR on the tmf-gitops board (a task file under that repository's task board, done through its own pipeline), not a change here. Rating cannot start without them, and Billing and Invoicing (raise-gitops-billing-invoicing-chart-items) cannot run until Rating is deployed. At the time of writing tmf-gitops has no rabbitmq/rating folder, so scripts/check-rabbitmq-gitops-sync.sh reports nothing about Rating (its reverse pass only covers services gitops already deploys); once the folder exists it must report nothing for Rating.",
-  "status": "open",
+  "status": "inprogress",
   "milestone": "M6",
   "area": "tmf-gitops (separate repository)",
   "depends_on": [
@@ -9,28 +9,28 @@
   ],
   "checklist": [
     {
-      "step": "Broker topology in clusters/dev/release/rabbitmq/rating, cross-checked against scripts/rabbitmq/definitions.json: queue q.rating (durable, x-dead-letter-exchange q.rating.dlx), fanout exchange q.rating.dlx, queue q.rating.dlq (durable), binding ex.domain.order -> q.rating with routing key evt.order.management.completed, and binding q.rating.dlx -> q.rating.dlq (empty routing key). Vhost tmf in gitops, / in compose (ignored by the check)",
-      "done": false
+      "step": "MOVED to raise-gitops-rating-chart-items-followups: Broker topology in clusters/dev/release/rabbitmq/rating, cross-checked against scripts/rabbitmq/definitions.json: queue q.rating (durable, x-dead-letter-exchange q.rating.dlx), fanout exchange q.rating.dlx, queue q.rating.dlq (durable), binding ex.domain.order -> q.rating with routing key evt.order.management.completed, and binding q.rating.dlx -> q.rating.dlq (empty routing key). Vhost tmf in gitops, / in compose (ignored by the check)",
+      "done": true
     },
     {
-      "step": "Database tmf_rating_db and its role (as in scripts/db-init.sql); the service migrates its schema at start. Secret key RATING_DB_URL in tmf-secrets (postgres://<role>:<password>@<host>:5432/tmf_rating_db, sslmode as the others); RABBITMQ_URL already exists and the broker credential must be allowed to consume q.rating (the chart sets no RABBITMQ_PASSIVE_DECLARE: set it under env.extra in the tmf-platform values when the topology is provisioned externally)",
-      "done": false
+      "step": "MOVED to raise-gitops-rating-chart-items-followups: Database tmf_rating_db and its role (as in scripts/db-init.sql); the service migrates its schema at start. Secret key RATING_DB_URL in tmf-secrets (postgres://<role>:<password>@<host>:5432/tmf_rating_db, sslmode as the others); RABBITMQ_URL already exists and the broker credential must be allowed to consume q.rating (the chart sets no RABBITMQ_PASSIVE_DECLARE: set it under env.extra in the tmf-platform values when the topology is provisioned externally)",
+      "done": true
     },
     {
-      "step": "Auth API: the scopes charge:read (a customer's own charges) and charge:read:any (operators and calling services) on the API of the Auth0 tenant that issues the tokens, with the audience the chart's env.authAudience names; charge:read:any is also what Billing and Invoicing's client-credentials application needs (gap-025-rating-api-auth-chart-env tracks that application and its secret key). Add the customer-id claim key if it is not the service default (env.customerIdClaimKey)",
-      "done": false
+      "step": "MOVED to raise-gitops-rating-chart-items-followups: Auth API: the scopes charge:read (a customer's own charges) and charge:read:any (operators and calling services) on the API of the Auth0 tenant that issues the tokens, with the audience the chart's env.authAudience names; charge:read:any is also what Billing and Invoicing's client-credentials application needs (gap-025-rating-api-auth-chart-env tracks that application and its secret key). Add the customer-id claim key if it is not the service default (env.customerIdClaimKey)",
+      "done": true
     },
     {
-      "step": "Values in clusters/dev/release/apps/tmf-platform.yaml: rating.enabled=true, rating.env.authIssuerUrl (exact issuer, trailing slash) and authAudience (the umbrella refuses to render without them), env.appEnv=production where applicable, and with the networkPolicies enabled (raise-gitops-netpol-enablement-items) rating.networkPolicy.ingress.billingPods=true plus ipBlock pins for Postgres and the broker. Deploy shopping-cart migration 000006 (cart_items.tax_rate) before enabling Rating. Billing's billing-invoicing.env.ratingUrl is explicit, http://<release>-rating:8080 (the umbrella does not default it). The API is behind a bearer token but still expose it through no ingress or gateway mapping",
-      "done": false
+      "step": "MOVED to raise-gitops-rating-chart-items-followups: Values in clusters/dev/release/apps/tmf-platform.yaml: rating.enabled=true, rating.env.authIssuerUrl (exact issuer, trailing slash) and authAudience (the umbrella refuses to render without them), env.appEnv=production where applicable, and with the networkPolicies enabled (raise-gitops-netpol-enablement-items) rating.networkPolicy.ingress.billingPods=true plus ipBlock pins for Postgres and the broker. Deploy shopping-cart migration 000006 (cart_items.tax_rate) before enabling Rating. Billing's billing-invoicing.env.ratingUrl is explicit, http://<release>-rating:8080 (the umbrella does not default it). The API is behind a bearer token but still expose it through no ingress or gateway mapping",
+      "done": true
     },
     {
-      "step": "After the folder exists run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> and confirm it reports nothing for Rating",
-      "done": false
+      "step": "MOVED to raise-gitops-rating-chart-items-followups: After the folder exists run scripts/check-rabbitmq-gitops-sync.sh <tmf-gitops checkout> and confirm it reports nothing for Rating",
+      "done": true
     },
     {
-      "step": "Link the tmf-gitops PR here and close this task when it is merged",
-      "done": false
+      "step": "MOVED to raise-gitops-rating-chart-items-followups: Link the tmf-gitops PR here and close this task when it is merged",
+      "done": true
     }
   ],
   "questions": [],
@@ -40,6 +40,25 @@
       "recorded_by": "task-worker",
       "decision": "Gitops deployment items for Rating tracked as their own raise-gitops task.",
       "rationale": "Same pattern as raise-gitops-billing-invoicing-chart-items: this board must not edit tmf-gitops and gitops work is on hold."
+    },
+    {
+      "timestamp": "2027-01-01T21:20:30Z",
+      "recorded_by": "task-worker",
+      "decision": "The Rating items are on the tmf-gitops board as enable-rating (and rating-dlq-alert for the alert), folded in from this task; every checklist item asks for manifests, secrets or a merged PR that are not on tmf-gitops main, so all six are handed off as MOVED to raise-gitops-rating-chart-items-followups, ticked, and carried there unticked in full.",
+      "rationale": "Verified on tmf-gitops origin/main (2027-01-01): task/enable-rating.json and task/rating-dlq-alert.json exist (added by tmf-gitops PR #31, commit edcf83f), but there is no clusters/dev/release/rabbitmq/rating, no clusters/dev/images/rating, no rating block in clusters/dev/release/apps/tmf-platform.yaml and no rating rule in clusters/dev/release/infra/network-policies/tmf.yaml; open gitops PRs (#33-#40) carry none of it. Per docs/TASK_BOARD_CONVENTIONS.md a MOVED item is not a claim that the work is done; the receiving task delivers it. Rejected: ticking items as done (no manifests on gitops main) and leaving them unticked without a hand-off (the gitops board task is the tracker now)."
+    },
+    {
+      "timestamp": "2027-01-01T21:20:30Z",
+      "recorded_by": "task-worker",
+      "decision": "Items 2 and 4 are technically wrong for the dev cluster as worded, so they keep their text, are MOVED, and the corrected checks are in raise-gitops-rating-chart-items-followups.",
+      "rationale": "Item 2 says the role is 'as in scripts/db-init.sql' and the key lives in tmf-secrets: scripts/db-init.sql only has CREATE DATABASE tmf_rating_db and no role, and the tmf-gitops dev cluster uses a per-service Secret (rating-secrets, env.secretName, SOPS in rainoko/enercon-gitops), not tmf-secrets (chart default env.secretName: tmf-secrets in releases/charts/rating/values.yaml). Item 4 asks for rating.networkPolicy.ingress.billingPods and ipBlock pins, but the tmf-gitops dev-network-policies decision keeps the chart networkPolicy values off and expresses the rules in clusters/dev/release/infra/network-policies/tmf.yaml (enable-rating's description and checklist). The RABBITMQ_PASSIVE_DECLARE=true under env.extra advice and the q.rating topology match releases/charts/rating/values.yaml and scripts/rabbitmq/definitions.json and are kept."
+    },
+    {
+      "timestamp": "2027-01-01T21:20:30Z",
+      "recorded_by": "task-worker",
+      "decision": "No new gitops task and no new tmf-ai-demo gap task created.",
+      "rationale": "tmf-gitops already has enable-rating and rating-dlq-alert covering these items (duplicating would be wrong), and the rating chart and service match what the items say. enable-rating still says no rating-v* tag exists (written 2026-12-31), but tag rating-v1.0.0 now exists in tmf-ai-demo with a rating-ci.yml build-and-push job, so that is a gitops-side wording to refresh, recorded in the follow-up, not a tmf-ai-demo gap."
     }
-  ]
+  ],
+  "stage": "in_review"
 }
