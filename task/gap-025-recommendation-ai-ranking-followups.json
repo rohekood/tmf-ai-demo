@@ -6,19 +6,20 @@
   "depends_on": [
     "gap-025-recommendation-ai-ranking"
   ],
-  "status": "open",
+  "status": "inprogress",
   "checklist": [
     {
       "step": "Docs still say 'open question on gap-025-recommendation-ai-ranking' (services/recommendation/docs/ARCHITECTURE.md section 5a, docs/interfaces/external/recommendation-ranker.md section 11); the question now lives on gap-025-recommendation-ai-ranker-provider: fix the reference",
-      "done": false
+      "done": true
     },
     {
       "step": "usecase.Service.Recommend with a ranker and a limit below 1 would slice with a negative bound (panic for negative); the handler guards 1..20 but guard in the use case too (limit<1 returns nothing, as domain.Recommend does) and add a test",
-      "done": false
+      "done": true
     },
     {
       "step": "HTTP ranker adapter: drain/limit the body on non-200 answers so the connection can be reused (minor)",
-      "done": false
+      "done": true
     }
-  ]
+  ],
+  "stage": "implementing"
 }

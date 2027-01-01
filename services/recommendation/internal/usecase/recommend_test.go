@@ -159,3 +159,11 @@ func TestRankerNeverAddsWhatTheRulesDidNot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, items)
 }
+
+func TestRankerWithALimitBelowOneReturnsNothing(t *testing.T) {
+	for _, limit := range []int{0, -1, -5} {
+		items, err := rankedSvc(rankFakes(), &fakeRanker{ids: []string{"r", "b"}}).Recommend(context.Background(), "c1", limit)
+		require.NoError(t, err, limit)
+		assert.Empty(t, items, limit)
+	}
+}

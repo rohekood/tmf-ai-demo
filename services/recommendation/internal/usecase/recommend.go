@@ -64,6 +64,9 @@ func (s *Service) Recommend(ctx context.Context, customerID string, limit int) (
 	// what they produced, and the limit applies after the re-ordering.
 	items := domain.Recommend(in, math.MaxInt)
 	items = s.rank(ctx, in, items)
+	if limit < 1 {
+		return nil, nil
+	}
 	if len(items) > limit {
 		items = items[:limit]
 	}
