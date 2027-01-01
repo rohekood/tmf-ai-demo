@@ -21,7 +21,7 @@
       "done": true
     }
   ],
-  "stage": "implementing",
+  "stage": "in_review",
   "decisions": [
     {
       "timestamp": "2027-01-01T17:54:10Z",
@@ -41,5 +41,11 @@
       "decision": "appointments_cancelled undercounting after a replay later than the outbox retention (7 days) is acceptable and documented; no durable counter added.",
       "rationale": "The figure is informational, the erase is complete either way, the overdue alert fires at 72 h so replays are days not weeks; a new table for an unused number was rejected."
     }
-  ]
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-appointment-followups-followups-followups",
+    "pr_number": 1158,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1158",
+    "pushed_at": "2027-01-01T17:54:21Z"
+  }
 }
