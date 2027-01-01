@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups-followups review",
+  "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1014), all about services/customer-engagement/docs/ARCHITECTURE.md section 8.1.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/customer-engagement",
+  "depends_on": [
+    "gap-025-customer-engagement-api-auth-followups-followups-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Section 8.1 tells the operator to create canonical_customer_id in the session with CREATE OR REPLACE, but that creates a persistent function owned by the operator's role: if the operator role is not the migration role (and neither is a superuser), 000008 then fails with 'must be owner of function canonical_customer_id (42501)' (reproduced on Postgres 15). Say to run it as the migration's role, or to DROP FUNCTION canonical_customer_id(text) right after the fix script, before restarting the pod",
+      "done": false
+    },
+    {
+      "step": "The 8.1 script handles one lot (lot_id, dup_points) but a redemption can span several lots (Redeem loops over the lots soonest-expiring first): say to repeat step 2 once per lot with the points it took, and that the points given back must add up to the removed row's absolute value",
+      "done": false
+    },
+    {
+      "step": "8.1 does not say what happens when the lot given back to is already past expires_at (its remaining was forfeited by an expiry row): the points given back sit on an expired lot until the expiry job forfeits them (a further expiry row, balance and ledger both fall by those points). Verified to stay consistent, but add one sentence so the operator is not surprised by the balance dropping again",
+      "done": false
+    },
+    {
+      "step": "The 8.1 script is documented but not exercised by any test; consider moving the verified seed (two spellings, partly consumed lot, expired lot, one-account case) into a repository test that runs the doc's SQL against migrations 1 to 7 and then 000008+, so the runbook cannot rot",
+      "done": false
+    }
+  ]
+}

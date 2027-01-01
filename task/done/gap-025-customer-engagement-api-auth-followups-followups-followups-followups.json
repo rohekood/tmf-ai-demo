@@ -1,7 +1,7 @@
 {
   "title": "Follow-ups from gap-025-customer-engagement-api-auth-followups-followups-followups review",
   "description": "Non-blocking findings from the review of gap-025-customer-engagement-api-auth-followups-followups-followups (PR https://github.com/rohekood/tmf-ai-demo/pull/1004).",
-  "status": "inprogress",
+  "status": "closed",
   "milestone": "M6",
   "area": "services/customer-engagement",
   "depends_on": [
@@ -17,11 +17,17 @@
       "done": true
     }
   ],
-  "stage": "in_review",
   "git": {
     "branch": "task/gap-025-customer-engagement-api-auth-followups-followups-followups-followups",
     "pr_number": 1014,
     "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1014",
     "pushed_at": "2027-01-01T00:23:37Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T00:46:44Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1014",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Docs-only. Ran the documented SQL with psql against Postgres 15 with migrations 1-7, then Migrate to 000008+: doc example, lot partly consumed by another redemption, expired lot, single account row; in all, balance == ledger == sum(remaining) after the script and after 000008, control customer unchanged. Redeem code confirms lots are spent soonest-expiring first. Non-blocking findings tracked in gap-025-customer-engagement-api-auth-followups-followups-followups-followups-followups."
   }
 }
