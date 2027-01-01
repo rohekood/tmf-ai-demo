@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"tmf/pkg/apiauth/apiauthtest"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/outbox"
 	"tmf/pkg/porttest"
@@ -170,6 +171,9 @@ func testEnv(k string) string {
 		return testIssuer.URL
 	case "AUTH_AUDIENCE":
 		return apiauthtest.Audience
+	case "APP_ENV":
+		// The erasure keys: the public development key, as the tests of every erasing service.
+		return "test"
 	}
 	return ""
 }
@@ -181,6 +185,15 @@ func envWith(overrides map[string]string) func(string) string {
 		}
 		return testEnv(k)
 	}
+}
+
+// The service does not start without the erasure key outside a development environment: it could
+// not tell a customer's erasure from a replay.
+func TestRun_RefusesToStartWithoutTheErasureKeyInProduction(t *testing.T) {
+	err := run(context.Background(), envWith(map[string]string{
+		"DB_URL": newDatabase(t, "ordering_nokey"), "APP_ENV": "staging"}))
+	require.Error(t, err)
+	assert.ErrorIs(t, err, erasure.ErrKeysMissing)
 }
 
 func TestRun_RequiredAndInvalidConfiguration(t *testing.T) {
@@ -349,6 +362,54 @@ func TestRun_ConsumerFailures(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to create consumer q.service.ordering.assurance")
 	})
 
+	t.Run("create erasure consumer", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(conn *amqp.Connection, ex, queue string, opts ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.service-ordering.customer.erasure" {
+				return nil, errors.New("channel refused")
+			}
+			return orig(conn, ex, queue, opts...)
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.service-ordering.customer.erasure")
+	})
+
+	t.Run("the erasure queue can be renamed", func(t *testing.T) {
+		orig := newConsumerFunc
+		newConsumerFunc = func(conn *amqp.Connection, ex, queue string, opts ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			if queue == "q.renamed.erasure" {
+				return nil, errors.New("channel refused")
+			}
+			return orig(conn, ex, queue, opts...)
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), envWith(map[string]string{
+			"DB_URL": newDatabase(t, "ordering_renamed"), "SERVICE_ORDERING_ERASURE_QUEUE": "q.renamed.erasure"}))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create consumer q.renamed.erasure")
+	})
+
+	t.Run("subscribe to the customer deletion", func(t *testing.T) {
+		// After the command, the two answers, the four results, the cancel and the tickets.
+		calls, failOn := 0, 10
+		orig := newConsumerFunc
+		newConsumerFunc = func(*amqp.Connection, string, string, ...prabbit.ConsumerOption) (prabbit.Consumer, error) {
+			return fakeConsumer{calls: &calls, failOn: &failOn}, nil
+		}
+		defer func() { newConsumerFunc = orig }()
+
+		err := run(context.Background(), env(t))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to subscribe q.service-ordering.customer.erasure to evt.customer.deleted")
+	})
+
 	t.Run("subscribe to the resolved tickets", func(t *testing.T) {
 		// After the command, the two answers, the four results and the cancel.
 		calls, failOn := 0, 9
@@ -443,6 +504,7 @@ func TestMain_RunsUntilSignalled(t *testing.T) {
 	t.Setenv("RABBITMQ_URL", testRabbitURL)
 	t.Setenv("AUTH_ISSUER_URL", testIssuer.URL)
 	t.Setenv("AUTH_AUDIENCE", apiauthtest.Audience)
+	t.Setenv("APP_ENV", "test")
 	t.Setenv("HTTP_PORT", testProbePort)
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
@@ -748,7 +810,7 @@ func purgeSharedQueues(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		for _, name := range []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.resource.dlq", "q.service.ordering.cancel", "q.service.ordering.cancel.dlq", "q.service.ordering.activation", "q.service.ordering.activation.dlq", "q.service.ordering.assurance", "q.service.ordering.assurance.dlq"} {
+		for _, name := range []string{"q.service.ordering", "q.service.ordering.resource", "q.service.ordering.resource.dlq", "q.service.ordering.cancel", "q.service.ordering.cancel.dlq", "q.service.ordering.activation", "q.service.ordering.activation.dlq", "q.service.ordering.assurance", "q.service.ordering.assurance.dlq", "q.service-ordering.customer.erasure", "q.service-ordering.customer.erasure.dlq"} {
 			ch, err := conn.Channel()
 			if err != nil {
 				return
@@ -1216,6 +1278,103 @@ func TestRun_CancelsTheServiceOrderOfACancelledProductOrder(t *testing.T) {
 	var cancelledEvents int64
 	require.NoError(t, db.Raw("SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.service.order.state.changed' AND payload->'serviceOrder'->>'state' = 'cancelled'").Scan(&cancelledEvents).Error)
 	assert.EqualValues(t, 1, cancelledEvents)
+}
+
+// TestRun_ErasesTheOrdersOfADeletedCustomer runs the consumer of evt.customer.deleted through a real
+// broker: the customer's order is anonymised (tombstone id, no place), the confirmation is queued in the
+// outbox and relayed, a late command of the erased customer is stored anonymised, and a malformed body
+// is dead-lettered.
+func TestRun_ErasesTheOrdersOfADeletedCustomer(t *testing.T) {
+	dbURL := newDatabase(t, "ordering_erase")
+	purgeSharedQueues(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envWith(map[string]string{"DB_URL": dbURL, "HTTP_PORT": testProbePort}))
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	db, err := gorm.Open(gormPostgres.Open(dbURL), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	conn, err := amqp.Dial(testRabbitURL)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	ch, err := conn.Channel()
+	require.NoError(t, err)
+	defer func() { _ = ch.Close() }()
+	require.Eventually(t, func() bool { return exchangeExists(conn, "customer.events") }, 30*time.Second, 100*time.Millisecond)
+
+	// Customer Management binds the confirmation queue in production (definitions.json); the test
+	// broker has none, so the test plays it.
+	require.NoError(t, ch.ExchangeDeclare("privacy.events", "topic", true, false, false, false, nil))
+	confirmations, err := ch.QueueDeclare("", false, true, true, false, nil)
+	require.NoError(t, err)
+	require.NoError(t, ch.QueueBind(confirmations.Name, "evt.privacy.customer.erased", "privacy.events", false, nil))
+
+	customer := uuid.NewString()
+	create := func(ext string) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"externalId": ext, "orderId": ext, "sagaId": "saga-1", "customerId": customer,
+			"serviceOrderItem": []map[string]any{{"id": "i1.1", "action": "add", "productOrderItemId": "i1",
+				"service": map[string]any{"serviceSpecification": map[string]any{"id": "CFS_HSI"},
+					"serviceCharacteristic": []map[string]string{{"name": "SiteID", "value": "place-77"}, {"name": "QoS", "value": "BE"}}}}}})
+		require.NoError(t, err)
+		publishRouted(t, conn, "ex.domain.service", "cmd.service.order.create", body)
+	}
+	owner := func(ext string) (owner, characteristics string) {
+		var row struct{ CustomerID, Characteristics string }
+		// The schema may not exist yet while the service starts, and the order not yet: empty then.
+		_ = db.Raw(`SELECT o.customer_id, i.characteristics::text AS characteristics FROM service_orders o
+			JOIN service_order_items i ON i.service_order_id = o.id WHERE o.external_id = ?`, ext).Scan(&row).Error
+		return row.CustomerID, row.Characteristics
+	}
+	first := "po-" + uuid.NewString()
+	create(first)
+	require.Eventually(t, func() bool { o, _ := owner(first); return o == customer }, 30*time.Second, 100*time.Millisecond, "the create command was not consumed")
+	_, chars := owner(first)
+	require.Contains(t, chars, "place-77")
+
+	// Twice: a redelivery changes nothing and is confirmed again.
+	for range 2 {
+		publishRouted(t, conn, "customer.events", "evt.customer.deleted", []byte(`{"id":"`+customer+`"}`))
+	}
+	require.Eventually(t, func() bool { o, _ := owner(first); return strings.HasPrefix(o, "erased-") }, 30*time.Second, 50*time.Millisecond, "the customer was not erased")
+	_, chars = owner(first)
+	assert.NotContains(t, chars, "place-77")
+	assert.Contains(t, chars, "QoS")
+	require.Eventually(t, func() bool {
+		var n int64
+		return db.Raw("SELECT count(*) FROM outbox_events WHERE routing_key = 'evt.privacy.customer.erased' AND status = 'PUBLISHED'").Scan(&n).Error == nil && n == 2
+	}, 30*time.Second, 100*time.Millisecond, "one confirmation per delivery is relayed to privacy.events")
+	var bodies []string
+	require.Eventually(t, func() bool {
+		if msg, ok, _ := ch.Get(confirmations.Name, true); ok {
+			bodies = append(bodies, string(msg.Body))
+		}
+		return len(bodies) == 2
+	}, 30*time.Second, 50*time.Millisecond)
+	assert.Contains(t, bodies[0]+bodies[1], `"outcome":"erased"`)
+	assert.Contains(t, bodies[0]+bodies[1], `"outcome":"nothing_found"`)
+	assert.NotContains(t, bodies[0]+bodies[1], customer)
+
+	// A command of the erased customer that arrives late is stored under a tombstone id.
+	late := "po-" + uuid.NewString()
+	create(late)
+	require.Eventually(t, func() bool { o, _ := owner(late); return strings.HasPrefix(o, "erased-") }, 30*time.Second, 100*time.Millisecond, "the late order was not anonymised")
+	_, chars = owner(late)
+	assert.NotContains(t, chars, "place-77")
+
+	// The malformed event comes last: once it is dead-lettered the events before it were handled.
+	publishRouted(t, conn, "customer.events", "evt.customer.deleted", []byte("not json"))
+	require.Eventually(t, func() bool {
+		dlq, err := ch.QueueDeclarePassive("q.service-ordering.customer.erasure.dlq", true, false, false, false, nil)
+		return err == nil && dlq.Messages == 1
+	}, 60*time.Second, 200*time.Millisecond)
 }
 
 // TestRun_RetriesTheFailedOrderOfAResolvedFalloutTicket runs the consumer of evt.troubleticket.resolved

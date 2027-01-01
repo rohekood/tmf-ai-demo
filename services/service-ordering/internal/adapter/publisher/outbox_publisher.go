@@ -66,7 +66,14 @@ func (p *OutboxPublisher) save(ctx context.Context, routingKey string, event any
 	// Plain structs of strings, times and slices: marshalling cannot fail.
 	payload, _ := json.Marshal(event)
 	headers := map[string]string{}
-	if user := audituser.FromContext(ctx, ""); user != "" {
+	user := audituser.FromContext(ctx, "")
+	// A transaction that acts as the system (the order of an erased customer, PERSONAL_DATA.md 4.8)
+	// relays no user, whatever user the message that started it carried.
+	var acting string
+	if err := tx.Raw("SELECT COALESCE(current_setting('app.current_user', true), '')").Scan(&acting).Error; err != nil {
+		return err
+	}
+	if user != "" && acting != repository.SystemUser {
 		headers[rabbitmq.HeaderUserID] = user
 	}
 	if id, ok := ctx.Value(rabbitmq.ContextKeyCorrelationID).(string); ok && id != "" {

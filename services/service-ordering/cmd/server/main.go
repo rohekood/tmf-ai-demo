@@ -22,6 +22,7 @@ import (
 	"tmf/pkg/apiauth"
 	"tmf/pkg/dbpool/gormpool"
 	"tmf/pkg/envconfig"
+	"tmf/pkg/erasure"
 	"tmf/pkg/health"
 	"tmf/pkg/httpport"
 	"tmf/pkg/outbox"
@@ -65,6 +66,13 @@ const (
 	// ticket with resolutionCode retry places a new service order for the failed one.
 	assuranceExchange = "ex.domain.assurance"
 	assuranceQueue    = "q.service.ordering.assurance"
+	// customerExchange is where Customer Management publishes evt.customer.deleted, and
+	// defaultErasureQueue the service's own durable queue for it (a queue per service, so one
+	// service's failure never blocks another's erasure; docs/architecture/PERSONAL_DATA.md 4.3),
+	// provisioned in scripts/rabbitmq/definitions.json; SERVICE_ORDERING_ERASURE_QUEUE overrides the name.
+	customerExchange    = "customer.events"
+	evtCustomerDeleted  = "evt.customer.deleted"
+	defaultErasureQueue = "q.service-ordering.customer.erasure"
 )
 
 // Seams for tests: the process exit, the migration run, the broker dial and consumer constructor,
@@ -187,9 +195,22 @@ func run(ctx context.Context, getEnv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	uc := usecase.New(repository.NewRepo(db), repository.NewTransactionManager(db), publisher.NewOutboxPublisher(),
-		usecase.WithResourceAllocation(allocate))
+	// The erasure keys: without ERASURE_REF_KEY the service does not start, unless APP_ENV is one of
+	// dev, development, test or local (pkg/erasure).
+	erasureKeys, err := erasure.LoadConsumerKeys(getEnv)
+	if err != nil {
+		return err
+	}
+	erasureQueue := defaultErasureQueue
+	if q := getEnv("SERVICE_ORDERING_ERASURE_QUEUE"); q != "" {
+		erasureQueue = q
+	}
+	tm := repository.NewTransactionManager(db)
+	erasureRepo := repository.NewErasureRepo(db, erasureKeys, retention)
+	uc := usecase.New(repository.NewRepo(db), tm, publisher.NewOutboxPublisher(),
+		usecase.WithResourceAllocation(allocate), usecase.WithErasureGuard(erasureRepo))
 	events := handler.NewEvents(uc)
+	eraser := usecase.NewEraseCustomer(erasureRepo, tm, erasureKeys, time.Now)
 
 	// The consumer runs on the broker connection and dies with it: the supervisor builds it on the
 	// first connection and rebuilds it on every reconnect.
@@ -267,7 +288,28 @@ func run(ctx context.Context, getEnv func(string) string) error {
 			_ = c.Close()
 			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", assuranceQueue, domain.EvtTroubleTicketResolved, err)
 		}
+		erasures, err := newConsumerFunc(conn, customerExchange, erasureQueue, rabbitmq.WithMessageTimeout(30*time.Second))
+		if err != nil {
+			_ = tickets.Close()
+			_ = cancels.Close()
+			_ = results.Close()
+			_ = answers.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to create consumer %s: %w", erasureQueue, err)
+		}
+		// evt.customer.deleted: anonymise the customer's service orders, redact the audit rows, scrub
+		// the outbox rows and queue the confirmation (PERSONAL_DATA.md 4).
+		if err := erasures.Subscribe(evtCustomerDeleted, erasure.Handler(eraser.EraseCustomer)); err != nil {
+			_ = erasures.Close()
+			_ = tickets.Close()
+			_ = cancels.Close()
+			_ = results.Close()
+			_ = answers.Close()
+			_ = c.Close()
+			return nil, fmt.Errorf("failed to subscribe %s to %s: %w", erasureQueue, evtCustomerDeleted, err)
+		}
 		return func() {
+			_ = erasures.Close()
 			_ = tickets.Close()
 			_ = cancels.Close()
 			_ = results.Close()

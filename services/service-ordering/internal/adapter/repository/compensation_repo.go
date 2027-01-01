@@ -39,6 +39,15 @@ func (r *Repo) FindCompensation(ctx context.Context, externalID string, forUpdat
 	if err != nil {
 		return domain.Compensation{}, err
 	}
+	if forUpdate {
+		var customerID string
+		if err := GetTx(ctx, r.db).Model(&OrderModel{}).Where("id = ?", m.ServiceOrderID).Pluck("customer_id", &customerID).Error; err != nil {
+			return domain.Compensation{}, err
+		}
+		if err := actAsSystemIfAnonymised(ctx, customerID); err != nil {
+			return domain.Compensation{}, err
+		}
+	}
 	return m.toDomain(), nil
 }
 

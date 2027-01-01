@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"tmf/pkg/erasure"
 	"tmf/pkg/rabbitmq"
 	"tmf/services/service-ordering/internal/adapter/repository"
 )
@@ -95,6 +96,11 @@ func (w *OutboxWorker) WithRoute(prefix, exchange string) *OutboxWorker {
 
 // destination is the exchange an event is published to and whether the publish is mandatory.
 func (w *OutboxWorker) destination(routingKey string) (exchange string, mandatory bool) {
+	// The confirmation of an erase goes to privacy.events, where Customer Management's completion
+	// ledger listens (docs/interfaces/customer-erasure.json).
+	if routingKey == erasure.ConfirmationRoutingKey {
+		return erasure.ConfirmationExchange, false
+	}
 	for _, r := range w.routes {
 		if strings.HasPrefix(routingKey, r.prefix) {
 			return r.exchange, true

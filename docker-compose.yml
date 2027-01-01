@@ -929,6 +929,12 @@ services:
       # (from the activation request) the results of its activations, fails (with a reason) and releases them; the monitor looks every _INTERVAL.
       - SERVICE_ORDERING_FULFILMENT_TIMEOUT=${SERVICE_ORDERING_FULFILMENT_TIMEOUT:-30m}
       - SERVICE_ORDERING_FULFILMENT_INTERVAL=${SERVICE_ORDERING_FULFILMENT_INTERVAL:-30s}
+      # The erasure consumer (customer.erased, docs/architecture/PERSONAL_DATA.md s.4) needs
+      # ERASURE_REF_KEY and the service refuses to start without it unless APP_ENV is dev,
+      # development, test or local, so compose defaults to local (a public development key and a
+      # warning); a shared or production run sets both (docs/PRODUCTION_SECRETS.md).
+      - APP_ENV=${APP_ENV:-local}
+      - ERASURE_REF_KEY=${ERASURE_REF_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

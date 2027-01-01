@@ -1,0 +1,100 @@
+{
+  "title": "GDPR erasure: service-ordering erases or anonymises a customer's data on evt.customer.deleted",
+  "description": "Priority: P3. service-ordering holds personal data (inventory: docs/architecture/PERSONAL_DATA.md, services section) but does not act on evt.customer.deleted, so an erased customer's data stays here for ever. Service orders carry the customer id and the place id. Evidence: docs/architecture/PERSONAL_DATA.md; contract: docs/architecture/PERSONAL_DATA.md section 4; event shapes: docs/interfaces/customer-erasure.json. Owner decision 2026-12-26: this is a real production system, not a demo; external systems sit behind a port with a documented contract (docs/interfaces/external), mocks only for test/staging.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "services/service-ordering",
+  "skill": "service-architecture-review",
+  "depends_on": [
+    "real-gdpr-erasure-contract",
+    "real-gdpr-erasure-consumer-kit"
+  ],
+  "checklist": [
+    {
+      "step": "service-ordering consumes evt.customer.deleted from its own durable queue q.service-ordering.customer.erasure (binding in scripts/rabbitmq/definitions.json, dead-letter exchange and DLQ like the other consumers); a malformed body is dead-lettered without retries, a database failure is retried",
+      "done": true
+    },
+    {
+      "step": "One local transaction erases or anonymises, per docs/architecture/PERSONAL_DATA.md section 4.6: service_orders: customer_id tombstoned; service_order_items characteristics: the place id removed; a second delivery changes nothing and still confirms; unknown customer is nothing_found",
+      "done": true
+    },
+    {
+      "step": "audit.logged_actions rows of the customer are redacted in place (audit.redact_subject from the kit, section 4.8) and outbox_events rows naming the customer are scrubbed or marked DEAD (section 4.9), in the same transaction",
+      "done": true
+    },
+    {
+      "step": "Tombstone ledger written in the transaction and checked by every handler or command that could recreate the customer's data after the erase (section 4.5); evt.privacy.customer.erased published (section 4.10)",
+      "done": true
+    },
+    {
+      "step": "Docs updated in the same PR: services/service-ordering/docs/ARCHITECTURE.md (events consumed, erase behaviour) and the service-ordering rows of docs/architecture/PERSONAL_DATA.md",
+      "done": true
+    },
+    {
+      "step": "Failing tests first; every Go file touched at 100% statement coverage and no module total drops (scripts/coverage-gate.sh go); harness:run-checks passes",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T13:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The consumer is unconditional (like service-inventory), and docker-compose.yml gets APP_ENV=local and ERASURE_REF_KEY for service-ordering only.",
+      "rationale": "LoadConsumerKeys fails closed without the key, so compose would not start the service without the two variables; service-inventory's review asked for exactly this. Only the service-ordering block of docker-compose.yml is edited. Rejected: gating the consumer by an env var (qualification, pricing) because the queue is provisioned in definitions.json in this PR and a silently disabled consumer is worse than a loud start failure; the Helm chart does not exist for this service yet (gap-025-service-ordering-chart), so there is no chart to update."
+    },
+    {
+      "timestamp": "2027-01-01T13:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "scripts/rabbitmq/definitions.json gets q.service-ordering.customer.erasure, its .dlx fanout exchange, .dlq queue and the two bindings (customer.events evt.customer.deleted; dlx to dlq); the gitops mirror is the new task raise-gitops-service-ordering-erasure-items.",
+      "rationale": "The broker is provisioned from definitions.json alone (queues are declared passively in deployment). Inserted as separate blocks next to the qualification ones so it merges with the parallel rating and geo-address edits; edits are limited to service-ordering lines. Rejected: declaring the queue from the service (the repository provisions topology only through definitions.json, topology_test asserts it)."
+    },
+    {
+      "timestamp": "2027-01-01T13:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Customer-id matching: new orders store the canonical id (trimmed, lower-case hyphenated uuid); the erase searches the canonical and the raw trimmed form, and the audit redaction runs for both.",
+      "rationale": "PERSONAL_DATA.md 4.13 requires a canonical id; orders written before this change may hold another form of a uuid, and an erase that missed them would leave personal data. Rejected: a SQL canonical_customer_id function and a backfill migration as appointment did (heavier, rewrites audited rows on a table with no legal need for it); the two-form search needs no migration."
+    },
+    {
+      "timestamp": "2027-01-01T13:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "The place id is the SiteID and Place characteristics (case-insensitive) of the items: removed by the erase, and never stored for a late order.",
+      "rationale": "docs/ANALYSIS_BROADBAND.md s.5.2 and order-decomposition derive SiteID from the product's Place, and PERSONAL_DATA.md 3.12 names the place id in service_order_items.characteristics. The rest of the characteristics (ProfileID, QoS) are technical and stay. A late order of an erased customer is therefore activated without its SiteID; the customer no longer exists, so nothing is lost that matters."
+    },
+    {
+      "timestamp": "2027-01-01T13:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Audit whitelist: service_orders keeps ids, external and order ids, saga id, state and dates and drops customer_id, reason and cancellation_reason; service_order_items keeps the non-personal columns and is found by service_order_id (its audit rows have no customer column), the order id being replaced by the tombstone in the redacted row. resource_requests, activation_requests and activation_compensations hold order ids only and are not redacted.",
+      "rationale": "reason and cancellation_reason are free text relayed from other services; dropping them from the audit copy costs nothing operational (the live row keeps them). The per-order-id redact_subject calls scan the audit table once per order; a customer has a handful of service orders, and a single-statement variant would need a service-specific function, which the kit deliberately avoids."
+    },
+    {
+      "timestamp": "2027-01-01T13:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Writes on an anonymised order run as system.service-ordering and relay no X-User-ID: FindOrder, LockInProgressSince and FindCompensation(forUpdate) switch the transaction's audit user when the order's customer id is a tombstone, and the outbox writer leaves out the user header when the transaction acts as the system.",
+      "rationale": "The acting user propagates along the event chain (the decomposition command carries the customer's X-User-ID), so a later resource answer or activation result on an erased customer's order would write the customer's id into audit.user_name again, which the actor pseudonymisation (owner decision 2026-12-29) must keep out. Doing it in the repository reads and the one outbox writer covers every use case without touching each. Rejected: per-use-case context rewriting (seven call sites) and ignoring it (the id would come back)."
+    },
+    {
+      "timestamp": "2027-01-01T13:23:24Z",
+      "recorded_by": "task-worker",
+      "decision": "Out of scope, not filed as a question: activation_requests and the service-activation activations rows are not keyed by customer and stay, as PERSONAL_DATA.md 3.12 says; the 7-year deletion of anonymised orders is real-data-retention-policy.",
+      "rationale": "Both are stated in PERSONAL_DATA.md already (3.12, 4.7); no new task is needed."
+    }
+  ],
+  "git": {
+    "branch": "task/real-gdpr-erasure-service-ordering",
+    "pr_number": 1099,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1099",
+    "pushed_at": "2027-01-01T13:26:56Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T15:40:24Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1099",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "CI passed at 09d996ce (Go services/service-ordering race tests and 100% coverage gate); rebase to cb564125 only changed PERSONAL_DATA.md rows (range-diff). Local: golangci-lint, vet, gofmt, modules-standalone, citations, rabbitmq-gitops-sync pass; outbox-scrub mutation killed by TestErase_AnonymisesOrders.... Migrations 000010/000011 follow MIGRATIONS.md. Four non-blocking findings in real-gdpr-erasure-service-ordering-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T15:41:15Z",
+    "verdict": "merge",
+    "notes": "Read the diff (erase.go id matching over canonical and raw ids, outbox match whitelist, migrations 000010/000011 with lock_timeout, LOSSY header on the ledger drop, idempotent CREATE/DROP IF EXISTS for older-image compatibility). git range-diff of 09d996ce against f25c4f35: rebase changed no code. golangci-lint 0 issues; validate-task-board clean; follow-ups task has the four items. Mutation read: dropping the audit.redact_subject calls is caught by TestErase_AnonymisesOrdersStripsThePlaceRedactsAuditAndScrubsTheOutbox (asserts no customer or place id in audit copies). Tests and coverage rest on CI (containers cannot start locally)."
+  }
+}
