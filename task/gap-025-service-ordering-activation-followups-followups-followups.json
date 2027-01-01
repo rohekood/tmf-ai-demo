@@ -1,0 +1,28 @@
+{
+  "title": "Follow-ups from gap-025-service-ordering-activation-followups-followups review",
+  "description": "Non-blocking findings from the review of PR #1036 (https://github.com/rohekood/tmf-ai-demo/pull/1036), parent task gap-025-service-ordering-activation-followups-followups.",
+  "status": "open",
+  "milestone": "M6",
+  "area": "services/service-ordering",
+  "depends_on": [
+    "gap-025-service-ordering-activation-followups-followups"
+  ],
+  "checklist": [
+    {
+      "step": "Migration 000009 creates activation_compensations with foreign keys to service_orders and activation_requests (a lock on both) but has no SET LOCAL lock_timeout = '5s' as MIGRATIONS.md s.3 requires for DDL that locks; add it (000007 and 000008 lack it too) and pin it in migrate_test.go",
+      "done": false
+    },
+    {
+      "step": "Nothing tests the row lock for real: removing the FOR UPDATE clause in repository.FindCompensation (forUpdate true) passes every test (the use case fake only records the flag). Add a Postgres test where a second transaction's FindCompensation(forUpdate) blocks until the first commits, or two concurrent RetryCompensations/compensationResult calls send and alert once",
+      "done": false
+    },
+    {
+      "step": "A retry cannot recover a lost result event: Service Activation answers a repeated deactivation key that is already final with the stored result and announces nothing again (service-activation ARCHITECTURE.md Deactivation), so a compensation whose result event was lost is resent up to 5 times and abandoned with an alert although the configuration is down. Decide and record: have Service Activation re-announce on a redelivery of a final deactivation, or document in service-ordering ARCHITECTURE.md that the retry only covers a lost command",
+      "done": false
+    },
+    {
+      "step": "The moved task gap-025-compensation-alert-assurance-consumer should name the broker parts explicitly: queue, q.<name>.dlx exchange and q.<name>.dlq queue, the binding in scripts/rabbitmq/definitions.json, the topology test, and the gitops/chart mirror of the queues (tmf-gitops, owner merges); and it should update docs/interfaces/assurance.json for the consumed event",
+      "done": false
+    }
+  ]
+}
