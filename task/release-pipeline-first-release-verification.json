@@ -1,0 +1,24 @@
+{
+  "title": "Verify first-release runs of the later services",
+  "description": "Moved from release-pipeline-remaining-services-followups item 1. The 22 later <svc>-ci.yml workflows never ran on PR #1011. After the follow-up PR #1143 merges and the owner cuts the quote and service-catalog releases, confirm the runs.",
+  "status": "open",
+  "milestone": "M5",
+  "area": ".github/workflows, docs",
+  "depends_on": [
+    "release-pipeline-remaining-services-followups"
+  ],
+  "checklist": [
+    {
+      "step": "After the first merge to main touching pkg/** or a service directory, confirm each later <svc>-ci.yml run went green, cut <svc>-v1.0.0 (or v0.0.1 if dispatched) and pushed ghcr.io/rohekood/<svc>:<tag>; fix any that failed",
+      "done": false
+    },
+    {
+      "step": "After the owner cuts the quote and service-catalog first releases, confirm the tags and images exist",
+      "done": false
+    },
+    {
+      "step": "gap-002-order-management-ci and gap-025-appointment-ci stay open with their run-green item unticked until this is verified (they depend on this task)",
+      "done": false
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "title": "Follow-ups from release-pipeline-remaining-services review",
+  "description": "Non-blocking findings from the review of PR #1011 (https://github.com/rohekood/tmf-ai-demo/pull/1011), task release-pipeline-remaining-services.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": ".github/workflows, docs",
+  "depends_on": [
+    "release-pipeline-remaining-services"
+  ],
+  "checklist": [
+    {
+      "step": "MOVED to release-pipeline-first-release-verification: The 22 new <svc>-ci.yml never ran on PR #1011 (path filters services/<svc>/** and pkg/** do not match a workflows-only change, and the branch name task/... is outside the feature/fix/feat filters); only actionlint and the build of 3 Dockerfiles were verified. After the first merge to main that touches pkg/** (all 28 workflows fire at once) or a service directory, confirm each new workflow went green, cut <svc>-v1.0.0 and pushed ghcr.io/rohekood/<svc>:<tag>, and fix any that failed. gap-002-order-management-ci and gap-025-appointment-ci stay open with their run-green item unticked until this is verified, and depend on this task",
+      "done": true
+    },
+    {
+      "step": "docs/RELEASING.md: the new paragraph about the 22 later services (first release <name>-v1.0.0) was inserted under the heading '2. Six gitops-tracked services will auto-deploy a large jump' and so reads as part of that section; move it under the table at the top or give it its own heading, and note that a change to pkg/** triggers every one of the 28 workflows (28 builds at once)",
+      "done": true
+    }
+  ],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T16:09:15Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 1 (confirm the 22 workflows went green after the first merge to main and fix failures) is left unticked; only item 2 (docs) is done in this PR. Added a 'First release of the 22 later services' section to docs/RELEASING.md with the owner steps for cutting the first release (quote, service-catalog named).",
+      "rationale": "Item 1 can only be verified after this PR merges and a service/pkg change reaches main, and cutting tags or releases is an outward owner action, so an agent cannot complete it now. Rejected ticking it (no deliverable) and creating tags myself (outward action). Also corrected the pkg/** note: 28 runs start but only self-service releases, since the monorepo plugin filters by service directory."
+    },
+    {
+      "timestamp": "2027-01-01T17:16:52Z",
+      "recorded_by": "task-worker",
+      "decision": "Checklist item 1 moved to the new task release-pipeline-first-release-verification (depends_on this task) and ticked here as moved.",
+      "rationale": "Verification needs this PR merged and the owner cutting the quote and service-catalog releases, so it cannot finish on this task. Rejected leaving it unticked (hides open work on a task that closes) and editing the other tasks' checklists. Also corrected RELEASING.md per review: 31 workflows (incl. promotion, mock-providers), merge gives v1.0.0 and dispatch gives v0.0.1 (_service-ci-template.yml NEW_TAG), and only services verified untagged are named as such."
+    }
+  ],
+  "git": {
+    "branch": "task/release-pipeline-remaining-services-followups",
+    "pr_number": 1143,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1143",
+    "pushed_at": "2027-01-01T16:11:00Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T19:55:19Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1143",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "Re-review after rework 1. Verified: 33 files in .github/workflows = 31 *-ci.yml (all carry pkg/**); tagged-service list matches git tag -l exactly; quote and service-catalog untagged; merge path v1.0.0 and dispatch v0.0.1 (NEW_TAG) separate; moved item 1 text identical to origin/main plus MOVED prefix, target task carries it unticked; no other task checklist edited; doc says tags/releases are owner action. Non-blocking: mock-providers is mis-described in the generic row (tracked in follow-ups). Docs-only, no visible surface; CI green at fe6726f7."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T19:55:58Z",
+    "verdict": "merge",
+    "notes": "Docs-only. Re-checked: 31 *-ci.yml all carry pkg/**; tagged-service list matches git tag -l; quote and service-catalog untagged; NEW_TAG 0.0.1 on dispatch; doc says tags/releases are owner action and tells agents to create none; MOVED item text equals origin/main plus prefix and target task carries it unticked; no other checklist edited; citation checker ok (253); validate-task-board clean; diff fe6726f7..HEAD is task JSON only. Tests/coverage not re-run (no code change). mock-providers note tracked in follow-ups task."
+  }
+}
