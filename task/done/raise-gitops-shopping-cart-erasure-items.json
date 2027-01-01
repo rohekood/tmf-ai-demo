@@ -1,0 +1,57 @@
+{
+  "title": "Raise tmf-gitops items for shopping-cart GDPR erasure (RabbitMQ objects, ERASURE_REF_KEY, appEnv)",
+  "description": "Split from real-gdpr-erasure-shopping-cart-followups (tmf-gitops is not edited from the tmf-ai-demo task). shopping-cart consumes evt.customer.deleted from its own queue q.shopping-cart.customer.erasure (declared in scripts/rabbitmq/definitions.json) and refuses to start without ERASURE_REF_KEY unless APP_ENV is a development value (chart shopping-cart 0.6.0, values env.erasure and env.appEnv). tmf-gitops main takes only rainoko-approved PRs, so the owner merges them.",
+  "status": "closed",
+  "milestone": "M5",
+  "area": "tmf-gitops",
+  "depends_on": [
+    "real-gdpr-erasure-shopping-cart"
+  ],
+  "checklist": [
+    {
+      "step": "tmf-gitops: mirror the shopping-cart RabbitMQ objects of scripts/rabbitmq/definitions.json in clusters/dev/release/rabbitmq: queue q.shopping-cart.customer.erasure with x-dead-letter-exchange q.shopping-cart.customer.erasure.dlx, that fanout exchange, the queue q.shopping-cart.customer.erasure.dlq and its binding, and the binding customer.events -> q.shopping-cart.customer.erasure with evt.customer.deleted; scripts/check-rabbitmq-gitops-sync.sh passes",
+      "done": true
+    },
+    {
+      "step": "tmf-gitops: the shopping-cart release uses chart 0.6.0 or later (umbrella at the version that carries it), ERASURE_REF_KEY (the same value as every other consumer, docs/PRODUCTION_SECRETS.md, delivered through SOPS in rainoko/enercon-gitops, never kubectl create) is in the Secret the chart reads (env.erasure), and env.appEnv is the real environment name (never dev, development, test or local in a shared environment); the pod refuses to start without the key",
+      "done": true
+    },
+    {
+      "step": "customer-management's ERASURE_EXPECTED_SERVICES includes shopping-cart once it is deployed with the key (coordinate with raise-gitops-customer-management-erasure-items)",
+      "done": true
+    }
+  ],
+  "questions": [],
+  "decisions": [
+    {
+      "timestamp": "2027-01-01T12:51:00Z",
+      "recorded_by": "task-worker",
+      "decision": "Created to take over the two tmf-gitops items of real-gdpr-erasure-shopping-cart-followups (no raise-gitops task covered shopping-cart).",
+      "rationale": "The task rules forbid editing tmf-gitops from here; a raise-gitops-* task keeps the owner's merge queue in one place, as for the other services."
+    },
+    {
+      "timestamp": "2027-01-01T21:10:33Z",
+      "recorded_by": "task-worker",
+      "decision": "All three items ticked with their original text; no gitops task raised, no follow-up task created, no MOVED hand-off.",
+      "rationale": "Verified on tmf-gitops origin/main (3bcb3d6) on 2027-01-01. Item 1: clusters/dev/release/rabbitmq/shopping-cart has queue q.shopping-cart.customer.erasure with x-dead-letter-exchange q.shopping-cart.customer.erasure.dlx, the fanout exchange, the DLQ q.shopping-cart.customer.erasure.dlq, the dlx-to-dlq binding and the binding customer.events -> q.shopping-cart.customer.erasure (evt.customer.deleted), added by 8d13e97 (#19); scripts/check-rabbitmq-gitops-sync.sh against an archive of origin/main prints 'definitions.json and gitops cover each other for every deployed service'. Item 2: clusters/dev/release/apps/tmf-platform.yaml (a9017f4, #20) sets shopping-cart env.erasure.secretName customer-management-erasure (the SOPS Secret of rainoko/enercon-gitops, see clusters/dev/secrets/README.md, which names shopping-cart as consumer of ERASURE_REF_KEY) and env.appEnv staging; the release builds ./releases/charts/tmf-platform from the tmf-ai-demo GitRepository, whose main carries shopping-cart chart 0.6.0 (umbrella 0.56.0). Item 3: the same file lists shopping-cart under customer-management erasure.expectedServices (99e0729, #28), and shopping-cart is deployed with the key per item 2. Not verifiable from here: the contents of the encrypted Secret in enercon-gitops and whether the deployed image tag (shopping-cart-v0.5.12) already contains the erasure consumer; neither is part of the items' wording. Rejected: raising a new gitops task (nothing is missing on gitops main; it would duplicate enable-* work) and MOVED hand-offs (no item needs unmerged manifests)."
+    }
+  ],
+  "git": {
+    "branch": "task/raise-gitops-shopping-cart-erasure-items",
+    "pr_number": 1181,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1181",
+    "pushed_at": "2027-01-01T21:11:03Z"
+  },
+  "review": {
+    "reviewed_at": "2027-01-01T21:12:04Z",
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1181",
+    "verdict": "accepted",
+    "comments": [],
+    "notes": "All three items verified verbatim and met on tmf-gitops main (8d13e97 #19 with check-rabbitmq-gitops-sync.sh passing, a9017f4 #20, 99e0729 #28). Image shopping-cart-v0.5.12 contains the erasure consumer (first in v0.5.5). Live Secret contents unverifiable: tracked in raise-gitops-shopping-cart-erasure-items-followups."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T21:13:04Z",
+    "verdict": "merge",
+    "notes": "Checklist steps verbatim vs origin/main (3 of 3, all ticked, no MOVED prefixes); decisions append-only (original entry unchanged, one appended); diff holds only this task's 3 files (done file, followups, deleted open file); validate-task-board passes (1199 files). Verified on tmf-gitops origin/main: 8d13e97, a9017f4, 99e0729 are ancestors; shopping-cart queue/DLX/DLQ/dlx binding/customer.events binding (evt.customer.deleted) present; tmf-platform.yaml shopping-cart erasure.secretName customer-management-erasure, appEnv staging, expectedServices lists shopping-cart; chart shopping-cart 0.6.0, umbrella 0.56.0. Re-ran scripts/check-rabbitmq-gitops-sync.sh against an archive of gitops main: passes. Follow-up holds the unticked owner-side Secret check."
+  }
+}
