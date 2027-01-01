@@ -60,5 +60,10 @@
     "verdict": "accepted",
     "comments": [],
     "notes": "Re-review after rework round 1 (head f950e68f). Only task JSON changed since the full run (08d3bfa9..f950e68f: two task files); code tests, 100% coverage gate, lint and mutation from the earlier pass still apply. Item 1 reads \"MOVED to gap-025-invoicing-api-auth-followups-followups: <original text verbatim>\" (checked against git history, identical), stays ticked as a hand-off. The receiving task carries the verbatim text unticked plus a separate note item, and its old items are unchanged. One decision appended, earlier ones untouched. Board validator passes. No visible surface."
+  },
+  "pr_decision": {
+    "confirmed_at": "2027-01-01T22:46:08Z",
+    "verdict": "merge",
+    "notes": "Head e535162b. Only task JSON changed since 08d3bfa9; item 1 is the verbatim original after the MOVED prefix and the receiving task carries it unticked; decisions append-only; board validator clean. Re-ran coverage gate for services/billing-invoicing (100%), golangci-lint (0 issues). PERSONAL_DATA 3.9 checked against migrations 000001/5/6/8/11/12: billing_account_id on bills, credit_notes, payment_allocations, terminated_items, bill_collections, bill_dunning, no customer column."
   }
 }
