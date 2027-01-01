@@ -31,5 +31,11 @@
       "rationale": "Item 1: tmf-gitops main (b8cd851) has only task/enable-quote.json (tmf-gitops PR #31); no quote manifests (no clusters/dev/release/rabbitmq/quote, no clusters/dev/images/quote, no quote block in tmf-platform.yaml, quote not in network-policies/tmf.yaml), and no open gitops PR delivers them, so the wording is not met. Item 2 is technically out of date: .github/workflows/quote-ci.yml exists (uses _service-ci-template.yml, semantic-release tagFormat quote-v${version}) and release quote-v1.0.0 was published on 2027-01-01T21:24:17Z, so there is no workflow to add; what remains is confirming the ghcr.io/rohekood/quote image exists (gh here lacks read:packages, so it could not be verified). Per the MOVED convention the original text is kept and the correct check is a separate item in the follow-up. No new gitops task: enable-quote already covers every gitops item. Rejected: ticking without the deliverable; rewording the items."
     }
   ],
-  "stage": "in_review"
+  "stage": "in_review",
+  "git": {
+    "branch": "task/raise-gitops-quote-deployment-items-followups",
+    "pr_number": 1219,
+    "pr_url": "https://github.com/rohekood/tmf-ai-demo/pull/1219",
+    "pushed_at": "2027-01-01T21:33:00Z"
+  }
 }
